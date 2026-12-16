@@ -25,6 +25,11 @@ export type SerializedPin = {
   reference?: "required" | "writable";
   /** A Pass-By-Reference function input on its Input node: drawn as a reference diamond. */
   byReference?: boolean;
+  /**
+   * The value comes from a Soft (Load On Demand) asset or Class declaration (a variable or field): a circle pin
+   * draws a dashed outline and its tooltip says so. Never part of the pin's type, so connections ignore it.
+   */
+  soft?: boolean;
   /** An unwired reference input reads the actor running the graph and shows Self. */
   selfWhenUnwired?: boolean;
   /** The name is the user's own text (an extension graph's Choice option), shown exactly as written, not Title Cased. */
@@ -140,6 +145,23 @@ export type PinConversion = {
   paletteNode: PaletteNode;
   inPinId: string;
   outPinId: string;
+};
+
+/**
+ * A data wire `pinCompatibility` refuses, offered to a host that can still make it by changing a
+ * node (`GraphEditor.canResolveConnection` / `onResolveConnection`).
+ */
+export type GraphConnectionRequest = {
+  source: string;
+  sourceHandle: string;
+  target: string;
+  targetHandle: string;
+  /** The output as it connects, with its wildcard-resolved type. */
+  sourcePin: SerializedPin;
+  /** The input as it connects, with its wildcard-resolved type. */
+  targetPin: SerializedPin;
+  /** The wire the canvas would have added: its id, ends and edge type. */
+  edge: GraphEdge;
 };
 
 export type PaletteBundle = {

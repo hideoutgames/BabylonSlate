@@ -194,13 +194,15 @@ export function pinDefaultPreview(
       text: customEasingCurveEnumLabel(String(pin.type.guid), value) ?? humanizePropertyLabel(value),
     };
   }
+  // An Input pin names its Input asset. Unset, it is a None placeholder: shown only where the host draws a
+  // picker for it, so an unbound pin without one shows no field rather than a read-only None.
   if (pin.type.kind === "structRef" && pin.type.guid === "engine:InputType") {
     const input = readPinDefaultValue(pin, properties) as { Name?: string } | undefined;
-    return input?.Name ? { kind: "structRef", text: input.Name } : null;
+    return input?.Name ? { kind: "structRef", text: input.Name } : { kind: "structRef", text: "None", placeholder: true };
   }
   if (pin.type.kind === "structRef" && pin.type.guid === "engine:InputBinding") {
     const binding = readPinDefaultValue(pin, properties) as { Input?: { Name?: string } } | undefined;
-    return binding?.Input?.Name ? { kind: "structRef", text: binding.Input.Name } : null;
+    return binding?.Input?.Name ? { kind: "structRef", text: binding.Input.Name } : { kind: "structRef", text: "None", placeholder: true };
   }
   if (pin.type.kind === "classRef") {
     const selectedClass = readPinDefaultValue(pin, properties);

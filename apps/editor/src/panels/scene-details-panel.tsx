@@ -645,6 +645,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       fontPixelSize,
       defaultFontGuid,
       physicsWorld: scenePhysicsWorld,
+      viewportMode: sceneViewportMode,
       pixelMatchedCamera,
       onPickAsset: setAssetPick,
       materialDomain: (guid) => materialDomains[guid],

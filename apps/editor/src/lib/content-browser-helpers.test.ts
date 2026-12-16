@@ -2139,13 +2139,13 @@ describe("content-browser-helpers", () => {
     ] })).toEqual(["clip"]);
   });
 
-  it("ships the clip a Play Slot Animation names by literal without loading it with its owner", () => {
+  it("ships the clip a Play Slot Animation names by literal and loads it with its owner", () => {
     const metadata = assetHeaderDependencyMetadata("Class", {
       nodes: [{ id: "attack", type: "anim.actor.playSlotAnimation", data: { "default:animation": "throw-anim", "default:slotName": "UpperBody" } }],
       edges: [],
     });
     expect(metadata.dependencies).toEqual(["throw-anim"]);
-    expect(metadata.requiredDependencies).toEqual([]);
+    expect(metadata.requiredDependencies).toEqual(["throw-anim"]);
   });
 
   it.each(["Scene", "Class"])("retains cable material dependencies in %s assets", (type) => {

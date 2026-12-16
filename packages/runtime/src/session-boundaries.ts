@@ -2,6 +2,7 @@ import type { SessionBoundaryRequest, SessionBoundaryResult, SessionPauseReason 
 import { SaveGameError, SaveGameService, type SaveGameServiceOptions, type SerializedScene } from "@haptic/core";
 import {
   Actor,
+  type ActorComponent,
   attachSerializedComponents,
   createActorFromSerialized,
   type EngineObject,
@@ -38,6 +39,8 @@ interface SessionBoundariesHost {
   physics(): Pick<RuntimePhysicsWorlds, "main">;
   /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
   layerComponents(): Pick<LayerComponents, "attach">;
+  /** Apply a component property a loaded save changed to what draws and simulates it, as a script write does. */
+  refreshComponent(component: ActorComponent, propertyName: string): void;
   /** Display interpolation: Save Game stores a blended actor's true pose. */
   physicsInterpolation(): Pick<PhysicsInterpolation, "copyTruePose">;
   actorHooks(): SceneActorHooks;
@@ -147,7 +150,8 @@ export class SessionBoundaries {
       },
       realize: (actor) => this.host.realizeActor(actor),
       remove: (actor) => this.host.removeActor(actor),
-      synchronize: (actors) => {
+      synchronize: (actors, changed) => {
+        for (const [component, name] of changed) if (!component.destroyed) this.host.refreshComponent(component, name);
         this.host.physics().main.syncFromWorld(world);
         for (const actor of actors) this.host.physics().main.teleportActor(actor, world);
         // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.

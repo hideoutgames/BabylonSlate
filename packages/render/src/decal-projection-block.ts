@@ -9,6 +9,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import type { MaterialPlumbing } from "./material-block-registry";
+import { emitViewVectorFunction } from "./view-vector-block";
 
 /**
  * Per-decal instance attributes: the world rows, the inverse world rows, the decal's Tint and Opacity (rgb, a), and its
@@ -33,6 +34,7 @@ export const DECAL_PASS_UNIFORMS = {
   depthRange: "decalDepthRange",
   reverseDepth: "decalReverseDepth",
   cameraPosition: "decalCameraPosition",
+  projection: "decalProjection",
 } as const;
 
 /** The resolved scene depth the decal reconstructs its surface from. */
@@ -62,8 +64,9 @@ function declareAttribute(state: NodeMaterialBuildState, name: string, type: str
  * the decal's projected UV (its local X and Z, 0 to 1), a tangent along its local X, the camera's position and view
  * direction, the decal's origin, its fade (Fade Angle and the box's ends) and its Tint and Opacity.
  *
- * Everything is written inline in `main`: no helper function, and so no early return. ANGLE's Direct3D 11 back end has
- * crashed the GPU process linking a decal program whose helper returned early.
+ * Everything is written inline in `main`, so no early return: ANGLE's Direct3D 11 back end has crashed the GPU process
+ * linking a decal program whose helper returned early. The one helper, the shared view vector (`hapticViewVector`), is
+ * a single return.
  */
 export class DecalProjectionBlock extends NodeMaterialBlock {
   constructor(name: string) {
@@ -149,8 +152,10 @@ export class DecalProjectionBlock extends NodeMaterialBlock {
     state._emitUniformFromString(u.depthRange, Types.Vector2);
     state._emitUniformFromString(u.reverseDepth, Types.Float);
     state._emitUniformFromString(u.cameraPosition, Types.Vector3);
+    state._emitUniformFromString(u.projection, Types.Matrix);
     state._emit2DSampler(DECAL_SCENE_DEPTH_SAMPLER);
     state._emitFunctionFromInclude("helperFunctions", "");
+    emitViewVectorFunction(state);
     const declare = (output: NodeMaterialConnectionPoint, value: string) => output.hasEndpoints ? `${state._declareOutput(output)} = ${value};\n` : "";
     state.compilationString += decalProjectionFragmentSource()
       + declare(this.worldPosition, "vec4(decalSurface, 1.0)")
@@ -160,7 +165,7 @@ export class DecalProjectionBlock extends NodeMaterialBlock {
       // V = 0 at the box's +Z edge: seen along the projection (-Y) with +Z up, V grows downward, as on every surface.
       + declare(this.uv, "vec2(decalLocal.x + 0.5, 0.5 - decalLocal.z)")
       + declare(this.cameraPosition, u.cameraPosition)
-      + declare(this.viewDirection, `normalize(${u.cameraPosition} - decalSurface)`)
+      + declare(this.viewDirection, `hapticViewVector(${u.cameraPosition}, decalSurface, ${u.view}, ${u.projection})`)
       + declare(this.viewPosition, `${u.view} * vec4(decalSurface, 1.0)`)
       + declare(this.origin, VARYINGS.origin)
       + declare(this.fade, "decalFade")

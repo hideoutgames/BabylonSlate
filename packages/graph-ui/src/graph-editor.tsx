@@ -70,6 +70,7 @@ import {
   hasSerializedPins,
   isRerouteNodeData,
   type GraphDiagnostic,
+  type GraphConnectionRequest,
   type GraphDocument,
   type GraphPinDrop,
   type NavigateRequest,
@@ -203,6 +204,7 @@ import { GraphViewportPortal } from "./graph-viewport-portal";
 import { attachGraphTouchPinch } from "./graph-touch-pinch";
 import {
   createGraphCanvasDropApi,
+  canvasViewInFlow,
   freeCanvasViewPosition,
   type GraphCanvasDropApi,
 } from "./graph-canvas-api";
@@ -488,6 +490,18 @@ export interface GraphEditorProps {
    * keep each `paletteNode` the same object between calls. Node Connection Assistant and Add Node never convert.
    */
   pinConversion?: (source: SerializedPin, target: SerializedPin) => PinConversion | null;
+  /**
+   * A data wire `pinCompatibility` refuses that the host can still make by changing a node (Script graphs:
+   * retyping a Make Array or Make Map that holds values). True accepts the wire while it hovers, so it shows no
+   * refusal; a host conversion (`pinConversion`) is tried first. Called while a wire hovers a pin: return quickly.
+   * Takes effect only with `onResolveConnection`.
+   */
+  canResolveConnection?: (request: GraphConnectionRequest) => boolean;
+  /**
+   * Makes a connection `canResolveConnection` accepted, in place of the canvas adding the wire: the host may ask
+   * first, and applies its change (the wire included) through its own graph update, or nothing.
+   */
+  onResolveConnection?: (request: GraphConnectionRequest) => void;
   /**
    * Learn Add Node picks (from a dragged pin or not) and list them first next
    * time: promoted pin suggestions, the **Suggested** category, search ties
@@ -1488,6 +1502,8 @@ function GraphEditorCanvas({
   pinCompatibility,
   classesRelated,
   pinConversion,
+  canResolveConnection,
+  onResolveConnection,
   addNodeHistoryScope,
   pinTypeNames,
   onCanvasApi,
@@ -1753,7 +1769,11 @@ function GraphEditorCanvas({
     const pin = pinOnNode(nodes, nodeId, pinId);
     const data = nodes.find((candidate) => candidate.id === nodeId)?.data as Record<string, unknown> | undefined;
     const description = pin && data ? describePinDocs?.(String(data.__nodeType ?? ""), data, pin) : undefined;
-    return description ? { type, description } : { type };
+    return {
+      type,
+      ...(pin?.soft === true ? { loading: "Soft (Load On Demand)" } : {}),
+      ...(description ? { description } : {}),
+    };
   }, [describePinDocs, nodes, pinDisplayTypes, pinTypeNames]);
 
   const errorDiagnostics = useMemo(
@@ -2124,6 +2144,66 @@ function GraphEditorCanvas({
     [canConnect, normalizeConnection, pinCompatibility, pinConversion, readOnly],
   );
 
+  // A data output and input `pinCompatibility` refuses that the host makes by changing a node, with no conversion
+  // between them: the request the host gets. Null for anything else.
+  const resolvableFor = useCallback(
+    (connection: Connection | Edge): GraphConnectionRequest | null => {
+      if (!canResolveConnection || !onResolveConnection || readOnly) return null;
+      const current = graphStateRef.current.nodes;
+      const next = orientThenNormalize(asConnection(connection), current, normalizeConnection);
+      if (!next?.source || !next.target || !next.sourceHandle || !next.targetHandle) return null;
+      const storedSource = pinOnNode(current, next.source, next.sourceHandle);
+      const storedTarget = pinOnNode(current, next.target, next.targetHandle);
+      if (!storedSource || !storedTarget) return null;
+      const displayTypes = pinDisplayTypesRef.current;
+      const sourcePin = overlayPin(storedSource, next.source, displayTypes);
+      const targetPin = overlayPin(storedTarget, next.target, displayTypes);
+      if (
+        sourcePin.kind !== "data" ||
+        targetPin.kind !== "data" ||
+        sourcePin.direction !== "out" ||
+        targetPin.direction !== "in" ||
+        pinsAreCompatible(sourcePin, targetPin, pinCompatibility)
+      ) {
+        return null;
+      }
+      const disabled = (nodeId: string) => {
+        const node = current.find((entry) => entry.id === nodeId);
+        return node !== undefined && isDisabledNode(node);
+      };
+      if (disabled(next.source) || disabled(next.target)) return null;
+      const ends = {
+        source: next.source,
+        sourceHandle: next.sourceHandle,
+        target: next.target,
+        targetHandle: next.targetHandle,
+      };
+      if (canConnect && !canConnect(ends)) return null;
+      if (pinConversion?.(sourcePin, targetPin)) return null;
+      const request: GraphConnectionRequest = {
+        ...ends,
+        sourcePin,
+        targetPin,
+        edge: {
+          id: createEdgeId(ends.source, ends.sourceHandle, ends.target, ends.targetHandle),
+          ...ends,
+          ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+        },
+      };
+      return canResolveConnection(request) ? request : null;
+    },
+    [
+      canConnect,
+      canResolveConnection,
+      defaultEdgeOptions.type,
+      normalizeConnection,
+      onResolveConnection,
+      pinCompatibility,
+      pinConversion,
+      readOnly,
+    ],
+  );
+
   // A pin's centre in flow coordinates: its measured handle, else the middle of its node's side.
   const pinFlowPoint = useCallback(
     (nodeId: string, pinId: string, direction: "in" | "out") => {
@@ -2204,6 +2284,7 @@ function GraphEditorCanvas({
           outY: estimatedOutPinCenterY(paletteNode, outPinId),
         },
         snapGrid: nodeSnapGrid,
+        view: canvasViewInFlow(wrapperRef.current, screenToFlowPosition) ?? undefined,
       });
       const converter = paletteCanvasNode(
         paletteNode,
@@ -2246,6 +2327,7 @@ function GraphEditorCanvas({
       nodeSnapGrid,
       pinCompatibility,
       pinFlowPoint,
+      screenToFlowPosition,
     ],
   );
 
@@ -2259,6 +2341,12 @@ function GraphEditorCanvas({
       const converted = conversionFor({ source, sourceHandle, target, targetHandle });
       if (converted) {
         insertConversion(converted);
+        return;
+      }
+      // The host makes the wire itself, after asking if it needs to.
+      const resolvable = resolvableFor({ source, sourceHandle, target, targetHandle });
+      if (resolvable) {
+        onResolveConnection?.(resolvable);
         return;
       }
       const sourceNode = graphStateRef.current.nodes.find(
@@ -2323,6 +2411,8 @@ function GraphEditorCanvas({
       flushEmissions,
       insertConversion,
       noteReplacedWire,
+      onResolveConnection,
+      resolvableFor,
       queueEmission,
       singleExecOutputOnConnect,
     ],
@@ -2564,11 +2654,12 @@ function GraphEditorCanvas({
     valueDragRef.current = { move: moveValueDrag, drop: dropValueNode, end: clearValueDropPreview };
   });
 
-  // A dragged or tapped connection: a plain wire, or one the host bridges with a converter node.
+  // A dragged or tapped connection: a plain wire, one the host bridges with a converter node, or one it makes by
+  // changing a node.
   const isValidConnection = useCallback(
     (connection: Connection | Edge) =>
-      isDirectConnection(connection) || conversionFor(connection) !== null,
-    [conversionFor, isDirectConnection],
+      isDirectConnection(connection) || conversionFor(connection) !== null || resolvableFor(connection) !== null,
+    [conversionFor, isDirectConnection, resolvableFor],
   );
 
   // The conversion label for a wire dragged from one pin over another (either may be the output), or null.

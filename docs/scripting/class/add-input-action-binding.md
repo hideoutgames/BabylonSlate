@@ -11,7 +11,7 @@ Adds a key binding to an Input Action while the game runs.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Input Action | InputType | The Input Action asset to add the binding to. |
+| Input Action | InputType | The Input Action asset to add the binding to. The pin's dropdown lists only Input Action assets. |
 | Key | Key | The key, mouse button or gamepad control to bind. |
 | Binding Options | InputBinding | Optional modifiers (Shift, Ctrl, Alt, Meta) for the new binding. Its other fields are ignored. |
 

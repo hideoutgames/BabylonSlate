@@ -52,6 +52,7 @@ export * from "./skybox-creator-payload";
 export * from "./audio-reverb";
 export * from "./collision-2d";
 export * from "./sprite-payload";
+export * from "./texture-sprite";
 export * from "./sprite-animation-payload";
 export * from "./tileset-payload";
 export * from "./tileset-terrain";

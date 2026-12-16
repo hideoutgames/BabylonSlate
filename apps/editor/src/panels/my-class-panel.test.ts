@@ -5,6 +5,7 @@ import {
   createText3DComponent,
 } from "@haptic/core";
 import { ensureEventNodeOnGraph } from "../lib/class-members";
+import { commitLogicGraph } from "../lib/logic-graph-document";
 import {
   blueprintTreeNodes,
   membersForGraph,
@@ -17,6 +18,21 @@ const membersOfKind = (
 ): MyClassMember[] => members.filter((member) => member.kind === kind);
 
 describe("My Class members", () => {
+  it("names an Event Input row after the Input picked on its node, from the graph that pick commits", () => {
+    // A pin pick commits only the binding; the commit stores the title it gives the node.
+    const event = (binding: unknown) => ({ id: "event", type: "input.actionEvent", position: { x: 0, y: 0 },
+      data: { title: "Event Input Action", "default:binding": binding } });
+    const name = (binding: unknown, edges: SerializedGraph["edges"] = []) => {
+      const commit = commitLogicGraph("class", {}, { nodes: [event(binding)], edges });
+      if (commit.kind !== "graph") throw new Error("Expected a graph commit");
+      return membersOfKind(membersForGraph(commit.graph), "event")[0]?.name;
+    };
+    expect(name({ Input: { Name: "Jump", Asset: "jump" } })).toBe("Event Jump");
+    expect(name({ Input: { Name: "", Asset: "" } })).toBe("Event Input Action");
+    expect(name({ Input: { Name: "Jump", Asset: "jump" } },
+      [{ id: "w", source: "make", sourceHandle: "out", target: "event", targetHandle: "binding" }])).toBe("Event Input Action");
+  });
+
   it("lists the event nodes a graph declares", () => {
     const graph: SerializedGraph = {
       nodes: [
@@ -224,6 +240,28 @@ describe("My Class members", () => {
     });
     const health = tree.find((row) => row.label === "Health");
     expect(health?.trailing).toBeTruthy();
+  });
+
+  it("marks Soft asset and Class variables, own and inherited, with the dashed pin mark", () => {
+    const members = membersForGraph(
+      { nodes: [], edges: [], members: [
+        { id: "var-soft", kind: "variable", name: "Soft Cue", typeId: "asset", typeClassId: "Audio", loading: "soft" },
+        { id: "var-hard", kind: "variable", name: "Hard Cue", typeId: "asset", typeClassId: "Audio" },
+        // Loading means nothing on a value that is not a reference.
+        { id: "var-count", kind: "variable", name: "Count", typeId: "int", loading: "soft" },
+      ] },
+      { parentClass: "HeroBase", parentGraphs: { HeroBase: { nodes: [], edges: [], members: [
+        { id: "var-boss", kind: "variable", name: "Boss", typeId: "class", typeClassId: "Enemy", loading: "soft" },
+      ] } } },
+    );
+    const soft = (name: string) => members.find((row) => row.name === name)?.soft === true;
+    expect(["Soft Cue", "Hard Cue", "Count", "Boss"].map(soft)).toEqual([true, false, false, true]);
+    const tree = blueprintTreeNodes(members, new Set(), { parentClass: "HeroBase" });
+    // The row's icon is the pin glyph drawn Soft, as the variable's pins are.
+    const softMark = (label: string) =>
+      (tree.find((entry) => entry.label === label)?.icon as { props?: { soft?: boolean } } | undefined)?.props?.soft === true;
+    expect(softMark("Soft Cue")).toBe(true);
+    expect(softMark("Hard Cue")).toBe(false);
   });
 
   it("lists an overridden parent custom event from the child canvas node", () => {

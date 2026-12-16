@@ -13,7 +13,8 @@ const wire = (id: string, from: string, to: string) => {
   return { id, source, sourceHandle, target, targetHandle };
 };
 
-function rows(graph: SerializedGraph, nodeId: string, updateNodeData: (patch: Record<string, unknown>) => void = () => {}) {
+function rows(graph: SerializedGraph, nodeId: string, updateNodeData: (patch: Record<string, unknown>) => void = () => {},
+  pickerAssets: ReadonlyArray<{ guid: string; name: string; type: string }> = []) {
   const hydrated = hydrateSerializedGraphForEditor(graph, registry);
   const env = {
     graph: hydrated,
@@ -23,7 +24,7 @@ function rows(graph: SerializedGraph, nodeId: string, updateNodeData: (patch: Re
       dataAssets: [],
       enumMembers: {},
       objectClassEntries: [],
-      pickerAssets: [],
+      pickerAssets,
       typeCatalog: { enums: [], structures: [], dataDefinitions: [] },
       typeSchemas: { enums: {}, structs: {} },
     },
@@ -122,5 +123,19 @@ describe("Inspector Preload Class row of Spawn Actor", () => {
   it("is not offered on Spawn Actor Deferred", () => {
     expect(rows({ nodes: [spawn("actor.deferredSpawn", { "default:classId": "Guard" })], edges: [] }, "spawn").sections.spawn)
       .toEqual([]);
+  });
+});
+
+describe("Inspector Input pin rows", () => {
+  const inputAssets = [{ guid: "jump", name: "Jump", type: "InputAction" }, { guid: "move", name: "Move", type: "InputAxis" }];
+  const inputOptions = (type: string) => {
+    const row = rows({ nodes: [node("n", type)], edges: [] }, "n", () => {}, inputAssets).pinDefaults.find((entry) => entry.label === "Input" || entry.label.startsWith("Input "));
+    return row?.kind === "enum" ? row.options.map((option) => option.value) : undefined;
+  };
+
+  it("list only the asset type a typed binding node takes, and both elsewhere", () => {
+    expect(inputOptions("input.addActionBinding")).toEqual(["", "jump"]);
+    expect(inputOptions("input.removeAxisBinding")).toEqual(["", "move"]);
+    expect(inputOptions("input.resetInput")).toEqual(["", "jump", "move"]);
   });
 });

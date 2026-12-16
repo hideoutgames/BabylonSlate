@@ -60,7 +60,7 @@ const CUE: GraphClassMember = {
   name: "Cue",
   typeId: "asset",
   typeClassId: "Audio",
-  loading: "hard",
+  loading: "soft",
   defaultValue: "audio-1",
 };
 const SCORES: GraphClassMember = {

@@ -24,12 +24,14 @@ export function pinShapeForContainer(
 
 /**
  * The glyph for a pin or variable type. Array and Map draw Tabler's layout list and layout grid as published: the
- * outline unplugged, the filled icon once `connected`.
+ * outline unplugged, the filled icon once `connected`. A `soft` circle (a Soft, Load On Demand, asset or Class
+ * reference) has a dashed outline, and once `connected` its fill sits inside that dashed ring; other shapes ignore it.
  */
 export function PinShapeGlyph({
   shape,
   connected = false,
   outlined = true,
+  soft = false,
   color,
   size,
   className,
@@ -40,6 +42,8 @@ export function PinShapeGlyph({
   connected?: boolean;
   /** A filled circle keeps its outline in its own colour, so it stays the size of the hollow one; list chrome turns it off for plain marks. */
   outlined?: boolean;
+  /** A Soft (Load On Demand) reference: a circle draws a dashed outline. */
+  soft?: boolean;
   color?: string;
   size?: string | number;
   className?: string;
@@ -69,15 +73,20 @@ export function PinShapeGlyph({
   const square = shape === "square";
   const side = square ? `calc(${styleSize} * 0.82)` : shape === "reference" ? `calc(${styleSize} * 0.6)` : styleSize;
   const shade = square ? squareShade(color) : undefined;
+  const dashed = soft && shape === "circle";
   return (
     <span
       className={cn(
         "block",
-        connected && !outlined && !square ? "" : "border-2",
+        connected && !outlined && !square && !dashed ? "" : "border-2",
+        // Plugged in, the fill stops short of the dashed ring so the ring still shows.
+        dashed && "border-dashed",
+        dashed && connected && "p-px",
         shape === "diamond" || shape === "reference" ? "rotate-45 rounded-sm" : square ? "rounded-sm" : "rounded-full",
         className,
       )}
       data-pin-shape={shape}
+      data-pin-soft={dashed ? "true" : undefined}
       data-pin-connected={connected ? "true" : "false"}
       data-testid={testId}
       data-icon={dataIcon}
@@ -85,7 +94,10 @@ export function PinShapeGlyph({
       style={{
         width: side,
         height: side,
-        background: connected ? color : (shade ?? "transparent"),
+        // Longhands for a dashed circle, so its fill can stop at the content box inside the ring.
+        ...(dashed
+          ? { backgroundColor: connected ? color : "transparent", backgroundClip: "content-box" }
+          : { background: connected ? color : (shade ?? "transparent") }),
         borderColor: square && connected ? shade : color,
       }}
     />

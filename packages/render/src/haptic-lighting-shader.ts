@@ -971,7 +971,7 @@ vec3 hapticRadiance(vec3 P, vec3 N, vec3 V, float alpha) {
 
 /** The block's fragment code: its four outputs (declared zero) from the surface inputs. Arguments are GLSL expressions. */
 export function hapticLightingGlsl(input: {
-  worldPosition: string; worldNormal: string; normal: string; cameraPosition: string;
+  worldPosition: string; worldNormal: string; normal: string; cameraPosition: string; viewDirection: string;
   baseColor: string; metallic: string; specular: string; roughness: string; environmentInfluence: string;
 }, output: { diffuseDirect: string; specularDirect: string; diffuseIndirect: string; specularIndirect: string }): string {
   return `vec3 hapticN = normalize(${input.normal});
@@ -980,7 +980,8 @@ vec3 hapticGeometricN = normalize(${input.worldNormal}.xyz);
 if (!gl_FrontFacing) { hapticN = -hapticN; hapticGeometricN = -hapticGeometricN; }
 #endif
 vec3 hapticP = ${input.worldPosition}.xyz;
-vec3 hapticV = normalize(${input.cameraPosition} - hapticP);
+// The view vector the graph's View Direction and Fresnel read (\`hapticViewVector\`): parallel under an orthographic camera.
+vec3 hapticV = normalize(${input.viewDirection});
 float hapticInfluence = clamp(${input.environmentInfluence}, 0.0, 1.0);
 #ifdef HAPTIC_CEL
 // CEL lights in display space; the Material's display conversion encodes this back to the same colour.

@@ -81,7 +81,6 @@ import { mapCanvasPointer } from "./pick-coords";
 import { meshNamesInCanvasRect } from "./two-d";
 import { overlayMarqueeMeetsVisible, overlayTapActor } from "./overlay-pick";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
-import { fitOrthographicDepthBeforeRender } from "./ortho-depth-fit";
 import { configureOverlayRenderingGroups, RENDERING_GROUP } from "./sorting";
 
 import type { CreateEngineOptions, EditorTools } from "./create-engine-types";
@@ -147,8 +146,6 @@ export function createEditorViewportTools({
   scene.activeCamera?.dispose();
   const cameraController = createEditorCamera(scene, { mode, scheduler });
   onRollback(() => cameraController.dispose());
-  // A 2D overlay's Z-Order only orders its draws: the planes hold every actor, whatever its Z-Order (as Play's layers).
-  if (options.overlayTransformBox) onRollback(fitOrthographicDepthBeforeRender(scene, () => cameraController.camera));
   let previewGameCamera = false;
   const grid = createEditorGrid(scene, {
     mode,

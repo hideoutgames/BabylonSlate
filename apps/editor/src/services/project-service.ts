@@ -782,6 +782,12 @@ export class ProjectService {
     this.projectPlugins.setEnginePluginStorage(storage);
   }
 
+  /** Rediscovers plugins over the current engine plugin storage, after the bundled catalog loads again. */
+  async reloadEnginePlugins(): Promise<void> {
+    await this.projectPlugins.sync();
+    this.emitRegistryChange();
+  }
+
   setEngineExtensionStorage(storage: ProjectStorage): void {
     this.engineExtensionStorage = storage;
     this.projectPlugins.setEngineExtensionStorage(storage);

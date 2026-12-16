@@ -25,6 +25,10 @@ The **Preview** shows the image with a crosshair at the pivot and its collision 
 
 The [Sprite](../components/sprite.md) component has **Asset**, **Sorting Layer** and **Order In Layer**. It works in scenes and in Scene Layers. See [2D](index.md) for draw order.
 
+## Show a Texture from a script
+
+To show an image without making a Sprite asset, convert its Texture with [Convert To Sprite](../scripting/class/convert-to-sprite.md) and pass the result to Set Sprite on the Sprite component. Dropping a Texture wire on Set Sprite's input adds the node for you. The sprite shows the whole image as a new Sprite of that Texture would: pivot at the centre, one collision box over the image and the project's **Pixels Per Unit**. Make a Sprite asset when you want your own pivot or collision.
+
 ## Make a Sprite Animation
 
 1. Import each frame as its own Texture, or the whole sprite sheet as one Texture.

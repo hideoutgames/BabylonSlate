@@ -4,7 +4,6 @@ import {
   DEFAULT_CAMERA_NEAR_CLIP,
   UNITS_PER_METRE,
   cameraViewFromLens,
-  deprojectCursorRay,
   deprojectViewRay,
   layerComponentCanvasToLayer,
   layerComponentRayHit,
@@ -19,8 +18,10 @@ import {
   sceneLayerCanvasToLayer,
   sceneLayerViewBounds,
   DEFAULT_LAYER_CAMERA_STATE,
+  TWO_D_Z_ORDER_LIMIT,
   WORLD_LAYER_CAMERA_DISTANCE,
-  WORLD_LAYER_CAMERA_FAR_CLIP,
+  cameraFitsTwoDDepth,
+  withTwoDDepthReach,
   type DrawnCameraView,
   type LayerCameraState,
   type SerializedScene,
@@ -221,14 +222,24 @@ export class RuntimeCamera implements RuntimeSubsystem {
    */
   private possessedCameraRay(camera: Actor, component: ActorComponent, point: { x: number; y: number }) {
     const canvas = this.host.overlay().canvasSize();
+    return deprojectViewRay(point, canvas, this.possessedCameraView(camera, component));
+  }
+
+  /**
+   * The possessed camera's view: as Play last drew it, else its Camera component's pose and lens at the canvas's
+   * aspect. An orthographic camera in a 2D Scene draws with planes fitted to the content, so its rays reach every
+   * Z-Order within `TWO_D_Z_ORDER_LIMIT` (`withTwoDDepthReach`) whatever its Near Clip and Far Clip.
+   */
+  private possessedCameraView(camera: Actor, component: ActorComponent): CameraView {
     const drawn = this.drawnView;
-    if (drawn && drawn.slotId === this.possessedSlotId) return deprojectViewRay(point, canvas, drawn);
+    const projection = component.getVariable("projectionMode");
+    const fitted = cameraFitsTwoDDepth(this.host.playScene()?.viewportMode, projection);
+    if (drawn && drawn.slotId === this.possessedSlotId) return fitted ? withTwoDDepthReach(drawn) : drawn;
+    const canvas = this.host.overlay().canvasSize();
     const findActor = (guid: string) => this.host.world().findActor(guid);
     const pose = componentWorldTransform(component, findActor) ?? actorChainWorldTransform(camera, findActor) ?? camera.transform;
-    const projection = component.getVariable("projectionMode");
-    return deprojectCursorRay(point, canvas, {
-      position: pose.position,
-      rotation: pose.rotation,
+    const view = cameraViewFromLens({
+      position: pose.position, rotation: pose.rotation,
       lens: {
         projectionMode: projection === "orthographic" ? "orthographic" : "perspective",
         fieldOfView: Number(component.getVariable("fieldOfView") ?? 60),
@@ -236,7 +247,8 @@ export class RuntimeCamera implements RuntimeSubsystem {
         nearClip: Number(component.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP),
         farClip: Number(component.getVariable("farClip") ?? DEFAULT_CAMERA_FAR_CLIP),
       },
-    });
+    }, canvas.width / Math.max(1, canvas.height));
+    return fitted ? withTwoDDepthReach(view) : view;
   }
 
   /** A ray from the camera in view through `point`, in game view CSS pixels. */
@@ -300,12 +312,6 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   /**
-   * The ray through `screen` from the Scene's Layer Camera: the point under it
-   * on the XY plane (Layer Camera Width × Height widened to the canvas aspect,
-   * then the camera's zoom, roll and centre, as Play draws it), cast along +Z
-   * from the camera's depth to its far clip.
-   */
-  /**
    * The half-height an orthographic camera with `orthographicSize` shows, as the renderer frames it: the authored size,
    * or its pixel-matched view's (`pixelMatchedView`).
    */
@@ -339,20 +345,32 @@ export class RuntimeCamera implements RuntimeSubsystem {
     return { width: view.width * zoom, height: view.height * zoom };
   }
 
+  /**
+   * The ray through `screen` from the Scene's Layer Camera: the point under it on the XY plane (Layer Camera Width ×
+   * Height widened to the canvas aspect, then the camera's zoom, roll and centre, as Play draws it), cast along +Z
+   * across the whole supported Z-Order range, world Z −`TWO_D_Z_ORDER_LIMIT` … `TWO_D_Z_ORDER_LIMIT`, so it starts
+   * behind the camera's own depth.
+   */
   private layerCameraRay(screen: { x: number; y: number }) {
     const canvas = this.host.overlay().canvasSize();
     const bounds = this.layerCameraViewBounds();
     const point = sceneLayerCanvasToLayer(screen.x, screen.y, canvas.width, canvas.height, bounds, this.layerCameraState());
+    // The Layer Camera's planes are fitted to the content (`ortho-depth-fit.ts`): its ray reaches every Z-Order the
+    // fit keeps apart (`withTwoDDepthReach`).
     return {
-      origin: { x: point.x, y: point.y, z: -WORLD_LAYER_CAMERA_DISTANCE },
-      end: { x: point.x, y: point.y, z: WORLD_LAYER_CAMERA_FAR_CLIP - WORLD_LAYER_CAMERA_DISTANCE },
+      origin: { x: point.x, y: point.y, z: -TWO_D_Z_ORDER_LIMIT },
+      end: { x: point.x, y: point.y, z: TWO_D_Z_ORDER_LIMIT },
       direction: { x: 0, y: 0, z: 1 },
     };
   }
 
-  /** A 2D world has no depth to cast along: the colliders containing the Layer Camera's point answer. */
-  private layerCameraOverlap(ray: ReturnType<RuntimeCamera["layerCameraRay"]>, channel?: string) {
-    const point = { x: ray.origin.x, y: ray.origin.y, z: 0 };
+  /**
+   * A 2D world has no depth to cast along: the colliders containing the Layer Camera's point answer, as seen from the
+   * Layer Camera's position.
+   */
+  private layerCameraOverlap(layer: ReturnType<RuntimeCamera["layerCameraRay"]>, channel?: string) {
+    const point = { x: layer.origin.x, y: layer.origin.y, z: 0 };
+    const ray = { origin: { x: point.x, y: point.y, z: -WORLD_LAYER_CAMERA_DISTANCE }, direction: layer.direction };
     const overlap = this.host.physics().main.sphereOverlap(point, 0, { channel });
     const actorId = overlap.actorIds[0];
     if (!actorId) {
@@ -376,40 +394,23 @@ export class RuntimeCamera implements RuntimeSubsystem {
    * `deprojectViewRay` through it is the ray Project Cursor To Scene casts.
    */
   currentView(): CameraView {
-    const canvas = this.host.overlay().canvasSize();
     const camera = this.cameraActor();
     const component = camera ? liveCameraComponent(camera) : null;
-    if (camera && component) {
-      const drawn = this.drawnView;
-      if (drawn && drawn.slotId === this.possessedSlotId) return drawn;
-      const findActor = (guid: string) => this.host.world().findActor(guid);
-      const pose = componentWorldTransform(component, findActor) ?? actorChainWorldTransform(camera, findActor) ?? camera.transform;
-      const projection = component.getVariable("projectionMode");
-      return cameraViewFromLens({
-        position: pose.position, rotation: pose.rotation,
-        lens: {
-          projectionMode: projection === "orthographic" ? "orthographic" : "perspective",
-          fieldOfView: Number(component.getVariable("fieldOfView") ?? 60),
-          orthographicSize: this.orthographicHalfHeight(Number(component.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE)),
-          nearClip: Number(component.getVariable("nearClip") ?? DEFAULT_CAMERA_NEAR_CLIP),
-          farClip: Number(component.getVariable("farClip") ?? DEFAULT_CAMERA_FAR_CLIP),
-        },
-      }, canvas.width / Math.max(1, canvas.height));
-    }
+    if (camera && component) return this.possessedCameraView(camera, component);
     // The Layer Camera: its view (Width × Height fitted to the canvas, over its zoom), rolled, at its location.
     const bounds = this.layerCameraViewBounds();
     const state = this.layerCameraState();
     const zoom = state.zoom > 0 ? state.zoom : 1;
     const half = (state.rotation * Math.PI) / 360;
-    return {
+    return withTwoDDepthReach({
       position: { x: state.x, y: state.y, z: -WORLD_LAYER_CAMERA_DISTANCE },
       rotation: { x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) },
       projection: "orthographic",
       scaleX: (2 * zoom) / Math.max(1e-9, bounds.width),
       scaleY: (2 * zoom) / Math.max(1e-9, bounds.height),
       offsetX: 0, offsetY: 0,
-      near: 0, far: WORLD_LAYER_CAMERA_FAR_CLIP,
-    };
+      near: 0, far: 0,
+    });
   }
 
   /** The ray through `point` (game view CSS pixels) from the view the main Scene is drawn through. */

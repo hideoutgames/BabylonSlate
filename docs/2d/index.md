@@ -53,6 +53,8 @@ While **Pixel-Perfect Mode** is on, the **Scene** viewport in 2D draws at your s
 ## Draw order
 
 - **Z-Order** sets depth. An actor with a higher Z-Order is nearer the camera and draws in front.
+- Any whole number works, negative or large. Every 2D view (the 2D viewport, the Layer Camera and orthographic camera actors) draws every Z-Order, wherever the camera sits, so an actor never disappears because of its Z-Order.
+- Between -1,000,000 and 1,000,000, actors one Z-Order apart always draw in order, and Project Cursor To Scene and Project Touch To Scene reach them. Beyond that they still draw, but neighbouring Z-Orders may draw in either order.
 - In a 2D scene or a [Scene Layer](../scenes/scene-layers.md), an actor you place from **Place Actors** or the **Assets** window gets Z-Order 0. A copy you paste, duplicate or drag from the **Outliner** onto the viewport keeps the Z-Order of its original.
 - To stack new actors instead, set **Stack New 2D Actors** in **Engine Settings > Viewport** to **Scenes Only**, **Scene Layers Only** or **Both** (default **Disabled**). There, every actor you place, drag in, paste or duplicate goes one Z-Order above the highest actor that draws (Sprites, Tilemaps, meshes, text, particles and 2D elements), so it appears on top; several at once stack in order. Cameras and lights do not count.
 - In both cases X and Y are kept, actors inside a pasted or duplicated group keep their offsets from their parent, and Camera actors keep their depth, since it is their distance from the scene.

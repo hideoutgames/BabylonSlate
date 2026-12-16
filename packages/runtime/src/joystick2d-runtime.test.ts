@@ -3,6 +3,8 @@ import { createActor, createDefaultScene, createDefaultSceneLayer, joystick2DVal
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
+import { createDefaultNodeRegistry, JOYSTICK_2D_MOVEMENT_VECTOR_NODE_ID } from "@haptic/scripting-nodes";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 
 it("realizes a joystick with its component transform, independent materials, and axis configuration in the layer", () => {
   const hud = createDefaultSceneLayer();
@@ -41,15 +43,15 @@ describe("Movement Vector 2D", () => {
     }`,
   };
 
-  async function joystickRuntime(properties: Record<string, unknown> = {}) {
+  async function joystickRuntime(properties: Record<string, unknown> = {}, script: CompiledScript = reader) {
     const hud = createDefaultSceneLayer();
-    hud.actors = [createActor("controls", "Controls", { classId: "StickReader", components: [{
+    hud.actors = [createActor("controls", "Controls", { classId: script.classId, components: [{
       id: "stick", classId: "2DJoystickComponent", parentId: null,
       transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, properties,
     }] })];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
       playScene: createDefaultScene(), sceneLayerLibrary: { hud }, inputAssets: [MOVE] });
-    await runtime.loadScripts([reader]);
+    await runtime.loadScripts([script]);
     runtime.realizePlayWorld();
     runtime.start();
     const layer = runtime.createSceneLayer("hud", 0)!;
@@ -120,5 +122,47 @@ describe("Movement Vector 2D", () => {
       runtime.tick();
       expect(vector()).toEqual({ x: 0, y: 0 });
     } finally { runtime.stop(); }
+  });
+
+  describe("read from the actor with Get 2D Joystick Movement Vector", () => {
+    const registry = createDefaultNodeRegistry();
+    const own = (name: string) => ({ variableName: name, typeId: "vec2", implicitSelf: true });
+    /** Begin Play stores the stick in First; each Event Tick stores it in Direct, and an unwired Target's in Nobody. */
+    const graphReader = compileClassScript({
+      registry, classId: "GraphStickReader", parentClassId: "SceneLayerActor",
+      variables: ["First", "Direct", "Nobody"].map((name) => ({ name, type: "vec2", defaultValue: { x: 9, y: 9 } })),
+      graph: { id: "event-graph", kind: "event", nodes: [
+        graphNode(registry, "begin", "flow.event.beginPlay"),
+        graphNode(registry, "tick", "flow.event.tick"),
+        graphNode(registry, "self", "actor.getSelf"),
+        graphNode(registry, "read", JOYSTICK_2D_MOVEMENT_VECTOR_NODE_ID),
+        graphNode(registry, "unwired", JOYSTICK_2D_MOVEMENT_VECTOR_NODE_ID),
+        graphNode(registry, "first", "variables.set", own("First")),
+        graphNode(registry, "direct", "variables.set", own("Direct")),
+        graphNode(registry, "nobody", "variables.set", own("Nobody")),
+      ], edges: [
+        wire("self", "out", "read", "target"),
+        wire("begin", "execOut", "first", "execIn"),
+        wire("read", "out", "first", "value"),
+        wire("tick", "execOut", "direct", "execIn"),
+        wire("read", "out", "direct", "value"),
+        wire("direct", "execOut", "nobody", "execIn"),
+        wire("unwired", "out", "nobody", "value"),
+      ] },
+    });
+
+    it("equals the component's Movement Vector 2D in Event Tick of the same tick, and is zero before its first tick and without a Target", async () => {
+      const { runtime, actor, push, vector } = await joystickRuntime({}, graphReader);
+      try {
+        expect(actor.getVariable("First")).toEqual({ x: 0, y: 0 });
+        const pushed = joystick2DValue(45, 60, parseJoystick2DProperties({}));
+        push(pushed.x, pushed.y);
+        expect(vector()).toEqual({ x: pushed.x, y: pushed.y });
+        expect(actor.getVariable("Direct")).toEqual(vector());
+        push(0.8, -0.2);
+        expect(actor.getVariable("Direct")).toEqual({ x: 0.8, y: -0.2 });
+        expect(actor.getVariable("Nobody")).toEqual({ x: 0, y: 0 });
+      } finally { runtime.stop(); }
+    });
   });
 });

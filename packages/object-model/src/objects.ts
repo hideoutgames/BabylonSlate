@@ -807,6 +807,9 @@ export class ActorComponent extends EngineObject {
   }
 
   override setVariable(name: string, value: unknown): void {
+    // A placed component's asset stub mirrors its authored `assetGuid`, and drawing and physics read the stub first:
+    // every write of the variable (Set Sprite or Set Mesh, a Save Game load, its rollback) moves the stub with it.
+    if (name === "assetGuid") this.assetGuid = typeof value === "string" && value.length > 0 ? value : null;
     if (this.materialObjectClass) {
       if (name === "materialObject") return;
       if (name === "materialGuid" && value !== super.getVariable(name)) {

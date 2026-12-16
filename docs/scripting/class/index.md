@@ -745,6 +745,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event Input Axis](event-input-axis.md) | Runs when a chosen Input Axis moves away from zero, stays active or returns to zero. |
 | [Export Input Bindings](export-input-bindings.md) | Returns the player's binding changes as text that can be saved. |
 | [Find Touch](find-touch.md) | Returns the touch with a given finger number this tick. |
+| [Get 2D Joystick Movement Vector](get-2d-joystick-movement-vector.md) | Returns where a placed 2D Joystick's stick is pushed, read straight from its actor. |
 | [Get Cursor Position](get-cursor-position.md) | Returns the pointer position over the game view. |
 | [Get Device Motion](get-device-motion.md) | Returns how the phone or tablet is tilted, moving and turning. |
 | [Get Input Bindings](get-input-bindings.md) | Returns the current bindings of an Input Action or Input Axis. |
@@ -905,6 +906,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Capture Render Target](capture-render-target.md) | Requests one capture from a Render Target Capture actor. |
 | [Recapture Reflection Probes](recapture-reflection-probes.md) | Recaptures every Reflection Probe in the play world. |
+| [Convert To Sprite](convert-to-sprite.md) | Turns a Texture into a Sprite value, so Set Sprite can show the whole image without a Sprite asset. |
 | [Get Capture Actors](get-capture-actors.md) | Returns the list of actors that a capture is limited to. |
 | [Get Capture Enabled](get-capture-enabled.md) | Returns whether a Render Target Capture actor is allowed to capture. |
 | [Get Capture Every Frame](get-capture-every-frame.md) | Returns whether a Render Target Capture actor updates every frame. |

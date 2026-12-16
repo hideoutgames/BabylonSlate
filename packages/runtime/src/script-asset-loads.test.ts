@@ -84,8 +84,8 @@ describe("component asset properties a script sets before their asset loads", ()
       expect(readBack()).toBe("wobble");
       expect(preloads().map((entry) => entry.assetGuids)).toEqual([["wobble"]]);
       expect(logs("warning")).toEqual([
-        'Material "Wobble" was not loaded with this Class; it applies to Material on 2D Post Processing Panel of actor "Frame" ' +
-        "when loaded. Set the variable to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
+        'Material "Wobble" is Soft (Load On Demand) and was not loaded with this Class; it applies to Material on 2D Post Processing Panel of actor "Frame" ' +
+        "when loaded. Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
       ]);
       // The same write again, every tick, starts nothing more and warns no more.
       set("wobble");
@@ -187,6 +187,106 @@ describe("component asset properties a script sets before their asset loads", ()
   });
 });
 
+describe("Set Sprite with a Texture converted by Convert To Sprite", () => {
+  /** A demand-driven session whose world actor's Class sets its Sprite to `ctx.convertTextureToSprite(texture)`. */
+  async function spriteRuntime(ready: readonly string[] = []) {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      preferSoftwarePhysics: true,
+      sessionGeneration: 1,
+      playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero",
+        components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "idle" } }] })] },
+      playSceneGuid: "root",
+      classAssetGuids: { Hero: "hero-class" },
+      assetCatalog: [catalogEntry("idle", "Idle", "Sprite"), catalogEntry("hero-art", "Hero Art", "Texture"),
+        catalogEntry("mirror", "Mirror", "RenderTargetTexture")],
+      onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts([{
+      assetGuid: "hero-class", classId: "Hero", parentClassId: "Actor", anchors: [],
+      source: 'export function show(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "sprite"), "assetGuid", ctx.convertTextureToSprite(ctx.args.texture)); }',
+      entryPoints: [{ name: "show", event: "show", isAsync: false }],
+    }]);
+    runtime.setAssetLoadStates(["idle", ...ready].map((guid) => ({ guid, state: "ready" as const })));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    runtime.tick();
+    const hero = runtime.getWorld().findActor("hero")!;
+    const sprite = hero.components.find((entry) => entry.classId === "SpriteComponent")!;
+    const show = (texture: string) => runtime.invokeScriptEvent("Hero", "show", hero, { texture });
+    const preloads = () => commands.flatMap((command) => command.type === "assetPreload" ? [command.assetGuids] : []);
+    const assigned = () => commands.flatMap((command) => command.type === "assignMesh" && command.meshKind === "sprite" ? [command.meshAssetGuid] : []);
+    const logs = (severity: string) => commands.flatMap((command) => command.type === "log" && command.severity === severity ? [command.message] : []);
+    const load = (guid: string) => {
+      const request = commands.find((command) => command.type === "assetPreload" && command.assetGuids.includes(guid)) as
+        Extract<CommandMessage, { type: "assetPreload" }>;
+      runtime.setAssetLoadStates([{ guid, state: "ready" }]);
+      runtime.notifyAssetPreloadResult({ preloadId: request.preloadId, success: true });
+    };
+    return { runtime, sprite, show, preloads, assigned, logs, load };
+  }
+
+  it("shows a loaded Texture at once: the Sprite becomes the texture-backed value and the quad is reassigned", async () => {
+    const { runtime, sprite, show, preloads, assigned, logs } = await spriteRuntime(["hero-art"]);
+    try {
+      show("hero-art");
+      runtime.tick();
+      expect(sprite.getVariable("assetGuid")).toBe("texture-sprite:hero-art");
+      expect(assigned().at(-1)).toBe("texture-sprite:hero-art");
+      expect(preloads()).toEqual([]);
+      expect(logs("warning")).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
+  it("loads the Texture, not a Sprite, when its owner did not load it, then shows it", async () => {
+    const { runtime, sprite, show, preloads, assigned, logs, load } = await spriteRuntime();
+    try {
+      show("hero-art");
+      runtime.tick();
+      expect(sprite.getVariable("assetGuid")).toBe("idle");
+      expect(preloads()).toEqual([["hero-art"]]);
+      expect(logs("warning")).toEqual([
+        'Texture "Hero Art" is Soft (Load On Demand) and was not loaded with this Class; it applies to Sprite on Sprite of actor "Hero" when loaded. ' +
+        "Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
+      ]);
+      load("hero-art");
+      await flush();
+      runtime.tick();
+      expect(sprite.getVariable("assetGuid")).toBe("texture-sprite:hero-art");
+      expect(assigned().at(-1)).toBe("texture-sprite:hero-art");
+    } finally { runtime.stop(); }
+  });
+
+  it("refuses a Texture the game does not include, naming it as a Texture", async () => {
+    const { runtime, sprite, show, preloads, logs } = await spriteRuntime();
+    try {
+      show("missing-art");
+      runtime.tick();
+      expect(sprite.getVariable("assetGuid")).toBe("idle");
+      expect(preloads()).toEqual([]);
+      expect(logs("error")).toEqual([
+        'Texture missing-art is not included in this game, so Sprite on Sprite of actor "Hero" keeps its current value. ' +
+        "Reference it from a Class, Scene or Data asset the game ships, or add its folder to Always Package Folders.",
+      ]);
+    } finally { runtime.stop(); }
+  });
+
+  it("clears the Sprite for no Texture or a Render Target Texture", async () => {
+    const { runtime, sprite, show, preloads } = await spriteRuntime();
+    try {
+      show("mirror");
+      runtime.tick();
+      expect(sprite.getVariable("assetGuid")).toBe("");
+      show("hero-art");
+      show("");
+      runtime.tick();
+      expect(sprite.getVariable("assetGuid")).toBe("");
+      expect(preloads()).toEqual([["hero-art"]]);
+    } finally { runtime.stop(); }
+  });
+});
+
 /**
  * A demand-driven session whose actor runs a graph with a Slot; its Class plays (or stops) a clip there with Play
  * Slot Animation. `swing` and `kick` ship with the game but nothing loaded them.
@@ -254,8 +354,8 @@ describe("Play Slot Animation with a clip its owner did not load", () => {
       expect(play("swing")).toBeGreaterThan(0);
       expect(preloads()).toEqual([["swing"]]);
       expect(logs("warning")).toEqual([
-        'Animation "Swing" was not loaded with its owner; it plays on Animation Graph of actor "Hero" once loaded. ' +
-        "Set the variable to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
+        'Animation "Swing" is Soft (Load On Demand) and was not loaded with its owner; it plays on Animation Graph of actor "Hero" once loaded. ' +
+        "Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
       ]);
       runtime.tick();
       runtime.tick();
@@ -349,9 +449,9 @@ describe("on-demand loads outside Set Variable", () => {
     node = "other-node";
     ctx.setVariableOn(decal, "materialGuid", "mat-b");
     expect(reports.map((report) => [report.severity, report.code, report.location?.nodeId, report.message.split(";")[0]])).toEqual([
-      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Splat" was not loaded with this Class'],
-      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Other" was not loaded with this Class'],
-      ["warning", "runtime.assetLoadOnDemand", "other-node", 'Material "Other" was not loaded with this Class'],
+      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Splat" is Soft (Load On Demand) and was not loaded with this Class'],
+      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Other" is Soft (Load On Demand) and was not loaded with this Class'],
+      ["warning", "runtime.assetLoadOnDemand", "other-node", 'Material "Other" is Soft (Load On Demand) and was not loaded with this Class'],
     ]);
   });
 
@@ -361,7 +461,7 @@ describe("on-demand loads outside Set Variable", () => {
     const ctx = scripts.createContext(actor, 0, 0);
     ctx.spawnDecal("decal-mat", { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
     expect(spawned).toEqual([]);
-    expect(reports[0]!.message).toContain('Material "Splat" was not loaded with this Class; the decal spawns when it is loaded.');
+    expect(reports[0]!.message).toContain('Material "Splat" is Soft (Load On Demand) and was not loaded with this Class; the decal spawns when it is loaded.');
     pending.get("decal-mat")!.resolve();
     await flush();
     expect(spawned).toEqual(["decal-mat"]);

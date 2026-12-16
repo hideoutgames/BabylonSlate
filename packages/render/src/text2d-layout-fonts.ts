@@ -3,7 +3,7 @@ import {
   type OverlayLayoutOptions, type OverlayLayoutText, type Text2DFontCatalog, type Text2DGlyphRequest, type Text2DLayoutFonts, type Text2DMsdfAtlas,
   type Text2DFontMetricsTable,
 } from "@haptic/core";
-import { spriteWorldSize, type SpritePayload } from "@haptic/assets";
+import { resolveSpritePayload, spriteWorldSize, type SpritePayload } from "@haptic/assets";
 import { FontRegistry, type FontAssetEntry } from "./font-registry";
 import { canvasText2DFontSource } from "./text2d-bitmap";
 
@@ -66,12 +66,12 @@ export type EditorOverlayLayoutAssets = Text2DLayoutFontAssets & {
 const DEFAULT_SPRITE_QUAD = spriteWorldSize({ pixelsPerUnit: SCENE_LAYER_PIXELS_PER_UNIT });
 
 /**
- * The quad a Sprite component draws at scale 1 in a Scene Layer, layer units, by Sprite guid: its frame's pixels, one
+ * The quad a Sprite component draws at scale 1 in a Scene Layer, layer units, by Sprite value (`resolveSpritePayload`): its frame's pixels, one
  * design pixel per texel (`spritePixelsPerUnit` in layer space, as `createSpriteComponentMesh` sizes it there), or the
  * default quad without one.
  */
-export function spriteQuadSize(payloads: ReadonlyMap<string, SpritePayload> | undefined, guid: string): { width: number; height: number } {
-  const payload = guid ? payloads?.get(guid) : undefined;
+export function spriteQuadSize(assets: Pick<EditorOverlayLayoutAssets, "spritePayloads" | "texturePixelSizes"> | undefined, guid: string): { width: number; height: number } {
+  const payload = resolveSpritePayload(guid, { spritePayloads: assets?.spritePayloads, textureSize: (texture) => assets?.texturePixelSizes?.get(texture) });
   return payload ? spriteWorldSize({ ...payload, pixelsPerUnit: SCENE_LAYER_PIXELS_PER_UNIT }) : DEFAULT_SPRITE_QUAD;
 }
 
@@ -82,7 +82,7 @@ export function spriteQuadSize(payloads: ReadonlyMap<string, SpritePayload> | un
 export function editorOverlayLayoutOptions(assets: EditorOverlayLayoutAssets | undefined): OverlayLayoutOptions {
   return {
     textureSize: (guid) => assets?.texturePixelSizes?.get(guid),
-    spriteSize: (guid) => spriteQuadSize(assets?.spritePayloads, guid), text: overlayLayoutTextOf(assets),
+    spriteSize: (guid) => spriteQuadSize(assets, guid), text: overlayLayoutTextOf(assets),
   };
 }
 

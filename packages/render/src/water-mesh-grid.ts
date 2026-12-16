@@ -13,6 +13,7 @@ import { sceneWaterQualityDeviceClamp, sceneWaterQualityRevision } from "./rende
 import { sceneBlends } from "./water-mesh-blend-data";
 import { writeRestPositions } from "./water-mesh-rest-data";
 import { L_BUDGET, L_CX, L_CZ, L_EXTENT, L_STEP, L_VERSION, type Surface } from "./water-mesh-surface";
+import { unfittedCameraPlanes } from "./ortho-depth-fit";
 
 /** Dense cells of an axis with `count` cells: the middle half. */
 const denseCells = (count: number) => count - 2 * Math.floor(count / 4);
@@ -186,7 +187,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
       const shift = reach > 1e-6 ? Math.min(reach / 2, half * 0.85) / reach : 0;
       local.x += dx * shift / sx; local.z += dz * shift / sz;
     }
-    extent = Math.max(256 * UNITS_PER_METRE, (camera?.maxZ ?? 1000 * UNITS_PER_METRE) * 1.2);
+    extent = Math.max(256 * UNITS_PER_METRE, (camera ? unfittedCameraPlanes(camera).far : 1000 * UNITS_PER_METRE) * 1.2);
     cx = Math.round(local.x * sx / step) * step / sx; cz = Math.round(local.z * sz / step) * step / sz;
   }
   // Finite layouts depend only on the body and the volume's rotation/scale, so the camera never reshapes them. A blending

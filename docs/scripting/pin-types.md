@@ -20,7 +20,7 @@ Every data pin and variable has a type. A wire connects two pins only when their
 | Transform | A location, rotation and scale. |
 | Object | A live object of a chosen class, or nothing. Choose **Actor** or one of its subclasses as the class to hold an actor. Pins show the class name, such as **Actor** or **Door**. |
 | Class | A class itself rather than an object, such as the class to pass to [Spawn Actor](class/spawn-actor.md). |
-| Asset | An asset of one type, such as an Audio or Material asset. |
+| Asset | An asset of one type, such as an Audio or Material asset. An asset or Class picked on a pin loads with the object that owns the graph. A pin whose value comes from a **Soft (Load On Demand)** variable or field is a dashed circle, filled inside its dashed ring once connected, and its tooltip says **Soft (Load On Demand)**; see [Soft and Hard assets](variables.md#soft-and-hard-assets). |
 | Structure / Data Definition | A record of named fields. See [Structures and Enums](structures-and-enums.md) and [Data](data.md). Ranges and curves are built-in Structures; see [Curves and ranges](curves-and-ranges.md). |
 | Delegate | An event or function to run on an object, such as a custom event bound to an [Event Dispatcher](event-dispatchers.md). Its **Signature** is the inputs it takes. Delegate pins are squares: dark red inside a light red border while unconnected, light red inside a dark red border once connected. Delegate is offered for variables and the inputs and outputs of functions, events, Event Dispatchers and Script Interfaces, not for Structure fields, Data Definitions, Save Games or Blackboard keys. |
 | Pose, Frame | A whole Skeleton pose, or a Sprite Animation frame, passed between the nodes of an [Animation Graph](../assets/animation-graph.md)'s state graphs. A Pose pin shows a figure in a focus frame and a Frame pin a picture, both hollow until wired. Their wires are thick, and they connect only to a pin of the same type. See [Animation Graph Nodes](animation/index.md#poses). |
@@ -44,7 +44,8 @@ A variable can also hold an **Array** or a **Map** of a type, and many nodes hav
 
 Haptic has two kinds of wildcard pin:
 
-- **Generic pins**, on nodes such as [Get Array Item](class/get-array-item.md), [For Each](class/for-each.md) and [Select](class/select.md), take the type of the first wire you connect. The node's other generic pins then use that type too.
+- **Generic pins**, on nodes such as [Get Array Item](class/get-array-item.md), [For Each](class/for-each.md) and [Select](class/select.md), take the type of the first wire you connect. The node's other generic pins then use that type too. Disconnect the wires and they become generic again.
+- [Make Array](class/make-array.md) and [Make Map](class/make-map.md) start generic, but keep their type once you enter values in them, even after you disconnect their wires. Connecting a wire of another type asks before it changes the type and removes values.
 - **Any pins**, such as the **Value** of [Print](class/print.md), accept every type. To turn an Any value back into a typed value, use a Wildcard To node such as [Wildcard To Float](class/wildcard-to-float.md). It returns **Success** and uses **Fallback** when the value has another type. [Wildcard Type Of](class/wildcard-type-of.md) and [Wildcard Is](class/wildcard-is.md) check the type first.
 
 ## Empty references

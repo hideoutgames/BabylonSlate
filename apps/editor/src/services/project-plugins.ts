@@ -28,6 +28,7 @@ import {
 } from "@haptic/assets";
 import type { ExecuteScriptAsset } from "@haptic/core";
 import { pluginRootId } from "../lib/plugin-ui";
+import { bundledPluginsUnavailableMessage, getEnginePluginCatalogProblem } from "../lib/engine-plugins";
 
 export type PluginImportResult =
   | { status: "imported"; descriptor: PluginDescriptor }
@@ -72,6 +73,7 @@ export class ProjectPlugins {
   private pluginDiagnostics: PluginDiagnostic[] = [];
   private pluginOverrides: Record<string, PluginEnableOverride> = {};
   private engineContentWarned = false;
+  private bundledProblemWarned = false;
 
   private readonly host: ProjectPluginsHost;
 
@@ -97,6 +99,7 @@ export class ProjectPlugins {
     this.pluginDescriptorsCurrent = false;
     this.pluginDiagnostics = [];
     this.pluginOverrides = {};
+    this.bundledProblemWarned = false;
   }
 
   /** Export presets scan their selected plugin roots without changing editor mounts. */
@@ -161,6 +164,11 @@ export class ProjectPlugins {
       if (this.enginePluginStorage && !this.engineContentWarned && !enginePlugins.some(isBuiltInPlugin)) {
         this.engineContentWarned = true;
         this.host.pushDiagnostic(ENGINE_CONTENT_UNAVAILABLE_MESSAGE);
+      }
+      const problem = getEnginePluginCatalogProblem();
+      if (this.enginePluginStorage && problem && !this.bundledProblemWarned) {
+        this.bundledProblemWarned = true;
+        this.host.pushDiagnostic(bundledPluginsUnavailableMessage(problem));
       }
     }
     const enabledGuids = new Set(

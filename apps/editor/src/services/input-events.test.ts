@@ -10,7 +10,10 @@ import {
   inputEventPropertyRows,
   variableDefaultPropertyRows,
 } from "../lib/graph-inspector";
+import { patchInspectedGraphNode } from "../lib/data-graph";
+import type { SerializedGraph } from "@haptic/core";
 import {
+  commitLogicGraph,
   collectGraphTypeAssets,
   typeSchemasFromGraphAssets,
 } from "../lib/logic-graph-document";
@@ -128,7 +131,7 @@ describe("input asset graph authoring", () => {
     expect(wired.nodes[0]!.data.valueType).toBe("2d");
   });
 
-  it("edits event assets through a filtered dropdown without a redundant default choice", () => {
+  it("edits event assets through a filtered dropdown whose None clears the choice", () => {
     let patch: Record<string, unknown> = {};
     const assets = inputAssets.map((asset) => ({
       id: asset.guid,
@@ -147,11 +150,21 @@ describe("input asset graph authoring", () => {
     expect(rows).toHaveLength(1);
     const row = rows[0]!;
     if (row.kind !== "enum") throw new Error("Expected input dropdown");
-    expect(row.options.map((option) => option.value)).toEqual(["jump"]);
+    expect(row.options.map((option) => option.value)).toEqual(["", "jump"]);
+    expect(row.options[0]!.label).toBe("None");
     row.onChange("jump");
     expect(patch).toEqual({
       "default:binding": { Input: { Name: "Jump", Asset: "jump" } },
     });
+    // None unsets the Input and keeps the binding's other fields; the refresh then gives the generic title.
+    const chosen = { "default:binding": { Key: "Space", Input: { Name: "Jump", Asset: "jump" } } };
+    const clear = inputEventPropertyRows("input.actionEvent", chosen, (next) => { patch = next; }, assets, false)[0]!;
+    if (clear.kind !== "enum") throw new Error("Expected input dropdown");
+    clear.onChange("");
+    expect(patch).toEqual({ "default:binding": { Key: "Space", Input: { Name: "", Asset: "" } } });
+    const cleared = hydrateSerializedGraphForEditor({ nodes: [{ id: "event", type: "input.actionEvent", position: { x: 0, y: 0 },
+      data: { ...patch, title: "Event Jump", __pins: registry.get("input.actionEvent")!.pins({}) } }], edges: [] }, registry, { inputAssets });
+    expect(cleared.nodes[0]!.data.title).toBe("Event Input Action");
     expect(
       inputEventPropertyRows("input.actionEvent", {}, () => {}, assets, true),
     ).toEqual([]);
@@ -167,6 +180,26 @@ describe("input asset graph authoring", () => {
     if (dimensions.kind !== "enum") throw new Error("Expected dimensions");
     dimensions.onChange("2d");
     expect(patch).toEqual({ valueType: "2d" });
+  });
+
+  it("stores the title an Inspector pick and None give the node, so its Inspector heading follows at once", () => {
+    const assets = inputAssets.map((asset) => ({ id: asset.guid, name: asset.name, type: asset.type }));
+    let graph: SerializedGraph = { nodes: [{ id: "event", type: "input.actionEvent", position: { x: 0, y: 0 },
+      data: { title: "Event Input Action" } }], edges: [] };
+    // The Inspector's dropdown patches the stored node, and the heading reads that node's title.
+    const pick = (guid: string) => {
+      const node = graph.nodes[0]!;
+      const row = inputEventPropertyRows(node.type, node.data, (patch) => {
+        const commit = commitLogicGraph("class", {}, patchInspectedGraphNode(graph, node.id, patch));
+        if (commit.kind !== "graph") throw new Error("Expected a graph commit");
+        graph = commit.graph;
+      }, assets, false)[0]!;
+      if (row.kind !== "enum") throw new Error("Expected input dropdown");
+      row.onChange(guid);
+      return graph.nodes[0]!.data.title;
+    };
+    expect(pick("jump")).toBe("Event Jump");
+    expect(pick("")).toBe("Event Input Action");
   });
 
   it("exposes Key and axis tuning when creating a local Input Binding", () => {

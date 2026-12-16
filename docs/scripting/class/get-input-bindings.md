@@ -10,7 +10,7 @@ Returns the current bindings of an Input Action or Input Axis.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Input | InputType | The Input Action or Input Axis asset to read. |
+| Input | InputType | The Input Action or Input Axis asset to read. Pick it from the pin's dropdown, or wire one. |
 
 ## Outputs
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_CAMERA_NEAR_CLIP,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
   UNITS_PER_METRE,
+  cameraFitsTwoDDepth,
   normalizeRenderTargetCaptureProperties,
   parseSpringArmProperties,
   RENDER_TARGET_CAPTURE_QUALITIES,
@@ -78,6 +79,41 @@ export function cameraPropertyRows(
       1,
       DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
     ), ...(pixelMatched ? { description: PIXEL_MATCHED_SIZE_HINT, status: pixelMatchedSizeStatus(2 * orthographicSize, pixelMatched) } : {}) }]),
+    // An orthographic camera in a 2D Scene fits its planes to the content, so its clip planes do not apply.
+    ...(cameraFitsTwoDDepth(context?.viewportMode, projectionMode) ? [] : clipPlaneRows(actorId, component, update, nearClip, farClip)),
+    {
+      kind: "boolean",
+      id: rowId(actorId, component.id, "attemptPossessViewTarget"),
+      label: "Attempt Possess View Target",
+      value: component.properties.attemptPossessViewTarget === true,
+      defaultValue: false,
+      onChange: (next) => update("attemptPossessViewTarget", next),
+    },
+    ...genericRows(
+      actorId,
+      component,
+      update,
+      new Set([
+        "fieldOfView",
+        "orthographicSize",
+        "projectionMode",
+        "nearClip",
+        "farClip",
+        "attemptPossessViewTarget",
+      ]),
+    ),
+  ];
+}
+
+/** A Camera's Near Clip and Far Clip rows; each must stay on its side of the other. */
+function clipPlaneRows(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  nearClip: number,
+  farClip: number,
+): PropertyRow[] {
+  return [
     {
       kind: "number",
       id: rowId(actorId, component.id, "nearClip"),
@@ -100,27 +136,6 @@ export function cameraPropertyRows(
         if (next > nearClip) update("farClip", next);
       },
     },
-    {
-      kind: "boolean",
-      id: rowId(actorId, component.id, "attemptPossessViewTarget"),
-      label: "Attempt Possess View Target",
-      value: component.properties.attemptPossessViewTarget === true,
-      defaultValue: false,
-      onChange: (next) => update("attemptPossessViewTarget", next),
-    },
-    ...genericRows(
-      actorId,
-      component,
-      update,
-      new Set([
-        "fieldOfView",
-        "orthographicSize",
-        "projectionMode",
-        "nearClip",
-        "farClip",
-        "attemptPossessViewTarget",
-      ]),
-    ),
   ];
 }
 

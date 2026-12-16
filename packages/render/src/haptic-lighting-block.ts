@@ -374,6 +374,8 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     this.registerInput("environmentInfluence", NodeMaterialBlockConnectionPointTypes.Float, true, NodeMaterialBlockTargets.Fragment);
     // A non-metal's reflectance, F0 = 0.08 x Specular; 0.5 (F0 0.04) unconnected.
     this.registerInput("specular", NodeMaterialBlockConnectionPointTypes.Float, true, NodeMaterialBlockTargets.Fragment);
+    // The unit view vector toward the viewer (`ViewVectorBlock`, or the decal projection's): the one the graph reads.
+    this.registerInput("viewDirection", NodeMaterialBlockConnectionPointTypes.Vector3, false, NodeMaterialBlockTargets.Fragment);
     for (const name of ["diffuseDirect", "specularDirect", "diffuseIndirect", "specularIndirect"])
       this.registerOutput(name, NodeMaterialBlockConnectionPointTypes.Color3, NodeMaterialBlockTargets.Fragment);
   }
@@ -391,6 +393,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
   get normal() { return this._inputs[6]!; }
   get environmentInfluence() { return this._inputs[7]!; }
   get specular() { return this._inputs[8]!; }
+  get viewDirection() { return this._inputs[9]!; }
   get diffuseDirect() { return this._outputs[0]!; }
   get specularDirect() { return this._outputs[1]!; }
   get diffuseIndirect() { return this._outputs[2]!; }
@@ -550,6 +553,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
       worldNormal: this.worldNormal.associatedVariableName,
       normal: this.normal.isConnected ? this.normal.associatedVariableName : `${this.worldNormal.associatedVariableName}.xyz`,
       cameraPosition: this.cameraPosition.associatedVariableName,
+      viewDirection: this.viewDirection.associatedVariableName,
       baseColor: this.baseColor.associatedVariableName,
       metallic: this.metallic.associatedVariableName,
       specular: this.specular.isConnected ? this.specular.associatedVariableName : "0.5",

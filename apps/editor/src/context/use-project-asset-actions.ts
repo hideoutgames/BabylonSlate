@@ -18,6 +18,7 @@ import {
 import type { DocumentService } from "../services/document-service";
 import type { ExportGameArtifactOptions } from "../services/export-game-artifact";
 import { deviceScalability } from "../lib/device-render-settings";
+import { ensureEnginePluginStorage } from "../lib/engine-plugins";
 import type { PluginImportOptions, ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
 import type { DocumentActions } from "./document-context-types";
@@ -79,6 +80,12 @@ export function useProjectAssetActions({
     },
     [bump, projectService],
   );
+
+  const reloadEnginePlugins = useCallback(async () => {
+    projectService.setEnginePluginStorage(await ensureEnginePluginStorage());
+    await projectService.reloadEnginePlugins();
+    bump();
+  }, [bump, projectService]);
 
   const readProjectDerivedText = useCallback(async (projectGuid: string, name: string) => {
     const storage = await ensureDerived();
@@ -325,6 +332,7 @@ export function useProjectAssetActions({
       | "deleteProjectPlugin"
       | "exportPlugin"
       | "importPlugin"
+      | "reloadEnginePlugins"
       | "readProjectDerivedText"
       | "writeProjectDerivedText"
       | "retryFailedTextureEncoding"
@@ -353,6 +361,7 @@ export function useProjectAssetActions({
       deleteProjectPlugin,
       exportPlugin,
       importPlugin,
+      reloadEnginePlugins,
       readProjectDerivedText,
       writeProjectDerivedText,
       retryFailedTextureEncoding,
@@ -382,6 +391,7 @@ export function useProjectAssetActions({
       deleteProjectPlugin,
       exportPlugin,
       importPlugin,
+      reloadEnginePlugins,
       readProjectDerivedText,
       writeProjectDerivedText,
       retryFailedTextureEncoding,

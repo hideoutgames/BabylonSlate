@@ -39,6 +39,7 @@ import {
 } from "../lib/plugin-ui";
 import { isBuiltInPlugin, resolveDescriptorEnabled } from "@haptic/assets";
 import { resolvePluginIcon } from "../lib/plugin-icons";
+import { BundledPluginsNotice } from "./bundled-plugins-notice";
 import { PluginExportDialog } from "./plugin-export-dialog";
 import { ExecuteScriptImportDialog } from "./execute-script-import-dialog";
 import { SettingsSection } from "./settings-section";
@@ -223,6 +224,7 @@ export function ProjectPluginsSettings() {
       </SettingsSection>
       <SettingsSection id="installed" title="Installed Plugins">
         <div className="settings-row flex flex-col gap-2">
+        <BundledPluginsNotice />
         {pending ? <p role="status" className="text-sm text-muted-foreground">{pending}…</p> : null}
         {operationError ? (
           <Alert variant="destructive">

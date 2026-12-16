@@ -245,7 +245,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
               onChange={(policy) =>
                 commit(
                   patchStructureField(asset, selectedIndex, {
-                    loading: policy === "hard" ? "hard" : undefined,
+                    loading: policy === "soft" ? "soft" : undefined,
                   }),
                 )
               }

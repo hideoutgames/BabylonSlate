@@ -50,6 +50,11 @@ export type GraphPin = {
    * Validation still checks the wire against `type`.
    */
   accepts?: PinType[];
+  /**
+   * The value comes from a Soft (Load On Demand) asset or Class declaration (a variable or a Structure or Data
+   * field). Display only: the editor draws the pin dashed; types, wiring and compile ignore it.
+   */
+  soft?: boolean;
 };
 
 export type GraphNode = {

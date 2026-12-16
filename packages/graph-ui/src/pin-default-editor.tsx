@@ -151,6 +151,12 @@ export function PinDefaultEditor(request: EditorProps) {
     case "enumRef": case "classRef": case "assetRef":
       control = renderer?.(request) ?? <PinDefaultPreviewWidget preview={preview} />;
       break;
+    case "structRef":
+      // A host picker (Input assets) edits it. Otherwise a set value stays its read-only name, which drags its
+      // node, and an unset placeholder shows nothing: a None that cannot be picked would look like a broken picker.
+      control = renderer?.(request);
+      if (!control) return preview.placeholder ? null : <PinDefaultPreviewWidget preview={preview} />;
+      break;
     default:
       return <PinDefaultPreviewWidget preview={preview} />;
   }

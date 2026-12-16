@@ -1,7 +1,7 @@
 import {
   createDataTreeEntry,
   buildDataTreeIndex,
-  hardLoadingProperty,
+  softLoadingProperty,
   type DataFieldSnapshot,
   type DataTreeEntry,
   type DataTreeAsset,
@@ -136,7 +136,7 @@ function snapshotFieldRecords(
       ...(field.container ? { container: field.container } : {}),
       ...(field.keyTypeId ? { keyTypeId: field.keyTypeId } : {}),
       ...(field.keyTypeClassId ? { keyTypeClassId: field.keyTypeClassId } : {}),
-      ...hardLoadingProperty(field),
+      ...softLoadingProperty(field),
       ...(nested ? {
         fields: snapshotFieldRecords(nested.fields, values, schemas, new Set([...visiting, field.typeClassId!])),
       } : {}),

@@ -18,7 +18,7 @@ import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SNAPSHOT_FLAG_OVERLAY, SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
-import { createDefaultSpritePayload, createDefaultTilemapPayload, embedGlbExternalImages, normalizeTilesetPayload, setTile } from "@haptic/assets";
+import { createDefaultSpritePayload, createDefaultTilemapPayload, embedGlbExternalImages, normalizeTilesetPayload, setTile, textureSpriteId } from "@haptic/assets";
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
 import { createDefaultWaterDefinition, DEFAULT_SORTING_LAYERS, identityTransform, normalizeWaterBody, parseText2DProperties } from "@haptic/core";
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
@@ -114,6 +114,29 @@ describe("createPlayMesh", () => {
     expect(model.getTotalVertices()).toBe(0);
     expect(model.isPickable).toBe(false);
     expect(model.isVisible).toBe(false);
+  });
+
+  it("draws a texture-backed Sprite (Convert To Sprite) as its whole Texture, sized as Create Sprite would", () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const { scene } = handle;
+    const binding = createSnapshotSceneBinding();
+    binding.resourceCache = new ResourceCache();
+    const acquire = vi.spyOn(binding.resourceCache, "acquireTexture");
+    // No Sprite asset names this Texture: only its bytes and authored size are installed.
+    binding.textureBytes = new Map([["tex-wide", new Uint8Array([1, 2, 3, 4])]]);
+    binding.texturePixelSizes = new Map([["tex-wide", { width: 64, height: 32 }]]);
+    binding.pixelsPerUnit = 32;
+    binding.spritePayloads = new Map();
+
+    const mesh = createPlayMesh(scene, 1, "sprite", textureSpriteId("tex-wide"), binding);
+    mesh.computeWorldMatrix(true);
+    const extent = mesh.getBoundingInfo().boundingBox.extendSize;
+    // 64 x 32 px at 32 px per unit, pivot centred.
+    expect([extent.x * 2, extent.y * 2]).toEqual([2, 1]);
+    expect(mesh.getBoundingInfo().boundingBox.center.x).toBeCloseTo(0);
+    expect(acquire.mock.calls.map((call) => call[0])).toContain("tex-wide");
+    expect(mesh.material!.needAlphaTestingForMesh(mesh)).toBe(true);
   });
 
   it("builds unlit overlay planes for 2DTexture, 2DMaterial, and 2DButton", () => {

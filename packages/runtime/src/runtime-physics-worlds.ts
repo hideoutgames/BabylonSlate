@@ -125,6 +125,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private tilemaps: Map<string, TilemapPayload>;
   private tilesets: Map<string, TilesetPayload>;
   private sprites = new Map<string, SpritePayload>();
+  private textureSizes: Readonly<Record<string, { width: number; height: number }>> | ReadonlyMap<string, { width: number; height: number }> = {};
   private spriteAnimations = new Map<string, SpriteAnimationPayload>();
   private models = new Map<string, ModelPayload>();
   private _pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
@@ -525,8 +526,11 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     spriteAnimations:
       | Readonly<Record<string, SpriteAnimationPayload>>
       | ReadonlyMap<string, SpriteAnimationPayload>;
+    /** Texture pixel sizes, for texture-backed Sprites (`resolveSpritePayload`). */
+    textureSizes?: Readonly<Record<string, { width: number; height: number }>> | ReadonlyMap<string, { width: number; height: number }>;
     pixelsPerUnit?: number;
   }): void {
+    if (options.textureSizes) this.textureSizes = options.textureSizes;
     this.sprites =
       options.sprites instanceof Map
         ? new Map(options.sprites)
@@ -541,12 +545,14 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.mainSync.setSpriteContent({
       sprites: this.sprites,
       spriteAnimations: this.spriteAnimations,
+      textureSizes: this.textureSizes,
       pixelsPerUnit: this._pixelsPerUnit,
     });
     for (const sync of this.layerSyncs()) {
       sync.setSpriteContent({
         sprites: this.sprites,
         spriteAnimations: this.spriteAnimations,
+        textureSizes: this.textureSizes,
         pixelsPerUnit: this._pixelsPerUnit,
       });
     }
@@ -693,6 +699,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     sync.setSpriteContent({
       sprites: this.sprites,
       spriteAnimations: this.spriteAnimations,
+      textureSizes: this.textureSizes,
       pixelsPerUnit: this._pixelsPerUnit,
     });
     sync.setModelContent({

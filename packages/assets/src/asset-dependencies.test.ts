@@ -81,8 +81,8 @@ describe("typed asset dependencies", () => {
 
   it("collects the assets a Scene's or Scene Layer's script references, as a Class graph would", () => {
     const script = { nodes: [], edges: [], members: [
-      { kind: "variable", name: "Music", typeId: "asset", typeClassId: "Audio", loading: "hard", defaultValue: "music" },
-      { kind: "variable", name: "Splash", typeId: "asset", typeClassId: "Texture", defaultValue: "splash" },
+      { kind: "variable", name: "Music", typeId: "asset", typeClassId: "Audio", defaultValue: "music" },
+      { kind: "variable", name: "Splash", typeId: "asset", typeClassId: "Texture", loading: "soft", defaultValue: "splash" },
     ] };
     for (const type of ["Scene", "SceneLayer"]) {
       const metadata = collectAssetDependencyMetadata(type, { settings: {}, actors: [], script });
@@ -145,23 +145,25 @@ describe("typed asset dependencies", () => {
     expect([...metadata.requiredDependencies].sort()).toEqual(["blur-pass", "mask-texture", "wobble-pass"]);
   });
 
-  it("collects typed graph literals, nested structure collections and selected classes without treating free text as references", () => {
+  it("requires typed pin literals and selected classes, and reaches nested structure collections, without treating free text as references", () => {
     const metadata = collectAssetDependencyMetadata("Class", {
       nodes: [{ id: "spawn", type: "spawn", data: { "default:class": "Enemy", asset: "bare-id-texture", Asset: "old-texture", text: "unrelated" } }], edges: [],
       members: [{ kind: "variable", name: "Catalog", typeId: "struct", typeClassId: "entry-schema", container: "array", defaultValue: [{ model: "enemy-model" }] }],
     }, {
       classes: [{ guid: "enemy-class", classId: "Enemy" }],
-      definitionFields: guid => guid === "entry-schema" ? [{ name: "model", typeId: "asset", typeClassId: "Model" }] : undefined,
+      definitionFields: guid => guid === "entry-schema" ? [{ name: "model", typeId: "asset", typeClassId: "Model", loading: "soft" }] : undefined,
       graphPins: () => [
         { id: "class", name: "Class", direction: "in", type: { kind: "classRef", classId: "Actor" } },
         { id: "asset", name: "Asset", direction: "in", type: { kind: "assetRef", assetType: "Texture" } },
       ],
     });
     expect(metadata.dependencies).toEqual(["enemy-class", "enemy-model", "entry-schema"]);
-    expect(metadata.requiredDependencies).toEqual(["entry-schema"]);
+    // The Class picked on the pin loads with its owner; the Soft field's value only ships.
+    expect(metadata.requiredDependencies).toEqual(["enemy-class", "entry-schema"]);
+    expect(metadata.requiredClassReferences).toEqual(["Enemy"]);
   });
 
-  it("references the literal assets of load nodes through their pin snapshots without making them required", () => {
+  it("requires the literal assets of load nodes through their pin snapshots, a catalog pin default included", () => {
     const pins = (id: string, type: unknown, defaultValue?: unknown) => [
       { id: "execIn", name: "Exec", direction: "in", type: { kind: "exec" } },
       { id, name: id, direction: "in", type, ...(defaultValue === undefined ? {} : { defaultValue }) },
@@ -175,7 +177,34 @@ describe("typed asset dependencies", () => {
       ], edges: [],
     });
     expect(metadata.dependencies).toEqual(["boss-model", "rock", "tree", "ui-font"]);
-    expect(metadata.requiredDependencies).toEqual([]);
+    expect(metadata.requiredDependencies).toEqual(["boss-model", "rock", "tree", "ui-font"]);
+  });
+
+  it("requires assets and Classes nested in a pin literal whatever the field declares, and a wired pin's literal too", () => {
+    const metadata = collectAssetDependencyMetadata("Class", {
+      nodes: [
+        { id: "use", type: "game.useLoadout", data: {
+          "default:loadout": { Mesh: "loadout-mesh", Companion: "Pet", Skins: ["skin-a"] },
+          "default:fallback": "stale-model",
+        } },
+        { id: "source", type: "literal.makeAsset", data: {} },
+      ],
+      edges: [{ source: "source", sourceHandle: "out", target: "use", targetHandle: "fallback" }],
+    }, {
+      classes: [{ guid: "pet-class", classId: "Pet" }],
+      definitionFields: guid => guid === "loadout" ? [
+        { name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
+        { name: "Companion", typeId: "class", typeClassId: "Actor", loading: "soft" },
+        { name: "Skins", typeId: "asset", typeClassId: "Texture", container: "array", loading: "soft" },
+      ] : undefined,
+      graphPins: (nodeType) => nodeType === "game.useLoadout" ? [
+        { id: "loadout", name: "Loadout", direction: "in", type: { kind: "structRef", guid: "loadout" } },
+        { id: "fallback", name: "Fallback", direction: "in", type: { kind: "assetRef", assetType: "Model" } },
+      ] : [],
+    });
+    expect(metadata.dependencies).toEqual(["loadout", "loadout-mesh", "pet-class", "skin-a", "stale-model"]);
+    expect(metadata.requiredDependencies).toEqual(["loadout", "loadout-mesh", "pet-class", "skin-a", "stale-model"]);
+    expect(metadata.requiredClassReferences).toEqual(["Pet"]);
   });
 
   it("requires a model referenced by a prefab component even when a gameplay variable also references that model", () => {
@@ -210,7 +239,8 @@ describe("typed asset dependencies", () => {
     expect(metadata.dependencies).toEqual([
       "inventory-module", "item-schema", "items", "later-items", "later-pin-schema", "later-schema", "move", "unknown-items", "unknown-schema",
     ]);
-    expect(metadata.requiredDependencies).toEqual(["inventory-module", "item-schema", "items", "move", "unknown-items", "unknown-schema"]);
+    // The Data Tree picked on the async read's pin loads with its owner; its schemas stay deferred.
+    expect(metadata.requiredDependencies).toEqual(["inventory-module", "item-schema", "items", "later-items", "move", "unknown-items", "unknown-schema"]);
   });
 
   it("ships a Particle System named only by a Spawn Particles node", () => {
@@ -251,7 +281,7 @@ describe("typed asset dependencies", () => {
     expect(child.dependencies).toEqual(["door-code"]);
   });
 
-  it("loads the Material a Register post-processing node attaches with its owner, and only ships an Unregister node's", () => {
+  it("loads the Material picked on a Register or Unregister post-processing node with its owner", () => {
     for (const type of ["scene.registerPostProcess", "scene-layer.registerPostProcess"]) {
       const metadata = collectAssetDependencyMetadata("Class", {
         nodes: [
@@ -261,8 +291,8 @@ describe("typed asset dependencies", () => {
         edges: [],
       });
       expect(metadata.dependencies, type).toEqual(["grade", "removed-only"]);
-      // The renderer compiles the pass from the Material's document the moment the node runs.
-      expect(metadata.requiredDependencies, type).toEqual(["grade"]);
+      // Every asset picked on a pin loads with its owner.
+      expect(metadata.requiredDependencies, type).toEqual(["grade", "removed-only"]);
     }
   });
 
@@ -275,7 +305,7 @@ describe("typed asset dependencies", () => {
       edges: [],
     });
     expect(literal.dependencies).toEqual(["falloff-curve", "spare-curve"]);
-    expect(literal.requiredDependencies).toEqual(["falloff-curve"]);
+    expect(literal.requiredDependencies).toEqual(["falloff-curve", "spare-curve"]);
     const variable = collectAssetDependencyMetadata("Class", {
       nodes: [
         { id: "value", type: "variables.get", data: { variableName: "Tint", propertyKey: "tint" } },
@@ -305,6 +335,23 @@ describe("typed asset dependencies", () => {
     expect(variable.requiredVariableNames).toEqual(["screen"]);
   });
 
+  it("loads the Texture a Convert To Sprite literal names with its owner, and leaves a wired Texture to its variable", () => {
+    const literal = collectAssetDependencyMetadata("Class", {
+      nodes: [{ id: "convert", type: "render.convertToSprite", data: { "default:texture": "hero-art" } }],
+      edges: [],
+    });
+    expect(literal.dependencies).toEqual(["hero-art"]);
+    expect(literal.requiredDependencies).toEqual(["hero-art"]);
+    const variable = collectAssetDependencyMetadata("Class", {
+      nodes: [
+        { id: "value", type: "variables.get", data: { variableName: "Art", propertyKey: "art" } },
+        { id: "convert", type: "render.convertToSprite", data: {} },
+      ],
+      edges: [{ source: "value", target: "convert", targetHandle: "texture" }],
+    });
+    expect(variable.requiredVariableNames).toEqual([]);
+  });
+
   it("loads the assets a Behaviour Tree's built-in tasks play with the tree", () => {
     const metadata = collectAssetDependencyMetadata("BehaviourTree", {
       blackboardGuid: "board",
@@ -318,13 +365,13 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["board", "hop-sprite", "shout-audio", "wave-anim"]);
   });
 
-  it("ships a Timeline Asset a node names or a clip is bound to, without loading it with its owner", () => {
+  it("loads a Timeline Asset picked on a node with its owner, and only ships one a clip is bound to", () => {
     const graph = collectAssetDependencyMetadata("Class", {
       nodes: [{ id: "timeline", type: "timeline.fromAsset", data: { "default:timelineAsset": "story" } }],
       edges: [],
     });
     expect(graph.dependencies).toEqual(["story"]);
-    expect(graph.requiredDependencies).toEqual([]);
+    expect(graph.requiredDependencies).toEqual(["story"]);
     const scene = collectAssetDependencyMetadata("Scene", {
       actors: [],
       settings: {},
@@ -353,19 +400,16 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["swing"]);
   });
 
-  it("loads the Class picked on Create Object with its owner, and no Class a Cast names", () => {
+  it("loads the Class picked on Create Object with its owner even with no pin snapshot", () => {
     const metadata = collectAssetDependencyMetadata("Class", {
-      nodes: [
-        { id: "make", type: "object.create", data: { "default:class": "Counter" } },
-        { id: "cast", type: "casting.cast", data: { "default:class": "Hero" } },
-      ],
+      nodes: [{ id: "make", type: "object.create", data: { "default:class": "Counter" } }],
       edges: [],
-    }, { classes: [{ guid: "counter-class", classId: "Counter" }, { guid: "hero-class", classId: "Hero" }] });
+    }, { classes: [{ guid: "counter-class", classId: "Counter" }] });
     expect(metadata.requiredDependencies).toEqual(["counter-class"]);
     expect(metadata.requiredClassReferences).toEqual(["Counter"]);
   });
 
-  it("loads the Class picked on Spawn Actor with its owner while Preload Class is on, and leaves it soft otherwise", () => {
+  it("loads the Class picked on Spawn Actor (Deferred) with its owner, wired or not, unless Preload Class is off", () => {
     const classes = ["Guard", "Boss", "Drone", "Ghost"].map((classId) => ({ guid: `${classId.toLowerCase()}-class`, classId }));
     const metadata = (assetType: string, payload: Record<string, unknown>) => collectAssetDependencyMetadata(assetType, payload, { classes });
     const graph = {
@@ -373,7 +417,7 @@ describe("typed asset dependencies", () => {
         // Preload Class stored nowhere is on.
         { id: "guard", type: "actor.spawn", data: { "default:classId": "Guard" } },
         { id: "boss", type: "actor.spawn", data: { "default:classId": "Boss", preloadClass: false } },
-        // A wired Class pin spawns what the wire gives; the stale pick stays a reference.
+        // A wired Class pin spawns what the wire gives, but its picked Class still loads with the owner.
         { id: "pick", type: "literal.makeClass", data: {} },
         { id: "drone", type: "actor.spawn", data: { "default:classId": "Drone" } },
         { id: "ghost", type: "actor.deferredSpawn", data: { "default:classId": "Ghost" } },
@@ -387,8 +431,8 @@ describe("typed asset dependencies", () => {
     ] as const) {
       const result = metadata(assetType, payload);
       expect(result.dependencies).toEqual(["boss-class", "drone-class", "ghost-class", "guard-class"]);
-      expect(result.requiredDependencies).toEqual(["guard-class"]);
-      expect(result.requiredClassReferences).toEqual(["Guard"]);
+      expect(result.requiredDependencies).toEqual(["drone-class", "ghost-class", "guard-class"]);
+      expect(result.requiredClassReferences).toEqual(["Drone", "Ghost", "Guard"]);
     }
   });
 
@@ -421,11 +465,14 @@ describe("typed asset dependencies", () => {
   });
 
   it("follows data inputs across several hops and edge spellings, in function graphs too, but not through exec wires", () => {
-    const literal = (id: string, asset: string) => ({ id, type: "literal.makeAsset", data: { "default:in": asset } });
+    // Soft variables, so only a synchronous read makes their values required.
+    const read = (id: string) => ({ id, type: "variables.get", data: { variableName: id } });
+    const soft = (name: string) => ({ kind: "variable", name, typeId: "asset", loading: "soft", defaultValue: `${name}-asset` });
     const metadata = collectAssetDependencyMetadata("Class", {
+      members: ["far", "flow", "loose", "inner"].map(soft),
       nodes: [
-        literal("far", "far-asset"), { id: "mid", type: "math.add", data: {} }, { id: "input", type: "input.axisEvent", data: {} },
-        literal("flow", "flow-asset"), literal("loose", "loose-asset"),
+        read("far"), { id: "mid", type: "math.add", data: {} }, { id: "input", type: "input.axisEvent", data: {} },
+        read("flow"), read("loose"),
       ],
       edges: [
         { sourceNodeId: "far", targetNodeId: "mid", targetPinId: "a" },
@@ -433,12 +480,13 @@ describe("typed asset dependencies", () => {
         { source: "flow", target: "input", targetHandle: "execIn" },
       ],
       functionGraphs: { run: {
-        nodes: [literal("inner", "inner-asset"), { id: "innerInput", type: "input.axisEvent", data: {} }],
+        nodes: [read("inner"), { id: "innerInput", type: "input.axisEvent", data: {} }],
         edges: [{ source: "inner", target: "innerInput", targetHandle: "binding" }],
       } },
     });
     expect(metadata.dependencies).toEqual(["far-asset", "flow-asset", "inner-asset", "loose-asset"]);
     expect(metadata.requiredDependencies).toEqual(["far-asset", "inner-asset"]);
+    expect(metadata.requiredVariableNames).toEqual(["far", "inner"]);
   });
 
   it("requires nested data schemas while keeping asset values reachable without loading their sources", () => {
@@ -446,7 +494,7 @@ describe("typed asset dependencies", () => {
       kind: "dataTree", defaultDefinitionGuid: "items",
       entries: [{ id: "sword", definitionGuid: "weapon", schema: [
         { name: "Appearance", typeId: "struct", typeClassId: "appearance", fields: [
-          { id: "Mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" },
+          { id: "Mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
           { id: "Quality", name: "Quality", typeId: "enum", typeClassId: "quality" },
         ] },
       ], values: { Appearance: { Mesh: "sword-model", Quality: "Rare" } } }],
@@ -473,8 +521,8 @@ describe("typed asset dependencies", () => {
 
   it("preserves required variable roles through inherited actor overrides without loading unrelated data variables", () => {
     const members = [
-      { kind: "variable" as const, id: "inventory", name: "Inventory", propertyKey: "inventory", typeId: "asset", typeClassId: "DataTree", defaultValue: "default-tree" },
-      { kind: "variable" as const, id: "catalog", name: "Catalog", typeId: "asset", typeClassId: "DataTree", defaultValue: "unused-default" },
+      { kind: "variable" as const, id: "inventory", name: "Inventory", propertyKey: "inventory", typeId: "asset", typeClassId: "DataTree", loading: "soft" as const, defaultValue: "default-tree" },
+      { kind: "variable" as const, id: "catalog", name: "Catalog", typeId: "asset", typeClassId: "DataTree", loading: "soft" as const, defaultValue: "unused-default" },
     ];
     const base = { guid: "base", classId: "Base", members };
     const consumer = collectAssetDependencyMetadata("Class", {
@@ -492,34 +540,36 @@ describe("typed asset dependencies", () => {
   });
 
   describe("Loading policy", () => {
-    it("requires Hard asset variables and their keys while Soft variables stay referenced", () => {
+    it("requires unmarked (Hard) asset variables and their keys while Soft variables stay referenced", () => {
       const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
-        { kind: "variable", name: "Weapon", propertyKey: "weapon", typeId: "asset", typeClassId: "Model", loading: "hard", defaultValue: "hard-model" },
-        { kind: "variable", name: "Cue", typeId: "asset", typeClassId: "Audio", defaultValue: "soft-audio" },
-        { kind: "variable", name: "Cues", typeId: "asset", typeClassId: "Audio", container: "array", loading: "hard", defaultValue: ["cue-a", "cue-b"] },
-        { kind: "variable", name: "Skins", typeId: "asset", container: "map", keyTypeId: "asset", loading: "hard", defaultValue: [{ key: "skin-key", value: "skin-value" }] },
+        { kind: "variable", name: "Weapon", propertyKey: "weapon", typeId: "asset", typeClassId: "Model", defaultValue: "hard-model" },
+        { kind: "variable", name: "Cue", typeId: "asset", typeClassId: "Audio", loading: "soft", defaultValue: "soft-audio" },
+        { kind: "variable", name: "Cues", typeId: "asset", typeClassId: "Audio", container: "array", defaultValue: ["cue-a", "cue-b"] },
+        { kind: "variable", name: "Skins", typeId: "asset", container: "map", keyTypeId: "asset", defaultValue: [{ key: "skin-key", value: "skin-value" }] },
       ] });
       expect(metadata.dependencies).toEqual(["cue-a", "cue-b", "hard-model", "skin-key", "skin-value", "soft-audio"]);
       expect(metadata.requiredDependencies).toEqual(["cue-a", "cue-b", "hard-model", "skin-key", "skin-value"]);
       expect(metadata.requiredVariableNames).toEqual(["Cues", "Skins", "weapon"]);
       // A function-local variable has no owner whose instance overrides could inherit the role.
-      const local = { kind: "variable", name: "Weapon", typeId: "asset", loading: "hard", functionId: "fn" };
+      const local = { kind: "variable", name: "Weapon", typeId: "asset", functionId: "fn" };
       expect(collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [local] }).requiredVariableNames).toEqual([]);
     });
 
-    it("never requires a variable of an extension asset type, whose assets ship inside the extension's library", () => {
+    it("requires a variable of an extension asset type like any other Hard declaration", () => {
       const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
-        { kind: "variable", name: "Dialogue", typeId: "asset", typeClassId: "extension.talk.dialogue.graph", loading: "hard" },
-        { kind: "variable", name: "Speakers", typeId: "asset", container: "map", keyTypeId: "asset", keyTypeClassId: "extension.talk.speaker", loading: "hard" },
-        { kind: "variable", name: "Voice", typeId: "asset", typeClassId: "Audio", loading: "hard" },
+        { kind: "variable", name: "Dialogue", typeId: "asset", typeClassId: "extension.talk.dialogue.graph", defaultValue: "intro" },
+        { kind: "variable", name: "Speakers", typeId: "asset", container: "map", keyTypeId: "asset", keyTypeClassId: "extension.talk.speaker" },
+        { kind: "variable", name: "Voice", typeId: "asset", typeClassId: "Audio", defaultValue: "voice" },
       ] });
-      expect(metadata.requiredVariableNames).toEqual(["Voice"]);
+      expect(metadata.requiredVariableNames).toEqual(["Dialogue", "Speakers", "Voice"]);
+      expect(metadata.dependencies).toEqual(["intro", "voice"]);
+      expect(metadata.requiredDependencies).toEqual(["intro", "voice"]);
     });
 
     it("requires the default Class of a Hard Class variable but never its base Class constraint", () => {
       const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
-        { kind: "variable", name: "Boss", typeId: "class", typeClassId: "Enemy", loading: "hard", defaultValue: "Brute" },
-        { kind: "variable", name: "Minion", typeId: "class", typeClassId: "Enemy", defaultValue: "Imp" },
+        { kind: "variable", name: "Boss", typeId: "class", typeClassId: "Enemy", defaultValue: "Brute" },
+        { kind: "variable", name: "Minion", typeId: "class", typeClassId: "Enemy", loading: "soft", defaultValue: "Imp" },
       ] }, { classes: [
         { guid: "enemy-class", classId: "Enemy" }, { guid: "brute-class", classId: "Brute" }, { guid: "imp-class", classId: "Imp" },
       ] });
@@ -530,8 +580,8 @@ describe("typed asset dependencies", () => {
 
     it("lets the innermost declaring field decide for struct-typed variables", () => {
       const schemas: Record<string, readonly unknown[]> = {
-        outer: [{ name: "Inner", typeId: "struct", typeClassId: "inner" }, { name: "Banner", typeId: "asset", typeClassId: "Texture" }],
-        inner: [{ name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" }, { name: "Skin", typeId: "asset", typeClassId: "Texture" }],
+        outer: [{ name: "Inner", typeId: "struct", typeClassId: "inner" }, { name: "Banner", typeId: "asset", typeClassId: "Texture", loading: "soft" }],
+        inner: [{ name: "Mesh", typeId: "asset", typeClassId: "Model" }, { name: "Skin", typeId: "asset", typeClassId: "Texture", loading: "soft" }],
       };
       const metadata = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
         { kind: "variable", name: "Loadout", typeId: "struct", typeClassId: "outer", defaultValue: { Inner: { Mesh: "mesh", Skin: "skin" }, Banner: "banner" } },
@@ -549,10 +599,10 @@ describe("typed asset dependencies", () => {
         edges: [{ source: "get", target: "input", targetHandle: "binding" }],
         members: [
           { kind: "variable", name: "Loadout", typeId: "struct", typeClassId: "loadout", defaultValue: { Mesh: "mesh", Skin: "skin" } },
-          { kind: "variable", name: "Spare", typeId: "asset", typeClassId: "Model", defaultValue: "spare" },
+          { kind: "variable", name: "Spare", typeId: "asset", typeClassId: "Model", loading: "soft", defaultValue: "spare" },
         ],
       }, { definitionFields: guid => guid === "loadout" ? [
-        { name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" }, { name: "Skin", typeId: "asset", typeClassId: "Texture" },
+        { name: "Mesh", typeId: "asset", typeClassId: "Model" }, { name: "Skin", typeId: "asset", typeClassId: "Texture", loading: "soft" },
       ] : undefined });
       expect(metadata.requiredVariableNames).toEqual(["Loadout"]);
       expect(metadata.requiredDependencies).toEqual(["loadout", "mesh", "skin"]);
@@ -561,15 +611,15 @@ describe("typed asset dependencies", () => {
 
     it("requires Hard references of Data Tree entries and lets the Definition's current Loading decide", () => {
       const definition = [
-        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" },
-        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
-        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "hard" },
+        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" },
+        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft" },
+        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio" },
       ];
       // This snapshot predates the Definition's Loading: Mesh and Sound were Soft, Icon was Hard.
       const stale = [
-        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" },
-        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "hard" },
-        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio" },
+        { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "soft" },
+        { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
+        { id: "sound", name: "Sound", typeId: "asset", typeClassId: "Audio", loading: "soft" },
       ];
       const metadata = collectAssetDependencyMetadata("DataTree", {
         kind: "dataTree", defaultDefinitionGuid: "weapon",
@@ -591,8 +641,8 @@ describe("typed asset dependencies", () => {
       const metadata = collectAssetDependencyMetadata("DataTree", {
         kind: "dataTree", defaultDefinitionGuid: null,
         entries: [{ id: "sword", parentId: null, name: "Sword", definitionGuid: "missing", schema: [
-          { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard" },
-          { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
+          { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" },
+          { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft" },
         ], values: { Mesh: "sword-mesh", Icon: "sword-icon" } }],
       });
       expect(metadata.requiredDependencies).toEqual(["missing", "sword-mesh"]);
@@ -602,8 +652,8 @@ describe("typed asset dependencies", () => {
     it("requires Hard references stored in a Data Definition or Structure default", () => {
       for (const assetType of ["DataDefinition", "Structure"]) {
         const metadata = collectAssetDependencyMetadata(assetType, { kind: "dataDefinition", fields: [
-          { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", loading: "hard", defaultValue: "default-mesh" },
-          { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", defaultValue: "default-icon" },
+          { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model", defaultValue: "default-mesh" },
+          { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft", defaultValue: "default-icon" },
         ] });
         expect(metadata.requiredDependencies).toEqual(["default-mesh"]);
         expect(metadata.dependencies).toEqual(["default-icon", "default-mesh"]);
@@ -611,13 +661,13 @@ describe("typed asset dependencies", () => {
     });
 
     it("makes a Scene require instance overrides of a Hard property, not of a Soft one", () => {
-      // A closed Class header lists its variables by name and type, without defaults or Loading.
+      // A closed Class header lists its variables by name, type and a Soft Loading, without defaults.
       const header = [
         { id: "weapon", kind: "variable" as const, name: "Weapon", typeId: "asset", typeClassId: "Model" },
-        { id: "trophy", kind: "variable" as const, name: "Trophy", typeId: "asset", typeClassId: "Model" },
+        { id: "trophy", kind: "variable" as const, name: "Trophy", typeId: "asset", typeClassId: "Model", loading: "soft" as const },
       ];
       const hero = collectAssetDependencyMetadata("Class", { nodes: [], edges: [], members: [
-        { ...header[0], loading: "hard", defaultValue: "default-weapon" }, { ...header[1], defaultValue: "default-trophy" },
+        { ...header[0], defaultValue: "default-weapon" }, { ...header[1], defaultValue: "default-trophy" },
       ] });
       expect(hero.requiredVariableNames).toEqual(["Weapon"]);
       const scene = collectAssetDependencyMetadata("Scene", {
@@ -630,8 +680,8 @@ describe("typed asset dependencies", () => {
     it("stamps the Hard role of a Class variable into saved documents", async () => {
       const bytes = await encodeAssetDocument({ type: "Class", guid: "hero", name: "Hero", version: 1, payload: {
         nodes: [], edges: [], members: [
-          { id: "weapon", kind: "variable", name: "Weapon", typeId: "asset", typeClassId: "Model", loading: "hard", defaultValue: "sword" },
-          { id: "trophy", kind: "variable", name: "Trophy", typeId: "asset", typeClassId: "Model", defaultValue: "cup" },
+          { id: "weapon", kind: "variable", name: "Weapon", typeId: "asset", typeClassId: "Model", defaultValue: "sword" },
+          { id: "trophy", kind: "variable", name: "Trophy", typeId: "asset", typeClassId: "Model", loading: "soft", defaultValue: "cup" },
         ],
       } });
       const header = readHassetHeader(bytes);

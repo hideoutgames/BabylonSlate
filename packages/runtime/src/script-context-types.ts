@@ -857,6 +857,8 @@ export interface ScriptContext {
   getSceneCameraManager(): EngineObject | null;
   getRenderTargetMode(guid: string | null): RenderTargetMode;
   getRenderTargetTextureTarget(guid: string | null): string | null;
+  /** Convert To Sprite: the texture-backed Sprite value showing a Texture whole (`textureSpriteId`); "" for none or a Render Target Texture. */
+  convertTextureToSprite(guid: unknown): string;
   captureRenderTarget(target: unknown): void;
   /** Recapture every reflection probe once the play world settles. */
   recaptureReflectionProbes(): void;
@@ -986,7 +988,7 @@ export type HostContextKey =
   | "registerScenePostProcess" | "unregisterScenePostProcess"
   | "getOwningSceneLayer" | "getSceneLayerZOrder" | "setSceneLayerZOrder" | "getLayoutBlock" | "setLayoutBlock" | "getCanvasPosition"
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
-  | "getRenderTargetTextureTarget" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
+  | "getRenderTargetTextureTarget" | "convertTextureToSprite" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"
   | "setCameraOrthographicSize" | "setLightEnabled" | "setLightColor" | "setLightIntensity" | "isLightEnabled" | "getLightColor" | "getLightIntensity" | "findPathTo"
   | "isPathValid" | "getClosestNavigablePoint" | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"

@@ -27,6 +27,7 @@ import { parseColliderProperties, type AuthoredColliderShape } from "@haptic/phy
 import {
   applyAlbedoTexture,
   applyTilemapAlbedoTextures,
+  spritePayloadFor,
   spritePixelsPerUnit,
 } from "./mesh-assets";
 import {
@@ -373,9 +374,7 @@ export function createPlayMesh(
     }
   }
   if (meshKind === "sprite") {
-    const payload = assetGuid
-      ? binding?.spritePayloads?.get(assetGuid)
-      : undefined;
+    const payload = spritePayloadFor(binding, assetGuid);
     const partComponentId = illuminationPart?.componentId ?? binding?.primaryComponentIds.get(slotId);
     if (batchesPlaySprite(scene, binding, slotId, partComponentId)) {
       const ppu = spritePixelsPerUnit(payload?.pixelsPerUnit, binding, layerSpace);

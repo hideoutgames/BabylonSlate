@@ -44,6 +44,7 @@
     "./src/unlit-lighting-blocks.ts",
     "./src/unlit-material-blocks.ts",
     "./src/user-interface-blocks.ts",
+    "./src/view-vector-block.ts",
     "./src/voronoi-noise-block.ts",
     "./src/water-contact.worker.ts",
     "./src/water-fft.ts",

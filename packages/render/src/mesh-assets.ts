@@ -142,9 +142,38 @@ export class PayloadFingerprints {
   }
 }
 
-import { installAssetBytes, installTextureSource } from "@haptic/assets";
+import { installAssetBytes, installTextureSource, sniffImageSize, sniffKtx2Size, textureGuidOfSpriteId, textureSpritePayload } from "@haptic/assets";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
+
+/** A Texture's pixel size: its authored size, else its installed bytes' header; null when neither is known. */
+function spriteTextureSize(
+  assets: Pick<MeshAssetContext, "texturePixelSizes" | "textureBytes"> | undefined,
+  guid: string,
+): { width: number; height: number } | null {
+  const authored = assets?.texturePixelSizes?.get(guid);
+  if (authored && authored.width > 0 && authored.height > 0) return authored;
+  const bytes = assets?.textureBytes?.get(guid);
+  return bytes instanceof Uint8Array ? sniffKtx2Size(bytes) ?? sniffImageSize(bytes) : null;
+}
+
+/**
+ * The Sprite a SpriteComponent's Sprite value shows (`resolveSpritePayload` for the renderer): the installed Sprite
+ * for a Sprite guid, or for a texture-backed value (Convert To Sprite) the Sprite Create Sprite would make from its
+ * Texture, sized from the Texture's authored pixels or bytes, at the project's Pixels Per Unit. Every renderer Sprite
+ * lookup goes through here; texture-backed results are memoised, so per-frame calls do not allocate. `spritePayloads`
+ * replaces the installed Sprites when a caller holds its own.
+ */
+export function spritePayloadFor(
+  assets: Pick<MeshAssetContext, "spritePayloads" | "texturePixelSizes" | "textureBytes" | "pixelsPerUnit"> | undefined,
+  guid: unknown,
+  spritePayloads: ReadonlyMap<string, SpritePayload> | undefined = assets?.spritePayloads,
+): SpritePayload | undefined {
+  if (typeof guid !== "string" || guid.length === 0) return undefined;
+  const textureGuid = textureGuidOfSpriteId(guid);
+  if (textureGuid === null) return spritePayloads?.get(guid);
+  return textureSpritePayload(textureGuid, spriteTextureSize(assets, textureGuid), assets?.pixelsPerUnit);
+}
 
 /**
  * The Pixels Per Unit a Sprite or Tilemap converts its pixels to units with: 1 in Scene Layer space (`layerSpace`,

@@ -1,4 +1,5 @@
 import { Actor, engineScriptApiFor, Scene, SceneLayer, type ActorComponent, type EngineObject } from "@haptic/object-model";
+import { textureGuidOfSpriteId } from "@haptic/assets";
 import type { ScriptHostServices, ScriptNodeLocation, SlotClipLoad } from "./script-host-services";
 
 /** The diagnostic code of a script write or spawn that waits for an asset its owner did not load. */
@@ -98,7 +99,7 @@ export class ScriptAssetLoads {
   }
 
   /**
-   * A script write of `value` to the component's `name`. Returns true when the write waits for its asset (or was
+   * A script write of `value` to the component's `name`; a texture-backed Sprite value loads its Texture. Returns true when the write waits for its asset (or was
    * refused because the game lacks it), after which `apply` runs once the asset is ready and the write is still
    * current; false when the caller applies it now, which also supersedes any write still loading.
    */
@@ -112,10 +113,13 @@ export class ScriptAssetLoads {
     const current = writes?.get(name);
     if (current && Object.is(current.value, value)) return true;
     if (current) { writes!.delete(name); this.pendingCount--; }
-    const guid = typeof value === "string" ? value.trim() : "";
+    const written = typeof value === "string" ? value.trim() : "";
+    // A texture-backed Sprite (Convert To Sprite) names no Sprite asset: it waits for its Texture.
+    const texture = property.type === "Sprite" ? textureGuidOfSpriteId(written) : null;
+    const guid = texture ?? written;
     if (!this.needsLoad(guid)) return false;
     const consumer = `${property.label} on ${componentLabel(component)}`;
-    const request: LoadRequest = { guid, type: property.type, consumer, onLoad: `it applies to ${consumer} when loaded`, caller };
+    const request: LoadRequest = { guid, type: texture ? "Texture" : property.type, consumer, onLoad: `it applies to ${consumer} when loaded`, caller };
     if (!this.admit(request)) { onFailed?.(); return true; }
     const write: PendingWrite = { value, previous: component.getVariable(name) };
     if (!writes) { writes = new Map(); this.pending.set(component, writes); }
@@ -217,8 +221,8 @@ export class ScriptAssetLoads {
     const owner = request.caller instanceof Scene ? "this Scene" : request.caller instanceof SceneLayer ? "this Scene Layer"
       : request.caller instanceof Actor || request.caller ? "this Class" : "its owner";
     this.report("warning", ASSET_LOAD_ON_DEMAND_DIAGNOSTIC_CODE, request, location,
-      `${this.assetLabel(request)} was not loaded with ${owner}; ${request.onLoad}. ` +
-      "Set the variable to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.");
+      `${this.assetLabel(request)} is Soft (Load On Demand) and was not loaded with ${owner}; ${request.onLoad}. ` +
+      "Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.");
   }
 
   private fail(request: LoadRequest, location: ScriptNodeLocation | null, error: unknown): void {

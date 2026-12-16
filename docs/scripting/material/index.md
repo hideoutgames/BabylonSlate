@@ -181,7 +181,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
-| [Fresnel](fresnel.md) | Returns a value that is 0 where the surface faces the camera and rises to 1 at its edges, for rim lighting. |
+| [Fresnel](fresnel.md) | Returns how much a surface reflects at this angle: low where it faces the camera, rising to 1 at its edges. Matches Unreal's Fresnel node. |
 | [Normal Blend](normal-blend.md) | Combines two normal map colours into one, for adding a detail normal map to a base one. |
 | [Normal Map](normal-map.md) | Turns a normal map colour into a world-space normal that follows the surface's shape. |
 

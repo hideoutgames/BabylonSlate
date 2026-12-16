@@ -11,7 +11,7 @@ Removes every binding of a key from an Input Axis.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Input Axis | InputType | The Input Axis asset to remove the binding from. |
+| Input Axis | InputType | The Input Axis asset to remove the binding from. The pin's dropdown lists only Input Axis assets. |
 | Key | Key |  |
 
 ## Outputs

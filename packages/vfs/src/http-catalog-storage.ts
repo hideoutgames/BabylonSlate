@@ -19,6 +19,14 @@ export interface HttpStorageFile {
   parts: HttpStoragePart[];
 }
 export interface HttpStorageCatalog { version: 1; files: HttpStorageFile[] }
+export interface HttpCatalogStorageOptions {
+  baseUrl: string;
+  fetch: typeof fetch;
+  name?: string;
+  catalogBytesRead?: number;
+  /** Every failed content read that was not cancelled, with the catalog path it was for. */
+  onReadFailure?: (path: string, error: unknown) => void;
+}
 
 /** Read-only virtual files whose payload segments are fetched only on demand. */
 export class HttpCatalogStorageAdapter implements ProjectStorage {
@@ -27,10 +35,10 @@ export class HttpCatalogStorageAdapter implements ProjectStorage {
   private readonly directories = new Set([""]);
   private readonly reads = new StorageReadCounter();
   private readonly handle: ProjectFolderHandle;
-  private readonly options: { baseUrl: string; fetch: typeof fetch; name?: string; catalogBytesRead?: number };
+  private readonly options: HttpCatalogStorageOptions;
   private active = true;
 
-  constructor(catalog: HttpStorageCatalog, options: { baseUrl: string; fetch: typeof fetch; name?: string; catalogBytesRead?: number }) {
+  constructor(catalog: HttpStorageCatalog, options: HttpCatalogStorageOptions) {
     this.options = options;
     if (catalog.version !== 1 || !Array.isArray(catalog.files)) throw new Error("Unsupported static storage catalog");
     this.handle = { id: `http-catalog:${options.baseUrl}`, name: options.name ?? "static-content", tier: "opfs" };
@@ -131,32 +139,32 @@ export class HttpCatalogStorageAdapter implements ProjectStorage {
         const fetchContent = this.options.fetch;
         const init = partial ? { headers: { Range: `bytes=${partStart}-${partStart + expected - 1}` } } : undefined;
         const response = await fetchContent(url, signal ? { ...init, signal } : init);
-        const contentRange = response.headers.get("content-range");
         const encoding = response.headers.get("content-encoding");
-        if ((partial && (response.status !== 206 || contentRange !== `bytes ${partStart}-${partStart + expected - 1}/${part.length}` || (encoding && encoding !== "identity"))) ||
-            (!partial && response.status !== 200)) {
+        // 200 is the whole part, also when a host ignores Range; 206 must be exactly the requested identity bytes.
+        const ranged = partial && response.status === 206 && (!encoding || encoding === "identity") &&
+          response.headers.get("content-range") === `bytes ${partStart}-${partStart + expected - 1}/${part.length}`;
+        if (response.status !== 200 && !ranged) {
           void response.body?.cancel().catch(() => undefined);
           throw new Error(`Invalid bounded HTTP response for ${file.path}: ${response.status}`);
         }
-        const declared = response.headers.get("content-length");
-        // Fetch exposes decoded bodies; compressed full-object Content-Length
-        // describes transfer bytes. Bounded streaming and hashes validate the
-        // decoded object. Ranges above require identity encoding.
-        if (declared !== null && (!encoding || encoding === "identity") && (!/^\d+$/.test(declared) || Number(declared) !== expected)) {
+        // Single-page hosts and app shells answer unknown paths with their HTML page and status 200.
+        if (/^\s*text\/html\b/i.test(response.headers.get("content-type") ?? "")) {
           void response.body?.cancel().catch(() => undefined);
-          throw new Error(`HTTP byte length mismatch: ${file.path}`);
+          throw new Error(`HTTP host returned a web page instead of the content of ${file.path}`);
         }
-        const partBytes = bytes.subarray(start - offset, end - offset);
-        try { await readBoundedBody(response, partBytes, signal); }
+        // Integrity is the received length and the part's SHA-256, never Content-Length: fetch exposes decoded
+        // bodies, and app-shell scheme handlers may omit it or describe something else.
+        const target = bytes.subarray(start - offset, end - offset);
+        const received = ranged || !partial ? target : new Uint8Array(part.length);
+        try { await readBoundedBody(response, received, signal); }
         catch (error) {
           actualBytesRead += (error as { actualBytesRead?: number }).actualBytesRead ?? 0;
           throw error;
         }
-        actualBytesRead += partBytes.byteLength;
-        if (!partial) {
-          const digest = await crypto.subtle.digest("SHA-256", partBytes);
-          const hash = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("");
-          if (hash !== part.sha256) throw new Error(`HTTP content hash mismatch: ${file.path}`);
+        actualBytesRead += received.byteLength;
+        if (!ranged) {
+          await verifyPartDigest(received, part.sha256, file.path);
+          if (received !== target) target.set(received.subarray(partStart, partStart + expected));
         }
       }
       signal?.throwIfAborted();
@@ -164,16 +172,39 @@ export class HttpCatalogStorageAdapter implements ProjectStorage {
     } catch (error) {
       // An abort reason is shared by concurrent reads. Give this operation its
       // own byte count instead of mutating another request's cancellation error.
-      const failure = signal?.aborted && error === signal.reason
+      const cancelled = signal?.aborted === true;
+      const failure = cancelled && error === signal!.reason
         ? Object.assign(new Error("Storage read cancelled", { cause: error }), { name: "AbortError" }) : error;
+      if (!cancelled) this.options.onReadFailure?.(file.path, failure);
       rethrowStorageReadFailure(failure, actualBytesRead);
     } finally { this.reads.record(kind, length, actualBytesRead); }
   }
 }
 
+let digestUnavailableWarned = false;
+
+/**
+ * The part's SHA-256 must match. Without Web Crypto (a non-secure context) the exact received length is the only
+ * check left; that is reported once rather than failing every bundled read.
+ */
+async function verifyPartDigest(bytes: Uint8Array, sha256: string, path: string): Promise<void> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    if (!digestUnavailableWarned) {
+      digestUnavailableWarned = true;
+      console.warn("Web Crypto is unavailable, so catalog content is checked by length only, not by its SHA-256.");
+    }
+    return;
+  }
+  const digest = await subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
+  const hash = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("");
+  if (hash !== sha256) throw new Error(`HTTP content hash mismatch: ${path}`);
+}
+
 async function readBoundedBody(response: Response, bytes: Uint8Array, signal?: AbortSignal): Promise<void> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Missing HTTP response body");
+  const reader = typeof response.body?.getReader === "function" ? response.body.getReader() : null;
+  // Some web views expose no readable stream for app-bundle responses; read the whole body then.
+  if (!reader) return readWholeBody(response, bytes);
   let actualBytesRead = 0;
   // Cancel closes the readable stream immediately, including a pending read.
   // Its underlying cancel hook may itself be asynchronous; do not retain our
@@ -201,4 +232,13 @@ async function readBoundedBody(response: Response, bytes: Uint8Array, signal?: A
     signal?.removeEventListener("abort", cancel);
     reader.releaseLock();
   }
+}
+
+async function readWholeBody(response: Response, bytes: Uint8Array): Promise<void> {
+  const body = new Uint8Array(await response.arrayBuffer());
+  if (body.byteLength > bytes.byteLength) {
+    rethrowStorageReadFailure(new Error("HTTP response exceeded its requested byte length"), body.byteLength);
+  }
+  if (body.byteLength !== bytes.byteLength) rethrowStorageReadFailure(new Error("Truncated HTTP response"), body.byteLength);
+  bytes.set(body);
 }

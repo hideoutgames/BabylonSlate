@@ -1,4 +1,4 @@
-import { hardLoadingProperty } from "./asset-loading-policy";
+import { softLoadingProperty } from "./asset-loading-policy";
 import { newGuid } from "./guid-result";
 
 /** Persisted data assets. Identity and display names live in the .hasset header. */
@@ -15,8 +15,8 @@ export interface DataFieldSnapshot {
   fields?: DataFieldSnapshot[];
   /** Record schema for typed Map keys. Values use `fields` above. */
   keyFields?: DataFieldSnapshot[];
-  /** Asset and Class fields only: `"hard"` loads the reference with the asset that owns the value. Missing is Soft. */
-  loading?: "hard";
+  /** Asset and Class fields only: `"soft"` loads the reference on demand. Missing is Hard (loads with the asset that owns the value). */
+  loading?: "soft";
 }
 
 /** Independent authoring schema; no Structure asset is required. */
@@ -155,7 +155,7 @@ function normalizeSnapshot(fields: unknown[], depth = 0): DataFieldSnapshot[] {
     ...(typeof field.keyTypeClassId === "string" ? { keyTypeClassId: field.keyTypeClassId } : {}),
     ...(Array.isArray(field.fields) ? { fields: normalizeSnapshot(field.fields, depth + 1) } : {}),
     ...(Array.isArray(field.keyFields) ? { keyFields: normalizeSnapshot(field.keyFields, depth + 1) } : {}),
-    ...hardLoadingProperty(field),
+    ...softLoadingProperty(field),
   }));
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   countMemberReferences,
+  rewriteEnumMemberValues,
   type MemberReferenceDocument,
   type MemberReferenceSlot,
   type MemberReferenceTarget,
@@ -380,5 +381,86 @@ describe("countMemberReferences for values nested in Structures", () => {
     const loadout = { ...doc("Loadout", { kind: "structure", fields: [{ id: "m", name: "Mode", typeId: "enum", typeClassId: "mode" }] }), assetGuid: "loadout" };
     const hero = variable({ typeId: "struct", typeClassId: "loadout", container: "array", defaultValue: [{ Mode: "B" }] });
     expect(countMemberReferences([B], [loadout, hero]).byAsset.map((entry) => [entry.assetName, entry.count])).toEqual([["Hero", 1]]);
+  });
+});
+
+describe("rewriteEnumMemberValues", () => {
+  /** Enum `mode` (A, B, C) loses B; Loadout has a `mode` field; Kit holds a Loadout and an Array of `mode`. */
+  const fields: Record<string, MemberReferenceSlot[]> = {
+    loadout: [{ name: "Mode", typeId: "enum", typeClassId: "mode" }],
+    kit: [{ name: "Main", typeId: "struct", typeClassId: "loadout" }, { name: "Modes", typeId: "enum", typeClassId: "mode", container: "array" }],
+  };
+  const options = {
+    structFields: (guid: string) => fields[guid],
+    classVariables: (classId: string) => classId === "Hero" ? [{ name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
+  };
+  const B = { kind: "enumMember", enumGuid: "mode", memberName: "B" } as const;
+  const variable = (slot: Record<string, unknown>) => ({ members: [{ id: "v", kind: "variable", name: "V", ...slot }], nodes: [], edges: [] });
+  const rewrite = (content: unknown, replacement = "A") =>
+    rewriteEnumMemberValues(B, replacement, [doc("User", content)], options).map(({ assetName, content: next, count, keptMapKeys }) => ({ assetName, next, count, keptMapKeys }));
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ["an Enum variable's default", { typeId: "enum", typeClassId: "mode", defaultValue: "B" }, "A"],
+    ["an Array of the Enum", { typeId: "enum", typeClassId: "mode", container: "array", defaultValue: ["B", "C", "B"] }, ["A", "C", "A"]],
+    ["Map values of the Enum", { typeId: "enum", typeClassId: "mode", container: "map", keyTypeId: "string", defaultValue: [{ key: "x", value: "B" }] }, [{ key: "x", value: "A" }]],
+    ["a Map key with no entry for the first member", { typeId: "int", container: "map", keyTypeId: "enum", keyTypeClassId: "mode", defaultValue: [{ key: "B", value: 1 }, { key: "C", value: 2 }] },
+      [{ key: "A", value: 1 }, { key: "C", value: 2 }]],
+    ["an Array of Structures", { typeId: "struct", typeClassId: "loadout", container: "array", defaultValue: [{ Mode: "C" }, { Mode: "B" }] }, [{ Mode: "C" }, { Mode: "A" }]],
+    ["a Structure inside a Structure, and an Array in it", { typeId: "struct", typeClassId: "kit", defaultValue: { Main: { Mode: "B" }, Modes: ["B"] } },
+      { Main: { Mode: "A" }, Modes: ["A"] }],
+    ["Map values that are Structures", { typeId: "struct", typeClassId: "loadout", container: "map", keyTypeId: "string", defaultValue: [{ key: "x", value: { Mode: "B" } }] },
+      [{ key: "x", value: { Mode: "A" } }]],
+  ])("sets %s to the replacement", (_label, slot, expected) => {
+    const [result] = rewrite(variable(slot));
+    expect(result?.next).toEqual(variable({ ...slot, defaultValue: expected }));
+    expect(result?.keptMapKeys).toBe(0);
+  });
+
+  it("keeps a Map entry whose key would collide with an existing key of the replacement", () => {
+    const slot = { typeId: "int", container: "map", keyTypeId: "enum", keyTypeClassId: "mode", defaultValue: [{ key: "A", value: 1 }, { key: "B", value: 2 }] };
+    expect(rewrite(variable(slot))).toEqual([]);
+    const kept = rewriteEnumMemberValues(B, "A", [doc("User", variable(slot))], options, { includeUnchanged: true });
+    expect(kept.map((entry) => [entry.assetName, entry.count, entry.keptMapKeys])).toEqual([["User", 0, 1]]);
+  });
+
+  it("rewrites Make Enum, pin defaults, placed actors, Data Tree entries and Structure field defaults, and leaves the input as it was", () => {
+    const content = {
+      nodes: [
+        node("make", "enum.make", { enumGuid: "mode", value: "B" }),
+        node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
+        node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "B" } } }),
+        node("switch", "enum.switch", { enumGuid: "mode" }),
+      ],
+      edges: [{ id: "e", source: "switch", target: "make", sourceHandle: "case:B", targetHandle: "execIn" }],
+      actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "B" }] } }],
+      entries: [{ id: "row", values: { Speed: "B" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
+      fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "B" } }],
+    };
+    const before = structuredClone(content);
+    const [result] = rewrite(content, "C");
+    expect(content).toEqual(before);
+    expect(result).toEqual({
+      assetName: "User",
+      count: 5,
+      keptMapKeys: 0,
+      next: {
+        ...before,
+        nodes: [
+          node("make", "enum.make", { enumGuid: "mode", value: "C" }),
+          node("make-other", "enum.make", { enumGuid: "other", value: "B" }),
+          node("pin", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "C" } } }),
+          // Switch and Select lose the member's pin through hydration, as before.
+          node("switch", "enum.switch", { enumGuid: "mode" }),
+        ],
+        actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "C" }] } }],
+        entries: [{ id: "row", values: { Speed: "C" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
+        fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "C" } }],
+      },
+    });
+  });
+
+  it("counts exactly what countMemberReferences counts", () => {
+    const content = variable({ typeId: "struct", typeClassId: "kit", defaultValue: { Main: { Mode: "B" }, Modes: ["B", "B"] } });
+    expect(rewrite(content)[0]?.count).toBe(countMemberReferences([B], [doc("User", content)], options).total);
   });
 });

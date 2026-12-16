@@ -43,6 +43,7 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { blockAdapterFor } from "./material-block-registry";
 import { TransformBlock } from "@babylonjs/core/Materials/Node/Blocks/transformBlock";
 import { HapticLightingBlock } from "./haptic-lighting-block";
+import { HAPTIC_VIEW_VECTOR_GLSL } from "./view-vector-block";
 import { sceneInstancePool, setMeshShadowFlags } from "./instance-pool";
 import { isDisposedGpuTexture, isDisposedNodeMaterial } from "./gpu-resource-live";
 import { OwnedPostProcess } from "./owned-post-process";
@@ -1591,8 +1592,11 @@ describe("material compiler", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({ id: "rim", type: "shading.fresnel", position: { x: 0, y: 0 }, properties: {} });
     doc.nodes.push({ id: "facing", type: "input.worldNormal", position: { x: 0, y: 0 }, properties: {} });
+    doc.nodes.push({ id: "view", type: "input.viewDirection", position: { x: 0, y: 0 }, properties: {} });
     doc.edges.push({ id: "rim-out", sourceNodeId: "rim", sourcePinId: "out", targetNodeId: "output", targetPinId: "metallic" });
     doc.edges.push({ id: "facing-out", sourceNodeId: "facing", sourcePinId: "normal", targetNodeId: "output", targetPinId: "normal" });
+    doc.edges = doc.edges.filter((edge) => edge.targetPinId !== "baseColor");
+    doc.edges.push({ id: "view-out", sourceNodeId: "view", sourcePinId: "direction", targetNodeId: "output", targetPinId: "baseColor" });
     const result = compileMaterialPlan(planFor(doc), { scene, name: "scaled" });
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
     disposers.push(() => result.material.dispose());
@@ -1608,45 +1612,93 @@ describe("material compiler", () => {
     // A scaling define that followed the mesh compiled the Material once for evenly scaled meshes and once for the rest.
     expect(new Set(meshes.map((mesh) => mesh.subMeshes[0]!.effect)).size).toBe(1);
     const [vertex, fragment] = result.material.compiledShaders.split("// Fragment shader").map((stage) => stage.replace(/\s+/g, " "));
-    // The vertex stage turns the normal by the inverse transpose, whose length follows the mesh's scale. Babylon's
-    // Fresnel reads the normal as it is, so it gets one of unit length at each pixel.
+    // The vertex stage turns the normal by the inverse transpose, whose length follows the mesh's scale, so Fresnel
+    // normalises the interpolated normal at each pixel.
     expect(vertex).toMatch(/#ifdef NONUNIFORMSCALING (\w+) = transposeMat3\(inverseMat3\(\1\)\); #endif/);
-    expect(fragment).toMatch(/vec4 (\w+) = normalize\(v_\w+\); .*computeFresnelTerm\(\w+\.xyz, \1\.xyz,/);
+    const main = fragment.slice(fragment.lastIndexOf("void main(void)"));
+    const fresnelDot = main.match(/float \w+ = dot\((\w+), (\w+)\);/);
+    expect(fresnelDot, "Fresnel's N·V in the fragment stage").not.toBeNull();
+    const [, normal, view] = fresnelDot!;
+    expect(main).toMatch(new RegExp(`vec3 ${normal} = normalize\\(\\w+\\);`));
+    // The view vector Fresnel, View Direction and the lighting read is one, made at each pixel from the interpolated
+    // world position (never an interpolated direction, which across a four-vertex face would shorten toward the middle
+    // and follow the triangles) and the camera's view and projection: parallel under an orthographic camera, by uniform.
+    expect(main).toMatch(new RegExp(`vec3 ${view} = hapticViewVector\\(u_material_cameraPosition, v_\\w+\\.xyz, u_View_\\w+, u_Projection_\\w+\\);`));
+    expect(main).toContain(`vec3 hapticV = normalize(${view});`);
+    expect(vertex).not.toContain("hapticViewVector(");
+    expect(fragment).toContain(HAPTIC_VIEW_VECTOR_GLSL.replace(/\s+/g, " ").trim());
     const blocks = result.material.attachedBlocks;
-    const source = (className: string, input: string) => blocks.find((block) => block.getClassName() === className)!.getInputByName(input)!.connectedPoint!.ownerBlock;
-    expect(source("FresnelBlock", "worldNormal").getClassName()).toBe("NormalizeBlock");
-    // The World Normal node gives a unit normal too, so no second node is needed for one.
     const lighting = blocks.find((block) => block instanceof HapticLightingBlock) as HapticLightingBlock;
+    const viewInput = lighting.baseColor.connectedPoint!;
+    expect(viewInput.associatedVariableName).toBe(view);
+    // The World Normal node gives a unit normal too, so no second node is needed for one.
     const normalised = (point: NodeMaterialConnectionPoint | null): boolean => !!point && (point.ownerBlock.getClassName() === "NormalizeBlock" ||
       point.ownerBlock.inputs.some((input) => normalised(input.connectedPoint)));
     expect(lighting.normal.isConnected).toBe(true);
     expect(normalised(lighting.normal.connectedPoint)).toBe(true);
   });
 
-  it("brightens Fresnel toward the silhouette, shaped by Bias and Power", () => {
-    // Walks the realized blocks feeding Metallic. `facing` is |N·V|: what Babylon's
-    // FresnelBlock reduces to with bias 0 and power 1 (1 facing the camera, 0 at grazing).
-    const evaluate = (point: NodeMaterialConnectionPoint, facing: number): number => {
+  it("builds the view vector in the vertex stage for World Position Offset, from the camera's view and projection", async () => {
+    const scene = host();
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "view", type: "input.viewDirection", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges.push({ id: "view-offset", sourceNodeId: "view", sourcePinId: "direction", targetNodeId: "output", targetPinId: "worldPositionOffset" });
+    const result = compileMaterialPlan(planFor(doc), { scene, name: "offsetView" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(() => result.material.dispose());
+    expect(await result.ready).toEqual([]);
+    const vertex = result.material.compiledShaders.split("// Fragment shader")[0]!.replace(/\s+/g, " ");
+    expect(vertex).toContain(HAPTIC_VIEW_VECTOR_GLSL.replace(/\s+/g, " ").trim());
+    expect(vertex).toMatch(/= hapticViewVector\(u_material_cameraPosition, \w+\.xyz, u_View_\w+, u_Projection_\w+\);/);
+  });
+
+  it("computes Fresnel as Unreal's node: Base Reflect Fraction facing the camera, 1 at the silhouette, shaped by Exponent", () => {
+    // Walks the realized blocks feeding Metallic for a geometric normal and view direction (unit vectors) that stand
+    // in for the surface plumbing at one pixel.
+    type Value = number | number[];
+    const evaluate = (point: NodeMaterialConnectionPoint, pixel: { normal: number[]; view: number[] }): Value => {
       const block = point.ownerBlock;
-      const input = (name: string) => {
-        const source = block.getInputByName(name)?.connectedPoint;
-        if (!source) throw new Error(`${block.getClassName()}.${name} is not connected`);
-        return evaluate(source, facing);
+      const source = (name: string) => {
+        const connected = block.getInputByName(name)?.connectedPoint;
+        if (!connected) throw new Error(`${block.getClassName()}.${name} is not connected`);
+        return connected;
       };
+      const input = (name: string) => evaluate(source(name), pixel);
+      const scalar = (name: string) => input(name) as number;
+      const vector = (name: string) => input(name) as number[];
       switch (block.getClassName()) {
-        case "InputBlock":
-          return (block as InputBlock).value as number;
-        case "FresnelBlock":
-          return Math.min(1, Math.max(0, (input("bias") + facing) ** input("power")));
+        case "InputBlock": {
+          const value = (block as InputBlock).value as number | { x: number; y: number; z: number };
+          return typeof value === "number" ? value : [value.x, value.y, value.z];
+        }
+        // The surface plumbing's geometric world normal (the lattice deformer's split of it).
+        case "VectorSplitterBlock":
+          return pixel.normal;
+        case "NormalizeBlock": {
+          const value = vector("input");
+          const length = Math.hypot(...value);
+          return value.map((component) => component / length);
+        }
+        case "DotBlock": {
+          // The right side is the plumbing's view direction, checked per pixel by the stage test above.
+          expect(source("right").ownerBlock.getClassName()).not.toBe("InputBlock");
+          const left = vector("left");
+          return left.reduce((sum, component, index) => sum + component * pixel.view[index]!, 0);
+        }
+        case "TrigonometryBlock":
+          expect((block as TrigonometryBlock).operation).toBe(TrigonometryBlockOperations.Abs);
+          return Math.abs(scalar("input"));
         case "OneMinusBlock":
-          return 1 - input("input");
-        case "AddBlock":
-          return input("left") + input("right");
+          return 1 - scalar("input");
         case "PowBlock":
-          return input("value") ** input("power");
+          return Math.max(scalar("value"), 0) ** scalar("power");
         case "ClampBlock": {
           const clamp = block as ClampBlock;
-          return Math.min(clamp.maximum, Math.max(clamp.minimum, input("value")));
+          return Math.min(clamp.maximum, Math.max(clamp.minimum, scalar("value")));
+        }
+        case "LerpBlock": {
+          const left = scalar("left");
+          return left + (scalar("right") - left) * scalar("gradient");
         }
         case "ElbowBlock":
           return input("input");
@@ -1654,28 +1706,48 @@ describe("material compiler", () => {
           throw new Error(`Unexpected ${block.getClassName()} in the Fresnel output`);
       }
     };
-    const rim = (properties: Record<string, unknown>) => {
+    const fresnel = (properties: Record<string, unknown>, normal?: number[]) => {
       const scene = host();
       const doc = createDefaultMaterialDocument();
       doc.nodes.push({ id: "rim", type: "shading.fresnel", position: { x: 0, y: 0 }, properties });
       doc.edges.push({ id: "e-rim-out", sourceNodeId: "rim", sourcePinId: "out", targetNodeId: "output", targetPinId: "metallic" });
+      if (normal) {
+        doc.nodes.push({ id: "custom", type: "const.vec3", position: { x: 0, y: 0 }, properties: { value: normal } });
+        doc.edges.push({ id: "e-custom", sourceNodeId: "custom", sourcePinId: "out", targetNodeId: "rim", targetPinId: "normal" });
+      }
       const result = compileMaterialPlan(planFor(doc), { scene, name: "test" });
       if (!result.ok) throw new Error("Fresnel material did not compile");
       disposers.push(() => result.material.dispose());
       const lighting = result.material.attachedBlocks.find((block) => block instanceof HapticLightingBlock) as HapticLightingBlock;
-      return (facing: number) => evaluate(lighting.metallic.connectedPoint!, facing);
+      // N·V is the cosine of the angle between the geometric normal (0, 0, 1) and the view direction.
+      return (cosine: number) => evaluate(lighting.metallic.connectedPoint!,
+        { normal: [0, 0, 1], view: [Math.sqrt(1 - cosine * cosine), 0, cosine] }) as number;
     };
 
-    const tight = rim({ "default:power": [3] });
-    expect(tight(1)).toBeCloseTo(0);
-    expect(tight(0)).toBeCloseTo(1);
-    expect(tight(Math.SQRT1_2)).toBeCloseTo((1 - Math.SQRT1_2) ** 3);
-    const biased = rim({ "default:bias": [0.25] });
-    expect(biased(1)).toBeCloseTo(0.25);
-    expect(biased(0.5)).toBeCloseTo(0.75);
-    expect(biased(0)).toBeCloseTo(1);
-    // A negative Bias must not reach pow with a negative base (undefined on the GPU).
-    expect(rim({ "default:bias": [-0.5], "default:power": [0.5] })(1)).toBe(0);
+    const unreal = fresnel({});
+    // Facing the camera: Base Reflect Fraction, 0.04 by default. At the silhouette: 1.
+    expect(unreal(1)).toBeCloseTo(0.04, 6);
+    expect(unreal(0)).toBeCloseTo(1, 6);
+    // 60° off the view: 0.04 + 0.96 × 0.5^5.
+    expect(unreal(0.5)).toBeCloseTo(0.07, 6);
+    // A back face (two-sided) is shaded as its front.
+    expect(unreal(-1)).toBeCloseTo(0.04, 6);
+    expect(unreal(-0.5)).toBeCloseTo(0.07, 6);
+    // Exponent shapes the falloff: 0.04 + 0.96 × 0.5².
+    expect(fresnel({ "default:exponent": [2] })(0.5)).toBeCloseTo(0.28, 6);
+    // Base Reflect Fraction 0 is the bare power curve; 1 is fully reflective everywhere.
+    expect(fresnel({ "default:baseReflectFraction": [0] })(0.5)).toBeCloseTo(0.03125, 6);
+    expect(fresnel({ "default:baseReflectFraction": [0] })(1)).toBeCloseTo(0, 6);
+    expect(fresnel({ "default:baseReflectFraction": [1] })(0.5)).toBeCloseTo(1, 6);
+    // Outside 0 to 1 it extrapolates like Unreal's lerp instead of clamping.
+    expect(fresnel({ "default:baseReflectFraction": [-0.5] })(1)).toBeCloseTo(-0.5, 6);
+    // Exponent 0 never meets pow(0, 0) (undefined on the GPU) facing the camera: the clamped base gives 1.
+    expect(fresnel({ "default:exponent": [0] })(1)).toBeCloseTo(1, 6);
+    // A wired Normal replaces the geometric one and is normalised: (0, 3, 4) is (0, 0.6, 0.8), so N·V is 0.8 against a
+    // view along Z (unnormalised it would be 4, and the result 0; the geometric normal would give 0.04).
+    const wired = fresnel({ "default:exponent": [1], "default:baseReflectFraction": [0] }, [0, 3, 4]);
+    expect(wired(1)).toBeCloseTo(0.2, 6);
+    expect(wired(0.6)).toBeCloseTo(1 - 0.8 * 0.6, 6);
   });
 
   it("composes fwidth from derivatives instead of custom source", () => {

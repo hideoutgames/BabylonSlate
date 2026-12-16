@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { assetLoadingPolicy, type AssetLoadingPolicy } from "@haptic/core";
-import { Field, FieldDescription, FieldLabel } from "@haptic/ui/components/field";
+import { Field, FieldLabel } from "@haptic/ui/components/field";
 import {
   Select,
   SelectContent,
@@ -9,14 +9,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@haptic/ui/components/select";
+import { LabelHint } from "./label-hint";
 
 const ASSET_LOADING_OPTIONS: ReadonlyArray<{ value: AssetLoadingPolicy; label: string }> = [
-  { value: "soft", label: "Soft (Load On Demand)" },
   { value: "hard", label: "Hard (Load With Owner)" },
+  { value: "soft", label: "Soft (Load On Demand)" },
 ];
 
 export type AssetLoadingFieldProps = {
-  /** A declaration's stored `loading` (only `"hard"` is persisted); missing means Soft. */
+  /** A declaration's stored `loading` (only `"soft"` is persisted); missing means Hard. */
   value?: AssetLoadingPolicy;
   onChange: (policy: AssetLoadingPolicy) => void;
   disabled?: boolean;
@@ -25,8 +26,8 @@ export type AssetLoadingFieldProps = {
 };
 
 /**
- * Loading policy of an asset or Class reference declaration. Choosing Soft is
- * the default, so hosts persist only Hard and drop the property for Soft.
+ * Loading policy of an asset or Class reference declaration. Hard is the
+ * default, so hosts persist only Soft and drop the property for Hard.
  */
 export function AssetLoadingField({
   value,
@@ -37,7 +38,9 @@ export function AssetLoadingField({
   const id = useId();
   return (
     <Field>
-      <FieldLabel htmlFor={id}>Loading</FieldLabel>
+      <LabelHint hint="Soft assets load on first use or through Load Asset nodes.">
+        <FieldLabel htmlFor={id}>Loading</FieldLabel>
+      </LabelHint>
       <Select
         value={assetLoadingPolicy({ loading: value })}
         items={ASSET_LOADING_OPTIONS}
@@ -50,7 +53,6 @@ export function AssetLoadingField({
           id={id}
           className="min-h-[var(--chrome-row,28px)] w-full"
           disabled={disabled}
-          aria-describedby={`${id}-description`}
           data-testid={testId}
         >
           <SelectValue />
@@ -65,9 +67,6 @@ export function AssetLoadingField({
           </SelectGroup>
         </SelectContent>
       </Select>
-      <FieldDescription id={`${id}-description`}>
-        Soft assets load on first use or through Load nodes. Hard assets load with their owner.
-      </FieldDescription>
     </Field>
   );
 }

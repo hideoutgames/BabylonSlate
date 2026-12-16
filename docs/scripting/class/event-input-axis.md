@@ -10,7 +10,7 @@ Runs when a chosen Input Axis moves away from zero, stays active or returns to z
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Input Binding | InputBinding | Selects the Input Axis to listen to. Choose it on the node, or wire an Input Binding to use its Input field. |
+| Input Binding | InputBinding | Selects the Input Axis to listen to. Pick it from the pin's dropdown or the Inspector (**None** clears it), or wire an Input Binding to use its Input field. |
 
 ## Outputs
 
@@ -27,10 +27,11 @@ Runs when a chosen Input Axis moves away from zero, stays active or returns to z
 
 | Setting | Description |
 | --- | --- |
-| Input Axis | The Input Axis asset to listen to. Hidden while **Input Binding** is wired. |
+| Input Axis | The Input Axis asset to listen to, the same choice as the **Input Binding** pin's dropdown. Lists only Input Axis assets. Hidden while **Input Binding** is wired. |
 | Axis Dimensions | Sets whether **Value** is a single number (1D) or an X and Y pair (2D) when the axis is not chosen on the node. |
 
 ## Notes
 
+- Choosing the Input Axis renames the node to **Event** and the asset's name, and sets **Value** to the axis's dimensions.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
 - **Value** is a Vector2 for a 2D axis, and a number from -1 to 1 for a 1D axis.

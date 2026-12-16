@@ -363,6 +363,8 @@ describe("projected decal pass", () => {
       expect(uploads.rows.decalTintOpacity!.map((value) => Math.round(value * 1000) / 1000)).toEqual([1, 0.5, 0.25, 0.8]);
       expect(uploads.camera![0]).toBeCloseTo(1000, 9);
       expect(uploads.matrices.decalView).toEqual(Array.from(camera.getViewMatrix().asArray()));
+      // The view vector's orthographic flag reads the camera's own projection (`view-vector-block.ts`).
+      expect(uploads.matrices.decalProjection).toEqual(Array.from(camera.getProjectionMatrix().asArray()));
       // The warmed Material drew its decal, so no extra first draw follows it.
       expect(uploads.events.filter((event) => event.startsWith("draw"))).toEqual(["draw:1"]);
     });

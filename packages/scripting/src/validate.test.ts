@@ -493,6 +493,59 @@ describe("validateGraphs", () => {
     expect(diags.some((d) => d.code === "member.unknown_class")).toBe(false);
   });
 
+  describe("a wildcard input typed by its node's wires", () => {
+    const T = RESOLVING_WILDCARD;
+    /** Assert Equal with Actual wired from a String output and Expected holding `stored`, as the Feature Test's `assert-zone`. */
+    function assertEqualGraph(properties: Record<string, unknown>, source = STRING): LogicGraph {
+      return {
+        id: "g",
+        kind: "event",
+        nodes: [
+          flowEntry(),
+          { id: "zone", typeId: "variables.get", position: { x: 0, y: 200 }, pins: [pin("value", "value", "out", source)], properties: {} },
+          {
+            id: "assert",
+            typeId: "debug.assertEqual",
+            position: { x: 200, y: 0 },
+            pins: [
+              pin("execIn", "exec", "in", EXEC),
+              pin("execOut", "then", "out", EXEC),
+              pin("actual", "Actual", "in", T),
+              pin("expected", "Expected", "in", T),
+              pin("message", "Message", "in", STRING, "data", true, ""),
+            ],
+            properties,
+          },
+        ],
+        edges: [
+          execThen("entry", "assert"),
+          { id: "w", sourceNodeId: "zone", sourcePinId: "value", targetNodeId: "assert", targetPinId: "actual" },
+        ],
+      };
+    }
+    const missing = (graph: LogicGraph) =>
+      validateGraphs([graph], { assetGuid: "a" }).filter((d) => d.code === "pin.missing_input").map((d) => d.pinId);
+
+    it("raises no pin.missing_input when it resolves to a literal type and holds a stored value", () => {
+      expect(missing(assertEqualGraph({ "default:expected": "Scripting" }))).toEqual([]);
+    });
+
+    it("raises no pin.missing_input when it resolves to a literal type, which always has a value", () => {
+      expect(missing(assertEqualGraph({}))).toEqual([]);
+    });
+
+    it("still warns for an input that resolves to a reference with nothing stored, or stays unresolved", () => {
+      expect(missing(assertEqualGraph({}, assetRef("Audio")))).toEqual(["expected"]);
+      const unresolved = assertEqualGraph({ "default:expected": "Scripting" });
+      unresolved.edges = unresolved.edges.filter((edge) => edge.id !== "w");
+      expect(missing(unresolved)).toEqual(["actual", "expected"]);
+    });
+
+    it("clears for a stored asset value once the wires make it an asset input", () => {
+      expect(missing(assertEqualGraph({ "default:expected": "audio-1" }, assetRef("Audio")))).toEqual([]);
+    });
+  });
+
   it("errors pin.missing_input for an empty input that must be set, where an optional one only warns", () => {
     const create = (properties: Record<string, unknown>): LogicGraph => ({
       id: "g",

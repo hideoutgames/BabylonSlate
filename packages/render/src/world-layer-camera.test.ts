@@ -1,5 +1,8 @@
 import { Camera } from "@babylonjs/core/Cameras/camera";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { afterEach, describe, expect, it } from "vitest";
+import { depthFromZOrder } from "@haptic/core";
+import { fitOrthographicDepthBeforeRender } from "./ortho-depth-fit";
 import { createTestEngine } from "./test-support/test-engine";
 import { createWorldLayerCamera } from "./world-layer-camera";
 
@@ -17,7 +20,6 @@ describe("createWorldLayerCamera", () => {
     const { camera } = layerCamera();
     expect(camera.mode).toBe(Camera.ORTHOGRAPHIC_CAMERA);
     expect(camera.position.asArray()).toEqual([0, 0, -50_000]);
-    expect([camera.minZ, camera.maxZ]).toEqual([10, 100_000]);
     expect([camera.orthoLeft, camera.orthoRight, camera.orthoBottom, camera.orthoTop]).toEqual([-800, 800, -450, 450]);
   });
 
@@ -33,6 +35,23 @@ describe("createWorldLayerCamera", () => {
     // A taller buffer heightens the view instead: 16 × 16 at 1:1.
     layer.fit(1);
     expect([camera.orthoLeft, camera.orthoRight, camera.orthoBottom, camera.orthoTop]).toEqual([-4, 4, -4, 4]);
+  });
+
+  it("draws every Z-Order, in front of it or behind it, in a Scene of either mode", () => {
+    const layer = layerCamera();
+    const scene = layer.camera.getScene();
+    engines.push({ dispose: fitOrthographicDepthBeforeRender(scene, () => scene.activeCamera) });
+    scene.activeCamera = layer.camera;
+    const sprite = MeshBuilder.CreatePlane("sprite", {}, scene);
+    // The camera sits at Z-Order 50,000; its old planes held Z-Order -50,000 … 49,990.
+    for (const order of [500, 5000, 49_995, 60_000, 500_000, -60_000]) {
+      sprite.position.z = depthFromZOrder(order);
+      sprite.computeWorldMatrix(true);
+      scene.onBeforeRenderObservable.notifyObservers(scene);
+      const view = layer.camera.getViewMatrix().m;
+      const depth = view[10]! * sprite.position.z + view[14]!;
+      expect({ order, kept: depth >= layer.camera.minZ && depth <= layer.camera.maxZ }).toEqual({ order, kept: true });
+    }
   });
 
   it("shows more world, not a larger one, for a pixelated buffer extended past its design size", () => {
