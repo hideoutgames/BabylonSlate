@@ -67,16 +67,17 @@ describe("default actor wrappers in Play", () => {
     scenario.stop();
   });
 
-  it("runs an event bound to a forwarded component event when the component raises it", async () => {
+  it("runs an event bound to a forwarded component event with its values when the component raises it", async () => {
+    const dispatcher = engineScriptApiFor("Text3DActor")!.dispatchers!.find((entry) => entry.name === "On Text Changed")!;
     const graph: LogicGraph = {
       id: "g", kind: "event",
       nodes: [
         graphNode(registry, "begin", "flow.event.beginPlay"),
         actorOfClass("label", "Text3DActor"),
-        graphNode(registry, "bind", "flow.dispatcher.bind", { name: "On Text Changed", classId: "Text3DActor", implicitSelf: false, pins: [] }),
+        graphNode(registry, "bind", "flow.dispatcher.bind", { name: dispatcher.name, classId: "Text3DActor", implicitSelf: false, pins: dispatcher.pins }),
         wrapperCall("set", "Text3DActor", "Set Text", { "default:text": "Changed" }),
-        graphNode(registry, "changed", "flow.event.custom", { name: "Label Changed", pins: [] }),
-        log("log", 'ctx.log("log", "Wrapper", "bound event ran");'),
+        graphNode(registry, "changed", "flow.event.custom", { name: "Label Changed", pins: dispatcher.pins.map((entry) => ({ ...entry, direction: "out" as const })) }),
+        log("log", 'ctx.log("log", "Wrapper", "bound event ran: " + text);', [{ name: "text", type: { kind: "string" } }]),
       ],
       edges: [
         wire("begin", "execOut", "bind", "execIn"),
@@ -85,10 +86,11 @@ describe("default actor wrappers in Play", () => {
         wire("label", "out", "set", "target"),
         wire("changed", "OutputDelegate", "bind", "event"),
         wire("changed", "execOut", "log", "execIn"),
+        wire("changed", "text", "log", "in_text"),
       ],
     };
     const scenario = await startGraphScenario({ scripts: [director(graph)], actors: [label(), directorActor()] });
-    expect(scenario.logs("Wrapper")).toEqual(["bound event ran"]);
+    expect(scenario.logs("Wrapper")).toEqual(["bound event ran: Changed"]);
     scenario.stop();
   });
 

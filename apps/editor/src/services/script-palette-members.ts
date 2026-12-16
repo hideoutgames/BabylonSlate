@@ -1175,9 +1175,10 @@ function dispatcherRowPaletteNodes(
     });
     // From a dragged delegate pin only: a matching custom event, or Create Event for one.
     // The row names the action; the event it adds is named after the dispatcher. A default actor's forwarded event
-    // that passes nothing gets none: a custom event without outputs fits every delegate input, so these rows (one
-    // per 2D element and event) would fill every delegate drag; Assign and the plain custom event cover them.
-    if (row.forwarded && row.pins.length === 0) continue;
+    // gets none on another actor, nor on Self when it passes nothing: these rows (one per default actor class and
+    // event) would fill every delegate drag of a matching signature, and a custom event without outputs fits every
+    // delegate input; Assign and the plain custom event cover them.
+    if (forwardedElsewhere || (row.forwarded && row.pins.length === 0)) continue;
     nodes.push({
       ...eventNode,
       id: `flow.event.custom:for:${row.classId}:${row.name}`,

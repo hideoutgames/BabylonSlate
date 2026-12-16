@@ -1,7 +1,7 @@
 import { overlayContainerScriptVariables } from "./overlay-container-api";
 import { overlayPanelBoxScriptVariables } from "./overlay-panel-box-api";
 import { ENGINE_DEFAULT_ACTOR_CLASSES, type GraphClassMemberPin } from "@haptic/core";
-import { OVERLAY_LAYOUT_CLASSES, supportsOverlayOpacity, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
+import { ENGINE_PARTICLES_FINISHED_REASON_ENUM_ID, OVERLAY_LAYOUT_CLASSES, supportsOverlayOpacity, ENGINE_TEXT2D_APPEAR_MODE_ENUM_ID, ENGINE_TEXT2D_APPEAR_TRANSITION_ENUM_ID, ENGINE_TEXT2D_APPEAR_START_ENUM_ID, ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID } from "@haptic/core";
 import { UI_CONTROL_2D_SCRIPT_APIS } from "./ui-controls2d-api";
 import {
   SCALABILITY_CHANGED_EVENT,
@@ -182,6 +182,7 @@ export const RICH_TEXT_UPDATE_LETTERS_EVENT: EngineScriptEvent = {
 /** Runs on the owner of a 2D Rich Text as each letter starts appearing on a forward reveal. */
 export const RICH_TEXT_LETTER_SHOWN_EVENT: EngineScriptEvent = {
   name: "On Letter Shown", eventType: "flow.event.richTextLetterShown", exportName: "onLetterShown",
+  params: [{ name: "index", typeId: "int", direction: "out" }, { name: "character", typeId: "string", direction: "out" }],
 };
 /** Runs on the owner of a 2D Rich Text when a forward reveal finishes. */
 export const RICH_TEXT_APPEAR_FINISHED_EVENT: EngineScriptEvent = {
@@ -256,6 +257,7 @@ const TEXT_CHANGED: EngineScriptEvent = {
   name: "On Text Changed",
   eventType: "flow.event.textChanged",
   exportName: "onTextChanged",
+  params: [{ name: "text", typeId: "string", direction: "out" }],
 };
 
 const AUDIO_FINISHED: EngineScriptEvent = {
@@ -268,6 +270,7 @@ const PARTICLES_FINISHED: EngineScriptEvent = {
   name: "On Particles Finished",
   eventType: "flow.event.particlesFinished",
   exportName: "onParticlesFinished",
+  params: [{ name: "reason", typeId: "enum", typeClassId: ENGINE_PARTICLES_FINISHED_REASON_ENUM_ID, direction: "out" }],
 };
 
 const BUTTON_MOUSE_EVENTS: readonly EngineScriptEvent[] = [
@@ -314,26 +317,40 @@ const FOCUS_FUNCTIONS: readonly EngineScriptFunction[] = [
   { name: "Clear Focus", runtime: "clearFocusTarget", pins: [EXEC_IN, EXEC_OUT] },
 ];
 
+/** The scripting package's `ENGINE_HIT_RESULT_STRUCT_ID`, which this package cannot import. */
+const HIT_RESULT_STRUCT_ID = "engine:HitResult";
+const OVERLAP_ARGS: readonly EngineScriptPin[] = [{ name: "instigator", typeId: "object", typeClassId: "Actor", direction: "out" }];
 const COLLIDER_EVENTS: readonly EngineScriptEvent[] = [
-  { name: "On Hit", eventType: "flow.event.hit", exportName: "onHit" },
+  { name: "On Hit", eventType: "flow.event.hit", exportName: "onHit", params: [
+    { name: "hitResult", typeId: "struct", typeClassId: HIT_RESULT_STRUCT_ID, direction: "out" },
+    { name: "otherActor", typeId: "object", typeClassId: "Actor", direction: "out" },
+    { name: "location", typeId: "vec3", direction: "out" },
+    { name: "normal", typeId: "vec3", direction: "out" },
+  ] },
   {
     name: "On Begin Overlap",
     eventType: "flow.event.beginOverlap",
     exportName: "onBeginOverlap",
+    params: OVERLAP_ARGS,
   },
   {
     name: "On End Overlap",
     eventType: "flow.event.endOverlap",
     exportName: "onEndOverlap",
+    params: OVERLAP_ARGS,
   },
 ];
 
+const MOVEMENT_ARGS: readonly EngineScriptPin[] = [
+  { name: "velocity", typeId: "vec3", direction: "out" },
+  { name: "speed", typeId: "float", direction: "out" },
+];
 const MOVEMENT_EVENTS: readonly EngineScriptEvent[] = [
-  { name: "On Movement Started", eventType: "flow.event.movementStarted", exportName: "onMovementStarted" },
-  { name: "On Movement Stopped", eventType: "flow.event.movementStopped", exportName: "onMovementStopped" },
-  { name: "On Movement Jumped", eventType: "flow.event.movementJumped", exportName: "onMovementJumped" },
-  { name: "On Movement Left Ground", eventType: "flow.event.movementLeftGround", exportName: "onMovementLeftGround" },
-  { name: "On Movement Landed", eventType: "flow.event.movementLanded", exportName: "onMovementLanded" },
+  { name: "On Movement Started", eventType: "flow.event.movementStarted", exportName: "onMovementStarted", params: MOVEMENT_ARGS },
+  { name: "On Movement Stopped", eventType: "flow.event.movementStopped", exportName: "onMovementStopped", params: MOVEMENT_ARGS },
+  { name: "On Movement Jumped", eventType: "flow.event.movementJumped", exportName: "onMovementJumped", params: MOVEMENT_ARGS },
+  { name: "On Movement Left Ground", eventType: "flow.event.movementLeftGround", exportName: "onMovementLeftGround", params: MOVEMENT_ARGS },
+  { name: "On Movement Landed", eventType: "flow.event.movementLanded", exportName: "onMovementLanded", params: MOVEMENT_ARGS },
 ];
 
 const SCENE_NAME_ARG: EngineScriptPin = { name: "sceneName", typeId: "string", direction: "out" };
