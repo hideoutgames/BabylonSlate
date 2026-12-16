@@ -229,6 +229,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   const preparedSourceScopes = new Map<PlaySourcePreparation, { guids: string[]; ready: boolean }>();
   const sceneSourceScopes = new Map<string, Set<PlaySourcePreparation>>();
   const streamSceneAssets = new Map<string, { guid: string; loadId: number; prepared?: PlaySourcePreparation }>();
+  /**
+   * What the current receiver holds of each published state: the runtime merges published states and changes none
+   * itself, so each publish posts only the states that changed since its receiver last took one.
+   */
+  let postedAssetStates = new Map<string, import("@haptic/core").RuntimeAssetLoadState>();
+  let postedTo: GameWorkerHost | RuntimeDriver | null = null;
   const publishAssetStates = (guids: readonly string[], fallback: import("@haptic/core").RuntimeAssetLoadState, queryCache = false) => {
     const states = guids.map((guid) => {
       knownAssetGuids.add(guid);
@@ -240,8 +246,14 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       return { guid, state };
     });
     const worker = ctx.worker();
-    if (worker) worker.postControl({ type: "assetLoadStates", states });
-    else ctx.runtime()?.setAssetLoadStates(states);
+    const target = worker ?? ctx.runtime();
+    if (!target) return;
+    if (target !== postedTo) { postedTo = target; postedAssetStates = new Map(); }
+    const changed = states.filter(({ guid, state }) => postedAssetStates.get(guid) !== state);
+    if (!changed.length) return;
+    for (const { guid, state } of changed) postedAssetStates.set(guid, state);
+    if (worker) worker.postControl({ type: "assetLoadStates", states: changed });
+    else ctx.runtime()?.setAssetLoadStates(changed);
   };
   const markSourceReady = (prepared: PlaySourcePreparation) => {
     const scope = preparedSourceScopes.get(prepared);
@@ -279,7 +291,8 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     let releaseRender: (() => void) | undefined;
     const scope = { guids: [...(prepared.required ?? [])], ready: false };
     preparedSourceScopes.set(prepared, scope);
-    publishAssetStates(scope.guids, "loading");
+    // An asset another scope holds ready stays ready while this one prepares it.
+    publishAssetStates(scope.guids.filter((guid) => publishedAssetStates.get(guid) !== "ready"), "loading");
     const releaseState = () => {
       preparedSourceScopes.delete(prepared);
       const remaining = new Set([...preparedSourceScopes.values()].filter((owner) => owner.ready).flatMap((owner) => owner.guids));

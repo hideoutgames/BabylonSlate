@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ControlMessage } from "@haptic/bridge";
 import type { Text2DGlyphRequest } from "@haptic/core";
-import type { EngineHandle } from "@haptic/render";
+import type { CommandSourceLoader, EngineHandle } from "@haptic/render";
 import type { GameWorkerHost } from "./game-worker-host";
 import type { PlaySessionOptions } from "./play-session-types";
 
@@ -99,5 +99,40 @@ describe("Play source tracker: failed load requests", () => {
   it("reports any other failure by its own message, without the requester's id", async () => {
     expect(await failedResult(new Error("The Play asset session is closed."))).toEqual({
       type: "assetPreloadResult", preloadId: "load-1", success: false, error: "The Play asset session is closed." });
+  });
+});
+
+describe("Play source tracker: asset load states", () => {
+  it("publishes no state a command source load or its release leaves as the runtime holds it", async () => {
+    const posted: ControlMessage[] = [];
+    const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
+    let loader: CommandSourceLoader | null = null;
+    const handle = {
+      acquireSceneSources: vi.fn(async () => () => {}),
+      setCommandSourceLoader: (next: typeof loader) => { loader = next; },
+    } as unknown as EngineHandle;
+    // An Item Class and its sprite's texture: the editor's cache holds both once read.
+    const required = new Set(["item", "texture"]);
+    const sources = createPlaySourceTracker({
+      options: {
+        acquireAssetSources: vi.fn(async () => ({ sources: {}, required, release: () => {} })),
+        getAssetLoadState: () => "ready",
+      } as unknown as PlaySessionOptions,
+      handle, worker: () => worker, runtime: () => null, stopped: () => false,
+      loadControl: () => { throw new Error("unused"); },
+    });
+    const states = () => posted.flatMap((control) => control.type === "assetLoadStates" ? [control.states] : []);
+    sources.receive({ type: "assetPreload", preloadId: "class", ownerId: "rt-1", assetGuids: ["item"], priority: "preload" });
+    await vi.waitFor(() => expect(posted.some((control) => control.type === "assetPreloadResult" && control.progress === 1)).toBe(true));
+    expect(states().at(-1)).toEqual([{ guid: "item", state: "ready" }, { guid: "texture", state: "ready" }]);
+    const published = states().length;
+    for (let item = 0; item < 3; item += 1) {
+      const release = await loader!(["texture"], { slotId: item, consumer: "item", signal: new AbortController().signal });
+      release();
+    }
+    expect(states().length).toBe(published);
+    // Releasing the preload too leaves nothing holding them: only then do their states change.
+    sources.receive({ type: "assetPreloadRelease", preloadId: "class" });
+    expect(states().slice(published).flat()).toEqual([{ guid: "item", state: "unloaded" }, { guid: "texture", state: "unloaded" }]);
   });
 });
