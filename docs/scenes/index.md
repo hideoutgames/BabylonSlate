@@ -90,7 +90,7 @@ The **Scene Mode** picker in the toolbar switches the open scene between **Desig
 
 ## Play a scene
 
-When **Debug > Start In Open Scene** is on (the default), Play and Preview Build start from the open scene. Otherwise they start from the **Startup Scene** in **Project Settings > Game**, which is also where exported games start. To move to another scene during the game, use [Change Scene](../scripting/class/change-scene.md).
+When **Debug > Start In Open Scene** is on (the default), Play and Preview Build start from the open scene. Otherwise they start from the **Startup Scene** in **Project Settings > Game**, which is also where exported games start. To move to another scene during the game, use [Change Scene](../scripting/class/change-scene.md); changing to the scene you are in reloads it as a fresh copy.
 
 ## In this section
 

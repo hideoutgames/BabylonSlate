@@ -23,3 +23,4 @@ Leaves the current Scene and loads another one.
 
 - Actors in the current Scene are removed and the new Scene loads in their place.
 - The Game Instance carries over.
+- Choosing the current Scene reloads it: you get a fresh copy as authored, and its Begin Play runs again.

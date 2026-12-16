@@ -44,7 +44,7 @@ import {
 } from "./sprite-batch-handle";
 import { populateSpriteQuadGeometry } from "./sprite-quad";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
-import { UNLIT_TEXEL_WHOLE, unlitTexelGrid } from "./unlit-material-blocks";
+import { UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
 
 export { batchedSpriteOf, isBatchedSpriteRoot, worldSpriteBounds };
 export type { BaseBatchedSpriteHandle as BatchedSpriteHandle };
@@ -1092,6 +1092,12 @@ export class WorldSpriteBatcher {
     batch.mesh.thinInstanceCount = 0;
     batch.mesh.setEnabled(false);
     batch.mesh.isVisible = false;
+    // A pooled batch samples nothing. Its shared unlit Material lists every member mesh's texture as active, and a
+    // Scene load waits until each active texture is ready: a texture its departed sprites released (disposed with the
+    // last lease, never ready again) would hold the next Scene's load until its deadline failed it.
+    if (batch.boundTexture) updateUnlitBinding(unlitBinding(batch.mesh), { texture: null });
+    batch.texture = null;
+    batch.boundTexture = null;
     (batch.mirrored ? this.freeMirrored : this.freeNormal).push(batch);
   }
 
