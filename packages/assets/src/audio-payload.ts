@@ -19,8 +19,16 @@ export const AUDIO_SPEED_OF_SOUND = 343 * UNITS_PER_METRE;
 export const AUDIO_PRE_UNLOCK_QUEUE_CAP = 32;
 export const AUDIO_DECODED_PCM_LRU_BYTES = 256 * 1024 * 1024;
 export const AUDIO_STREAMED_VOICE_ESTIMATE_BYTES = 256 * 1024;
-export const AUDIO_AUTO_STREAM_MIN_BYTES = 512 * 1024;
+/** Uncompressed WAV imports default to streamed from this size (about 30 s of 16-bit 44.1 kHz stereo). */
+export const AUDIO_AUTO_STREAM_MIN_BYTES_UNCOMPRESSED = 5 * 1024 * 1024;
+/** Compressed (MP3, Ogg) imports default to streamed from this size (about 30 s at 128 kbps). */
+export const AUDIO_AUTO_STREAM_MIN_BYTES_COMPRESSED = 512 * 1024;
 export const AUDIO_MAX_CONCURRENT_VOICES = 32;
+/**
+ * How long a voice may take to start before it fails (`audio.play_failed`): a streamed source becoming playable, or a
+ * start the browser refused waiting for a gesture that lets it play.
+ */
+export const AUDIO_VOICE_START_TIMEOUT_MS = 10_000;
 export const AUDIO_MAX_CLIPS = 8;
 export const AUDIO_PITCH_MIN = 0.25;
 export const AUDIO_PITCH_MAX = 4;

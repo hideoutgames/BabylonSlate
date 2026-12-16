@@ -3,7 +3,6 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readGoldenBinary, writeGoldenBinary } from "@haptic/test-kit";
 import {
-  AUDIO_AUTO_STREAM_MIN_BYTES,
   AUDIO_SPEED_OF_SOUND,
   audioAssetDependencies,
   fillEmptySourceClipName,
@@ -91,11 +90,29 @@ describe("audio payloads", () => {
     const shortClip = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00]);
     const [shortImport] = await importAudio(shortClip, { fileName: "jump.mp3", existingGuids: new Set() });
     expect(normalizeAudioPayload(shortImport!.payload).playbackMode).toBe("decoded");
+  });
 
-    const longMusic = new Uint8Array(AUDIO_AUTO_STREAM_MIN_BYTES);
-    longMusic.set([0x49, 0x44, 0x33, 0x04]);
-    const [longImport] = await importAudio(longMusic, { fileName: "theme.mp3", existingGuids: new Set() });
-    expect(normalizeAudioPayload(longImport!.payload).playbackMode).toBe("streamed");
+  it.each([
+    // A 600 KiB WAV is a short uncompressed one-shot (about 3.5 s): decoded until 5 MiB.
+    { fileName: "hit.wav", magic: "wav", bytes: 600 * 1024, mode: "decoded" },
+    { fileName: "ambience.wav", magic: "wav", bytes: 5 * 1024 * 1024 - 1, mode: "decoded" },
+    { fileName: "ambience.wav", magic: "wav", bytes: 5 * 1024 * 1024, mode: "streamed" },
+    // Compressed clips stream from 512 KiB (about 30 s at 128 kbps).
+    { fileName: "theme.ogg", magic: "ogg", bytes: 600 * 1024, mode: "streamed" },
+    { fileName: "theme.ogg", magic: "ogg", bytes: 512 * 1024 - 1, mode: "decoded" },
+    { fileName: "theme.mp3", magic: "mp3", bytes: 512 * 1024, mode: "streamed" },
+    { fileName: "theme.mp3", magic: "mp3", bytes: 512 * 1024 - 1, mode: "decoded" },
+  ])("imports $fileName of $bytes bytes as $mode", async ({ fileName, magic, bytes, mode }) => {
+    const data = new Uint8Array(bytes);
+    data.set(
+      magic === "wav"
+        ? [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]
+        : magic === "ogg"
+          ? [0x4f, 0x67, 0x67, 0x53]
+          : [0x49, 0x44, 0x33, 0x04],
+    );
+    const [result] = await importAudio(data, { fileName, existingGuids: new Set() });
+    expect(normalizeAudioPayload(result!.payload).playbackMode).toBe(mode);
   });
 
   it("caps clips at eight, defaults equal weights, and swaps inverted pitch range", () => {

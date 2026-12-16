@@ -750,7 +750,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Input Bindings](get-input-bindings.md) | Returns the current bindings of an Input Action or Input Axis. |
 | [Get Touch](get-touch.md) | Returns one of this tick's touches by its place in the list. |
 | [Get Touch Count](get-touch-count.md) | Returns how many touches the game view has this tick. |
-| [Hide Cursor](hide-cursor.md) | Hides the mouse pointer over the game view. |
+| [Hide Cursor](hide-cursor.md) | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
 | [Import Input Bindings](import-input-bindings.md) | Applies binding changes exported earlier, replacing the current changes. |
 | [Event On Any Key Pressed](event-on-any-key-pressed.md) | Runs for each key, mouse button or gamepad control that is newly pressed. |
 | [Event On Gamepad Connected](event-on-gamepad-connected.md) | Runs when a gamepad connects, with its index. |
@@ -767,7 +767,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Gamepad Rumble](set-gamepad-rumble.md) | Vibrates a gamepad for a set time. |
 | [Set Input Action Binding](set-input-action-binding.md) | Changes the key of an existing Input Action binding. |
 | [Set Input Axis Binding](set-input-axis-binding.md) | Changes the key of an existing Input Axis binding. |
-| [Show Cursor](show-cursor.md) | Shows the mouse pointer over the game view. |
+| [Show Cursor](show-cursor.md) | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [Vibrate Device](vibrate-device.md) | Vibrates the phone or tablet for a set time. |
 
 ## Audio

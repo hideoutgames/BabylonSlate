@@ -29,5 +29,6 @@ Loads several assets and their required dependencies as one request while gamepl
 
 - Runs **Completed** when every asset is ready; if any cannot load, it runs **Failed** with an **Error** and none stay loaded.
 - **Soft (Load On Demand)** references need this; **Hard (Load With Owner)** references already load with their owner.
+- Assets that are already loaded, as the same list, are not loaded again: the new handle holds them too and runs **Completed** a moment later, never in the same step.
 - The load belongs to the calling object until you release it, that object is destroyed or Play stops.
 - Latent: the node finishes later without pausing the rest of the game.

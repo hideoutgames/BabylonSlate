@@ -35,6 +35,7 @@ import { markSceneReadinessDirty } from "./scene-perf";
 import type { SceneReadinessScope } from "./scene-readiness-signal";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS } from "./stall-deadline";
+import { toleratedInSteadyFrames } from "./variant-swaps";
 
 export function gpuParticlesSupported(engine: AbstractEngine, requested = true): boolean {
   const caps = engine.getCaps();
@@ -557,7 +558,8 @@ function bindBuiltParticleMaterial(system: IParticleSystem, material: NodeMateri
 }
 
 function bindReadyParticleMaterial(system: IParticleSystem, material: NodeMaterial, scene: Scene): Promise<void> {
-  const readiness = { isReady: () => false };
+  // A load waits for the bind; a world view's steady frame does not, since the system draws nothing until it is ready.
+  const readiness = toleratedInSteadyFrames({ isReady: () => false });
   let resolve!: () => void;
   let reject!: (reason: unknown) => void;
   const ready = new Promise<void>((yes, no) => { resolve = yes; reject = no; });

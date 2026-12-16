@@ -28,5 +28,6 @@ Loads a Class, with its scripts and required resources, in the background while 
 
 - Runs **Completed** when the Class is ready, or **Failed** with an **Error** if it cannot load.
 - A loaded Class lets [**Spawn Actor**](spawn-actor.md) create it in the same frame, without pausing the game.
+- A Class that is already loaded is not loaded again: the new handle holds it too and runs **Completed** a moment later, never in the same step.
 - The load belongs to the calling object until you release it, that object is destroyed or Play stops.
 - Latent: the node finishes later without pausing the rest of the game.

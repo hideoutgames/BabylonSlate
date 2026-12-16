@@ -43,14 +43,15 @@ it("draws a Scene given no quality at full resolution, and one given a tier at t
 
 it("renders the same CEL fade range as session readback after a runtime override lowers an inherited start", () => {
   const scene = fixture();
-  const session = new ScalabilitySession(normalizeRenderSettings({ mode: "cel" }), 60, { celShading: { outlineFadeStart: 200 } });
-  updateSceneRenderingSettings(scene, { mode: "cel" }, { outlineFadeStart: 200 });
-  expect(sceneRenderingSettings(scene).cel.outlineFadeEnd).toBe(200.01);
-  session.request({ kind: "patch", render: { cel: { outlineFadeStart: 25 } } });
+  // Past the project's 100 m default end, so the inherited end follows the start.
+  const session = new ScalabilitySession(normalizeRenderSettings({ mode: "cel" }), 60, { celShading: { outlineFadeStart: 20_000 } });
+  updateSceneRenderingSettings(scene, { mode: "cel" }, { outlineFadeStart: 20_000 });
+  expect(sceneRenderingSettings(scene).cel.outlineFadeEnd).toBe(20_000.01);
+  session.request({ kind: "patch", render: { cel: { outlineFadeStart: 2_500 } } });
   sceneRenderingSettings(scene).runtimeOverrides = session.overrides;
   updateSceneRenderingSettings(scene);
   expect(sceneRenderingSettings(scene).cel).toEqual(session.requested.render.cel);
-  expect(sceneRenderingSettings(scene).cel.outlineFadeEnd).toBe(100);
+  expect(sceneRenderingSettings(scene).cel.outlineFadeEnd).toBe(10_000);
 });
 
 it("changes authored texture quality without broadening an existing shadow map's sampling", () => {

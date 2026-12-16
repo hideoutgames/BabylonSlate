@@ -107,7 +107,7 @@ When **Render Mode** is **CEL**, **Project Settings > Rendering > CEL Shading** 
 | **Light Color Influence** | 1 | How much light colour tints surfaces. 0 uses neutral light. |
 | **Light Mixing** | Strongest Light | **Strongest Light** keeps the dominant light's colour, **Additive** sums lights, **Blend** mixes colours at the strongest light's brightness. |
 | **Outlines**, **Outline Color**, **Outline Width** | On, near black, 1 px | Silhouette outlines on eligible geometry. |
-| **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 50, 100 | Shrinks outlines with camera distance. |
+| **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Shrinks outlines with camera distance. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. |
 
 Bands, cast shadow edges and highlights are hard steps, each edge anti-aliased to one pixel at any distance. Cast shadows always use the cheapest filter in CEL, whatever the shadow quality, since their edge is sharpened anyway.
 

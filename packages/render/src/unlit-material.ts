@@ -46,6 +46,7 @@ import {
 import { Light2DBlock, UnlitLinearColorBlock } from "./unlit-lighting-blocks";
 import { registerAlphaToCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
 import { drawBatchWorld } from "./draw-batch-world-block";
+import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
 
 export type { UnlitBinding } from "./unlit-material-blocks";
@@ -421,11 +422,14 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   // An alpha-tested mesh's colour draws write alpha-to-coverage under MSAA, unless its texture's alpha steps (pixel art).
   registerAlphaToCoverage(material, (mesh) => material.needAlphaTestingForMesh(mesh) && !samplesSteppedAlpha(unlitBinding(mesh).texture));
   const activeTextures = material.getActiveTextures.bind(material);
+  // A scene load waits until every active texture is ready: a disposed mesh draws nothing, and a disposed texture
+  // (a cache sampling retired under a mesh that no longer draws) never becomes ready, so neither counts.
   material.getActiveTextures = () => {
     const textures = activeTextures();
     for (const mesh of instance.meshes) {
+      if (mesh.isDisposed()) continue;
       const texture = unlitBinding(mesh).texture;
-      if (texture && !textures.includes(texture)) textures.push(texture);
+      if (texture && !isDisposedGpuTexture(texture) && !textures.includes(texture)) textures.push(texture);
     }
     return textures;
   };

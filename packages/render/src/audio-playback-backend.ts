@@ -52,8 +52,18 @@ export interface AudioPlaybackBackend {
   /** Create the AudioV2 engine (suspended) before the first gesture. */
   warmAsync(): Promise<void>;
   unlockAsync(): Promise<void>;
+  /**
+   * A gesture reached the game view after unlock (every `pointerdown` / `touchstart`): retry, inside the gesture, each
+   * voice the browser refused to start (`onVoiceBlocked`).
+   */
+  resumeFromGesture(): void;
   decode(assetGuid: string, bytes: Uint8Array): Promise<{ pcmBytes: number }>;
   estimateDecodedBytes?(bytes: Uint8Array): number;
+  /**
+   * Create and start a voice. Resolves once the voice exists and has started, or is held: paused, or waiting for an
+   * audio context that is not running, which starts it when the context runs again. Rejects when the voice cannot be
+   * made. A streamed voice can take as long as its media element needs to become playable; `stop` cancels that.
+   */
   play(request: AudioPlayRequest): Promise<void>;
   stop(voiceId: string): void;
   setVoiceGain(voiceId: string, gain: number): void;
@@ -91,7 +101,13 @@ export interface AudioPlaybackBackend {
   /** Drop a decoded clip when the PCM LRU evicts it. */
   disposeBuffer(cacheKey: string): void;
   dispose(): void;
+  /** A started, non-looping voice played to its end. A voice that never started never reports it. */
   onVoiceEnded: ((voiceId: string) => void) | null;
+  /**
+   * The browser refused to start a voice `play` accepted (`blocked` true: autoplay policy; the backend retries it on
+   * the next `resumeFromGesture`), or such a voice has since started (false).
+   */
+  onVoiceBlocked: ((voiceId: string, blocked: boolean) => void) | null;
 }
 
 /** In-memory backend for NullEngine unit tests (no Web Audio / AudioV2). */
@@ -118,7 +134,10 @@ export class FakeAudioPlaybackBackend implements AudioPlaybackBackend {
   damping = 0.5;
   disposed = false;
   disposedBuffers: string[] = [];
+  /** How many gestures reached `resumeFromGesture`. */
+  gestures = 0;
   onVoiceEnded: ((voiceId: string) => void) | null = null;
+  onVoiceBlocked: ((voiceId: string, blocked: boolean) => void) | null = null;
 
   async warmAsync(): Promise<void> {
     if (this.engineCreateCount === 0) this.engineCreateCount = 1;
@@ -126,6 +145,10 @@ export class FakeAudioPlaybackBackend implements AudioPlaybackBackend {
 
   async unlockAsync(): Promise<void> {
     this.unlocked = true;
+  }
+
+  resumeFromGesture(): void {
+    this.gestures += 1;
   }
 
   async decode(_assetGuid: string, bytes: Uint8Array): Promise<{ pcmBytes: number }> {
@@ -226,5 +249,10 @@ export class FakeAudioPlaybackBackend implements AudioPlaybackBackend {
 
   finish(voiceId: string): void {
     this.onVoiceEnded?.(voiceId);
+  }
+
+  /** The browser refuses (true) or has since started (false) a voice, as a rejected media element play does. */
+  block(voiceId: string, blocked: boolean): void {
+    this.onVoiceBlocked?.(voiceId, blocked);
   }
 }

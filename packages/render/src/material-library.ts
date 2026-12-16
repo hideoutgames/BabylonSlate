@@ -250,6 +250,15 @@ export class MaterialLibrary {
     return lowerMaterialDocumentCached(doc, this.options.functions?.() ?? NO_FUNCTIONS, unlit === true);
   }
 
+  /**
+   * The identity of the generation `acquire` would build for `doc` (its plan and its textures' identities), or null
+   * when the document does not lower. A holder that shares one Material per generation keys its instance by it.
+   */
+  generationOf(doc: MaterialDocument, unlit?: boolean): string | null {
+    const lowered = this.planFor(doc, unlit === true);
+    return lowered.ok ? this.generationHash(lowered.plan) : null;
+  }
+
   isCompiled(
     scene: Scene,
     assetGuid: string,

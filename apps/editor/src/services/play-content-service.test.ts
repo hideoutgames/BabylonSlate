@@ -223,6 +223,41 @@ describe("createPlayContentService", () => {
     expect(project.loadDocument).not.toHaveBeenCalled();
   });
 
+  it("maps every Input asset of the project for Play, also one only a later Scene's Class uses, as the packaged game does", async () => {
+    const key = (code: string) => ({ valueType: "1d", bindings: [{ id: "key", device: "key", code }] });
+    const { project, playContent } = createPlayContent([
+      { guid: "start", type: "Scene", name: "Start", path: "Start.hasset", content: createDefaultScene() },
+      { guid: "jump", type: "InputAction", name: "Jump", path: "Jump.hasset", content: { valueType: "button", bindings: [{ id: "key", device: "key", code: "Space" }] } },
+      // Nothing in the startup Scene's closure names it: only a Class of a Scene a Change Scene reaches uses it.
+      { guid: "steer", type: "InputAxis", name: "Steer", path: "Steer.hasset", content: key("KeyD") },
+    ]);
+    vi.mocked(project.loadDocument).mockClear();
+
+    // Play's prepared closure: the startup Scene and the one Input asset it references, read already.
+    const assets = await playContent.collectPlayInputAssets(new Map<string, unknown>([
+      ["start", createDefaultScene()],
+      ["jump", { valueType: "button", bindings: [{ id: "key", device: "key", code: "Space" }] }],
+    ]));
+
+    expect(assets.map((asset) => [asset.guid, asset.type, asset.bindings.map((binding) => binding.code)])).toEqual([
+      ["jump", "InputAction", ["Space"]],
+      ["steer", "InputAxis", ["KeyD"]],
+    ]);
+    // The prepared document is reused; only the Input asset outside the closure is read.
+    expect(vi.mocked(project.loadDocument).mock.calls.map(([kind, path]) => [kind, path])).toEqual([["input-axis", "Steer.hasset"]]);
+  });
+
+  it("fails Play's Input asset collection on an Input asset it cannot read", async () => {
+    const { project, playContent } = createPlayContent([
+      { guid: "steer", type: "InputAxis", name: "Steer", path: "Steer.hasset", content: { valueType: "1d", bindings: [] } },
+    ]);
+    vi.mocked(project.loadDocument).mockRejectedValueOnce(new Error("unreadable"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(playContent.collectPlayInputAssets()).rejects.toThrow("Unable to load input asset Steer");
+    } finally { error.mockRestore(); }
+  });
+
   it("collects viewport Font fallbacks and families from an unsaved open tab, as Play does", async () => {
     const saved = { family: "Saved Title", fallbackGuids: [] };
     const { documents, playContent, open } = createPlayContent([

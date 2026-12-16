@@ -3,6 +3,7 @@ import {
   AUDIO_PRE_UNLOCK_QUEUE_CAP,
   AUDIO_DEFAULT_SOURCE_CHUNK,
   AUDIO_STREAMED_VOICE_ESTIMATE_BYTES,
+  AUDIO_VOICE_START_TIMEOUT_MS,
   clampAudioGain,
   computeAttenuationGain,
   computeDopplerPlaybackRate,
@@ -156,6 +157,18 @@ type LiveVoice = {
   } | null;
 };
 
+/** A voice whose start settles off the command chain, with the timer that fails it. */
+type PendingStart = {
+  voice: LiveVoice;
+  timer: ReturnType<typeof setTimeout>;
+  /** Resolves when the start settles: started, failed, timed out or cancelled. */
+  settled: Promise<void>;
+  settle: () => void;
+};
+
+/** A play whose start is still settling; its `playSound` settles (`settlePlay`) when `settled` resolves. */
+type StartTicket = { settled: Promise<void> };
+
 /** Whether two poses hold the same position and (possibly absent) rotation. */
 function samePose(a: AudioPose, b: AudioPose): boolean {
   return a.x === b.x && a.y === b.y && a.z === b.z &&
@@ -297,6 +310,13 @@ export class AudioService {
   private readonly slotPoses = new Map<number, AudioPose>();
   private emitterPoseSource: ((slotId: number) => AudioPose | undefined) | null = null;
   private readonly voices = new Map<string, LiveVoice>();
+  /**
+   * Streamed voices still starting (their media element loading). They hold no place on the command chain, so other
+   * voices' commands run meanwhile; commands for the voice itself still apply to it (`stopVoice` cancels the start).
+   */
+  private readonly pendingStarts = new Map<string, PendingStart>();
+  /** Accepted voices the browser refused to start, each with the timer that fails it unless a gesture lets it play. */
+  private readonly blockedVoices = new Map<string, { voice: LiveVoice; timer: ReturnType<typeof setTimeout> }>();
   private queue: QueuedCommand[] = [];
   private unlocked = false;
   private unlocking: Promise<void> | null = null;
@@ -373,6 +393,7 @@ export class AudioService {
       this.stopVoice(voiceId);
       this.onVoiceEnded?.(voiceId);
     };
+    this.backend.onVoiceBlocked = (voiceId, blocked) => this.voiceBlocked(voiceId, blocked);
     this.publishStats();
     void this.backend.warmAsync().catch(() => undefined);
   }
@@ -648,15 +669,24 @@ export class AudioService {
     return victim;
   }
 
-  /** Wait until in-flight play/stop work has settled (tests). */
+  /** Wait until in-flight play/stop work, and every streamed start it began, has settled (tests). */
   async flush(): Promise<void> {
-    await this.work;
+    for (;;) {
+      await this.work;
+      const starts = [...this.pendingStarts.values()].map((start) => start.settled);
+      if (starts.length === 0) return;
+      await Promise.all(starts);
+    }
   }
 
   async unlockAsync(): Promise<void> {
     if (this.disposed) return;
     this.lifecycle.resumeFromGesture();
-    if (this.unlocked) return;
+    if (this.unlocked) {
+      // Inside the gesture: the backend retries the starts the browser refused.
+      this.backend.resumeFromGesture();
+      return;
+    }
     if (this.unlocking) return this.unlocking;
     this.unlocking = this.backend.unlockAsync().then(async () => {
       if (this.disposed) return;
@@ -932,11 +962,14 @@ export class AudioService {
       this.sendVoiceRate(voice, voice.pitch);
       return;
     }
+    let ticket: StartTicket | void = undefined;
     try {
-      await this.play(command, generation);
+      ticket = await this.play(command, generation);
     } finally {
-      this.settlePlay(command, generation);
+      if (!ticket) this.settlePlay(command, generation);
     }
+    // A streamed start settles off the chain: the play settles when its start does.
+    if (ticket) void ticket.settled.then(() => this.settlePlay(command, generation));
   }
 
   /**
@@ -990,7 +1023,7 @@ export class AudioService {
   private async play(
     command: PlaySoundCommand,
     generation: number,
-  ): Promise<void> {
+  ): Promise<StartTicket | void> {
     if (!this.prepareAsset) return this.playPrepared(command, generation);
     const voiceId = command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
     const controller = new AbortController();
@@ -1009,7 +1042,7 @@ export class AudioService {
       });
       await Promise.race([acquire, cancelled]);
       controller.signal.throwIfAborted();
-      await this.playPrepared({ ...command, voiceId }, generation, owned);
+      return await this.playPrepared({ ...command, voiceId }, generation, owned);
     } catch (error) {
       if (!controller.signal.aborted && this.isCurrent(generation)) this.onDiagnostic?.({
         code: "audio.load_failed", assetGuid: command.assetGuid,
@@ -1025,7 +1058,7 @@ export class AudioService {
   private async playPrepared(
     command: PlaySoundCommand, generation: number,
     sourceOwner?: { transferred: boolean; release?: () => void; signal?: AbortSignal },
-  ): Promise<void> {
+  ): Promise<StartTicket | void> {
     const assetGuid = command.assetGuid;
     const audio =
       this.library.audio.get(assetGuid) ?? createDefaultAudioPayload();
@@ -1200,33 +1233,110 @@ export class AudioService {
       this.stealVoice(victim.voiceId);
     }
     this.lastGain = resolved.gain;
+    // A media element can take long to become playable (or never does): its start must not hold other voices' commands.
+    if (streamed) return this.startOffChain(voice, request, generation);
     try {
       await this.backend.play(request);
-      if (!this.isCurrent(generation)) return;
-      this.onAssetReady?.(assetGuid);
-      // The backend's sound exists from here: whatever an earlier refresh sent under this id is not on it.
-      const started = this.voices.get(voiceId);
-      if (started) {
-        started.sentPose = null;
-        started.sentMuffle = null;
-        started.sentAttenuation = request.attenuation ?? null;
-        started.sentRate = this.backend.setVoicePlaybackRate(voiceId, pitch) ? pitch : null;
-      } else {
-        this.backend.setVoicePlaybackRate(voiceId, pitch);
-      }
     } catch {
       if (!this.isCurrent(generation)) return;
-      this.stopVoice(voiceId);
-      this.onDiagnostic?.({
-        code: "audio.play_failed",
-        message: "Audio playback failed; game continues.",
-        assetGuid,
-      });
+      this.failVoice(voice, "Audio playback failed; game continues.");
       return;
+    }
+    this.voiceStarted(voice, request, generation);
+  }
+
+  /**
+   * Starts a streamed voice without waiting for it. Its start is bounded by `AUDIO_VOICE_START_TIMEOUT_MS`, after
+   * which it fails like a play that threw; `stopVoice` (a stop, a replay, the voice cap, `resetSession`) cancels it.
+   */
+  private startOffChain(voice: LiveVoice, request: AudioPlayRequest, generation: number): StartTicket {
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    const start: PendingStart = {
+      voice,
+      settled,
+      settle,
+      timer: setTimeout(() => {
+        if (this.endPendingStart(voice)) {
+          this.failVoice(voice, `Audio did not start within ${AUDIO_VOICE_START_TIMEOUT_MS / 1000} s; game continues.`);
+        }
+      }, AUDIO_VOICE_START_TIMEOUT_MS),
+    };
+    this.pendingStarts.set(voice.voiceId, start);
+    this.publishStats();
+    this.backend.play(request).then(
+      () => { if (this.endPendingStart(voice)) this.voiceStarted(voice, request, generation); },
+      () => { if (this.endPendingStart(voice) && this.isCurrent(generation)) this.failVoice(voice, "Audio playback failed; game continues."); },
+    );
+    return { settled };
+  }
+
+  /** Ends `voice`'s pending start; whether the voice is still the live one for its id. */
+  private endPendingStart(voice: LiveVoice): boolean {
+    const start = this.pendingStarts.get(voice.voiceId);
+    if (!start || start.voice !== voice) return false;
+    clearTimeout(start.timer);
+    this.pendingStarts.delete(voice.voiceId);
+    start.settle();
+    return this.voices.get(voice.voiceId) === voice;
+  }
+
+  /** The voice could not start: it is released and reported; its play's settle reports a named voice dropped. */
+  private failVoice(voice: LiveVoice, message: string): void {
+    if (this.voices.get(voice.voiceId) === voice) this.stopVoice(voice.voiceId);
+    this.onDiagnostic?.({ code: "audio.play_failed", message, assetGuid: voice.assetGuid });
+  }
+
+  /** The backend's sound for `voice` exists: commands that reached the voice while it started are applied to it. */
+  private voiceStarted(voice: LiveVoice, request: AudioPlayRequest, generation: number): void {
+    if (!this.isCurrent(generation)) return;
+    this.onAssetReady?.(voice.assetGuid);
+    // The backend's sound exists from here: whatever an earlier refresh sent under this id is not on it.
+    const started = this.voices.get(voice.voiceId);
+    if (started === voice) {
+      voice.sentPose = null;
+      voice.sentMuffle = null;
+      voice.sentAttenuation = request.attenuation ?? null;
+      voice.sentRate = this.backend.setVoicePlaybackRate(voice.voiceId, voice.pitch) ? voice.pitch : null;
+      // Set Sound Volume (or a mixer change) while it started reached no sound.
+      if (voice.gain !== request.gain) this.backend.setVoiceGain(voice.voiceId, voice.gain);
+    } else if (!started) {
+      this.backend.setVoicePlaybackRate(voice.voiceId, voice.pitch);
     }
     this.refreshSpatialVoices(false);
     this.refreshReverbWet();
     this.publishStats();
+  }
+
+  /**
+   * The browser refused to start an accepted voice (autoplay policy), or has since let it play. A refused voice that
+   * no gesture lets play within `AUDIO_VOICE_START_TIMEOUT_MS` is released and reported dropped, never ended.
+   */
+  private voiceBlocked(voiceId: string, blocked: boolean): void {
+    const voice = this.voices.get(voiceId);
+    const held = this.blockedVoices.get(voiceId);
+    if (!blocked || !voice) {
+      if (held) clearTimeout(held.timer);
+      this.blockedVoices.delete(voiceId);
+      return;
+    }
+    if (held?.voice === voice) return;
+    if (held) clearTimeout(held.timer);
+    this.blockedVoices.set(voiceId, {
+      voice,
+      timer: setTimeout(() => {
+        if (this.blockedVoices.get(voiceId)?.voice !== voice) return;
+        this.blockedVoices.delete(voiceId);
+        // Still starting: its play's settle reports it.
+        if (this.endPendingStart(voice)) {
+          this.failVoice(voice, "Audio was not allowed to start; game continues.");
+          return;
+        }
+        if (this.voices.get(voiceId) !== voice) return;
+        this.failVoice(voice, "Audio was not allowed to start; game continues.");
+        this.onVoiceEnded?.(voiceId, true);
+      }, AUDIO_VOICE_START_TIMEOUT_MS),
+    });
   }
 
   private acquireStreamedUrl(
@@ -1284,14 +1394,23 @@ export class AudioService {
 
   /** Stops a voice to make room under the voice cap and tells its owner it dropped. */
   private stealVoice(voiceId: string): void {
+    // A voice still starting is reported by its play's settle.
+    const starting = this.pendingStarts.has(voiceId);
     this.stopVoice(voiceId);
-    this.onVoiceEnded?.(voiceId, true);
+    if (!starting) this.onVoiceEnded?.(voiceId, true);
   }
 
   private stopVoice(voiceId: string): void {
     const voice = this.voices.get(voiceId);
     if (!voice) return;
     this.voices.delete(voiceId);
+    // A start still settling is cancelled: the backend's stop releases its media element and Blob URL.
+    this.endPendingStart(voice);
+    const blocked = this.blockedVoices.get(voiceId);
+    if (blocked) {
+      clearTimeout(blocked.timer);
+      this.blockedVoices.delete(voiceId);
+    }
     try { this.backend.stop(voiceId); }
     finally {
       if (voice.streamed) {

@@ -1,4 +1,4 @@
-import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
+import { ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, DEFAULT_ANTI_ALIASING_METHOD, DEFAULT_RENDER_PROJECT_SETTINGS, DEFAULT_SHADOW_SETTINGS, normalizeCelShadingSettings, RENDER_QUALITY_PROFILES, SCREEN_SHADOWS_QUALITIES } from "@haptic/core";
 import type { EngineEnum, EngineStructDefinition, EngineStructField } from "./engine-types";
 
 const enumeration = (name: string, members: string[]): EngineEnum => ({
@@ -29,7 +29,7 @@ const choice = (name: string, type: string, value: string) => field(name, "enum"
 const structure = (name: string, type: string) => field(name, "struct", undefined, type);
 const define = (name: string, fields: EngineStructField[]): EngineStructDefinition => ({ id: `engine:${name}`, name: name.replace(/([a-z])([A-Z])/g, "$1 $2"), fields });
 /** Quality structs default to the Medium tier. */
-const medium = RENDER_QUALITY_PROFILES.medium, shadows = DEFAULT_SHADOW_SETTINGS;
+const medium = RENDER_QUALITY_PROFILES.medium, shadows = DEFAULT_SHADOW_SETTINGS, cel = normalizeCelShadingSettings(undefined);
 const shadowQualityFields = [bool("enabled", shadows.enabled), number("distance", shadows.distance),
   number("mapSize", shadows.mapSize), number("firstCascadeScale", shadows.firstCascadeScale), number("cascades", shadows.cascades),
   choice("filterQuality", "ShadowFilterQuality", shadows.filterQuality), choice("localLightMode", "LightBudgetMode", shadows.localLightMode),
@@ -65,7 +65,7 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("CelShading", [number("shadowBands", 3), number("shadowThreshold", 0.5), number("shadowStrength", 0.65), bool("specularEnabled", true),
     number("specularStrength", 0.2), number("specularSize", 0.2), number("lightColorInfluence", 1), choice("lightMixing", "CelLightMixing", "strongest"),
     bool("outlinesEnabled", true), field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", 1),
-    bool("outlineDistanceFadeEnabled", false), number("outlineFadeStart", 50), number("outlineFadeEnd", 100)]),
+    bool("outlineDistanceFadeEnabled", false), number("outlineFadeStart", cel.outlineFadeStart), number("outlineFadeEnd", cel.outlineFadeEnd)]),
   define("EnvironmentLighting", [bool("enabled", true), number("intensity", 1), number("rotationYDegrees", 0), number("celStrength", 0)]),
   define("BloomSettings", [bool("enabled", false), number("threshold", 0.9), number("weight", 0.15), number("kernel", 64), number("scale", 0.5)]),
   define("VignetteSettings", [bool("enabled", false), number("weight", 1.5)]),

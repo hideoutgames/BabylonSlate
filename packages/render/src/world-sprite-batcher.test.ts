@@ -16,7 +16,9 @@ import { AnimVisibilityGate } from "./anim-visibility";
 import { createEditorCamera } from "./editor-camera";
 import { setScene2DLighting } from "./lights-2d";
 import { pickAtCanvas } from "./picking";
-import { ResourceCache } from "./resource-cache";
+import { createPrimitiveMesh } from "./scene-component-mesh";
+import { isDisposedGpuTexture } from "./gpu-resource-live";
+import { MATERIAL_TEXTURE_SAMPLING, ResourceCache } from "./resource-cache";
 import { authoredShadowParticipation } from "./shadow-mesh-policy";
 import {
   applyAssignMaterial,
@@ -103,6 +105,11 @@ type AssignSprite = Omit<Extract<Parameters<typeof applyAssignMesh>[2], { type: 
 /** A Play world sprite as the runtime assigns it: its casting is always stated (false unless the test says). */
 function assignSprite(scene: Scene, binding: SnapshotSceneBinding, slotId: number, guid: string, extra: AssignSprite = {}): void {
   applyAssignMesh(scene, binding, { type: "assignMesh", slotId, meshKind: "sprite", meshAssetGuid: guid, castShadows: false, ...extra });
+}
+
+/** Whether `mesh` draws a quad of its own now. */
+function drawsQuad(mesh: AbstractMesh): boolean {
+  return mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 && mesh.getTotalVertices() > 0;
 }
 
 /** Batch meshes drawing now. */
@@ -606,6 +613,140 @@ describe("WorldSpriteBatcher", () => {
     expect(ejected).toBe(binding.meshes.get(1));
     batcher.flush();
     expect(drawingBatches(scene)).toHaveLength(0);
+  });
+
+  it("leaves a recycled batch holding no texture, so a sampling retired with its last sprite is never waited on", () => {
+    // Another scope holds tex-a in the Materials' sampling: the sprites' release retires their own sampling's Texture.
+    const materialLease = resourceCache.acquireTexture("tex-a", engine, TINY_PNG, MATERIAL_TEXTURE_SAMPLING);
+    try {
+      assignSprite(scene, binding, 0, "sprite-a");
+      assignSprite(scene, binding, 1, "sprite-a");
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1, x: 2, sx: -1 }]));
+      const batcher = findWorldSpriteBatcher(scene)!;
+      batcher.flush();
+      const spriteTexture = batchedSpriteOf(binding.meshes.get(0)!)!.primary.texture!;
+      const batches = [batchedSpriteOf(binding.meshes.get(0)!)!.primary.batch!.mesh, batchedSpriteOf(binding.meshes.get(1)!)!.primary.batch!.mesh];
+      expect(batches.map((mesh) => unlitBinding(mesh).texture)).toEqual([spriteTexture, spriteTexture]);
+
+      retirePlaySlot(binding, 0);
+      retirePlaySlot(binding, 1);
+      batcher.flush();
+      expect(isDisposedGpuTexture(spriteTexture)).toBe(true);
+      expect(worldSpriteBatchStats(scene)!.poolSize).toBe(2);
+      expect(batches.map((mesh) => unlitBinding(mesh).texture)).toEqual([null, null]);
+      // What a scene load waits on (every Material's active textures) never names the disposed Texture.
+      for (const material of scene.materials) expect(material.getActiveTextures()).not.toContain(spriteTexture);
+    } finally {
+      materialLease.release();
+    }
+  });
+
+  it("binds a batch reused from either pool to its new sprites' texture, the same one included", () => {
+    assignSprite(scene, binding, 0, "sprite-a", { orderInLayer: 0 });
+    assignSprite(scene, binding, 1, "sprite-a", { orderInLayer: 0 });
+    // Keeps tex-a's Texture alive in another bucket while the first two batches recycle.
+    assignSprite(scene, binding, 9, "sprite-a", { orderInLayer: 5 });
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1, x: 2, sx: -1 }, { slotId: 9, x: 4 }]));
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    const normal = batchedSpriteOf(binding.meshes.get(0)!)!.primary.batch!.mesh;
+    const mirrored = batchedSpriteOf(binding.meshes.get(1)!)!.primary.batch!.mesh;
+    const textureA = batchedSpriteOf(binding.meshes.get(9)!)!.primary.texture!;
+
+    retirePlaySlot(binding, 0);
+    retirePlaySlot(binding, 1);
+    batcher.flush();
+    expect([unlitBinding(normal).texture, unlitBinding(mirrored).texture]).toEqual([null, null]);
+
+    assignSprite(scene, binding, 2, "sprite-a", { orderInLayer: 0 });
+    assignSprite(scene, binding, 3, "sprite-b", { orderInLayer: 0 });
+    applySnapshotToScene(scene, binding, makeSnapshot(2, [{ slotId: 2 }, { slotId: 3, x: 2, sx: -1 }, { slotId: 9, x: 4 }]));
+    batcher.flush();
+    expect(batchedSpriteOf(binding.meshes.get(2)!)!.primary.batch!.mesh).toBe(normal);
+    expect(batchedSpriteOf(binding.meshes.get(3)!)!.primary.batch!.mesh).toBe(mirrored);
+    expect(unlitBinding(normal).texture).toBe(textureA);
+    expect(unlitBinding(mirrored).texture).toBe(batchedSpriteOf(binding.meshes.get(3)!)!.primary.texture);
+    expect(unlitBinding(mirrored).texture).not.toBeNull();
+  });
+
+  it("draws nothing for a sprite with no texture, and draws it once a texture is bound", () => {
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 0, meshKind: "sprite", meshAssetGuid: null, castShadows: false });
+    applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+    const batcher = findWorldSpriteBatcher(scene)!;
+    batcher.flush();
+    const handle = batchedSpriteOf(binding.meshes.get(0)!)!;
+    expect(drawingBatches(scene)).toEqual([]);
+    expect(worldSpriteBatchStats(scene)).toMatchObject({ sprites: 0, batches: 0 });
+
+    handle.updateFrame("primary", { textureGuid: "tex-a", assets: binding, uv: null, width: 1, height: 1, pivotX: 0.5, pivotY: 0.5 });
+    batcher.flush();
+    expect(drawingBatches(scene)).toHaveLength(1);
+    expect(unlitBinding(drawingBatches(scene)[0]!).texture).toBe(handle.primary.texture);
+
+    handle.updateFrame("primary", { textureGuid: null, assets: binding, uv: null, width: 1, height: 1, pivotX: 0.5, pivotY: 0.5 });
+    batcher.flush();
+    expect(drawingBatches(scene)).toEqual([]);
+    // Ejected (Simulation Edit, `worlddebug spritebatching off`), it still draws nothing.
+    const root = binding.meshes.get(0)!;
+    ejectAllPlaySprites(binding);
+    expect(isBatchedSpriteRoot(root)).toBe(false);
+    expect(drawsQuad(root)).toBe(false);
+  });
+
+  describe("a Sprite Component without a Sprite and with a Material override", () => {
+    let customMat: StandardMaterial;
+    beforeEach(() => {
+      customMat = new StandardMaterial("custom-sprite-mat", scene);
+      binding.resolveMaterial = (guid) => (guid === "mat-custom" ? customMat : null);
+    });
+    const unassigned = (slotId: number, castShadows = false) =>
+      applyAssignMesh(scene, binding, { type: "assignMesh", slotId, meshKind: "sprite", meshAssetGuid: null, castShadows });
+    const override = (slotId: number, materialAssetGuid: string | null) =>
+      applyAssignMaterial(scene, binding, { type: "assignMaterial", slotId, materialAssetGuid });
+    /** The extent of the editor's placeholder quad, the default-size quad the Material draws on. */
+    const defaultExtent = () => {
+      const reference = createPrimitiveMesh(scene, "reference", "sprite");
+      const extent = reference.getBoundingInfo().boundingBox.extendSize.clone();
+      reference.dispose();
+      return extent;
+    };
+
+    it("draws its default-size quad with the Material when the override comes first", () => {
+      override(0, "mat-custom");
+      unassigned(0);
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+      const root = binding.meshes.get(0)!;
+      expect(isBatchedSpriteRoot(root)).toBe(false);
+      expect(drawsQuad(root)).toBe(true);
+      expect(root.material).toBe(customMat);
+      expect(root.isPickable).toBe(true);
+      expect(root.getBoundingInfo().boundingBox.extendSize.asArray()).toEqual(defaultExtent().asArray());
+      // Cleared, it draws nothing again.
+      override(0, null);
+      expect(drawsQuad(root)).toBe(false);
+      expect(root.isPickable).toBe(false);
+    });
+
+    it.each([["batched", false], ["unbatched", true]] as const)("gains its quad when the override comes later, %s, and loses it when cleared", (_path, castShadows) => {
+      unassigned(0, castShadows);
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+      findWorldSpriteBatcher(scene)!.flush();
+      const root = binding.meshes.get(0)!;
+      expect(drawsQuad(root)).toBe(false);
+      expect(drawingBatches(scene)).toEqual([]);
+
+      override(0, "mat-custom");
+      findWorldSpriteBatcher(scene)!.flush();
+      expect(binding.meshes.get(0)).toBe(root);
+      expect(isBatchedSpriteRoot(root)).toBe(false);
+      expect(drawsQuad(root)).toBe(true);
+      expect(root.material).toBe(customMat);
+      expect(root.getBoundingInfo().boundingBox.extendSize.asArray()).toEqual(defaultExtent().asArray());
+
+      override(0, null);
+      expect(drawsQuad(root)).toBe(false);
+      expect(root.isPickable).toBe(false);
+    });
   });
 
   it("coalesces small loose nearest textures onto LayerImageAtlas into a single batch with per-instance spriteTexel grids", () => {

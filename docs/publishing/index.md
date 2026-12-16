@@ -203,6 +203,20 @@ A folder or path built while the game runs, for example joined from strings or r
 
 Your own console commands work in both.
 
+## When the game stops with an error
+
+If a packaged game cannot start, cannot load a scene or its game code stops for good, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
+
+The report is plain text. It holds:
+
+- the game's name, version and build number, and the platform it was packaged for;
+- the engine version;
+- what failed: starting the game, loading a scene (with the scene's id and the loading step), the game worker, or a game script that ran into an infinite loop;
+- the full error message and its stack trace, with any underlying causes, and the last error the game code reported;
+- the browser or system the game ran on, whether it was cross-origin isolated, the graphics card name when the game got as far as creating its graphics, and the time.
+
+It never includes your project's files. Each part is cut off after 4000 characters. The stack trace names places in the packaged game's code, which is minified, so it points at the failing step rather than at your source.
+
 ## In this section
 
 - [Preview Build](preview-build.md): test the packaged game inside the editor before you publish.

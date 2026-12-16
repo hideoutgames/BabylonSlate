@@ -14,9 +14,10 @@ import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
+import { markMaterialOnlySprite } from "./overlay-empty-surface";
 import { applyAlbedoTexture, applySpriteVisibility, registerBatchedSpriteTextureHooks, type MeshAssetContext } from "./mesh-assets";
 import { markBoundsHoldInstances } from "./play-view-culling";
-import { PIXEL_ART_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
+import { ALBEDO_2D_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { sceneShadowController } from "./shadow-controller";
 import {
@@ -554,6 +555,8 @@ export class WorldSpriteBatcher {
     root.metadata = { ...metadata, sortingGroupId, sortingLayerKey: 0 };
     root.isVisible = visible;
     root.isPickable = true;
+    // Without a texture it draws no white placeholder: only a Material override (or a texture bound later) shows it.
+    if (!textureGuid) markMaterialOnlySprite(root);
     // The root now draws among the buckets' sprites.
     this.scannedMeshCount = -1;
     return root;
@@ -727,9 +730,10 @@ export class WorldSpriteBatcher {
     }
   }
 
+  /** A layer draws only with a texture: Play shows no placeholder quad for a sprite without one (none assigned yet). */
   private isLayerDrawable(handle: Handle, layer: Layer): boolean {
     if (handle.disposed || !handle.visible || !handle.lastEnabled) return false;
-    if (!layer.active || layer.visibility <= 0) return false;
+    if (!layer.active || layer.visibility <= 0 || !layer.texture) return false;
     return layer.width > 0 && layer.height > 0;
   }
 
@@ -1092,12 +1096,13 @@ export class WorldSpriteBatcher {
     batch.mesh.thinInstanceCount = 0;
     batch.mesh.setEnabled(false);
     batch.mesh.isVisible = false;
-    // A pooled batch samples nothing. Its shared unlit Material lists every member mesh's texture as active, and a
-    // Scene load waits until each active texture is ready: a texture its departed sprites released (disposed with the
-    // last lease, never ready again) would hold the next Scene's load until its deadline failed it.
+    // A pooled batch holds no texture: its members' leases are gone, and the shared unlit Material's active textures
+    // (what a scene load waits on) would otherwise keep naming a Texture its cache may dispose. Reuse rebinds.
     if (batch.boundTexture) updateUnlitBinding(unlitBinding(batch.mesh), { texture: null });
     batch.texture = null;
     batch.boundTexture = null;
+    batch.boundLighting = -1;
+    batch.boundBlend = null;
     (batch.mirrored ? this.freeMirrored : this.freeNormal).push(batch);
   }
 
@@ -1303,7 +1308,7 @@ export class WorldSpriteBatcher {
         textureGuid,
         this.scene.getEngine(),
         source,
-        { ...PIXEL_ART_TEXTURE_SAMPLING, hasAlpha: true },
+        ALBEDO_2D_TEXTURE_SAMPLING,
       );
     } catch (error) {
       layer.failed = `${textureGuid}:${identity}`;

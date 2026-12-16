@@ -437,6 +437,41 @@ describe("player startup and Stop ownership", () => {
     expect(owner.dispose).toHaveBeenCalledOnce();
   });
 
+  it("shows the error screen with the worker's own stack when the worker fails", async () => {
+    const { game, canvas } = await backendFixture();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const session = await startPlayerWithEngine({ game, canvas });
+    sessions.push(session);
+    const worker = TestWorker.instances[0]!;
+    worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", frameId: 1,
+      message: "<b>x</b> is not a function", stack: "TypeError: <b>x</b> is not a function\n    at tick (worker.js:3:4)" } });
+    worker.onerror?.(new ErrorEvent("error", { message: "Uncaught TypeError: <b>x</b> is not a function" }));
+    const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
+    expect(screen.hidden).toBe(false);
+    expect([...screen.querySelectorAll("p")].map((line) => line.textContent))
+      .toEqual(["The game stopped because of an error.", "Uncaught TypeError: <b>x</b> is not a function"]);
+    expect(screen.querySelector("b")).toBeNull();
+    expect(screen.querySelector('[data-testid="player-error-copy"]')?.textContent).toBe("Copy Error Details");
+    expect(screen.querySelector('[data-testid="player-error-details"]')?.textContent)
+      .toContain("Failed: game worker\nError: Uncaught TypeError: <b>x</b> is not a function\n");
+    expect(screen.querySelector('[data-testid="player-error-details"]')?.textContent)
+      .toContain("Worker stack:\nTypeError: <b>x</b> is not a function\n    at tick (worker.js:3:4)\n");
+  });
+
+  it("stops on a detected infinite loop and shows the script's stack", async () => {
+    const { game, canvas, handle } = await backendFixture();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const session = await startPlayerWithEngine({ game, canvas });
+    sessions.push(session);
+    TestWorker.instances[0]!.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.infinite_loop", severity: "error", frameId: 1,
+      message: "Infinite loop detected in While Loop", stack: "Error: Infinite loop detected in While Loop\n    at loop (script.js:5:6)" } });
+    expect(handle.dispose).toHaveBeenCalledOnce();
+    const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
+    expect(screen.querySelectorAll("p")[1]?.textContent).toBe("Infinite loop detected in While Loop");
+    expect(screen.querySelector('[data-testid="player-error-details"]')?.textContent)
+      .toContain("Failed: game script\nError: Infinite loop detected in While Loop\nError stack:\nError: Infinite loop detected in While Loop\n    at loop (script.js:5:6)\n");
+  });
+
   it("reports every worker diagnostic but retains a bounded list that keeps the first and newest", async () => {
     const { game, canvas } = await backendFixture();
     const onDiagnostic = vi.fn();
@@ -742,6 +777,37 @@ describe("player startup and Stop ownership", () => {
     releaseSecond();
     release();
   });
+  it("shares a held preload for command source loads it covers, holding its sources until the last of them goes", async () => {
+    const { game, canvas, handle } = await fixture(false, undefined, "attenuated");
+    sessions.push(startPlayer({ game, canvas }));
+    const worker = TestWorker.instances[0]!;
+    await vi.waitFor(() => expect(publishedState(worker, "jump")).toBe("unloaded"));
+    // The Class preload: its closure is jump, near and fade.
+    const releasePreloadSources = vi.fn();
+    handle.acquireSceneSources.mockImplementationOnce(async () => releasePreloadSources);
+    worker.command({ channel: "command", payload: { type: "assetPreload", preloadId: "class", ownerId: "actor", assetGuids: ["jump"], priority: "preload" } });
+    await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "class", success: true, progress: 1 } }));
+    const acquireAssets = vi.spyOn(game, "acquireAssets");
+    const renderAcquires = handle.acquireSceneSources.mock.calls.length;
+    const posted = worker.messages.length;
+    const load = handle.setCommandSourceLoader.mock.calls[0]![0]!;
+    const request = () => ({ slotId: 1, consumer: "item", signal: new AbortController().signal });
+    // Items that never overlap, each assigning a part of the closure.
+    for (let item = 0; item < 3; item += 1) (await load(["near"], request()))();
+    expect(acquireAssets).not.toHaveBeenCalled();
+    expect(handle.acquireSceneSources).toHaveBeenCalledTimes(renderAcquires);
+    expect(worker.messages.length).toBe(posted);
+    // The preload goes while an Item holds its sources: they stay until the Item goes.
+    const releaseItem = await load(["near"], request());
+    worker.command({ channel: "command", payload: { type: "assetPreloadRelease", preloadId: "class" } });
+    expect(releasePreloadSources).not.toHaveBeenCalled();
+    expect(publishedState(worker, "near")).toBe("ready");
+    releaseItem();
+    expect(releasePreloadSources).toHaveBeenCalledTimes(1);
+    // Nothing holds them now: the next Item loads its own.
+    (await load(["near"], request()))();
+    expect(acquireAssets).toHaveBeenCalledTimes(1);
+  });
   it("brings a Custom falloff's Float Curve into the audio library the renderer holds when an Audio load refreshes content", async () => {
     const { game, canvas } = await fixture(false, undefined, "attenuated");
     sessions.push(startPlayer({ game, canvas }));
@@ -950,5 +1016,25 @@ describe("player startup and Stop ownership", () => {
     expect(document.querySelector("dialog")).toBeNull();
     expect(session.stop().diagnostics).toContainEqual(expect.objectContaining({ code: "scene.load.failed" }));
     expect(owner.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("shows the error screen with the failed scene and its load phase when a scene load fails", async () => {
+    const { game, canvas } = await backendFixture();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const session = await startPlayerWithEngine({ game, canvas });
+    sessions.push(session);
+    const worker = TestWorker.instances[0]!;
+    worker.command({ channel: "command", payload: { type: "sceneLoading", sceneAssetGuid: "world", sceneLoadId: 1 } });
+    worker.command({ channel: "command", payload: { type: "sceneLoadFailed", sceneAssetGuid: "world", sceneLoadId: 1,
+      message: "Material textures did not become ready before the loading deadline\nsecond line" } });
+    const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
+    expect(screen.hidden).toBe(false);
+    expect([...screen.querySelectorAll("p")].map((line) => line.textContent))
+      .toEqual(["The game stopped because of an error.", "Material textures did not become ready before the loading deadline"]);
+    expect(screen.querySelector('[data-testid="player-error-copy"]')?.textContent).toBe("Copy Error Details");
+    const report = screen.querySelector('[data-testid="player-error-details"]')?.textContent;
+    expect(report).toContain("Failed: scene load\nScene: world\nLoad phase: Preparing Scene\n");
+    expect(report).toContain("Error stack:\n");
+    expect(report).toContain("Packaged for: web\n");
   });
 });

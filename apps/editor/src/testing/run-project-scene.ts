@@ -103,7 +103,7 @@ export async function runProjectScene(options: {
         loadDefinition: async (guid) => requireSaveGameDefinition(await project.loadDocument("save-game", registry.getByGuid(guid)!.path), projectTypeSchemas(registry.list(), [])),
         storage: createSessionSaveStorage(emptySaveStorage),
       }),
-      inputAssets: await playContent.collectPlayInputAssets(prepared.required, prepared.game.decodedPayloads),
+      inputAssets: await playContent.collectPlayInputAssets(prepared.game.decodedPayloads),
       dataAssets: content.dataAssets,
       curveAssets: content.curveAssets,
       cameraShakeAssets: content.cameraShakeAssets,
