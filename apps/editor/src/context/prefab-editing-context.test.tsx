@@ -791,6 +791,56 @@ describe("PrefabEditingContext selection", () => {
     expect(added.properties.layoutSlot).toEqual({ column: 1 });
   });
 
+  it("duplicates a component with its children after them in one write, with free names and links inside the copy", () => {
+    documentOverrides.value = {
+      openDocuments: [{
+        id: "graph:assets/Hero.class.hasset",
+        ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero Class" },
+        content: {
+          nodes: [], edges: [],
+          // A Class variable already takes Mesh_1.
+          members: [{ id: "var", kind: "variable", name: "Mesh_1", typeId: "float" }],
+          components: [
+            { ...createMeshComponent("body", "box"), parentId: null },
+            { ...createMeshComponent("arm", "sphere"), name: "Arm", parentId: "body", properties: { meshKind: "sphere", targetComponentId: "body" } },
+            { ...createMeshComponent("other", "box"), parentId: null },
+          ],
+        },
+        layout: null,
+        dirty: false,
+      }],
+    };
+    function DuplicateProbe() {
+      const { duplicateComponents, selectedIds } = usePrefabEditing();
+      return (
+        <>
+          <span data-testid="selected">{selectedIds.join(",")}</span>
+          <button type="button" data-testid="duplicate" onClick={() => duplicateComponents(["body", PREFAB_ROOT_ID])}>Duplicate</button>
+        </>
+      );
+    }
+    render(
+      <PrefabEditingProvider>
+        <DuplicateProbe />
+      </PrefabEditingProvider>,
+    );
+    applyGraphChange.mockClear();
+    fireEvent.click(screen.getByTestId("duplicate"));
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const components = applyGraphChange.mock.calls[0]![1].components!;
+    expect(components.map((component) => [component.id, component.name ?? null, component.parentId ?? null])).toEqual([
+      ["body", null, null],
+      ["arm", "Arm", "body"],
+      ["prefab-component-4", "Mesh_2", null],
+      ["prefab-component-5", "Arm_1", "prefab-component-4"],
+      ["other", null, null],
+    ]);
+    expect(components[3]!.properties).toEqual({ meshKind: "sphere", targetComponentId: "prefab-component-4" });
+    expect(components[2]!.properties).toEqual(components[0]!.properties);
+    expect(components[2]!.properties).not.toBe(components[0]!.properties);
+    expect(screen.getByTestId("selected").textContent).toBe("prefab-component-4");
+  });
+
   it("selects the component that was just added", () => {
     render(
       <PrefabEditingProvider>

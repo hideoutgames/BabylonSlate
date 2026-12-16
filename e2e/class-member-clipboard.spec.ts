@@ -71,3 +71,22 @@ test("copies members from one Class and pastes them into another as one undoable
   await expect(entry(page, "Sprint")).toHaveCount(0);
   await expect(entry(page, "Begin Play_1")).toHaveCount(0);
 });
+
+test("duplicates a selected member in place with Mod+D as one undoable step", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openTestProject(page);
+  await openAssetFromBrowser(page, SOURCE_CLASS);
+  await expect(classPanel(page)).toBeVisible({ timeout: 15_000 });
+  await addVariable(page, "Stamina");
+
+  await entry(page, "Stamina").click();
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(entry(page, "Stamina_1").locator('xpath=ancestor::*[@role="treeitem"]')).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(entry(page, "Stamina_1")).toHaveCount(0);
+  await expect(entry(page, "Stamina")).toHaveCount(1);
+});

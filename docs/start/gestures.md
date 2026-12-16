@@ -76,7 +76,7 @@ The **Outliner** uses the same tree gestures. Drag an actor onto another actor t
 
 In the **Inspector**, hold a component card's header for **Copy**, **Paste** and **Rename**. Tapping the header still collapses the card.
 
-In the **Class** window, tap selects one entry and a two-finger tap selects the range up to an entry. Hold an entry for its menu: **Select** adds it to the previous selection, **Deselect** removes it, and **Copy**, **Paste** and **Delete** act on the whole selection. Hold an entry, then drag it onto the graph to drop every selected entry. See [Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members).
+In the **Class** window, tap selects one entry and a two-finger tap selects the range up to an entry. Hold an entry for its menu: **Select** adds it to the previous selection, **Deselect** removes it, and **Copy**, **Paste**, **Duplicate** and **Delete** act on the whole selection. Hold an entry, then drag it onto the graph to drop every selected entry. See [Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members).
 
 ## Sliders and curves
 
