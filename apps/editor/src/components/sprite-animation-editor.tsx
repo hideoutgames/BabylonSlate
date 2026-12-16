@@ -853,7 +853,7 @@ export function SpriteAnimationDetails({
               className={cn("size-6", TOOL_ITEM)}
               data-testid="sprite-animation-duplicate-frame"
               onClick={() => {
-                onChange(duplicateSpriteAnimationFrame(animation, selectedFrameIndex));
+                onChange({ ...duplicateSpriteAnimationFrame(animation, selectedFrameIndex) });
                 setSelectedFrameIndex(selectedFrameIndex + 1);
               }}
             >
