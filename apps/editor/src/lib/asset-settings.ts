@@ -1,4 +1,4 @@
-import { shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
+import { nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
 import { newGuid } from "@haptic/core";
 import { ENUM_VALUE_MAX } from "@haptic/scripting";
 import type {
@@ -38,19 +38,40 @@ function moveIndex<T>(items: T[], index: number, delta: number): T[] {
   return next;
 }
 
-export function addEnumMember(asset: EnumAsset): EnumAsset {
-  // The next value after the largest, or the lowest free byte once 255 is taken.
-  const used = new Set(asset.members.map((member) => member.value));
-  const afterLargest = asset.members.reduce((max, member) => Math.max(max, member.value), -1) + 1;
+/** The next value after the largest, or the lowest free byte once 255 is taken. */
+function nextEnumValue(members: readonly EnumMember[]): number {
+  const used = new Set(members.map((member) => member.value));
+  const afterLargest = members.reduce((max, member) => Math.max(max, member.value), -1) + 1;
   let nextValue = afterLargest;
   if (nextValue > ENUM_VALUE_MAX) {
     nextValue = 0;
     while (used.has(nextValue) && nextValue < ENUM_VALUE_MAX) nextValue += 1;
   }
+  return nextValue;
+}
+
+/** `items` with `copy` inserted right after `index`. */
+function insertAfter<T>(items: readonly T[], index: number, copy: T): T[] {
+  return [...items.slice(0, index + 1), copy, ...items.slice(index + 1)];
+}
+
+export function addEnumMember(asset: EnumAsset): EnumAsset {
   return {
     ...asset,
-    members: [...asset.members, { name: "NewMember", value: nextValue }],
+    members: [...asset.members, { name: "NewMember", value: nextEnumValue(asset.members) }],
   };
+}
+
+/** A copy of the member right after it, with a free name and the value Add would give. */
+export function duplicateEnumMember(asset: EnumAsset, index: number): EnumAsset {
+  const member = asset.members[index];
+  if (!member) return asset;
+  const copy: EnumMember = {
+    ...structuredClone(member),
+    name: nextCopyName(member.name, asset.members.map((entry) => entry.name)),
+    value: nextEnumValue(asset.members),
+  };
+  return { ...asset, members: insertAfter(asset.members, index, copy) };
 }
 
 export function removeEnumMember(asset: EnumAsset, index: number): EnumAsset {
@@ -89,6 +110,18 @@ export function addStructureField(asset: StructureAsset): StructureAsset {
     ...asset,
     fields: [...asset.fields, { id: newGuid(), name, typeId: "float" }],
   };
+}
+
+/** A copy of the field right after it: every setting, a new id and a free name. */
+export function duplicateStructureField(asset: StructureAsset, index: number): StructureAsset {
+  const field = asset.fields[index];
+  if (!field) return asset;
+  const copy: StructField = {
+    ...structuredClone(field),
+    id: newGuid(),
+    name: nextCopyName(field.name, asset.fields.map((entry) => entry.name)),
+  };
+  return { ...asset, fields: insertAfter(asset.fields, index, copy) };
 }
 
 export function removeStructureField(
@@ -134,6 +167,20 @@ export function addScriptInterfaceMethod(
     ...asset,
     methods: [...asset.methods, { name: "NewMethod", pins: [] }],
   };
+}
+
+/** A copy of the method and its pins right after it, with a free name. */
+export function duplicateScriptInterfaceMethod(
+  asset: ScriptInterfaceAsset,
+  index: number,
+): ScriptInterfaceAsset {
+  const method = asset.methods[index];
+  if (!method) return asset;
+  const copy: InterfaceMethod = {
+    ...structuredClone(method),
+    name: nextCopyName(method.name, asset.methods.map((entry) => entry.name)),
+  };
+  return { ...asset, methods: insertAfter(asset.methods, index, copy) };
 }
 
 export function removeScriptInterfaceMethod(
