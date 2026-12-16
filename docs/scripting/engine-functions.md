@@ -325,8 +325,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`getDeviceMotion`](class/get-device-motion.md)`()` | `{ available: Bool, tilt: Vector2, acceleration: Vector3, rotationRate: Vector3 }` | Returns how the phone or tablet is tilted, moving and turning. |
 | [`calibrateTilt`](class/calibrate-tilt.md)`()` | `void` | Makes the device's current pose the zero point for tilt. |
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
-| [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. |
-| [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view. |
+| [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
+| [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
 
 ## Light
 
