@@ -76,6 +76,17 @@ function headerClassVariables(assets: readonly IndexedAsset[]): (classId: string
   return (classId) => byClass.get(classId);
 }
 
+/** Structure and Data Definition fields from stored headers, to look inside values typed by them. */
+function headerStructFields(assets: readonly IndexedAsset[]): (guid: string) => MemberReferenceSlot[] | undefined {
+  const byGuid = new Map<string, MemberReferenceSlot[]>();
+  for (const asset of assets) {
+    if (asset.header.type !== "Structure" && asset.header.type !== "DataDefinition") continue;
+    const fields = (asset.header.payload as { fields?: unknown } | undefined)?.fields;
+    if (Array.isArray(fields)) byGuid.set(asset.header.guid, fields as MemberReferenceSlot[]);
+  }
+  return (guid) => byGuid.get(guid);
+}
+
 function selfClassIdOf(asset: IndexedAsset | undefined): string | undefined {
   return asset?.header.type === "Class" ? classIdFromClassAsset(asset) : undefined;
 }
@@ -97,6 +108,7 @@ export function scanMemberReferences(
     deletedFunctionIds: input.deletedFunctionIds,
     graphPins: catalogPins,
     classVariables: headerClassVariables(listed),
+    structFields: headerStructFields(listed),
   };
   const documents: MemberReferenceDocument[] = [{
     assetGuid: ownerGuid,

@@ -335,3 +335,50 @@ describe("countMemberReferences for stored values and component lookups", () => 
   });
 });
 
+describe("countMemberReferences for values nested in Structures", () => {
+  /** Enum `mode` (A, B); Loadout has a `mode` field; Kit holds a Loadout and an Array of `mode`. */
+  const fields: Record<string, MemberReferenceSlot[]> = {
+    loadout: [{ name: "Mode", typeId: "enum", typeClassId: "mode" }],
+    kit: [{ name: "Main", typeId: "struct", typeClassId: "loadout" }, { name: "Modes", typeId: "enum", typeClassId: "mode", container: "array" }],
+  };
+  const options = {
+    structFields: (guid: string) => fields[guid],
+    classVariables: (classId: string) => classId === "Hero" ? [{ name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
+  };
+  const variable = (slot: Record<string, unknown>) => doc("Hero", { members: [{ id: "v", kind: "variable", name: "V", ...slot }], nodes: [], edges: [] });
+  const B = { kind: "enumMember", enumGuid: "mode", memberName: "B" } as const;
+
+  it.each<[string, MemberReferenceTarget, MemberReferenceDocument, number]>([
+    ["an Array of Structures in a Class variable's default", B,
+      variable({ typeId: "struct", typeClassId: "loadout", container: "array", defaultValue: [{ Mode: "A" }, { Mode: "B" }] }), 1],
+    ["no entry of an Array of Structures holding it", B,
+      variable({ typeId: "struct", typeClassId: "loadout", container: "array", defaultValue: [{ Mode: "A" }] }), 0],
+    ["a Structure variable's default", B, variable({ typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "B" } }), 1],
+    ["a Structure inside a Structure", B, variable({ typeId: "struct", typeClassId: "kit", defaultValue: { Main: { Mode: "B" } } }), 1],
+    ["an Array of the Enum inside a Structure", B, variable({ typeId: "struct", typeClassId: "kit", defaultValue: { Modes: ["A", "B"] } }), 1],
+    ["Map values that are Structures", B,
+      variable({ typeId: "struct", typeClassId: "loadout", container: "map", keyTypeId: "string", defaultValue: [{ key: "x", value: { Mode: "B" } }] }), 1],
+    ["a Structure field's default", B,
+      doc("Gear", { kind: "structure", fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "B" } }] }), 1],
+    ["a placed actor's Array of Structures", B,
+      doc("Level", { actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "B" }] } }] }), 1],
+    ["a Structure pin default on a node", B, doc("Graph", {
+      nodes: [node("n", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "B" } } })],
+      edges: [],
+    }), 1],
+    ["a Structure field set inside another Structure", { kind: "structField", structGuid: "loadout", fieldName: "Mode" },
+      variable({ typeId: "struct", typeClassId: "kit", defaultValue: { Main: { Mode: "A" } } }), 1],
+    // Direct shapes, as controls.
+    ["an Enum variable's default", B, variable({ typeId: "enum", typeClassId: "mode", defaultValue: "B" }), 1],
+    ["an Array of the Enum", B, variable({ typeId: "enum", typeClassId: "mode", container: "array", defaultValue: ["A", "B"] }), 1],
+    ["Map values of the Enum", B, variable({ typeId: "enum", typeClassId: "mode", container: "map", keyTypeId: "string", defaultValue: [{ key: "x", value: "B" }] }), 1],
+  ])("counts %s", (_label, target, document, expected) => {
+    expect(countMemberReferences([target], [document], options).total).toBe(expected);
+  });
+
+  it("reads a Structure's fields from its open document, unsaved edits included", () => {
+    const loadout = { ...doc("Loadout", { kind: "structure", fields: [{ id: "m", name: "Mode", typeId: "enum", typeClassId: "mode" }] }), assetGuid: "loadout" };
+    const hero = variable({ typeId: "struct", typeClassId: "loadout", container: "array", defaultValue: [{ Mode: "B" }] });
+    expect(countMemberReferences([B], [loadout, hero]).byAsset.map((entry) => [entry.assetName, entry.count])).toEqual([["Hero", 1]]);
+  });
+});

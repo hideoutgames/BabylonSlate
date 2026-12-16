@@ -42,6 +42,8 @@ const harness = vi.hoisted(() => ({
   } as Record<string, unknown>,
   /** A Class tab whose graph uses the type. */
   user: null as Record<string, unknown> | null,
+  /** Saved Structure headers in the registry, besides the Item Data Definition. */
+  structures: [] as Array<{ guid: string; fields: object[] }>,
 }));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -74,13 +76,16 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     type: "DataDefinition", guid: "item", name: "Item", payload: { kind: "dataDefinition", fields: [
       { id: "price", name: "Price", typeId: "int", defaultValue: 12 },
     ] },
-  } }] },
+  } }, ...harness.structures.map(({ guid, fields }) => ({ path: `assets/${guid}.structure.hasset`, header: {
+    type: "Structure", guid, name: guid, payload: { kind: "structure", fields },
+  } }))] },
 })));
 
 afterEach(() => {
   cleanup();
   applyAssetDocumentChange.mockClear();
   harness.user = null;
+  harness.structures = [];
   harness.kind = "enum";
   harness.content = {
     kind: "enum",
@@ -319,6 +324,23 @@ describe("type asset member table", () => {
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
     expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining(left));
+  });
+
+  it("asks before removing an enum member held inside an Array of Structures in a Class variable's default", () => {
+    harness.content = { kind: "enum", guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] };
+    harness.structures = [{ guid: "loadout", fields: [{ id: "tint", name: "Tint", typeId: "enum", typeClassId: "e1" }] }];
+    harness.user = {
+      members: [{ id: "loadouts", kind: "variable", name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array",
+        defaultValue: [{ Tint: "Red" }, { Tint: "Blue" }] }],
+      nodes: [],
+      edges: [],
+    };
+    render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
+    selectRow("member:1");
+    fireEvent.click(screen.getByTestId("enum-remove-member"));
+    expect(screen.getByRole("heading", { name: "Delete Blue?" })).toBeTruthy();
+    expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
   });
 
   it("removes an enum member nothing uses without asking", () => {
