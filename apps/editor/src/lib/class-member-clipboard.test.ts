@@ -1229,6 +1229,64 @@ describe("pasteClassMembers a whole selection", () => {
   });
 });
 
+describe("pasteClassMembers in place (Duplicate)", () => {
+  const ARM: SerializedComponent = { id: "prefab-arm", classId: "MeshComponent", name: "Arm", properties: {}, parentId: "prefab-mesh" };
+  const duplicate = (rows: ClassMemberCopyRow[], graph: SerializedGraph, options: Partial<Parameters<typeof pasteClassMembers>[0]> = {}) =>
+    paste(copy(rows, graph), graph, { classId: "Hero", inPlace: true, ...options });
+
+  it("puts each copied variable, function and Event Dispatcher right after its original", () => {
+    const graph = heroGraph();
+    graph.members!.push({ id: "disp-hit", kind: "dispatcher", name: "On Hit", pins: [] });
+    const result = duplicate(
+      [row(graph, "variable", "Health"), row(graph, "function", "Helper"), row(graph, "dispatcher", "On Hit")],
+      graph,
+    );
+    expect(result.graph.members!.map((member) => member.name)).toEqual([
+      "Health",
+      "Health_1",
+      "Mana",
+      "Cue",
+      "Scores",
+      "Heal",
+      "Temp",
+      "Helper",
+      "Helper_1",
+      "On Healed",
+      "On Hit",
+      "On Hit_1",
+    ]);
+  });
+
+  it("keeps each local variable in its own function, whatever function is chosen", () => {
+    const graph = heroGraph();
+    const other: GraphClassMember = { id: "var-count", kind: "variable", name: "Count", typeId: "int", functionId: "fn-helper" };
+    graph.members!.push(other);
+    const result = duplicate(
+      [
+        { id: "var-temp", kind: "variable", name: "Temp", functionId: "fn-heal" },
+        { id: "var-count", kind: "variable", name: "Count", functionId: "fn-helper" },
+      ],
+      graph,
+      { targetFunctionId: "fn-helper" },
+    );
+    expect(result.pasted).toEqual([
+      { kind: "variable", id: "new-1", name: "Temp_1", functionId: "fn-heal" },
+      { kind: "variable", id: "new-2", name: "Count_1", functionId: "fn-helper" },
+    ]);
+    expect(result.graph.members!.find((member) => member.id === "new-1")).toEqual({ ...TEMP, id: "new-1", name: "Temp_1" });
+  });
+
+  it("hangs a component copy from its original's parent", () => {
+    const graph: SerializedGraph = { ...heroGraph(), components: [structuredClone(MESH), structuredClone(ARM)] };
+    const result = duplicate(
+      [{ id: "component:prefab-arm", kind: "variable", name: "Arm", componentId: "prefab-arm" }],
+      graph,
+      { takenNames: { variable: ["Mesh", "Arm"], function: [] } },
+    );
+    expect(result.graph.components!.at(-1)).toMatchObject({ name: "Arm_1", parentId: "prefab-mesh" });
+  });
+});
+
 describe("skippedMembersNotice", () => {
   it("says nothing when nothing was left out", () => {
     expect(skippedMembersNotice([])).toBeNull();
