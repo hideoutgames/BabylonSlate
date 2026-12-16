@@ -110,3 +110,9 @@ The Particle component's **Play On Start** (on by default) starts the effect whe
 Every function acts on one Particle component; see [Particle](../components/particle.md#scripting).
 
 Particles freeze while Play is paused.
+
+## Effects that play for the first time
+
+Loading a Scene prepares every Particle System the Scene can play, including the ones only a script spawns, before its first frame. So does a latent load that brings one in later ([Load Asset (Async)](../scripting/class/load-asset-async.md), or the load before a Spawn Actor): it finishes once the effect is ready.
+
+An effect nothing prepared ahead (a Soft System spawned before anything loaded it) prepares when it first plays. The game keeps drawing and running meanwhile, and the effect starts, and plays its whole duration, once it is ready, usually a few frames later. Each later spawn of it starts at once.

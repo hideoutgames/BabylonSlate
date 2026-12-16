@@ -30,5 +30,6 @@ Plays a Particle System attached to an actor, or one of its bones, without an ac
 - **Effect** carries one [Particle](../../components/particle.md) component. Use [Get Component](get-component.md) on it to call **Stop**, **Emit Burst** or the parameter functions.
 - If **Attach To** is destroyed, the effect stops emitting, stays where it was, lets its particles finish and is removed. Actors you attach yourself keep following their parent instead.
 - A **System** that has not loaded yet (a Soft reference) loads first: **Effect** is returned at once and starts playing once the system has loaded. A warning names it the first time; if it fails to load, the effect is removed and an error is logged. See [Soft and Hard assets](../variables.md#soft-and-hard-assets).
+- An effect plays as soon as it can draw. The first time a System plays that nothing prepared ahead, it starts a few frames late while it prepares, and the rest of the game keeps drawing; later spawns start at once. A Scene's load prepares the Systems it holds, and [Load Asset (Async)](load-asset-async.md) prepares one ahead ([Effects that play for the first time](../../graphics/particles.md#effects-that-play-for-the-first-time)).
 - Nothing is spawned when **Attach To** is empty.
 - It shares the limit of 256 spawned effects with [Spawn Particles At Location](spawn-particles-at-location.md).
