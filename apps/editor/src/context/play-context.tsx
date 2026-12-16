@@ -1048,7 +1048,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           pending.then((value) => { markPlayBootPhase(phase); return value; });
         const [nextLibraries, nextInputAssets, nextSaveGame] = await current(Promise.all([
           marked("librariesMs", libraries),
-          marked("inputAssetsMs", collectPlayInputAssets(prepared.required, prepared.game.decodedPayloads)),
+          marked("inputAssetsMs", collectPlayInputAssets(prepared.game.decodedPayloads)),
           marked("saveGameMs", saveGame ?? prepareSaveGame()),
         ]));
         // Published together, so every Play consumer renders the prepared session once.

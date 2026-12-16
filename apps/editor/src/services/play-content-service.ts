@@ -4,7 +4,6 @@ import {
   documentId,
   isEditorFunctionLibraryClass,
   isEditorOnlyAsset,
-  isInputAssetType,
   normalizeInputAssetPayload,
   normalizeRenderTargetPayload,
   normalizeRenderTargetTexturePayload,
@@ -36,6 +35,7 @@ import {
 } from "@haptic/assets";
 import { animPoseGraphs, parseAnimGraphDocument } from "@haptic/anim-graph";
 import type { ScriptBundleEntry } from "@haptic/bridge";
+import { isPackagedInputAsset } from "@haptic/exporter";
 import { sceneAssetClassId } from "@haptic/object-model";
 import { embeddedScriptHost } from "../lib/embedded-script";
 import { extensionNodesFingerprint } from "./extension-nodes";
@@ -1087,10 +1087,21 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return payloads;
   };
 
-  /** `payloads`: documents the caller prepared already, by guid (Play's closure); the others are read. */
-  const collectPlayInputAssets = async (requiredGuids?: ReadonlySet<string>, payloads?: ReadonlyMap<string, unknown>): Promise<InputAssetDefinition[]> => {
-    const assets = (projectService.registry?.list() ?? []).filter((asset) =>
-      isInputAssetType(asset.header.type) && (!requiredGuids || requiredGuids.has(asset.header.guid)));
+  /**
+   * The Input assets a Play session maps from boot to its end: every one an exported game would ship
+   * (`isPackagedInputAsset`), whichever Scene Play starts from, so a later Scene's Event Input fires as in
+   * the packaged game. `payloads`: documents the caller prepared already, by guid (Play's closure); the
+   * others are read, each a small document.
+   */
+  const collectPlayInputAssets = async (payloads?: ReadonlyMap<string, unknown>): Promise<InputAssetDefinition[]> => {
+    const registry = projectService.registry;
+    const included = {
+      // The registry mounts exactly the enabled plugins.
+      pluginEnabledGuids: new Set((registry?.listRoots() ?? []).flatMap((root) => root.id.startsWith("plugin:") ? [root.id.slice("plugin:".length)] : [])),
+      parentOf: registryClassParentLookup(registry),
+    };
+    const assets = (registry?.list() ?? []).filter((asset) => !asset.placeholder &&
+      isPackagedInputAsset({ type: asset.header.type, rootId: asset.rootId, parentClass: asset.header.parentClass }, included));
     return mapBounded(assets, COLLECTOR_READS, async (asset) => {
       const type = asset.header.type as InputAssetDefinition["type"];
       const content = payloads?.get(asset.header.guid) ??

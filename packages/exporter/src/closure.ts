@@ -11,6 +11,7 @@ import {
   documentMayUseDefaultFont,
   err,
   isEditorOnlyAsset,
+  isInputAssetType,
   isFolderWithin,
   normalizeAlwaysPackageFolders,
   normalizeAssetFolderPath,
@@ -90,7 +91,7 @@ function collectTypedRefs(value: unknown, into: Set<string>): void {
 }
 
 function isIncluded(
-  asset: ExportIndexedAsset,
+  asset: Pick<ExportIndexedAsset, "type" | "rootId" | "parentClass">,
   input: Pick<ExportRootInput, "pluginEnabledGuids" | "parentOf">,
 ): boolean {
   const pluginGuid = pluginGuidFromRoot(asset.rootId);
@@ -99,6 +100,17 @@ function isIncluded(
     { type: asset.type, parentClass: asset.parentClass ?? null },
     input.parentOf,
   );
+}
+
+/**
+ * Whether a game ships and maps this Input Action or Input Axis: every included one does, referenced or not, because
+ * its bindings apply from startup whichever Scene uses them. Editor Play maps the same set for its whole session.
+ */
+export function isPackagedInputAsset(
+  asset: Pick<ExportIndexedAsset, "type" | "rootId" | "parentClass">,
+  input: Pick<ExportRootInput, "pluginEnabledGuids" | "parentOf">,
+): boolean {
+  return isInputAssetType(asset.type) && isIncluded(asset, input);
 }
 
 /** Class ancestry through the project's class headers, class id first. */
@@ -232,7 +244,7 @@ function rootsFromIndex(input: ExportRootInput, { sortedAssets, byGuid, byClassI
   const startupRefs: string[] = [];
   const startupGuids: string[] = [];
   const startup = (guid: string) => { startupRefs.push(guid); startupGuids.push(guid); };
-  for (const asset of sortedAssets) if (asset.type === "InputAction" || asset.type === "InputAxis") startup(asset.guid);
+  for (const asset of sortedAssets) if (isPackagedInputAsset(asset, input)) startup(asset.guid);
   for (const asset of sortedAssets) if (isSubsystemClassAsset(asset, hierarchy)) startup(asset.guid);
   // Commands are discoverable from catalog metadata, but their resources
   // remain deferred until the command runs.

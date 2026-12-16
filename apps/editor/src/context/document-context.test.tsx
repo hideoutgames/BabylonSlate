@@ -1514,7 +1514,7 @@ describe("DocumentProvider actions and route", () => {
     const registry = documents().assetRegistry!;
     await createScene(actions, "Deferred");
     await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "DeferredClass" }));
-    for (const type of ["Water", "RenderTarget", "InputAction", "Audio", "ParticleEmitter", "Font", "DataDefinition", "Model"]) {
+    for (const type of ["Water", "RenderTarget", "Audio", "ParticleEmitter", "Font", "DataDefinition", "Model"]) {
       await registry.createAsset("project", `Deferred-${type}.hasset`, {
         guid: `deferred-${type}`, type, name: `Deferred ${type}`, version: 1,
         dependencies: [], payload: {},
@@ -1526,7 +1526,6 @@ describe("DocumentProvider actions and route", () => {
     const required = new Set<string>();
     expect(await actions.collectPlayPreviewScripts(required)).toEqual({ bundles: [], diagnostics: [] });
     expect(await actions.collectEditorUtilityScripts()).toEqual([]);
-    expect(await actions.collectPlayInputAssets(required)).toEqual([]);
     expect(await actions.collectPlayFontFaceEntries(required)).toEqual([]);
     expect((await actions.collectPlayWaterContent(required)).size).toBe(0);
     const targets = await actions.collectPlayRenderTargets(required);
