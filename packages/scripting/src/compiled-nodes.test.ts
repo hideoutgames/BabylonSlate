@@ -148,13 +148,13 @@ describe("compiledNodeIds", () => {
     expect(ids.has("then1Log")).toBe(true);
   });
 
-  it("includes both Cast success and result consumers and skips a leftover Cast", () => {
+  it("includes both Cast exec outputs and its Result consumer and skips a leftover Cast", () => {
     const castPins = [
       pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
+      pin("success", "success", "out", EXEC),
+      pin("failed", "failed", "out", EXEC),
       pin("object", "object", "in", objectRef("Object")),
       pin("class", "class", "in", classRef("Object")),
-      pin("success", "success", "out", BOOL),
       pin("result", "result", "out", objectRef("Object")),
     ];
     const ids = compiledNodeIds(
@@ -162,12 +162,6 @@ describe("compiledNodeIds", () => {
         [
           node("begin", "flow.event.beginPlay", [
             pin("execOut", "then", "out", EXEC),
-          ]),
-          node("branch", "flow.branch", [
-            pin("execIn", "exec", "in", EXEC),
-            pin("true", "true", "out", EXEC),
-            pin("false", "false", "out", EXEC),
-            pin("condition", "condition", "in", BOOL),
           ]),
           node("thenLog", "debug.log", [
             ...execInOut,
@@ -179,11 +173,9 @@ describe("compiledNodeIds", () => {
         ],
         [
           execEdge("e1", "begin", "cast"),
-          execEdge("e1b", "cast", "branch"),
-          execEdge("e2", "branch", "thenLog", "true", "execIn"),
-          execEdge("e3", "branch", "elseLog", "false", "execIn"),
-          dataEdge("d1", "cast", "branch", "success", "condition"),
-          dataEdge("d2", "cast", "thenLog", "result", "message"),
+          execEdge("e2", "cast", "thenLog", "success", "execIn"),
+          execEdge("e3", "cast", "elseLog", "failed", "execIn"),
+          dataEdge("d1", "cast", "thenLog", "result", "message"),
         ],
       ),
     );

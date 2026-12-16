@@ -32,7 +32,7 @@ function commandGraph(commandName: string, actorClass: string, method: string): 
     edges: [
       { id: "run-cast", source: "run", sourceHandle: "execOut", target: "cast", targetHandle: "execIn" },
       { id: "target-cast", source: "target", sourceHandle: "out", target: "cast", targetHandle: "object" },
-      { id: "cast-stream", source: "cast", sourceHandle: "execOut", target: "stream", targetHandle: "execIn" },
+      { id: "cast-stream", source: "cast", sourceHandle: "success", target: "stream", targetHandle: "execIn" },
       { id: "typed-target", source: "cast", sourceHandle: "result", target: "stream", targetHandle: "target" },
     ],
   };

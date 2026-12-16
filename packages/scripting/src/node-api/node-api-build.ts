@@ -223,8 +223,9 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
   if (execIn.length === 0 && execOut.length > 0) return "An event: a Code class reacts to it with a method.";
   if (execIn.length > 1) return "Several exec inputs: each starts something different.";
   const outs = execOut.map((pin) => pin.id).sort().join(",");
-  if (execOut.length > 1 && outs !== "completed,failed") {
-    return "Several exec outputs that are not Completed and Failed: one return value cannot say which ran.";
+  // Completed/Failed and Success/Failed both return the same data outputs, whichever ran.
+  if (execOut.length > 1 && outs !== "completed,failed" && outs !== "failed,success") {
+    return "Several exec outputs other than Completed and Failed or Success and Failed: one return value cannot say which ran.";
   }
   const data = pins.filter((pin) => pin.kind === "data");
   if (data.some((pin) => pin.direction === "in" && pin.reference === "required")) {
@@ -576,7 +577,9 @@ function variantFunction(
   })));
   return {
     ...described,
-    params: described.params.map((param) => ({ ...param, type: variant.paramType })),
+    // The dispatcher picks a form by every argument's kind, so none can be left out, even where one form has a
+    // catalog default (Add's Float B is 1).
+    params: described.params.map((param) => ({ ...param, type: variant.paramType, optional: false })),
     returns: variant.returnType,
     source,
     usesContext: readsContext(source),
