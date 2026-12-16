@@ -50,7 +50,11 @@ class KeyedUnion<T> {
   /** Replaced, never mutated, when a key changes: installed services keep the map they were given. */
   value: ReadonlyMap<string, T> = new Map();
 
-  constructor(private readonly equal: (a: T, b: T) => boolean) {}
+  private readonly equal: (a: T, b: T) => boolean;
+
+  constructor(equal: (a: T, b: T) => boolean) {
+    this.equal = equal;
+  }
 
   /** `order` is newer than every holder's. */
   add(order: number, entries: Iterable<readonly [string, T]>, changed: (key: string) => void): void {
