@@ -79,6 +79,12 @@ const BUILT_IN_ASSET_TYPES: readonly PinListAssetType[] = ASSET_REF_PICKER_TYPES
 export type PinListEditorProps = {
   rows: PinListRow[];
   onChange: (rows: PinListRow[]) => void;
+  /**
+   * Called instead of `onChange` by a row's Duplicate, with the original's id
+   * and the rows holding its copy (a new id, a free name, right after it), so
+   * a host that stores more than the row can copy the rest.
+   */
+  onDuplicate?: (sourceId: string, rows: PinListRow[]) => void;
   title?: string;
   selectedId?: string | null;
   onSelect?: (id: string) => void;
@@ -176,10 +182,23 @@ function addPin(
   return patchRow([...rows, row], id, { type });
 }
 
-/** Compact Unreal-like pin rows: color chip, renameable name, type picker, move/remove. Add picks a type first. */
+/** A copy of the row (new id, free name) right after it. */
+function duplicatePin(rows: PinListRow[], index: number, id: string): PinListRow[] {
+  const row = rows[index];
+  if (!row) return rows;
+  const copy: PinListRow = {
+    ...structuredClone(row),
+    id,
+    name: nextCopyName(row.name, rows.map((entry) => entry.name)),
+  };
+  return [...rows.slice(0, index + 1), copy, ...rows.slice(index + 1)];
+}
+
+/** Compact Unreal-like pin rows: color chip, renameable name, type picker, move/duplicate/remove. Add picks a type first. */
 export function PinListEditor({
   rows,
   onChange,
+  onDuplicate,
   title,
   selectedId,
   onSelect,
@@ -222,6 +241,13 @@ export function PinListEditor({
     onChange(addPin(rows, id, nextPinRowName(rows, itemLabel), type, direction));
     select(id);
     setRenamingId(id);
+  };
+  const commitDuplicate = (index: number) => {
+    const id = `p_${crypto.randomUUID()}`;
+    const next = duplicatePin(rows, index, id);
+    if (onDuplicate) onDuplicate(rows[index]!.id, next);
+    else onChange(next);
+    select(id);
   };
 
   const classPickRow = classPickRowId
@@ -551,6 +577,7 @@ export function PinListEditor({
                 testIdPrefix={testIdPrefix}
                 rowId={row.id}
                 onMove={(delta) => onChange(moveRow(rows, index, delta))}
+                onDuplicate={() => commitDuplicate(index)}
                 onRemove={() =>
                   onChange(rows.filter((entry) => entry.id !== row.id))
                 }

@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronUpIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, CopyPlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 
@@ -13,11 +13,13 @@ export type ListRowActionsProps = {
   onMove: (delta: number) => void;
   onRemove: () => void;
   removeDisabled?: boolean;
+  /** Adds a Duplicate button before Remove (`Duplicate {name}`); hosts without it keep three buttons. */
+  onDuplicate?: () => void;
   touchAdaptive?: boolean;
   className?: string;
 };
 
-/** Compact up / down / trash cluster matching PinListEditor row actions. */
+/** Compact up / down / (duplicate) / trash cluster matching PinListEditor row actions. */
 export function ListRowActions({
   index,
   count,
@@ -27,6 +29,7 @@ export function ListRowActions({
   onMove,
   onRemove,
   removeDisabled,
+  onDuplicate,
   touchAdaptive = false,
   className,
 }: ListRowActionsProps) {
@@ -59,6 +62,19 @@ export function ListRowActions({
       >
         <ChevronDownIcon />
       </Button>
+      {onDuplicate ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className={cn("size-7", touchAdaptive && "pointer-coarse:size-11")}
+          aria-label={`Duplicate ${label}`}
+          data-testid={`${testIdPrefix}-${id}-duplicate`}
+          onClick={onDuplicate}
+        >
+          <CopyPlusIcon />
+        </Button>
+      ) : null}
       <Button
         type="button"
         variant="ghost"

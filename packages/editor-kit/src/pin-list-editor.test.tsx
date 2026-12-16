@@ -49,6 +49,31 @@ describe("PinListEditor", () => {
     expect(screen.queryAllByText("Remove")).toEqual([]);
   });
 
+  it("duplicates a row with its settings, a new id and a free name, right after it, and selects the copy", () => {
+    const onChange = vi.fn();
+    const onSelect = vi.fn();
+    const source: PinListRow[] = [
+      { id: "a", name: "amount", type: "float", direction: "in", optional: true, defaultValue: "2", unit: "s" },
+      { id: "b", name: "amount_1", type: "bool", direction: "in" },
+    ];
+    render(<PinListEditor rows={source} onChange={onChange} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate amount" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const next = onChange.mock.calls[0]![0] as PinListRow[];
+    expect(next.map((row) => row.name)).toEqual(["amount", "amount_2", "amount_1"]);
+    expect(next[1]).toEqual({ ...source[0], id: expect.stringMatching(/^p_/), name: "amount_2" });
+    expect(onSelect).toHaveBeenLastCalledWith(next[1]!.id);
+  });
+
+  it("hands a duplicate to onDuplicate instead of onChange when the host takes it", () => {
+    const onChange = vi.fn();
+    const onDuplicate = vi.fn();
+    render(<PinListEditor rows={rows} onChange={onChange} onDuplicate={onDuplicate} />);
+    fireEvent.click(screen.getByTestId("pin-b-duplicate"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onDuplicate).toHaveBeenCalledWith("b", [rows[0], rows[1], expect.objectContaining({ name: "result_1", type: "bool" })]);
+  });
+
   it.each([
     ["object", "Hero"],
     ["struct", "engine:TagContainer"],
@@ -506,10 +531,11 @@ describe("PinListEditor", () => {
     );
   });
 
-  it("hides add and move controls when readOnly", () => {
+  it("hides add, move and duplicate controls when readOnly", () => {
     render(<PinListEditor rows={rows} onChange={() => {}} readOnly />);
     expect(screen.queryByTestId("pin-add")).toBeNull();
     expect(screen.queryByTestId("pin-a-move-up")).toBeNull();
+    expect(screen.queryByTestId("pin-a-duplicate")).toBeNull();
     fireEvent.doubleClick(screen.getByTestId("pin-a-name"));
     expect(screen.queryByRole("textbox")).toBeNull();
   });
