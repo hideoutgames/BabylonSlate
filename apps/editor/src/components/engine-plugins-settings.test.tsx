@@ -224,6 +224,8 @@ describe("EnginePluginsSettings", () => {
     fireEvent.click(within(enableBundled).getByRole("button", { name: "Project Only" }));
     await waitFor(() => expect(project.overrides).toEqual({ custom: { enabled: true }, bundled: { enabled: true } }));
     expect(library.setEnabledByDefault).not.toHaveBeenCalled();
+    // The answered dialog plays its closing transition before it leaves the document.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     fireEvent.click(bundledSwitch);
     await waitFor(() => expect(library.setEnabledByDefault).toHaveBeenCalledWith("bundled", true));
