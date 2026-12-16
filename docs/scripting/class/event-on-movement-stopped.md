@@ -4,7 +4,7 @@ node: flow.event.movementStopped
 
 # Event On Movement Stopped
 
-Runs when the actor's Movement component stops moving horizontally.
+Runs when the actor's Movement component stops moving horizontally, or in every direction without gravity.
 
 ## Outputs
 
@@ -12,9 +12,9 @@ Runs when the actor's Movement component stops moving horizontally.
 | --- | --- | --- |
 | Out | Exec |  |
 | Velocity | Vector3 | World velocity in units per second at the moment the event ran. |
-| Speed | Float | Horizontal speed in units per second, ignoring vertical movement. |
+| Speed | Float | Speed in units per second: horizontal, or in every direction when Movement has no gravity. |
 
 ## Notes
 
-- Fires when horizontal speed falls back to the small threshold or below. Vertical movement is ignored.
+- Fires when horizontal speed falls back to the small threshold or below. Vertical movement is ignored, except without gravity, where the speed includes it.
 - Belongs to a **Movement** component on an Actor.
