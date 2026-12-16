@@ -91,6 +91,11 @@ import { sceneRenderTargetCaptures } from "./render-target-capture";
 import { DisplayConversion } from "./display-conversion";
 import type { SharedOutlineView } from "./shared-outline";
 import * as sceneWork from "./scene-work";
+import * as decalPass from "./decal-pass";
+import * as glbAnim from "./glb-anim";
+import { AudioService } from "./audio-service";
+import { ParticleService } from "./particle-service";
+import { RenderScheduler } from "./render-scheduler";
 import * as gpuBusyProbe from "./gpu-busy-probe";
 import { engineFrameBackpressure } from "./frame-backpressure";
 import * as snapshotApply from "./snapshot-apply";
@@ -310,6 +315,52 @@ describe("Play createEngine view", () => {
     handle.resourceCache.flushUnreferenced();
     expect(handle.accountedGeometryBytes()).toBe(0);
     expect(isDisposedGpuTexture(cube)).toBe(true);
+  });
+
+  it("installs nothing when a released source scope's keys stay held, and only the keys a released winner held", async () => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
+    handles.push(handle);
+    const glow = createDefaultMaterialDocument();
+    // An Item's closure as each command source load gives it: fresh objects with the same content.
+    const closure = (document = glow) => ({
+      assets: { spritePayloads: new Map([["pickup-sprite", { ...createDefaultSpritePayload(), textureGuid: "pickup" }]]), pixelsPerUnit: 32 },
+      materialDocuments: new Map([["glow", structuredClone(document)]]),
+      audioLibrary: { mixerGuid: null, mixers: new Map(), channels: new Map(), attenuations: new Map(), audio: new Map() },
+      particleLibrary: { systems: new Map([["sparkle", { ...createDefaultParticleSystemPayload(), emitterGuids: [] }]]), emitters: new Map() },
+    });
+    // The Class preload holds the closure for the whole session.
+    await handle.acquireSceneSources(closure());
+    const installs = {
+      audio: vi.spyOn(AudioService.prototype, "setLibrary"),
+      particles: vi.spyOn(ParticleService.prototype, "setLibrary"),
+      meshesAndMaterials: vi.spyOn(decalPass, "refreshDecalMaterials"),
+      sweeps: vi.spyOn(glbAnim, "releaseUnownedGlbSources"),
+      invalidate: vi.spyOn(RenderScheduler.prototype, "invalidate"),
+    };
+    const counts = () => ({
+      audio: installs.audio.mock.calls.length, particles: installs.particles.mock.calls.length,
+      meshesAndMaterials: installs.meshesAndMaterials.mock.calls.length, sweeps: installs.sweeps.mock.calls.length,
+      assetInvalidations: installs.invalidate.mock.calls.filter(([reason]) => reason === "asset").length,
+    });
+    try {
+      for (let item = 0; item < 3; item += 1) {
+        const release = await handle.acquireSceneSources(closure());
+        release();
+      }
+      expect(counts()).toEqual({ audio: 0, particles: 0, meshesAndMaterials: 0, sweeps: 0, assetInvalidations: 0 });
+      // A newer scope that wins the Material hands it back to the preload's document when it goes, and installs nothing else.
+      const edited = { ...glow, name: "Edited glow" };
+      const release = await handle.acquireSceneSources(closure(edited));
+      const acquired = counts();
+      release();
+      const released = counts();
+      expect({ audio: released.audio - acquired.audio, particles: released.particles - acquired.particles,
+        meshesAndMaterials: released.meshesAndMaterials - acquired.meshesAndMaterials, sweeps: released.sweeps - acquired.sweeps,
+        assetInvalidations: released.assetInvalidations - acquired.assetInvalidations })
+        .toEqual({ audio: 0, particles: 0, meshesAndMaterials: 1, sweeps: 0, assetInvalidations: 1 });
+    } finally {
+      for (const spy of Object.values(installs)) spy.mockRestore();
+    }
   });
 
   /** Records how many preparation jobs the Engine's queue is running when each job is scheduled. */

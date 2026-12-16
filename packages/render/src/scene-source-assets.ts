@@ -19,10 +19,13 @@ export interface SceneSourceAssets {
   spawnableLights?: ReadonlyMap<string, SpawnableLight>;
 }
 
-const assetMaps = ["renderTargets", "renderTargetTextures", "waters", "textureBytes", "areaEmissions",
+/** The keyed maps of `MeshAssetContext` that a union merges per key; every other key is replaced by the newest source. */
+export const SCENE_SOURCE_ASSET_MAPS = ["renderTargets", "renderTargetTextures", "waters", "textureBytes", "areaEmissions",
   "texturePixelSizes", "spritePayloads", "spriteAnimations", "tilemaps", "tilesets", "modelBytes", "modelSources",
   "modelPayloads", "modelClipAnimationGuids", "retargetAnimationLoads", "fontFacetypeBytes",
   "fontMsdfJson", "fontMsdfPng", "fontCssStackByGuid", "fontPixelSizeByGuid"] as const satisfies readonly (keyof MeshAssetContext)[];
+const assetMaps = SCENE_SOURCE_ASSET_MAPS;
+export type SceneSourceAssetMap = (typeof SCENE_SOURCE_ASSET_MAPS)[number];
 
 export function captureMeshSourceAssets(source: MeshAssetContext): MeshAssetContext {
   const assets: MeshAssetContext = {
@@ -51,7 +54,7 @@ function mergeMaps<T>(maps: Iterable<ReadonlyMap<string, T> | undefined>): Map<s
  * on its Skeleton, bound by name (as `retargetAnimationLoadsFromAnimations` gives within one source): an Animation
  * loaded on demand later, with its own source, reaches the Models the first sources installed.
  */
-function mergeModelAnimations(rows: readonly SceneSourceAssets[], payloads: ReadonlyMap<string, ModelPayload>): {
+export function mergeModelAnimations(rows: readonly SceneSourceAssets[], payloads: ReadonlyMap<string, ModelPayload>): {
   clips: Map<string, Map<string, string>>;
   loads: Map<string, RetargetAnimationLoad[]>;
 } {
@@ -126,6 +129,9 @@ export function mergeSceneSourceAssets(sources: Iterable<SceneSourceAssets>): Sc
 
 function sameByteView(a: BufferSource, b: BufferSource): boolean {
   if (a === b) return true;
+  if (a instanceof ArrayBuffer && b instanceof ArrayBuffer) {
+    return a.byteLength === b.byteLength && assetByteFingerprint(new Uint8Array(a)) === assetByteFingerprint(new Uint8Array(b));
+  }
   if (ArrayBuffer.isView(a) && ArrayBuffer.isView(b)) {
     if (a.buffer === b.buffer && a.byteOffset === b.byteOffset && a.byteLength === b.byteLength) return true;
     const viewA = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -135,7 +141,8 @@ function sameByteView(a: BufferSource, b: BufferSource): boolean {
   return false;
 }
 
-function sameSourceValue(a: unknown, b: unknown): boolean {
+/** Source values that install alike: structurally equal data, and bytes of the same content. */
+export function sameSourceValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
   if ((a instanceof Blob || a instanceof Uint8Array) && (b instanceof Blob || b instanceof Uint8Array)) {
@@ -170,99 +177,8 @@ function sameSourceValue(a: unknown, b: unknown): boolean {
   return true;
 }
 
-function mapIsSubset<T>(
-  incoming: ReadonlyMap<string, T> | undefined,
-  installed: ReadonlyMap<string, T> | undefined,
-  equal: (a: T, b: T) => boolean = sameSourceValue,
-): boolean {
-  if (!incoming || incoming.size === 0) return true;
-  if (!installed) return false;
-  for (const [key, value] of incoming) {
-    if (!installed.has(key) || !equal(value, installed.get(key)!)) return false;
-  }
-  return true;
-}
-
-/**
- * True when merging `incoming` on top of `installed` would leave the merged `SceneSourceAssets`
- * union unchanged. Runs in O(|incoming|) so Play startup actor acquisitions (already covered by
- * the startup Scene's owner 0) avoid O(N^2) full-union rebuilds while keeping per-owner leases.
- */
-export function isSceneSourceAssetsSubset(incoming: SceneSourceAssets, installed: SceneSourceAssets): boolean {
-  const incAssets = incoming.assets;
-  const instAssets = installed.assets;
-  if (incAssets) {
-    if (!instAssets) return false;
-    if (incAssets.resourceCache !== undefined && incAssets.resourceCache !== instAssets.resourceCache) return false;
-    if (typeof incAssets.pixelsPerUnit === "number" && incAssets.pixelsPerUnit !== instAssets.pixelsPerUnit) return false;
-    if (incAssets.sortingLayers !== undefined && !sameSourceValue(incAssets.sortingLayers, instAssets.sortingLayers)) return false;
-    if (incAssets.fontDefaultGuid !== undefined && incAssets.fontDefaultGuid !== instAssets.fontDefaultGuid) return false;
-    if (incAssets.fontCssStack !== undefined && incAssets.fontCssStack !== instAssets.fontCssStack) return false;
-    if (incAssets.fontPixelSize !== undefined && incAssets.fontPixelSize !== instAssets.fontPixelSize) return false;
-    for (const key of assetMaps) {
-      if (key === "modelClipAnimationGuids") {
-        const incClips = incAssets.modelClipAnimationGuids;
-        const instClips = instAssets.modelClipAnimationGuids;
-        if (incClips && incClips.size > 0) {
-          if (!instClips) return false;
-          for (const [model, named] of incClips) {
-            if (!mapIsSubset(named, instClips.get(model), Object.is)) return false;
-          }
-        }
-      } else if (key === "retargetAnimationLoads") {
-        const incLoads = incAssets.retargetAnimationLoads;
-        const instLoads = instAssets.retargetAnimationLoads;
-        if (incLoads && incLoads.size > 0) {
-          if (!instLoads) return false;
-          for (const [model, list] of incLoads) {
-            const existing = instLoads.get(model);
-            if (!existing) return false;
-            for (const load of list) {
-              if (!existing.some((entry) => entry.animationGuid === load.animationGuid)) return false;
-            }
-          }
-        }
-      } else {
-        const incMap = incAssets[key] as ReadonlyMap<string, unknown> | undefined;
-        const instMap = instAssets[key] as ReadonlyMap<string, unknown> | undefined;
-        if (!mapIsSubset(incMap, instMap)) return false;
-      }
-    }
-  }
-  if (!mapIsSubset(incoming.materialDocuments, installed.materialDocuments)) return false;
-  if (!mapIsSubset(incoming.materialFunctions, installed.materialFunctions)) return false;
-  if (!mapIsSubset(incoming.spawnableLights, installed.spawnableLights)) return false;
-  if (incoming.audioLibrary) {
-    const instAudio = installed.audioLibrary;
-    if (!instAudio) return false;
-    if (incoming.audioLibrary.mixerGuid !== null && incoming.audioLibrary.mixerGuid !== instAudio.mixerGuid) return false;
-    if (!mapIsSubset(incoming.audioLibrary.mixers, instAudio.mixers)) return false;
-    if (!mapIsSubset(incoming.audioLibrary.channels, instAudio.channels)) return false;
-    if (!mapIsSubset(incoming.audioLibrary.audio, instAudio.audio)) return false;
-    if (!mapIsSubset(incoming.audioLibrary.attenuations, instAudio.attenuations)) return false;
-    if (!mapIsSubset(incoming.audioLibrary.sourceRevisions, instAudio.sourceRevisions, Object.is)) return false;
-  }
-  if (incoming.particleLibrary) {
-    const instParticles = installed.particleLibrary;
-    if (!instParticles) return false;
-    if (!mapIsSubset(incoming.particleLibrary.systems, instParticles.systems)) return false;
-    if (!mapIsSubset(incoming.particleLibrary.emitters, instParticles.emitters)) return false;
-  }
-  if (incoming.fonts && incoming.fonts.length > 0) {
-    const instFonts = installed.fonts;
-    if (!instFonts || instFonts.length === 0) return false;
-    for (const font of incoming.fonts) {
-      const existing = instFonts.find((entry) => entry.guid === font.guid);
-      if (
-        !existing ||
-        existing.family !== font.family ||
-        existing.weight !== font.weight ||
-        existing.style !== font.style ||
-        !sameByteView(existing.bytes, font.bytes)
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
+/** Font entries that register alike: the same family, weight, style and bytes. */
+export function sameFontEntry(a: FontAssetEntry, b: FontAssetEntry): boolean {
+  return a === b || (a.guid === b.guid && a.family === b.family && a.weight === b.weight && a.style === b.style &&
+    sameByteView(a.bytes, b.bytes));
 }

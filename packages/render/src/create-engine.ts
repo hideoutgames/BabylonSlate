@@ -64,7 +64,8 @@ import { isTransformOnlySceneEdit } from "./scene-transform-edit";
 import { isLightValueOnlySceneEdit } from "./light-edit";
 import type { SceneLayerLoadIdentity, SceneLoadCount } from "./scene-load-readiness";
 import { prepareSceneStream } from "./scene-stream-preparation";
-import { captureMeshSourceAssets, isSceneSourceAssetsSubset, mergeSceneSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
+import { captureMeshSourceAssets, type SceneSourceAssets } from "./scene-source-assets";
+import { SceneSourceRegistry, type SceneSourceChange } from "./scene-source-registry";
 import { releaseInitialSourceOptions } from "./initial-source-options";
 import { acquireGlbContainer, releaseUnownedGlbSources } from "./glb-anim";
 import { warmSpawnables } from "./spawnable-warm";
@@ -1975,36 +1976,47 @@ function initializeEngine(
     else debugOverlay?.refreshRenderTargets();
   };
 
-  const initialSourceOwner = mergeSceneSourceAssets([{
+  // Every owner's render sources, kept per key: an acquire or release installs only what changes the union.
+  const sourceRegistry = new SceneSourceRegistry();
+  sourceRegistry.acquire(0, {
     assets: captureMeshSourceAssets(binding), materialDocuments: new Map(materialDocuments),
     materialFunctions: new Map(materialFunctions), audioLibrary: options.audioLibrary,
     particleLibrary: options.particleLibrary, fonts: options.fontFaceEntries, spawnableLights: options.spawnableLights,
-  }]);
-  const sourceOwners = new Map<number, SceneSourceAssets>([[0, initialSourceOwner]]);
-  let installedSources: SceneSourceAssets = initialSourceOwner;
+  });
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
   let nextSourceOwner = 0;
   let sourceFontGuids = new Set(options.fontFaceEntries?.map((font) => font.guid));
-  const installOwnedSources = () => {
-    const union = mergeSceneSourceAssets(sourceOwners.values());
-    installedSources = union;
-    installMeshAssets(union.assets!);
-    installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
-    spawnableLights = union.spawnableLights ?? new Map();
-    const models = new Set(binding.modelSources?.keys());
-    releaseUnownedGlbSources(scene, models);
-    for (const layer of sceneLayerCompositor?.layers() ?? []) releaseUnownedGlbSources(layer.scene, models);
-    if (union.audioLibrary) audioService?.setLibrary(union.audioLibrary, true);
-    if (union.particleLibrary) particleService?.setLibrary(union.particleLibrary);
-    const fonts = new Set(union.fonts?.map((font) => font.guid));
-    for (const guid of sourceFontGuids) if (!fonts.has(guid)) fontRegistry.unregister(guid);
-    sourceFontGuids = fonts;
-    scheduler.invalidate("asset");
+  /**
+   * Installs the parts of the source union an acquire or release changed, and nothing for a change of none.
+   * `released` is a released owner's sources: one that held Models sweeps the model sources no owner holds.
+   */
+  const installSourceChange = (change: SceneSourceChange, released?: SceneSourceAssets) => {
+    const sweepModels = change.touches("assets.modelSources") || (released?.assets?.modelSources?.size ?? 0) > 0;
+    if (change.keys.size === 0 && !sweepModels) return;
+    const union = sourceRegistry.installed;
+    if (change.touches("assets")) installMeshAssets(union.assets!);
+    if (change.touches("materialDocuments") || change.touches("materialFunctions"))
+      installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
+    if (change.touches("spawnableLights")) spawnableLights = union.spawnableLights ?? new Map();
+    if (sweepModels) {
+      const models = new Set(binding.modelSources?.keys());
+      releaseUnownedGlbSources(scene, models);
+      for (const layer of sceneLayerCompositor?.layers() ?? []) releaseUnownedGlbSources(layer.scene, models);
+    }
+    if (change.touches("audio") && union.audioLibrary) audioService?.setLibrary(union.audioLibrary, true);
+    if (change.touches("particles") && union.particleLibrary) particleService?.setLibrary(union.particleLibrary);
+    if (change.touches("fonts")) {
+      const fonts = new Set(union.fonts?.map((font) => font.guid));
+      for (const guid of sourceFontGuids) if (!fonts.has(guid)) fontRegistry.unregister(guid);
+      sourceFontGuids = fonts;
+    }
+    if (change.keys.size > 0) scheduler.invalidate("asset");
   };
   const releaseSceneSources = (owner: number) => {
-    if (!sourceOwners.delete(owner) || disposed) return;
-    installOwnedSources();
+    const released = sourceRegistry.release(owner);
+    if (!released || disposed) return;
+    installSourceChange(released.change, released.row);
   };
   const sourceRelease = (owner: number) => () => releaseSceneSources(owner);
   const releaseInitialSources = () => {
@@ -3333,7 +3345,7 @@ function initializeEngine(
       pendingPerformanceReceipt = null;
       pendingFrameReportReceipt = null;
       commandSources.dispose();
-      sourceOwners.clear();
+      sourceRegistry.clear();
       streamAdmission?.clear();
       runtimeScalability?.dispose();
       loadGeneration += 1;
@@ -4314,21 +4326,20 @@ function initializeEngine(
       preparation?.signal?.throwIfAborted();
       const owner = ++nextSourceOwner;
       const nativeReleases: Array<() => void> = [];
-      const owned = mergeSceneSourceAssets([{ ...sources, assets: sources.assets ? {
+      // The Particle Systems the library holds before this scope's: a warm preparation prepares only those it adds.
+      const heldParticleSystems = new Set(sourceRegistry.installed.particleLibrary?.systems.keys() ?? []);
+      const acquired = sourceRegistry.acquire(owner, { ...sources, assets: sources.assets ? {
         ...sources.assets, textureBytes: installTextureBytes(sources.assets.textureBytes),
         modelBytes: undefined, modelSources: installModelSources(sources.assets),
         fontMsdfPng: installTextureBytes(sources.assets.fontMsdfPng),
-      } : undefined }]);
-      sourceOwners.set(owner, owned);
+      } : undefined });
       const cancel = () => {
         for (const release of nativeReleases.splice(0)) release();
         releaseSceneSources(owner);
       };
       preparation?.signal?.addEventListener("abort", cancel, { once: true });
-      // The Particle Systems the library holds before this scope's: a warm preparation prepares only those it adds.
-      const heldParticleSystems = new Set(installedSources.particleLibrary?.systems.keys() ?? []);
       try {
-        if (!isSceneSourceAssetsSubset(owned, installedSources)) installOwnedSources();
+        installSourceChange(acquired.change);
         // Each group (fonts, textures, Materials, models) is scheduled at once: the
         // Engine's queue, shared by simultaneous source scopes and scene-specific
         // model containers, bounds its concurrency and temporary memory. A job
@@ -4346,7 +4357,7 @@ function initializeEngine(
         })));
         if (preparation?.prepare) {
           preparation.signal?.throwIfAborted();
-          const prepared = sourceOwners.get(owner)!;
+          const prepared = acquired.row;
           const check = () => { preparation.signal?.throwIfAborted(); if (disposed) throw new Error("The render Scene is disposed."); };
           // The samplings the scope's Materials take each texture in (a Texture Sample's Filter picks one).
           const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
