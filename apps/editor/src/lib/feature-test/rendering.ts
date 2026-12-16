@@ -654,7 +654,8 @@ async function saveManualCapture(ctx: FeatureTestContext, renderTargetGuid: stri
       gNode("capture", "render-target.capture", 760, 0),
     ],
     edges: [
-      ...gChain("begin", "settle", "as-capture", "capture"),
+      ...gChain("begin", "settle", "as-capture"),
+      gExec("as-capture", "capture", "success"),
       gWire("self", "out", "as-capture", "object"),
       gWire("as-capture", "result", "capture", "capture"),
     ],

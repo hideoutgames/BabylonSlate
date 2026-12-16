@@ -4,7 +4,6 @@ import {
   EXEC,
   FLOAT,
   INT,
-  BOOL,
   objectRef,
   classRef,
   type PinType,
@@ -27,10 +26,10 @@ function castResultPinType(
 function castPins(properties: Record<string, unknown>) {
   return [
     pin("execIn", "exec", "in", EXEC),
-    pin("execOut", "then", "out", EXEC),
+    pin("success", "success", "out", EXEC),
+    pin("failed", "failed", "out", EXEC),
     pin("object", "object", "in", objectRef("Object")),
     pin("class", "class", "in", classRef("Object")),
-    pin("success", "success", "out", BOOL),
     pin("result", "result", "out", castResultPinType(properties)),
   ];
 }
@@ -38,12 +37,15 @@ function castPins(properties: Record<string, unknown>) {
 function castCodegen(
   ctx: Parameters<NodeDefinition["codegen"]>[0],
 ): void {
-  const success = ctx.output("success");
   const result = ctx.output("result");
+  const id = ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_");
+  const object = `__castObject_${id}`;
+  const ok = `__castOk_${id}`;
   // Read the object once so the class test and Result see the same instance.
-  ctx.emit(
-    `{ const __o = ${ctx.input("object")}; ${success} = ctx.isA(__o, ${ctx.input("class")}); ${result} = ${success} ? __o : null; }`,
-  );
+  ctx.emit(`const ${object} = ${ctx.input("object")};`);
+  ctx.emit(`const ${ok} = ctx.isA(${object}, ${ctx.input("class")});`);
+  ctx.emit(`${result} = ${ok} ? ${object} : null;`);
+  ctx.branch?.(ok, "success", "failed");
 }
 
 export const castingNodes: NodeDefinition[] = [

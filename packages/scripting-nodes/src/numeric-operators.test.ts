@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   compileGraph,
+  listUnconnectedLiteralPinDefaults,
   validateGraphs,
   type GraphNode,
   type LogicGraph,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 import {
+  numericOperandTypePatch,
   numericResultType,
   retypeNumericOperands,
   type NumericOperandType,
@@ -171,6 +173,63 @@ describe("numeric operator results", () => {
     // The emitted helpers are the contract here: equal operations share one declaration.
     expect(source.match(/var __vec_divScalar_xyz =/g)).toHaveLength(1);
     expect(source.match(/var __vec_scalarDiv_xyz =/g)).toHaveLength(1);
+  });
+});
+
+describe("operand B default", () => {
+  const B = { pinId: "b", property: "bType" };
+
+  it.each([
+    ["math.add", "int", 6],
+    ["math.add", "float", 6],
+    ["math.sub", "int", 4],
+    ["math.sub", "float", 4],
+    ["math.mul", "int", 5],
+    ["math.mul", "float", 5],
+  ] as const)("%s reads an unset, unwired %s B as 1", (typeId, type, expected) => {
+    expect(run(typeId, { aType: type, bType: type, "default:a": 5 })).toBe(expected);
+  });
+
+  it("reads a missing B type as Float with the same default", () => {
+    expect(run("math.add", { "default:a": 5 })).toBe(6);
+  });
+
+  it("keeps a stored B, an explicit 0 included", () => {
+    expect(run("math.add", { "default:a": 5, "default:b": 0 })).toBe(5);
+    expect(run("math.mul", { aType: "int", bType: "int", "default:a": 5, "default:b": 0 })).toBe(0);
+    expect(run("math.sub", { "default:a": 5, "default:b": 2 })).toBe(3);
+  });
+
+  it("leaves A, Divide, Modulo and a vector B at their type defaults", () => {
+    expect(run("math.add", { "default:b": 2 })).toBe(2);
+    expect(run("math.div", { "default:a": 5 })).toBe(0);
+    expect(run("math.mod", { "default:a": 5.5 })).toBe(0);
+    expect(run("math.add", { aType: "vec3", bType: "vec3", "default:a": v3(1, 2, 3) })).toEqual(v3(1, 2, 3));
+    expect(run("math.mul", { aType: "float", bType: "vec2", "default:a": 3 })).toEqual(v2(0, 0));
+  });
+
+  it("gives a number B beside a vector A the default too", () => {
+    expect(run("math.add", { aType: "vec3", bType: "float", "default:a": v3(1, 2, 3) })).toEqual(v3(2, 3, 4));
+  });
+
+  it("is the value the inline editor shows for B and only for B", () => {
+    const values = (typeId: string, properties: Record<string, unknown>) => Object.fromEntries(
+      listUnconnectedLiteralPinDefaults(registry.get(typeId)!.pins(properties), properties, new Set())
+        .map((entry) => [entry.pinId, entry.value]),
+    );
+    expect(values("math.mul", { aType: "int", bType: "int" })).toEqual({ a: 0, b: 1 });
+    expect(values("math.div", {})).toEqual({ a: 0, b: 0 });
+    expect(values("math.sub", { aType: "vec2", bType: "vec2" })).toEqual({ a: v2(0, 0), b: v2(0, 0) });
+  });
+
+  it("reads the new type's default after a retype drops the stored value", () => {
+    const float = { aType: "float", bType: "float", "default:a": 5, "default:b": 4 };
+    const asInt = { ...float, ...numericOperandTypePatch(B, "int"), aType: "int" };
+    expect(run("math.add", asInt)).toBe(6);
+    const asVector = { aType: "vec3", "default:a": v3(1, 2, 3), ...numericOperandTypePatch(B, "vec3") };
+    expect(run("math.add", asVector)).toEqual(v3(1, 2, 3));
+    const backToFloat = { ...asVector, ...numericOperandTypePatch(B, "float") };
+    expect(run("math.add", backToFloat)).toEqual(v3(2, 3, 4));
   });
 });
 

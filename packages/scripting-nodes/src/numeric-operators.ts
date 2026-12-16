@@ -150,13 +150,28 @@ function acceptsFor(choices: readonly NumericOperandType[]): PinType[] {
   return accepts as PinType[];
 }
 
-function operandPin(id: string, name: string, type: NumericOperandType, choices: readonly NumericOperandType[]): GraphPin {
-  return { ...pin(id, name, "in", OPERAND_PIN_TYPES[type]), accepts: acceptsFor(choices) };
+function operandPin(
+  id: string,
+  name: string,
+  type: NumericOperandType,
+  choices: readonly NumericOperandType[],
+  defaultValue?: number,
+): GraphPin {
+  return { ...pin(id, name, "in", OPERAND_PIN_TYPES[type], "data", false, defaultValue), accepts: acceptsFor(choices) };
+}
+
+/** Add, Subtract and Multiply: an Integer or Float B with no wire and no stored value is 1. */
+const UNIT_B_OPERATORS: ReadonlySet<string> = new Set(["math.add", "math.sub", "math.mul"]);
+
+/** The catalog default of operand B: 1 for an Integer or Float B of Add, Subtract and Multiply; else the type's. */
+function operandBDefault(typeId: string, type: NumericOperandType): number | undefined {
+  return UNIT_B_OPERATORS.has(typeId) && !isVector(type) ? 1 : undefined;
 }
 
 /**
  * What choosing `type` for an operand writes (the Inspector's type row and the pin menu's Convert
- * Pin): its type property, and no stored value, which was of the old type.
+ * Pin): its type property, and no stored value, which was of the old type, so the operand reads
+ * its catalog default for the new type (1 for an Integer or Float B of Add, Subtract and Multiply).
  */
 export function numericOperandTypePatch(operand: NumericOperand, type: NumericOperandType): Record<string, unknown> {
   return { [operand.property]: type, [pinDefaultPropertyKey(operand.pinId)]: undefined };
@@ -388,7 +403,7 @@ function binaryOperatorNode(id: string, title: string): NodeDefinition {
       const out = numericResultType(a, b) ?? a;
       return [
         operandPin("a", "A", a, numericOperandChoices(id, b)),
-        operandPin("b", "B", b, numericOperandChoices(id, a)),
+        operandPin("b", "B", b, numericOperandChoices(id, a), operandBDefault(id, b)),
         pin("out", "Out", "out", OPERAND_PIN_TYPES[out]),
       ];
     },

@@ -160,7 +160,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`floatToInt`](class/float-to-int.md)`(value: Float)` | `Int` | Converts a Float to an Integer by dropping the fractional part. |
-| [`castToObject`](class/cast-to.md)`(object: Object, classValue: Class<Object>)` | `{ success: Bool, result: Object }` | Tests whether an object belongs to a class and returns it as that class if so. |
+| [`castToObject`](class/cast-to.md)`(object: Object, classValue: Class<Object>)` | `Object` | Tests whether an object belongs to a class and returns it as that class if so. |
 | [`wildcardToBool`](class/wildcard-to-bool.md)`(value: any, fallback?: Bool)` | `{ success: Bool, value: Bool }` | Converts an Any value to a Boolean and reports whether it worked. |
 | [`wildcardToInt`](class/wildcard-to-int.md)`(value: any, fallback?: Int)` | `{ success: Bool, value: Int }` | Converts an Any value to an Integer and reports whether it worked. |
 | [`wildcardToFloat`](class/wildcard-to-float.md)`(value: any, fallback?: Float)` | `{ success: Bool, value: Float }` | Converts an Any value to a Float and reports whether it worked. |

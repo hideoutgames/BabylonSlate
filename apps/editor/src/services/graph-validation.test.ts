@@ -2979,7 +2979,8 @@ describe("scriptPaletteNodes", () => {
     expect(actorCast?.title).toBe("Cast To Actor");
     expect(actorCast?.pure).not.toBe(true);
     expect(actorCast?.pins?.some((pin) => pin.id === "execIn")).toBe(true);
-    expect(actorCast?.pins?.some((pin) => pin.id === "execOut")).toBe(true);
+    expect(actorCast?.pins?.filter((pin) => pin.kind === "exec" && pin.direction === "out").map((pin) => pin.id))
+      .toEqual(["success", "failed"]);
     expect(actorCast?.defaultData).toEqual({ "default:class": "Actor" });
     expect(
       actorCast?.pins?.some(
