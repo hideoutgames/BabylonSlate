@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { RUNTIME_VISIBILITY_TYPE_ID, runtimeIdentityKey, type RuntimeInspectorValue, type RuntimeObjectIdentity, type RuntimePropertyDescriptor } from "@haptic/bridge";
-import type { MaterialParameterValue, SerializedTransform, ViewportMode } from "@haptic/core";
+import { assetTypeLabel, type MaterialParameterValue, type SerializedTransform, type ViewportMode } from "@haptic/core";
 import { AssetPicker, DocumentationOwnerContext, EditorReadOnlyContext, PanelFrame, PropertyGrid, SearchInput, type AssetPickerEntry, type DocumentationOwner, type PropertyRow, type ScrollMemoryBinding } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { useRegistryState } from "../context/document-context";
@@ -180,7 +180,7 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     {expandedValue ? <div className="px-2"><pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(expandedValue, null, 2)}</pre><p className="text-xs text-muted-foreground">Last requested value · does not poll while expanded.</p>{nextOffset !== undefined ? <Button size="sm" variant="outline" onClick={() => void expand(nextOffset)}>Next Value Page</Button> : null}</div> : null}
     {valueError ? <p role="status" className="px-2 text-xs text-destructive">{valueError}</p> : null}
     {assetType ? <AssetPicker open={picker} onOpenChange={setPicker} assets={materialSlotPickerAssets(slotDomain, assets, domainOf)}
-      allowedTypes={assetType === "Material" ? MATERIAL_ASSET_TYPES : TEXTURE_ASSET_TYPES} createTypes={[]} title={`Pick ${assetType ?? "Asset"}`}
+      allowedTypes={assetType === "Material" ? MATERIAL_ASSET_TYPES : TEXTURE_ASSET_TYPES} createTypes={[]} title={`Pick ${assetTypeLabel(assetType)}`}
       onPick={guid => { if (!materialSlotTakes(slotDomain, guid, domainOf)) return; send(wrap(guid)); setPicker(false); }} /> : null}
   </div>;
 }

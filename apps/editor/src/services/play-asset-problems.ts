@@ -1,5 +1,5 @@
 import {
-  documentId, documentKindForAssetType, documentKindLabel, humanizePropertyLabel, renderEffectsAssetGuids,
+  assetTypeLabel, documentId, documentKindForAssetType, humanizePropertyLabel, renderEffectsAssetGuids,
   type ProjectDocument,
 } from "@haptic/core";
 import { AssetLoadError, sceneLayerPostProcessAssetGuids, type AssetRegistry } from "@haptic/assets";
@@ -150,12 +150,6 @@ export function playAssetPreparationErrorOf(error: unknown): PlayAssetPreparatio
 /** Requested assets for a message: `Scene Layer "HUD"`, `Class "Boss", Texture "Bricks"`. */
 export function describePlayAssetsForMessage(registry: Pick<AssetRegistry, "getByGuid">, guids: readonly string[]): string {
   return guids.map((guid) => formatPlayAsset(describePlayAsset(registry, guid))).join(", ");
-}
-
-/** An asset type as the editor names it: `SceneLayer` is a Scene Layer, `Class` a Class. */
-export function assetTypeLabel(type: string): string {
-  const kind = documentKindForAssetType(type);
-  return kind ? documentKindLabel(kind) : humanizePropertyLabel(type.replace(/([a-z0-9])([A-Z])/g, "$1 $2"));
 }
 
 export function describePlayAsset(registry: Pick<AssetRegistry, "getByGuid">, guid: string): PlayAssetDescription {

@@ -965,10 +965,8 @@ export class DocumentService {
     doc.content = content;
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc, update);
-    // An extension asset's payload is its fields' values: a field named `name` (a Speaker's) is not the asset's name.
-    if (!isExtensionDocumentKind(doc.ref.kind) && typeof content.name === "string" && content.name.trim() !== "") {
-      doc.ref = { ...doc.ref, label: content.name.trim() };
-    }
+    // Only a plugin's Display Name, which Save writes as its header name, retitles the tab; a payload `name` never does.
+    if (doc.ref.kind === "plugin-settings") doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, content);
   }
 
   setLayout(id: string, layout: Record<string, unknown> | null): void {
@@ -1048,9 +1046,9 @@ export class DocumentService {
   }
 
   /**
-   * Follow a registry rename. A payload that carries a `name` titles its tab
-   * and is written back on save, so it takes the asset's new name now; the
-   * registry has already stamped the file. Scenes keep their path-derived title.
+   * Follow a registry rename. The tab already shows the new file name (the
+   * move retargeted it); a payload that carries a `name` is written back on
+   * save, so it takes the asset's new name now, as the registry stamped the file.
    */
   applyAssetRename(id: string, name: string): void {
     const doc = this.state.openDocuments.get(id);
@@ -1059,7 +1057,6 @@ export class DocumentService {
     // An extension asset's payload holds its fields' values: a field named `name` is the user's, not the asset's name.
     if (isExtensionDocumentKind(doc.ref.kind) || !content || typeof (content as { name?: unknown }).name !== "string") return;
     const renamed = { ...content, name } as DocumentContent;
-    doc.ref = { ...doc.ref, label: name };
     if (doc.dirty) this.patchLoadedContent(id, renamed);
     else this.replaceLoadedContent(id, renamed);
   }

@@ -466,6 +466,26 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().dirtyDocuments).toEqual([]);
   });
 
+  it.each([
+    // [type, kind, typed name]: a Material's payload carries a `name`, a Sprite's does not.
+    ["Material", "material", "My Material"],
+    ["Sprite", "sprite", "Player Sprite"],
+  ] as const)("labels a new %s's tab with its registry name, before and after the first save", async (type, kind, name) => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const asset = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type, name }));
+    act(() => actions.noteAssetsCreated());
+    await act(() => actions.openDocument({ kind, path: asset.path, label: "Provisional" }));
+    const id = documentId({ kind, path: asset.path });
+    const label = () => documents().openDocuments.find((doc) => doc.id === id)?.ref.label;
+    expect([label(), registry.getByGuid(asset.header.guid)?.header.name]).toEqual([name, name]);
+    // A payload `name` is not the asset's name: changing it does not retitle the tab.
+    const content = documents().openDocuments.find((doc) => doc.id === id)!.content as Record<string, unknown>;
+    await act(() => actions.applyAssetDocumentChange(id, { ...content, name: "Other Name" }));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    expect([label(), registry.getByGuid(asset.header.guid)?.header.name]).toEqual([name, name]);
+  });
+
   it.each([false, true])("recovers unsaved Class instances after a rename and crash (rolled back: %s)", async (failRename) => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;

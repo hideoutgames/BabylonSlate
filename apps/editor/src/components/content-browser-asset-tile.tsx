@@ -1,4 +1,5 @@
 import { isCheckeredThumbnailType, stripAssetFileSuffix, type IndexedAsset } from "@haptic/assets";
+import { assetTypeLabel } from "@haptic/core";
 import {
   TYPE_VISUAL_ICON_TILE_SIZE,
   TypeVisualIcon,
@@ -197,7 +198,7 @@ export function ContentBrowserAssetTile({
             data-testid={`content-item-rename-${asset.path}`}
           />
           <CardDescription className="truncate text-[10px]">
-            {typeVisual.classKind ?? asset.header.type}
+            {typeVisual.classKind ?? assetTypeLabel(asset.header.type)}
           </CardDescription>
         </CardHeader>
       </Root>

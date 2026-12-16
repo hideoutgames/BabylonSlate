@@ -2,6 +2,13 @@
 
 Assets are the building blocks of a project: Scenes, Classes, Materials, sounds, models and more. You create most of them in the **Content Browser** with **New Asset**, which groups the types as listed below. Imported types come from files you bring in with **Import**. Double-tap an asset to open its editor.
 
+## Class
+
+| Asset | Description |
+| --- | --- |
+| [Class](class.md) | A class with a parent and a logic graph. |
+| [Code](code.md) | A class written in TypeScript, with a parent and lifecycle methods. |
+
 ## World
 
 | Asset | Description |
@@ -30,8 +37,6 @@ Assets are the building blocks of a project: Scenes, Classes, Materials, sounds,
 
 | Asset | Description |
 | --- | --- |
-| [Class](class.md) | A class with a parent and a logic graph. |
-| [Code](code.md) | A class written in TypeScript, with a parent and lifecycle methods. |
 | [Enum](enum.md) | Named integer members used by pins and variables. |
 | [Structure](structure.md) | A user-defined record of typed fields. |
 | [Script Interface](script-interface.md) | A contract of methods that Classes can implement. |
@@ -43,6 +48,8 @@ Assets are the building blocks of a project: Scenes, Classes, Materials, sounds,
 | Asset | Description |
 | --- | --- |
 | [Sprite](sprite.md) | A 2D image built from a Texture, with a pivot and optional collision. |
+| [Sprite Animation](sprite-animation.md) | A 2D clip of Texture or Sprite frames, or sprite sheet cells, played by a 2D Animation Graph. |
+| [2D Animation Graph](animation-graph.md) | A state machine that plays Sprite Animations. |
 | [Sprite Blend Space](sprite-blend-space.md) | Sprite Animations placed on one or two axes, such as Direction; the one nearest the input plays. |
 | [Tileset](tileset.md) | Tile definitions and collision for painting Tilemaps. |
 | [Tilemap](tilemap.md) | A painted 2D tile map made of layers, using one or more Tilesets. |
@@ -51,11 +58,10 @@ Assets are the building blocks of a project: Scenes, Classes, Materials, sounds,
 
 | Asset | Description |
 | --- | --- |
-| [Animation Graph](animation-graph.md) | A state machine that plays clips: Animations on one Skeleton (3D) or Sprite Animations (2D). |
+| [3D Animation Graph](animation-graph.md) | A state machine that plays Animations on one Skeleton. |
 | [Blend Space](blend-space.md) | Animations on one Skeleton placed on one or two axes, blended by where the input falls among them. |
-| [Sprite Animation](sprite-animation.md) | A 2D clip of Texture or Sprite frames, or sprite sheet cells, played by an Animation Graph. |
 | [Timeline](timeline.md) | Groups Timeline Clips from Scenes, Scene Layers and Timeline Clip assets. |
-| [Timeline Clip](timeline-clip.md) | A 2D or 3D Timeline Clip in its own file, animating Proxies that each instance binds to real objects. |
+| [2D Timeline Clip, 3D Timeline Clip](timeline-clip.md) | A Timeline Clip in its own file, animating Proxies that each instance binds to real objects. |
 | [Camera Shake](camera-shake.md) | A noise, wave or curve shake that scripts play on the view. |
 
 ## Rendering

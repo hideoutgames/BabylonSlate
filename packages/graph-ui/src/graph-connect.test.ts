@@ -216,6 +216,8 @@ describe("pinTypeDisplayName", () => {
     expect(pinTypeDisplayName({ kind: "objectRef", classId: "Door" })).toBe("Door");
     expect(pinTypeDisplayName({ kind: "classRef", classId: "Door" })).toBe("Class (Door)");
     expect(pinTypeDisplayName({ kind: "assetRef", assetType: "Texture" })).toBe("Texture");
+    expect(pinTypeDisplayName({ kind: "assetRef", assetType: "MaterialInstance" })).toBe("Material Instance");
+    expect(pinTypeDisplayName({ kind: "array", element: { kind: "assetRef", assetType: "RenderTargetTexture" } })).toBe("Render Target Texture Array");
     expect(pinTypeDisplayName({ kind: "structRef", guid: "engine:TagContainer" })).toBe("TagContainer");
     expect(pinTypeDisplayName({ kind: "boxedWildcard" })).toBe("Wildcard");
   });

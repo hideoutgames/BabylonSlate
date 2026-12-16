@@ -342,6 +342,51 @@ describe("ContentBrowserNewAssetMenu", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("names every multi-word type in words, with a 2D or 3D prefix first", () => {
+    render(
+      <ContentBrowserNewAssetMenu open onOpenChange={vi.fn()} anchor={{ x: 40, y: 60 }} onSelect={vi.fn()} onNewFolder={vi.fn()}>
+        <button type="button">New Asset</button>
+      </ContentBrowserNewAssetMenu>,
+    );
+    const menu = screen.getByTestId("new-asset-type-menu");
+    for (const [type, label] of [
+      ["SceneLayer", "Scene Layer"],
+      ["InputAction", "Input Action"],
+      ["InputAxis", "Input Axis"],
+      ["DataDefinition", "Data Definition"],
+      ["DataTree", "Data Tree"],
+      ["FloatCurve", "Float Curve"],
+      ["VectorCurve", "Vector Curve"],
+      ["ColorCurve", "Color Curve"],
+      ["GlobalParameterCollection", "Global Parameter Collection"],
+      ["ScriptInterface", "Script Interface"],
+      ["GlobalEvent", "Global Event"],
+      ["SaveGame", "Save Game"],
+      ["SpriteAnimation", "Sprite Animation"],
+      ["AnimationGraph2D", "2D Animation Graph"],
+      ["SpriteBlendSpace", "Sprite Blend Space"],
+      ["AnimationGraph3D", "3D Animation Graph"],
+      ["BlendSpace", "Blend Space"],
+      ["TimelineClip2D", "2D Timeline Clip"],
+      ["TimelineClip3D", "3D Timeline Clip"],
+      ["CameraShake", "Camera Shake"],
+      ["MaterialInstance", "Material Instance"],
+      ["MaterialFunction", "Material Function"],
+      ["RenderTarget", "Render Target"],
+      ["RenderTargetTexture", "Render Target Texture"],
+      ["SkyboxCreator", "Skybox Creator"],
+      ["ParticleEmitter", "Basic Particle Emitter"],
+      ["ParticleGraph", "Particle Graph"],
+      ["ParticleSystem", "Particle System"],
+      ["AudioMixer", "Audio Mixer"],
+      ["AudioChannel", "Audio Channel"],
+      ["SoundAttenuation", "Sound Attenuation"],
+      ["BehaviourTree", "Behaviour Tree"],
+    ] as const) {
+      expect(within(menu).getByTestId(`search-item-${type}`).textContent, type).toBe(label);
+    }
+  });
+
   it("lists enabled extensions' asset types under their categories and hands the chosen one to its own handler", () => {
     const onSelect = vi.fn();
     const onSelectExtension = vi.fn();

@@ -571,6 +571,18 @@ describe("pinDefaultPropertyRows", () => {
     expect(onPickClass).toHaveBeenCalledWith("classId", "Actor");
   });
 
+  it("names an unset asset pin's type in words as its placeholder", () => {
+    for (const [assetType, placeholder] of [
+      ["SceneLayer", "Scene Layer"],
+      ["TimelineClip2D", "2D Timeline Clip"],
+      ["MaterialInstance", "Material Instance"],
+      ["", "Any Asset"],
+    ] as const) {
+      const rows = pinDefaultPropertyRows([{ pinId: "asset", name: "Asset", type: assetRef(assetType), value: "" }], vi.fn(), { assetEntries: [] });
+      expect(rows[0], assetType).toMatchObject({ kind: "asset", placeholder });
+    }
+  });
+
   it("maps assetRef defaults to an AssetPicker row", () => {
     const onPatch = vi.fn();
     const onPickAsset = vi.fn();

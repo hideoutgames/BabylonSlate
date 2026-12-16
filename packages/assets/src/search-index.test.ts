@@ -167,6 +167,61 @@ describe("ProjectSearchIndex", () => {
     ).toBe(true);
   });
 
+  it("describes each asset by the name of its type, and finds it by that name", async () => {
+    const labels = [
+      ["SceneLayer", "Scene Layer"],
+      ["SpriteAnimation", "Sprite Animation"],
+      ["AnimationGraph3D", "3D Animation Graph"],
+      ["AnimationGraph2D", "2D Animation Graph"],
+      ["BlendSpace", "Blend Space"],
+      ["SpriteBlendSpace", "Sprite Blend Space"],
+      ["BehaviourTree", "Behaviour Tree"],
+      ["SaveGame", "Save Game"],
+      ["MaterialFunction", "Material Function"],
+      ["MaterialInstance", "Material Instance"],
+      ["DataDefinition", "Data Definition"],
+      ["DataTree", "Data Tree"],
+      ["GlobalParameterCollection", "Global Parameter Collection"],
+      ["FloatCurve", "Float Curve"],
+      ["VectorCurve", "Vector Curve"],
+      ["ColorCurve", "Color Curve"],
+      ["TimelineClip2D", "2D Timeline Clip"],
+      ["TimelineClip3D", "3D Timeline Clip"],
+      ["ScriptInterface", "Script Interface"],
+      ["GlobalEvent", "Global Event"],
+      ["PluginSettings", "Plugin Settings"],
+      ["InputAction", "Input Action"],
+      ["InputAxis", "Input Axis"],
+      ["AudioMixer", "Audio Mixer"],
+      ["AudioChannel", "Audio Channel"],
+      ["SoundAttenuation", "Sound Attenuation"],
+      ["CameraShake", "Camera Shake"],
+      ["ParticleEmitter", "Basic Particle Emitter"],
+      ["ParticleGraph", "Particle Graph"],
+      ["ParticleSystem", "Particle System"],
+      ["SkyboxCreator", "Skybox Creator"],
+      ["RenderTarget", "Render Target"],
+      ["RenderTargetTexture", "Render Target Texture"],
+      ["extension.weather.preset", "Weather Preset"],
+    ] as const;
+    const storage = await createStorage();
+    for (const [index, [type]] of labels.entries()) {
+      await writeDocument(storage, `assets/item${index}.hasset`, { guid: `guid-${index}`, type, name: `Item${index}`, payload: {} });
+    }
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage, {
+      extensionAssetTypeTitle: (type) => (type === "extension.weather.preset" ? "Weather Preset" : undefined),
+    });
+    await index.rebuild(registry);
+
+    for (const [position, [type, label]] of labels.entries()) {
+      const hit = index.query(`Item${position}`).find((entry) => entry.label === `Item${position}`);
+      expect(hit?.description, type).toBe(`${label} · assets/item${position}.hasset`);
+    }
+    expect(index.query("material instance").map((entry) => entry.label)).toContain("Item9");
+  });
+
   it("indexes graph nodes, variable names, and skips ExecuteScript bodies", async () => {
     const storage = await createStorage();
     await writeDocument(storage, "assets/main.class.hasset", {

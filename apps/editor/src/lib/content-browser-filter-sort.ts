@@ -3,6 +3,7 @@
  * `content-browser-helpers.ts` re-exports the names its importers use.
  */
 import type { IndexedAsset } from "@haptic/assets";
+import { assetTypeLabel } from "@haptic/core";
 
 type AssetSearchHaystack = {
   sourceName: string;
@@ -37,7 +38,8 @@ function assetSearchHaystack(asset: IndexedAsset): AssetSearchHaystack {
     sourceType: type,
     name: name.toLowerCase(),
     path: asset.path.toLowerCase(),
-    type: type.toLowerCase(),
+    // The header type and the name the editor shows for it, so "scene layer" finds a SceneLayer.
+    type: `${type} ${assetTypeLabel(type)}`.toLowerCase(),
   };
   assetSearchHaystacks.set(asset, haystack);
   return haystack;
@@ -160,6 +162,14 @@ export function sortChildFolders<T extends { name: string }>(
   });
 }
 
-export function uniqueAssetTypes(assets: IndexedAsset[]): string[] {
-  return [...new Set(assets.map((asset) => asset.header.type))].sort();
+/** One Filter menu entry per asset type present, by the type's name (`typeLabel`, which knows extension titles). */
+export function assetTypeFilterChips(
+  assets: readonly IndexedAsset[],
+  typeLabel: (type: string) => string,
+): ContentBrowserTypeChip[] {
+  return [...new Set(assets.map((asset) => asset.header.type))]
+    .map((type) => ({ type, label: typeLabel(type) }))
+    .sort((left, right) => left.label.localeCompare(right.label) || left.type.localeCompare(right.type));
 }
+
+export type ContentBrowserTypeChip = { type: string; label: string };

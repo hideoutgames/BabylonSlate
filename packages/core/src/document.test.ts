@@ -5,6 +5,7 @@ import {
   ASSET_DOCUMENT_KINDS,
   CONTENT_BROWSER_ID,
   assetTypeForDocumentKind,
+  assetTypeLabel,
   extensionAssetType,
   isExtensionAssetType,
   isExtensionDocumentKind,
@@ -69,7 +70,7 @@ describe("P9 document kinds", () => {
       createDocumentRef("scene-layer", "assets/hud.scenelayer.hasset", {
         name: "HUD",
       }).label,
-    ).toBe("HUD");
+    ).toBe("hud");
   });
 
   it("maps Sprite / AnimationGraph kinds", () => {
@@ -110,7 +111,7 @@ describe("P9 document kinds", () => {
       createDocumentRef("tileset", "assets/ground.tileset.hasset", {
         name: "Ground",
       }).label,
-    ).toBe("Ground");
+    ).toBe("ground");
   });
 
   it("opens Sprite Animation as its own document kind", () => {
@@ -123,7 +124,7 @@ describe("P9 document kinds", () => {
       createDocumentRef("sprite-animation", "assets/walk.spriteanim.hasset", {
         name: "Walk",
       }).label,
-    ).toBe("Walk");
+    ).toBe("walk");
   });
 
   it("opens a Blend Space as its own document kind, and labels animation suffixes without them", () => {
@@ -133,11 +134,29 @@ describe("P9 document kinds", () => {
     expect(labelFromPath("assets/hero_locomotion.blendspace.hasset")).toBe("hero_locomotion");
     expect(labelFromPath("assets/loco.anim3d.hasset")).toBe("loco");
     expect(labelFromPath("assets/robot.anim2d.hasset")).toBe("robot");
-    expect(createDocumentRef("blend-space", "assets/walk_run.blendspace.hasset", { name: "Walk Run" }).label).toBe("Walk Run");
+    expect(createDocumentRef("blend-space", "assets/walk_run.blendspace.hasset", { name: "Walk Run" }).label).toBe("walk_run");
     expect(documentKindForAssetType("SpriteBlendSpace")).toBe("sprite-blend-space");
     expect(assetTypeForDocumentKind("sprite-blend-space")).toBe("SpriteBlendSpace");
     expect(labelFromPath("assets/soldier_walk.spriteblend.hasset")).toBe("soldier_walk");
     expect(documentKindLabel("sprite-blend-space")).toBe("Sprite Blend Space");
+  });
+
+  // The label is the contract here: it is the text people read on Content Browser tiles, Search Project rows, pickers and
+  // messages, and a multi-word header type shown as its raw id ("SceneLayer") is the bug this guards against.
+  it("names every built-in asset type in Title Case words, never by its multi-word header id", () => {
+    for (const type of ASSET_TYPES) {
+      const label = assetTypeLabel(type);
+      expect(label, type).toMatch(/^(?:[0-9]+D|[A-Z][a-z]*)(?: (?:[0-9]+D|[A-Z][a-z]*))*$/);
+      if (/[a-z0-9][A-Z]|[a-z][0-9]/.test(type)) expect(label, type).not.toBe(type);
+    }
+  });
+
+  it("names an extension asset type by its declared title, and only without one by its kind", () => {
+    const type = extensionAssetType("weather", "preset");
+    expect(assetTypeLabel(type, "Weather Preset")).toBe("Weather Preset");
+    expect(assetTypeLabel(type)).toBe("Extension Asset");
+    expect(assetTypeLabel(extensionAssetType("weather", "zone", true))).toBe("Extension Graph");
+    expect(assetTypeLabel("SomethingNewer")).toBe("SomethingNewer");
   });
 
   it("parses document ids and labels compound suffixes", () => {
@@ -155,7 +174,7 @@ describe("Class and settings documents", () => {
     expect(
       createDocumentRef("graph", "assets/hero.class.hasset", { name: "Hero" })
         .label,
-    ).toBe("Hero");
+    ).toBe("hero");
   });
 
   it("opens Model as a DockView document", () => {
@@ -169,7 +188,7 @@ describe("Class and settings documents", () => {
     });
     expect(
       createDocumentRef("model", "assets/hero.hasset", { name: "Hero" }).label,
-    ).toBe("Hero");
+    ).toBe("hero");
   });
 
   it("opens Skeleton and Animation as DockView documents", () => {
@@ -178,10 +197,10 @@ describe("Class and settings documents", () => {
     expect(documentKindLabel("skeleton")).toBe("Skeleton");
     expect(isAssetDocumentKind("skeleton")).toBe(true);
     expect(
-      createDocumentRef("skeleton", "assets/hero.skeleton.hasset", {
+      createDocumentRef("skeleton", "assets/hero_Skeleton.hasset", {
         name: "Hero",
       }).label,
-    ).toBe("Hero");
+    ).toBe("hero_Skeleton");
     expect(documentKindForAssetType("Animation")).toBe("animation");
     expect(assetTypeForDocumentKind("animation")).toBe("Animation");
     expect(documentKindLabel("animation")).toBe("Animation");
@@ -190,7 +209,7 @@ describe("Class and settings documents", () => {
       createDocumentRef("animation", "assets/hero_idle.hasset", {
         name: "Hero_Idle",
       }).label,
-    ).toBe("Hero_Idle");
+    ).toBe("hero_idle");
   });
 
   it("opens imported Audio as a DockView document", () => {
@@ -201,7 +220,7 @@ describe("Class and settings documents", () => {
     expect(labelFromPath("assets/jump.hasset")).toBe("jump");
     expect(
       createDocumentRef("audio", "assets/jump.hasset", { name: "Jump" }).label,
-    ).toBe("Jump");
+    ).toBe("jump");
   });
 
   it("opens imported Textures as a DockView document", () => {
@@ -210,7 +229,7 @@ describe("Class and settings documents", () => {
     expect(documentKindLabel("texture")).toBe("Texture");
     expect(
       createDocumentRef("texture", "assets/grass.hasset", { name: "Grass" }).label,
-    ).toBe("Grass");
+    ).toBe("grass");
   });
 
   it("opens Enum, Structure, and ScriptInterface as their own document kinds", () => {
@@ -226,12 +245,12 @@ describe("Class and settings documents", () => {
     expect(
       createDocumentRef("enum", "assets/colors.hasset", { name: "Colors" })
         .label,
-    ).toBe("Colors");
+    ).toBe("colors");
     expect(
       createDocumentRef("script-interface", "assets/hit.hasset", {
         name: "Hit",
       }).label,
-    ).toBe("Hit");
+    ).toBe("hit");
   });
 
   it("opens a Global Event as its own document kind, named from its .globalevent.hasset file", () => {
@@ -266,7 +285,7 @@ describe("Class and settings documents", () => {
       createDocumentRef("audio-mixer", "assets/master.mixer.hasset", {
         name: "Master",
       }).label,
-    ).toBe("Master");
+    ).toBe("master");
   });
 
   it("opens ParticleEmitter and ParticleSystem as DockView documents", () => {
@@ -274,7 +293,7 @@ describe("Class and settings documents", () => {
     expect(documentKindForAssetType("ParticleSystem")).toBe("particle-system");
     expect(assetTypeForDocumentKind("particle-emitter")).toBe("ParticleEmitter");
     expect(assetTypeForDocumentKind("particle-system")).toBe("ParticleSystem");
-    expect(documentKindLabel("particle-emitter")).toBe("Particle Emitter");
+    expect(documentKindLabel("particle-emitter")).toBe("Basic Particle Emitter");
     expect(documentKindLabel("particle-system")).toBe("Particle System");
     expect(isAssetDocumentKind("particle-emitter")).toBe(true);
     expect(labelFromPath("assets/sparks.emitter.hasset")).toBe("sparks");
@@ -283,7 +302,7 @@ describe("Class and settings documents", () => {
       createDocumentRef("particle-system", "assets/fire.particles.hasset", {
         name: "Fire",
       }).label,
-    ).toBe("Fire");
+    ).toBe("fire");
   });
 
   it("opens ParticleGraph as its own DockView document kind", () => {
@@ -296,7 +315,7 @@ describe("Class and settings documents", () => {
       createDocumentRef("particle-graph", "assets/embers.particlegraph.hasset", {
         name: "Embers",
       }).label,
-    ).toBe("Embers");
+    ).toBe("embers");
   });
 
   it("opens SkyboxCreator as its own DockView document kind", () => {
@@ -309,7 +328,7 @@ describe("Class and settings documents", () => {
       createDocumentRef("skybox-creator", "assets/day.skyboxcreator.hasset", {
         name: "Day",
       }).label,
-    ).toBe("Day");
+    ).toBe("day");
   });
 
   it("opens every extension-declared asset type as the one extension asset kind, never offered to Find Assets", () => {
@@ -375,9 +394,11 @@ describe("Class and settings documents", () => {
       createDocumentRef(
         "plugin-settings",
         "plugins/pack/pack.plugin.hasset",
-        { name: "Pack" },
+        { name: "Ignored", displayName: " Pack Plus " },
       ).label,
-    ).toBe("Pack");
+    ).toBe("Pack Plus");
+    // Without a Display Name it is titled by its file, as the header falls back to it.
+    expect(createDocumentRef("plugin-settings", "plugins/pack/pack.plugin.hasset", { name: "Pack" }).label).toBe("pack");
   });
 });
 

@@ -637,6 +637,15 @@ describe("AssetRegistry", () => {
     expect(registry.accountedPayloadBytes).toBe(256);
   });
 
+  it("names an imported asset by the file it writes, whose name replaces characters outside letters, digits, _, - and .", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const [texture] = await registry.importFile("project", "", "Hero Texture.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    expect([texture!.path, texture!.header.name]).toEqual(["assets/Hero_Texture.hasset", "Hero_Texture"]);
+  });
+
   it("imports PNG and GLB and keeps them after remount", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
@@ -1351,6 +1360,22 @@ describe("AssetRegistry", () => {
     expect(copy.path).toBe("assets/Duplicate_3.hasset");
     expect(copy.header.name).toBe("Duplicate_3");
     expect(copy.header.guid).not.toBe("dup-1");
+  });
+
+  it("duplicates a spaced name as typed, and keeps a Class duplicate's derived class id unique", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Player Sprite.sprite.hasset", { guid: "sprite", type: "Sprite", name: "Player Sprite" });
+    await writeAsset(storage, "assets/My Hero.class.hasset", { guid: "hero", type: "Class", name: "My Hero" });
+    // `My Hero_1` would have the class id `My_Hero_1`, which this Class has.
+    await writeAsset(storage, "assets/b/My_Hero_1.class.hasset", { guid: "hero-1", type: "Class", name: "My_Hero_1" });
+
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const sprite = await registry.duplicateAsset("sprite", "project", "");
+    const hero = await registry.duplicateAsset("hero", "project", "");
+    expect([sprite.path, sprite.header.name, hero.path, hero.header.name]).toEqual([
+      "assets/Player Sprite_1.sprite.hasset", "Player Sprite_1", "assets/My Hero_2.class.hasset", "My Hero_2",
+    ]);
   });
 
   it("never gives a copied or duplicated Class another Class's class id", async () => {

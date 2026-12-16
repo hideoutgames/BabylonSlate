@@ -109,7 +109,7 @@ Engine and Project Extensions (trusted JS/TS packages with an editor API, asset 
 
 ### Asset Type picker
 
-- [`asset-ref-picker-types.ts`](../../../apps/editor/src/lib/asset-ref-picker-types.ts): `assetRefPickerItems(extensionTypes)` is `ASSET_REF_PICKER_TYPES` plus the enabled extensions' gameplay (`!editorOnly`) asset types (`id` the header type, `label` the title, `description` the extension's name); `assetRefTypeLabel` names a stored type. Class variables (`inspector-class-member-details.tsx`), function, custom event and dispatcher pins (`PinListEditor.assetTypes`) and Data Definition fields offer them.
+- [`asset-ref-picker-types.ts`](../../../apps/editor/src/lib/asset-ref-picker-types.ts): `assetRefPickerItems(extensionTypes)` is `ASSET_REF_PICKER_TYPES` (labelled with `assetTypeLabel`) plus the enabled extensions' gameplay (`!editorOnly`) asset types (`id` the header type, `label` the title, `description` the extension's name); `assetRefTypeLabel` names a stored type. Class variables (`inspector-class-member-details.tsx`), function, custom event and dispatcher pins (`PinListEditor.assetTypes`) and Data Definition fields offer them.
 - An extension asset type never takes a Loading policy (`offersAssetLoadingPolicy`): the field is hidden and switching to one drops `loading`; `collectAssetDependencyMetadata` never lists such a variable in `requiredVariableNames`, as extension assets ship inside the library, never as files.
 - Picker **Create New** accepts an enabled extension's asset type (`AssetCreateDocumentsProvider`: `canCreate`, `typeLabel` its title) and creates it with `createPickerExtensionAsset` (the `pickerCreateFolder` placement, `New <Title>` made free with `_N`, unsaved like any picker asset) through `createExtensionAsset`.
 

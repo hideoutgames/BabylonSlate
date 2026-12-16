@@ -1517,6 +1517,28 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(await screen.findByTestId("tree-row-assets/Characters/Rock.mat.hasset")).toBeTruthy();
   });
 
+  it("names asset types in words in the Filter menu, sorted by that name, and finds an asset by its type's name", async () => {
+    const layer = texture(2);
+    layer.path = "assets/Hud.scenelayer.hasset";
+    layer.header = { ...layer.header, type: "SceneLayer", name: "Hud", guid: "hud" };
+    const tint = texture(3);
+    tint.path = "assets/Tint.matinst.hasset";
+    tint.header = { ...tint.header, type: "MaterialInstance", name: "Tint", guid: "tint" };
+    installRegistry([texture(1), layer, tint]);
+    render(<ContentBrowserWorkspace />);
+
+    fireEvent.click(screen.getByTestId("content-browser-filter"));
+    const menu = await screen.findByTestId("content-browser-filter-menu");
+    expect([...menu.querySelectorAll("[data-testid^='content-browser-filter-']")].map((item) => item.textContent))
+      .toEqual(["Material Instance", "Scene Layer", "Texture"]);
+    fireEvent.keyDown(menu, { key: "Escape" });
+
+    fireEvent.change(screen.getByTestId("content-browser-search"), { target: { value: "scene layer" } });
+    await waitFor(() =>
+      expect(Array.from(document.querySelectorAll("[data-asset-guid]"), (tile) => tile.getAttribute("data-asset-guid"))).toEqual(["hud"]),
+    );
+  });
+
   it("navigates back to Content with the location bar after opening a folder", async () => {
     installRegistry([], ["Characters"]);
     render(<ContentBrowserWorkspace />);

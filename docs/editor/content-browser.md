@@ -8,7 +8,7 @@ It is always the first document tab and cannot be closed. Press <kbd>Alt</kbd>+<
 
 - **Folders** on the left shows the folder tree. Drag the divider (**Resize Folders**) to change its width. With **Filter** set, the tree lists only assets of the ticked types; every folder still shows. Double-tap an asset's row anywhere except its name, or select it and press <kbd>Enter</kbd>, to open it as from the grid.
 - The asset grid on the right shows the selected folder. Double-tap an asset to open it, or a folder to go into it.
-- Each tile shows the asset's name and, below it, its type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
+- Each tile shows the asset's name and, below it, its type as **New Asset** names it, such as **Scene Layer** or **Material Instance**; an extension's asset shows the name its extension gives the type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
 - An asterisk (**\***) after an asset's name, on its tile and in **Folders**, means the asset is unsaved: a new asset you have not saved yet, or one with unsaved changes in an open tab (see [New assets are unsaved until you save](undo-and-saving.md#new-assets-are-unsaved-until-you-save)). Folders are never marked.
 - On a phone, choose the folder button above the grid to open **Folders**.
 
@@ -18,8 +18,8 @@ The toolbar above the grid has:
 | --- | --- |
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
 | New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset is unsaved until you choose **Save All** or auto-save runs. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
-| Search assets… | Filter the grid by name. In the top **assets** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **assets**. |
-| Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. Folders always show. |
+| Search assets… | Filter the grid by name, path or asset type, such as `scene layer`. In the top **assets** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **assets**. |
+| Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. It lists each type in the project by name, in alphabetical order. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**. |
 | Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **New Asset**. |
 
@@ -110,6 +110,16 @@ A `-`, `.` or space works in place of `_`, and case does not matter, so `Rock_al
 **New Folder** creates a folder named `NewFolder` (`NewFolder_1`, `_2`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
 
 Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the folder tree, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
+
+## Asset names
+
+An asset's name is its file name. **New Asset** and **Rename** keep the name exactly as you type it, spaces and accented letters included, so `Player Sprite` is `Player Sprite` on its tile, on its document tab and in the project folder. Leading and trailing spaces are dropped. Both refuse the same names, with the same reason:
+
+- an empty name, `.` or `..`
+- a name that ends with a period
+- a name that contains `/`, `\`, `:`, `*`, `?`, `"`, `<`, `>` or `|`
+
+Two assets in one folder cannot share a name. **Duplicate** and **Copy to Folder…** keep the name and add `_1`, `_2`, … when it is taken, so a copy of `Player Sprite` is `Player Sprite_1`. Importing a file is different: any character other than a letter, digit, `_`, `-` or `.` becomes `_`, so `Hero Texture.png` imports as `Hero_Texture`.
 
 ## Rename
 

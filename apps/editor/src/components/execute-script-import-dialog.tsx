@@ -1,6 +1,6 @@
 import { TablerCodeIcon } from "@haptic/editor-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ExecuteScriptAsset } from "@haptic/core";
+import { assetTypeLabel, type ExecuteScriptAsset } from "@haptic/core";
 
 import {
   AlertDialog,
@@ -95,7 +95,7 @@ export function ExecuteScriptImportDialog({
               <li key={key} className="flex flex-col px-3 py-1.5">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="min-w-0 truncate" title={asset.path ?? asset.name}>
-                    {asset.name} <span className="text-muted-foreground">({asset.type}){asset.plugin ? ` in ${asset.plugin}` : ""}</span>
+                    {asset.name} <span className="text-muted-foreground">({assetTypeLabel(asset.type)}){asset.plugin ? ` in ${asset.plugin}` : ""}</span>
                   </span>
                   <span className="flex shrink-0 items-baseline gap-2 text-xs text-muted-foreground tabular-nums">
                     {scriptCountLabel(asset)}

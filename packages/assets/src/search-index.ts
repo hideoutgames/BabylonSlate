@@ -1,4 +1,4 @@
-import type { ProjectStorage } from "@haptic/core";
+import { assetTypeLabel, type ProjectStorage } from "@haptic/core";
 import { readStoredAssetDocument, type AssetDocument } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import type { AssetRegistry, IndexedAsset } from "./registry";
@@ -51,6 +51,8 @@ export interface ProjectSearchIndexOptions {
   blobs?: BlobStore;
   catalogClassIds?: readonly string[];
   nodeTitles?: Readonly<Record<string, string>>;
+  /** The title an enabled extension declares for its asset type, so a row names it as the editor does. */
+  extensionAssetTypeTitle?: (type: string) => string | undefined;
   limit?: number;
 }
 
@@ -74,6 +76,7 @@ export class ProjectSearchIndex {
   private readonly blobs: BlobStore | undefined;
   private readonly catalogClassIds: readonly string[];
   private readonly nodeTitles: Readonly<Record<string, string>>;
+  private readonly extensionAssetTypeTitle: ((type: string) => string | undefined) | undefined;
   private readonly limit: number;
   private records: SearchRecord[] = [];
   private rebuildRevision = 0;
@@ -83,6 +86,7 @@ export class ProjectSearchIndex {
     this.blobs = options.blobs;
     this.catalogClassIds = options.catalogClassIds ?? [];
     this.nodeTitles = options.nodeTitles ?? {};
+    this.extensionAssetTypeTitle = options.extensionAssetTypeTitle;
     this.limit = options.limit ?? DEFAULT_SEARCH_LIMIT;
   }
 
@@ -105,6 +109,7 @@ export class ProjectSearchIndex {
       blobs: this.blobs,
       catalogClassIds: this.catalogClassIds,
       nodeTitles: this.nodeTitles,
+      extensionAssetTypeTitle: this.extensionAssetTypeTitle,
       limit: this.limit,
     });
     const checkCurrent = () => {
@@ -217,11 +222,12 @@ export class ProjectSearchIndex {
 
   private addHeaderEntries(asset: IndexedAsset): void {
     const { header, path } = asset;
+    const typeLabel = assetTypeLabel(header.type, this.extensionAssetTypeTitle?.(header.type));
     this.add({
       id: `asset:${header.guid}`,
       kind: "asset",
       label: header.name,
-      description: `${header.type} · ${path}`,
+      description: `${typeLabel} · ${path}`,
       keywords: [
         header.type,
         path,

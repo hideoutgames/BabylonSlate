@@ -7,9 +7,9 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
+import { assetTypeLabel } from "@haptic/core";
 import {
   TypeVisualIcon,
-  humanizePropertyLabel,
   resolveTypeVisual,
 } from "@haptic/editor-kit";
 import { cn } from "@haptic/ui/lib/utils";
@@ -30,14 +30,14 @@ export function AssetReferenceNode({
 }: NodeProps<Node<AssetReferenceData>>) {
   const typeLabel = data.missing
     ? "Missing Asset"
-    : humanizePropertyLabel((data.assetType ?? "Unresolved").replace(/([a-z])([A-Z])/g, "$1 $2"));
+    : assetTypeLabel(data.assetType ?? "Unresolved");
   return (
     <div
       className={cn(
         "asset-reference-node flex h-12 w-56 items-center gap-2.5 rounded-md border border-border bg-graph-node px-2.5 text-card-foreground shadow-sm",
         data.missing && "border-dashed",
       )}
-      title={`${data.title ?? id}\n${data.assetType ?? "Unresolved"}\n${data.path ?? id}`}
+      title={`${data.title ?? id}\n${typeLabel}\n${data.path ?? id}`}
       data-testid={`asset-reference-node-${id}`}
       data-selected={selected ? "true" : "false"}
     >

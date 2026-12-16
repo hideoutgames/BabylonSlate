@@ -1,3 +1,4 @@
+import { assetTypeLabel } from "@haptic/core";
 import { humanizePropertyLabel } from "@haptic/editor-kit";
 import { pinTypeDisplayName } from "./graph-connect";
 import type { SerializedPin } from "./graph-types";
@@ -45,7 +46,7 @@ export function describePinType(type: PinTypeLike, names?: PinTypeNames): string
     }
     case "assetRef": {
       const assetType = typeText(type.assetType).replace(/^engine:/, "");
-      return assetType ? `Asset Reference (${assetType})` : "Asset Reference";
+      return assetType ? `Asset Reference (${assetTypeLabel(assetType, names?.[assetType])})` : "Asset Reference";
     }
     case "structRef":
     case "enumRef": {

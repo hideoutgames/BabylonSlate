@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CopyPlusIcon, PlusIcon } from "lucide-react";
-import { VALUE_UNITS, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
+import { VALUE_UNITS, assetTypeLabel, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
 import { EditableName } from "./inline-rename";
@@ -72,7 +72,7 @@ export type PinListAssetType = { id: string; label: string; description: string 
 
 const BUILT_IN_ASSET_TYPES: readonly PinListAssetType[] = ASSET_REF_PICKER_TYPES.map((assetType) => ({
   id: assetType,
-  label: assetType,
+  label: assetTypeLabel(assetType),
   description: "Asset",
 }));
 

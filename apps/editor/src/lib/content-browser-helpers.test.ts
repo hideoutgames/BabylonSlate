@@ -3,7 +3,7 @@ import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultMigrationRegistry, encodeAssetDocument, projectContentRoot } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
-import { createDefaultWaterDefinition, createSceneStreamingActor, type SerializedScene } from "@haptic/core";
+import { createDefaultWaterDefinition, createSceneStreamingActor, labelFromPath, type SerializedScene } from "@haptic/core";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { createDefaultMaterialDocument, createWaterMaterialDocument } from "@haptic/shader-graph";
 import {
@@ -17,7 +17,6 @@ import {
   buildParentClassTreeRows,
   isContentBrowserEmptyGridDoubleClickTarget,
   buildNewAssetResult,
-  creatableAssetTypeLabel,
   openSceneViewportMode,
   classDocumentShowsPrefab,
   contentBrowserSelectionMoves,
@@ -1331,6 +1330,12 @@ describe("content-browser-helpers", () => {
     expect(filtered.some((row) => row.id === "GameInstance")).toBe(false);
   });
 
+  it("titles a tab exactly as New Asset named the file, for every creatable type", () => {
+    // A suffix the tab label keeps would show `Player Sprite.floatcurve` instead of the asset's name.
+    const kept = CREATABLE_ASSET_TYPES.filter((type) => labelFromPath(`assets/${newAssetFileName(type, " Player Sprite ")}`) !== "Player Sprite");
+    expect(kept).toEqual([]);
+  });
+
   it("seeds P9 document assets with typed suffixes", () => {
     expect(newAssetFileName("Sprite", "Hero")).toBe("Hero.sprite.hasset");
     expect(newAssetFileName("SpriteAnimation", "Walk")).toBe(
@@ -1550,8 +1555,7 @@ describe("content-browser-helpers", () => {
   it("offers Global Event in Scripting after Script Interface, as a .globalevent.hasset named after the asset", () => {
     const scripting = CREATABLE_ASSET_TYPE_GROUPS.find((group) => group.id === "scripting");
     expect(scripting?.types).toEqual(["Enum", "Structure", "ScriptInterface", "GlobalEvent", "SaveGame"]);
-    expect(creatableAssetTypeLabel("GlobalEvent")).toBe("Global Event");
-    expect(newAssetFileName("GlobalEvent", "Score Changed")).toBe("Score_Changed.globalevent.hasset");
+    expect(newAssetFileName("GlobalEvent", " Score Changed ")).toBe("Score Changed.globalevent.hasset");
     const result = buildNewAssetResult({ type: "GlobalEvent", name: "Score Changed", guid: "ge-score", parentClass: null });
     expect([result.type, result.payload]).toEqual(["GlobalEvent", { name: "Score Changed", fields: [] }]);
     expect(JSON.parse(new TextDecoder().decode(result.chunks[0]!.data))).toEqual({ name: "Score Changed", fields: [] });

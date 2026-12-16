@@ -8,7 +8,7 @@ A particle emitter built as a node graph, for custom per-particle behaviour. It 
 
 ## Create
 
-In the **Content Browser**, choose **New Asset > Rendering > Particle Graph**. Like a [Basic Particle Emitter](particle-emitter.md), its look comes from a [Material](material.md) with the **Particle** domain.
+In the **Content Browser**, choose **New Asset > Visual Effects > Particle Graph**. Like a [Basic Particle Emitter](particle-emitter.md), its look comes from a [Material](material.md) with the **Particle** domain.
 
 ## Editor
 

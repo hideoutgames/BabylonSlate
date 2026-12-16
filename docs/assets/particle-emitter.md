@@ -8,7 +8,7 @@ A particle emitter built from a stack of modules for spawning, shape, motion and
 
 ## Create
 
-In the **Content Browser**, choose **New Asset > Rendering > Basic Particle Emitter**. An emitter has no texture of its own: its look comes from a [Material](material.md) with the **Particle** domain, picked in the **Emitter** module.
+In the **Content Browser**, choose **New Asset > Visual Effects > Basic Particle Emitter**. An emitter has no texture of its own: its look comes from a [Material](material.md) with the **Particle** domain, picked in the **Emitter** module.
 
 ## Editor
 

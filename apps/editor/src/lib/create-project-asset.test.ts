@@ -5,6 +5,7 @@ import {
   normalizeExtensionContributions,
   projectContentRoot,
   readCodeAsset,
+  contentEntryNameError,
 } from "@haptic/assets";
 import { encodeHasset } from "@haptic/assets/hasset";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
@@ -12,6 +13,7 @@ import type { IndexedAsset, ImportResult } from "@haptic/assets";
 import type { SerializedScene } from "@haptic/core";
 import { createExtensionAsset, createPickerAsset, createProjectAsset } from "./create-project-asset";
 import { extensionAssetTypes } from "./extension-asset-types";
+import { classIdFromClassAsset } from "./class-asset-lookup";
 
 async function registryWith(
   files: Array<{ path: string; type: string; name: string; parentClass?: string }>,
@@ -71,7 +73,7 @@ describe("createPickerAsset", () => {
   it("creates a Save Game definition through the standard asset registry, unsaved until Save All", async () => {
     const registry = await registryWith([]);
     const asset = await createPickerAsset({ registry, ownerPath: null, openDocuments: [], type: "SaveGame", name: "Player Progress" });
-    expect(asset.path).toBe("assets/Player_Progress.savegame.hasset");
+    expect(asset.path).toBe("assets/Player Progress.savegame.hasset");
     expect(registry.isUnsaved(asset.path)).toBe(true);
     expect(asset.header.type).toBe("SaveGame");
     expect(asset.header.payload).toEqual({ id: asset.header.guid, schemaVersion: 1, fields: [] });
@@ -100,7 +102,7 @@ describe("createPickerAsset", () => {
 
     expect(created.path).toBe("assets/Levels/NewMaterial_1.material.hasset");
     expect(created.header.name).toBe("NewMaterial_1");
-    expect(named.path).toBe("assets/Levels/Lava_Glow.material.hasset");
+    expect(named.path).toBe("assets/Levels/Lava Glow.material.hasset");
     expect(named.header.name).toBe("Lava Glow");
     expect(registry.getByGuid(created.header.guid)?.path).toBe(created.path);
   });
@@ -138,6 +140,7 @@ describe("createPickerAsset", () => {
     const registry = await registryWith([
       { path: "assets/Characters/Hero.class.hasset", type: "Class", name: "Hero", parentClass: "Actor" },
       { path: "assets/Game/GameInstance_1.class.hasset", type: "Class", name: "GameInstance_1", parentClass: "GameInstance" },
+      { path: "assets/Game/Big_Boss.class.hasset", type: "Class", name: "Big_Boss", parentClass: "Actor" },
       { path: "assets/Levels/Main.scene.hasset", type: "Scene", name: "Main" },
     ]);
     const create = (name: string) =>
@@ -152,14 +155,17 @@ describe("createPickerAsset", () => {
 
     const hero = await create("Hero");
     const spaced = await create(" Boss Fight! ");
+    // Its class id `Big_Boss` is another folder's Class's.
+    const sameId = await create("Big Boss");
     const engine = await create("Actor");
     // `_N` stripping must not land on the engine class id `GameInstance`.
     const copy = await create("GameInstance_1");
 
     expect(hero.path).toBe("assets/Levels/Hero_1.class.hasset");
     expect(hero.header.parentClass).toBe("Hero");
-    expect(spaced.path).toBe("assets/Levels/Boss_Fight.class.hasset");
-    expect(spaced.header.name).toBe("Boss_Fight");
+    expect(spaced.path).toBe("assets/Levels/Boss Fight!.class.hasset");
+    expect(spaced.header.name).toBe("Boss Fight!");
+    expect(sameId.path).toBe("assets/Levels/Big Boss_1.class.hasset");
     expect(engine.path).toBe("assets/Levels/Actor_1.class.hasset");
     expect(copy.path).toBe("assets/Levels/GameInstance_2.class.hasset");
   });
@@ -227,6 +233,40 @@ describe("createPickerAsset", () => {
 });
 
 describe("createProjectAsset", () => {
+  it.each([
+    // [type, typed name, file, header name, payload name (none for a kind without one)]
+    ["Sprite", "Player Sprite", "assets/Player Sprite.sprite.hasset", "Player Sprite", undefined],
+    ["Material", "My Material", "assets/My Material.material.hasset", "My Material", "My Material"],
+    ["Class", "My Hero", "assets/My Hero.class.hasset", "My Hero", undefined],
+    ["GlobalEvent", "  Score Changed  ", "assets/Score Changed.globalevent.hasset", "Score Changed", "Score Changed"],
+  ] as const)("names a new %s exactly as typed (%j): file stem, header and payload name", async (type, typed, path, name, payloadName) => {
+    const registry = await registryWith([]);
+    const created = await createProjectAsset({ registry, rootId: "project", folderRelative: "", type, name: typed });
+    expect({ path: created.path, name: created.header.name, payloadName: (created.header.payload as { name?: unknown }).name })
+      .toEqual({ path, name, payloadName });
+  });
+
+  it("derives a spaced Class's class id from its stem", async () => {
+    const registry = await registryWith([]);
+    const created = await createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "My Hero" });
+    expect(classIdFromClassAsset(created)).toBe("My_Hero");
+  });
+
+  it.each([
+    ["", "Enter a name."],
+    ["   ", "Enter a name."],
+    ["..", "Choose a name other than . or ...",],
+    ["Sky/Box", "Names cannot contain path separators or these characters: : * ? \" < > |."],
+    ["Rain:Heavy", "Names cannot contain path separators or these characters: : * ? \" < > |."],
+    ["Later.", "Names cannot end with a period."],
+  ])("refuses %j with the message Rename shows, writing nothing", async (typed, message) => {
+    const createAsset = vi.fn();
+    await expect(createProjectAsset({ registry: { createAsset }, rootId: "project", folderRelative: "", type: "Sprite", name: typed }))
+      .rejects.toThrow(message);
+    expect(contentEntryNameError(typed)).toBe(message);
+    expect(createAsset).not.toHaveBeenCalled();
+  });
+
   it("refuses a Class parent at the inheritance depth limit before writing", async () => {
     const createAsset = vi.fn();
     const parentOf = (id: string) => {
@@ -326,7 +366,7 @@ describe("createExtensionAsset", () => {
 
     const asset = await createExtensionAsset({ registry, rootId: projectContentRoot().id, folderRelative: "Weather", type: type!, name: " Rain Storm " });
 
-    expect(asset.path).toBe("assets/Weather/Rain_Storm.hasset");
+    expect(asset.path).toBe("assets/Weather/Rain Storm.hasset");
     expect(asset.header.type).toBe("extension.weather.preset");
     // Opening requires the current format version, so a new asset must not be version 0.
     expect(asset.header.version).toBe(1);

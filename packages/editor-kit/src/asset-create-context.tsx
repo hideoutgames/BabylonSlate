@@ -45,7 +45,7 @@ export type ClassCreateOptions = Omit<ClassCreateRequest, "parentClass" | "name"
 export type AssetCreateApi = {
   /** True when a "Create New" row may be offered for this asset type. */
   canCreate: (type: string) => boolean;
-  /** Title Case type label for the row (`Render Target`). */
+  /** The editor's name for an asset type (`Render Target`), extension types included: "Create New" rows and picker rows. */
   typeLabel: (type: string) => string;
   /** Creates the asset and resolves with its guid once pickers can list it. */
   createAsset: (request: AssetCreateRequest) => Promise<string>;

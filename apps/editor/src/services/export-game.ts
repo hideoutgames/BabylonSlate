@@ -2,7 +2,7 @@ import type { CodeGraphCompileClass } from "./script-compiler";
 import type { SaveGameConfiguration } from "@haptic/core";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
-import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, assetTypeLabel, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
   exportGame,
@@ -362,9 +362,9 @@ function unpackedRequiredDependency(
       if (packed.has(guid)) continue;
       const dependency = assets.find((asset) => asset.guid === guid);
       const owner = assets.find((asset) => asset.guid === (entry.ownerGuid ?? entry.guid));
-      const requiredBy = owner ? `${owner.type} "${owner.name}"` : `${entry.type} ${entry.guid}`;
+      const requiredBy = owner ? `${assetTypeLabel(owner.type)} "${owner.name}"` : `${assetTypeLabel(entry.type)} ${entry.guid}`;
       if (!dependency) return `${requiredBy} requires asset ${guid}, which is not in the project.`;
-      const named = `${dependency.type} "${dependency.name}" (${dependency.path ?? guid})`;
+      const named = `${assetTypeLabel(dependency.type)} "${dependency.name}" (${dependency.path ?? guid})`;
       const plugin = dependency.rootId.startsWith("plugin:") ? dependency.rootId.slice("plugin:".length) : null;
       const reason = plugin && !pluginEnabledGuids.has(plugin)
         ? "its plugin is disabled in the export preset"

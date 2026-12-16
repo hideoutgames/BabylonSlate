@@ -16,6 +16,7 @@ describe("describePinType", () => {
     ["a class reference", { kind: "classRef", classId: "Door" }, "Class Reference (Door)"],
     ["a class reference without a Class", { kind: "classRef" }, "Class Reference"],
     ["an asset reference", { kind: "assetRef", assetType: "Texture" }, "Asset Reference (Texture)"],
+    ["a multi-word asset type in words", { kind: "assetRef", assetType: "SpriteAnimation" }, "Asset Reference (Sprite Animation)"],
     ["any asset", { kind: "assetRef", assetType: "" }, "Asset Reference"],
     ["a named structure", { kind: "structRef", guid: "guid-hit" }, "Structure (Hit Result)"],
     ["an engine structure", { kind: "structRef", guid: "engine:TagContainer" }, "Structure (TagContainer)"],

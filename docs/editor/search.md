@@ -16,7 +16,7 @@ Results are grouped:
 
 | Group | What matches | Choosing a result |
 | --- | --- | --- |
-| Assets | Asset names, types and paths | Opens the asset, or selects it in the Content Browser if it has no editor. |
+| Assets | Asset names, types (such as `material instance`) and paths; each result shows its type and path | Opens the asset, or selects it in the Content Browser if it has no editor. |
 | Actors | Actor names and classes in every scene | Opens the scene and selects the actor. |
 | Components | Components on actors, and their short text settings | Opens the scene and selects the actor. |
 | Graph Nodes | Node titles in Class graphs | Opens the Class and focuses the node. |

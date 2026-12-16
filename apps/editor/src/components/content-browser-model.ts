@@ -9,7 +9,9 @@ import {
 import { resolveDescriptorEnabled, type ExtensionDescriptor, type IndexedAsset } from "@haptic/assets";
 import type { TypeVisual } from "@haptic/editor-kit";
 import type { useProjectState, useRegistryState } from "../context/document-context";
+import { assetTypeLabel } from "@haptic/core";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
+import { findExtensionAssetType } from "../lib/extension-asset-types";
 import { resolvePluginIcon } from "../lib/plugin-icons";
 import {
   ASSETS_ROOT,
@@ -21,7 +23,7 @@ import {
   listDescendantFoldersFromTrees,
   sortAssets,
   sortChildFolders,
-  uniqueAssetTypes,
+  assetTypeFilterChips,
   visualForIndexedAsset,
   type ContentBrowserSortMode,
 } from "../lib/content-browser-helpers";
@@ -300,7 +302,10 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
     [existingAssetPaths, existingFolderPaths],
   );
 
-  const typeChips = useMemo(() => uniqueAssetTypes(allAssets), [allAssets]);
+  const typeChips = useMemo(
+    () => assetTypeFilterChips(allAssets, (type) => assetTypeLabel(type, findExtensionAssetType(extensionAssetTypes, type)?.title)),
+    [allAssets, extensionAssetTypes],
+  );
 
   return {
     browserRoots,

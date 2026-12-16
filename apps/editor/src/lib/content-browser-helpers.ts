@@ -79,7 +79,8 @@ export {
   CONTENT_BROWSER_SORT_OPTIONS,
   sortAssets,
   sortChildFolders,
-  uniqueAssetTypes,
+  assetTypeFilterChips,
+  type ContentBrowserTypeChip,
 } from "./content-browser-filter-sort";
 export {
   contentBrowserSelectionMoves,
@@ -398,23 +399,6 @@ const CREATABLE_ASSET_TYPE_DESCRIPTIONS: Record<CreatableAssetType, string> = {
   SkyboxCreator:
     "Editor-only helper tool that slices a texture into six skybox faces.",
 };
-
-/** New Asset rows whose label differs from the split type name. */
-const CREATABLE_ASSET_TYPE_LABELS: Partial<Record<CreatableAssetType, string>> = {
-  ParticleEmitter: "Basic Particle Emitter",
-  AnimationGraph3D: "3D Animation Graph",
-  AnimationGraph2D: "2D Animation Graph",
-};
-
-/** Title Case label for a creatable asset type (`User Interface`). */
-export function creatableAssetTypeLabel(type: CreatableAssetType): string {
-  return (
-    CREATABLE_ASSET_TYPE_LABELS[type] ??
-    type
-      .replace(/([a-z])([A-Z])/g, "$1 $2")
-      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-  );
-}
 
 export function creatableAssetTypeDescription(
   type: CreatableAssetType,
