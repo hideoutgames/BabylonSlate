@@ -14,6 +14,7 @@ export {
   type EngineComponentPlacement,
 } from "./engine-components";
 export * from "./scene-layer";
+export * from "./default-actor-classes";
 export * from "./scene-layer-canvas";
 export * from "./layer-camera";
 export * from "./scene-streaming";

@@ -4,6 +4,7 @@
  * (`codeBaseMembersFor`: New Asset's template, validation, completion, the compiled entry points and the runtime's
  * base classes) all read it.
  */
+import { ENGINE_DEFAULT_ACTOR_CLASS_IDS } from "@haptic/core";
 import { ClassRegistry } from "./class-registry";
 import { isCreatableObjectChain } from "./creatable-objects";
 import {
@@ -23,6 +24,8 @@ export const ENGINE_BASE_CLASSES = [
   "SceneLayerActor",
   "SceneLayerActorSwitcher",
   "SceneStreamingActor",
+  // Every default actor class (`ENGINE_DEFAULT_ACTOR_CLASSES`), as RenderTargetCapture and SceneStreamingActor above.
+  ...ENGINE_DEFAULT_ACTOR_CLASS_IDS.filter((id) => id !== "RenderTargetCapture" && id !== "SceneStreamingActor"),
   "ActorComponent",
   "GameInstance",
   GAME_SUBSYSTEM_CLASS_ID,
