@@ -29,7 +29,8 @@ describe("CEL settings persistence and inheritance", () => {
     expect(normalizeCelShadingOverrides({ outlinesEnabled: "false", outlineWidth: NaN, outlineColor: [1, Infinity, 0] })).toEqual({});
   });
   it("resolves a finite increasing fade range after independent scene inheritance", () => {
-    expect(normalizeCelShadingSettings({})).toMatchObject({ outlineDistanceFadeEnabled: false, outlineFadeStart: 50, outlineFadeEnd: 100 });
+    // Camera distances in centimetre world units: the default fade runs from 50 m to 100 m.
+    expect(normalizeCelShadingSettings({})).toMatchObject({ outlineDistanceFadeEnabled: false, outlineFadeStart: 5_000, outlineFadeEnd: 10_000 });
     const overrides = normalizeCelShadingOverrides({ outlineFadeEnd: 10 });
     expect(resolveCelShadingSettings({ outlineFadeStart: 20 }, overrides)).toMatchObject({ outlineFadeStart: 20, outlineFadeEnd: 20.01 });
     expect(overrides).toEqual({ outlineFadeEnd: 10 });

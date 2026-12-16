@@ -32,7 +32,7 @@ function SceneFields({
   mixing = "strongest",
   outlineWidth = 1,
   outlineColor = [0.03, 0.03, 0.03],
-  outlineFadeStart = 50,
+  outlineFadeStart = 5_000,
 }: {
   bands?: number;
   mixing?: CelShadingSettings["lightMixing"];
