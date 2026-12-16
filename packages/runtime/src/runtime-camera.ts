@@ -312,12 +312,6 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   /**
-   * The ray through `screen` from the Scene's Layer Camera: the point under it
-   * on the XY plane (Layer Camera Width × Height widened to the canvas aspect,
-   * then the camera's zoom, roll and centre, as Play draws it), cast along +Z
-   * from the camera's depth to its far clip.
-   */
-  /**
    * The half-height an orthographic camera with `orthographicSize` shows, as the renderer frames it: the authored size,
    * or its pixel-matched view's (`pixelMatchedView`).
    */
@@ -351,6 +345,12 @@ export class RuntimeCamera implements RuntimeSubsystem {
     return { width: view.width * zoom, height: view.height * zoom };
   }
 
+  /**
+   * The ray through `screen` from the Scene's Layer Camera: the point under it on the XY plane (Layer Camera Width ×
+   * Height widened to the canvas aspect, then the camera's zoom, roll and centre, as Play draws it), cast along +Z
+   * across the whole supported Z-Order range, world Z −`TWO_D_Z_ORDER_LIMIT` … `TWO_D_Z_ORDER_LIMIT`, so it starts
+   * behind the camera's own depth.
+   */
   private layerCameraRay(screen: { x: number; y: number }) {
     const canvas = this.host.overlay().canvasSize();
     const bounds = this.layerCameraViewBounds();
