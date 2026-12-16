@@ -123,7 +123,7 @@ import { runImportOffMainThread } from "@haptic/assets/import-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "@haptic/vfs";
 import { NAVMESH_CHUNK_ID, navmeshChunk } from "@haptic/navigation/chunk";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
-import { extensionAssetPayloadReferences, resolveExtensionAssetPayload } from "../lib/extension-asset-types";
+import { extensionAssetPayloadReferences, findExtensionAssetType, resolveExtensionAssetPayload } from "../lib/extension-asset-types";
 import {
   SEARCH_CATALOG_CLASS_IDS,
   searchNodeTitles,
@@ -603,9 +603,11 @@ export class ProjectService {
   }
 
   /**
-   * Asset files the registry rewrote itself (Texture encode states, committed
-   * encodes, derived chunks), with their mtimes before and after, so the
-   * editor does not report its own writes as external changes.
+   * Asset files the editor rewrote outside a save (Texture encode states and
+   * committed encodes, a Scene's navmesh and audio reverb bakes, Audio clip
+   * writes), with their mtimes before and after, so the editor does not
+   * report its own writes as external changes. Saves recapture the snapshot
+   * instead and are not reported.
    */
   onOwnAssetWrite(listener: (write: OwnAssetWrite) => void): () => void {
     this.ownWriteListeners.add(listener);
@@ -613,6 +615,10 @@ export class ProjectService {
       this.ownWriteListeners.delete(listener);
     };
   }
+
+  private readonly reportOwnAssetWrite = (write: OwnAssetWrite): void => {
+    for (const listener of this.ownWriteListeners) listener(write);
+  };
 
   async retryTextureEncoding(
     guid: string,
@@ -1228,9 +1234,7 @@ export class ProjectService {
       ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
       maxDimension,
     });
-    registry.setOwnWriteListener((write) => {
-      for (const listener of this.ownWriteListeners) listener(write);
-    });
+    registry.setOwnWriteListener(this.reportOwnAssetWrite);
     registry.setCreatedTextureListener(({ header }) => this.textures.noteCreatedTexture(header));
     // A remount reports only conflicts the previous catalog did not have.
     const reportedConflicts = new Set((this.assetRegistry?.listGuidConflicts() ?? []).map((conflict) => conflict.path));
@@ -1250,6 +1254,7 @@ export class ProjectService {
       blobs: this.blobs,
       catalogClassIds: SEARCH_CATALOG_CLASS_IDS,
       nodeTitles: searchNodeTitles(),
+      extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });
     this.bindThumbnailWriter();
     // Opening a project only builds its catalog; bulk texture processing is an
@@ -2256,7 +2261,7 @@ export class ProjectService {
         dependencyMetadata: assetHeaderDependencyMetadata(type, payloadToSave, this.assetRegistry?.list()),
       },
     );
-    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks));
+    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite);
   }
 
   /** Update only derived bytes; unsaved geometry waits for an explicit Scene save. */
@@ -2318,7 +2323,7 @@ export class ProjectService {
         chunks: [...kept, audioReverbChunk(baked.bytes)],
         writeBlob: (hash, data) => blobs.writeBlob(hash, data),
       });
-      await storeDocumentBytes(this.files, currentPath, stored, encoded, registry, [AUDIO_REVERB_CHUNK_ID]);
+      await storeDocumentBytes(this.files, currentPath, stored, encoded, registry, [AUDIO_REVERB_CHUNK_ID], this.reportOwnAssetWrite);
     };
     if (asset) await registry!.withAssetWrite(asset.header.guid, write);
     else await write();
@@ -2397,7 +2402,7 @@ export class ProjectService {
         dependencyMetadata: assetHeaderDependencyMetadata(type, payload, this.assetRegistry?.list(), existing?.parentClass),
       },
     );
-    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks));
+    await storeDocumentBytes(this.files, path, stored, encoded, this.assetRegistry, suppliedChunkIds(chunks), this.reportOwnAssetWrite);
   }
 
   guidForPath(path: string): string | null {

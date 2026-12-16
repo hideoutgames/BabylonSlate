@@ -1074,6 +1074,25 @@ describe("DocumentProvider actions and route", () => {
     }
   });
 
+  it("offers no Reload From Disk on returning to the app for a reverb bake the editor wrote into the open clean Scene", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    expect(documents().openDocuments.find((doc) => doc.id === MAIN_SCENE_ID)!.dirty).toBe(false);
+    // The background bake finishes a moment after the save.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    const payload = openScene(MAIN_SCENE_ID) as unknown as Record<string, unknown>;
+    await act(() => actions.writeSceneAudioReverbChunk(MAIN_SCENE_FILE, new Uint8Array([3, 1]), payload));
+    expect(await actions.readAssetChunk(MAIN_SCENE_FILE, AUDIO_REVERB_CHUNK_ID)).toEqual(new Uint8Array([3, 1]));
+
+    const registry = documents().assetRegistry;
+    act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: false } })); });
+    act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: true } })); });
+    await waitFor(() => expect(documents().assetRegistry).not.toBe(registry));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(documents().externalChangePrompt).toBeNull();
+  });
+
   describe("after a pull", () => {
     /** Main as another Git client writes it into the folder: what a pull's checkout does. */
     async function pullChangesMain(): Promise<SerializedScene> {

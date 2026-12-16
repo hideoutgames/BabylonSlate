@@ -31,6 +31,7 @@ import {
   snapshotIndexedMtimes,
   readEnvironmentTextureInfo,
   type EncodeFn,
+  type OwnAssetWrite,
   AssetRegistry,
 } from "@haptic/assets";
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
@@ -1654,6 +1655,86 @@ describe("project documents as .hasset", () => {
     expect(
       await service.readAssetChunk(MAIN_SCENE_FILE, NAVMESH_CHUNK_ID),
     ).toEqual(again);
+  });
+
+  it("reports its own reverb and navmesh bakes of a Scene with the file's indexed mtimes before and after", async () => {
+    const { storage, service } = await scaffolded();
+    const scene = { ...createDefaultScene(), actors: [createActor("wall", "Wall", {
+      components: [createMeshComponent("wall-mesh", "box")],
+    })] };
+    await service.saveDocument("scene", MAIN_SCENE_FILE, scene);
+    // The open document, as the bake receives it.
+    const payload = await service.loadDocument("scene", MAIN_SCENE_FILE) as unknown as Record<string, unknown>;
+    const writes: OwnAssetWrite[] = [];
+    service.onOwnAssetWrite((write) => writes.push(write));
+    const indexedMtime = () => service.registry!.getByPath(MAIN_SCENE_FILE)!.mtime;
+
+    const beforeReverb = indexedMtime();
+    await nextMillisecond();
+    await service.writeSceneAudioReverbChunk(MAIN_SCENE_FILE, new Uint8Array([7]), payload);
+    const afterReverb = indexedMtime();
+    expect(await service.readAssetChunk(MAIN_SCENE_FILE, AUDIO_REVERB_CHUNK_ID)).toEqual(new Uint8Array([7]));
+    expect(afterReverb).not.toBe(beforeReverb);
+    expect((await storage.stat(MAIN_SCENE_FILE)).mtime).toBe(afterReverb);
+
+    await nextMillisecond();
+    await service.writeSceneNavmeshChunk(MAIN_SCENE_FILE, new Uint8Array([4, 5]), payload);
+    const afterNavmesh = indexedMtime();
+    expect(afterNavmesh).not.toBe(afterReverb);
+    expect((await storage.stat(MAIN_SCENE_FILE)).mtime).toBe(afterNavmesh);
+
+    expect(writes).toEqual([
+      { path: MAIN_SCENE_FILE, previousMtime: beforeReverb, mtime: afterReverb },
+      { path: MAIN_SCENE_FILE, previousMtime: afterReverb, mtime: afterNavmesh },
+    ]);
+
+    // A bake that leaves the file as it is writes nothing and reports nothing.
+    await service.writeSceneNavmeshChunk(MAIN_SCENE_FILE, new Uint8Array([4, 5]), payload);
+    expect(writes).toHaveLength(2);
+    expect(indexedMtime()).toBe(afterNavmesh);
+  });
+
+  it("offers no Reload From Disk for its own bakes of an open clean Scene, yet still for a change outside the editor before a bake", async () => {
+    const { storage, service } = await scaffolded();
+    const scene = { ...createDefaultScene(), actors: [createActor("wall", "Wall", {
+      components: [createMeshComponent("wall-mesh", "box")],
+    })] };
+    await service.saveDocument("scene", MAIN_SCENE_FILE, scene);
+    const payload = await service.loadDocument("scene", MAIN_SCENE_FILE) as unknown as Record<string, unknown>;
+    // The editor's snapshot after that save, kept current with its own writes, as `useExternalChanges` keeps it.
+    const snapshot = { assets: snapshotIndexedMtimes(service.registry!.list()) };
+    service.onOwnAssetWrite((write) => applyOwnAssetWrite(snapshot.assets, write));
+    const openDocs = [{ path: MAIN_SCENE_FILE, dirty: false }];
+    /** What returning to the app does (`runForegroundRescan`): remount, classify, take the scan as the snapshot. */
+    const rescan = async () => {
+      await service.remountRegistry();
+      const nextAssets = snapshotIndexedMtimes(service.registry!.list());
+      const result = classifyExternalChanges({
+        previousAssets: snapshot.assets,
+        nextAssets,
+        previousProjectJsonMtime: null,
+        nextProjectJsonMtime: null,
+        openDocs,
+      });
+      snapshot.assets = nextAssets;
+      return result;
+    };
+
+    await nextMillisecond();
+    await service.writeSceneAudioReverbChunk(MAIN_SCENE_FILE, new Uint8Array([7]), payload);
+    await nextMillisecond();
+    await service.writeSceneNavmeshChunk(MAIN_SCENE_FILE, new Uint8Array([4, 5]), payload);
+    expect(await rescan()).toEqual({ kind: "none", changedPaths: [], dirtyChangedPaths: [], cleanChangedPaths: [] });
+
+    // Another app rewrites the Scene; no rescan runs before the next bake rewrites it again.
+    await nextMillisecond();
+    await storage.writeBinary(MAIN_SCENE_FILE, await storage.readBinary(MAIN_SCENE_FILE));
+    await nextMillisecond();
+    await service.writeSceneAudioReverbChunk(MAIN_SCENE_FILE, new Uint8Array([8]), payload);
+    expect(await service.readAssetChunk(MAIN_SCENE_FILE, AUDIO_REVERB_CHUNK_ID)).toEqual(new Uint8Array([8]));
+    expect(await rescan()).toEqual({
+      kind: "reload-clean", changedPaths: [MAIN_SCENE_FILE], dirtyChangedPaths: [], cleanChangedPaths: [MAIN_SCENE_FILE],
+    });
   });
 
   it("keeps the header's Timeline Clip index when a navmesh is baked", async () => {

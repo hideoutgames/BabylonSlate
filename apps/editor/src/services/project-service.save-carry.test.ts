@@ -8,6 +8,7 @@ import {
   readAssetDocumentHeader,
   sha256Hex,
   type ChunkInput,
+  type OwnAssetWrite,
 } from "@haptic/assets";
 import { decodeHasset, DEFAULT_BLOB_THRESHOLD, encodeHasset } from "@haptic/assets/hasset";
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
@@ -698,16 +699,26 @@ describe("an Audio asset's clip writes", () => {
     const stored = await storage.readBinary(PATH);
     const generation = service.registry!.generation;
     const writes = vi.spyOn(storage, "writeBinary");
+    const ownWrites: OwnAssetWrite[] = [];
+    service.onOwnAssetWrite((write) => ownWrites.push(write));
 
     await service.writeAudioClipChunk(PATH, "source:2", NEW_CLIP.slice(), "audio/ogg", settings(2));
 
     expect(writes).not.toHaveBeenCalled();
+    expect(ownWrites).toEqual([]);
     expect(await storage.readBinary(PATH)).toEqual(stored);
     expect(service.registry!.generation).toBe(generation);
 
+    const before = service.registry!.getByPath(PATH)!.mtime;
+    await new Promise((resolve) => setTimeout(resolve, 5));
     await service.writeAudioClipChunk(PATH, "source:2", NEW_CLIP.slice(), "audio/ogg", settings(3));
     expect(writes).toHaveBeenCalledTimes(1);
     writes.mockRestore();
     expect(readAssetDocumentHeader(await storage.readBinary(PATH)).payload).toMatchObject(settings(3));
+    // The editor's own write, so the next foreground rescan does not offer Reload From Disk for it.
+    const after = service.registry!.getByPath(PATH)!.mtime;
+    expect(after).not.toBe(before);
+    expect((await storage.stat(PATH)).mtime).toBe(after);
+    expect(ownWrites).toEqual([{ path: PATH, previousMtime: before, mtime: after }]);
   });
 });

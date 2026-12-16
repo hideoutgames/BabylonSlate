@@ -116,7 +116,8 @@ export function useExternalChanges({
     snapshot.projectJson = await readProjectJsonMtime(projectService.storagePort);
   }, [projectService]);
 
-  // The editor's own Texture encode writes are not external changes.
+  // The editor's own writes outside a save (Texture encodes, Scene navmesh and
+  // audio reverb bakes, Audio clips) are not external changes.
   useEffect(
     () =>
       projectService.onOwnAssetWrite((write) => {
