@@ -681,6 +681,22 @@ it("rejects a corrupt deferred deployed file without reading it during startup a
   } finally { game.dispose?.(); }
 });
 
+it("names a deployed asset whose data file is missing by its name and path, with its guid last", async () => {
+  const scene = encoder.encode(JSON.stringify(createDefaultScene()));
+  const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "a", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
+    { guid: "a", type: "Scene", sceneGuid: "a", bytes: scene, requiredDependencies: [] },
+    { guid: "b", type: "Scene", sceneGuid: "b", bytes: scene, requiredDependencies: [], name: "Second", assetPath: "Levels/Second.hasset" },
+  ] });
+  if (!exported.ok) throw new Error(exported.error);
+  const files = exported.value.files;
+  files.delete("assets/data-1.bin");
+  const game = await loadGameFromFiles(files);
+  try {
+    await expect(game.acquireScene!("b", { consumer: "offline stream", signal: new AbortController().signal }))
+      .rejects.toThrow('Scene "Second" (Levels/Second.hasset) has no data file assets/data-1.bin in this export. Asset b.');
+  } finally { game.dispose?.(); }
+});
+
 it("resolves direct stream URLs for exported streamed Audio under HTTP and loads sidecars without retaining audioBytes in memory", async () => {
   const { encodePackedAudioAsset } = await import("@haptic/assets");
   const { createGameAudioSourceLoader, createGameAudioStreamUrlResolver } = await import("./artifact");

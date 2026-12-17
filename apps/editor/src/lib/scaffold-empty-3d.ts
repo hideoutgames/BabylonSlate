@@ -60,12 +60,17 @@ function mannequinPhysicsComponents(idPrefix: string, importScale: number, sourc
   const radius = MANNEQUIN_CAPSULE_RADIUS * importScale;
   const halfHeight = MANNEQUIN_CAPSULE_HALF_HEIGHT * importScale;
   const source = (name: string) => sourceIdPrefix ? { sourceId: `${sourceIdPrefix}${name}` } : {};
+  // The authored Rigid Body tuning; axis locks stay unset (off).
+  const rigidBodyTuningDefaults = () => {
+    const { mass, linearDamping, angularDamping } = parseRigidBodyProperties({});
+    return { mass, linearDamping, angularDamping };
+  };
   return [
     {
       id: `${idPrefix}rigid-body`,
       classId: "RigidBodyComponent",
       properties: {
-        ...parseRigidBodyProperties({}),
+        ...rigidBodyTuningDefaults(),
         motionType: "kinematic",
         gravityScale: 0,
       },

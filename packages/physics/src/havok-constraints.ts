@@ -5,11 +5,14 @@ import type {
   HP_ConstraintId,
 } from "@babylonjs/havok";
 import { rotateQuatVec } from "./collider-bake";
-import type { ConstraintDesc } from "./types";
+import type { AxisLocks, ConstraintDesc, PhysicsTransform } from "./types";
 import {
   checked,
   checkedValue,
+  conjugateQuat,
   perpendicularAxis,
+  toHavokLength,
+  toHavokPoint,
   toHavokVec3,
 } from "./havok-wasm-memory";
 
@@ -66,7 +69,7 @@ export function createHavokConstraint(
     case "distance":
       perpendicularA = perpendicularAxis(axisA);
       perpendicularB = perpendicularAxis(axisB);
-      limits = [{ axis: Axis.LINEAR_DISTANCE, minLimit: desc.distance, maxLimit: desc.distance }];
+      limits = [{ axis: Axis.LINEAR_DISTANCE, minLimit: toHavokLength(desc.distance), maxLimit: toHavokLength(desc.distance) }];
       break;
     case "hinge":
       axisA = desc.axisA;
@@ -95,7 +98,7 @@ export function createHavokConstraint(
       havok,
       havok.HP_Constraint_SetAnchorInParent(
         jointId,
-        toHavokVec3(desc.anchorA),
+        toHavokPoint(desc.anchorA),
         toHavokVec3(axisA),
         toHavokVec3(perpendicularA),
       ),
@@ -105,7 +108,7 @@ export function createHavokConstraint(
       havok,
       havok.HP_Constraint_SetAnchorInChild(
         jointId,
-        toHavokVec3(desc.anchorB),
+        toHavokPoint(desc.anchorB),
         toHavokVec3(axisB),
         toHavokVec3(perpendicularB),
       ),
@@ -169,4 +172,53 @@ export function disposeHavokConstraint(
   if (!jointId || jointId[0] === 0n) return;
   havok.HP_Constraint_SetEnabled(jointId, 0);
   havok.HP_Constraint_Release(jointId);
+}
+
+/**
+ * Hold a dynamic body's locked axes to the world: a 6DoF constraint from `anchor` (a static body at the origin with
+ * no shape) whose frame is the world axes at the body's current position, to the body's own origin in the same
+ * orientation. Locked axes are LOCKED, the others free, so a locked position axis keeps today's coordinate and a
+ * locked rotation axis today's turn about that world axis. Rebuilt whenever the locks change or the body is
+ * teleported.
+ */
+export function createHavokAxisLock(
+  havok: HavokPhysicsWithBindings,
+  anchor: HP_BodyId,
+  body: HP_BodyId,
+  pose: PhysicsTransform,
+  locks: Readonly<AxisLocks>,
+): HP_ConstraintId {
+  const Axis = havok.ConstraintAxis;
+  const Mode = havok.ConstraintAxisLimitMode;
+  const jointId = checkedValue(havok, havok.HP_Constraint_Create(), "axis lock creation");
+  if (!jointId || jointId[0] === 0n) throw new Error("Havok failed to create the axis lock");
+  try {
+    const inverse = conjugateQuat(pose.rotation);
+    checked(havok, havok.HP_Constraint_SetParentBody(jointId, anchor), "axis lock parent body");
+    checked(havok, havok.HP_Constraint_SetChildBody(jointId, body), "axis lock child body");
+    checked(havok, havok.HP_Constraint_SetAnchorInParent(jointId, toHavokPoint(pose.position), [1, 0, 0], [0, 1, 0]), "axis lock parent anchor");
+    checked(
+      havok,
+      havok.HP_Constraint_SetAnchorInChild(
+        jointId,
+        [0, 0, 0],
+        toHavokVec3(rotateQuatVec(inverse, { x: 1, y: 0, z: 0 })),
+        toHavokVec3(rotateQuatVec(inverse, { x: 0, y: 1, z: 0 })),
+      ),
+      "axis lock child anchor",
+    );
+    const axes: Array<[ConstraintAxis, boolean]> = [
+      [Axis.LINEAR_X, locks.positionX], [Axis.LINEAR_Y, locks.positionY], [Axis.LINEAR_Z, locks.positionZ],
+      [Axis.ANGULAR_X, locks.rotationX], [Axis.ANGULAR_Y, locks.rotationY], [Axis.ANGULAR_Z, locks.rotationZ],
+    ];
+    for (const [axis, locked] of axes) {
+      checked(havok, havok.HP_Constraint_SetAxisMode(jointId, axis, locked ? Mode.LOCKED : Mode.FREE), "axis lock mode");
+    }
+    checked(havok, havok.HP_Constraint_SetCollisionsEnabled(jointId, 0), "axis lock collisions flag");
+    checked(havok, havok.HP_Constraint_SetEnabled(jointId, 1), "axis lock enable");
+    return jointId;
+  } catch (error) {
+    disposeHavokConstraint(havok, jointId);
+    throw error;
+  }
 }

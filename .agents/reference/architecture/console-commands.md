@@ -33,7 +33,7 @@ Built-in Play/export console command catalog, its principles, host wiring and us
 | `antialiasing method [msaa\|fxaa\|off\|reset]` | `ScalabilitySession.executeAntiAliasingMethod`: the session's Anti-Aliasing Method over the project's (`render.antiAliasing.method`, a project-owned override as Set Anti-Aliasing Method makes); `reset` returns to the project's; bare prints the requested method. Project-owned render overrides have no other console family |
 | `framecap [fps]` | Session frame cap, which paces game logic and drawing alike (on whole refresh intervals); 0 or less follows the display (prints `framecap 0 (display refresh rate)`). The physics rate is unchanged. Initial value from project `playFrameCap` |
 | `volume [0..1]` | `setGlobalVolume` (same as the graph node) |
-| `quit` | `runtime.stop()`, then a `sessionEnded` command: editor Play ends its session through the Stop path, Preview Build closes, a standalone player stops itself. Also runs from `ExecuteConsoleCommand` |
+| `quit` | `runtime.stop()`, then a `sessionEnded` command: editor Play ends its session through the Stop path, Preview Build closes, a standalone player stops itself and, packaged for Windows, macOS, Linux or Android (`endGameOnQuit`, [`quit.ts`](../../../apps/player/src/quit.ts)), calls `window.close()`: the desktop game host's one window closes and the app quits; the Android host's `WebChromeClient.onCloseWindow` finishes the activity. iOS apps never quit themselves (Apple's rule), and a browser keeps the tab. Also runs from `ExecuteConsoleCommand` |
 | `help [name]` | Lists registered commands, user commands included |
 
 ## Debug tier

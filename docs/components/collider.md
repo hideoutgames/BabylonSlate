@@ -23,8 +23,8 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 | Height | Cylinder. Full height. |
 | Affects Navigation | Whether the Collider carves the [NavMesh](nav-mesh.md) bake. **Auto** (default): in 2D, the Collider walls the bake and takes editor Drop only while it stays in place, so not on a dynamic or kinematic Rigid Body, a Movement actor, a Nav Agent, or a static actor a moving parent carries (a Collider with none of these stays in place); in 3D it adds nothing, as the bake uses Mesh geometry (see the [Mesh](mesh.md)'s **Affects Navigation**). **Always**: whenever it blocks physics, even on a moving actor; a 3D Collider adds its shape as a solid (a sphere or capsule as its upright bounding cylinder, a convex hull as its bounding box). **Never**: not at all. Triggers and Light Only Colliders never do. |
 | Blocks | 2D only, not on Sprite Collision. **Physics And Light** (default), **Physics Only** (casts no 2D light shadow) or **Light Only** (casts 2D light shadows but never collides, and no trace or overlap finds it). |
-| Friction | Grip on contact, 0 to 1. Default 0.5. |
-| Restitution | Bounciness, 0 to 1. Default 0. |
+| Friction | Grip on contact, 0 to 1. Default 0.5. Two touching colliders use the smaller Friction of the two. |
+| Restitution | Bounciness, 0 to 1. Default 0. Two touching colliders use the larger Restitution of the two. |
 | Layer | The collision layer the collider is on. |
 | Collision Preset | A project Collision Preset (default **Default**) or **Custom**. |
 | Collision Responses | Ignore, Overlap or Block for every layer. Default Block. |

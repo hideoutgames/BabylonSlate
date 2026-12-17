@@ -1,4 +1,4 @@
-import type { HavokPhysicsWithBindings, HP_BodyId, HP_ShapeId } from "@babylonjs/havok";
+import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId } from "@babylonjs/havok";
 import type { ColliderDesc, ColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
 import { validateColliderShape } from "./collider-validation";
 import type { LocalBounds } from "./contact-shape";
@@ -6,6 +6,7 @@ import {
   checked,
   checkedValue,
   IDENTITY_HAVOK_QUAT,
+  toHavokLength,
   withFloat32Heap,
   withInt32Heap,
   ZERO_HAVOK_VEC3,
@@ -41,6 +42,8 @@ export type BodyRecord = {
   /** Failed rollback keeps possibly attached native shapes alive until body teardown. */
   uncertainShapes: Set<HP_ShapeId>;
   mutationFailure?: Error;
+  /** The constraint holding a dynamic body's axis locks to the world (`createHavokAxisLock`), while any is on. */
+  axisLock?: HP_ConstraintId | null;
 };
 
 export type ColliderRecord = {
@@ -139,23 +142,23 @@ export function createHavokShape(
         havok.HP_Shape_CreateBox(
           ZERO_HAVOK_VEC3,
           IDENTITY_HAVOK_QUAT,
-          [shape.halfExtents.x * 2, shape.halfExtents.y * 2, shape.halfExtents.z * 2],
+          [toHavokLength(shape.halfExtents.x * 2), toHavokLength(shape.halfExtents.y * 2), toHavokLength(shape.halfExtents.z * 2)],
         ),
         "box shape creation",
       );
     case "sphere":
       return checkedValue(
         havok,
-        havok.HP_Shape_CreateSphere(ZERO_HAVOK_VEC3, shape.radius),
+        havok.HP_Shape_CreateSphere(ZERO_HAVOK_VEC3, toHavokLength(shape.radius)),
         "sphere shape creation",
       );
     case "capsule":
       return checkedValue(
         havok,
         havok.HP_Shape_CreateCapsule(
-          [0, -shape.halfHeight, 0],
-          [0, shape.halfHeight, 0],
-          shape.radius,
+          [0, -toHavokLength(shape.halfHeight), 0],
+          [0, toHavokLength(shape.halfHeight), 0],
+          toHavokLength(shape.radius),
         ),
         "capsule shape creation",
       );
@@ -163,9 +166,9 @@ export function createHavokShape(
       return checkedValue(
         havok,
         havok.HP_Shape_CreateCylinder(
-          [0, -shape.height / 2, 0],
-          [0, shape.height / 2, 0],
-          shape.radius,
+          [0, -toHavokLength(shape.height / 2), 0],
+          [0, toHavokLength(shape.height / 2), 0],
+          toHavokLength(shape.radius),
         ),
         "cylinder shape creation",
       );
@@ -173,9 +176,9 @@ export function createHavokShape(
       const flat = new Float32Array(shape.points.length * 3);
       for (let i = 0; i < shape.points.length; i++) {
         const p = shape.points[i]!;
-        flat[i * 3] = p.x;
-        flat[i * 3 + 1] = p.y;
-        flat[i * 3 + 2] = p.z;
+        flat[i * 3] = toHavokLength(p.x);
+        flat[i * 3 + 1] = toHavokLength(p.y);
+        flat[i * 3 + 2] = toHavokLength(p.z);
       }
       return withFloat32Heap(havok, flat, (ptr) =>
         checkedValue(
@@ -188,7 +191,9 @@ export function createHavokShape(
     case "mesh": {
       const numVertices = Math.floor(shape.positions.length / 3);
       const numTriangles = Math.floor(shape.indices.length / 3);
-      return withFloat32Heap(havok, shape.positions, (vPtr) =>
+      const positions = new Float32Array(shape.positions.length);
+      for (let i = 0; i < positions.length; i++) positions[i] = toHavokLength(shape.positions[i]!);
+      return withFloat32Heap(havok, positions, (vPtr) =>
         withInt32Heap(havok, shape.indices, (tPtr) =>
           checkedValue(
             havok,
@@ -206,11 +211,11 @@ export function createHavokShape(
       for (let ix = 0; ix < numXSamples; ix++) {
         const dstBase = ix * numZSamples;
         for (let iz = 0; iz < numZSamples; iz++) {
-          transposed[dstBase + iz] = heights[iz * numXSamples + ix]!;
+          transposed[dstBase + iz] = toHavokLength(heights[iz * numXSamples + ix]!);
         }
       }
-      const dx = width / (numXSamples - 1);
-      const dz = depth / (numZSamples - 1);
+      const dx = toHavokLength(width / (numXSamples - 1));
+      const dz = toHavokLength(depth / (numZSamples - 1));
       return withFloat32Heap(havok, transposed, (ptr) =>
         checkedValue(
           havok,

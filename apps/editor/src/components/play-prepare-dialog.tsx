@@ -63,19 +63,24 @@ export function PlayPrepareDialog({
 
 export type PlayFailedDialogProps = {
   title: string;
+  /** What happened, above the reason; defaults to a preparation failure. */
+  description?: string;
   reason: string;
   onClose: () => void;
 };
 
-/** A Play or Simulate preparation failure, shown while no Output Log window is open. */
-export function PlayFailedDialog({ title, reason, onClose }: PlayFailedDialogProps) {
+/**
+ * A Play or Simulate that did not start: a refusal (the documents are read-only, no Scene Viewport to simulate in),
+ * or a preparation failure while no Output Log window is open.
+ */
+export function PlayFailedDialog({ title, description = "The game could not be prepared.", reason, onClose }: PlayFailedDialogProps) {
   useEffect(() => { recordErrorScreen(title, reason); }, [title, reason]);
   return (
     <ProgressDialog onClose={onClose}>
       <ProgressDialogContent failed data-testid="play-failed-dialog">
         <ProgressDialogFailure
           title={title}
-          description="The game could not be prepared."
+          description={description}
           actions={(
             <Button type="button" size="sm" variant="outline" onClick={onClose}>
               Close

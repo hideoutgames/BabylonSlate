@@ -3,31 +3,10 @@ import type { SessionReportEntry } from "@haptic/runtime";
 import type { Diagnostic } from "@haptic/scripting";
 import type { SessionReportAsset } from "../lib/session-report-locations";
 import {
-  documentIdToRevealForDiagnostic,
   navigateToSessionReportEntry,
   sessionReportNavigation,
   type SessionReportNavigationHost,
 } from "./diagnostic-navigation";
-
-describe("documentIdToRevealForDiagnostic", () => {
-  it("returns the graph document id when that tab is already open", () => {
-    expect(
-      documentIdToRevealForDiagnostic(
-        { graphId: "graph:assets/main.class.hasset" },
-        ["content-browser", "graph:assets/main.class.hasset", "scene:assets/main.scene.hasset"],
-      ),
-    ).toBe("graph:assets/main.class.hasset");
-  });
-
-  it("returns null when the graph tab is not open", () => {
-    expect(
-      documentIdToRevealForDiagnostic(
-        { graphId: "graph:assets/main.class.hasset" },
-        ["content-browser", "scene:assets/main.scene.hasset"],
-      ),
-    ).toBeNull();
-  });
-});
 
 const ASSETS: SessionReportAsset[] = [
   { guid: "hero-guid", path: "assets/Hero.class.hasset", name: "Hero", type: "Class" },

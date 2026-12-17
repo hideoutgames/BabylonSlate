@@ -3,7 +3,7 @@ import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
-import { captureShadowDiagnostics, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog } from "@haptic/render";
+import { captureShadowDiagnostics, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { applySnapshotTick, createSessionBoundaryClient, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
@@ -55,7 +55,6 @@ import { mountPlayerPrintOverlay } from "./print-overlay";
 import {
   applyPlayerFpsSample,
   applyWorkerPlayerStats,
-  unlockAudioOnFirstGesture,
   type PlayerHudStats,
 } from "./hud";
 import {
@@ -1338,12 +1337,14 @@ function initializePlayer(
   if (deviceMotionRequested) input.enableMotion();
   if (options.previewDiagnostics) applyInputOwnership();
   own(() => input?.dispose());
-  const releaseUnlock = unlockAudioOnFirstGesture(() => {
-    // The next gesture retries; a failure is reported, not left unhandled.
-    handle.unlockAudio().catch((error: unknown) => {
+  // The next gesture retries; a refusal is reported once, not left unhandled.
+  const releaseUnlock = unlockAudioOnUserActivation(() => handle.unlockAudio(), {
+    pointer: canvas,
+    keys: (canvas.ownerDocument as Document | undefined)?.defaultView ?? null,
+    onFailure: (error) => {
       if (!halted) options.onConsoleEvent?.({ type: "log", severity: "warning", message: `Audio could not start: ${error instanceof Error ? error.message : String(error)}` });
-    });
-  }, canvas);
+    },
+  });
   own(releaseUnlock);
   let fpsWindowStart = performance.now();
   const sampleFrameStats = () => {

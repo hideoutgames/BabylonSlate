@@ -938,6 +938,29 @@ describe("componentPropertyRows", () => {
     expect(staticBody.rows.map((row) => row.label)).toEqual(["Motion Type"]);
   });
 
+  it("shows a Dynamic body's Lock Position and Lock Rotation as axis toggles (2D: X and Y, and one Lock Rotation)", () => {
+    const rigid = (properties: Record<string, unknown>) => ({ id: "rb", classId: "RigidBodyComponent", properties: { motionType: "dynamic", ...properties } });
+    const threeD = rowsFor(rigid({ lockPositionY: true }), { physicsWorld: "3d" });
+    const position = threeD.rows.find((row) => row.label === "Lock Position");
+    const rotation = threeD.rows.find((row) => row.label === "Lock Rotation");
+    if (position?.kind !== "flags" || rotation?.kind !== "flags") throw new Error("Missing lock rows");
+    expect([position.value, position.labels, rotation.value, rotation.labels]).toEqual([0b010, ["X", "Y", "Z"], 0, ["X", "Y", "Z"]]);
+    position.onChange(0b011);
+    expect(threeD.update.mock.calls).toEqual([["lockPositionX", true]]);
+    rotation.onChange(0b100);
+    expect(threeD.update).toHaveBeenLastCalledWith("lockRotationZ", true);
+
+    const twoD = rowsFor(rigid({ lockRotationZ: true }), { physicsWorld: "2d" });
+    const position2d = twoD.rows.find((row) => row.label === "Lock Position");
+    const rotation2d = twoD.rows.find((row) => row.label === "Lock Rotation");
+    if (position2d?.kind !== "flags" || rotation2d?.kind !== "boolean") throw new Error("Missing 2D lock rows");
+    expect([position2d.labels, rotation2d.value]).toEqual([["X", "Y"], true]);
+    // Static and Kinematic bodies do not move under forces, so they show no locks.
+    for (const motionType of ["static", "kinematic"]) {
+      expect(rowsFor(rigid({ motionType }), { physicsWorld: "3d" }).rows.some((row) => row.label.startsWith("Lock"))).toBe(false);
+    }
+  });
+
   it("stores collider half extents unsigned and above zero", () => {
     const { rows, update } = rowsFor(
       {

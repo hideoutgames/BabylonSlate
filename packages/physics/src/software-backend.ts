@@ -25,7 +25,7 @@ import type {
   RigidBodyTuning,
   Vec3,
 } from "./types";
-import { DEFAULT_CHARACTER_GROUND_SNAP } from "./types";
+import { DEFAULT_CHARACTER_GROUND_SNAP, NO_AXIS_LOCKS, sameAxisLocks, type AxisLocks } from "./types";
 import { UNITS_PER_METRE } from "@haptic/core";
 
 /** The software backend's diagonal inertia: its mass at a metre (kg·cm²), so off-centre impulses turn bodies alike at any scale. */
@@ -460,6 +460,16 @@ function miss(): HitResult {
  * Deterministic AABB physics used for harness goldens and as a wasm-free backend.
  * Supports both 3d and 2d worlds (2d zeros Z velocity / gravity Z).
  */
+/** Zeroes the velocity along each locked world axis. */
+function applyAxisLocksToVelocity(body: { linearVelocity: Vec3; angularVelocity: Vec3 }, locks: Readonly<AxisLocks>): void {
+  if (locks.positionX) body.linearVelocity.x = 0;
+  if (locks.positionY) body.linearVelocity.y = 0;
+  if (locks.positionZ) body.linearVelocity.z = 0;
+  if (locks.rotationX) body.angularVelocity.x = 0;
+  if (locks.rotationY) body.angularVelocity.y = 0;
+  if (locks.rotationZ) body.angularVelocity.z = 0;
+}
+
 export class SoftwarePhysicsBackend implements PhysicsBackend {
   readonly supportsConstraints = false;
   readonly kind: PhysicsWorldKind;
@@ -635,6 +645,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       body.desc.lockRotation = tuning.lockRotation;
       if (tuning.lockRotation) body.angularVelocity = vec();
     }
+    if (tuning.axisLocks) body.desc.axisLocks = tuning.axisLocks;
     if (typeof tuning.mass === "number" && Number.isFinite(tuning.mass)) {
       body.desc.mass = tuning.mass;
     }
@@ -779,8 +790,11 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
   step(dt: number): void {
     this.assertLive();
     if (dt <= 0) return;
+    const locked: Array<{ body: BodyState; at: Vec3 }> = [];
     for (const body of this.bodies.values()) {
       if (body.desc.motionType !== "dynamic") continue;
+      const locks = body.desc.axisLocks;
+      if (locks && !sameAxisLocks(locks, NO_AXIS_LOCKS)) locked.push({ body, at: { ...body.transform.position } });
       const gScale = body.desc.gravityScale;
       body.linearVelocity.x += this.gravity.x * gScale * dt;
       body.linearVelocity.y += this.gravity.y * gScale * dt;
@@ -798,6 +812,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       body.angularVelocity.x *= angularDamp;
       body.angularVelocity.y *= angularDamp;
       body.angularVelocity.z *= angularDamp;
+      if (locks) applyAxisLocksToVelocity(body, locks);
       const speed = Math.hypot(body.angularVelocity.x, body.angularVelocity.y, body.angularVelocity.z);
       if (speed > 0) {
         const sine = Math.sin(speed * dt / 2) / speed;
@@ -813,6 +828,14 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     }
 
     this.separateOverlaps();
+    // A locked position axis stays where the step started, also after contacts pushed the body.
+    for (const { body, at } of locked) {
+      const locks = body.desc.axisLocks!;
+      if (locks.positionX) body.transform.position.x = at.x;
+      if (locks.positionY) body.transform.position.y = at.y;
+      if (locks.positionZ) body.transform.position.z = at.z;
+      applyAxisLocksToVelocity(body, locks);
+    }
   }
 
   /**
@@ -906,18 +929,20 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
         if (!intersection) continue;
       }
       const t = intersection.time;
-      if (t < 0 || t > 1 || t >= bestT) continue;
+      if (t < 0 || t > 1 || t >= bestT || (t <= 0 && options?.passStartInside === true)) continue;
       bestT = t;
       const location = vec(
         start.x + dir.x * t,
         start.y + dir.y * t,
         start.z + dir.z * t,
       );
+      const length = Math.hypot(dir.x, dir.y, dir.z);
       best = {
         hit: true,
         location,
-        normal: intersection.normal,
-        distance: Math.hypot(dir.x, dir.y, dir.z) * t,
+        // A trace that starts inside the collider hits it at once, facing back along the trace (`startInsideNormal`).
+        normal: t <= 0 && length > 0 ? vec(-dir.x / length, -dir.y / length, -dir.z / length) : intersection.normal,
+        distance: length * t,
         actorId,
         bodyId: body.desc.id,
       };

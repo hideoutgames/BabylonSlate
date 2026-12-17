@@ -208,6 +208,12 @@ const RIGID_BODY_VARIABLES = [
   "linearDamping",
   "angularDamping",
   "gravityScale",
+  "lockPositionX",
+  "lockPositionY",
+  "lockPositionZ",
+  "lockRotationX",
+  "lockRotationY",
+  "lockRotationZ",
 ] as const;
 
 export const STATIC_BODY_PROPERTIES = parseRigidBodyProperties({

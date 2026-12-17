@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Diagnostic } from "@haptic/scripting";
 import { PlayBlockedDialog } from "./play-blocked-dialog";
 
@@ -20,12 +20,42 @@ describe("PlayBlockedDialog", () => {
     const dialog = screen.getByRole("alertdialog", { name: "Compile Errors" });
     // Only errors stop Play, so only they are listed.
     const rows = within(dialog).getAllByTestId("play-blocked-row");
-    expect(rows.map((row) => row.textContent)).toEqual([`play.missing_asset: ${diagnostics[0]!.message}`]);
+    // Without names to resolve, the row reads the message, then the code and the raw asset id.
+    expect(rows.map((row) => row.textContent)).toEqual([`Error${diagnostics[0]!.message}play.missing_asset·a`]);
     fireEvent.click(rows[0]!);
     expect(onNavigate).toHaveBeenCalledWith(diagnostics[0]);
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Play Anyway" }));
     expect(onPlayAnyway).toHaveBeenCalledTimes(1);
+  });
+
+  it("names each row's Class and node, so rows from several Classes can be told apart, and goes to the row on a click", async () => {
+    const compile = (path: string, nodeId: string, message: string): Diagnostic =>
+      ({ severity: "error", code: "function.unknown", message, assetGuid: path, graphId: `graph:${path}`, nodeId });
+    const rows = [
+      compile("assets/Hero.hasset", "print", 'Function "Jump" is not declared.'),
+      compile("assets/Game.hasset", "begin", 'Function "Jump" is not declared.'),
+    ];
+    const graph = (id: string, type: string) => ({ nodes: [{ id, type, position: { x: 0, y: 0 }, data: {} }], edges: [] });
+    const assets = [
+      { guid: "hero", path: "assets/Hero.hasset", name: "Hero", type: "Class" },
+      { guid: "game", path: "assets/Game.hasset", name: "My Game Instance", type: "Class" },
+    ];
+    const onNavigate = vi.fn();
+    render(<PlayBlockedDialog open diagnostics={rows} title="Compile Errors" description="Fix errors before Play."
+      onOpenChange={() => {}} onNavigate={onNavigate} onPlayAnyway={() => {}}
+      locationSources={{
+        findAsset: (ref) => assets.find((asset) => asset.path === ref || asset.guid === ref),
+        openContent: (asset) => asset.guid === "hero" ? graph("print", "debug.printString") : undefined,
+        readContent: async () => graph("begin", "flow.event.beginPlay"),
+      }} />);
+    const dialog = screen.getByRole("alertdialog", { name: "Compile Errors" });
+    await waitFor(() => expect(within(dialog).getAllByTestId("play-blocked-row").map((row) => row.textContent)).toEqual([
+      'ErrorFunction "Jump" is not declared.function.unknown·Hero › Print String',
+      'ErrorFunction "Jump" is not declared.function.unknown·My Game Instance › Event Begin Play',
+    ]));
+    fireEvent.click(within(dialog).getAllByTestId("play-blocked-row")[1]!);
+    expect(onNavigate).toHaveBeenCalledWith(rows[1]);
   });
 
   it("offers only Close when Play cannot run", () => {

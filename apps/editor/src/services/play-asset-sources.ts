@@ -467,7 +467,8 @@ export async function acquirePlayAssetSources(
  * project systems). One compile serves both: the persistent set holds the scripts the Scene's set compiled for the
  * project systems' Classes, the very scripts the session boots with, whenever it read every one of its assets at the
  * revision the Scene's set read and the compile's project-wide inputs are unchanged; otherwise it compiles its own.
- * A compile error in a project system fails the startup, as the persistent set allows none.
+ * A project system's compile errors are the startup's diagnostics, as a Scene Class's are: Play shows them in Compile
+ * Errors (with Play Anyway), never as a preparation failure.
  */
 export async function acquirePlayStartupSources(
   host: PlayAssetSourceHost,
@@ -478,7 +479,7 @@ export async function acquirePlayStartupSources(
   const prepared = await acquireWithRetries(host, [sceneGuid, ...projectAssets], { ...options, allowCompileErrors: true });
   if (!projectAssets.length) return { prepared, persistent: null };
   try {
-    const persistent = await acquireWithRetries(host, projectAssets, { consumer: "Play Project Systems", signal: options.signal }, prepared);
+    const persistent = await acquireWithRetries(host, projectAssets, { consumer: "Play Project Systems", signal: options.signal, allowCompileErrors: true }, prepared);
     return { prepared, persistent };
   } catch (error) {
     prepared.release();

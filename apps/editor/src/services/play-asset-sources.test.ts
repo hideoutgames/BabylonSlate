@@ -462,13 +462,15 @@ describe("Play source ownership", () => {
       loading.dispose();
     });
 
-    it("fails the startup on a project system's compile error, and plays a Scene's with its diagnostics", async () => {
-      const failing = await startupFixture([{ path: "assets/system.hasset", message: "System is broken" }]);
-      await expect(acquirePlayStartupSources(failing.host, "scene", ["system"], options))
-        .rejects.toThrow('Asset preparation for Play Project Systems failed: Class "system" does not compile. System is broken.');
-      failing.loading.trim({ force: true });
-      expect(failing.loading.snapshot().entries).toEqual([]);
-      failing.loading.dispose();
+    it("prepares a project system's and a Scene's compile errors alike, as diagnostics for Compile Errors", async () => {
+      // A Game Instance or subsystem that does not compile reaches Compile Errors and Play Anyway as a Scene's Class does.
+      const system = await startupFixture([{ path: "assets/system.hasset", message: "System is broken", nodeId: "call" }]);
+      const started = await acquirePlayStartupSources(system.host, "scene", ["system"], options);
+      expect(started.prepared.diagnostics).toEqual([expect.objectContaining({ assetGuid: "assets/system.hasset", nodeId: "call", message: "System is broken" })]);
+      expect(started.persistent?.game.scripts.map((script) => script.classId)).toEqual(["system"]);
+      expect(system.compile).toHaveBeenCalledOnce();
+      started.prepared.release(); started.persistent?.release();
+      system.loading.dispose();
       const scene = await startupFixture([{ path: "assets/script.hasset", message: "Script is broken" }]);
       const { prepared, persistent } = await acquirePlayStartupSources(scene.host, "scene", ["system"], options);
       expect(prepared.diagnostics.map((entry) => entry.message)).toEqual(["Script is broken"]);
