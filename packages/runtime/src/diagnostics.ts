@@ -6,6 +6,8 @@ export interface RuntimeDiagnostic {
   graphId?: string;
   nodeId?: string;
   bodyLine?: number;
+  /** The authored column on `bodyLine` a Code asset's error was thrown at. */
+  bodyColumn?: number;
   btNodeId?: string;
   stack?: string;
   frameId: number;

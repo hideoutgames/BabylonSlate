@@ -111,7 +111,7 @@ export async function focusDiagnosticNode(
 export async function navigateToSessionReportEntry(
   // A Simulation stopped at a breakpoint opens its node the same way, as `info`.
   // A Play preparation row names the Actor or component that holds a missing asset; the opened document selects it.
-  entry: Pick<SessionReportEntry, "code" | "message" | "assetGuid" | "graphId" | "nodeId" | "btNodeId" | "bodyLine"> & {
+  entry: Pick<SessionReportEntry, "code" | "message" | "assetGuid" | "graphId" | "nodeId" | "btNodeId" | "bodyLine" | "bodyColumn"> & {
     severity: Diagnostic["severity"];
   } & Partial<Pick<Diagnostic, "actorId" | "componentId">>,
   host: SessionReportNavigationHost,
@@ -134,6 +134,8 @@ export async function navigateToSessionReportEntry(
     graphId: entry.graphId ?? "",
     nodeId: nav.focusedNodeId || undefined,
     bodyLine: nav.bodyLine,
+    // A Code asset's runtime error names its column too, where the Code tab puts the caret.
+    ...(entry.bodyColumn !== undefined ? { bodyColumn: entry.bodyColumn } : {}),
     actorId: entry.actorId,
     componentId: entry.componentId,
   };

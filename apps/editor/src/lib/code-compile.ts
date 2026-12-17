@@ -94,6 +94,23 @@ export function codeMethodReturns(method: Pick<CodeMethod, "returnAnnotation" | 
   return method.returnsValue;
 }
 
+/**
+ * The authored column of each column of a compiled line (`map[column - 1]`, 1-based), empty when none moved. The strip
+ * only removes text (a type, `!`, `as T`), so each compiled character is matched to the next equal character as
+ * written.
+ */
+export function codeColumnMap(compiled: string, authored: string): number[] {
+  if (compiled === authored) return [];
+  const map: number[] = [];
+  let at = 0;
+  for (let index = 0; index < compiled.length; index++) {
+    while (at < authored.length && authored[at] !== compiled[index]) at++;
+    map.push(at < authored.length ? at + 1 : index + 1);
+    at++;
+  }
+  return map;
+}
+
 /** `this.tickEnabled` or `this.tickInterval` set in a class whose base never ticks: it does nothing. */
 function tickSettingDiagnostics(analysis: Pick<CodeSourceAnalysis, "stripped">, members: readonly CodeBaseMember[]): CodeSourceDiagnostic[] {
   if (codeBaseTicks(members)) return [];
@@ -284,13 +301,18 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     ...exportsText,
     "",
   ].join("\n");
-  const anchors = analysis.stripped.split("\n").map((_, index) => ({
+  // Each line maps a stack frame's column to the authored one: the module's line is the stripped line.
+  const authored = payload.source.split("\n");
+  // Blanked as the module's line is, so the class keeps its columns there too.
+  authored[exportLine] = (authored[exportLine] ?? "").replace(/export(\s+)default/, (match) => " ".repeat(match.length));
+  const anchors = lines.map((text, index) => ({
     line: index + 1 + CODE_MODULE_LINE_OFFSET,
     column: 0,
     assetGuid: input.path,
     graphId: input.graphId,
     nodeId: CODE_SOURCE_NODE_ID,
     bodyLine: index + 1,
+    bodyColumnMap: codeColumnMap(text, authored[index] ?? text),
   }));
   // A field's initialiser is its default; a placed object or component overrides it for itself.
   // Typed as a graph Class's variable of the same type (`classMetadataFromGraph`); a Map's default is its entries.
