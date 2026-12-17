@@ -46,6 +46,10 @@ export const ENGINE_ASSET_LOAD_PRIORITY_ENUM_ID = "engine:AssetLoadPriority";
 
 export const ENGINE_COLLISION_CHANNEL_ENUM_ID = "engine:CollisionChannel";
 export const ENGINE_NAV_OBSTACLE_KIND_ENUM_ID = "engine:NavObstacleKind";
+/** Move To's Result: None until its On Finished runs, then how the move ended (`RuntimeNavigation` move requests). */
+export const ENGINE_MOVE_TO_RESULT_ENUM_ID = "engine:MoveToResult";
+export const MOVE_TO_RESULTS = ["None", "Success", "Failed", "Aborted"] as const;
+export type MoveToResult = (typeof MOVE_TO_RESULTS)[number];
 /** Set Motion Type's input: a Rigid Body's `motionType` by member name (lower-cased in the runtime). */
 export const ENGINE_MOTION_TYPE_ENUM_ID = "engine:MotionType";
 export const MOTION_TYPE_MEMBERS = ["Static", "Kinematic", "Dynamic"] as const;
@@ -233,6 +237,11 @@ export const ENGINE_ENUMS: readonly EngineEnum[] = [
     id: ENGINE_NAV_OBSTACLE_KIND_ENUM_ID,
     name: "Nav Obstacle Kind",
     members: ["box", "cylinder"].map((name, value) => ({ name, value })),
+  },
+  {
+    id: ENGINE_MOVE_TO_RESULT_ENUM_ID,
+    name: "Move To Result",
+    members: MOVE_TO_RESULTS.map((name, value) => ({ name, value })),
   },
   {
     id: ENGINE_MOTION_TYPE_ENUM_ID,

@@ -1,6 +1,15 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { expect, it } from "vitest";
-import { PlanarMirrorMath, projectHullInFront, type MirrorPlane } from "./planar-mirror";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
+import { Scene } from "@babylonjs/core/scene";
+import { afterEach, expect, it } from "vitest";
+import { drawPlanarMirrorPass, PlanarMirrorMath, projectHullInFront, type MirrorPlane } from "./planar-mirror";
+
+const engines: NullEngine[] = [];
+afterEach(() => {
+  while (engines.length) engines.pop()!.dispose();
+});
 
 it("bounds on screen the part of a box in front of the eye, its edges cut where they cross the eye plane", () => {
   // Eye at the origin looking down +z, 90° field of view: a point (x, y, z) in front lands at (x/z, y/z).
@@ -98,4 +107,29 @@ it("refuses to mirror an eye on or behind the plane", () => {
   for (const eye of [new Vector3(0, 1, 5), new Vector3(0, 1, 8)]) {
     expect(mirrored(eye, new Vector3(0, 1, 20), plane, { reverse: false }).drawn).toBe(false);
   }
+});
+
+it("restores the view's transform as it found it, even when the pass recomputes the view camera's matrices in place", () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const view = new FreeCamera("view", new Vector3(0, 5, -10), scene);
+  view.setTarget(Vector3.Zero());
+  scene.setTransformMatrix(view.getViewMatrix(), view.getProjectionMatrix());
+  const found = scene.getTransformMatrix().clone();
+  const mirror = new FreeCamera("mirror", new Vector3(0, -5, -10), scene);
+  scene.activeCamera = view;
+  const target = new RenderTargetTexture("mirror target", { width: 64, height: 16 }, scene);
+  target.activeCamera = mirror;
+  drawPlanarMirrorPass(scene, target, () => {
+    // A pass draws with its own camera, and Babylon can recompute the view camera's projection in place while the
+    // pass's target is bound (ObjectRenderer.finishRender forces it for a target whose camera is not the scene's):
+    // the scene holds those same matrix objects, so they now carry the target's aspect ratio.
+    engine.bindFramebuffer(target.renderTarget!);
+    scene.setTransformMatrix(mirror.getViewMatrix(), mirror.getProjectionMatrix(true));
+    view.getProjectionMatrix(true);
+  }, { restoreAlpha: true, wrapDrawFailure: false, message: "mirror pass failed" });
+  expect(scene.activeCamera).toBe(view);
+  expect(scene.getTransformMatrix().equals(found)).toBe(true);
+  target.dispose();
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SaveGameService, type SaveGameDefinition, type SaveGameStorage } from "@haptic/core";
 import { Actor } from "@haptic/object-model";
 import { compileGraph, type GraphNode, type LogicGraph } from "@haptic/scripting";
@@ -34,6 +34,70 @@ describe("ScriptHost save APIs", () => {
     expect(await ctx.deleteSave({ slot: "checkpoint" })).toEqual({ ok: true, value: undefined });
     expect(await ctx.loadGame({ slot: "checkpoint" })).toMatchObject({ ok: false, error: { code: "missing" } });
     expect(ctx.getSaveData()).toEqual({ Coins: 21 });
+  });
+
+  it("a compiled Save Game from the first one's Completed stores the value set after it, and the next Play loads it", async () => {
+    const disk = storage();
+    const registry = createDefaultNodeRegistry();
+    const node = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode =>
+      ({ id, typeId, properties, pins: registry.get(typeId)!.pins(properties), position: { x: 0, y: 0 } });
+    const exec = (id: string, from: string, pin: string, to: string) => ({ id, sourceNodeId: from, sourcePinId: pin, targetNodeId: to, targetPinId: "execIn" });
+    const field = { fieldId: "coins", fieldName: "Coins", typeId: "int" };
+    // Play 1: Set Save Coins = 111, Save Game "A"; from its Completed, Set Save Coins = 222, Save Game "B".
+    const saving: LogicGraph = { id: "saving", kind: "event", nodes: [node("begin", "flow.event.beginPlay"),
+      node("set111", "saveGame.setField", { ...field, "default:value": 111 }), node("saveA", "saveGame.saveGame", { "default:slot": "A" }),
+      node("set222", "saveGame.setField", { ...field, "default:value": 222 }), node("saveB", "saveGame.saveGame", { "default:slot": "B" }),
+      node("done", "variables.set", { variableName: "Done", typeId: "bool", implicitSelf: true, "default:value": true })], edges: [
+      exec("e1", "begin", "execOut", "set111"), exec("e2", "set111", "execOut", "saveA"), exec("e3", "saveA", "completed", "set222"),
+      exec("e4", "set222", "execOut", "saveB"), exec("e5", "saveB", "completed", "done")] };
+    const first = new ScriptHost(services({ saveGame: new SaveGameService({ projectId: "project", definition, storage: disk }) }));
+    const compiledSaving = compileGraph(saving, { registry, assetGuid: "saving" });
+    await first.load({ assetGuid: "saving", classId: "Saver", source: compiledSaving.source, anchors: compiledSaving.anchors, entryPoints: compiledSaving.entryPoints });
+    const saver = new Actor({ classId: "Saver" });
+    first.invokeEvent("Saver", "onBeginPlay", saver);
+    await vi.waitFor(() => expect(saver.getVariable("Done")).toBe(true));
+
+    // Play 2: a new service on the same storage; Load Game "B", then Get Save Coins.
+    const loading: LogicGraph = { id: "loading", kind: "event", nodes: [node("begin", "flow.event.beginPlay"),
+      node("loadB", "saveGame.loadGame", { "default:slot": "B" }), node("get", "saveGame.getField", field),
+      node("store", "variables.set", { variableName: "Loaded", typeId: "int", implicitSelf: true })], edges: [
+      exec("e1", "begin", "execOut", "loadB"), exec("e2", "loadB", "completed", "store"),
+      { id: "v", sourceNodeId: "get", sourcePinId: "value", targetNodeId: "store", targetPinId: "value" }] };
+    const second = new ScriptHost(services({ saveGame: new SaveGameService({ projectId: "project", definition, storage: disk }) }));
+    const compiledLoading = compileGraph(loading, { registry, assetGuid: "loading" });
+    await second.load({ assetGuid: "loading", classId: "Loader", source: compiledLoading.source, anchors: compiledLoading.anchors, entryPoints: compiledLoading.entryPoints });
+    const loader = new Actor({ classId: "Loader" });
+    second.invokeEvent("Loader", "onBeginPlay", loader);
+    await vi.waitFor(() => expect(loader.getVariable("Loaded")).toBe(222));
+
+    const slotA = new SaveGameService({ projectId: "project", definition, storage: disk });
+    expect(await slotA.loadGame({ slot: "A" })).toMatchObject({ ok: true, value: { slot: "A", sequence: 1 } });
+    expect(slotA.getSaveData()).toEqual({ Coins: 111 });
+  });
+
+  it("stores each save's values as they are when it runs, in call order, even when issued in one tick", async () => {
+    const disk = storage();
+    const service = new SaveGameService({ projectId: "project", definition, storage: disk });
+    const ctx = new ScriptHost(services({ saveGame: service })).createContext(null, 0, 0);
+    // Two saves to different slots in the same tick: both capture when they run, after this tick's last write.
+    ctx.setSaveField("coins", 1, "int", "single");
+    const toA = ctx.saveGame({ slot: "A" });
+    ctx.setSaveField("coins", 2, "int", "single");
+    const toB = ctx.saveGame({ slot: "B" });
+    expect([(await toA).ok, (await toB).ok]).toEqual([true, true]);
+    // The same slot twice: the later call wins and is the newer generation.
+    ctx.setSaveField("coins", 3, "int", "single");
+    const pending = ctx.saveGame({ slot: "A" });
+    await Promise.resolve();
+    ctx.setSaveField("coins", 4, "int", "single");
+    const later = ctx.saveGame({ slot: "A" });
+    expect(await pending).toMatchObject({ ok: true, value: { sequence: 2 } });
+    expect(await later).toMatchObject({ ok: true, value: { sequence: 3 } });
+    const reader = new SaveGameService({ projectId: "project", definition, storage: disk });
+    expect((await reader.loadGame({ slot: "B" })).ok).toBe(true);
+    expect(reader.getSaveData()).toEqual({ Coins: 2 });
+    expect((await reader.loadGame({ slot: "A" })).ok).toBe(true);
+    expect(reader.getSaveData()).toEqual({ Coins: 4 });
   });
 
   it("ends a caller's graph when the caller is destroyed while Save Game writes", async () => {

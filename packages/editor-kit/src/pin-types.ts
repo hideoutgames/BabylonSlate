@@ -67,7 +67,7 @@ const PIN_PICKER_LABEL: Record<string, string> = {
   object: "Object",
   class: "Class",
   asset: "Asset",
-  struct: "Struct",
+  struct: "Structure",
   wildcard: "Wildcard",
   delegate: "Delegate",
 };

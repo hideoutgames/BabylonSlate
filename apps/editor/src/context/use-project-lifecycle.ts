@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type {
   DocumentRef,
   ProjectDocument,
@@ -39,6 +39,7 @@ import type { DocumentService } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
+import type { ProjectWriteLease } from "../services/project-write-admission";
 import type { SourceControlService } from "../services/source-control-service";
 import { loadSelectedTemplateFiles } from "../services/template-service";
 import type {
@@ -50,7 +51,7 @@ import type {
   RecoveryNotice,
 } from "./document-context-types";
 import type { SourceControlSyncService, TransferMonitor } from "../services/source-control-sync";
-import { isTestModeEnabled } from "@haptic/vfs";
+import { isTestModeEnabled, PROJECT_TAKEN_MESSAGE, subscribeProjectTaken } from "@haptic/vfs";
 
 /**
  * Opening or closing a project resets every subsystem, so this lists what
@@ -282,18 +283,35 @@ export function useProjectLifecycle({
       : await ensureEngineExtensionStorage());
   }, [projectService]);
 
+  /**
+   * Runs the open or create half of a project open from the Homepage. One that
+   * fails leaves no project open here, so it also gives up the project it
+   * claimed (on the web, the project's one-tab session lock) instead of keeping
+   * it from every other tab until this one closes.
+   */
+  const releaseIfOpenFails = useCallback(async <T>(open: () => Promise<T>): Promise<T> => {
+    try {
+      return await open();
+    } catch (error) {
+      await projectService.closeProject().catch((release: unknown) => {
+        console.warn("[editor] Could not release a project that failed to open", release);
+      });
+      throw error;
+    }
+  }, [projectService]);
+
   const openProject = useCallback(async (source?: "folder" | "zip") => {
     if (!await documentTransitions.check({ kind: "replace-project" })) return;
     await attachEnginePlugins();
     try {
-      const result = await projectService.openProject(source);
+      const result = await releaseIfOpenFails(() => projectService.openProject(source));
       if (!result) return;
       const { document, layouts } = result;
       await enterEditor(document, layouts);
     } finally {
       setNeedsReconnect(await projectService.needsReconnect());
     }
-  }, [attachEnginePlugins, enterEditor, projectService, documentTransitions, setNeedsReconnect]);
+  }, [attachEnginePlugins, enterEditor, projectService, documentTransitions, releaseIfOpenFails, setNeedsReconnect]);
 
   const createEmptyProject = useCallback(
     async (name: string, options?: CreateProjectOptions): Promise<CreateProjectOutcome> => {
@@ -302,14 +320,14 @@ export function useProjectLifecycle({
       await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts, created } =
-        await projectService.createEmptyProject(name, options, progress);
+        await releaseIfOpenFails(() => projectService.createEmptyProject(name, options, progress));
       // Finished: the create's last step. A picked folder that already held a project created nothing, so it reports none.
       if (created) progress.advance();
       options?.onPhase?.("opening");
       await enterEditor(document, layouts);
       return created ? "created" : "opened";
     },
-    [attachEnginePlugins, enterEditor, projectService, documentTransitions],
+    [attachEnginePlugins, enterEditor, projectService, documentTransitions, releaseIfOpenFails],
   );
 
   const createFromTemplate = useCallback(
@@ -329,19 +347,19 @@ export function useProjectLifecycle({
       await attachEnginePlugins({ reviewExecuteScript: options?.reviewExecuteScript });
       progress.advance();
       const { document, layouts } =
-        await projectService.createFromTemplate({
+        await releaseIfOpenFails(() => projectService.createFromTemplate({
           templateFiles,
           name,
           pickFolder: options?.pickFolder,
           appearance: options?.appearance,
           progress,
-        });
+        }));
       progress.advance();
       options?.onPhase?.("opening");
       await enterEditor(document, layouts);
       return "created";
     },
-    [attachEnginePlugins, enterEditor, projectService, documentTransitions, templatesRef],
+    [attachEnginePlugins, enterEditor, projectService, documentTransitions, releaseIfOpenFails, templatesRef],
   );
 
   const cloneProject = useCallback(
@@ -372,13 +390,13 @@ export function useProjectLifecycle({
       await attachEnginePlugins();
       try {
         const { document, layouts } =
-          await projectService.openListedProject(handle);
+          await releaseIfOpenFails(() => projectService.openListedProject(handle));
         await enterEditor(document, layouts);
       } finally {
         setNeedsReconnect(await projectService.needsReconnect());
       }
     },
-    [attachEnginePlugins, enterEditor, projectService, documentTransitions, setNeedsReconnect],
+    [attachEnginePlugins, enterEditor, projectService, documentTransitions, releaseIfOpenFails, setNeedsReconnect],
   );
 
   const reconnectProject = useCallback(async () => {
@@ -413,6 +431,30 @@ export function useProjectLifecycle({
   }, [bump, projectService]);
 
   /**
+   * Another tab took this project (Open Here). Storage already refuses every
+   * write; here the editor stops each writer and turns read-only, keeping
+   * unsaved edits in memory. Released by the close, which writes nothing.
+   */
+  const takenRef = useRef<{ releaseAuthoring: () => void; writes: ProjectWriteLease } | null>(null);
+  useEffect(() => subscribeProjectTaken((projectId) => {
+    if (takenRef.current || projectService.storagePort.getCurrentFolder()?.id !== projectId) return;
+    takenRef.current = {
+      // Edits stop, and every document shows why.
+      releaseAuthoring: documentService.lockAuthoring(PROJECT_TAKEN_MESSAGE),
+      // Save All, auto-save, layout and camera writes, bakes, imports and plugin writes are refused with the reason.
+      writes: projectService.lockAuthoringWrites(PROJECT_TAKEN_MESSAGE),
+    };
+    cancelDebouncedSave();
+    setAutoSaveStatus(null);
+    // Its journal is the other tab's crash recovery now: records not yet written are dropped.
+    const guid = projectService.guid;
+    if (guid) journalBuffer.abandon(guid);
+    // No pull, push or commit of a project another tab is editing.
+    sourceControlSync.stop();
+    bump();
+  }), [bump, cancelDebouncedSave, documentService, journalBuffer, projectService, setAutoSaveStatus, sourceControlSync]);
+
+  /**
    * `clean`: the close keeps no unsaved work. It writes tabs, dock layouts and
    * panel placements, which Save would have, and returns unsaved work a
    * stopping session left behind (Simulation's Keep Changes) instead of
@@ -421,9 +463,11 @@ export function useProjectLifecycle({
   const shutDownProject = useCallback(async (clean: boolean): Promise<CloseProjectResult> => {
     setAutoSaveStatus(null);
     if (!await documentTransitions.check({ kind: "close-project" })) return { outcome: "refused" };
-    const unsaved = clean ? unsavedProjectWork() : null;
+    const taken = takenRef.current;
+    const unsaved = clean && !taken ? unsavedProjectWork() : null;
     if (unsaved) return unsaved;
-    documentService.assertAuthoringWritable();
+    // A taken project is read-only by design: its close writes nothing and drops what could not be saved.
+    if (!taken) documentService.assertAuthoringWritable();
     // Discarded: never-saved assets end with the project (releasing the folder drops them too).
     if (!clean) projectService.discardUnsavedAssets();
     cancelSceneDocumentLoad();
@@ -442,7 +486,8 @@ export function useProjectLifecycle({
         });
       }
       const guid = projectService.guid;
-      if (guid) {
+      // A taken project's journal belongs to the tab that took it.
+      if (guid && !taken) {
         const derived = await ensureDerived();
         await journalBuffer.clearAfterFlush(guid, () => truncateJournal(derived, guid));
       }
@@ -452,8 +497,14 @@ export function useProjectLifecycle({
       // switch: no Git operation of this project outlives its folder.
       sourceControlSync.stop();
       await sourceControlSync.settled();
+      // Releasing the folder is the close's only storage call, and it writes nothing.
+      if (taken) taken.writes.release();
       await projectService.closeProject();
     });
+    if (taken) {
+      taken.releaseAuthoring();
+      takenRef.current = null;
+    }
     sourceControlRef.current.dispose();
     projectService.setDerivedStorage(null);
     resetDockLayouts();
@@ -510,8 +561,9 @@ export function useProjectLifecycle({
 
   // Unsaved work prompts first: a running session stops only once the user
   // chooses Save All or Discard, so Cancel leaves it running.
+  // A taken project cannot be saved, so Close Project asks nothing and writes nothing.
   const closeProject = useCallback(
-    async (): Promise<CloseProjectResult> => unsavedProjectWork() ?? shutDownProject(true),
+    async (): Promise<CloseProjectResult> => (takenRef.current ? shutDownProject(false) : unsavedProjectWork() ?? shutDownProject(true)),
     [shutDownProject, unsavedProjectWork],
   );
 

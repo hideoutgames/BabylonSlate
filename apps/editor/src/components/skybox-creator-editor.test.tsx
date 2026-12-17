@@ -106,9 +106,25 @@ describe("SkyboxCreatorEditor", () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getByTestId("skybox-creator-create")).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByTestId("skybox-creator-create"));
+    const create = screen.getByTestId("skybox-creator-create");
+    expect(create).toHaveProperty("disabled", true);
+    expect(document.getElementById(create.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Pick a source Texture first.");
+    fireEvent.click(create);
     expect(createAsset).not.toHaveBeenCalled();
+  });
+
+  it("offers Create without a reason once a source Texture is picked", () => {
+    render(
+      <SkyboxCreatorEditor
+        payload={{ ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1" } as unknown as Record<string, unknown>}
+        helperPath="assets/Day.skyboxcreator.hasset"
+        onChange={vi.fn()}
+      />,
+    );
+    const create = screen.getByTestId("skybox-creator-create");
+    expect(create).toHaveProperty("disabled", false);
+    expect(create.getAttribute("aria-describedby")).toBeNull();
+    expect(screen.queryByText("Pick a source Texture first.")).toBeNull();
   });
 
   it("writes six skybox Textures from the picked source", async () => {
@@ -284,6 +300,25 @@ describe("SkyboxCreatorPreview", () => {
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({ sourceTextureGuid: "tex-1", sourcePlacement: null }),
     );
+  });
+
+  it("says why Create is unavailable in the Preview toolbar until a source Texture is picked", () => {
+    const { rerender } = render(
+      <SkyboxCreatorPreview payload={createDefaultSkyboxCreatorPayload() as unknown as Record<string, unknown>} onCreate={() => {}} />,
+    );
+    const create = screen.getByTestId("skybox-creator-create");
+    expect(create).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("skybox-creator-status").textContent).toBe("Pick a source Texture first.");
+    expect(create.getAttribute("aria-describedby")).toBe(screen.getByTestId("skybox-creator-status").id);
+    rerender(
+      <SkyboxCreatorPreview
+        payload={{ ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1" } as unknown as Record<string, unknown>}
+        onCreate={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("skybox-creator-create")).toHaveProperty("disabled", false);
+    expect(screen.getByTestId("skybox-creator-status").textContent).toBe("No Faces Created");
+    expect(screen.getByTestId("skybox-creator-create").getAttribute("aria-describedby")).toBeNull();
   });
 
   it("letterboxes the net to 4 by 3 with square cells in a wide host", () => {

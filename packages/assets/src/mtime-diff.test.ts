@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   MANY_EXTERNAL_CHANGES,
+  applyOwnAssetSetChange,
   classifyExternalChanges,
   diffAssetMtimes,
+  type AssetMtimeMap,
+  type OwnAssetSetChange,
 } from "./mtime-diff";
 
 describe("diffAssetMtimes", () => {
@@ -94,5 +97,27 @@ describe("classifyExternalChanges", () => {
         openDocs: [],
       }).kind,
     ).toBe("reload-project");
+  });
+});
+
+describe("applyOwnAssetSetChange", () => {
+  it.each<[string, AssetMtimeMap, OwnAssetSetChange, AssetMtimeMap]>([
+    ["adds mounted paths", { "assets/a.hasset": 1 }, { added: { "plugins/p/assets/x.hasset": 5, "plugins/p/assets/y.hasset": null }, removed: {} },
+      { "assets/a.hasset": 1, "plugins/p/assets/x.hasset": 5, "plugins/p/assets/y.hasset": null }],
+    ["removes unmounted paths the snapshot holds at the same time", { "assets/a.hasset": 1, "plugins/p/assets/x.hasset": 5 },
+      { added: {}, removed: { "plugins/p/assets/x.hasset": 5 } }, { "assets/a.hasset": 1 }],
+    ["keeps a removed path the snapshot holds at another time", { "plugins/p/assets/x.hasset": 4 },
+      { added: {}, removed: { "plugins/p/assets/x.hasset": 5 } }, { "plugins/p/assets/x.hasset": 4 }],
+    ["keeps an added path the snapshot already holds at another time", { "plugins/p/assets/x.hasset": 4 },
+      { added: { "plugins/p/assets/x.hasset": 6 }, removed: {} }, { "plugins/p/assets/x.hasset": 4 }],
+    ["ignores a removed path the snapshot never held", { "assets/a.hasset": 1 },
+      { added: {}, removed: { "plugins/p/assets/x.hasset": 5 } }, { "assets/a.hasset": 1 }],
+    ["takes a rewritten path's new time when it was unchanged before", { "plugins/p/assets/x.hasset": 5 },
+      { added: { "plugins/p/assets/x.hasset": 9 }, removed: { "plugins/p/assets/x.hasset": 5 } }, { "plugins/p/assets/x.hasset": 9 }],
+    ["keeps a rewritten path that changed outside the editor before", { "plugins/p/assets/x.hasset": 4 },
+      { added: { "plugins/p/assets/x.hasset": 9 }, removed: { "plugins/p/assets/x.hasset": 5 } }, { "plugins/p/assets/x.hasset": 4 }],
+  ])("%s", (_name, snapshot, change, expected) => {
+    applyOwnAssetSetChange(snapshot, change);
+    expect(snapshot).toEqual(expected);
   });
 });

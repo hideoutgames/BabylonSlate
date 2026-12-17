@@ -303,6 +303,8 @@
 .homepage-notice [data-slot="alert-description"],
 .homepage-error [data-slot="alert-description"] {
   flex: 1;
+  /* Wraps beside its buttons instead of pushing them out of the banner. */
+  min-width: 0;
 }
 .homepage-view {
   flex: 1;
@@ -351,6 +353,8 @@
 }
 .homepage-error,
 .homepage-notice {
+  /* The Alert's full width plus these margins would run past the right edge. */
+  width: auto;
   margin: 0 20px 12px;
 }
 

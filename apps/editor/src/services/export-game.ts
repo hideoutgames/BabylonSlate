@@ -69,7 +69,8 @@ import { trustGateFindings, untrustedNodesMessage, type TrustGateFinding } from 
 
 /** The pack entry type the player loads as compiled script code (`packages/exporter` `export-game.ts`, `apps/player` `artifact.ts`). */
 const COMPILED_SCRIPT_EXPORT_TYPE = "CompiledScript";
-import { requireSaveGameDefinition } from "../lib/save-game-catalog";
+import { projectSaveGameDefinitionFrom, requireSaveGameDefinition } from "../lib/save-game-catalog";
+import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
 
 export function assetsFromIndexed(
   list: ReadonlyArray<IndexedAsset>,
@@ -668,6 +669,21 @@ export async function collectAndExportGame(
       defaultDefinitionGuid: isDataTreeAsset(asset.payload) ? asset.payload.defaultDefinitionGuid : null,
       entries, ...(!index ? { invalid: true } : {}) }];
   });
+  // Get and Set Save nodes compile with their field's current type; one naming a deleted field fails the export,
+  // as `saveGame.missing_field` does in the editor.
+  const saveGameDefinition = params.saveGameSettings?.definitionGuid
+    ? projectSaveGameDefinitionFrom(params.payloadByGuid?.(params.saveGameSettings.definitionGuid), typeSchemas)
+    : undefined;
+  if (saveGameDefinition) {
+    for (const doc of [...graphDocs.map((entry) => ({ ...entry, name: params.assets.find((candidate) => candidate.guid === entry.guid)?.name ?? entry.path })), ...embeddedDocs.map((entry) => ({ ...entry, name: entry.className }))]) {
+      const slices = [doc.content, ...Object.values(doc.content.functionGraphs ?? {})];
+      for (const node of slices.flatMap((slice) => slice.nodes)) {
+        const data = (node.data ?? {}) as Record<string, unknown>;
+        const name = missingSaveFieldName(typeof data.__nodeType === "string" ? data.__nodeType : node.type ?? "", data, saveGameDefinition);
+        if (name !== null) return { ok: false, error: `${doc.name}: ${missingSaveFieldMessage(name)}` };
+      }
+    }
+  }
   params.onPhase?.("Compiling");
   const scripts: ScriptBundleEntry[] = [];
   // Code compiles first: graphs read which of its methods are `async`.
@@ -725,6 +741,7 @@ export async function collectAndExportGame(
       stripDevelopmentOnly: !bundleDebugger,
       inputAssets,
       globalEvents,
+      saveGameDefinition,
       dataAssets,
       ...typeSchemas,
       tagRegistry: params.tagRegistry,

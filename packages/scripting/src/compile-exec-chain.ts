@@ -1,7 +1,7 @@
 import { isPureNode } from "./node-registry";
 import { enumSwitchMemberNameFromPinId } from "./enum-switch-pins";
 import { tagCasesConstant, tagCasesOf, tagCasePinId } from "./tags";
-import { GATED_EVENT_TYPE_IDS } from "./compile-events";
+import { GATED_EVENT_TYPE_IDS, jsIdent } from "./compile-events";
 import {
   execSuccessorEdges,
   stripExecSuccessors,
@@ -248,13 +248,21 @@ export function emitExecChain(
       runs = emitStatementNode(s, node, def, {
         continuation: (expression) => { continuation = expression; },
         branch: (expression, truePin, falsePin) => { flow.branch = { expression, truePin, falsePin }; },
-        // An output run between the node's statements, as it reaches it (a latent node's later outputs).
-        runOutput: (expression, pinId) => {
+        // An output run between the node's statements, as it reaches it (a latent node's later outputs), or
+        // started as its own wait that the node's other outputs do not wait for (`forkOutputIf`).
+        runOutput: (expression, pinId, fork) => {
           flow.ranOutputs = true;
           const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
+          const name = fork ? `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}` : undefined;
+          if (name) {
+            s.outputDecls.set(name, `  let ${name};`);
+            emitBody(s, `  ${name} = __latent((function* () {`, anchor);
+          }
           emitBody(s, `  if (${expression}) {`, anchor);
           emitAlong(s, execSuccessorEdges(s.index, node.id, pinId), visited);
           emitBody(s, "  }", anchor);
+          if (name) emitBody(s, "  })());", anchor);
+          return name;
         },
       }).condition;
     }

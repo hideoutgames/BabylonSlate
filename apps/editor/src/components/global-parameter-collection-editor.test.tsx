@@ -101,4 +101,25 @@ describe("Global Parameter Collection editor", () => {
     expect(read()[1]).toMatchObject({ type: "vec4", defaultValue: [0, 0, 0, 1] });
     for (const axis of ["x", "y", "z", "w"]) expect(screen.getByTestId(`property-global-parameter-${second.id}-default-${axis}`)).toBeTruthy();
   });
+
+  it.each([
+    // Script nodes find a parameter by its exact name.
+    ["Heat", 'A parameter named "Heat" already exists.'],
+    ["  ", "Enter a parameter name."],
+    ["x".repeat(65), "Use 64 characters or fewer."],
+  ])("refuses renaming a parameter to %j with its reason", (text, reason) => {
+    const read = renderList([
+      { id: "heat", name: "Heat", type: "float", defaultValue: [1] },
+      { id: "wind", name: "Wind", type: "float", defaultValue: [0] },
+    ]);
+    const name = screen.getByTestId("property-global-parameter-wind-name");
+    fireEvent.change(name, { target: { value: text } });
+    fireEvent.blur(name);
+    expect(read()[1]!.name).toBe("Wind");
+    expect(screen.getByTestId("property-row-global-parameter-wind-name").textContent).toContain(reason);
+    fireEvent.change(name, { target: { value: "Hit/Me:now" } });
+    fireEvent.blur(name);
+    expect(read()[1]!.name).toBe("Hit/Me:now");
+    expect(screen.getByTestId("property-row-global-parameter-wind-name").textContent).not.toContain(reason);
+  });
 });

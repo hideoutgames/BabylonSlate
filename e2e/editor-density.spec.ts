@@ -13,7 +13,11 @@ async function selectContentTiles(
   if ((await mode.getAttribute("aria-label")) === "Cancel Selection") await mode.click();
   await mode.click();
   await expect(mode).toHaveAttribute("aria-label", "Cancel Selection");
-  for (const tile of tiles) await tile.click();
+  // A tile can already be selected (a new asset is selected when created), and a click would then deselect it.
+  for (const tile of tiles) {
+    if ((await tile.getAttribute("data-selected")) !== "true") await tile.click();
+    await expect(tile).toHaveAttribute("data-selected", "true");
+  }
 }
 
 test.describe("Editor density and IA", () => {

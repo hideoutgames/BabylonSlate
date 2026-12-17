@@ -5,6 +5,7 @@ import {
   PaletteColorField,
   TagPicker,
   humanizePropertyLabel,
+  useDraftFlush,
 } from "@haptic/editor-kit";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { Input } from "@haptic/ui/components/input";
@@ -29,6 +30,10 @@ function StringDefault({ value, disabled, onChange, label, testId }: {
   const text = pinDefaultAsString(value);
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
+  // Save All commits text still being typed, as the field's blur would.
+  useDraftFlush(() => {
+    if (!disabled && draft !== null && draft !== text) onChange(draft);
+  });
   return <Input value={draft ?? text} disabled={disabled} aria-label={label} data-testid={testId}
     className="graph-pin-default-input h-8 w-24 min-w-16 text-base"
     onFocus={(event) => { cancelled.current = false; event.currentTarget.select(); }}
@@ -55,6 +60,11 @@ function NumberDefault({ value, integer, disabled, onChange, label, testId, min,
   const number = pinDefaultAsNumber(value);
   const [draft, setDraft] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
+  // Save All commits a number still being typed, as the field's blur would.
+  useDraftFlush(() => {
+    const normalized = draft === null ? null : integer ? Math.trunc(draft) : draft;
+    if (!disabled && normalized !== null && normalized !== number) onChange(normalized);
+  });
   const cancel = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault(); event.stopPropagation();

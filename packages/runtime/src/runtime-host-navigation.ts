@@ -2,7 +2,7 @@ import type { RuntimeNavigation } from "./runtime-navigation";
 import type { ScriptHostServices } from "./script-host";
 
 interface NavigationHostDeps {
-  navigation(): Pick<RuntimeNavigation, "findPath" | "setAgentTarget" | "stopAgent" |
+  navigation(): Pick<RuntimeNavigation, "findPath" | "beginMove" | "stopAgent" |
     "closestNavigablePoint" | "randomPointInRadius" | "addObstacle" | "removeObstacle">;
 }
 
@@ -12,10 +12,7 @@ export function createNavigationHostBindings(deps: NavigationHostDeps): Pick<Scr
   "getRandomPointInRadius" | "addObstacle" | "removeObstacle"> {
   return {
     findPathTo: (from, to) => deps.navigation().findPath(from, to),
-    moveTo: (actor, destination) => {
-      if (!actor) return;
-      deps.navigation().setAgentTarget(actor.guid, destination);
-    },
+    moveTo: (actor, destination, track) => deps.navigation().beginMove(actor?.guid ?? null, destination, track === true),
     stopMovement: (actor) => {
       if (!actor) return;
       deps.navigation().stopAgent(actor.guid);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -217,16 +217,22 @@ function placementFromKey(key: string): SkyboxCreatorSourcePlacement | null {
   return { x, y, width, height, ...(rotation ? { rotation } : {}) };
 }
 
+/** Why Create Skybox Textures is unavailable, shown beside it while it is. */
+const NO_SOURCE_REASON = "Pick a source Texture first.";
+
 function CreateSkyboxButton({
   onClick,
   disabled,
   className,
   variant = "default",
+  describedBy,
 }: {
   onClick: () => void;
   disabled?: boolean;
   className?: string;
   variant?: "default" | "outline";
+  /** The id of the visible text saying why the button is disabled. */
+  describedBy?: string;
 }) {
   return (
     <Button
@@ -234,6 +240,7 @@ function CreateSkyboxButton({
       size="sm"
       variant={variant}
       disabled={disabled}
+      aria-describedby={describedBy}
       className={className ? `${TOOL_ITEM} ${className}` : TOOL_ITEM}
       data-testid="skybox-creator-create"
       onClick={onClick}
@@ -433,6 +440,7 @@ export function SkyboxCreatorPreview({
   const { assetRegistry } = useRegistryState();
   const [pickerOpen, setPickerOpen] = useState(false);
   const created = createdFaceCount(helper);
+  const statusId = useId();
   const netRef = useRef<HTMLDivElement>(null);
   // The 4 x 3 net is an artboard: drag empty space to move it, pinch or wheel to zoom.
   const panZoom = usePanZoomSurface({ content: NET_ARTBOARD, base: "fit", inset: NET_INSET });
@@ -472,11 +480,17 @@ export function SkyboxCreatorPreview({
       data-testid="skybox-creator-preview"
     >
       <ToolbarStrip className="shrink-0 gap-2 py-1">
-        <CreateSkyboxButton disabled={creating || !helper.sourceTextureGuid} onClick={onCreate} />
-        <span className="min-w-0 truncate text-xs text-muted-foreground" data-testid="skybox-creator-status">
+        <CreateSkyboxButton
+          disabled={creating || !helper.sourceTextureGuid}
+          describedBy={creating || !helper.sourceTextureGuid ? statusId : undefined}
+          onClick={onCreate}
+        />
+        <span id={statusId} role="status" className="min-w-0 truncate text-xs text-muted-foreground" data-testid="skybox-creator-status">
           {creating
             ? "Creating Faces…"
-            : created > 0
+            : !helper.sourceTextureGuid
+              ? NO_SOURCE_REASON
+              : created > 0
               ? `${created} of 6 Faces Created`
               : "No Faces Created"}
         </span>
@@ -798,6 +812,8 @@ export function SkyboxCreatorEditor({
     ...identityFor(assets, helper.generatedFaces[key]),
   }));
   const created = createdFaceCount(helper);
+  const createBlocker = busy ? "Creating Faces…" : !helper.sourceTextureGuid ? NO_SOURCE_REASON : null;
+  const createReasonId = useId();
 
   return (
     <div className="flex flex-col" data-testid="skybox-creator-editor">
@@ -829,13 +845,19 @@ export function SkyboxCreatorEditor({
           <PropertyGrid rows={placementRows} />
         </>
       ) : null}
-      <div className="flex px-2 pb-2">
+      <div className="flex flex-col gap-1 px-2 pb-2">
         <CreateSkyboxButton
-          className="flex-1"
+          className="w-full"
           variant="outline"
           disabled={busy || !helper.sourceTextureGuid}
+          describedBy={createBlocker ? createReasonId : undefined}
           onClick={() => void create()}
         />
+        {createBlocker ? (
+          <p id={createReasonId} role="status" className="text-xs text-muted-foreground">
+            {createBlocker}
+          </p>
+        ) : null}
       </div>
       <PropertySectionTitle
         aside={

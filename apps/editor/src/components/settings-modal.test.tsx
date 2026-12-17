@@ -328,6 +328,19 @@ it("hides unrelated settings when search has no matching section", () => {
   expect(screen.getByTestId("settings-compile-on-save")).toBeTruthy();
 });
 
+it.each([
+  // "snap" is only part of the hidden keyword "snapshot": the snap rows match, the Debugger page does not.
+  ["snap", false],
+  // A whole hidden keyword (the trace console command) and the page's own name still find it.
+  ["snapshot", true],
+  ["htrace", true],
+  ["debug", true],
+])("lists the Debugger page for %s only when the query names it: %s", (query, listed) => {
+  render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value: query } });
+  expect(screen.queryAllByRole("button", { name: /^Debugger/ }).length > 0).toBe(listed);
+});
+
 it.each(["project", "engine"] as const)("holds rendering updates only while %s settings are open", (scope) => {
   const view = render(<SettingsModal open onOpenChange={() => {}} scope={scope} />);
   expect(renderingUpdatesHeld()).toBe(true);

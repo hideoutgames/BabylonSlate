@@ -16,6 +16,7 @@ Double-tap a Material Instance to open it.
 
 - **Preview**: the instance on a shape, with the same shape choices as a Material.
 - **Inspector**: the **Parent** and one row for each parameter the parent exposes.
+- **Compiler Results**: a warning for each override the instance cannot use, because the parent has no parameter of that name or its parameter is of another type (a Float override of a Color parameter, say). These are the overrides **Remove Unused** clears.
 
 ## Settings
 
@@ -23,7 +24,7 @@ Double-tap a Material Instance to open it.
 | --- | --- |
 | Parent | A Material or another Material Instance. |
 | Parameters | One row per parameter, showing the inherited value. Edit a row to override it; the row is marked **Overridden**. Reset it, or set it back to the parent's value, to inherit again. |
-| Remove Unused | Appears when the instance overrides parameters the parent no longer has. It clears those overrides. |
+| Remove Unused | Appears when the instance overrides parameters the parent no longer has, or has with another type. It clears those overrides. |
 
 ## Notes
 

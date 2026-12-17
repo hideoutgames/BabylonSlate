@@ -162,6 +162,8 @@ export interface RegistryHost extends Pick<
   writeThumbnail(assetGuid: string, bytes: Uint8Array): Promise<void>;
   /** Tell the own-write listener, if any. */
   reportOwnWrite(write: OwnAssetWrite): void;
+  /** Tell the own set-change listener, if any, that these entries left and joined the index (a move is both). */
+  reportOwnSetChange(removed: readonly IndexedAsset[], added: readonly IndexedAsset[]): void;
   runImport(...args: Parameters<ImportRunner>): ReturnType<ImportRunner>;
   changed(): void;
   addKnownFolder(path: string): void;
@@ -179,6 +181,14 @@ export interface RegistryHost extends Pick<
     locator?: AssetSourceLocator,
   ): IndexedAsset;
   indexCreatedHeader(rootId: string, path: string, header: HassetHeader, mtime?: number | null): IndexedAsset;
+  /** Index a file a root scan found: what is on disk already, so never reported as the registry's own change. */
+  indexScannedHeader(
+    rootId: string,
+    path: string,
+    header: HassetHeader,
+    mtime: number | null,
+    locator?: AssetSourceLocator,
+  ): IndexedAsset;
   repathGuidConflicts(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;
   getRootOrThrow(rootId: string): ContentRoot;

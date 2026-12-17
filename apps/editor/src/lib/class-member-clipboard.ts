@@ -40,7 +40,7 @@ import {
 import { withoutAutoDisabled } from "./graph-node-states";
 import { eventNameKeys, freeCustomEventName } from "./custom-event-names";
 import { customEventsFromGraph } from "./overridable-functions";
-import { defaultPrefabComponents, nextPrefabComponentId } from "./prefab-preview";
+import { nextPrefabComponentId } from "./prefab-preview";
 
 type GraphNode = SerializedGraph["nodes"][number];
 type GraphEdge = SerializedGraph["edges"][number];
@@ -605,10 +605,9 @@ function declaredMembers(graph: SerializedGraph | undefined, kind: GraphClassMem
 }
 
 /**
- * The target's component tree. `local` is what the Class authors; a Class that
- * never authored any and inherits none shows the starter box (a SceneLayerActor
- * shows none), which a new component must not displace. `components` adds the
- * inherited ones, whose ids a copy must not take.
+ * The target's component tree. `local` is what the Class authors (none when it
+ * never authored any). `components` adds the inherited ones, whose ids a copy
+ * must not take.
  */
 function componentTarget(options: ClassMemberPasteOptions): {
   local: SerializedComponent[];
@@ -619,8 +618,7 @@ function componentTarget(options: ClassMemberPasteOptions): {
   const authored = options.graph.components;
   const parentOf = options.eventOptions?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
   const overlay = walkAncestry(options.eventOptions?.parentClass ?? null, parentOf).includes("SceneLayerActor");
-  const lineageAuthored = (options.ancestors ?? []).some((ancestor) => Array.isArray(ancestor.graph.components));
-  const local = Array.isArray(authored) ? authored : lineageAuthored ? [] : defaultPrefabComponents(overlay ? "2d" : "3d");
+  const local = Array.isArray(authored) ? authored : [];
   return {
     local,
     components: [...inherited, ...local],

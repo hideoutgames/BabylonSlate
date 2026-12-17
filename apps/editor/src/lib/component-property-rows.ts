@@ -18,6 +18,7 @@ import {
   type EngineComponentClassId,
   type SerializedComponent,
 } from "@haptic/core";
+import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { MODEL_MATERIALS_PICKER_VALUE } from "./mesh-material-properties";
 import {
   ENGINE_BASE_CLASS_IDS,
@@ -205,20 +206,24 @@ export function componentPropertySections(
   const family = siblings.some((entry) => entry.id === component.id) ? siblings : [...siblings, component];
   const container = componentPaddingPropertyRows(actorId, component, update, context.componentClipping?.(actorId, component), context.elementSizeToContent?.(actorId, component), family);
   const boxContainer = !overlaySlotParentClassUsesPadding(component.classId);
+  // Every row Resets to its engine default (`defaultComponentAuthoringProperties`) unless its builder set one; an
+  // instance of a Class then Resets to the Class's value instead (`applyPrefabPropertyDefaults`).
+  const engineDefaults = defaultComponentAuthoringProperties(component.classId, context.physicsWorld, context.viewportMode);
+  const withDefaults = (rows: PropertyRow[]) => withPropertyDefaults(rows, component.classId, engineDefaults, true);
   return {
-    layout: [
+    layout: withDefaults([
       ...componentSlotPropertyRows(actorId, component, family, update),
       ...componentSizeLimitPropertyRows(actorId, component, family, update),
       ...(boxContainer ? [] : container),
-    ],
-    own: [
+    ]),
+    own: withDefaults([
       // An axis a slot sizes shows its laid-out size, disabled (a Fill text's wraps, a Fill control's Width and Height).
       ...withComponentLayoutAxes(builderFor(component.classId)(actorId, component, update, context), actorId, component, context.componentLayoutAxes?.(actorId, component)),
       ...(boxContainer ? container : []),
       // A 2D component's Visibility (`overlay-visibility.ts`) ends its own rows.
       ...(isOverlayVisibilityComponentClass(component.classId) ? [overlayVisibilityRow(`${actorId}-${component.id}-visibility`, [overlayComponentVisibility(component)],
         (state) => update("visibility", storedOverlayVisibility(state)))] : []),
-    ],
+    ]),
   };
 }
 
@@ -308,6 +313,7 @@ const MARGIN_ROW_PROPERTY_KEYS: Record<string, readonly string[]> = {
   nineSliceMargin: ["marginLeft", "marginTop", "marginRight", "marginBottom"],
   padding: ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"],
   inset: ["insetLeft", "insetTop", "insetRight", "insetBottom"],
+  slotPadding: ["slotPaddingLeft", "slotPaddingTop", "slotPaddingRight", "slotPaddingBottom"],
 };
 
 /** Point Details Reset at the Class prefab value for a sourced instance row. */
@@ -315,10 +321,24 @@ export function applyPrefabPropertyDefaults(
   rows: PropertyRow[],
   prefab: SerializedComponent | undefined,
 ): PropertyRow[] {
-  if (!prefab) return rows;
+  return prefab ? withPropertyDefaults(rows, prefab.classId, prefab.properties, false) : rows;
+}
+
+/**
+ * Point each row's Reset at the stored value of the property its id ends with (`-<key>`), from `properties` in the
+ * component's stored form. `fillOnly` keeps a default the row builder set itself.
+ */
+function withPropertyDefaults(
+  rows: PropertyRow[],
+  classId: string,
+  properties: Record<string, unknown>,
+  fillOnly: boolean,
+): PropertyRow[] {
   // Save Game rows end in user variable names, not property keys.
-  if (prefab.classId === "SaveGameComponent") return rows;
+  if (classId === "SaveGameComponent") return rows;
+  const prefab = { classId, properties };
   return rows.map((row) => {
+    if (fillOnly && (row as { defaultValue?: unknown }).defaultValue !== undefined) return row;
     if (row.kind === "margin") {
       // A four-sided row edits four properties; slot and container padding live in one object property instead.
       const suffix = row.id.endsWith("-slot-padding") ? null : row.id.slice(row.id.lastIndexOf("-") + 1);
@@ -361,8 +381,28 @@ export function applyPrefabPropertyDefaults(
       ) {
         return { ...row, defaultValue: MODEL_MATERIALS_PICKER_VALUE } as PropertyRow;
       }
-      return { ...row, defaultValue: prefab.properties[key] } as PropertyRow;
+      const defaultValue = rowFormDefault(row, prefab.properties[key]);
+      return defaultValue === undefined ? row : { ...row, defaultValue } as PropertyRow;
     }
     return row;
   });
+}
+
+/**
+ * A stored property value as the row's Reset target, in the form the row shows: a `{ x, y, z }` vector as a vector
+ * row's axes, an empty asset guid as None. Undefined when the row shows the property in another form (a Generate enum
+ * over a stored boolean, a color row over a hex string), so Reset never writes a value the row cannot show.
+ */
+function rowFormDefault(row: PropertyRow, value: unknown): unknown {
+  if (value === undefined) return undefined;
+  if (row.kind === "asset") return typeof value === "string" || value === null ? value || null : undefined;
+  if (row.kind === "vector3" && value && typeof value === "object" && !Array.isArray(value)) {
+    const { x, y, z } = value as { x?: unknown; y?: unknown; z?: unknown };
+    if (typeof x !== "number" || typeof y !== "number" || typeof z !== "number") return undefined;
+    return [x, y, z];
+  }
+  const shown = row.value as unknown;
+  if (shown === null || shown === undefined) return value;
+  if (Array.isArray(shown)) return Array.isArray(value) && value.length === shown.length ? value : undefined;
+  return typeof value === typeof shown ? value : undefined;
 }

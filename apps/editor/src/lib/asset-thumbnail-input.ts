@@ -206,11 +206,8 @@ export async function prepareAssetThumbnailInput(
     }
     const content = await readDocument(asset);
     if (!current() || !content) return null;
-    const local = Array.isArray(content.components)
-      ? content.components as SerializedComponent[]
-      : ancestors.length > 0
-        ? []
-        : prefabComponentsFromGraph(null, overlay ? "2d" : "3d");
+    // A Class that never authored components adds none, as Play spawns none.
+    const local = prefabComponentsFromGraph(content as { components?: SerializedComponent[] });
     // The thumbnail shows a placed copy: the lineage's Root Scale is baked in, as in every template.
     const merged = mergePrefabComponents(ancestors, local);
     const components = overlay ? merged : applyRootScaleToComponents(merged, resolveRootScale(

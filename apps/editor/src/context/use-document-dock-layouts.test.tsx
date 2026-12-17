@@ -1,12 +1,14 @@
 import { useEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { DockviewReact, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
+import { createDockview, DockviewReact, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import { createDefaultScene } from "@haptic/core";
 import { engineSettingsSchema, type createAppSettingsStore } from "@haptic/vfs";
 import { DocumentService } from "../services/document-service";
 import type { ProjectService } from "../services/project-service";
 import { useDocumentDockLayouts } from "./use-document-dock-layouts";
+import { createDefaultLayoutForKind } from "../shell/default-layout";
+import { listDockWindows } from "../shell/window-catalog";
 
 // Focus closes the windows it does not keep and leaving it restores the layout from before. The Viewport is open in
 // both layouts: its React content owns the scene's canvas and engine, so remounting it reloads the scene and drops a
@@ -42,7 +44,7 @@ async function mountSceneDock(size: [number, number] = [1200, 800]) {
     layouts = useDocumentDockLayouts({ documentService, projectService: project, settingsStore, bump: () => {} });
     return (
       <DockviewReact
-        components={{ window: Window }}
+        components={{ window: Window, ...Object.fromEntries(listDockWindows("scene").map((def) => [def.component, Window])) }}
         onReady={({ api }) => {
           dock = api;
           api.layout(...size);
@@ -93,5 +95,102 @@ describe("Saving a dock layout", () => {
     documentService.setLayout(id, { sceneMode: "design", design: stored });
     act(() => layouts().captureLayoutForId(id));
     expect(documentService.getDocument(id)?.layout?.design).toEqual(stored);
+  });
+});
+
+describe("Reset Layout", () => {
+  /** A Scene layout a tester saved after showing the Outliner again: a column of its own, the Inspector 97 px wide. */
+  const squeezed = {
+    grid: {
+      root: {
+        type: "branch",
+        data: [
+          { type: "leaf", data: { views: ["scene-assets"], activeView: "scene-assets", id: "9" }, size: 243 },
+          {
+            type: "branch",
+            data: [
+              {
+                type: "branch",
+                data: [
+                  { type: "leaf", data: { views: ["scene-outliner"], activeView: "scene-outliner", id: "21" }, size: 237.66666666666669 },
+                  { type: "leaf", data: { views: ["viewport"], activeView: "viewport", id: "1" }, size: 970.0000000000001 },
+                  { type: "leaf", data: { views: ["scene-details"], activeView: "scene-details", id: "10" }, size: 97.33333333333333 },
+                ],
+                size: 489,
+              },
+              { type: "leaf", data: { views: ["output-log", "compiler-results"], activeView: "compiler-results", id: "5" }, size: 153 },
+            ],
+            size: 1313,
+          },
+        ],
+        size: 646,
+      },
+      width: 1560,
+      height: 646,
+      orientation: "HORIZONTAL",
+    },
+    panels: Object.fromEntries(
+      ["scene-assets", "viewport", "scene-details", "output-log", "compiler-results", "scene-outliner"].map((id) => [id, { id, contentComponent: id, title: id }]),
+    ),
+  };
+
+  type Shape = { type: string; size: number; views?: string[]; data?: Shape[] };
+  /** A grid's splits, windows and sizes, without the group ids Dockview numbers as it goes. */
+  function shape(node: { type: string; size: number; data: unknown }): Shape {
+    return node.type === "leaf"
+      ? { type: "leaf", size: Math.round(node.size), views: (node.data as { views: string[] }).views }
+      : { type: "branch", size: Math.round(node.size), data: (node.data as Array<{ type: string; size: number; data: unknown }>).map(shape) };
+  }
+
+  /** The grid a new Scene document gets at `width` × `height`. */
+  function defaultSceneGrid(width: number, height: number): Shape {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const api = createDockview(host, { createComponent: () => ({ element: document.createElement("div"), init() {} }) });
+    try {
+      api.layout(width, height);
+      createDefaultLayoutForKind(api, "scene", { sceneMode: "design" });
+      return shape(api.toJSON().grid.root as never);
+    } finally {
+      api.dispose();
+      host.remove();
+    }
+  }
+
+  it("lays the active Scene's dock out as a new Scene's, keeping the Viewport mounted, and forgets where its hidden windows were", async () => {
+    const { dock, layouts, documentService, id, lifecycle } = await mountSceneDock([1560, 646]);
+    act(() => dock().fromJSON(squeezed as never, { reuseExistingPanels: true }));
+    const viewportPanel = dock().getPanel("viewport");
+    documentService.setPanelPlacement(id, "design:breakpoints", { referencePanelId: "scene-outliner", direction: "left" });
+    documentService.setPanelPlacement(id, "landscape:landscape-outliner", { referencePanelId: "viewport", direction: "left" });
+    lifecycle.length = 0;
+
+    act(() => layouts().resetDockLayout());
+
+    expect(shape(dock().toJSON().grid.root as never)).toEqual(defaultSceneGrid(1560, 646));
+    expect(dock().getPanel("viewport")).toBe(viewportPanel);
+    expect(lifecycle).not.toContain("unmount viewport");
+    expect(Object.keys(documentService.getPanelPlacements(id))).not.toContain("design:breakpoints");
+    expect(documentService.getPanelPlacements(id)["landscape:landscape-outliner"]).toEqual({ referencePanelId: "viewport", direction: "left" });
+  });
+
+  it("leaves another open document's dock as it is", async () => {
+    const { dock, layouts, documentService, id } = await mountSceneDock([1560, 646]);
+    // One Scene is open at a time: the other document is a Class.
+    const otherId = await documentService.openDocument(project, { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const other = createDockview(host, { createComponent: () => ({ element: document.createElement("div"), init() {} }) });
+    other.layout(1560, 646);
+    other.fromJSON(squeezed as never);
+    act(() => layouts().registerDockviewApi(otherId, other));
+    const before = JSON.stringify(other.toJSON());
+    // The first document is active again; its dock resets, the other's keeps the squeezed layout.
+    documentService.setActiveDocument(id);
+    act(() => layouts().resetDockLayout());
+    expect(JSON.parse(JSON.stringify(other.toJSON()))).toEqual(JSON.parse(before));
+    expect(shape(dock().toJSON().grid.root as never)).toEqual(defaultSceneGrid(1560, 646));
+    other.dispose();
+    host.remove();
   });
 });

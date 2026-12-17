@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, resolvedOverlayActorSlot, type SerializedComponent } from "@haptic/core";
-import { addedComponentPlacement, componentSlotUnder, placeIntoContainer, selectedPlaceContainer } from "./add-into-container";
+import { createActor, createDefaultScene, resolveOverlayLayout, resolvedOverlayActorSlot, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { addedComponentPlacement, componentPropertiesUnder, componentSlotUnder, placeIntoContainer, selectedPlaceContainer } from "./add-into-container";
 import { placeActorsForHost, spawnPlacedActor } from "./place-actors";
 
 const component = (id: string, classId: string, extra: Partial<SerializedComponent> = {}): SerializedComponent => ({
@@ -96,6 +96,63 @@ describe("placeIntoContainer", () => {
     const taken = { ...layerActor("a", [component("a-c", "2DTextComponent")], "grid"), layoutSlot: { row: 0, column: 0 } };
     const placed = placeIntoContainer([grid, taken], [spawn("2d-text", "actor-2"), spawn("2d-button", "actor-3")], grid);
     expect(placed.map((actor) => [actor.layoutSlot?.row ?? 0, actor.layoutSlot?.column ?? 0])).toEqual([[0, 1], [1, 0]]);
+  });
+});
+
+describe("placeIntoContainer into a 2D Scroll Box", () => {
+  const scrollBox = (scrollAxis?: string) =>
+    layerActor("scroll", [component("scroll-c", "2DScrollBoxComponent", { properties: scrollAxis ? { scrollAxis } : {} })]);
+  const sizeOf = (actor: SerializedActor) => {
+    const { widthMode, heightMode, width, height } = actor.components[0]!.properties;
+    return { widthMode, heightMode, width, height };
+  };
+
+  it.each([
+    ["a 2D Vertical Box in a vertical Scroll Box to Content height", undefined, "2d-vertical-box", { widthMode: "fixed", heightMode: "content", width: 400, height: 400 }],
+    ["a 2D Horizontal Box in a horizontal Scroll Box to Content width", "horizontal", "2d-horizontal-box", { widthMode: "content", heightMode: "fixed", width: 400, height: 400 }],
+    ["a 2D Wrap Box in a Scroll Box scrolling both ways to Content width and height", "both", "2d-wrap-box", { widthMode: "content", heightMode: "content", width: 400, height: 400 }],
+  ])("sizes %s, keeping the other axis", (_label, scrollAxis, placed, size) => {
+    const scroll = scrollBox(scrollAxis);
+    const [box] = placeIntoContainer([scroll], [spawn(placed, "actor-2")], scroll);
+    expect(sizeOf(box!)).toEqual(size);
+  });
+
+  it("leaves a 2D Text placed into a Scroll Box as it spawns", () => {
+    const scroll = scrollBox();
+    const text = spawn("2d-text", "actor-2");
+    const [placed] = placeIntoContainer([scroll], [text], scroll);
+    expect(placed!.components).toEqual(text.components);
+  });
+
+  it("keeps a box placed into a Vertical Box at its Fixed size", () => {
+    const outer = layerActor("outer", [component("outer-c", "2DVerticalBoxComponent")]);
+    const [box] = placeIntoContainer([outer], [spawn("2d-vertical-box", "actor-2")], outer);
+    expect(sizeOf(box!)).toEqual({ widthMode: "fixed", heightMode: "fixed", width: 400, height: 400 });
+  });
+
+  it("gives the Scroll Box a scroll range once the placed box's children run past its height", () => {
+    const scroll = scrollBox();
+    const [list] = placeIntoContainer([scroll], [spawn("2d-vertical-box", "list")], scroll);
+    const rows = placeIntoContainer([scroll, list!], ["a", "b", "c", "d", "e", "f"].map((id) => spawn("2d-material", id)), list!);
+    const result = resolveOverlayLayout([scroll, list!, ...rows]);
+    // Six 100 pixel rows in a 400 pixel window.
+    expect(result.entries.get("scroll/scroll-c")!.scroll).toMatchObject({ maxY: 200 });
+  });
+});
+
+describe("componentPropertiesUnder", () => {
+  const vertical = { widthMode: "fixed", heightMode: "fixed", width: 400, height: 400 };
+  it.each([
+    ["a Vertical Box under a vertical Scroll Box", "2DVerticalBoxComponent", component("s", "2DScrollBoxComponent"), { ...vertical, heightMode: "content" }],
+    ["a Horizontal Box under a horizontal Scroll Box", "2DHorizontalBoxComponent", component("s", "2DScrollBoxComponent", { properties: { scrollAxis: "horizontal" } }), { ...vertical, widthMode: "content" }],
+    ["a Vertical Box under a Vertical Box", "2DVerticalBoxComponent", component("v", "2DVerticalBoxComponent"), vertical],
+    ["a Vertical Box at the root", "2DVerticalBoxComponent", undefined, vertical],
+  ])("sizes %s", (_label, classId, parent, expected) => {
+    expect(componentPropertiesUnder(classId, vertical, parent)).toEqual(expected);
+  });
+
+  it("leaves a 2D Text under a Scroll Box as it is", () => {
+    expect(componentPropertiesUnder("2DTextComponent", { text: "Hi" }, component("s", "2DScrollBoxComponent"))).toEqual({ text: "Hi" });
   });
 });
 

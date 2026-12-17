@@ -19,7 +19,7 @@ Open the asset. The **Bindings** window lists its controls; the **Inspector** ed
 2. Pick the control from its list. For a key, you can tap **Listen** and press it instead; <kbd>Esc</kbd> cancels. A binding on <kbd>Esc</kbd> works in packaged games and Preview Build only: in **Play** and **Simulate**, <kbd>Esc</kbd> stops the game ([Stop with Esc](../debugging/index.md#stop-with-esc)).
 3. Add more controls as needed. Any of them can trigger the input.
 
-For an Input Axis, set **Value** to **1D · Number** or **2D · X and Y**. **Add Preset** adds **WASD**, **Arrow Keys**, **Left Stick** or **Right Stick** in one step.
+For an Input Axis, set **Value** to **1D · Number** or **2D · X And Y**. **Add Preset** adds a set of controls in one step and keeps the **Value**: a 1D axis offers **A / D**, **Left / Right Arrows** and **Left Stick X**; a 2D axis offers **WASD**, **Arrow Keys**, **Left Stick** and **Right Stick**.
 
 | Setting | Description |
 | --- | --- |
@@ -39,7 +39,7 @@ For an Input Axis, set **Value** to **1D · Number** or **2D · X and Y**. **Add
 
 ## Respond to input in a graph
 
-In **Add Node**, the **Input** category has [Event Input Action](../scripting/class/event-input-action.md), [Event Input Axis](../scripting/class/event-input-axis.md) and an **Event** entry for each Input asset in the project, such as **Event Jump**.
+In **Add Node**, the **Input** category has [Event Input Action](../scripting/class/event-input-action.md), [Event Input Axis](../scripting/class/event-input-axis.md) and an **Event** entry for each Input asset in the project, such as **Event Jump**. When two Input assets share a name, their entries, and the Input dropdowns on nodes, show each one's folder after the name, such as **Event Jump · assets/Player**, and typing the folder finds it.
 
 | Pin | Runs or returns |
 | --- | --- |

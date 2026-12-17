@@ -39,6 +39,34 @@ const DEVICES: Array<{ id: InputDevice; label: string }> = [
   { id: "touch", label: "Touch" },
 ];
 
+type PresetBinding = Omit<Binding, "id">;
+/** A pair of keys: the first reads -1, the second +1, on `component` for a 2D axis. */
+const keyPair = (negative: string, positive: string, component?: "x" | "y"): PresetBinding[] =>
+  [negative, positive].map((code, index) => ({
+    device: "key", code, ...(component ? { component } : {}), digitalValue: index === 0 ? -1 : 1,
+  }));
+/** A gamepad stick axis (`0:<index>`); a 2D axis's Y reads up as positive, so it is inverted. */
+const stickAxis = (index: number, component?: "x" | "y"): PresetBinding => ({
+  device: "gamepadAxis", code: `0:${index}`, ...(component ? { component, deadZone: 0.15, invert: component === "y" } : { deadZone: 0.15 }),
+});
+
+/** Add Preset per Value: each writes controls for that Value, so no preset changes it. */
+const AXIS_PRESETS: Record<"1d" | "2d", Array<{ id: string; label: string; description?: string; bindings: () => PresetBinding[] }>> = {
+  "1d": [
+    { id: "ad", label: "A / D", bindings: () => keyPair("KeyA", "KeyD") },
+    { id: "arrows", label: "Left / Right Arrows", bindings: () => keyPair("ArrowLeft", "ArrowRight") },
+    { id: "left-x", label: "Left Stick X", bindings: () => [stickAxis(0)] },
+  ],
+  "2d": [
+    { id: "wasd", label: "WASD", description: "Two-dimensional keyboard movement",
+      bindings: () => [...keyPair("KeyA", "KeyD", "x"), ...keyPair("KeyS", "KeyW", "y")] },
+    { id: "arrows", label: "Arrow Keys", description: "Two-dimensional keyboard movement",
+      bindings: () => [...keyPair("ArrowLeft", "ArrowRight", "x"), ...keyPair("ArrowDown", "ArrowUp", "y")] },
+    { id: "left", label: "Left Stick", bindings: () => [stickAxis(0, "x"), stickAxis(1, "y")] },
+    { id: "right", label: "Right Stick", bindings: () => [stickAxis(2, "x"), stickAxis(3, "y")] },
+  ],
+};
+
 function useInputDocument() {
   const { documentId } = useDocumentWorkspace();
   const { applyAssetDocumentChange } = useDocumentActions();
@@ -150,47 +178,15 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
           {isAxis && (
             <SearchDropdown
               title="Add Preset"
-              items={[
-                {
-                  id: "wasd",
-                  label: "WASD",
-                  description: "Two-dimensional keyboard movement",
-                },
-                {
-                  id: "arrows",
-                  label: "Arrow Keys",
-                  description: "Two-dimensional keyboard movement",
-                },
-                { id: "left", label: "Left Stick" },
-                { id: "right", label: "Right Stick" },
-              ]}
-              onSelect={(preset) => {
-                const keys =
-                  preset === "wasd"
-                    ? ["KeyA", "KeyD", "KeyS", "KeyW"]
-                    : ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"];
-                const bindings: Binding[] =
-                  preset === "left" || preset === "right"
-                    ? [0, 1].map((index) => ({
-                        id: crypto.randomUUID(),
-                        device: "gamepadAxis",
-                        code: `0:${(preset === "right" ? 2 : 0) + index}`,
-                        component: index === 0 ? "x" : "y",
-                        deadZone: 0.15,
-                        invert: index === 1,
-                      }))
-                    : keys.map((code, index) => ({
-                        id: crypto.randomUUID(),
-                        device: "key",
-                        code,
-                        component: index < 2 ? "x" : "y",
-                        digitalValue: index % 2 === 0 ? -1 : 1,
-                      }));
-                commit({
-                  ...asset,
-                  valueType: "2d",
-                  bindings: [...asset.bindings, ...bindings],
-                });
+              items={AXIS_PRESETS[asset.valueType === "2d" ? "2d" : "1d"].map(({ id, label, description }) => ({
+                id, label, ...(description ? { description } : {}),
+              }))}
+              onSelect={(id) => {
+                const preset = AXIS_PRESETS[asset.valueType === "2d" ? "2d" : "1d"].find((entry) => entry.id === id);
+                if (!preset) return;
+                // A preset only adds controls; the Value stays as it is.
+                const bindings: Binding[] = preset.bindings().map((binding) => ({ id: crypto.randomUUID(), ...binding }));
+                commit({ ...asset, bindings: [...asset.bindings, ...bindings] });
                 select(bindings[0]?.id ?? null);
               }}
             >
@@ -415,6 +411,7 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
       id: "scale",
       kind: "number",
       label: digital ? "Value When Held" : "Scale",
+      description: "A negative value moves in the opposite direction.",
       value: digital ? (binding.digitalValue ?? 1) : (binding.scale ?? 1),
       onChange: (value) =>
         patch(
@@ -429,6 +426,7 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
           id: "deadZone",
           kind: "number",
           label: "Dead Zone",
+          description: "Ignores small stick movements.",
           value: binding.deadZone ?? 0,
           min: 0,
           max: 1,
@@ -459,11 +457,11 @@ export function InputBindingDetailsPanel(_props: IDockviewPanelProps) {
             This control needs no additional settings.
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          {isAxis
-            ? "Negative values move in the opposite direction. Dead zone ignores small stick movements."
-            : "Controls are alternatives: holding any one keeps the action active."}
-        </p>
+        {!isAxis && (
+          <p className="text-xs text-muted-foreground">
+            Controls are alternatives: holding any one keeps the action active.
+          </p>
+        )}
       </div>
     </PanelFrame>
   );

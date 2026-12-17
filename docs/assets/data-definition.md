@@ -23,7 +23,7 @@ Double-tap a Data Definition to open it.
 
 | Setting | Description |
 | --- | --- |
-| Name | The field's name. |
+| Name | The field's name. It cannot be empty or the same as another field's name (capitals count); a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
 | Type | The kind of value the field holds, such as **Bool**, **Int**, **Float**, **String**, **Tag**, **Vector3**, **Color**, **Class**, **Asset** or **Enum**. See [Pin Types](../scripting/pin-types.md). A field can also be another **Data Definition**, or a built-in range or curve: **Int Range**, **Float Range**, **Vector2 Range**, **Vector Range**, **Rotator Range**, **Float Curve**, **Vector Curve** or **Color Curve**. |
 | Container | **Single**, **Array** or **Map**. A Map also asks for a **Key Type**. |
 | Class Type, Enum Type, Data Definition Type, Asset Type | Narrows a class, enum, record or asset field. **Data Definition Type** also lists the built-in ranges and curves. **Asset Type** defaults to **Any Asset**. |

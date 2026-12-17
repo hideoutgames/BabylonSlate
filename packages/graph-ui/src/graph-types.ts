@@ -47,6 +47,11 @@ export type SerializedPin = {
    * then retypes the pin to. The canvas only keeps it with the pin.
    */
   accepts?: Array<{ kind: string; [key: string]: unknown }>;
+  /**
+   * Further types a host's connection rule may let this output wire into, which the host then
+   * retypes the node to. The canvas only keeps it with the pin.
+   */
+  produces?: Array<{ kind: string; [key: string]: unknown }>;
 };
 
 export type GraphEdge = SerializedGraph["edges"][number];
