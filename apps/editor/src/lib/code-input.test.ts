@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, type InputAssetDefinition, type SerializedActor } from "@haptic/core";
@@ -11,6 +10,7 @@ import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { loadCodeTools } from "./code-tools";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
 import { featureTestCodeInputSource } from "./feature-test/code";
+import { docsCodeBlock } from "../testing/code-docs-examples";
 
 /**
  * Input in Code (`Engine.Input`): each binding runs as the Event Input node of a graph Class does on the same input,
@@ -493,8 +493,7 @@ describe("input references when Code compiles", () => {
 
 describe("the Classes in Code page's Input section", () => {
   it("compiles and runs its example", async () => {
-    const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
-    const example = /### Input in code[\s\S]*?```ts\n([\s\S]*?)```/.exec(page)![1]!
+    const example = docsCodeBlock("scripting/code.md › Input in code › 1")
       .replaceAll("assets/Jump.input.hasset#4b1e…", JUMP).replaceAll("assets/Move.input.hasset#77aa…", MOVE);
     const bundles = await codeBundles([{ name: "Runner", source: `export default class Runner extends Actor {\n${example}\n}\n` }]);
     const logs = await play(bundles, "Runner", [[key("Space", "down"), key("KeyD", "down")], [], [key("Space", "up")]]);

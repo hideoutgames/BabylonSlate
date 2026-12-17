@@ -4,7 +4,6 @@
  * plays the Code class and the equivalent graph Class (the component-bound event node wired to a Log) in the same
  * setup, and compares what both observe.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import {
@@ -18,6 +17,7 @@ import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeHeaderMeta } from "./code-compile";
 import { loadCodeTools } from "./code-tools";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { docsCodeBlock } from "../testing/code-docs-examples";
 
 type CodeDoc = { name: string; parent: string; source: string };
 
@@ -276,8 +276,7 @@ describe("component events in Code: collider events at run time, beside a graph 
   });
 
   it("runs the Classes in Code page's example as it says", async () => {
-    const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
-    const example = /## Component events[\s\S]*?```ts\n([\s\S]*?)```/.exec(page)![1]!;
+    const example = docsCodeBlock("scripting/code.md › Component events › 1");
     const { values } = await sensorPair(await compiled([{ name: "Sensor", parent: "Actor", source: example }]));
     // The colliders have no names, so each shows its class.
     expect(values).toEqual(["B entered ColliderComponent", "A entered ColliderComponent"]);

@@ -270,8 +270,8 @@ To use an asset in code, choose **Copy Asset Reference** on it in the **Content 
 
 ```ts
 override async beginPlay() {
-  const rock = Engine.Assets.loadAsset<Texture>("assets/Textures/Rock.texture.hasset#3f2a…");
-  await Engine.Material.setMaterialTextureParameter(this.material, "Albedo", rock);
+  const click = Engine.Assets.loadAsset<Audio>("assets/Sounds/Click.audio.hasset#3f2a…");
+  Engine.Audio.playSound(click);
 
   const enemy = Engine.Assets.loadAsset<Class>("assets/Enemy.class.hasset#91c4…");
   await Engine.Actor.spawnActor(enemy);
