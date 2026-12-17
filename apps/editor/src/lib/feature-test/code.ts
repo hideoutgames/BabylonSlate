@@ -42,6 +42,15 @@ export const FEATURE_TEST_CODE_CLASSES = {
    * method to `FT_CodeHost`'s graph dispatcher Pinged; `ft_code` calls both from its graph.
    */
   alarm: "FT_CodeAlarm",
+  /**
+   * Code asset, Actor: reaches from Code what graphs reach. Another object by its class value and its field and engine
+   * member; a graph Object's variable and function; a graph and a Code Function Library; a Script Interface through
+   * Engine.Interfaces; the Game Subsystem's variable and function; Save Game fields; the Global Event FT_ScriptScored;
+   * an Engine.Math overload; typed Array, Map, object, asset, Enum and Structure fields; and a typed method `ft_code` calls.
+   */
+  reach: "FT_CodeReach",
+  /** Code asset, Function Library: `twice(value)`, which `FT_CodeReach` calls through the library's name. */
+  library: "FT_CodeLib",
 } as const;
 
 /** `FT_CodeHost`'s Event Dispatcher, which `FT_CodeAlarm` binds from Code and `ft_code` calls. */
@@ -222,6 +231,66 @@ export default class FT_CodeAlarm extends Actor {
 }
 `;
 
+const LIBRARY_SOURCE = `/** A Code asset: a Function Library, its methods the library's functions. */
+export default class FT_CodeLib extends FunctionLibrary {
+  twice(value: number): number {
+    return value * 2;
+  }
+}
+`;
+
+/** `FT_CodeReach`'s source, receiving and calling the project's `FT_ScriptScored` Global Event by its Asset Reference. */
+export function featureTestCodeReachSource(scored: string): string {
+  return `/** A Code asset reaching other objects, classes, libraries, the subsystem, saves and a Global Event from Code. */
+export default class FT_CodeReach extends Actor {
+  // Typed fields: an Array graphs read, a Map, an object, an asset, an Enum and a Structure.
+  history: number[] = [1, 2];
+  lookup: Map<string, number> = new Map([["start", 1]]);
+  spinner: FT_CodeSpinner | null = null;
+  chime: Audio | null = null;
+  mode: FT_ScriptSpeedMode = "Fast";
+  config: FT_ScriptSpinConfig = { Label: "Reach", Rate: 2 };
+
+  override async beginPlay() {
+    super.beginPlay();
+    // Another object by its class value: a Code class's field and an engine member, on the reference.
+    this.spinner = Engine.Casting.castToObject(Engine.Actor.getActorOfClass(FT_CodeSpinner), FT_CodeSpinner);
+    this.log("FT_CodeReach sees FT_CodeSpinner at", this.spinner?.degreesPerSecond, "hidden", this.spinner?.isActorHiddenInGame());
+    // A graph Class's variable and function, on an object Code creates.
+    const data = Engine.Object.createObject(FT_ScriptDataObject);
+    data.note = "Written by Code";
+    this.log("FT_CodeReach reads FT_ScriptDataObject", data.describeObject());
+    // A graph and a Code Function Library, by their names.
+    this.log("FT_CodeReach libraries", Math.round(FT_ScriptMathLib.wave(0.5, 2) * 100) / 100, FT_CodeLib.twice(21));
+    // A Script Interface on any object, and the Game Subsystem's function and variable.
+    this.log("FT_CodeReach asks", Engine.Interfaces.call(Engine.Actor.getActorOfClass(FT_CodeDescribed), FT_ScriptDescribable, "describe"));
+    const score = Engine.Subsystems.get(FT_GameScoreSubsystem);
+    score?.addScore(5);
+    this.log("FT_CodeReach scored", score?.score);
+    // The default Save Game's fields by name.
+    const visits = Engine.SaveGame.getSaveField<number>("Visits");
+    Engine.SaveGame.setSaveField("BestScore", visits * 10);
+    this.lookup.set("visits", visits);
+    this.log("FT_CodeReach saved BestScore", Engine.SaveGame.getSaveField<number>("BestScore"), "from", this.lookup.get("visits"), "visits");
+    // An Engine.Math overload: a Vector2 and a number give a Vector2; the Enum and Structure fields as Code holds them.
+    const sum = Engine.Math.add({ x: 1, y: 2 }, 3);
+    this.log("FT_CodeReach adds", sum.x, sum.y, this.mode, this.config.Label, this.config.Rate);
+    // A Global Event, received on this object and called from Code; then a latent engine function.
+    Engine.GlobalEvents.bind<{ Points: number; Source: string }>("${scored}", (fields) => this.log("FT_CodeReach heard Scored", fields.Points, "from", fields.Source));
+    Engine.GlobalEvents.call("${scored}", { Points: 7, Source: "FT_CodeReach" });
+    await Engine.Timers.delay(0.25);
+    this.log("FT_CodeReach waited a quarter second");
+  }
+
+  /** A typed parameter: ft_code's graph calls it with 5, then reads History, an Array field, from its graph. */
+  remember(value: number): number {
+    this.history = [...this.history, value];
+    return this.history.length;
+  }
+}
+`;
+}
+
 /**
  * `FT_CodeInput`'s source for the project's `FT_ScriptPulse` Input Action and `FT_ScriptNudge` Input Axis, by their
  * Asset References: input in Code, which does nothing until one of them is pressed.
@@ -276,6 +345,7 @@ export const FEATURE_TEST_CODE_SOURCES = {
   [FEATURE_TEST_CODE_CLASSES.described]: DESCRIBED_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.wave]: WAVE_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.alarm]: ALARM_SOURCE,
+  [FEATURE_TEST_CODE_CLASSES.library]: LIBRARY_SOURCE,
 } as const;
 
 /**
@@ -328,6 +398,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
   const describedAt = zonePoint("scripting", [0, 1, -4]);
   const waveAt = zonePoint("scripting", [2, 1, -4]);
   const alarmAt = zonePoint("scripting", [4, 1, -4]);
+  const reachAt = zonePoint("scripting", [6, 1, -4]);
   const transform = (position: readonly number[]) => ({
     position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
   });
@@ -360,15 +431,28 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
         title: `Call Interface ${FEATURE_TEST_DESCRIBE.method}`, interfaceGuid: describableGuid, method: FEATURE_TEST_DESCRIBE.method,
         implicitSelf: false, pins: FEATURE_TEST_DESCRIBE.pins,
       }),
-      gNode("report-text", "string.format", 2400, 400, {
-        "default:format": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; rang FT_CodeAlarm; FT_CodeDescribed is {label}",
+      // A Code class reaching graphs from Code; its typed method called from a graph, and its Array field read by one.
+      gNode("reach", "actor.spawn", 2640, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.reach, "default:transform": transform(reachAt) }),
+      gNode("remember", "functions.call", 2880, 0, {
+        functionName: "Remember", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false,
+        pins: [{ name: "Value", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
+        "default:Value": 5,
       }),
-      gNode("report", "debug.reportCommand", 2640, 0, { "default:success": true }),
+      gNode("history", "variables.get", 2880, 240, { variableName: "History", variableId: "code:history", typeId: "float", container: "array", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false }),
+      gNode("history-length", "array.length", 3120, 240),
+      gNode("report-text", "string.format", 3120, 400, {
+        "default:format": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; rang FT_CodeAlarm; FT_CodeDescribed is {label}; FT_CodeReach remembers {remembered}",
+      }),
+      gNode("report", "debug.reportCommand", 3360, 0, { "default:success": true }),
     ],
     edges: [
       gExec("run", "spinner"), gExec("spinner", "host"), gExec("host", "hopper"), gExec("hopper", "boost"), gExec("boost", "described"),
       gExec("described", "wave"), gExec("wave", "alarm"), gExec("alarm", "rang"), gExec("rang", "pinged"), gExec("pinged", "describe"),
-      gExec("describe", "report"),
+      gExec("describe", "reach"), gExec("reach", "remember"), gExec("remember", "report"),
+      gWire("reach", "out", "remember", "target"),
+      gWire("reach", "out", "history", "target"),
+      gWire("history", "value", "history-length", "array"),
+      gWire("history-length", "out", "report-text", "arg:remembered"),
       gWire("spinner", "out", "boost", "target"),
       gWire("alarm", "out", "rang", "target"),
       gWire("host", "out", "pinged", "target"),
@@ -396,10 +480,11 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
     { ...createDefaultCodeAsset(SPINNER_SOURCE) }, { parentClass: "Actor" });
   const spin = await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.spin}.code.hasset`,
     { ...createDefaultCodeAsset(SPIN_SOURCE) }, { parentClass: "ActorComponent" });
-  const inputAsset = (type: "InputAction" | "InputAxis", name: string) => {
+  const projectAsset = (type: string, name: string) => {
     const asset = ctx.registry.list().find((entry) => entry.rootId === "project" && entry.header.type === type && entry.header.name === name);
     return formatAssetReference({ guid: requireRef(asset?.header.guid, `the ${name} ${type}`), path: asset!.path });
   };
+  const inputAsset = (type: "InputAction" | "InputAxis", name: string) => projectAsset(type, name);
   const input = await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.input}.code.hasset`,
     { ...createDefaultCodeAsset(featureTestCodeInputSource(inputAsset("InputAction", "FT_ScriptPulse"), inputAsset("InputAxis", "FT_ScriptNudge"))) },
     { parentClass: "ActorComponent" });
@@ -424,6 +509,11 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
     { ...createDefaultCodeAsset(WAVE_SOURCE) }, { parentClass: "Actor" });
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.alarm}.code.hasset`,
     { ...createDefaultCodeAsset(ALARM_SOURCE) }, { parentClass: "Actor" });
+  await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.library}.code.hasset`,
+    { ...createDefaultCodeAsset(LIBRARY_SOURCE) }, { parentClass: "FunctionLibrary" });
+  const scored = projectAsset("GlobalEvent", "FT_ScriptScored");
+  await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.reach}.code.hasset`,
+    { ...createDefaultCodeAsset(featureTestCodeReachSource(scored)) }, { parentClass: "Actor" });
   const commandGraph = featureTestCodeCommandGraph(featureTestDescribableInterface(ctx));
   await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.command, parentClass: "DebugCommand", graph: commandGraph });
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.echo}.code.hasset`,
