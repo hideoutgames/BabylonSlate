@@ -322,9 +322,9 @@ describe("runtime behaviour tree evaluation", () => {
       expect(message).not.toContain("BehaviourTreeComponent");
       expect(message.startsWith("absent")).toBe(false);
     }
-    // The report's entry (one per code, asset and node) carries the same source and the first message.
+    // The report keeps one entry per reason (code, asset and, with no node, message), each with the same source.
     expect(runtime.getDiagnostics().entries().filter((entry) => entry.code === "bt.missing_tree")
-      .map((entry) => [entry.assetGuid, entry.message])).toEqual([["scene-x", unset]]);
+      .map((entry) => [entry.assetGuid, entry.message])).toEqual([["scene-x", unset], ["scene-x", unloaded]]);
     runtime.stop();
   });
 
