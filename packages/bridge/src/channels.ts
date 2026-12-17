@@ -154,6 +154,9 @@ export type ScriptBundleEntry = {
     graphId?: string;
     /** The entry node's canvas title (`Event Tick`), or the function's name. */
     title?: string;
+    /** A graph function's input and output pin names, in order: Code calls it with positional arguments. */
+    inputs?: string[];
+    outputs?: string[];
   }>;
   /** Present when the graph is a DebugCommand OnCommandRun handler. */
   command?: ScriptConsoleCommand;
@@ -195,6 +198,10 @@ export type ScriptBundleEntry = {
    */
   code?: {
     fields: Array<{ field: string; variable: string }>;
+    /** Its public methods a graph's Call reaches (not engine members), which other Code reaches on its objects too. */
+    methods?: string[];
+    /** The engine members its module installs on the engine bases (`this.getActorLocation()`). */
+    engineMembers?: string[];
   };
 };
 
