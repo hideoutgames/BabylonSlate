@@ -25,6 +25,7 @@ import { askProjectHolderToClose, OpfsStorageAdapter, takeProjectFromSilentHolde
 import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
 import { createFakeBroadcastChannels } from "@haptic/vfs/test-support/fake-broadcast-channel";
 import { installMemoryOpfs } from "../testing/real-document-provider";
+import { PropertyGrid } from "@haptic/editor-kit";
 
 const state = vi.hoisted(() => ({
   documents: [] as OpenDocument[],
@@ -214,6 +215,25 @@ describe("document tab close requests", () => {
     if (saved) await waitFor(() => expect(screen.queryByTestId("dirty-close-dialog")).toBeNull());
     else expect(screen.getByTestId("dirty-close-dialog")).toBeTruthy();
     expect(state.forceCloseProject).not.toHaveBeenCalled();
+  });
+
+  it("asks before leaving the page when the only unsaved edit is text still being typed, and commits it", () => {
+    state.documents.forEach((doc) => { doc.dirty = false; });
+    const onCommit = vi.fn();
+    render(<>
+      <EditorRoute />
+      <PropertyGrid rows={[{ id: "category", kind: "text", label: "Category", value: "", onChange: () => {}, onCommit }]} />
+    </>);
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+    const field = screen.getByTestId("property-category");
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "Combat" } });
+    const unload = new Event("beforeunload", { cancelable: true });
+    act(() => { window.dispatchEvent(unload); });
+    expect(unload.defaultPrevented).toBe(true);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("Combat");
   });
 
   it("rechecks settings changed during a save before closing the project", async () => {

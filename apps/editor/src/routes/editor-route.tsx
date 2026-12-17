@@ -1,5 +1,6 @@
 import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isChromeDocumentId } from "@haptic/core";
+import { flushTextDrafts } from "@haptic/editor-kit";
 import { setProjectCloseRequestHandler, type ProjectCloseAnswer } from "@haptic/vfs";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -535,7 +536,9 @@ function UnsavedChangesGuard() {
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!prompt) return;
+      // Text still being typed commits first, so leaving with only that unsaved still asks.
+      const typed = flushTextDrafts();
+      if (!prompt && !typed) return;
       event.preventDefault();
       event.returnValue = "";
     };

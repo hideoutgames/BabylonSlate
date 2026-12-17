@@ -35,6 +35,7 @@ import {
   SearchDialog,
   SearchDropdown,
   MultilineTextField,
+  CommitTextInput,
   WindowedList,
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
   TypeColorMark,
@@ -201,6 +202,7 @@ export function GalleryComposites() {
   ]);
   const [selectedPinId, setSelectedPinId] = useState<string | null>("gallery-target");
   const [markup, setMarkup] = useState("[color=green]Hello[/color]");
+  const [paletteName, setPaletteName] = useState("Warm Colors");
 
   const rows: PropertyRow[] = [
     {
@@ -700,6 +702,10 @@ export function GalleryComposites() {
               onOpenInTab={() => {}}
               data-testid="gallery-multiline-text"
             />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldLabel htmlFor="gallery-commit-text">Palette Name</FieldLabel>
+            <CommitTextInput id="gallery-commit-text" value={paletteName} onCommit={(text) => { if (text.trim()) setPaletteName(text.trim()); }} data-testid="gallery-commit-text" />
           </Field>
         </div>
         <Button variant="outline" className="h-auto" onClick={() => setPickerOpen(true)}>

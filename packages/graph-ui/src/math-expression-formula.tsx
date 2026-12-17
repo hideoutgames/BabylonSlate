@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { stopPlainKeyPropagation, useDraftFlush } from "@haptic/editor-kit";
 import { Textarea } from "@haptic/ui/components/textarea";
 import { cn } from "@haptic/ui/lib/utils";
 
 /**
  * A Math Expression node's formula typed in place: a multiline field that takes focus with its
- * text selected. A click away or Ctrl/Cmd+Enter commits, Escape cancels; Enter alone adds a line.
- * `nodrag nopan nowheel` keep presses, drags and scrolls in the field off the canvas.
+ * text selected. A click away or Ctrl/Cmd+Enter commits, Escape cancels; Enter alone adds a line; Save All commits a
+ * changed formula. `nodrag nopan nowheel` keep presses, drags and scrolls in the field off the canvas, and plain keys
+ * stay off its shortcuts; Ctrl/Cmd chords reach the editor's (Save All).
  */
 export function MathExpressionFormulaField({ value, onDone }: {
   value: string;
@@ -25,6 +27,11 @@ export function MathExpressionFormulaField({ value, onDone }: {
     finished.current = true;
     onDone(commit ? (ref.current?.value ?? value) : null);
   };
+  useDraftFlush(() => {
+    if (finished.current || (ref.current?.value ?? value) === value) return false;
+    finish(true);
+    return true;
+  });
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   return (
     <Textarea
@@ -46,7 +53,7 @@ export function MathExpressionFormulaField({ value, onDone }: {
       onDoubleClick={stop}
       onBlur={() => finish(true)}
       onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
-        event.stopPropagation();
+        stopPlainKeyPropagation(event);
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") {
           event.preventDefault();

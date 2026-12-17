@@ -35,7 +35,7 @@ These actions change files or settings directly and cannot be undone:
 
 ## Save All
 
-Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved. A value you are still typing in a field, such as an **Inspector** row or a default on a graph node, is saved too.
+Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved. A value you are still typing in a field is saved too, with the caret still in it: an **Inspector** row, a default on a graph node, a name you are renaming, a **Math Expression** formula or a **Data Table** cell. Nothing is left unsaved when you then click away. A value the field would refuse, such as a name already in use or text that is not a number, is not saved: the field keeps it, or gives back its last value, as it does when you click away. Closing a tab, closing the project and leaving the page also count what you are typing, so their prompts list it.
 
 If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** or auto-save writes it.
 

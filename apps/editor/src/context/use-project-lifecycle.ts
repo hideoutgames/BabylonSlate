@@ -15,6 +15,7 @@ import {
   type ProjectTemplateCatalogEntry,
 } from "@haptic/assets";
 import { resolveJournalLines, type EditSession } from "@haptic/edit";
+import { flushTextDrafts } from "@haptic/editor-kit";
 import { waitForSceneLoadingPaint } from "@haptic/render/scene-load-readiness";
 import type { JournalBuffer } from "../lib/journal-buffer";
 import { ensureEnginePluginStorage } from "../lib/engine-plugins";
@@ -560,10 +561,15 @@ export function useProjectLifecycle({
   );
 
   // Unsaved work prompts first: a running session stops only once the user
-  // chooses Save All or Discard, so Cancel leaves it running.
+  // chooses Save All or Discard, so Cancel leaves it running. Text still being
+  // typed commits first, so the prompt lists it.
   // A taken project cannot be saved, so Close Project asks nothing and writes nothing.
   const closeProject = useCallback(
-    async (): Promise<CloseProjectResult> => (takenRef.current ? shutDownProject(false) : unsavedProjectWork() ?? shutDownProject(true)),
+    async (): Promise<CloseProjectResult> => {
+      if (takenRef.current) return shutDownProject(false);
+      flushTextDrafts();
+      return unsavedProjectWork() ?? shutDownProject(true);
+    },
     [shutDownProject, unsavedProjectWork],
   );
 

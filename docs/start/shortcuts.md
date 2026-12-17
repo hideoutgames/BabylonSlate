@@ -174,7 +174,7 @@ Open Documentation is a click shortcut: hold the keys and click a node, componen
 ## When shortcuts work
 
 - Shortcuts are off while Play runs and while a dialog is open. <kbd>Esc</kbd> still stops Play.
-- In a text field, only Save All, Search Project, Engine Settings and Search Panel work; other keys, the Tilemap Paint tool keys included, type as usual.
+- In a text field, only Save All, Search Project, Engine Settings and Search Panel work, in every text field including a rename, a graph node's default value and a **Math Expression** formula; other keys, the Tilemap Paint tool keys included, type as usual. Save All saves what you are typing in the field.
 - Holding a key repeats only Undo and Redo, and the arrow keys in Tilemap **Paint**.
 - Commands whose button is hidden or unavailable do nothing.
 - In a graph, Copy, Paste, Duplicate, Delete, Format Graph and Reset Graph Zoom act on the graph you last tapped or focused, and your shortcuts for them apply. Delete removes the selected nodes and wires. Paste places the nodes at the mouse pointer, or in the middle of the graph after you last used touch or a pen ([Scripting](../scripting/index.md#connect-pins)). Duplicate copies and pastes the selected nodes in one step without changing what Copy last stored, and keeps the browser's bookmark shortcut from opening. Pasted events stay unique: custom events are renamed and an event the graph already has is left out ([Copy and duplicate events](../scripting/events.md#copy-and-duplicate-events)). Protected nodes stay, and a graph that hides **Copy** and **Paste** in its toolbar has no shortcut for them. Keys typed in a text field, a menu or a dialog work as usual.

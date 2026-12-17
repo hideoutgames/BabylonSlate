@@ -7,6 +7,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@haptic/ui/components/dropdown-menu";
+import { stopPlainKeyPropagation } from "./field-keys";
 import { SearchInput } from "./search-input";
 import {
   filterSearchItems,
@@ -145,8 +146,8 @@ export function SearchDropdown({
               // Escape closes and the arrows move into the results; other keys
               // stay in the field instead of driving menu typeahead. Ctrl and
               // Cmd chords, which typeahead ignores, reach editor shortcuts.
-              if (MENU_KEYS.has(event.key) || event.ctrlKey || event.metaKey) return;
-              event.stopPropagation();
+              if (MENU_KEYS.has(event.key)) return;
+              stopPlainKeyPropagation(event);
             }}
             onClick={(event) => event.stopPropagation()}
           >
