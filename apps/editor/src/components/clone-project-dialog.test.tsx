@@ -123,4 +123,32 @@ describe("Clone Project", () => {
     expect((screen.getByTestId("clone-name") as HTMLInputElement).value).toBe("Racer");
     expect(screen.getByTestId("clone-reason").textContent).toBe("Add a token for git.example.com in Engine Settings → Source Control.");
   });
+
+  it("clones a typed address without the sign-in details in it, and says where they go instead", async () => {
+    const token = ["fake", "token"].join("-");
+    const onClone = vi.fn(async () => {
+      // A failure that echoes the address the user typed.
+      throw new Error(`Could not reach https://ada:${token}@github.com/haptic-test/game.git.`);
+    });
+    render(<CloneProjectDialog open onOpenChange={() => {}} existingNames={[]} onClone={onClone} />);
+    fireEvent.click(screen.getByTestId("clone-host-url"));
+    const field = screen.getByTestId("clone-url") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: ` https://ada:${token}@github.com/haptic-test/game.git` } });
+    fireEvent.blur(field);
+    expect(field.value).toBe("https://github.com/haptic-test/game.git");
+    expect(screen.getByTestId("clone-url-credentials").textContent).toBe(
+      "Sign-in details in the address are not stored: sign in to GitHub in Engine Settings → Source Control.",
+    );
+    await waitFor(() => expect(screen.getByTestId("clone-submit").hasAttribute("disabled")).toBe(false));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("clone-submit"));
+    });
+    expect(onClone).toHaveBeenCalledWith(
+      { repositoryUrl: "https://github.com/haptic-test/game.git", branch: "main", name: "Game" },
+      expect.anything(),
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByTestId("clone-error").textContent).toContain("Could not reach https://github.com/haptic-test/game.git.");
+    expect(screen.getByTestId("clone-error").textContent).not.toContain(token);
+  });
 });

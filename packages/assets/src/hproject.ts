@@ -1,5 +1,5 @@
 import { unzipSync, zipSync } from "fflate";
-import type { ProjectStorage, ProjectDocument } from "@haptic/core";
+import { DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS, type ProjectStorage, type ProjectDocument } from "@haptic/core";
 import { stableStringify } from "./bytes";
 
 export type ManifestKind = "project" | "plugin";
@@ -104,6 +104,14 @@ export function decodeProjectZip(bytes: Uint8Array): ProjectTreeFile[] {
 const GIT_REPOSITORY_FOLDERS: ReadonlySet<string> = new Set([".git"]);
 
 /**
+ * `files` without a Git repository's data: every entry inside a `.git` folder at any depth, and a `.git` file (a
+ * gitlink or worktree pointer). `.gitignore` and `.gitattributes` are project files and stay.
+ */
+export function withoutGitRepositoryData(files: ProjectTreeFile[]): ProjectTreeFile[] {
+  return files.filter((file) => !file.path.split("/").some((part) => GIT_REPOSITORY_FOLDERS.has(part)));
+}
+
+/**
  * Export Project: directory tree → zip bytes (ignores derived data by construction). The backup
  * holds the project's own files only: no `.git` folder, at the root or inside a plugin or
  * extension. `.gitignore` and `.gitattributes` are project files and stay.
@@ -126,6 +134,8 @@ export async function exportProjectZip(
 /**
  * Rewrite only project name and identity when instantiating from a template (§7.1).
  * A project names itself in `metadata.name`; a plugin manifest keeps its top-level `name`.
+ * A project's Source Control starts Off, as a new project's does: the template's repository is not the new
+ * project's, and it brings no Git history.
  */
 export function rewriteProjectIdentity(
   files: ProjectTreeFile[],
@@ -141,6 +151,9 @@ export function rewriteProjectIdentity(
     >;
     json.guid = options.guid;
     if (file.path === PLUGIN_MANIFEST_FILE) json.name = options.name;
+    if (file.path === PROJECT_MANIFEST_FILE && json.settings && typeof json.settings === "object") {
+      (json.settings as Record<string, unknown>).sourceControl = { ...DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS };
+    }
     if (json.metadata && typeof json.metadata === "object") {
       const metadata = json.metadata as Record<string, unknown>;
       metadata.name = options.name;
@@ -153,16 +166,16 @@ export function rewriteProjectIdentity(
   });
 }
 
-/** Copy a template tree into destination storage with a new name/guid. */
+/** Copy a template tree, without its Git repository data, into destination storage with a new name/guid. */
 export async function createProjectFromTemplate(options: {
   templateFiles: ProjectTreeFile[];
   destination: ProjectStorage;
   guid: string;
   name: string;
-  /** Called after each template file is written; one call per entry of `templateFiles`. */
+  /** Called after each template file is written; one call per entry of `templateFiles` that is not Git data. */
   onFileWritten?: () => void;
 }): Promise<void> {
-  const rewritten = rewriteProjectIdentity(options.templateFiles, {
+  const rewritten = rewriteProjectIdentity(withoutGitRepositoryData(options.templateFiles), {
     guid: options.guid,
     name: options.name,
   });

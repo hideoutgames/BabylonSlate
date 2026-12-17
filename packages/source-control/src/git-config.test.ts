@@ -55,6 +55,14 @@ describe("parseGitConfigPrefill", () => {
     });
   });
 
+  it("reads an origin url without the sign-in details another Git app stored in it", () => {
+    const signIn = ["someone", ["fake", "token"].join("-")].join(":");
+    expect(parseGitConfigPrefill(`[remote "origin"]\n\turl = https://${signIn}@git.example.com/org/repo.git\n`, "ref: refs/heads/main\n")).toEqual({
+      repositoryUrl: "https://git.example.com/org/repo.git",
+      branch: "main",
+    });
+  });
+
   it("returns empty fields when .git/config has no origin", () => {
     expect(parseGitConfigPrefill("[core]\n\trepositoryformatversion = 0\n", null)).toEqual({
       repositoryUrl: "",

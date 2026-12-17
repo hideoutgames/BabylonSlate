@@ -22,7 +22,9 @@ Accounts belong to this device, not to a project: each person signs in once on e
 | Self-Managed GitLab | Your own GitLab instance: enter its **Instance URL** and a personal access token in **Token**, then choose **Save Token**. Saved instances are listed with **Remove**. |
 | Other Git Hosts | Any other host, such as Gitea: enter its **Host URL** and an access token, then choose **Add Host**. Each saved host shows **Token Saved** with **Remove**. |
 
-Use a token with push access to the repository. Haptic sends a token only to the host it was saved for, always over HTTPS, and never writes it to the project files or to Git.
+Use a token with push access to the repository. Haptic sends a token only to the host it was saved for, always over HTTPS, and never writes it to the project files or to Git. A token typed into a repository address is not used or stored: Haptic removes it from the address, keeps it out of messages, and asks you to save it here instead.
+
+An imported project or one made from a template never brings Git history or another repository's settings with it: it starts with Source Control **Off** ([Import a project](index.md#import-a-project)).
 
 In the desktop app, sign-ins and tokens are encrypted by the operating system. On a computer without secure password storage, such as Linux without a keyring, Haptic keeps them only until it quits, and **Engine Settings > Source Control** says so.
 
@@ -54,7 +56,7 @@ Your sign-ins stay on this device when the app updates. When you open a project 
 On the Homepage, choose **Clone** next to **New Project**.
 
 1. Choose **GitHub**, **GitLab** or **URL**. For GitHub and GitLab, the dialog shows who you are signed in as, or **Sign In**.
-2. Pick a repository from the list (search it by name), or type its address under **URL**. A host other than GitHub or GitLab needs a token in **Engine Settings > Source Control** first.
+2. Pick a repository from the list (search it by name), or type its address under **URL**. A host other than GitHub or GitLab needs a token in **Engine Settings > Source Control** first. A user name or token typed into the address is removed and never stored: the dialog says so and where to sign in or add the token instead.
 3. Choose the **Branch** and a **Project Name**, then choose **Clone**.
 
 Haptic clones the branch into its own storage (the Projects folder on desktop, the app's documents on iPad, iPhone and Android) and opens it in Integrated mode. **Cancel** stops a clone and removes what it had copied. The branch must hold a Haptic project.
@@ -234,7 +236,7 @@ Keep the project in a folder that is a Git working copy whose top folder is the 
 | Mode | **Off**, **Integrated** or **Manual**. Integrated is offered for a project that already uses it, on desktop for a folder that is a Git working copy, and on iPad, iPhone and Android for a project in the app's own storage that has Git. |
 | Publish | **Publish Project…**, while Mode is Off. |
 | Git App | Desktop, Integrated mode: **Use Haptic's Git Here** for a folder Haptic doesn't sync yet, or **Stop Using Haptic's Git Here** for one it does. Applies to this device only. |
-| Repository | The repository's HTTPS or SSH address. Signed in to GitHub or GitLab, choose it from your repositories; **Use Typed URL** in the list takes an address on another host. Haptic always talks to the host over HTTPS; for an SSH address it uses the same host on the standard HTTPS port. In Integrated mode it shows the repository the project was cloned from or published to, and can't be changed here. |
+| Repository | The repository's HTTPS or SSH address. Signed in to GitHub or GitLab, choose it from your repositories; **Use Typed URL** in the list takes an address on another host. Haptic always talks to the host over HTTPS; for an SSH address it uses the same host on the standard HTTPS port. Sign-in details typed into the address (a user name or token in an HTTPS address, a password in an SSH one) are removed before the project stores it, and the field says where they go instead. In Integrated mode it shows the repository the project was cloned from or published to, and can't be changed here. |
 | Branch | The branch the locks belong to. Default `main`. Signed in to the repository's host, choose it from the host's branches. In Integrated mode it is the **Default Branch**, the team's branch, and can't be changed here; the branch you are on is your own, switched from the Source Control tab ([Branches](#branches)), and locks belong to the branch you are on. |
 | Account | Who you are signed in as on the repository's host, or **Not Signed In** with **Sign In**. |
 | Lock On Edit | What your first edit of a file does: **Ask** whether to lock it (the default), **Always** lock it, or **Never** lock it. |

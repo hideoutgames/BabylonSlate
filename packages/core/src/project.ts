@@ -5,6 +5,7 @@ import { DEFAULT_PIXELS_PER_UNIT, resolvePixelsPerUnit, UNITS_PER_METRE } from "
 import { normalizeCollisionPresets, type CollisionPreset } from "./collision-presets";
 import { lookAtRotation } from "./euler";
 import type { RootScale } from "./prefab-root-scale";
+import { stripRepositoryUrlCredentials } from "./repository-url";
 import { normalizeCelShadingSettings, type CelShadingSettings, type RenderMode } from "./cel-shading";
 import { normalizeEnvironmentLightingSettings, type EnvironmentLightingSettings } from "./environment-lighting";
 import { DEFAULT_RENDER_EFFECTS, normalizeRenderEffectsSettings, type RenderEffectsSettings } from "./render-effects";
@@ -1095,8 +1096,9 @@ function normalizeSourceControl(
     mode: SOURCE_CONTROL_MODES.includes(value?.mode as SourceControlMode)
       ? (value!.mode as SourceControlMode)
       : "off",
+    // Sign-in details typed into the address go to the device's credential store, never into project.json.
     repositoryUrl:
-      typeof value?.repositoryUrl === "string" ? value.repositoryUrl.trim() : "",
+      typeof value?.repositoryUrl === "string" ? stripRepositoryUrlCredentials(value.repositoryUrl).url : "",
     branch,
     lockOnEdit: LOCK_ON_EDIT_CHOICES.includes(value?.lockOnEdit as LockOnEdit)
       ? (value!.lockOnEdit as LockOnEdit)
