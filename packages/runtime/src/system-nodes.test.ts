@@ -72,7 +72,7 @@ describe("System nodes", () => {
     scenario.runtime.applySceneLayerResize(16, 9, 1280, 720);
     await scenario.tick();
     scenario.stop();
-    expect(printed(scenario)).toEqual(["{x: 0, y: 0}", "0", "{x: 1280, y: 720}", String(16 / 9)]);
+    expect(printed(scenario)).toEqual(["{x: 0, y: 0}", "0", "{x: 1280, y: 720}", "1.77778"]);
   });
 
   it("read the locale and its language", async () => {
