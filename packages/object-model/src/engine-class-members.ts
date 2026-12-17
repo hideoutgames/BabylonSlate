@@ -53,6 +53,11 @@ export const ENGINE_CODE_BASE_CLASSES: readonly string[] = ENGINE_BASE_CLASSES.f
 /** Engine bases whose calls have no object (`this.self` is null), so no engine member could act on one. */
 const OBJECTLESS_BASES: ReadonlySet<string> = new Set(["FunctionLibrary", "EditorFunctionLibrary", "DebugCommand"]);
 
+/** Whether a Code class of engine base `base` runs on an object (its `this.self`), which other code can hold a reference to. */
+export function codeBaseHasObjects(base: string): boolean {
+  return !OBJECTLESS_BASES.has(base);
+}
+
 /**
  * The engine bases a Code asset can extend whose objects are one of `classIds` (or descend from one): the bases
  * whose Code classes have a member acting on those classes on `this`. One rule for the editor's member table and the
