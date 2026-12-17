@@ -702,7 +702,7 @@ A Code parent's [component event](#component-events) methods run for the graph C
 
 ## Types
 
-Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types); only the problems the Code tab lists are checked, and an [external editor](#edit-in-an-external-editor) checks the types. Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Packaged games carry only the JavaScript.
+Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types); only the problems the Code tab lists are checked, and an [external editor](#edit-in-an-external-editor) checks the types. Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Breakpoints and the graph debugger's execution trace are for graphs: they do not stop in or show Code. Packaged games carry only the JavaScript.
 
 ## Edit in an external editor
 
