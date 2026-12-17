@@ -11,6 +11,7 @@ import type { Diagnostic } from "@haptic/scripting";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
+import { applyCodeClassValues, codeClassValues } from "../lib/code-class-values";
 import { codeApiMembersOf } from "../lib/code-api-members";
 import {
   CODE_SOURCE_NODE_ID,
@@ -23,6 +24,7 @@ import {
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
 import type { CodeTypeNames } from "../lib/code-types";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
+import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { classDisplayNameForGraphPath, classIdForGraphPath, type CodeGraphCompileClass } from "./script-compiler";
 
@@ -187,6 +189,8 @@ export function compileCodeDocumentsWith(
     if (name) codeClasses.set(name, [...codeClasses.get(name) ?? [], { classId, path: doc.path }]);
   }
   const catalog: CodeParentCatalog = { ...baseCatalog, codeClasses };
+  // A project class's name as a value (`Engine.Actor.spawnActor(Minion)`): its class id.
+  const classValues = codeClassValues(codeClasses, baseCatalog.graphClasses);
   const resolved = new Map<string, { parentClassId: string } | { error: string }>();
   for (const doc of documents) {
     const classId = classIdForGraphPath(doc.path);
@@ -260,8 +264,10 @@ export function compileCodeDocumentsWith(
       graphId: codeGraphId(doc.path),
       types: catalog,
     }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
-    diagnostics.push(...result.diagnostics.map((entry) => diagnosticOf(doc.path, entry)));
-    if (result.entry) bundles.push(result.entry);
+    const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues);
+    const engineBase = codeEngineBaseOf(parentClassId, options.parentOf);
+    diagnostics.push(...[...valued.diagnostics, ...codeUnreachableMemberDiagnostics(analysis, engineBase)].map((entry) => diagnosticOf(doc.path, entry)));
+    if (valued.entry) bundles.push(valued.entry);
   }
   return { bundles, diagnostics };
 }

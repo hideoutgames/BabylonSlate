@@ -4,12 +4,17 @@ import type { HassetHeader } from "./hasset";
 /**
  * The functions whose first argument is an Asset Reference a Code class depends on. `loadAsset` resolves without
  * waiting, so its asset is required; a Global Event is only a key its functions call and bind by, as for a graph's
- * Global Event nodes, so it is a Soft dependency.
+ * Global Event nodes, so it is a Soft dependency. The Input functions read the Input Action or Axis from the session's
+ * input, as an Event Input node's asset is, so theirs is required too.
  */
 export const CODE_ASSET_REFERENCE_CALLS: ReadonlyArray<{ callee: string; required: boolean }> = [
   { callee: "Engine.Assets.loadAsset", required: true },
   { callee: "Engine.GlobalEvents.call", required: false },
   { callee: "Engine.GlobalEvents.bind", required: false },
+  { callee: "Engine.Input.bindAction", required: true },
+  { callee: "Engine.Input.bindAxis", required: true },
+  { callee: "Engine.Input.getActionValue", required: true },
+  { callee: "Engine.Input.getAxisValue", required: true },
 ];
 
 /**

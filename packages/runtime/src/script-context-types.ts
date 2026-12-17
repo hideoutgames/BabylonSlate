@@ -689,6 +689,8 @@ export interface ScriptContext {
     args?: Record<string, unknown>,
   ): Record<string, unknown> | PromiseLike<Record<string, unknown>>;
   getPressedKeys?(): readonly InputKey[];
+  /** Whether a key is held this tick, as an Input Action bound to it alone would be (`InputResolver.isKeyDown`). */
+  isKeyDown?(key: InputKey): boolean;
   getCursorPosition(): { x: number; y: number; pressed: boolean };
   /** This tick's contacts in Finger order, including those lifted this tick. */
   getTouches?(): readonly TouchInput[];

@@ -1084,6 +1084,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         getPressedKeys() {
           return input?.getPressedKeys?.() ?? [];
         },
+        isKeyDown(key) {
+          return input?.isKeyDown?.(key) ?? false;
+        },
         getCursorPosition() {
           return input?.getCursorPosition?.() ?? { x: 0, y: 0, pressed: false };
         },

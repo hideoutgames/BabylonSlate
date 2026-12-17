@@ -8,6 +8,7 @@
 import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
 import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
+import { camelCaseName, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
 
@@ -54,6 +55,24 @@ export interface CodeIdeEngineApi {
   typeNames: readonly string[];
 }
 
+/** A typed value of a graph Class's header: a pin or a variable. */
+export interface CodeIdeGraphValue {
+  name: string;
+  typeId?: string;
+  container?: string;
+}
+
+/**
+ * A project graph Class `haptic.d.ts` declares, from its saved header, so Code reaching one of its objects type-checks:
+ * its functions and variables as Code reaches them (camelCase), extending its parent.
+ */
+export interface CodeIdeGraphClass {
+  classId: string;
+  parent: string | null;
+  functions: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[]; async?: boolean }>;
+  variables: readonly CodeIdeGraphValue[];
+}
+
 /** Every engine base's members (inherited ones included, as `codeBaseMembersFor` gives them), by base id. */
 export type BaseClassMemberTable = Readonly<Record<string, readonly CodeIdeMember[]>>;
 
@@ -63,6 +82,8 @@ export interface CodeIdeTypesInput {
   /** The script context's members (`this.ctx.…`), as the Code tab completes them. */
   contextMembers: readonly string[];
   codeClasses: readonly CodeIdeClass[];
+  /** The project's graph Classes (`codeIdeGraphClasses`). */
+  graphClasses?: readonly CodeIdeGraphClass[];
   engineApi?: CodeIdeEngineApi;
   baseMembers?: BaseClassMemberTable;
 }
@@ -239,7 +260,47 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
         ];
       }),
   },
+  {
+    name: "Project graph Classes",
+    // As a value a graph Class is its class id (`Engine.Actor.spawnActor(Door)`); its objects have its functions and variables.
+    render: (input) => graphClassDeclarations(input),
+  },
 ];
+
+/** A graph pin or variable type as TypeScript. */
+function graphValueType(value: Pick<CodeIdeGraphValue, "typeId" | "container">): string {
+  const single = ({
+    float: "number", int: "number", bool: "boolean", string: "string", name: "string", text: "string", tag: "number",
+    vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", color: "Color", transform: "Transform",
+  } as Record<string, string>)[value.typeId ?? ""] ?? "any";
+  return value.container === "array" ? `Array<${single}>` : value.container === "map" ? `Map<any, ${single}>` : single;
+}
+
+/** Each graph Class whose class id is a free identifier, under its nearest declared parent. */
+function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
+  const graphClasses = [...input.graphClasses ?? []];
+  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.classId), ...LIBRARY_GLOBALS]);
+  const declared = graphClasses.filter((entry) => /^[A-Za-z_$][\w$]*$/.test(entry.classId) && !taken.has(entry.classId));
+  const names = new Set([...taken, ...declared.map((entry) => entry.classId)]);
+  return declared.sort((a, b) => a.classId.localeCompare(b.classId)).flatMap((entry) => {
+    const heritage = entry.parent && names.has(entry.parent) && !LIBRARY_GLOBALS.has(entry.parent) ? ` extends ${entry.parent}` : "";
+    const members = [
+      ...entry.functions.flatMap((fn) => {
+        const name = camelCaseName(fn.name);
+        if (!/^[A-Za-z_$][\w$]*$/.test(name)) return [];
+        const params = fn.inputs.map((pin) => `${pinFieldName(pin.name)}: ${graphValueType(pin)}`).join(", ");
+        const result = fn.outputs.length === 0 ? "void" : fn.outputs.length === 1 ? graphValueType(fn.outputs[0]!)
+          : `{ ${fn.outputs.map((pin) => `${pinFieldName(pin.name)}: ${graphValueType(pin)}`).join("; ")} }`;
+        return [`${name}(${params}): ${fn.async ? `Promise<${result}>` : result};`];
+      }),
+      ...entry.variables.flatMap((variable) => {
+        const name = camelCaseName(variable.name);
+        return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}: ${graphValueType(variable)};`] : [];
+      }),
+    ];
+    return [`declare class ${entry.classId}${heritage} {`, ...indent(members), "}"];
+  });
+}
 
 /** The text of `haptic.d.ts` for `input`. */
 export function hapticDts(input: CodeIdeTypesInput, sections: readonly CodeIdeSection[] = CODE_IDE_SECTIONS): string {
@@ -307,6 +368,27 @@ export function codeIdeClasses(
       : { classId: classIdFromClassAsset(asset) });
 }
 
+/** The graph Classes of `assets`, from their saved headers (`classHeaderMeta`: functions with pins, variables). */
+export function codeIdeGraphClasses(assets: ReadonlyArray<ClassAssetRef & { path: string }>): CodeIdeGraphClass[] {
+  const values = (list: unknown): CodeIdeGraphValue[] => Array.isArray(list)
+    ? list.flatMap((entry) => entry && typeof entry === "object" && typeof (entry as CodeIdeGraphValue).name === "string" ? [entry as CodeIdeGraphValue] : [])
+    : [];
+  return assets.filter((asset) => asset.header.type === "Class").map((asset) => {
+    const payload = asset.header.payload ?? {};
+    const functions = values(payload.functions).map((fn) => {
+      const pins = values((fn as unknown as { pins?: unknown }).pins).filter((pin) => pin.typeId !== "exec");
+      const direction = (pin: CodeIdeGraphValue) => (pin as { direction?: string }).direction;
+      return {
+        name: fn.name,
+        inputs: pins.filter((pin) => direction(pin) === "in"),
+        outputs: pins.filter((pin) => direction(pin) === "out"),
+        ...((fn as { async?: unknown }).async === true ? { async: true } : {}),
+      };
+    });
+    return { classId: classIdFromClassAsset(asset), parent: asset.header.parentClass ?? null, functions, variables: values(payload.variables) };
+  });
+}
+
 /** `haptic.d.ts` input for a project's assets, with the running engine's tables. */
 export function codeIdeTypesInput(
   assets: ReadonlyArray<ClassAssetRef & { path: string }>,
@@ -316,7 +398,7 @@ export function codeIdeTypesInput(
 ): CodeIdeTypesInput {
   return {
     engineVersion: ENGINE_VERSION, bases: codeIdeBases(), contextMembers,
-    codeClasses: codeIdeClasses(assets, inProjectFolder), baseMembers: codeIdeMemberTable(),
+    codeClasses: codeIdeClasses(assets, inProjectFolder), graphClasses: codeIdeGraphClasses(assets), baseMembers: codeIdeMemberTable(),
     ...(engineApi ? { engineApi } : {}),
   };
 }

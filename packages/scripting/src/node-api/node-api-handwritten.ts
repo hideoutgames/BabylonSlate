@@ -3,6 +3,7 @@
  * node function (`function (ctx, …)` over `ctx` members only), and listed with the rest.
  */
 import type { NodeApiFunction } from "./node-api-build";
+import { NODE_API_INPUT } from "./node-api-input";
 
 /** The callee of `loadAsset`, as code writes it. */
 export const LOAD_ASSET_CALL = "Engine.Assets.loadAsset";
@@ -263,4 +264,5 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     passesScope: true,
     declaration: "bind<TFields = Record<string, unknown>>(reference: string, handler: (fields: TFields) => void): () => void;",
   },
+  ...NODE_API_INPUT,
 ];

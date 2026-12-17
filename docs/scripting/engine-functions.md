@@ -328,6 +328,16 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
 | [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
+| `bindAction(action: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Action does; returns the function that unbinds them. Code only: no node. |
+| `bindAxis(axis: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Axis does; returns the function that unbinds them. Code only: no node. |
+| `bindAnyKey(handler: any)` | `() => void` | Runs on this object for every key newly pressed, as Event On Any Key Pressed does; returns the function that unbinds it. Code only: no node. |
+| `bindGamepadConnected(handler: any)` | `() => void` | Runs on this object when a gamepad connects, as Event On Gamepad Connected does; returns the function that unbinds it. Code only: no node. |
+| `bindGamepadDisconnected(handler: any)` | `() => void` | Runs on this object when a gamepad disconnects, as Event On Gamepad Disconnected does; returns the function that unbinds it. Code only: no node. |
+| `bindTouch(handlers: any)` | `() => void` | Runs began, moved and ended on this object as Event On Touch Began, Moved and Ended do; returns the function that unbinds them. Code only: no node. |
+| `getActionValue(action: String \| InputType)` | `{ value: Bool, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Action's state this tick: its value, whether it started, is held or was released, and its held seconds. Code only: no node. |
+| `getAxisValue(axis: String \| InputType)` | `{ value: Float \| Vector2, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Axis's state this tick: its value (a number, or X and Y), whether it started, is held or was released, and its held seconds. Code only: no node. |
+| `isKeyDown(key: Key)` | `Bool` | Whether a key, mouse button, gamepad button or stick direction is held this tick. Code only: no node. |
+| `getPressedKeys()` | `Key[]` | The keys, buttons and stick directions newly pressed this tick, in the order they were pressed. Code only: no node. |
 
 ## Light
 

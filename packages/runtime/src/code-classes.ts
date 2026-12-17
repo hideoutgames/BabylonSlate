@@ -7,6 +7,7 @@ import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { createCodeApiScope, type CodeApiCall, type CodeApiScope } from "./code-api";
 import { EventDelegate } from "./script-dispatchers";
+import { NOT_A_MEMBER } from "./code-object-members";
 
 /**
  * The export of a compiled Code asset that defines its class: `__define(Parent)` returns the
@@ -51,6 +52,8 @@ type CodeEntry = {
   className: string;
   define: CodeDefine;
   fields: ReadonlyArray<{ field: string; variable: string }>;
+  /** Its public methods (not engine members), which other code reaches on its objects. */
+  methods: ReadonlySet<string>;
   /** Each field's class default (the asset's, else a literal initialiser), for instances with no variable store. */
   defaults: ReadonlyMap<string, unknown>;
 };
@@ -61,6 +64,8 @@ export interface CodeClassHost {
   ancestry(classId: string): readonly string[];
   /** Registers a Code Global Event binding for `self` (`ScriptHost`); returns its unbind. */
   bindGlobalEvent?(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void;
+  /** Registers a Code input binding for `self` (`ScriptHost`): `run` each tick in its input phase; returns its unbind. */
+  bindInput?(self: EngineObject, run: (ctx: ScriptContext) => unknown): () => void;
   /** Reports a Code method's failure as a script error (its stack names the Code asset and line). */
   reportError?(error: unknown, owner: EngineObject | null): void;
 }
@@ -125,6 +130,11 @@ export class CodeClassTable {
       return this.host.bindGlobalEvent(self, guid, (args, ctx) => this.run(ctx, call.instance, () => handler(args)));
     },
     delegate: (call, fn, label) => this.delegate(call, fn, label),
+    bindInput: (call, listener) => {
+      const self = call.ctx.self;
+      if (!self || !this.host.bindInput) return null;
+      return this.host.bindInput(self, (ctx) => this.run(ctx, call.instance, () => listener(ctx)));
+    },
   });
 
   constructor(host: CodeClassHost) {
@@ -138,7 +148,8 @@ export class CodeClassTable {
    */
   replace(loaded: Iterable<LoadedScript>): void {
     const entries = new Map<string, CodeEntry>();
-    for (const { script, exports } of loaded) {
+    const list = [...loaded];
+    for (const { script, exports } of list) {
       const define = exports[CODE_DEFINE_EXPORT];
       if (!script.code || typeof define !== "function") continue;
       entries.set(script.classId, {
@@ -147,6 +158,7 @@ export class CodeClassTable {
         className: script.className?.trim() || script.classId,
         define: define as CodeDefine,
         fields: script.code.fields,
+        methods: new Set(script.code.methods ?? []),
         defaults: new Map(script.code.fields.flatMap(({ field, variable }) => {
           const declared = script.variables?.find((entry) => entry.name === variable);
           // As the object's variable starts: a Map variable's default entries make a Map.
@@ -158,11 +170,13 @@ export class CodeClassTable {
     // Functions passed as events belong to the classes this replaces: their timers end (`EventDelegate.live`).
     this.generation++;
     this.delegates = new WeakMap();
+    this.engineMemberNames = new Set(list.flatMap(({ script }) => script.code?.engineMembers ?? []));
     this.classes = new Map();
     this.instances = new WeakMap();
     this.detached = new WeakMap();
     this.statics = new Map();
     this.asyncContexts = new WeakMap();
+    this.engineReceivers = new WeakMap();
   }
 
   clear(): void {
@@ -196,6 +210,97 @@ export class CodeClassTable {
       this.host.reportError?.(error, self);
       throw new RuntimeContinuationCancelled("callFailed");
     });
+  }
+
+  /** The Code call running now: the innermost synchronous one, else an `async` method's resumed after an await; null in a constructor. */
+  currentCall(): CodeApiCall | null {
+    return this.api.save();
+  }
+
+  /** 2 while a Code call runs synchronously, 1 while an `async` one runs after an await, else 0 (`CodeMemberResolver`). */
+  activity(): 0 | 1 | 2 {
+    if (!this.api.save()) return 0;
+    return this.stack.length > 0 ? 2 : 1;
+  }
+
+  /** The Code class `self` runs (`codeClassOf`), or null for an object of no Code class. */
+  codeClassIdOf(self: EngineObject): string | null {
+    return this.codeClassOf(self);
+  }
+
+  /**
+   * Public member `name` of Code class `classId` or a Code ancestor, as other code reaches it on an object of the
+   * class: a field (by the variable it is stored as) or a method; null for none (a private, static or engine member).
+   */
+  codeMember(classId: string, name: string): { kind: "field"; variable: string } | { kind: "method" } | null {
+    for (let current: string | undefined = classId; current !== undefined;) {
+      const entry = this.entries.get(current);
+      if (!entry) break;
+      const field = entry.fields.find((candidate) => candidate.field === name);
+      if (field) return { kind: "field", variable: field.variable };
+      if (entry.methods.has(name)) return { kind: "method" };
+      current = entry.parentClassId;
+    }
+    return null;
+  }
+
+  /** Makes `self`'s Code instance if it has none yet, as its first call would (field initialisers run). */
+  ensureInstance(self: EngineObject): void {
+    this.instanceFor(self);
+  }
+
+  /**
+   * Runs `method` of `ctx.self`'s Code instance with `args` as a call on that object (`this.ctx` is `ctx`), and
+   * returns what it returns: another object's Code calling it. Its error is the caller's, as in any JavaScript call.
+   */
+  callOn(ctx: ScriptContext, method: string, args: readonly unknown[]): unknown {
+    const state = ctx.self ? this.instanceFor(ctx.self) : null;
+    const fn = state?.instance[method];
+    if (!state || typeof fn !== "function") return undefined;
+    return this.run(ctx, state.instance, () => (fn as (...values: unknown[]) => unknown).apply(state.instance, args as unknown[]));
+  }
+
+  /** The engine members the loaded modules install on the bases. */
+  private engineMemberNames = new Set<string>();
+
+  /** Per object, what its engine members run on: an object whose `self` is it, and the methods bound to it. */
+  private engineReceivers = new WeakMap<EngineObject, { receiver: { self: EngineObject }; methods: Map<string, unknown> }>();
+
+  /**
+   * Engine member `name` of `target` (`getActorLocation`), as a Code class of its kind has it on `this`: a method bound
+   * to `target`, or a property's value; `NOT_A_MEMBER` when no loaded Code module installed it on a base `target` is.
+   */
+  engineMember(target: EngineObject, name: string): unknown {
+    const found = this.engineMemberOf(target, name);
+    if (!found) return NOT_A_MEMBER;
+    const { descriptor, bound } = found;
+    if (descriptor.get) return descriptor.get.call(bound.receiver);
+    if (typeof descriptor.value !== "function") return descriptor.value;
+    let method = bound.methods.get(name);
+    if (!method) bound.methods.set(name, method = (descriptor.value as (...args: unknown[]) => unknown).bind(bound.receiver));
+    return method;
+  }
+
+  /** Writes engine property `name` of `target`; false when `target` has no such engine member. */
+  setEngineMember(target: EngineObject, name: string, value: unknown): boolean {
+    const found = this.engineMemberOf(target, name);
+    if (!found) return false;
+    if (found.descriptor.set) found.descriptor.set.call(found.bound.receiver, value);
+    else throw new TypeError(`${name} is a method of ${target.classId}; it cannot be assigned.`);
+    return true;
+  }
+
+  private engineMemberOf(target: EngineObject, name: string) {
+    // Only what a module installs: the bases also hold the engine's overridable members (`beginPlay`), never reachable.
+    if (!this.engineMemberNames.has(name)) return null;
+    for (const classId of this.host.ancestry(this.codeClassOf(target) ?? target.classId)) {
+      const descriptor = this.bases.get(classId) && Object.getOwnPropertyDescriptor(this.bases.get(classId)!.prototype, name);
+      if (!descriptor) continue;
+      let bound = this.engineReceivers.get(target);
+      if (!bound) this.engineReceivers.set(target, bound = { receiver: { self: target }, methods: new Map() });
+      return { descriptor, bound };
+    }
+    return null;
   }
 
   /**

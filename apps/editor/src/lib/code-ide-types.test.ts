@@ -47,6 +47,19 @@ const FIXTURE: CodeIdeTypesInput = {
     { classId: "Glider", sourcePath: "plugins/Flight/assets/Glider.ts" },
     { classId: "Hover" },
   ],
+  graphClasses: [
+    {
+      classId: "Door", parent: "Actor",
+      functions: [
+        { name: "Open By", inputs: [{ name: "Degrees", typeId: "float" }], outputs: [{ name: "Total", typeId: "float" }] },
+        { name: "Pick Two", inputs: [], outputs: [{ name: "First", typeId: "vec3" }, { name: "Second", typeId: "string", container: "array" }], async: true },
+      ],
+      variables: [{ name: "Is Open", typeId: "bool" }],
+    },
+    // A Code class's id, and a name that is no identifier, are not declared again.
+    { classId: "Mover", parent: "Actor", functions: [], variables: [] },
+    { classId: "Front-Door", parent: "Actor", functions: [], variables: [] },
+  ],
 };
 
 const COMMON = [
@@ -135,12 +148,20 @@ describe("haptic.d.ts", () => {
       "declare const Walker: typeof import(\"./assets/Code/Walker\").default;",
       "type Walker = InstanceType<typeof Walker>;",
       "",
+      "// Project graph Classes",
+      "declare class Door extends Actor {",
+      "  openBy(degrees: number): number;",
+      "  pickTwo(): Promise<{ first: Vector3; second: Array<string> }>;",
+      "  isOpen: boolean;",
+      "}",
+      "",
     ].join("\n"));
   });
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
       "Value types", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
+      "Project graph Classes",
     ]);
   });
 
