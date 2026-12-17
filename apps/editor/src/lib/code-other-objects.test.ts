@@ -3,7 +3,7 @@
  * Class's functions and variables (camelCase) and the engine members, compiled with the real Code compiler and run
  * headlessly beside graph Classes doing the same through Call Function and Get and Set Variable.
  */
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -349,6 +349,28 @@ describe("another Code object's members, on its reference", () => {
       expect(errors()).toHaveLength(1);
       // Minion line 11: throw new Error("minion failed").
       expect(located()).toEqual([{ message: expect.stringContaining("minion failed"), assetGuid: "assets/Minion.code.hasset", bodyLine: 11 }]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+describe("the Other objects example in Classes in Code", () => {
+  it("compiles and runs as the page says", async () => {
+    const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
+    const section = page.slice(page.indexOf("## Other objects"));
+    const example = /```ts\n([\s\S]*?)```/.exec(section)![1]!;
+    const { bundles, diagnostics } = await compileCode([MINION, { name: "Spawner", parent: "Actor", source: example }], ["Door"]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const { runtime, logs, errors } = await session([doorScript(), ...bundles]);
+    try {
+      const door = runtime.spawnScriptedActor({ classId: "Door" })!;
+      runtime.spawnScriptedActor({ classId: "Spawner" });
+      await ticks(runtime, 4);
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(['in hurt true {"x":0,"y":0,"z":0}', "6 {x: 0, y: 0, z: 0}"]);
+      expect(actorsOf(runtime, "Minion")[0]!.getVariable("Health")).toBe(6);
+      expect(door.getVariable("Is Open")).toBe(true);
     } finally {
       runtime.stop();
     }
