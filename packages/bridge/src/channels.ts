@@ -149,6 +149,14 @@ export type ScriptBundleEntry = {
     event?: string;
     isAsync: boolean;
     componentId?: string;
+    /**
+     * A Code class's component event method: the entry runs for the event of any component of its object (the
+     * actor's own, or a Code Component's owner's), and for an invoke without a component only with `unboundToo`.
+     * Never set with `componentId`.
+     */
+    anyComponent?: boolean;
+    /** An `anyComponent` entry that also runs for an invoke naming no component, as an unbound event node does. */
+    unboundToo?: boolean;
     /** The entry node and its graph, so a diagnostic can open it. */
     nodeId?: string;
     graphId?: string;

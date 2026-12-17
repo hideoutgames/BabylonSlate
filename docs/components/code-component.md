@@ -21,6 +21,7 @@ Runs a [Code](../assets/code.md) asset's class on an actor, as a component of th
 ## Notes
 
 - The class's `beginPlay`, `tick` and `destroyed` run for the component. In the code, `this.self` is the component and `this.owner` is the actor.
+- Its [component event](../scripting/code.md#component-events) methods, such as `beginOverlap` or `textChanged`, run for the events of the actor's other components, after the actor's own; the sending component is their last parameter.
 - With no Code asset, or one whose code has errors, the component does nothing.
 - Works in world scenes and in Scene Layers.
 - The code runs only in a [trusted project](../scripting/code.md#trusted-projects).

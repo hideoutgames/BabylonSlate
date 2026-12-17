@@ -55,6 +55,7 @@ export {
   EDITOR_UTILITY_EVENTS,
   ENGINE_BASE_CLASSES,
   ENGINE_CODE_BASE_CLASSES,
+  UNBOUND_COMPONENT_EVENT_TYPES,
   codeBaseMembersFor,
   codeMemberBasesOf,
   codeTypeForPin,
