@@ -252,7 +252,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
       { name: "target", type: "Object", optional: false },
       { name: "iface", type: "any", optional: false },
       { name: "method", type: "String", optional: false },
-      { name: "...args", type: "any", optional: true },
+      { name: "...args", type: "any", optional: false },
     ],
     returns: "any",
     fields: [],

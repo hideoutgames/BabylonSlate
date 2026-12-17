@@ -709,7 +709,10 @@
     {"id":"curveObject.curveColor","call":"Engine.Curve.getColorCurve","params":[{"name":"target","type":"ColorCurveObject","optional":false}],"returns":"ColorCurve","async":false,"description":""},
     {"id":"handwritten:Engine.Assets.loadAsset","call":"Engine.Assets.loadAsset","params":[{"name":"reference","type":"String","optional":false},{"name":"type","type":"String","optional":true}],"returns":"T","async":false,"description":"The asset an Asset Reference names, as asset and class pins take it; with a type, checks the asset is of it.","handWritten":true},
     {"id":"handwritten:Engine.GlobalEvents.call","call":"Engine.GlobalEvents.call","params":[{"name":"reference","type":"String","optional":false},{"name":"fields","type":"any","optional":true}],"returns":"void","async":false,"description":"Calls a Global Event, as Call Global does, with its fields keyed by name.","handWritten":true},
-    {"id":"handwritten:Engine.GlobalEvents.bind","call":"Engine.GlobalEvents.bind","params":[{"name":"reference","type":"String","optional":false},{"name":"handler","type":"any","optional":false}],"returns":"() => void","async":false,"description":"Receives a Global Event on this object, its fields keyed by name; returns the function that unbinds it.","handWritten":true}
+    {"id":"handwritten:Engine.GlobalEvents.bind","call":"Engine.GlobalEvents.bind","params":[{"name":"reference","type":"String","optional":false},{"name":"handler","type":"any","optional":false}],"returns":"() => void","async":false,"description":"Receives a Global Event on this object, its fields keyed by name; returns the function that unbinds it.","handWritten":true},
+    {"id":"handwritten:Engine.Interfaces.call","call":"Engine.Interfaces.call","params":[{"name":"target","type":"Object","optional":false},{"name":"iface","type":"any","optional":false},{"name":"method","type":"String","optional":false},{"name":"...args","type":"any","optional":false}],"returns":"any","async":false,"description":"Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults.","handWritten":true},
+    {"id":"handwritten:Engine.Interfaces.implements","call":"Engine.Interfaces.implements","params":[{"name":"target","type":"Object","optional":false},{"name":"iface","type":"any","optional":false}],"returns":"Bool","async":false,"description":"Whether an object's class implements a Script Interface.","handWritten":true},
+    {"id":"handwritten:Engine.Subsystems.get","call":"Engine.Subsystems.get","params":[{"name":"classValue","type":"Class","optional":false}],"returns":"Object","async":false,"description":"The Game or Scene Subsystem of a class, as Get <Subsystem> gives it, or null.","handWritten":true}
   ],
   "excluded": [
     {"id":"flow.event.movementStarted","reason":"Flow control and events: use if, switch, loops, await and the class's methods."},
@@ -827,7 +830,7 @@
     {"id":"saveGame.migrationSetField","reason":"Configured by node properties (container, fieldId, fieldName, typeId), which a call cannot set."},
     {"id":"flow.event.saveMigration","reason":"An event: a Code class reacts to it with a method."},
     {"id":"flow.event.gameLoaded","reason":"An event: a Code class reacts to it with a method."},
-    {"id":"subsystem.get","reason":"Configured by node properties (classId), which a call cannot set."},
+    {"id":"subsystem.get","reason":"Get Subsystem: use Engine.Subsystems.get (hand-written) with the subsystem's class."},
     {"id":"scene.getOwnedActor","reason":"Configured by node properties (sceneActorClassId, sceneActorId, sceneActorName, sceneComponentClassId, sceneComponentId, sceneComponentName), which a call cannot set."},
     {"id":"scene.getOwnedComponent","reason":"Configured by node properties (sceneActorClassId, sceneActorId, sceneActorName, sceneComponentClassId, sceneComponentId, sceneComponentName), which a call cannot set."},
     {"id":"scene.getOwnedTimelineClip","reason":"Configured by node properties (sceneTimelineClipClassId, sceneTimelineClipId, sceneTimelineClipName), which a call cannot set."},
@@ -841,7 +844,7 @@
     {"id":"flow.event.scalabilityChanged","reason":"An event: a Code class reacts to it with a method."},
     {"id":"debug.log","reason":"Configured by node properties (category, severity), which a call cannot set."},
     {"id":"debug.executeScript","reason":"Execute Script: write the code itself."},
-    {"id":"interface.call","reason":"Interface calls: call methods directly."},
+    {"id":"interface.call","reason":"Interface calls: use Engine.Interfaces (hand-written), or call the function on the object by its camelCase name."},
     {"id":"variables.get","reason":"Variables: use fields and local variables."},
     {"id":"variables.set","reason":"Variables: use fields and local variables."},
     {"id":"variables.setByRef","reason":"Variables: use fields and local variables."},

@@ -7,7 +7,7 @@
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { codeSourceFileName, documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import type { Diagnostic } from "@haptic/scripting";
+import { camelCaseName, type Diagnostic } from "@haptic/scripting";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
@@ -63,6 +63,8 @@ export interface CodeParentCatalog {
   graphClasses: ReadonlySet<string>;
   /** The Script Interfaces `implements` may name, with their functions (`codeInterfaceCatalog`). */
   interfaces?: readonly CodeInterfaceAsset[];
+  /** Each class's own functions by the names Code calls them (camelCase; a Code class's method names), from its header. */
+  classFunctions?: ReadonlyMap<string, readonly string[]>;
 }
 
 /** The catalog of `assets` (the project's and its enabled plugins'), from their headers alone. */
@@ -79,7 +81,16 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
     list.push({ classId, path: asset.path ?? classId });
     codeClasses.set(name, list);
   }
-  return { codeClasses, graphClasses, interfaces: codeInterfaceCatalog(assets) };
+  const classFunctions = new Map<string, string[]>();
+  for (const asset of assets) {
+    const payload = asset.header.payload;
+    if (asset.header.type === "Class" && Array.isArray(payload?.functions)) {
+      classFunctions.set(classIdFromClassAsset(asset), payload.functions.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [camelCaseName((fn as { name: string }).name)] : []));
+    } else if (asset.header.type === "Code" && Array.isArray(payload?.codeMethods)) {
+      classFunctions.set(classIdFromClassAsset(asset), payload.codeMethods.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [(fn as { name: string }).name] : []));
+    }
+  }
+  return { codeClasses, graphClasses, interfaces: codeInterfaceCatalog(assets), classFunctions };
 }
 
 /** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
@@ -200,8 +211,18 @@ export function compileCodeDocumentsWith(
   // A project class's name as a value (`Engine.Actor.spawnActor(Minion)`): its class id; a Function Library's, the
   // library; an Interface's, what `Engine.Interfaces` takes.
   const ancestryOf = (id: string) => walkAncestry(id, (ancestor) => parentOf(ancestor) ?? engineParentOf(ancestor) ?? null);
+  // A library's functions: a compiled source's methods, else its saved header's, its parents' included.
+  const ownFunctions = (id: string): readonly string[] | undefined => {
+    const analysis = byClassId.has(id) ? analysisOf(id) : null;
+    return analysis ? analysis.methods.map((method) => method.name) : baseCatalog.classFunctions?.get(id);
+  };
   const classValues = codeClassValues(codeClasses, baseCatalog.graphClasses, {
     interfaces: interfaceCatalog,
+    libraryFunctions: (id) => {
+      const lineage = ancestryOf(id).filter((ancestor) => engineParentOf(ancestor) === undefined);
+      const lists = lineage.map(ownFunctions);
+      return lists.every((list) => list !== undefined) ? lists.flat() as string[] : undefined;
+    },
     libraryOf: (id) => {
       const ancestry = ancestryOf(id);
       return ancestry.includes("EditorFunctionLibrary") ? "editor" : ancestry.includes("FunctionLibrary") ? "game" : null;

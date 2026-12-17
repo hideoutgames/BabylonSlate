@@ -19,7 +19,8 @@ import { codeInterfaceIdentifier, codeInterfaceValueSource, type CodeInterfaceAs
 /** What a name is bound to. */
 export type CodeNameValue =
   | { kind: "class"; classId: string }
-  | { kind: "library"; classId: string; editorOnly: boolean }
+  /** `functions`: its functions' camelCase names, when known (a saved header's or a compiled source's). */
+  | { kind: "library"; classId: string; editorOnly: boolean; functions?: readonly string[] }
   | { kind: "interface"; iface: CodeInterfaceAsset };
 
 /** JavaScript's standard globals and the Code API's names, which a class value never replaces. */
@@ -60,10 +61,13 @@ function isReference(parent: AstNode | null, key: string): boolean {
 }
 
 /** Every name the module declares, in any scope, and every name it reads, with where `instanceof` reads one. */
-function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; instanceofs: Array<{ name: string; line: number; column: number }> } {
+type MemberRead = { object: string; property: string; line: number; column: number };
+
+function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; instanceofs: Array<{ name: string; line: number; column: number }>; members: MemberRead[] } {
   const declared = new Set<string>();
   const read = new Set<string>();
   const instanceofs: Array<{ name: string; line: number; column: number }> = [];
+  const members: MemberRead[] = [];
   const visit = (node: AstNode, parent: AstNode | null, key: string): void => {
     switch (node.type) {
       case "VariableDeclarator": patternNames(node.id, declared); break;
@@ -81,6 +85,11 @@ function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; 
       case "Identifier":
         if (isReference(parent, key)) read.add(String(node.name));
         break;
+      case "MemberExpression":
+        if (!node.computed && isNode(node.object) && node.object.type === "Identifier" && isNode(node.property) && node.property.type === "Identifier") {
+          members.push({ object: String(node.object.name), property: String(node.property.name), line: node.property.loc.start.line, column: node.property.loc.start.column + 1 });
+        }
+        break;
     }
     for (const [childKey, child] of Object.entries(node)) {
       if (childKey === "loc") continue;
@@ -92,7 +101,7 @@ function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; 
     }
   };
   visit(program, null, "");
-  return { declared, read, instanceofs };
+  return { declared, read, instanceofs, members };
 }
 
 /**
@@ -106,6 +115,8 @@ export function codeClassValues(
     interfaces?: readonly CodeInterfaceAsset[];
     /** Whether a class is a Function Library, and an Editor Function Library; null for any other class. */
     libraryOf?: (classId: string) => "game" | "editor" | null;
+    /** A library's functions by camelCase name, its parents' included, when known. */
+    libraryFunctions?: (classId: string) => readonly string[] | undefined;
   } = {},
 ): Map<string, CodeNameValue> {
   const found = new Map<string, CodeNameValue[]>();
@@ -117,7 +128,9 @@ export function codeClassValues(
   };
   const classValue = (classId: string): CodeNameValue => {
     const library = extras.libraryOf?.(classId) ?? null;
-    return library ? { kind: "library", classId, editorOnly: library === "editor" } : { kind: "class", classId };
+    if (!library) return { kind: "class", classId };
+    const functions = extras.libraryFunctions?.(classId);
+    return { kind: "library", classId, editorOnly: library === "editor", ...(functions ? { functions } : {}) };
   };
   for (const [name, entries] of codeClasses) for (const entry of entries) add(name, classValue(entry.classId));
   for (const classId of graphClasses) add(classId, classValue(classId));
@@ -147,7 +160,7 @@ export function applyCodeClassValues(
 ): CodeCompileResult {
   const entry = result.entry;
   if (!entry || classValues.size === 0) return result;
-  const { declared, read, instanceofs } = namesOf(parse(stripped) as AstNode);
+  const { declared, read, instanceofs, members } = namesOf(parse(stripped) as AstNode);
   const bound = [...read].filter((name) =>
     classValues.has(name) && !declared.has(name) && name !== extendsName && !RESERVED_GLOBALS.has(name)).sort();
   const warnings: CodeSourceDiagnostic[] = instanceofs.filter((use) => bound.includes(use.name) && classValues.get(use.name)!.kind === "class").map((use) => ({
@@ -158,6 +171,19 @@ export function applyCodeClassValues(
     column: use.column,
     length: use.name.length,
   }));
+  // A library function that is not there reads as undefined, as a member another object does not have; calling it throws.
+  for (const use of members) {
+    const value = bound.includes(use.object) ? classValues.get(use.object)! : null;
+    if (value?.kind !== "library" || !value.functions || value.functions.includes(use.property)) continue;
+    warnings.push({
+      code: "code.library_function",
+      severity: "warning",
+      message: `${use.object} has no function ${use.property}.`,
+      line: use.line,
+      column: use.column,
+      length: use.property.length,
+    });
+  }
   const editorLibraries = editorCode ? [] : bound.filter((name) => {
     const value = classValues.get(name)!;
     return value.kind === "library" && value.editorOnly;

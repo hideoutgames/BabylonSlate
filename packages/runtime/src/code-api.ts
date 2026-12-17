@@ -23,6 +23,8 @@ export interface CodeApiScope {
   bindGlobalEvent(guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
   /** The shared base class of engine base `classId`, whose prototype holds the engine members Code calls on `this`. */
   engineBase(classId: string): abstract new () => object;
+  /** Function Library `classId` as a value in Code: an object of its functions by camelCase name (`ScriptHost`). */
+  library(classId: string): unknown;
 }
 
 /** A Code call: its context and the instance it runs on. */
@@ -41,6 +43,8 @@ export interface CodeApiCalls {
   bindGlobalEvent?(call: CodeApiCall, guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
   /** The table's base class for an engine class (`CodeClassTable.engineBase`). */
   engineBase?(classId: string): abstract new () => object;
+  /** Function Library `classId`'s functions (`CodeApiScope.library`). */
+  library?(classId: string): unknown;
   /**
    * Whether a Code instance is being constructed. A constructor runs before its object's first call, so it has no
    * call of its own even when another object's call is on the stack (a spawn that makes the instance).
@@ -102,6 +106,10 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
     engineBase(classId) {
       if (!calls.engineBase) throw new Error("This script host has no engine base classes.");
       return calls.engineBase(classId);
+    },
+    library(classId) {
+      if (!calls.library) throw new Error("This script host has no Function Libraries.");
+      return calls.library(classId);
     },
     wait(thenable) {
       return new Promise((resolve, reject) => {

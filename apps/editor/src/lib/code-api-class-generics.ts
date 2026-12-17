@@ -22,6 +22,8 @@ export const CODE_API_CLASS_GENERICS: Readonly<Record<string, string>> = {
   "Component.getFirstComponentOfType": `getFirstComponentOfType<${CLASS}>(classValue: C): ${INSTANCE};`,
   "Component.getAllComponentsOfType": `getAllComponentsOfType<${CLASS}>(classValue: C): Array<${INSTANCE}>;`,
   "Object.createObject": `createObject<${CLASS}>(classValue: C): ${INSTANCE};`,
+  // The session has one Game Instance, of the project's class: name it to type the result (`getGameInstance<MyGame>()`).
+  "GameInstance.getGameInstance": "getGameInstance<T = any>(): T;",
 };
 
 /** `api` with the class-taking functions declared generic (`CODE_API_CLASS_GENERICS`). */

@@ -309,8 +309,11 @@ function interfaceDeclarations(input: CodeIdeTypesInput): string[] {
   for (const iface of input.interfaces ?? []) counts.set(iface.name, (counts.get(iface.name) ?? 0) + 1);
   const declared = (input.interfaces ?? []).filter((iface) => /^[A-Za-z_$][\w$]*$/.test(iface.name) && !taken.has(iface.name) && counts.get(iface.name) === 1);
   return [
-    "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
-    "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
+    // The Engine API declares it with `Engine.Interfaces`; without the API, the interfaces' values still need it.
+    ...(input.engineApi ? [] : [
+      "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
+      "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
+    ]),
     ...[...declared].sort((a, b) => a.name.localeCompare(b.name)).flatMap((iface) => [
       `interface ${iface.name} {`,
       ...indent(iface.functions.flatMap((fn) => {

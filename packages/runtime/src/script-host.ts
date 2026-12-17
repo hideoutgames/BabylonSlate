@@ -211,6 +211,8 @@ export class ScriptHost {
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
   /** Each object's callable members, so reading one twice gives the same function. */
   private objectCallables = new WeakMap<EngineObject, Map<string, (...args: unknown[]) => unknown>>();
+  /** Each Function Library as a value in Code (`libraryValue`); cleared with the lineage. */
+  private readonly libraries = new Map<string, Readonly<Record<string, (...args: unknown[]) => unknown>>>();
 
   constructor(services: ScriptHostServices) {
     this.services = services;
@@ -236,6 +238,7 @@ export class ScriptHost {
       ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId],
       bindGlobalEvent: (self, guid, run) => this.bindGlobalEvent(self, guid, run),
       reportError: (error, owner) => this.reportLatentError(error, owner),
+      library: (classId) => this.libraryValue(classId),
     });
     this.hostMembers = createHostMembers({
       ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
@@ -442,6 +445,7 @@ export class ScriptHost {
     this.interfaceTargetByClass.clear();
     this.objectMembers.clear();
     this.objectCallables = new WeakMap();
+    this.libraries.clear();
     // The loaded events changed: each Global Event's receivers are found again, in registration order.
     this.globalEvents.invalidate();
   }
@@ -1129,11 +1133,44 @@ export class ScriptHost {
   }
 
   /**
+   * Function Library `classId` as a value in Code (`MathLib.double(2)`): one function per function of the library and its
+   * parents (the nearest first), by camelCase name, a Code library's by its method's name. Each is exactly a graph's
+   * static Call of that function, in the caller's call (`callGraphFunction` with the class id as its target): its
+   * inputs in order, its one output, its outputs by camelCase name or nothing, a Promise of that when it waits; a Code
+   * method runs on the library's one instance, whose fields every call shares.
+   */
+  private libraryValue(classId: string): Readonly<Record<string, (...args: unknown[]) => unknown>> {
+    const cached = this.libraries.get(classId);
+    if (cached) return cached;
+    const functions: Record<string, (...args: unknown[]) => unknown> = {};
+    for (const loaded of this.scriptLineage(classId)) {
+      for (const { script } of loaded) {
+        const points = script.entryPoints.filter((point) => point.event === undefined && point.title);
+        const named = script.code
+          // A Code method's export is titled as graphs show it, or, implementing an interface function, as that function.
+          ? (script.code.methods ?? []).flatMap((method) => {
+            const point = points.find((entry) => entry.title === humanizePropertyLabel(method) || camelCaseName(entry.title!) === method);
+            return point ? [[method, point] as const] : [];
+          })
+          : points.map((point) => [camelCaseName(point.title!), point] as const);
+        for (const [name, point] of named) {
+          if (Object.hasOwn(functions, name)) continue;
+          const member = { kind: "graphFunction" as const, exportName: point.name, title: point.title!, inputs: point.inputs ?? [], outputs: point.outputs ?? [] };
+          functions[name] = (...args: unknown[]) => this.callGraphFunction(classId, member, args);
+        }
+      }
+    }
+    const library = Object.freeze(functions);
+    this.libraries.set(classId, library);
+    return library;
+  }
+
+  /**
    * Another object's graph function, called from Code with positional arguments (its inputs in order): exactly a
    * graph's Call Function on that target, in the caller's call. It returns its one output, an object of its outputs by
    * camelCase name, or nothing; a latent function returns a Promise of that. Its errors are reported as a graph's are.
    */
-  private callGraphFunction(target: EngineObject, member: Extract<ObjectMember, { kind: "graphFunction" }>, args: readonly unknown[]): unknown {
+  private callGraphFunction(target: EngineObject | string, member: Extract<ObjectMember, { kind: "graphFunction" }>, args: readonly unknown[]): unknown {
     const fnArgs: Record<string, unknown> = {};
     member.inputs.forEach((input, index) => { fnArgs[input] = args[index]; });
     const caller = this.code.currentCall()?.ctx;

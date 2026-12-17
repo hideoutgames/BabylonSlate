@@ -694,6 +694,11 @@ export async function collectAndExportGame(
       parentCatalog: {
         codeClasses: new Map([...codeClassIds].map((id) => [id, [{ classId: id, path: id }]])),
         graphClasses: new Set(params.assets.filter((asset) => asset.type === "Class").map((asset) => classIdForGraphPath(asset.path ?? asset.name))),
+        // `implements Interactable`: the Script Interfaces with their functions, as the editor's compile reads them.
+        interfaces: params.assets.flatMap((asset) => {
+          const payload = asset.type === "ScriptInterface" ? params.payloadByGuid?.(asset.guid) as { methods?: unknown } | null | undefined : undefined;
+          return payload ? [{ guid: asset.guid, name: asset.name, path: asset.path ?? asset.name, methods: Array.isArray(payload.methods) ? payload.methods : [] }] : [];
+        }),
       },
     });
     const failed = code.diagnostics.find((diagnostic) => diagnostic.severity === "error");

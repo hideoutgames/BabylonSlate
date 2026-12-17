@@ -318,7 +318,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     const exportName = codeInterfaceExportName(fn);
     const args = fn.inputs.map((pin) => `ctx.args[${JSON.stringify(pin.name)}]`).join(", ");
     exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(fn.methodName)}, [${args}], ${callConstant(interfaceResult(fn), isAsync)}); }`);
-    entryPoints.push({ name: exportName, isAsync, title: fn.method.name });
+    entryPoints.push({ name: exportName, isAsync, title: fn.method.name, inputs: fn.inputs.map((pin) => pin.name), outputs: fn.outputs.map((pin) => pin.name) });
   };
   for (const method of analysis.methods) {
     if (memberNames.has(method.name)) continue;
@@ -332,7 +332,11 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     // A graph's Call waits for an `async` method (`CodeCall.latent`): it goes on once the Promise settles.
     const call = callConstant(codeMethodReturns(method) ? { kind: "output", output: CODE_RETURN_VALUE } : undefined, method.isAsync);
     exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method.name)}, [${args}], ${call}); }`);
-    entryPoints.push({ name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name) });
+    // Its pins, as a graph function's: Code calling it through its library (`MathLib.double(2)`) passes them in order.
+    entryPoints.push({
+      name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name),
+      inputs: method.params.map((param) => humanizePropertyLabel(param.name)), outputs: codeMethodReturns(method) ? [CODE_RETURN_VALUE] : [],
+    });
   }
   // An interface this class names whose function a Code parent's method implements: this class's export runs it.
   for (const fn of codeInterfaceFunctions(declaredInterfaces).values()) {

@@ -51,7 +51,6 @@ export const NODE_API_NAMESPACES: Readonly<Record<string, string>> = {
   scene: "Scene",
   "scene-layer": "SceneLayer",
   string: "String",
-  subsystem: "Subsystem",
   system: "System",
   tags: "Tags",
   time: "Time",
