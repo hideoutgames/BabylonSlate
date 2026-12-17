@@ -292,6 +292,8 @@ export function createPhysics(
     frameId: () => rt.frameId,
     recordDiagnostic: (diagnostic) => recordDiagnostic(rt, diagnostic),
     emit: (command) => rt.emit(command),
+    warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
+    actorName: debugActorName,
     occludersChanged: (actor) => {
       const slotId = rt.renderSlots.recordedSlot(actor);
       if (slotId !== undefined) rt.renderEmitter.emitActorOccluders2D(actor, slotId);

@@ -45,6 +45,7 @@ import {
   DEFAULT_CAMERA_FAR_CLIP,
   DEFAULT_CAMERA_NEAR_CLIP,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
+  DEFAULT_LIGHT_RANGE,
 } from "@haptic/core";
 import { MaterialObject, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
@@ -929,7 +930,7 @@ function lightAssignPayload(component: ActorComponent): NonNullable<Extract<Comm
     // Set Visibility off turns the light off too, like Set Light Enabled.
     enabled: component.getVariable("enabled") !== false && component.getVariable("visible") !== false,
     ...(fill ? { groundColor: ground == null ? [0, 0, 0] as [number, number, number] : rgbTuple(ground) } : {
-      range: Number(component.getVariable("range") ?? 10),
+      range: Number(component.getVariable("range") ?? DEFAULT_LIGHT_RANGE),
       innerAngle: Number(component.getVariable("innerAngle") ?? 30),
       outerAngle: Number(component.getVariable("outerAngle") ?? 45),
       castShadows: component.getVariable("castShadows") === true,

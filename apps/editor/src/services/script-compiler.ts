@@ -870,6 +870,7 @@ function compileGraphDocumentCached(
     otherClassGraphs?: Record<string, SerializedGraph>;
     spawnClassGraphs?: Record<string, SerializedGraph>;
     throwOnError?: boolean;
+    onCodegenError?: GraphDocumentsCompileOptions["onCodegenError"];
   },
 ): ScriptBundleEntry | null {
   options = { ...options, transformScriptBody: transformFor(doc.content, options.transformScriptBody) };
@@ -907,9 +908,9 @@ function compileGraphDocumentCached(
     if (options.throwOnError) {
       throw new Error(`Class ${documentClassId(doc)} could not be compiled: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
-    // A graph that fails codegen must not stop Preview; the validator has
-    // already surfaced the error in Compiler Results.
-    console.error(`[play] failed to compile ${doc.path}`, error);
+    // Validation did not foresee it: the caller reports it (Play as a compile error); without a reporter, the log.
+    if (options.onCodegenError) options.onCodegenError(doc, error);
+    else console.error(`[play] failed to compile ${doc.path}`, error);
     return null;
   }
 }
@@ -1010,10 +1011,14 @@ function latentCallFingerprint(
   return [...calls].sort().join("\n");
 }
 
-/** `throwOnError`: a codegen failure throws instead of omitting that script, as export requires. */
+/**
+ * `throwOnError`: a codegen failure throws instead of omitting that script, as export requires. Otherwise the script
+ * is left out and `onCodegenError` hears of it.
+ */
 export type GraphDocumentsCompileOptions = GraphCompileCacheOptions & {
   cache?: GraphScriptCompileCache;
   throwOnError?: boolean;
+  onCodegenError?: (document: { path: string; classId?: string; className?: string }, error: unknown) => void;
   /**
    * Every project Class's graph (a closed one's from its header), for the Expose On Spawn inputs of spawn nodes
    * whose Class is not among `documents`, as when Play loads a spawned Class on demand, and for the signatures of

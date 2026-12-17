@@ -276,6 +276,39 @@ describe("runtime collision events", () => {
     runtime.stop();
   });
 
+  it.each(["software", "havok"] as const)("with %s physics, destroying an actor while it overlaps runs End Overlap on the survivor once", async (backend) => {
+    const registry = createDefaultNodeRegistry();
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 5,
+      preferSoftwarePhysics: backend === "software",
+      physicsWorld: "3d",
+      dt: 1 / 60,
+      onCommand: (command) => commands.push(command),
+    });
+    if (backend === "havok") await runtime.loadPhysics();
+    await runtime.loadScripts([toScript(overlapLogGraph(registry), registry, "Sensor", "sensor-asset")]);
+    const at = (x: number) => ({ position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+    const zone = runtime.spawnScriptedActor({ classId: "Sensor", transform: at(0) })!;
+    const runner = runtime.spawnScriptedActor({ classId: "Sensor", transform: at(0.4) })!;
+    attachKinematicBox(runtime, zone, true, "col");
+    attachKinematicBox(runtime, runner, false, "col");
+    const logged = (category: string) => commands.flatMap((command) =>
+      command.type === "log" && command.category === category ? [command.message] : []);
+
+    runtime.start();
+    runtime.tick();
+    runtime.tick();
+    expect(logged("OverlapBegin")).toHaveLength(2);
+    const beginOnZone = logged("OverlapBegin").find((message) => message.includes(runner.guid));
+    expect(beginOnZone).toBeDefined();
+
+    runtime.getWorld().destroyActorInstance(runner);
+    for (let tick = 0; tick < 5; tick++) runtime.tick();
+    expect(logged("OverlapEnd")).toEqual([beginOnZone]);
+    runtime.stop();
+  });
+
   it("skips hit dispatch when generateHitEvents is false", async () => {
     const registry = createDefaultNodeRegistry();
     const commands: CommandMessage[] = [];

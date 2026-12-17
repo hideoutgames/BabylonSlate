@@ -905,7 +905,8 @@ describe("p7-play-scene-load", () => {
       meshKind: "box", camera: { fieldOfView: 80 },
       parts: [
         { componentId: "body", meshKind: "box" },
-        { componentId: "lamp", meshKind: "light:point", light: { intensity: 2 } },
+        // A Light with no stored Range reaches 10 m (1000 cm), as in the editor.
+        { componentId: "lamp", meshKind: "light:point", light: { intensity: 2, range: 1000 } },
         { componentId: "fill", meshKind: "light:hemispheric", light: { intensity: 0.3 } },
         { componentId: "wide-camera", camera: { fieldOfView: 80 } },
         { componentId: "detail-camera", camera: { fieldOfView: 35 } },

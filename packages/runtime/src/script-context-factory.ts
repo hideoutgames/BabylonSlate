@@ -6,7 +6,9 @@ import {
   emptyWaterSample,
   EULER_SCRATCH,
   eulerToQuatScratch,
+  humanizePropertyLabel,
   idleDeviceMotion,
+  isSceneLayerDeniedComponent,
   lookAtRotator,
   rotatorToQuat,
   SaveGameError,
@@ -30,6 +32,7 @@ import {
   SceneCameraManager,
   SceneLayer,
   dispatchInterface,
+  isSceneLayerExclusiveComponent,
   writeObservedPose,
   writeObservedPosition,
   writeObservedRotation,
@@ -961,7 +964,20 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         addComponent(actor, classId, transform) {
           const target = asActor(actor);
           if (!target) return null;
-          return services.addComponent?.(target, classId, transform) ?? null;
+          const id = String(classId ?? "").trim();
+          const layer = Boolean(target.sceneLayerId);
+          if (!target.destroyed && (layer ? isSceneLayerDeniedComponent(id) : isSceneLayerExclusiveComponent(id))) {
+            const name = target.getVariable("name");
+            const component = humanizePropertyLabel(id.replace(/Component$/, ""));
+            const message = `Add Component cannot add a ${component} to "${typeof name === "string" && name.trim() ? name : target.classId}": ${
+              layer ? "a Scene Layer actor cannot hold it." : "it works only on Scene Layer actors."}`;
+            if (services.reportScriptDiagnostic) {
+              services.reportScriptDiagnostic({ severity: "warning", code: "script.component_context", category: "Script", message,
+                location: services.locateScriptNode?.() ?? null });
+            } else services.log("warning", "Script", message);
+            return null;
+          }
+          return services.addComponent?.(target, id, transform) ?? null;
         },
         spawnActor(classId, transform) {
           const { self } = this;

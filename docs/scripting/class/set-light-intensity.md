@@ -23,3 +23,4 @@ Sets how bright a light is.
 ## Notes
 
 - Replaces the Intensity value on the light component.
+- On an actor without a Light component the node does nothing, and Play warns once per node and actor, naming both, in the **Output Log** and the **Preview Session Report**.
