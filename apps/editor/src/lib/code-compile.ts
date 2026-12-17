@@ -340,7 +340,11 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     entryPoints,
     parentClassId: input.parentClassId,
     ...(variables.length > 0 ? { variables } : {}),
-    code: { fields: analysis.fields.map((field) => ({ field: field.name, variable: field.variable })) },
+    code: {
+      fields: analysis.fields.map((field) => ({ field: field.name, variable: field.variable })),
+      // The methods a graph's Call reaches (one export each), which other Code reaches on the class's objects too.
+      methods: analysis.methods.filter((method) => !memberNames.has(method.name)).map((method) => method.name),
+    },
     // The console command a graph Debug Command's entry carries (`consoleCommandMetadataFromGraph`), from the same data.
     ...(command ? { command } : {}),
     ...(payload.source.trim()

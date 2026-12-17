@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Actor, ClassRegistry } from "@haptic/object-model";
+import { Actor, ClassRegistry, EngineObject } from "@haptic/object-model";
 import { ScriptHost, type CompiledScript, type ScriptHostServices } from "./script-host";
 
 /** A deferred `ctx.delay` per call, which the test settles. */
@@ -7,7 +7,7 @@ function harness() {
   const waits: Array<{ owner: unknown; resolve: () => void; reject: (error: unknown) => void }> = [];
   const reported: unknown[] = [];
   const classRegistry = new ClassRegistry();
-  for (const [id, parentClassId] of [["Loader", "Actor"], ["FastLoader", "Loader"], ["Caller", "Actor"]] as const) {
+  for (const [id, parentClassId] of [["Loader", "Actor"], ["FastLoader", "Loader"], ["Caller", "Actor"], ["Pawn", "Actor"], ["Poker", "Actor"]] as const) {
     classRegistry.register({ id, parentClassId, kind: "actor", variables: [], implementedInterfaces: [] });
   }
   const services: ScriptHostServices = {
@@ -124,5 +124,108 @@ describe("a graph's Call of an async Code method", () => {
     beginPlay();
     expect(waits).toHaveLength(0);
     expect(caller.getVariable("after")).toBe(30);
+  });
+});
+
+/**
+ * A Code class `Pawn` as the editor compiles it: its public fields and methods listed on the entry, each method an
+ * export a graph's Call reaches by its Title Case name (`methods`: method → export). `body` is the class body.
+ */
+function pawnScript(body: string, fields: Array<{ field: string; variable: string }>, methods: Record<string, string>): CompiledScript {
+  const entries = Object.entries(methods);
+  return {
+    assetGuid: "Pawn-asset", classId: "Pawn", parentClassId: "Actor", anchors: [], code: { fields, methods: entries.map(([method]) => method) },
+    source: [
+      `export function __define(Parent) { return class Pawn extends Parent { ${body} }; }`,
+      ...entries.map(([method, name]) => `export function ${name}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method)}, [], Object.freeze({ classId: "Pawn" })); }`),
+    ].join("\n"),
+    entryPoints: [{ name: "__define", isAsync: false }, ...entries.map(([, name]) => ({ name, isAsync: false, title: name }))],
+  };
+}
+
+/** A Code class `Poker` whose `poke` runs `body` with `target` (the Pawn) and `self`, and returns what it returns. */
+function pokerScript(body: string): CompiledScript {
+  return {
+    assetGuid: "Poker-asset", classId: "Poker", parentClassId: "Actor", anchors: [], code: { fields: [], methods: ["poke"] },
+    source: [
+      `export function __define(Parent) { return class Poker extends Parent { poke() { const target = this.self.getVariable("target"); const self = this.self; ${body} } }; }`,
+      "export function Poke(ctx) { return ctx.codeInvoke(ctx, \"poke\", [], Object.freeze({ classId: \"Poker\", result: { kind: \"output\", output: \"Return Value\" } })); }",
+    ].join("\n"),
+    entryPoints: [{ name: "__define", isAsync: false }, { name: "Poke", isAsync: false, title: "Poke" }],
+  };
+}
+
+describe("another object's Code members, through the engine object's reference", () => {
+  const proto = EngineObject.prototype as unknown as Record<string, unknown>;
+
+  async function poking(pawn: CompiledScript, body: string) {
+    const setup = harness();
+    await setup.host.replaceScripts([pawn, pokerScript(body)]);
+    const target = new Actor({ classId: "Pawn" });
+    const poker = new Actor({ classId: "Poker" });
+    poker.setVariable("target", target);
+    const poke = () => (setup.host.createContext(poker, 0, 0).invokeFunction(poker, "Poke", {}) as Record<string, unknown>)["Return Value"];
+    return { ...setup, target, poker, poke };
+  }
+
+  it("installs one accessor per name while a host needs it, never for a name an engine object has, and removes it with the host", async () => {
+    const pawn = pawnScript("health = 10; owner = 1; then() { return 1; } hurt() { return 1; }", [{ field: "health", variable: "Health" }, { field: "owner", variable: "Owner" }], { hurt: "Hurt", then: "Then" });
+    const first = harness();
+    const second = harness();
+    await first.host.replaceScripts([pawn]);
+    await second.host.replaceScripts([pawn]);
+    expect(Object.getOwnPropertyDescriptor(proto, "health")).toMatchObject({ enumerable: false, configurable: true });
+    expect([Object.getOwnPropertyDescriptor(proto, "owner"), Object.getOwnPropertyDescriptor(proto, "then")]).toEqual([undefined, undefined]);
+    first.host.dispose();
+    // The second host still needs it.
+    expect(typeof Object.getOwnPropertyDescriptor(proto, "hurt")?.get).toBe("function");
+    second.host.dispose();
+    expect([Object.getOwnPropertyDescriptor(proto, "health"), Object.getOwnPropertyDescriptor(proto, "hurt")]).toEqual([undefined, undefined]);
+  });
+
+  it("reads as a missing property and assigns an own property while no Code runs, or for an object without the member", async () => {
+    const { host, poke, poker } = await poking(
+      pawnScript("health = 10;", [{ field: "health", variable: "Health" }], {}),
+      "self.health = 'mine'; return [Object.getOwnPropertyDescriptor(self, 'health'), target.health];",
+    );
+    const plain = new Actor({ classId: "Actor" });
+    expect((plain as unknown as Record<string, unknown>).health).toBeUndefined();
+    (plain as unknown as Record<string, unknown>).health = 3;
+    expect(Object.getOwnPropertyDescriptor(plain, "health")).toEqual({ value: 3, writable: true, enumerable: true, configurable: true });
+    // Inside Code, the Poker has no `health`: the write is its own property; the Pawn's is its variable.
+    expect(poke()).toEqual([{ value: "mine", writable: true, enumerable: true, configurable: true }, 10]);
+    expect(poker.variables.has("Health")).toBe(false);
+    host.dispose();
+  });
+
+  it("makes the Code instance on a field's first read, so a computed initialiser has run", async () => {
+    const { host, poke, target } = await poking(
+      pawnScript("spawnedAt = 2 + 3;", [{ field: "spawnedAt", variable: "Spawned At" }], {}),
+      "return target.spawnedAt;",
+    );
+    expect(target.variables.has("Spawned At")).toBe(false);
+    expect(poke()).toBe(5);
+    expect(target.getVariable("Spawned At")).toBe(5);
+    host.dispose();
+  });
+
+  it("reaches the reloaded class's members on the next access", async () => {
+    const { host, poke, poker } = await poking(
+      pawnScript("hurt() { return 'old'; }", [], { hurt: "Hurt" }),
+      "return target.hurt();",
+    );
+    expect(poke()).toBe("old");
+    await host.replaceScripts([pawnScript("hurt() { return 'new'; }", [], { hurt: "Hurt" }), pokerScript("return target.hurt();")]);
+    expect((host.createContext(poker, 0, 0).invokeFunction(poker, "Poke", {}) as Record<string, unknown>)["Return Value"]).toBe("new");
+    host.dispose();
+  });
+
+  it("runs the method as a call on its object, with its own this.ctx, and gives the caller's back after it returns", async () => {
+    const { host, poke } = await poking(
+      pawnScript("whoAmI() { return this.ctx.self === this.self; }", [], { whoAmI: "Who_Am_I" }),
+      "const inside = target.whoAmI(); return [inside, this.ctx.self === self];",
+    );
+    expect(poke()).toEqual([true, true]);
+    host.dispose();
   });
 });
