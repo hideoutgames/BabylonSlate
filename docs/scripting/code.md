@@ -256,7 +256,7 @@ override async beginPlay() {
 - **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `{ hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success. [Cast To](class/cast-to.md) ends in **Success** or **Failed** and returns its **Result** either way, which is None when the cast fails.
 - **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
 - **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it; it returns a changed copy, as the node does.
-- **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: `Engine.Math.add({ x: 1, y: 2 }, 3)`.
+- **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: two numbers give a number, two vectors of one size that size, and a vector with a number (on either side) that vector, so `Engine.Math.add({ x: 1, y: 2 }, 3)` is a Vector2 and `Engine.Math.add(1, 2)` a number. Your code editor knows which.
 - **Tags** functions take and return Tags as graphs hold them, such as a Tag variable's value, and know your project's Tags: `Engine.Tags.matchesTag(this.team, this.enemyTag)`.
 - **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
 - Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
@@ -330,7 +330,7 @@ label = "Door";
 spawnPoint = { x: 0, y: 1, z: 0 };
 ```
 
-- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**). Its type comes from the annotation or the value: `number` is Float, `string` String, `boolean` Bool, and `{ x, y, z }` a Vector3. Anything else is a Wildcard.
+- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**), with the type a graph Class's variable of the same type has (see [Types of variables and pins](#types-of-variables-and-pins)).
 - The starting value in the code is the default for every object of the class. A placed actor's or a [Code Component](../components/code-component.md)'s own value in the scene's **Inspector** replaces it for that one (**Reset** returns to the code's value), and a graph's **Set** changes it for one object.
 - Only field declarations are variables. Values you assign to `this.something` in the constructor or a method are the object's own state, not variables graphs or the **Inspector** see.
 - Fields whose name starts with `_` or `#`, and fields without a starting value, are private to the code.
@@ -346,7 +346,28 @@ openBy(degrees: number): number {
 }
 ```
 
-A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins; without one a pin is a Wildcard.
+A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins as the table below says; without one a pin is a Wildcard. A graph function's Map pins are always keyed by String, so a `Map` parameter or result whose key is not a `string` is a Wildcard pin.
+
+### Types of variables and pins
+
+A field's type comes from its annotation, else from a `new Map<K, V>()` or `new Array<T>()` starting value, else from the starting value itself. A parameter's or result's comes from its annotation.
+
+| You write | Graphs see |
+| --- | --- |
+| `number`, `string`, `boolean` | Float, String, Bool |
+| `Vector2`, `Vector3`, `Vector4`, `Rotator`, `Color`, `PaletteColor`, `Transform` | The value type of that name (`Vector` is a Vector3) |
+| `Actor`, `ActorComponent` or another engine class; a Code class or graph Class of the project | An object reference of that class |
+| `Class` | A class reference |
+| `Texture`, `Material`, `Audio` or another asset type | An asset reference of that type |
+| The name of an Enum or Structure asset | That Enum or Structure |
+| `T[]`, `readonly T[]`, `Array<T>` | An Array of `T` |
+| `Map<K, V>` | A Map from `K` to `V` |
+| `T \| null` | `T` |
+| A starting value with no annotation: `3`, `"a"`, `true`, `{ x, y }`, `{ x, y, z }`, `{ pitch, yaw, roll }` | Float, String, Bool, Vector2, Vector3, Rotator |
+| `[1, 2]`, `["a"]`, `new Map([["a", 1]])` with no annotation | An Array or Map of the one type every element (and every key) has |
+| Anything else: another name, a union, an Array of Arrays, an empty `[]` or `new Map()` with no annotation | Wildcard |
+
+A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`) is worked out for each object when it starts, and its type still comes from the annotation.
 
 ### Async methods
 
@@ -378,7 +399,7 @@ A Code parent's [component event](#component-events) methods run for the graph C
 
 ## Types
 
-Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line you wrote, and the **Session Report** opens the Code asset at that line. Packaged games carry only the JavaScript.
+Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Packaged games carry only the JavaScript.
 
 ## Edit in an external editor
 
@@ -387,7 +408,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
 - If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function, `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), and the Code classes of your project and its enabled plugins, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), and the Code classes of your project and its enabled plugins, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects

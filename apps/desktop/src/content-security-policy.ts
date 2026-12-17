@@ -17,10 +17,14 @@ const EDITOR_FRAME_SOURCES = [
   "https://revenuecat.com", "https://*.revenuecat.com", "https://pay.rev.cat",
 ];
 
-/** `'sha256-…'` sources for each inline `<script>` (one with no `src`) in an HTML page. */
+/**
+ * `'sha256-…'` sources for each inline `<script>` (one with no `src`) in an HTML page. The browser hashes the script as
+ * the HTML parser read it, with every CR LF and lone CR already a LF, so a page checked out with CR LF line endings
+ * (Windows) is hashed the same way.
+ */
 export function inlineScriptHashes(html: string): string[] {
   const hashes: string[] = [];
-  for (const match of html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const match of html.replace(/\r\n?/g, "\n").matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)) {
     if (/\ssrc\s*=/i.test(match[1] ?? "")) continue;
     hashes.push(`'sha256-${createHash("sha256").update(match[2] ?? "", "utf8").digest("base64")}'`);
   }
