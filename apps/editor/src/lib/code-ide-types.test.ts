@@ -364,6 +364,28 @@ describe("an IDE reads Code assets without errors", () => {
     expect(output.split("\n").filter((line) => line.includes("error"))).toHaveLength(1);
   }, 60_000);
 
+  it("types getComponent and addComponent by the class passed, as a function and as a member on this", async () => {
+    codeNodeApi();
+    const output = await typeCheck({
+      "assets/Code/Gauge.ts": "export default class Gauge extends ActorComponent {\n  level: number = 1;\n}\n",
+      "assets/Code/Holder.ts": [
+        "export default class Holder extends Actor {",
+        "  override beginPlay() {",
+        "    const a: number = Engine.Component.getComponent(this.self, Gauge).level;",
+        "    const b: number = this.getComponent(Gauge).level;",
+        "    const c: number = this.addComponent(Gauge).level;",
+        "    const d: number = Engine.Component.addComponent(undefined, Gauge).level;",
+        "    this.log(a + b + c + d, this.getComponent(Gauge).missing);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    expect(output.split("\n").filter((line) => line.includes("error"))).toEqual([
+      expect.stringMatching(/Holder\.ts\(7,54\): error TS2339: Property 'missing' does not exist on type 'Gauge'\./),
+    ]);
+  }, 60_000);
+
   it("reports a missing override and an override of nothing, as noImplicitOverride does, engine members on this included", async () => {
     const output = await typeCheck({
       "assets/Bad/Unmarked.ts": "export default class Unmarked extends Actor {\n  beginPlay(): void {}\n}\n",
