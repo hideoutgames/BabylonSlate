@@ -4,7 +4,9 @@ Every engine function a [Code](code.md) class can call, by namespace: `Engine.<N
 
 The functions of **Math**, **Vector**, **Rotator** and **Quaternion** are also members of `Math` in Code, except where JavaScript's `Math` already has a member of that name.
 
-This page lists the engine's built-in nodes. It is generated from them, so it always matches the engine.
+A few functions are written for code rather than made from one node: `Engine.Assets.loadAsset`, the Save Game field functions, `Engine.GlobalEvents`, `Engine.Input`, `Engine.Interfaces` and `Engine.Subsystems.get`. Each names the nodes whose work it does in graphs, or says **Code only: no node.**
+
+This page is generated from the engine's nodes, so it always matches the engine. Nodes with no function, and what to write instead, are in [What is not a function](code.md#what-is-not-a-function).
 
 ## Actor
 
@@ -282,8 +284,8 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| `call(reference: String, fields?: any)` | `void` | Calls a Global Event, as Call Global does, with its fields keyed by name. Code only: no node. |
-| `bind(reference: String, handler: any)` | `() => void` | Receives a Global Event on this object, its fields keyed by name; returns the function that unbinds it. Code only: no node. |
+| `call(reference: String, fields?: any)` | `void` | Calls a Global Event, as Call Global does, with its fields keyed by name. In graphs: [Call Global Event](class/call-global-event.md). |
+| `bind(reference: String, handler: any)` | `() => void` | Receives a Global Event on this object, its fields keyed by name; returns the function that unbinds it. In graphs: [Global Event](class/global-event.md). |
 
 ## GlobalParameters
 
@@ -328,12 +330,12 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
 | [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
-| `bindAction(action: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Action does; returns the function that unbinds them. Code only: no node. |
-| `bindAxis(axis: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Axis does; returns the function that unbinds them. Code only: no node. |
-| `bindAnyKey(handler: any)` | `() => void` | Runs on this object for every key newly pressed, as Event On Any Key Pressed does; returns the function that unbinds it. Code only: no node. |
-| `bindGamepadConnected(handler: any)` | `() => void` | Runs on this object when a gamepad connects, as Event On Gamepad Connected does; returns the function that unbinds it. Code only: no node. |
-| `bindGamepadDisconnected(handler: any)` | `() => void` | Runs on this object when a gamepad disconnects, as Event On Gamepad Disconnected does; returns the function that unbinds it. Code only: no node. |
-| `bindTouch(handlers: any)` | `() => void` | Runs began, moved and ended on this object as Event On Touch Began, Moved and Ended do; returns the function that unbinds them. Code only: no node. |
+| `bindAction(action: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Action does; returns the function that unbinds them. In graphs: [Event Input Action](class/event-input-action.md). |
+| `bindAxis(axis: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Axis does; returns the function that unbinds them. In graphs: [Event Input Axis](class/event-input-axis.md). |
+| `bindAnyKey(handler: any)` | `() => void` | Runs on this object for every key newly pressed, as Event On Any Key Pressed does; returns the function that unbinds it. In graphs: [Event On Any Key Pressed](class/event-on-any-key-pressed.md). |
+| `bindGamepadConnected(handler: any)` | `() => void` | Runs on this object when a gamepad connects, as Event On Gamepad Connected does; returns the function that unbinds it. In graphs: [Event On Gamepad Connected](class/event-on-gamepad-connected.md). |
+| `bindGamepadDisconnected(handler: any)` | `() => void` | Runs on this object when a gamepad disconnects, as Event On Gamepad Disconnected does; returns the function that unbinds it. In graphs: [Event On Gamepad Disconnected](class/event-on-gamepad-disconnected.md). |
+| `bindTouch(handlers: any)` | `() => void` | Runs began, moved and ended on this object as Event On Touch Began, Moved and Ended do; returns the function that unbinds them. In graphs: [Event On Touch Began](class/event-on-touch-began.md), [Event On Touch Moved](class/event-on-touch-moved.md) and [Event On Touch Ended](class/event-on-touch-ended.md). |
 | `getActionValue(action: String \| InputType)` | `{ value: Bool, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Action's state this tick: its value, whether it started, is held or was released, and its held seconds. Code only: no node. |
 | `getAxisValue(axis: String \| InputType)` | `{ value: Float \| Vector2, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Axis's state this tick: its value (a number, or X and Y), whether it started, is held or was released, and its held seconds. Code only: no node. |
 | `isKeyDown(key: Key)` | `Bool` | Whether a key, mouse button, gamepad button or stick direction is held this tick. Code only: no node. |
@@ -343,7 +345,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| `call(target: Object, iface: any, method: String, ...args: any)` | `any` | Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults. Code only: no node. |
+| `call(target: Object, iface: any, method: String, ...args: any)` | `any` | Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults. In graphs: [Call Interface Function](class/call-interface-function.md). |
 | `implements(target: Object, iface: any)` | `Bool` | Whether an object's class implements a Script Interface. Code only: no node. |
 
 ## Light
@@ -652,10 +654,10 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`deleteSave`](class/delete-save.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String }>` | Deletes a saved slot, including the older copies kept for migration. Waits: use `await`. |
 | [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Registers a spawned actor so its state is saved and restored with the game. Also `this.registerSaveActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`registerSaveMigration`](class/register-save-migration.md)`(fromVersion?: Int)` | `void` | Registers a step that upgrades saves from an older Save Game schema version. |
-| `getSaveField(field: String)` | `T` | The value of the default Save Game's field with this name, as its Get Save node reads it. Code only: no node. |
-| `setSaveField(field: String, value: any)` | `void` | Sets the default Save Game's field with this name, as its Set Save node does. Code only: no node. |
-| `getMigrationField(field: String)` | `T` | Inside saveMigration: the staged save's field with this name, or with this permanent ID for a removed field. Code only: no node. |
-| `setMigrationField(field: String, value: any)` | `void` | Inside saveMigration: sets the staged save's field with this name, or with this permanent ID. Code only: no node. |
+| `getSaveField(field: String)` | `T` | The value of the default Save Game's field with this name, as its Get Save node reads it. In graphs: [Get Save Field](class/get-save-field.md). |
+| `setSaveField(field: String, value: any)` | `void` | Sets the default Save Game's field with this name, as its Set Save node does. In graphs: [Set Save Field](class/set-save-field.md). |
+| `getMigrationField(field: String)` | `T` | Inside saveMigration: the staged save's field with this name, or with this permanent ID for a removed field. In graphs: [Get Migration Field](class/get-migration-field.md). |
+| `setMigrationField(field: String, value: any)` | `void` | Inside saveMigration: sets the staged save's field with this name, or with this permanent ID. In graphs: [Set Migration Field](class/set-migration-field.md). |
 
 ## Scalability
 
@@ -773,7 +775,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| `get(classValue: Class)` | `Object` | The Game or Scene Subsystem of a class, as Get &lt;Subsystem> gives it, or null. Code only: no node. |
+| `get(classValue: Class)` | `Object` | The Game or Scene Subsystem of a class, as Get &lt;Subsystem> gives it, or null. In graphs: [Get Subsystem](class/get-subsystem.md). |
 
 ## System
 

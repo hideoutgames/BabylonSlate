@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
+import { classHeaderMeta, createActor, createDefaultScene, createSessionSaveStorage, type SaveGameStorage, type SerializedActor } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
-import { FEATURE_TEST_CODE_HOST_PINGED, FEATURE_TEST_CODE_SOURCES, featureTestCodeCommandGraph, featureTestCodeHopTree, featureTestCodeHostGraph } from "../lib/feature-test/code";
-import { FEATURE_TEST_DESCRIBE, featureTestMathLibraryGraph } from "../lib/feature-test/scripting";
+import {
+  FEATURE_TEST_CODE_HOST_PINGED, FEATURE_TEST_CODE_SOURCES, featureTestCodeCommandGraph, featureTestCodeHopTree, featureTestCodeHostGraph,
+  featureTestCodeReachSource,
+} from "../lib/feature-test/code";
+import { FEATURE_TEST_DESCRIBE, featureTestDataObjectGraph, featureTestMathLibraryGraph, featureTestScoreSubsystemGraph } from "../lib/feature-test/scripting";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
 import { codeGraphCompileClasses, codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
@@ -42,6 +45,11 @@ async function session(scripts: ScriptBundleEntry[], actors: SerializedActor[] =
   const logs = () => commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []);
   return { runtime, logs, commands };
 }
+
+/** Save storage with nothing saved. */
+const EMPTY_SAVES: SaveGameStorage = {
+  read: async () => null, write: async () => {}, remove: async () => {}, list: async () => [], withLock: (_key, operation) => operation(),
+};
 
 const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
 
@@ -507,15 +515,19 @@ describe("the Feature Test's Code showcase", () => {
 });
 
 describe("the Feature Test's Code commands", () => {
-  it("runs ft_code_echo from its static debugCommand, and ft_code waits for the Spinner's async Boost, calls the Alarm's and the Host's dispatchers, then the Code interface implementation", async () => {
+  it("runs ft_code_echo from its static debugCommand, and ft_code waits for the Spinner's async Boost, calls the Alarm's and the Host's dispatchers, the Code interface implementation and the Reach's typed method", async () => {
+    const scored = "assets/FT_ScriptScored.globalevent.hasset#scored";
     const docs = [
       { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
       { name: "FT_CodeEcho", parent: "DebugCommand", source: FEATURE_TEST_CODE_SOURCES.FT_CodeEcho },
       { name: "FT_CodeDescribed", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeDescribed },
       { name: "FT_CodeWave", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeWave },
       { name: "FT_CodeAlarm", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeAlarm },
+      { name: "FT_CodeLib", parent: "FunctionLibrary", source: FEATURE_TEST_CODE_SOURCES.FT_CodeLib },
+      { name: "FT_CodeReach", parent: "Actor", source: featureTestCodeReachSource(scored) },
     ];
-    const parents = new Map<string, string>([...docs.map((doc) => [doc.name, doc.parent] as const), ["FT_ScriptMathLib", "FunctionLibrary"], ["FT_CodeHost", "Actor"]]);
+    const parents = new Map<string, string>([...docs.map((doc) => [doc.name, doc.parent] as const), ["FT_ScriptMathLib", "FunctionLibrary"], ["FT_CodeHost", "Actor"],
+      ["FT_ScriptDataObject", "Object"], ["FT_GameScoreSubsystem", "GameSubsystem"]]);
     // The starter's Script Interface and graph Function Library, as their saved headers list them.
     const code = compileCodeDocumentsWith(await loadCodeTools(), documents(docs), {
       parentOf: (id) => parents.get(id) ?? null,
@@ -525,7 +537,12 @@ describe("the Feature Test's Code commands", () => {
         { path: "assets/FT_ScriptMathLib.class.hasset", header: { type: "Class", name: "FT_ScriptMathLib", parentClass: "FunctionLibrary", payload: { functions: [{ id: "wave", name: "Wave", pins: [] }] } } },
         { path: "assets/FT_CodeHost.class.hasset", header: { type: "Class", name: "FT_CodeHost", parentClass: "Actor", payload: { dispatchers: [FEATURE_TEST_CODE_HOST_PINGED] } } },
         { path: "assets/FT_ScriptDescribable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "FT_ScriptDescribable", guid: "describable", payload: { methods: [{ name: FEATURE_TEST_DESCRIBE.method, pins: FEATURE_TEST_DESCRIBE.pins }] } } },
+        { path: "assets/FT_ScriptDataObject.class.hasset", header: { type: "Class", name: "FT_ScriptDataObject", parentClass: "Object", payload: classHeaderMeta(featureTestDataObjectGraph()) } },
+        { path: "assets/FT_GameScoreSubsystem.class.hasset", header: { type: "Class", name: "FT_GameScoreSubsystem", parentClass: "GameSubsystem", payload: classHeaderMeta(featureTestScoreSubsystemGraph()) } },
+        { path: "assets/FT_ScriptSpeedMode.enum.hasset", header: { type: "Enum", name: "FT_ScriptSpeedMode", guid: "speed-mode" } },
+        { path: "assets/FT_ScriptSpinConfig.struct.hasset", header: { type: "Structure", name: "FT_ScriptSpinConfig", guid: "spin-config" } },
       ]),
+      globalEvents: [{ guid: "scored", name: "Scored", fields: [{ id: "points", name: "Points", typeId: "int" }, { id: "source", name: "Source", typeId: "string" }] }],
     });
     expect(code.diagnostics).toEqual([]);
     const graphs = compileGraphDocuments([
@@ -533,8 +550,22 @@ describe("the Feature Test's Code commands", () => {
       { path: "assets/FT_ScriptMathLib.class.hasset", content: featureTestMathLibraryGraph(), parentClassId: "FunctionLibrary" },
       // Its Code Components' assets are not part of this run, so they do nothing.
       { path: "assets/FT_CodeHost.class.hasset", content: featureTestCodeHostGraph("spin", "input"), parentClassId: "Actor" },
+      { path: "assets/FT_ScriptDataObject.class.hasset", content: featureTestDataObjectGraph(), parentClassId: "Object" },
+      { path: "assets/FT_GameScoreSubsystem.class.hasset", content: featureTestScoreSubsystemGraph(), parentClassId: "GameSubsystem" },
     ], { codeClasses: codeGraphCompileClasses(code.bundles) });
-    const { runtime, logs } = await session([...code.bundles, ...graphs]);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command), playSceneGuid: "code-scene", playScene: createDefaultScene(),
+    });
+    // The starter's default Save Game, as far as the Reach reads and writes it, with a game started.
+    const saves = runtime.configureSaveGame({ projectId: "featuretest", storage: createSessionSaveStorage(EMPTY_SAVES), definition: {
+      id: "progress", schemaVersion: 1, fields: [{ id: "visits", name: "Visits", type: "int", defaultValue: 4 }, { id: "best-score", name: "BestScore", type: "float", defaultValue: 0 }],
+    } });
+    await runtime.loadScripts([...code.bundles, ...graphs]);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    await saves.newGame();
+    const logs = () => commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []);
     try {
       expect(runtime.executeConsoleCommand("ft_code_echo hello shout")).toEqual({ success: true, output: "HELLO" });
       let result: unknown;
@@ -546,11 +577,25 @@ describe("the Feature Test's Code commands", () => {
       // Boost waits half a second of game time before the command reports.
       expect(result).toBeUndefined();
       for (let index = 0; index < 40 && result === undefined; index++) { runtime.tick(); await settle(); }
-      expect(result).toEqual({ success: true, output: "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; rang FT_CodeAlarm; FT_CodeDescribed is FT_CodeDescribed (Code)" });
+      expect(result).toEqual({ success: true, output: "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; rang FT_CodeAlarm; FT_CodeDescribed is FT_CodeDescribed (Code); FT_CodeReach remembers 3" });
       // The graph's Call of the Code class's dispatcher, then of the graph Class's, each running the method the Alarm bound.
       expect(logs().filter((line) => line.startsWith("FT_CodeAlarm"))).toEqual(["FT_CodeAlarm rang 3", "FT_CodeAlarm heard FT_CodeHost pinged 2"]);
       // 2 × sin(0.5), rounded to hundredths, from the graph library's Pure Wave.
       expect(logs()).toContain("FT_CodeWave reads Wave 0.96");
+      for (let index = 0; index < 20; index++) { runtime.tick(); await settle(); }
+      // What the Reach reaches from Code, in its order; its quarter-second Delay ends last.
+      expect(logs().filter((line) => line.startsWith("FT_CodeReach"))).toEqual([
+        "FT_CodeReach sees FT_CodeSpinner at 180 hidden false",
+        "FT_CodeReach reads FT_ScriptDataObject Written by Code",
+        "FT_CodeReach libraries 0.96 42",
+        "FT_CodeReach asks FT_CodeDescribed (Code)",
+        "FT_CodeReach scored 5",
+        "FT_CodeReach saved BestScore 40 from 4 visits",
+        "FT_CodeReach adds 4 5 Fast Reach 2",
+        "FT_CodeReach heard Scored 7 from FT_CodeReach",
+        "FT_CodeReach waited a quarter second",
+      ]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally {
       runtime.stop();
     }

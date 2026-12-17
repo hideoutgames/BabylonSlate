@@ -22,8 +22,19 @@ export const CODE_API_CLASS_GENERICS: Readonly<Record<string, string>> = {
   "Component.getFirstComponentOfType": `getFirstComponentOfType<${CLASS}>(classValue: C): ${INSTANCE};`,
   "Component.getAllComponentsOfType": `getAllComponentsOfType<${CLASS}>(classValue: C): Array<${INSTANCE}>;`,
   "Object.createObject": `createObject<${CLASS}>(classValue: C): ${INSTANCE};`,
+  "Component.getComponent": `getComponent<${CLASS}>(actor: any | undefined, classId: C): ${INSTANCE};`,
+  "Component.addComponent": `addComponent<${CLASS}>(actor: any | undefined, classId: C, transform?: any): ${INSTANCE};`,
   // The session has one Game Instance, of the project's class: name it to type the result (`getGameInstance<MyGame>()`).
   "GameInstance.getGameInstance": "getGameInstance<T = any>(): T;",
+};
+
+/**
+ * The member forms (`this.getComponent(Gauge)`) of the generic functions that act on an object, without that object's
+ * parameter, by `Namespace.name`: a hand-written declaration is text, so its Self parameter cannot be dropped.
+ */
+export const CODE_API_CLASS_MEMBER_GENERICS: Readonly<Record<string, string>> = {
+  "Component.getComponent": `getComponent<${CLASS}>(classId: C): ${INSTANCE};`,
+  "Component.addComponent": `addComponent<${CLASS}>(classId: C, transform?: any): ${INSTANCE};`,
 };
 
 /** `api` with the class-taking functions declared generic (`CODE_API_CLASS_GENERICS`). */

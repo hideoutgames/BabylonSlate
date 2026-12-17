@@ -4,7 +4,6 @@
  * wired to a Custom Event that Logs, the handle kept in a variable and read by the handle nodes) on the same ticks,
  * and compares what both observe.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createDefaultScene } from "@haptic/core";
@@ -15,6 +14,7 @@ import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi } from "./code-api";
 import { loadCodeTools } from "./code-tools";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { docsCodeBlock } from "../testing/code-docs-examples";
 
 type CodeDoc = { name: string; parent: string; source: string };
 
@@ -356,8 +356,7 @@ describe("timers from Code", () => {
   });
 
   it("runs the Timers example of the Classes in Code page as it says", async () => {
-    const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
-    const example = /### Timers[\s\S]*?```ts\n([\s\S]*?)```/.exec(page)![1]!;
+    const example = docsCodeBlock("scripting/code.md › Timers › 1");
     const run = await session(await compiled([{ name: "Blinker", parent: "Actor", source: example }]));
     try {
       run.runtime.spawnScriptedActor({ classId: "Blinker" });

@@ -170,8 +170,8 @@ const savedSpeedField = (speedMode: string) =>
 
 /**
  * `FT_DataProgressFields`: the default Save Game's fields, one of each type a save can hold. The Save Probe stores
- * and reads Visits, the range, the curve, the Tag and the Enum member; the rest keep their defaults through
- * every Save Game and Load Game.
+ * and reads Visits, the range, the curve, the Tag and the Enum member, and `ft_code`'s `FT_CodeReach` reads Visits and
+ * writes BestScore from Code; the rest keep their defaults through every Save Game and Load Game.
  */
 function progressFieldDefinitions(speedMode: string): DataDefinitionField[] {
   return [
@@ -813,9 +813,14 @@ export function featureTestDescribableInterface(ctx: FeatureTestContext): string
 /** `FT_ScriptDescribable`'s one function, as Code implements it (`describe(): string`) and graphs call it. */
 export const FEATURE_TEST_DESCRIBE = { method: DESCRIBE_METHOD, pins: DESCRIBE_PINS } as const;
 
-/** Game Subsystem: Score plus `AddScore`, called through Get Subsystem by every Pulse. */
+/** Game Subsystem: Score plus `AddScore`, called through Get Subsystem by every Pulse and by `FT_CodeReach` (`code.ts`). */
 async function saveScoreSubsystem(ctx: FeatureTestContext): Promise<void> {
-  const graph = classGraph({
+  await saveClass(ctx, CLASS.scoreSubsystem, "GameSubsystem", featureTestScoreSubsystemGraph());
+}
+
+/** `FT_GameScoreSubsystem`'s graph. */
+export function featureTestScoreSubsystemGraph(): SerializedGraph {
+  return classGraph({
     members: [SCORE, ADD_SCORE],
     nodes: [gNode("init", "flow.event.init", 0, 0), logLine("ready", 240, 0, "FT_GameScoreSubsystem ready")],
     edges: [gExec("init", "ready")],
@@ -836,14 +841,18 @@ async function saveScoreSubsystem(ctx: FeatureTestContext): Promise<void> {
       }, false),
     },
   });
-  await saveClass(ctx, CLASS.scoreSubsystem, "GameSubsystem", graph);
 }
 
 /** Object: a variable and a function; referenced as a Class variable by the Game Instance. */
 async function saveDataObject(ctx: FeatureTestContext): Promise<void> {
+  await saveClass(ctx, CLASS.dataObject, "Object", featureTestDataObjectGraph());
+}
+
+/** `FT_ScriptDataObject`'s graph: the variable Note and the Pure function DescribeObject returning it; `FT_CodeReach` reaches both. */
+export function featureTestDataObjectGraph(): SerializedGraph {
   const note = DATA_OBJECT_NOTE;
   const describe = DATA_OBJECT_DESCRIBE;
-  const graph = classGraph({
+  return classGraph({
     members: [note, describe],
     functionGraphs: {
       [describe.id]: fnGraph(describe, {
@@ -852,7 +861,6 @@ async function saveDataObject(ctx: FeatureTestContext): Promise<void> {
       }),
     },
   });
-  await saveClass(ctx, CLASS.dataObject, "Object", graph);
 }
 
 /** Object with the engine Tickable Object interface: On Init logs, Tick adds one to the Game Instance's ObjectTicks. */

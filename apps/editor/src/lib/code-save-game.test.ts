@@ -4,7 +4,6 @@
  * method with `getMigrationField` and `setMigrationField`, as a graph does in Event On Save Migration. Each run case
  * plays the Code class and the equivalent graph Class on the same in-memory saves and compares what both observe.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createDefaultScene, type SaveGameDefinition, type SaveGameStorage } from "@haptic/core";
@@ -15,6 +14,7 @@ import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi } from "./code-api";
 import { loadCodeTools } from "./code-tools";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { docsCodeBlock } from "../testing/code-docs-examples";
 
 type CodeDoc = { name: string; parent: string; source: string };
 
@@ -267,8 +267,7 @@ describe("Save Games from Code", () => {
   });
 
   it("runs the Save games example of the Classes in Code page as it says", async () => {
-    const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
-    const example = /### Save games in code[\s\S]*?```ts\n([\s\S]*?)```/.exec(page)![1]!;
+    const example = docsCodeBlock("scripting/code.md › Save games in code › 1");
     const storage = new MemoryStorage();
     await savedAtVersion1(storage, 7);
     const code = await play(await compiled([{ name: "Progress", parent: "GameInstance", source: example }]), "Progress", storage, VERSION_2, true);

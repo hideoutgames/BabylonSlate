@@ -4,7 +4,7 @@
  * object's dispatcher (Code, graph or engine-declared), do what the Event Dispatcher nodes do through the same runtime
  * store. Compiled with the real compilers and run headlessly beside graph Classes doing the same with the nodes.
  */
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -19,6 +19,10 @@ import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
 import { codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith } from "../services/code-compiler";
 import { compileGraphDocument } from "../services/script-compiler";
+import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "../services/graph-class-symbols";
+import { validateSerializedGraph } from "../services/graph-validation";
+import { classGraphFromHeaderPayload } from "./logic-graph-document";
+import { docsCodeBlock } from "../testing/code-docs-examples";
 
 type CodeDoc = { name: string; parent: string; source: string };
 
@@ -353,6 +357,23 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
     }
   });
 
+  it("reports a graph child that declares the dispatcher its Code parent has, as for a graph parent's", async () => {
+    const parent = classGraphFromHeaderPayload((await codeHeaderForSave({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy")).meta as unknown as Record<string, unknown>);
+    const child: SerializedGraph = { nodes: [node("begin", "flow.event.beginPlay")], edges: [], members: [
+      { id: "d-again", kind: "dispatcher", name: "Died", pins: DIED },
+      { id: "d-own", kind: "dispatcher", name: "Fled", pins: [] },
+    ] };
+    const parentOf = (id: string) => ({ GraphChildEnemy: "CodeEnemy", CodeEnemy: "Actor" } as Record<string, string>)[id] ?? null;
+    const graphs = { CodeEnemy: parent, GraphChildEnemy: child };
+    const diagnostics = validateSerializedGraph(child, {
+      assetGuid: "child", graphId: "child", classId: "GraphChildEnemy", parentOf, otherClassGraphs: graphs,
+      hierarchy: classHierarchyFromParentOf(parentOf), members: classMemberSymbolsFromGraphs(graphs, { parentOf }),
+    });
+    expect(diagnostics.filter((entry) => entry.code === "dispatcher.name_collision").map((entry) => [entry.severity, entry.message])).toEqual([
+      ["error", expect.stringContaining("Died")],
+    ]);
+  });
+
   it("drops Code bindings when the scripts reload, while a graph's binding keeps running", async () => {
     const scripts = [graphScript("GraphListener", graphListener("CodeEnemy")), ...await codeBundles([CODE_ENEMY, CODE_LISTENER], ["GraphListener"])];
     const run = await session(scripts);
@@ -627,17 +648,13 @@ describe("Event Dispatchers in Code's IDE types", () => {
   }, 60_000);
 });
 
-/** The `ts` code blocks of the `## <heading>` section of Classes in Code. */
-function pageExamples(heading: string): string[] {
-  const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
-  const start = page.indexOf(`\n## ${heading}\n`);
-  const end = page.indexOf("\n## ", start + 1);
-  return [...page.slice(start, end).matchAll(/```ts\n([\s\S]*?)```/g)].map((match) => match[1]!);
-}
-
 describe("the Event Dispatchers examples in Classes in Code", () => {
   it("compile and run as the page says", async () => {
-    const [enemy, scoreboard, caption] = pageExamples("Event Dispatchers");
+    const [enemy, scoreboard, caption] = [
+      docsCodeBlock("scripting/code.md › Event Dispatchers › 1"),
+      docsCodeBlock("scripting/code.md › Event Dispatchers › 2"),
+      docsCodeBlock("scripting/code.md › Another object's dispatcher › 1"),
+    ];
     // Changes the label's text, as Set Text does, so its On Text Changed fires.
     const writer: CodeDoc = { name: "Writer", parent: "Actor", source: `export default class Writer extends Actor {
   write(label: Actor) {
@@ -646,9 +663,9 @@ describe("the Event Dispatchers examples in Classes in Code", () => {
 }
 ` };
     const bundles = await codeBundles([
-      { name: "Enemy", parent: "Actor", source: enemy! },
-      { name: "Scoreboard", parent: "Actor", source: scoreboard! },
-      { name: "Caption", parent: "Actor", source: caption! },
+      { name: "Enemy", parent: "Actor", source: enemy },
+      { name: "Scoreboard", parent: "Actor", source: scoreboard },
+      { name: "Caption", parent: "Actor", source: caption },
       writer,
     ]);
     const actors = [createActor("label", "Label", { classId: "Text3DActor", components: [createText3DComponent("label-text")] })];

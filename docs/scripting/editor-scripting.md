@@ -24,7 +24,7 @@ Editor Utility Objects run code in the editor, so they start only in a project t
 
 Editor Utility Objects have no **Event Begin Play** or **Event Tick**.
 
-An Editor Utility Object or an Editor Function Library can also be written as a [Code](code.md#what-each-parent-gives-you) asset, with one method per editor event (`editorStartup()`, `sceneOpen()` and the others). It runs in the editor only, in a trusted project, as the graph version does.
+An Editor Utility Object can also be written as a [Code](code.md#what-each-parent-gives-you) asset, with one method per editor event (`editorBeginPlay()`, `editorStartup()`, `sceneOpen()`, `sceneSaved()` and `editorShutdown()`), and an Editor Function Library as a Code asset whose methods are its functions, which editor graphs call and other editor Code calls through the library's name ([Function Libraries](code.md#function-libraries)). Both run in the editor only, in a trusted project, as the graph versions do. The editor-only nodes below have no function in Code: a Code tool that reads or edits Data Trees calls an Editor Function Library graph that uses them.
 
 ## Editor function libraries
 

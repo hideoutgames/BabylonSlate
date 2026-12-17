@@ -6,7 +6,7 @@
  * (`codeIdeTypesInput`), and the text is built from named sections, so later sections append.
  */
 import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
-import { engineParentOf } from "@haptic/editor-kit";
+import { engineClassIds, engineParentOf } from "@haptic/editor-kit";
 import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, engineScriptApiFor } from "@haptic/object-model";
 import { camelCaseName, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
@@ -100,6 +100,26 @@ export interface CodeIdeTypesInput {
   interfaces?: readonly CodeIdeInterface[];
   engineApi?: CodeIdeEngineApi;
   baseMembers?: BaseClassMemberTable;
+  /** Every engine class id (`engineClassIds`): those not declared otherwise are loose types an annotation can name. */
+  engineClasses?: readonly string[];
+  /** The project's Enums (`codeIdeEnums`): a value of one is its member's name. */
+  enums?: readonly CodeIdeEnum[];
+  /** The project's Structures (`codeIdeStructures`): a value of one is an object keyed by its fields' names. */
+  structures?: readonly CodeIdeStructure[];
+}
+
+/** A project Enum `haptic.d.ts` declares as the union of its member names, the values Code holds for it. */
+export interface CodeIdeEnum {
+  guid: string;
+  name: string;
+  members: readonly string[];
+}
+
+/** A project Structure `haptic.d.ts` declares as an interface of its fields, by their names as written. */
+export interface CodeIdeStructure {
+  guid: string;
+  name: string;
+  fields: ReadonlyArray<CodeIdeGraphValue & { typeClassId?: string }>;
 }
 
 /** A member's declaration line, at `optional` for one merged into the global `Object`. */
@@ -121,7 +141,7 @@ export function baseClassMembers(table?: BaseClassMemberTable): ReadonlyMap<stri
 const COMMON_BASE_MEMBERS: readonly string[] = [
   "/** The engine object this class runs on. */",
   "self: any;",
-  "/** A component's actor (the object itself for an actor). */",
+  "/** A component's actor; null for any other object. */",
   "owner: any;",
   "/** The script API of the call that is running. */",
   "ctx: ScriptContext;",
@@ -212,6 +232,8 @@ function engineTypeAliases(input: CodeIdeTypesInput): string[] {
       }
     }
   }
+  // Every other engine class an annotation can name (a component class, a Material Object), as Code types a field of one.
+  for (const classId of input.engineClasses ?? []) if (!declared.has(classId) && /^[A-Za-z_$][\w$]*$/.test(classId)) names.add(classId);
   return [...names].sort().map((name) => `type ${name} = any;`);
 }
 
@@ -325,7 +347,41 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
     name: "Project Script Interfaces",
     render: (input) => interfaceDeclarations(input),
   },
+  {
+    name: "Project Enums and Structures",
+    render: (input) => enumStructureDeclarations(input),
+  },
 ];
+
+/**
+ * Each Enum as the union of its member names and each Structure as an interface of its fields (names as written,
+ * quoted where they are no identifier), under a name that is a free identifier no other declaration or engine type
+ * takes and no second Enum or Structure shares, as a field or parameter annotation names them in Code.
+ */
+function enumStructureDeclarations(input: CodeIdeTypesInput): string[] {
+  const taken = new Set([...KNOWN_TYPE_NAMES, ...LIBRARY_GLOBALS, ...input.bases.map((base) => base.id),
+    ...input.codeClasses.map((entry) => entry.classId), ...(input.graphClasses ?? []).map((entry) => entry.classId),
+    ...(input.interfaces ?? []).map((entry) => entry.name), ...input.engineApi?.typeNames ?? [],
+    ...engineTypeAliases(input).map((line) => /^type (\S+)/.exec(line)![1]!)]);
+  const counts = new Map<string, number>();
+  for (const entry of [...input.enums ?? [], ...input.structures ?? []]) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+  const free = (name: string) => /^[A-Za-z_$][\w$]*$/.test(name) && !taken.has(name) && counts.get(name) === 1;
+  const byGuid = new Map([...input.enums ?? [], ...input.structures ?? []].filter((entry) => free(entry.name)).map((entry) => [entry.guid, entry.name]));
+  const fieldType = (field: CodeIdeStructure["fields"][number]): string => {
+    const named = (field.typeId === "enum" || field.typeId === "struct") && field.typeClassId ? byGuid.get(field.typeClassId) : undefined;
+    if (!named) return graphValueType(field);
+    return field.container === "array" ? `Array<${named}>` : field.container === "map" ? `Map<any, ${named}>` : named;
+  };
+  return [
+    ...(input.enums ?? []).filter((entry) => free(entry.name)).sort((a, b) => a.name.localeCompare(b.name)).map((entry) =>
+      `type ${entry.name} = ${entry.members.length > 0 ? entry.members.map((member) => JSON.stringify(member)).join(" | ") : "string"};`),
+    ...(input.structures ?? []).filter((entry) => free(entry.name)).sort((a, b) => a.name.localeCompare(b.name)).flatMap((entry) => [
+      `interface ${entry.name} {`,
+      ...indent(entry.fields.map((field) => `${/^[A-Za-z_$][\w$]*$/.test(field.name) ? field.name : JSON.stringify(field.name)}: ${fieldType(field)};`)),
+      "}",
+    ]),
+  ];
+}
 
 /** A graph function's or interface function's parameters and result, as Code calls it. */
 function functionSignature(fn: { inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[]; async?: boolean }): string {
@@ -505,8 +561,33 @@ export function codeIdeTypesInput(
     engineVersion: ENGINE_VERSION, bases: codeIdeBases(), contextMembers,
     codeClasses: codeIdeClasses(assets, inProjectFolder), graphClasses: codeIdeGraphClasses(assets), baseMembers: codeIdeMemberTable(),
     libraries: codeIdeLibraries(assets), interfaces: codeIdeInterfaces(assets),
+    enums: codeIdeEnums(assets), structures: codeIdeStructures(assets), engineClasses: engineClassIds(),
     ...(engineApi ? { engineApi } : {}),
   };
+}
+
+/** The project's Enums, from their saved headers (`asEnumAsset`): each one's guid, name and member names. */
+export function codeIdeEnums(assets: ReadonlyArray<ClassAssetRef>): CodeIdeEnum[] {
+  return assets.filter((asset) => asset.header.type === "Enum" && asset.header.guid).map((asset) => {
+    const members = Array.isArray(asset.header.payload?.members) ? asset.header.payload.members as Array<{ name?: unknown }> : [];
+    return { guid: asset.header.guid!, name: asset.header.name, members: members.flatMap((member) => typeof member?.name === "string" ? [member.name] : []) };
+  });
+}
+
+/** The project's Structures, from their saved headers (`asStructureAsset`): each one's guid, name and typed fields. */
+export function codeIdeStructures(assets: ReadonlyArray<ClassAssetRef>): CodeIdeStructure[] {
+  return assets.filter((asset) => asset.header.type === "Structure" && asset.header.guid).map((asset) => {
+    const fields = Array.isArray(asset.header.payload?.fields) ? asset.header.payload.fields as Array<Record<string, unknown>> : [];
+    return {
+      guid: asset.header.guid!, name: asset.header.name,
+      fields: fields.flatMap((field) => typeof field?.name === "string" ? [{
+        name: field.name,
+        ...(typeof field.typeId === "string" ? { typeId: field.typeId } : {}),
+        ...(typeof field.container === "string" ? { container: field.container } : {}),
+        ...(typeof field.typeClassId === "string" ? { typeClassId: field.typeClassId } : {}),
+      }] : []),
+    };
+  });
 }
 
 /** The class ids of the Function Libraries (and Editor Function Libraries) among `assets`, graph and Code. */

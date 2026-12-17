@@ -94,6 +94,8 @@ export interface NodeApiFunction {
   strippedSource?: string;
   /** Written by hand (`node-api-handwritten.ts`) rather than compiled from a node; its `id` is no node's. */
   handWritten?: true;
+  /** For a hand-written function, the ids of the nodes whose work it does in code (none: code only). */
+  graphNodes?: readonly string[];
   /** Arguments the compiler passes after the listed parameters (where the call is), never written by code. */
   hiddenParams?: number;
   /** Takes the runtime's `CodeApiScope` as its last argument (a binding needs the call in progress, not just its context). */
@@ -652,6 +654,8 @@ export interface NodeApiManifestFunction {
   description: string;
   /** Written by hand rather than generated from a node. */
   handWritten?: true;
+  /** The nodes a hand-written function stands in for, by id; absent when no node does its work. */
+  graphNodes?: readonly string[];
   /**
    * The engine bases a Code asset can extend whose Code classes also have it on `this`, the object bound: those whose
    * objects are what it acts on (`selfParam.classIds`, resolved by `NodeApiMemberBases`). Absent when there are none,
@@ -685,6 +689,7 @@ export function nodeApiManifest(api: NodeApi, memberBases: NodeApiMemberBases): 
         ...(fn.trust ? { trust: fn.trust } : {}),
         description: fn.description,
         ...(fn.handWritten ? { handWritten: true as const } : {}),
+        ...(fn.graphNodes?.length ? { graphNodes: fn.graphNodes } : {}),
         ...(memberOf.length > 0 ? { memberOf } : {}),
       };
     }),

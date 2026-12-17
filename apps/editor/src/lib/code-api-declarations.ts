@@ -7,6 +7,7 @@
  */
 import { INPUT_KEYS } from "@haptic/core";
 import { nodeApiParamsWithout, pinFieldName, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
+import { CODE_API_CLASS_MEMBER_GENERICS } from "./code-api-class-generics";
 
 const PRIMITIVES: Readonly<Record<string, string>> = {
   Float: "number",
@@ -321,7 +322,11 @@ export function engineMemberDeclarations(
   for (const [base, members] of byBase) {
     lines.push(`/** What a Code class of ${base} has on \`this\` from the engine. */`, `interface ${base}EngineMembers {`);
     for (const member of members) {
-      if (member.fn) {
+      if (member.fn?.declaration && member.fn.selfParam) {
+        // A declaration written as text keeps its object parameter: the member's is written apart, else untyped.
+        const fn = member.fn;
+        lines.push(`  ${CODE_API_CLASS_MEMBER_GENERICS[`${fn.namespace}.${fn.name}`] ?? `${fn.name}(...args: any[]): any;`}`);
+      } else if (member.fn) {
         const fn = member.fn;
         const params = fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params;
         lines.push(...signatures({ ...fn, params }, types).map((line) => `  ${line}`));
