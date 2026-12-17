@@ -8,13 +8,16 @@ import {
   ActorComponent,
   SceneSubsystem,
   EngineObject,
+  ENGINE_CLASS_SCRIPT_APIS,
+  engineScriptApiFor,
   type LifecycleHooks,
   type TickContext,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
 import { camelCaseName, globalEventEntryName, INPUT_EVENT, jsIdent, PHYSICS_TICK_EVENT } from "@haptic/scripting";
 import { isInfiniteLoopError } from "@haptic/debugger";
-import { CodeClassTable } from "./code-classes";
+import { CodeClassTable, engineDispatcherSpec } from "./code-classes";
+import type { CodeDispatcherSpec } from "./code-dispatchers";
 import { NOT_A_MEMBER, setCodeMemberNames, type CodeMemberResolver } from "./code-object-members";
 import { isReleasedObject, reportDestroyedTarget } from "./destroyed-access";
 import { loadCompiledModule } from "./module-loader";
@@ -92,6 +95,8 @@ type ObjectMember =
   | { kind: "codeMethod"; codeClassId: string; method: string; exportName: string; title: string }
   | { kind: "graphVariable"; variable: string }
   | { kind: "graphFunction"; exportName: string; title: string; inputs: readonly string[]; outputs: readonly string[] }
+  /** An Event Dispatcher the object's Code class, graph Class or engine class declares: its handle. */
+  | { kind: "dispatcher"; spec: CodeDispatcherSpec }
   | { kind: "engine" };
 
 /** The outputs of a graph function's call as Code receives them: none, the one value, or an object by camelCase name. */
@@ -283,6 +288,7 @@ export class ScriptHost {
         this.acquireContext(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner),
       releaseContext: (ctx) => this.releaseContext(ctx),
       dispatchGlobalEvent: (guid, args, deltaSeconds, tickIndex) => this.dispatchGlobalEvent(guid, args, deltaSeconds, tickIndex),
+      invokeCodeDelegate: (delegate, values, deltaSeconds, tickIndex) => this.invokeCodeDelegate(delegate, values, deltaSeconds, tickIndex),
     };
     this.Context = createScriptContextClass(this.contextHost);
   }
@@ -1173,18 +1179,24 @@ export class ScriptHost {
    */
   private objectMemberNames(): Set<string> {
     const names = new Set<string>();
+    let hasCode = false;
     for (const entries of this.byClassId.values()) {
       for (const { script } of entries) {
         if (script.code) {
+          hasCode = true;
           for (const { field } of script.code.fields) names.add(field);
           for (const method of script.code.methods ?? []) names.add(method);
           for (const member of script.code.engineMembers ?? []) names.add(member);
+          for (const { field } of script.code.dispatchers ?? []) names.add(field);
           continue;
         }
         for (const point of script.entryPoints) if (point.event === undefined && point.title) names.add(camelCaseName(point.title));
         for (const variable of script.variables ?? []) names.add(camelCaseName(variable.name));
+        for (const dispatcher of script.dispatchers ?? []) names.add(camelCaseName(dispatcher.name));
       }
     }
+    // The dispatchers the engine declares (a default actor's forwarded component events), which Code binds on any actor.
+    if (hasCode) for (const api of ENGINE_CLASS_SCRIPT_APIS) for (const dispatcher of api.dispatchers ?? []) names.add(camelCaseName(dispatcher.name));
     return names;
   }
 
@@ -1201,6 +1213,7 @@ export class ScriptHost {
     let member: ObjectMember | null = null;
     const code = codeClassId === null ? null : this.code.codeMember(codeClassId, name);
     if (code?.kind === "field") member = { kind: "codeField", variable: code.variable };
+    else if (code?.kind === "dispatcher") member = { kind: "dispatcher", spec: code.spec };
     else if (code?.kind === "method") {
       const title = humanizePropertyLabel(name);
       member = { kind: "codeMethod", codeClassId: codeClassId!, method: name, exportName: jsIdent(title), title };
@@ -1218,8 +1231,21 @@ export class ScriptHost {
           member = { kind: "graphVariable", variable: variable.name };
           break;
         }
+        const dispatcher = script.dispatchers?.find((entry) => camelCaseName(entry.name) === name);
+        if (dispatcher) {
+          member = { kind: "dispatcher", spec: dispatcher };
+          break;
+        }
       }
       if (member) break;
+    }
+    // A dispatcher the engine declares on the object's class (a default actor's forwarded component event).
+    for (const classId of member ? [] : this.services.classRegistry?.ancestry(target.classId) ?? [target.classId]) {
+      const declared = engineScriptApiFor(classId)?.dispatchers?.find((entry) => camelCaseName(entry.name) === name);
+      if (declared) {
+        member = { kind: "dispatcher", spec: engineDispatcherSpec(declared) };
+        break;
+      }
     }
     // Engine members are installed as Code classes are first built, so they are looked up on each read, never cached.
     if (member) byName.set(name, member);
@@ -1241,6 +1267,8 @@ export class ScriptHost {
       case "codeMethod":
       case "graphFunction":
         return this.objectCallable(target, name, member);
+      case "dispatcher":
+        return this.code.dispatcherHandle(target, member.spec);
       default:
         return this.code.engineMember(target, name);
     }
@@ -1262,6 +1290,8 @@ export class ScriptHost {
       case "codeMethod":
       case "graphFunction":
         throw new TypeError(`${name} is a function of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
+      case "dispatcher":
+        throw new TypeError(`${name} is an Event Dispatcher of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
       default:
         return this.code.setEngineMember(target, name, value);
     }

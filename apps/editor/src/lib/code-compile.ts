@@ -10,7 +10,8 @@
  * entry point is one call on the context (`ctx.codeInvoke`, `ctx.codeTick`); the instance, `super`
  * and the fields are the runtime's (`CodeClassTable`).
  */
-import type { ScriptBundleEntry } from "@haptic/bridge";
+import type { ScriptBundleDispatcher, ScriptBundleEntry } from "@haptic/bridge";
+import { nextCopyName } from "@haptic/assets";
 import {
   classHeaderMeta,
   humanizePropertyLabel,
@@ -19,11 +20,11 @@ import {
   type ClassHeaderPin,
   type ConsoleCommandMetadata,
 } from "@haptic/core";
-import { codeBaseMembersFor, type CodeBaseMember, type CodeBaseMemberParam, type CodeBaseMemberResult } from "@haptic/object-model";
+import { codeBaseIsReferencedObject, codeBaseMembersFor, engineClassAncestry, type CodeBaseMember, type CodeBaseMemberParam, type CodeBaseMemberResult } from "@haptic/object-model";
 import { codeBaseTicks, engineMembersByName } from "./code-members";
 import { jsIdent } from "@haptic/scripting";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
-import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
+import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, type CodeDispatcher, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 import { codeMemberDiagnostics } from "./code-validation";
 import { camelCaseName } from "@haptic/scripting";
 import { codeInterfaceExportName, codeInterfaceFunctions, type CodeInterfaceAsset, type CodeInterfaceFunction } from "./code-interfaces";
@@ -76,6 +77,67 @@ export interface CodeCompileInput {
   inheritedInterfaces?: readonly CodeInterfaceAsset[];
   /** The project's class, Enum and Structure names field annotations may use (`codeFieldValueType`). */
   types?: CodeTypeNames;
+  /** Its root engine base (`Actor`, `FunctionLibrary`, …): only a class whose objects others hold has Event Dispatchers. */
+  engineBase?: string;
+  /** The Event Dispatchers of its Code ancestors, by the names graphs show (`Died`), which it cannot declare again. */
+  ancestorDispatchers?: readonly string[];
+}
+
+/** A dispatcher's inputs as a graph Class's dispatcher member stores them: each value's name and type, in order. */
+export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "values">, types?: CodeTypeNames): ClassHeaderPin[] {
+  const used: string[] = [];
+  return dispatcher.values.map((value) => {
+    // An unlabelled value is named as graphs name a new input: NewInput, NewInput_1, …
+    const name = value.label ? humanizePropertyLabel(value.label) : nextCopyName("NewInput", used);
+    used.push(name);
+    const { typeId, typeClassId, container } = codePinValueType(value.annotation, types);
+    return { name, typeId, ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const };
+  });
+}
+
+/** A dispatcher as the bundle lists it, as `classMetadataFromGraph` lists a graph Class's. */
+function bundleDispatcher(dispatcher: CodeDispatcher, types?: CodeTypeNames): ScriptBundleDispatcher {
+  return {
+    name: dispatcher.dispatcherName,
+    pins: codeDispatcherPins(dispatcher, types).map(({ name, typeId, typeClassId, container }) => ({
+      name, typeId: typeId ?? "wildcard", ...(typeClassId ? { typeClassId } : {}), ...(container === "array" || container === "map" ? { container } : {}),
+    })),
+  };
+}
+
+/** "A Debug Command", "An Editor Utility Object". */
+function withArticle(name: string): string {
+  return `${/^[AEIOU]/.test(name) ? "An" : "A"} ${name}`;
+}
+
+/**
+ * The Event Dispatchers a class may not declare: on a base whose objects no other code holds (a Function Library, a
+ * Debug Command, a Behaviour Tree node), and under a name a Code parent's dispatcher has (a field of any kind), as a graph
+ * Class may not redeclare its parent's dispatcher.
+ */
+function dispatcherDiagnostics(analysis: CodeSourceAnalysis, input: CodeCompileInput): CodeSourceDiagnostic[] {
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  // An Editor Utility Object runs with no object (`this.self` is null), as a Debug Command does.
+  if (input.engineBase && (!codeBaseIsReferencedObject(input.engineBase) || engineClassAncestry(input.engineBase).includes("EditorUtilityObject"))) {
+    for (const dispatcher of analysis.dispatchers) {
+      diagnostics.push({
+        code: "code.dispatcher_no_object",
+        message: `${withArticle(input.baseName)} is no object other code holds, so it cannot have Event Dispatchers.`,
+        line: dispatcher.line, column: dispatcher.column, length: dispatcher.name.length,
+      });
+    }
+  }
+  const inherited = new Set(input.ancestorDispatchers ?? []);
+  for (const field of [...analysis.dispatchers, ...analysis.fields]) {
+    const shown = humanizePropertyLabel(field.name);
+    if (!inherited.has(shown)) continue;
+    diagnostics.push({
+      code: "code.dispatcher_redeclared",
+      message: `${input.parentName} already has the Event Dispatcher ${shown}; a child class cannot declare it again.`,
+      line: field.line, column: field.column, length: field.name.length,
+    });
+  }
+  return diagnostics;
 }
 
 /**
@@ -263,6 +325,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     ...codeMemberDiagnostics(analysis, input),
     ...tickSettingDiagnostics(analysis, input.members),
     ...debugCommandDiagnostics(analysis, input.members, input.classId),
+    ...dispatcherDiagnostics(analysis, input),
   ];
   // Warnings travel with the entry; only an error stops it.
   if (hasCodeSourceErrors(diagnostics)) return { entry: null, diagnostics };
@@ -380,6 +443,8 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     };
   });
   const command = codeBaseRunsCommands(input.members) ? codeConsoleCommand(input.classId, analysis) : undefined;
+  // Its Event Dispatchers, as a graph Class's are listed (`classMetadataFromGraph`), and the fields that are them.
+  const dispatchers = analysis.dispatchers.map((dispatcher) => bundleDispatcher(dispatcher, input.types));
   const entry: ScriptBundleEntry = {
     assetGuid: input.path,
     classId: input.classId,
@@ -392,10 +457,12 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     ...(implementedInterfaces.length > 0 ? { implementedInterfaces } : {}),
     ...(interfaceImplementations.length > 0 ? { interfaceImplementations } : {}),
     ...(variables.length > 0 ? { variables } : {}),
+    ...(dispatchers.length > 0 ? { dispatchers } : {}),
     code: {
       fields: analysis.fields.map((field) => ({ field: field.name, variable: field.variable })),
       // The methods a graph's Call reaches (one export each), which other Code reaches on the class's objects too.
       methods: analysis.methods.filter((method) => !memberNames.has(method.name)).map((method) => method.name),
+      ...(analysis.dispatchers.length > 0 ? { dispatchers: analysis.dispatchers.map((dispatcher) => ({ field: dispatcher.name, name: dispatcher.dispatcherName })) } : {}),
     },
     // The console command a graph Debug Command's entry carries (`consoleCommandMetadataFromGraph`), from the same data.
     ...(command ? { command } : {}),
@@ -426,7 +493,7 @@ export type CodeHeaderMeta = ClassHeaderMeta & {
  * one variable per field with an initialiser. A Code Component reads the defaults and root base.
  */
 export function codeHeaderMeta(
-  analysis: Pick<CodeSourceAnalysis, "methods" | "fields">,
+  analysis: Pick<CodeSourceAnalysis, "methods" | "fields"> & Partial<Pick<CodeSourceAnalysis, "dispatchers">>,
   payload?: unknown,
   rootClass = "Object",
   types?: CodeTypeNames,
@@ -453,6 +520,13 @@ export function codeHeaderMeta(
           kind: "variable",
           name: field.variable,
           ...codeFieldValueType(field, types),
+        })),
+        // Its Event Dispatchers, as a graph Class's dispatcher members: graphs Call, Bind and Assign them on its objects.
+        ...(analysis.dispatchers ?? []).map((dispatcher) => ({
+          id: `code:${dispatcher.name}`,
+          kind: "dispatcher",
+          name: dispatcher.dispatcherName,
+          pins: codeDispatcherPins(dispatcher, types),
         })),
         ...methods.map((method) => {
           const fn = implementing.get(method.name);

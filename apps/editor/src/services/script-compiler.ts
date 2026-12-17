@@ -383,6 +383,7 @@ function classMetadataFromGraph(
   | "implementedInterfaces"
   | "variables"
   | "interfaceImplementations"
+  | "dispatchers"
   | "actorDefaults"
   | "gameInstanceDefaults"
 > {
@@ -429,6 +430,16 @@ function classMetadataFromGraph(
       },
     ];
   });
+  // Its own Event Dispatchers with their inputs' types, which Code reaches on its objects (`other.died`).
+  const dispatchers = members.flatMap((member) => member.kind !== "dispatcher" ? [] : [{
+    name: member.name,
+    pins: (member.pins ?? []).filter((pin) => pin.direction !== "out" && pin.typeId !== "exec").map((pin) => ({
+      name: pin.name,
+      typeId: pin.typeId ?? "wildcard",
+      ...(pin.typeClassId ? { typeClassId: pin.typeClassId } : {}),
+      ...(pin.container === "array" || pin.container === "map" ? { container: pin.container } : {}),
+    })),
+  }]);
   const parent = parentClassId?.trim();
   const actorDefaults =
     !isLogicGraphPayload(content) && content.actorDefaults
@@ -445,6 +456,7 @@ function classMetadataFromGraph(
       ? { interfaceImplementations }
       : {}),
     ...(variables.length > 0 ? { variables } : {}),
+    ...(dispatchers.length > 0 ? { dispatchers } : {}),
     ...(actorDefaults ? { actorDefaults } : {}),
     ...(gameInstanceDefaults ? { gameInstanceDefaults } : {}),
   };

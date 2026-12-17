@@ -193,6 +193,12 @@ export type ScriptBundleEntry = {
     keyTypeId?: string;
     keyTypeClassId?: string;
   }>;
+  /**
+   * The Event Dispatchers the class declares (its own, not its parents'), by display name, with their inputs' types in
+   * order: Code reaching a dispatcher on another object finds it here, and a value it leaves out is its type's default,
+   * as a Call pin with nothing connected.
+   */
+  dispatchers?: ScriptBundleDispatcher[];
   /** Function exports that implement ScriptInterface methods. */
   interfaceImplementations?: Array<{
     interfaceGuid: string;
@@ -215,7 +221,15 @@ export type ScriptBundleEntry = {
     methods?: string[];
     /** The engine members its module installs on the engine bases (`this.getActorLocation()`). */
     engineMembers?: string[];
+    /** Its Event Dispatcher fields: each field, and the dispatcher (in `dispatchers`) it is, by display name. */
+    dispatchers?: Array<{ field: string; name: string }>;
   };
+};
+
+/** An Event Dispatcher a class declares: its display name and its inputs' types, in order. */
+export type ScriptBundleDispatcher = {
+  name: string;
+  pins: Array<{ name: string; typeId: string; typeClassId?: string; container?: "array" | "map"; keyTypeId?: string }>;
 };
 
 /** Complete currently owned source metadata; omitted collections become empty. */

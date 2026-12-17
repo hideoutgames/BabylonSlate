@@ -6,14 +6,15 @@
  *   (`Engine.Actor.spawnActor(Minion)`);
  * - a Function Library (graph or Code; a library is never spawned) to the library: an object whose members are its
  *   functions in camelCase (`MathLib.double(2)`), which the runtime's scope builds (`CodeApiScope.library`);
- * - an Interface to what `Engine.Interfaces` takes (`codeInterfaceValueSource`).
+ * - an Interface to what `Engine.Interfaces` takes (`codeInterfaceValueSource`);
+ * - `EventDispatcher`, which every module has, to the scope's (`CodeApiScope.EventDispatcher`).
  * Lines never move. An ambiguous name, a name the source declares anywhere, the class's Parent (`extends Minion` binds
  * `Minion` to the class itself) and JavaScript's own globals are left alone. A class value is a class id, not a
  * JavaScript class, so `instanceof` on it is a warning.
  */
 import type { CodeCompileResult } from "./code-compile";
 import { CODE_API_SCOPE, type CodeApiParse } from "./code-api-compile";
-import type { CodeSourceDiagnostic } from "./code-source";
+import { CODE_EVENT_DISPATCHER, type CodeSourceDiagnostic } from "./code-source";
 import { codeInterfaceIdentifier, codeInterfaceValueSource, type CodeInterfaceAsset } from "./code-interfaces";
 
 /** What a name is bound to. */
@@ -30,7 +31,7 @@ const RESERVED_GLOBALS = new Set([
   "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "FinalizationRegistry", "Promise", "Proxy", "Reflect", "Intl", "Atomics",
   "ArrayBuffer", "SharedArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array",
   "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array",
-  "globalThis", "Infinity", "NaN", "undefined", "console", "Engine",
+  "globalThis", "Infinity", "NaN", "undefined", "console", "Engine", "EventDispatcher",
 ]);
 
 type AstNode = { type: string; start: number; end: number; loc: { start: { line: number; column: number } } } & Record<string, unknown>;
@@ -159,8 +160,10 @@ export function applyCodeClassValues(
   editorCode = false,
 ): CodeCompileResult {
   const entry = result.entry;
-  if (!entry || classValues.size === 0) return result;
+  if (!entry || (classValues.size === 0 && !stripped.includes(CODE_EVENT_DISPATCHER))) return result;
   const { declared, read, instanceofs, members } = namesOf(parse(stripped) as AstNode);
+  // `new EventDispatcher<[…]>()` in a field: the scope's placeholder, which the runtime replaces with the object's dispatcher.
+  const dispatcherValue = read.has(CODE_EVENT_DISPATCHER) && !declared.has(CODE_EVENT_DISPATCHER);
   const bound = [...read].filter((name) =>
     classValues.has(name) && !declared.has(name) && name !== extendsName && !RESERVED_GLOBALS.has(name)).sort();
   const warnings: CodeSourceDiagnostic[] = instanceofs.filter((use) => bound.includes(use.name) && classValues.get(use.name)!.kind === "class").map((use) => ({
@@ -196,16 +199,19 @@ export function applyCodeClassValues(
     }));
     return { entry: null, diagnostics: [...result.diagnostics, ...warnings, ...errors] };
   }
-  if (bound.length === 0) return warnings.length > 0 ? { ...result, diagnostics: [...result.diagnostics, ...warnings] } : result;
+  if (bound.length === 0 && !dispatcherValue) return warnings.length > 0 ? { ...result, diagnostics: [...result.diagnostics, ...warnings] } : result;
   const lines = entry.source.split("\n");
   const define = lines.findIndex((line) => line.startsWith("export function __define("));
   if (define < 0) throw new Error("A Code module has its __define line.");
   // A library is the scope's: `__define` takes it as its second parameter, which a module without the node API lacks.
-  if (bound.some((name) => classValues.get(name)!.kind === "library") && !lines[define]!.includes(CODE_API_SCOPE)) {
+  if ((dispatcherValue || bound.some((name) => classValues.get(name)!.kind === "library")) && !lines[define]!.includes(CODE_API_SCOPE)) {
     lines[define] = lines[define]!.replace(/^export function __define\(([^)]*)\)/, `export function __define($1, ${CODE_API_SCOPE})`);
   }
   // On `__define`'s own line, so no authored line moves.
-  lines[define] += ` ${bound.map((name) => `const ${name} = ${valueSource(classValues.get(name)!)};`).join(" ")}`;
+  lines[define] += ` ${[
+    ...dispatcherValue ? [`const ${CODE_EVENT_DISPATCHER} = ${CODE_API_SCOPE}.${CODE_EVENT_DISPATCHER};`] : [],
+    ...bound.map((name) => `const ${name} = ${valueSource(classValues.get(name)!)};`),
+  ].join(" ")}`;
   return { ...result, diagnostics: [...result.diagnostics, ...warnings], entry: { ...entry, source: lines.join("\n") } };
 }
 

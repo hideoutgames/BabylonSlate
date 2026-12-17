@@ -1,4 +1,5 @@
 import type { ScriptContext } from "./script-context-types";
+import { CodeEventDispatcherDeclaration } from "./code-dispatchers";
 
 /**
  * What a compiled Code asset's node API functions (`Engine.<Namespace>.<function>`, the engine
@@ -39,6 +40,11 @@ export interface CodeApiScope {
   engineBase(classId: string): abstract new () => object;
   /** Function Library `classId` as a value in Code: an object of its functions by camelCase name (`ScriptHost`). */
   library(classId: string): unknown;
+  /**
+   * What `new EventDispatcher<[…]>()` makes in a field initialiser: a placeholder the class table replaces with the
+   * object's dispatcher (`CodeClassTable`), so the module binds `EventDispatcher` to it.
+   */
+  readonly EventDispatcher: typeof CodeEventDispatcherDeclaration;
 }
 
 /** A Code call: its context and the instance it runs on. */
@@ -142,6 +148,7 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
       if (!calls.library) throw new Error("This script host has no Function Libraries.");
       return calls.library(classId);
     },
+    EventDispatcher: CodeEventDispatcherDeclaration,
     wait(thenable) {
       return new Promise((resolve, reject) => {
         thenable.then(resolve, reject);
