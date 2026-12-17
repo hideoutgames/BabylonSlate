@@ -9,6 +9,7 @@ import { validateGraphs } from "./validate";
 import {
   type GraphEdge,
   type GraphNode,
+  type GraphPin,
   type LogicGraph,
 } from "./ir";
 import { pin, NodeRegistry, type NodeDefinition } from "./node-registry";
@@ -19,6 +20,8 @@ import {
   BOOL,
   RESOLVING_WILDCARD,
   STRING,
+  VEC2,
+  VEC3,
   BOXED_WILDCARD,
   arrayOf,
   assetRef,
@@ -332,7 +335,7 @@ describe("validateGraphs", () => {
         severity: "warning",
         nodeId: "spawn",
         pinId: "classId",
-        message: 'Required input "Class ID" is not connected',
+        message: 'Required input "Class ID" on Spawn is not connected',
       }),
     ]);
   });
@@ -2641,5 +2644,151 @@ describe("function exec pins", () => {
       }).filter((d) => d.code === "member.override_signature").length;
     expect(overrideOf(true)).toBe(0);
     expect(overrideOf(false)).toBe(1);
+  });
+});
+
+describe("wire diagnostics name nodes, pins and types as the editor shows them", () => {
+  const registry = new NodeRegistry();
+  registry.register({ id: "test.source", title: "Make Vector2", category: "test", pure: true, pins: () => [], codegen: () => {} });
+  registry.register({ id: "test.target", title: "Set Actor Location", category: "test", pins: () => [], codegen: () => {} });
+  /** Event → Set Actor Location, with Make Vector2's `source` wired into its `target`. */
+  function wire(source: GraphPin, target: GraphPin, extraEdges: GraphEdge[] = []): LogicGraph {
+    return {
+      id: "g",
+      kind: "event",
+      nodes: [
+        flowEntry(),
+        { id: "src", typeId: "test.source", position: { x: 0, y: 0 }, pins: [source], properties: {} },
+        { id: "dst", typeId: "test.target", position: { x: 0, y: 0 }, pins: [pin("execIn", "exec", "in", EXEC), target], properties: {} },
+      ],
+      edges: [
+        execThen("entry", "dst"),
+        { id: "w", sourceNodeId: "src", sourcePinId: source.id, targetNodeId: "dst", targetPinId: target.id },
+        ...extraEdges,
+      ],
+    };
+  }
+
+  it.each([
+    [
+      "a vector into a wider vector",
+      pin("out", "Out", "out", VEC2),
+      pin("location", "Location", "in", VEC3),
+      "type.mismatch",
+      "\"Out\" of Make Vector2 is a Vector2, which does not connect to \"Location\" (Vector3) on Set Actor Location.",
+    ],
+    [
+      "a Sprite into a Texture input",
+      pin("out", "Out", "out", assetRef("Sprite")),
+      pin("location", "Location", "in", assetRef("Texture")),
+      "type.mismatch",
+      "\"Out\" of Make Vector2 is a Sprite, which does not connect to \"Location\" (Texture) on Set Actor Location.",
+    ],
+    [
+      "an exec output into a data input",
+      pin("then", "then", "out", EXEC),
+      pin("location", "location", "in", VEC3, "data"),
+      "type.mismatch",
+      "\"Then\" of Make Vector2 is an execution pin and \"Location\" on Set Actor Location is a data pin; connect execution pins to execution pins and data pins to data pins.",
+    ],
+  ])("reports %s", (_label, source, target, code, message) => {
+    const diags = validateGraphs([wire(source, target)], { assetGuid: "a" }, { registry });
+    expect(diags.filter((entry) => entry.code === code).map((entry) => [entry.message, entry.nodeId, entry.pinId, entry.relatedNodeId]))
+      .toEqual([[message, "dst", "location", "src"]]);
+  });
+
+  it("names a wire to a vanished pin by the nodes it joins, and a data loop by its node's title", () => {
+    const graph = wire(pin("out", "Out", "out", VEC3), pin("location", "Location", "in", VEC3));
+    graph.edges.push({ id: "gone", sourceNodeId: "src", sourcePinId: "removed", targetNodeId: "dst", targetPinId: "location" });
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "ref.missing_pin").map((entry) => entry.message))
+      .toEqual(["A wire between Make Vector2 and Set Actor Location leads to a pin that no longer exists. Delete the wire."]);
+    const pure = new NodeRegistry();
+    pure.register({ id: "test.add", title: "Add", category: "test", pure: true, pins: () => [], codegen: () => {} });
+    const add = (id: string): GraphNode => ({ id, typeId: "test.add", position: { x: 0, y: 0 }, pins: [pin("a", "A", "in", FLOAT), pin("out", "Out", "out", FLOAT)], properties: {} });
+    const sink: GraphNode = { id: "sink", typeId: "test.sink", position: { x: 0, y: 0 }, properties: {},
+      pins: [pin("execIn", "exec", "in", EXEC), pin("value", "Value", "in", FLOAT)] };
+    const loop: LogicGraph = { id: "g", kind: "event", nodes: [flowEntry(), sink, add("one"), add("two")], edges: [
+      execThen("entry", "sink"),
+      { id: "0", sourceNodeId: "one", sourcePinId: "out", targetNodeId: "sink", targetPinId: "value" },
+      { id: "1", sourceNodeId: "one", sourcePinId: "out", targetNodeId: "two", targetPinId: "a" },
+      { id: "2", sourceNodeId: "two", sourcePinId: "out", targetNodeId: "one", targetPinId: "a" },
+    ] };
+    expect(validateGraphs([loop], { assetGuid: "a" }, { registry: pure })
+      .filter((entry) => entry.code === "pure.cycle").map((entry) => entry.message))
+      .toEqual(["Add is part of a loop of data wires, so its value depends on itself. Break the loop."]);
+  });
+
+  it("names the input of a second wire by its display name", () => {
+    const graph = wire(pin("out", "Out", "out", VEC3), pin("location", "newLocation", "in", VEC3), [
+      { id: "w2", sourceNodeId: "src", sourcePinId: "out", targetNodeId: "dst", targetPinId: "location" },
+    ]);
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "pin.duplicate_connection").map((entry) => entry.message))
+      .toEqual(["\"New Location\" on Set Actor Location already has a wire; an input takes one. Remove one of the wires."]);
+  });
+});
+
+describe("input events with no Input chosen", () => {
+  const registry = new NodeRegistry();
+  registry.register({ id: "input.actionEvent", title: "Event Input Action", category: "input", pins: () => [], codegen: () => {} });
+  registry.register({ id: "input.axisEvent", title: "Event Input Axis", category: "input", pins: () => [], codegen: () => {} });
+  const event = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode => ({
+    id, typeId, position: { x: 0, y: 0 }, properties,
+    pins: [pin("started", "Started", "out", EXEC), pin("binding", "Input Binding", "in", structRef("engine:InputBinding"))],
+  });
+  const source: GraphNode = { id: "src", typeId: "test.binding", position: { x: 0, y: 0 }, properties: {},
+    pins: [pin("out", "Out", "out", structRef("engine:InputBinding"))] };
+
+  it("warns for each event that has no Input Action or Axis and no wired Input Binding", () => {
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        event("action", "input.actionEvent"),
+        event("axis", "input.axisEvent", { "default:binding": { Input: { Asset: "" } } }),
+        event("chosen", "input.actionEvent", { "default:binding": { Input: { Asset: "assets/jump.hasset" } } }),
+        event("wired", "input.actionEvent"),
+        source,
+      ],
+      edges: [{ id: "b", sourceNodeId: "src", sourcePinId: "out", targetNodeId: "wired", targetPinId: "binding" }],
+    };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "event.missing_input")
+      .map((entry) => [entry.severity, entry.nodeId, entry.pinId, entry.message]))
+      .toEqual([
+        ["warning", "action", "binding", "Event Input Action has no Input Action chosen, so it never runs. Choose one in the Input Binding."],
+        ["warning", "axis", "binding", "Event Input Axis has no Input Axis chosen, so it never runs. Choose one in the Input Binding."],
+      ]);
+  });
+
+  it("warns for each input polling node that has no Input Action or Axis and no wired Input", () => {
+    registry.register({ id: "input.isActionHeld", title: "Is Input Action Held", category: "input", pure: true, pins: () => [], codegen: () => undefined });
+    registry.register({ id: "input.getAxisValue", title: "Get Input Axis Value", category: "input", pure: true, pins: () => [], codegen: () => undefined });
+    const poll = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode => ({
+      id, typeId, position: { x: 0, y: 0 }, properties,
+      pins: [pin("input", "Input", "in", structRef("engine:InputType")), pin("out", "Out", "out", BOOL)],
+    });
+    const inputSource: GraphNode = { id: "src", typeId: "test.input", position: { x: 0, y: 0 }, properties: {},
+      pins: [pin("out", "Out", "out", structRef("engine:InputType"))] };
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        poll("held", "input.isActionHeld"),
+        poll("axis", "input.getAxisValue", { "default:input": { Name: "", Asset: "" } }),
+        poll("chosen", "input.isActionHeld", { "default:input": { Name: "Jump", Asset: "jump" } }),
+        poll("wired", "input.getAxisValue"),
+        inputSource,
+      ],
+      edges: [{ id: "i", sourceNodeId: "src", sourcePinId: "out", targetNodeId: "wired", targetPinId: "input" }],
+    };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "input.missing_input")
+      .map((entry) => [entry.severity, entry.nodeId, entry.pinId, entry.message]))
+      .toEqual([
+        ["warning", "held", "input", "Is Input Action Held has no Input Action chosen, so it always reads false. Choose one on its Input Action pin."],
+        ["warning", "axis", "input", "Get Input Axis Value has no Input Axis chosen, so it always reads 0. Choose one on its Input Axis pin."],
+      ]);
   });
 });

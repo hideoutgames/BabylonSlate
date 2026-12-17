@@ -54,8 +54,8 @@ function propertyText(properties: Record<string, unknown>, key: string): string 
 }
 
 /**
- * What `node` does to its subject: reads or writes a variable (by its name), or calls a function, interface
- * method or anything else (by the function's name, else the node's title).
+ * What `node` does to its subject: reads or writes a variable (by its name), or calls a function, custom event,
+ * Event Dispatcher, interface method or anything else (by the member's name, else the node's title).
  */
 export function subjectAccessOf(node: GraphNode, registry: NodeRegistry): SubjectAccess {
   const title = propertyText(node.properties, "title") || registry.get(node.typeId)?.title || node.typeId;
@@ -70,6 +70,7 @@ export function subjectAccessOf(node: GraphNode, registry: NodeRegistry): Subjec
     case "functions.call":
       return { kind: "call", member: propertyText(node.properties, "functionName") || title };
     case "flow.event.call":
+    case "flow.dispatcher.call":
       return { kind: "call", member: propertyText(node.properties, "name") || title };
     case "interface.call":
       return { kind: "call", member: propertyText(node.properties, "method") || title };

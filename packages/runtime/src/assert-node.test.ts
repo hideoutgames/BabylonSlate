@@ -96,4 +96,32 @@ describe("Assert node", () => {
     ]);
     expect(scenario.logs("Probe")).toEqual(["after"]);
   });
+
+  it("compares Assert Equal exactly and writes both numbers in full, while Log rounds the same number for display", async () => {
+    const scenario = await run({
+      id: "event-graph",
+      kind: "event",
+      nodes: [
+        graphNode(registry, "begin", "flow.event.beginPlay"),
+        // 0.1 + 0.2 as a Float holds it.
+        graphNode(registry, "sum", "literal.makeFloat", { "default:in": 0.30000000000000004 }),
+        graphNode(registry, "third", "literal.makeFloat", { "default:in": 0.3 }),
+        graphNode(registry, "text", "literal.toStringFloat"),
+        graphNode(registry, "show", "debug.log", { category: "Probe" }),
+        graphNode(registry, "same", "debug.assertEqual", { "default:message": "Sum" }),
+      ],
+      edges: [
+        wire("begin", "execOut", "show", "execIn"),
+        wire("sum", "out", "text", "in"),
+        wire("text", "out", "show", "message"),
+        wire("show", "execOut", "same", "execIn"),
+        wire("sum", "out", "same", "actual"),
+        wire("third", "out", "same", "expected"),
+      ],
+    });
+    expect(scenario.logs("Probe")).toEqual(["0.3"]);
+    expect(scenario.diagnostics()).toEqual([
+      expect.objectContaining({ code: "runtime.assert", message: "Assertion failed: Sum (expected 0.3, got 0.30000000000000004)", nodeId: "same" }),
+    ]);
+  });
 });

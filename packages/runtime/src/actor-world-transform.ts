@@ -58,6 +58,25 @@ export function actorChainWorldTransform(
 }
 
 /**
+ * The parent-relative pose that places `actor` at the world pose `world`, choosing among equivalent poses by its
+ * current one: `world` itself without a parent (or with one no longer in the world), null when its parent is
+ * destroyed, its chain is a cycle or the parent's world scale cannot be inverted. Exact where a shear-free pose
+ * exists (`relativeTransform`); callers write only the channel they changed.
+ */
+export function actorLocalPoseForWorld(
+  actor: Actor,
+  world: Transform,
+  findActor: (guid: string) => Actor | undefined,
+): Transform | null {
+  const parentId = actorParentGuid(actor);
+  const parent = parentId ? findActor(parentId) : undefined;
+  if (!parent) return world;
+  if (parent.destroyed) return null;
+  const parentWorld = actorChainWorldTransform(parent, findActor);
+  return parentWorld ? relativeTransform(parentWorld, world, actor.transform) : null;
+}
+
+/**
  * Guid index over the live actors in `actors`. The World never holds two live
  * actors with one guid, so each guid answers exactly the actor `World.findActor` does.
  */

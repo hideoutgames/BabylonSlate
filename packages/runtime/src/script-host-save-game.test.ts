@@ -75,29 +75,39 @@ describe("ScriptHost save APIs", () => {
     expect(slotA.getSaveData()).toEqual({ Coins: 111 });
   });
 
-  it("stores each save's values as they are when it runs, in call order, even when issued in one tick", async () => {
+  it("stores the values each Save Game had when it was called, in call order, even when issued in one tick", async () => {
     const disk = storage();
     const service = new SaveGameService({ projectId: "project", definition, storage: disk });
     const ctx = new ScriptHost(services({ saveGame: service })).createContext(null, 0, 0);
-    // Two saves to different slots in the same tick: both capture when they run, after this tick's last write.
+    // Set 1, save A, set 2, save B in the same tick: A holds 1 and B holds 2, though both write later.
     ctx.setSaveField("coins", 1, "int", "single");
     const toA = ctx.saveGame({ slot: "A" });
     ctx.setSaveField("coins", 2, "int", "single");
     const toB = ctx.saveGame({ slot: "B" });
+    ctx.setSaveField("coins", 9, "int", "single");
     expect([(await toA).ok, (await toB).ok]).toEqual([true, true]);
-    // The same slot twice: the later call wins and is the newer generation.
+    // The same slot twice: each holds its own call's value, and the later call is the newer generation.
     ctx.setSaveField("coins", 3, "int", "single");
-    const pending = ctx.saveGame({ slot: "A" });
-    await Promise.resolve();
+    const pending = ctx.saveGame({ slot: "C" });
     ctx.setSaveField("coins", 4, "int", "single");
-    const later = ctx.saveGame({ slot: "A" });
-    expect(await pending).toMatchObject({ ok: true, value: { sequence: 2 } });
-    expect(await later).toMatchObject({ ok: true, value: { sequence: 3 } });
+    const later = ctx.saveGame({ slot: "C" });
+    expect(await pending).toMatchObject({ ok: true, value: { sequence: 1 } });
+    expect(await later).toMatchObject({ ok: true, value: { sequence: 2 } });
     const reader = new SaveGameService({ projectId: "project", definition, storage: disk });
-    expect((await reader.loadGame({ slot: "B" })).ok).toBe(true);
-    expect(reader.getSaveData()).toEqual({ Coins: 2 });
-    expect((await reader.loadGame({ slot: "A" })).ok).toBe(true);
-    expect(reader.getSaveData()).toEqual({ Coins: 4 });
+    const coinsIn = async (slot: string) => { expect((await reader.loadGame({ slot })).ok).toBe(true); return reader.getSaveData(); };
+    expect(await coinsIn("A")).toEqual({ Coins: 1 });
+    expect(await coinsIn("B")).toEqual({ Coins: 2 });
+    expect(await coinsIn("C")).toEqual({ Coins: 4 });
+  });
+
+  it("refuses a Set Save Field value its field cannot hold without throwing, and keeps the field", () => {
+    const logged: string[] = [];
+    const service = new SaveGameService({ projectId: "project", definition, storage: storage() });
+    const ctx = new ScriptHost(services({ saveGame: service, log: (severity, category, message) => logged.push(`${severity} ${category}: ${message}`) })).createContext(null, 0, 0);
+    ctx.setSaveField("coins", 5, "int", "single");
+    expect(() => ctx.setSaveField("coins", "lots", "string", "single")).not.toThrow();
+    expect(service.getSaveData()).toEqual({ Coins: 5 });
+    expect(logged).toEqual([expect.stringMatching(/^error Save Game: .*Coins/)]);
   });
 
   it("ends a caller's graph when the caller is destroyed while Save Game writes", async () => {

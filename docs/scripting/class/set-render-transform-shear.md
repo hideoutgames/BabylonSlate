@@ -24,4 +24,4 @@ Sets the render shear of a Scene Layer actor or component, keeping its other ren
 
 - A render transform changes only what is drawn: placement, size, the hit area and the location, rotation and scale scripts read stay as they were. See [Render Transform](../../scenes/scene-layers.md#render-transform).
 - The change shows from the next frame; it never lays the layer out again.
-- A value that is not a finite number changes nothing. An object that is not on a Scene Layer is left unchanged. If **Target** is empty when the node runs, nothing happens and an error is logged.
+- An **X** or **Y** that is not a finite number keeps its current value; the other one still applies. An object that is not on a Scene Layer is left unchanged. If **Target** is empty when the node runs, nothing happens and an error is logged.

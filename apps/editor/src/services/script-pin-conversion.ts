@@ -1,8 +1,10 @@
 /**
  * Script graph conversions: a wire from an Actor or component reference into a Vector3, Rotator, Transform or
- * String input inserts the getter that reads that value, a Palette Color into a Color input inserts Get Palette
- * Color, and a Texture into a Sprite input inserts Convert To Sprite (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the type system never
- * converts implicitly.
+ * String input inserts the getter that reads that value, a number, Bool, vector, Rotator or Color into a String
+ * input inserts its To String node, a Vector2 into a Vector3 input and back inserts Vector2 To Vector3 / Vector3
+ * To Vector2, a Palette Color into a Color input inserts Get Palette Color, and a Texture into a Sprite input
+ * inserts Convert To Sprite (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the
+ * type system never converts implicitly. Keep `docs/scripting/pin-types.md` "Conversions" in step.
  */
 import { TRANSFORMLESS_COMPONENT_CLASS_IDS } from "@haptic/core";
 import { pinTypeDisplayName, type PaletteNode, type PinConversion, type SerializedPin } from "@haptic/graph-ui";
@@ -30,6 +32,31 @@ const PALETTE_COLOR_CONVERTER: Converter = { nodeType: "colorPalettes.getColor",
 
 /** A Texture shows whole as a texture-backed Sprite. */
 const TEXTURE_TO_SPRITE_CONVERTER: Converter = { nodeType: "render.convertToSprite", inPinId: "texture", outPinId: "sprite" };
+
+/** A value into a String input: its To String node. */
+const TO_STRING_NODE_TYPES: Readonly<Record<string, string>> = {
+  int: "literal.toStringInt",
+  float: "literal.toStringFloat",
+  bool: "literal.toStringBool",
+  vec2: "literal.toStringVec2",
+  vec3: "literal.toStringVec3",
+  vec4: "literal.toStringVec4",
+  rotator: "literal.toStringRotator",
+  color: "literal.toStringColor",
+};
+
+/** A vector into an input of the other size, keyed `<source kind>-><target kind>`. */
+const VECTOR_NODE_TYPES: Readonly<Record<string, string>> = {
+  "vec2->vec3": "vector.vec2ToVec3",
+  "vec3->vec2": "vector.vec3ToVec2",
+};
+
+/** The `in` to `out` value converter for a source and target kind, if there is one. */
+function valueConverterType(sourceKind: string, targetKind: string): string | undefined {
+  if (targetKind === "string") return Object.hasOwn(TO_STRING_NODE_TYPES, sourceKind) ? TO_STRING_NODE_TYPES[sourceKind] : undefined;
+  const key = `${sourceKind}->${targetKind}`;
+  return Object.hasOwn(VECTOR_NODE_TYPES, key) ? VECTOR_NODE_TYPES[key] : undefined;
+}
 
 const TRANSFORMLESS_BASES = [...TRANSFORMLESS_COMPONENT_CLASS_IDS];
 
@@ -68,6 +95,12 @@ export function scriptPinConversion({
       const paletteNode = rowFor(TEXTURE_TO_SPRITE_CONVERTER.nodeType);
       if (!paletteNode) return null;
       return { label: "Convert to Sprite", paletteNode, inPinId: TEXTURE_TO_SPRITE_CONVERTER.inPinId, outPinId: TEXTURE_TO_SPRITE_CONVERTER.outPinId };
+    }
+    const valueConverter = valueConverterType(source.type.kind, targetKind);
+    if (valueConverter) {
+      const paletteNode = rowFor(valueConverter);
+      if (!paletteNode) return null;
+      return { label: `Convert to ${pinTypeDisplayName(target.type)}`, paletteNode, inPinId: "in", outPinId: "out" };
     }
     if (source.type.kind !== "objectRef" || !isConvertedKind(targetKind)) return null;
     const classId = typeof source.type.classId === "string" ? source.type.classId : "";

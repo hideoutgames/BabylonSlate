@@ -37,8 +37,40 @@ A variable can also hold an **Array** or a **Map** of a type, and many nodes hav
 - Asset pins need the same asset type. A Material Instance also fits a Material pin, and a Render Target Texture fits a Texture pin.
 - Structure and Enum pins need exactly the same Structure or Enum.
 - To show a value as text, use a To String node, such as [To String (Float)](class/to-string-float.md), or [Format String](class/format-string.md).
-- A Palette Color connects to a Color input: Haptic adds a [Get Palette Color](class/get-palette-color.md) node between them, which reads the colour. A Color does not connect to a Palette Color pin.
 - A Delegate connects to a Delegate pin that takes the same inputs in the same order. An Int input still fits a Float one. A custom event with no outputs connects to any Delegate input and takes its inputs; see [Bind a custom event](event-dispatchers.md#bind-a-custom-event).
+
+### Automatic conversions
+
+When you connect a wire to an input of a type it does not fit, and one of the nodes below converts between them, Haptic adds that node between the two pins in one step (one **Undo** undoes it). This works whichever end you drag from. **Add Node** lists only nodes that connect directly.
+
+| Wire | Input | Node added |
+| --- | --- | --- |
+| Actor | Vector3 | [Get Actor Location](class/get-actor-location.md) |
+| Actor | Rotator | [Get Actor Rotation](class/get-actor-rotation.md) |
+| Actor | Transform | [Get Actor Transform](class/get-actor-transform.md) |
+| Actor | String | [Get Actor Name](class/get-actor-name.md) |
+| Component with a transform | Vector3 | [Get Component World Location](class/get-component-world-location.md) |
+| Component with a transform | Rotator | [Get Component World Rotation](class/get-component-world-rotation.md) |
+| Component with a transform | Transform | [Get Component World Transform](class/get-component-world-transform.md) |
+| Any component | String | [Get Display Name](class/get-display-name.md) |
+| Int | String | [To String (Int)](class/to-string-int.md) |
+| Float | String | [To String (Float)](class/to-string-float.md) |
+| Bool | String | [To String (Bool)](class/to-string-bool.md) |
+| Vector2 | String | [To String (Vector2)](class/to-string-vector2.md) |
+| Vector3 | String | [To String (Vector3)](class/to-string-vector3.md) |
+| Vector4 | String | [To String (Vector4)](class/to-string-vector4.md) |
+| Rotator | String | [To String (Rotator)](class/to-string-rotator.md) |
+| Color | String | [To String (Color)](class/to-string-color.md) |
+| Vector2 | Vector3 | [Vector2 To Vector3](class/vector2-to-vector3.md), with Z 0 |
+| Vector3 | Vector2 | [Vector3 To Vector2](class/vector3-to-vector2.md), which drops Z |
+| Palette Color | Color | [Get Palette Color](class/get-palette-color.md), which reads the colour |
+| Texture | Sprite | [Convert To Sprite](class/convert-to-sprite.md) |
+
+Other pairs are refused, for example a Float on a Bool input, a String on a number input, a Color on a Palette Color input or a Sprite on a Texture input.
+
+## Numbers as text
+
+To String, [Format String](class/format-string.md), [Print](class/print.md) and [Log](class/log.md) round numbers for display: whole numbers show in full, other numbers show at most 6 significant digits without trailing zeros, and anything closer to 0 than 0.000000001 shows as 0. So 0.1 + 0.2 shows as 0.3 and 89.99999999999999 as 90. The value itself is not rounded, and [Assert Equal](class/assert-equal.md) still compares exactly; when it fails, its message shows both numbers with every digit.
 
 ## Wildcards
 

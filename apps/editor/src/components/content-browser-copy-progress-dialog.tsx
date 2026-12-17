@@ -1,6 +1,5 @@
-import { Dialog } from "@haptic/ui/components/dialog";
 import { Button } from "@haptic/ui/components/button";
-import { ProgressDialogContent, ProgressDialogStatus } from "./progress-dialog-parts";
+import { ProgressDialog, ProgressDialogContent, ProgressDialogStatus } from "./progress-dialog-parts";
 
 export type ContentBrowserCopyProgress = {
   operation: "copy" | "duplicate";
@@ -22,7 +21,7 @@ export function ContentBrowserCopyProgressDialog({ progress, onCancel }: Content
   const total = progress?.total ?? 0;
   const completed = Math.min(progress?.completed ?? 0, total);
   return (
-    <Dialog open={progress !== null} onOpenChange={() => {}}>
+    <ProgressDialog open={progress !== null}>
       <ProgressDialogContent
         overlayClassName="data-closed:pointer-events-none"
         data-testid="content-browser-copy-progress"
@@ -46,6 +45,6 @@ export function ContentBrowserCopyProgressDialog({ progress, onCancel }: Content
           )}
         />
       </ProgressDialogContent>
-    </Dialog>
+    </ProgressDialog>
   );
 }

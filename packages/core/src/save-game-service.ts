@@ -137,16 +137,24 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
     }, false);
   }
 
+  /**
+   * Field values are the ones the data holds when this is called, so a later Set in the same frame is not saved;
+   * actor state is captured at the simulation boundary when the queued write runs.
+   */
   saveGame(options: SaveGameOptions = {}): Promise<SaveGameResult<SaveGameInfo>> {
+    let fields: Record<string, SaveGameValue> | undefined;
+    let invalid: unknown;
+    try { fields = this.captureFields(); } catch (error) { invalid = error; }
     return this.run(async () => {
+      const snapshot = fields;
+      if (!snapshot) throw invalid;
       const address = this.address(options);
       const existing = await this.readSlot(address);
       if (existing.latest) this.restoreFields((await this.migrate(existing.latest.body)).fields);
       const captured = await this.boundary(async () => {
-        const fields = this.captureFields();
-        const data = Object.fromEntries(this.definition.fields.map((field) => [field.name, fields[field.id]])) as TData;
+        const data = Object.fromEntries(this.definition.fields.map((field) => [field.name, snapshot[field.id]])) as TData;
         const state = cloneSaveGameValue(await this.options.captureState?.(data) ?? null);
-        return { fields, state };
+        return { fields: snapshot, state };
       });
       return this.commit(address, captured, existing);
     });

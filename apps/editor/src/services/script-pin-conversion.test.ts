@@ -69,6 +69,43 @@ describe("scriptPinConversion", () => {
   });
 
   it.each([
+    ["int", "string", "literal.toStringInt", "Convert to String"],
+    ["float", "string", "literal.toStringFloat", "Convert to String"],
+    ["bool", "string", "literal.toStringBool", "Convert to String"],
+    ["vec2", "string", "literal.toStringVec2", "Convert to String"],
+    ["vec3", "string", "literal.toStringVec3", "Convert to String"],
+    ["vec4", "string", "literal.toStringVec4", "Convert to String"],
+    ["rotator", "string", "literal.toStringRotator", "Convert to String"],
+    ["color", "string", "literal.toStringColor", "Convert to String"],
+    ["vec2", "vec3", "vector.vec2ToVec3", "Convert to Vector3"],
+    ["vec3", "vec2", "vector.vec3ToVec2", "Convert to Vector2"],
+  ])("converts a %s into a %s input with %s", (sourceKind, targetKind, nodeType, label) => {
+    const source: SerializedPin = { ...reference("Actor"), type: { kind: sourceKind } };
+    const conversion = convert()(source, input({ kind: targetKind }));
+    expect(conversion).toMatchObject({ label, inPinId: "in", outPinId: "out", paletteNode: { id: nodeType } });
+    expect(conversion!.paletteNode).toEqual(scriptCatalogPaletteNode(nodeType));
+    const pins = conversion!.paletteNode.pins ?? [];
+    expect(pins.find((pin) => pin.id === "in")).toMatchObject({ direction: "in", type: { kind: sourceKind } });
+    expect(pins.find((pin) => pin.id === "out")).toMatchObject({ direction: "out", type: { kind: targetKind } });
+  });
+
+  it.each([
+    ["int", "bool"],
+    ["float", "objectRef"],
+    ["string", "int"],
+    ["string", "float"],
+    ["quat", "string"],
+    ["transform", "string"],
+    ["vec4", "vec3"],
+    ["vec2", "vec4"],
+    ["rotator", "vec3"],
+  ])("keeps refusing a %s wire on a %s input", (sourceKind, targetKind) => {
+    const source: SerializedPin = { ...reference("Actor"), type: { kind: sourceKind } };
+    const target = targetKind === "objectRef" ? input({ kind: "objectRef", classId: "MeshComponent" }) : input({ kind: targetKind });
+    expect(convert()(source, target)).toBeNull();
+  });
+
+  it.each([
     ["MovementComponent", "vec3"],
     ["SaveGameComponent", "rotator"],
     ["Class:mover", "vec3"],

@@ -8,11 +8,11 @@ Limits a value so that it stays between a minimum and a maximum.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Value | Float |
-| Min | Float |
-| Max | Float |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Value | Float |  |
+| Min | Float | Defaults to 0. |
+| Max | Float | Defaults to 1. |
 
 ## Outputs
 
@@ -22,5 +22,5 @@ Limits a value so that it stays between a minimum and a maximum.
 
 ## Notes
 
-- Accepts a Float, Vector2 or Vector3, but not a Color.
-- **Min** and **Max** are Floats applied to every component.
+- Takes and returns a Float. For a whole number, use [Clamp Int](clamp-int.md).
+- When **Min** is above **Max**, the result is **Max**.

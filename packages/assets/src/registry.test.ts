@@ -1042,6 +1042,94 @@ describe("AssetRegistry", () => {
     await expect(registry.deleteFolder("project", "copies")).rejects.toThrow(/copies\/hero\.hasset/);
   });
 
+  describe("an unreadable asset file", () => {
+    /** The bytes `writeAsset` writes for a Material. */
+    async function materialBytes(): Promise<Uint8Array> {
+      const scratch = await createStorage();
+      await writeAsset(scratch, "material.hasset", { guid: "edited", type: "Material", name: "Edited" });
+      return scratch.readBinary("material.hasset");
+    }
+
+    /** A Material file with its header JSON replaced (prefix: magic, format version, header length). */
+    async function withHeaderJson(edit: (header: Record<string, unknown>) => string): Promise<Uint8Array> {
+      const bytes = await materialBytes();
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const length = view.getUint32(8, true);
+      const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length))) as Record<string, unknown>;
+      const json = new TextEncoder().encode(edit(header));
+      const out = new Uint8Array(12 + json.byteLength);
+      out.set(bytes.subarray(0, 8));
+      new DataView(out.buffer).setUint32(8, json.byteLength, true);
+      out.set(json, 12);
+      return out;
+    }
+
+    const cases: Array<[string, () => Promise<Uint8Array>, string]> = [
+      ["an empty file", async () => new Uint8Array(), "the file is empty"],
+      ["a file cut short inside its header", async () => (await materialBytes()).slice(0, 40), "the file ends inside its header"],
+      ["a header that is not JSON", () => withHeaderJson((header) => JSON.stringify(header).slice(0, 30)), "its header is not valid JSON"],
+      ["a Git LFS pointer", async () => new TextEncoder().encode("version https://git-lfs.github.com/spec/v1\noid sha256:4d7a\nsize 12345\n"), "this file is a Git LFS pointer; fetch LFS files"],
+      ["a header without its guid", () => withHeaderJson((header) => JSON.stringify({ ...header, guid: undefined })), "Invalid .hasset header: guid must be a string"],
+    ];
+
+    it.each(cases)("indexes the other assets and records %s with its path and reason", async (_label, make, reason) => {
+      const storage = await createStorage();
+      const bad = await make();
+      await writeAsset(storage, "assets/a/good.hasset", { guid: "good", type: "Material", name: "Good" });
+      await storage.mkdir("assets/b", true);
+      await storage.writeBinary("assets/b/bad.hasset", bad);
+      await writeAsset(storage, "assets/b/later.hasset", { guid: "later", type: "Material", name: "Later" });
+      const registry = new AssetRegistry(storage);
+
+      await registry.mountRoot(projectContentRoot());
+
+      expect(registry.list().map((asset) => asset.path).sort()).toEqual(["assets/a/good.hasset", "assets/b/later.hasset"]);
+      expect(registry.listUnreadableAssets()).toEqual([{ rootId: "project", path: "assets/b/bad.hasset", reason }]);
+      // The file stays as it was on disk.
+      expect(await storage.readBinary("assets/b/bad.hasset")).toEqual(bad);
+    });
+
+    it("names the file when its header is read again", async () => {
+      const storage = await createStorage();
+      await writeAsset(storage, "assets/hero.hasset", { guid: "hero", type: "Material", name: "Hero" });
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      await storage.writeBinary("assets/hero.hasset", new TextEncoder().encode("version https://git-lfs.github.com/spec/v1\n"));
+
+      await expect(registry.reindexPath("assets/hero.hasset"))
+        .rejects.toThrow("Cannot read assets/hero.hasset: this file is a Git LFS pointer; fetch LFS files");
+    });
+
+    it("will not delete or carry off a folder holding the file unseen, and follows it when its folder moves", async () => {
+      const storage = await createStorage();
+      await storage.mkdir("assets/b", true);
+      await storage.writeBinary("assets/b/bad.hasset", new Uint8Array());
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+
+      await expect(registry.deleteFolder("project", "b"))
+        .rejects.toThrow("Cannot delete assets/b: it holds assets/b/bad.hasset, which could not be read (the file is empty). Fix or remove that file outside the editor first.");
+      expect(await storage.exists("assets/b/bad.hasset")).toBe(true);
+
+      await registry.moveFolder("project", "b", "", "moved");
+      expect(registry.listUnreadableAssets()).toEqual([{ rootId: "project", path: "assets/moved/bad.hasset", reason: "the file is empty" }]);
+      await expect(registry.deleteFolder("project", "moved")).rejects.toThrow(/assets\/moved\/bad\.hasset/);
+    });
+
+    it("leaves the list when the file becomes readable and is read again", async () => {
+      const storage = await createStorage();
+      await storage.writeBinary("assets/hero.hasset", new Uint8Array());
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      await writeAsset(storage, "assets/hero.hasset", { guid: "hero", type: "Material", name: "Hero" });
+
+      await registry.reindexPath("assets/hero.hasset");
+
+      expect(registry.listUnreadableAssets()).toEqual([]);
+      expect(registry.getByGuid("hero")?.path).toBe("assets/hero.hasset");
+    });
+  });
+
   it("scans a folder's files concurrently within a bound yet resolves a shared guid in directory order", async () => {
     const storage = await createStorage();
     await writeAsset(storage, "assets/copy-a.hasset", { guid: "shared", type: "Material", name: "First" });
@@ -1102,21 +1190,22 @@ describe("AssetRegistry", () => {
   it("lets every header read it started settle before a failed scan returns", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
-    // The first file in directory order cannot be parsed; the files after it are read ahead of it and answer slowly.
-    await storage.writeBinary("assets/a-broken.hasset", new Uint8Array([1, 2, 3]));
+    // The first file in directory order cannot be read from storage; the files after it are read ahead of it and answer slowly.
+    await writeAsset(storage, "assets/a-broken.hasset", { guid: "broken", type: "Material", name: "Broken" });
     for (let index = 0; index < 5; index++) await writeAsset(storage, `assets/item-${index}.hasset`, { guid: `item-${index}`, type: "Material", name: `Item ${index}` });
     const read = storage.readBinaryRange.bind(storage);
     let inFlight = 0;
     vi.spyOn(storage, "readBinaryRange").mockImplementation(async (path, ...rest) => {
       inFlight++;
       try {
-        if (path !== "assets/a-broken.hasset") await new Promise((resolve) => setTimeout(resolve, 30));
+        if (path === "assets/a-broken.hasset") throw new Error("Device not ready");
+        await new Promise((resolve) => setTimeout(resolve, 30));
         return await read(path, ...rest);
       } finally { inFlight--; }
     });
     const registry = new AssetRegistry(storage);
 
-    await expect(registry.mountRoot(projectContentRoot())).rejects.toThrow();
+    await expect(registry.mountRoot(projectContentRoot())).rejects.toThrow("Device not ready");
 
     expect(inFlight).toBe(0);
     expect(registry.listRoots()).toEqual([]);

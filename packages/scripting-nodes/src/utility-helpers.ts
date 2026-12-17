@@ -79,11 +79,20 @@ const interpPins = (type: PinType): Input[] => [
   ["deltaTime", "Delta Time", FLOAT], ["interpSpeed", "Interp Speed", FLOAT, 1],
 ];
 
+/**
+ * Log10 and log2 are exact for exact powers; another base divides natural logs, whose rounding can
+ * land one unit off (log 1000 / log 10 is 2.9999999999999996), so a result that close to a whole
+ * number k is k when Base^k is exactly Value.
+ */
+const LOGARITHM_BODY = "{ if (!(v > 0 && b > 0 && b !== 1)) return 0;"
+  + " const r = b === 10 ? Math.log10(v) : b === 2 ? Math.log2(v) : Math.log(v) / Math.log(b);"
+  + " const k = Math.round(r); return k !== r && Math.abs(r - k) < 1e-9 && Math.pow(b, k) === v ? k : r; }";
+
 const MATH_NODES: NodeDefinition[] = [
   pureNode("math.exp", "Exp", "math", [value()], out(FLOAT), (v) => `Math.exp(${v})`, ["e^x", "exponential"]),
   helperNode("math.ln", "Natural Log", "math", [value()], out(FLOAT), "__util_ln", "v", "(v > 0 ? Math.log(v) : 0)", ["ln", "loge", "log e"]),
   helperNode("math.logarithm", "Logarithm", "math", [value(), ["base", "Base", FLOAT, 10]], out(FLOAT),
-    "__util_logBase", "v, b", "(v > 0 && b > 0 && b !== 1 ? Math.log(v) / Math.log(b) : 0)", ["log", "log10", "log base"]),
+    "__util_logBase", "v, b", LOGARITHM_BODY, ["log", "log10", "log base"]),
   helperNode("math.truncate", "Truncate", "math", [value()], out(INT), "__util_trunc", "v", "(Number.isFinite(v) ? Math.trunc(v) : 0)", ["trunc", "to int", "integer part"]),
   helperNode("math.fraction", "Fraction", "math", [value()], out(FLOAT), "__util_frac", "v", "(v - Math.floor(v))", ["frac", "fractional part"]),
   helperNode("math.square", "Square", "math", [value()], out(FLOAT), "__util_square", "v", "(v * v)", ["x^2", "squared"]),

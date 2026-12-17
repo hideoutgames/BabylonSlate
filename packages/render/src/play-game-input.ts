@@ -6,7 +6,7 @@ import type { OverlayLayoutRenderer } from "./overlay-layout-render";
 import { mapCanvasPointer } from "./pick-coords";
 import type { attachPlayCursor } from "./play-cursor";
 import type { SceneLayerCompositor } from "./scene-layer-compositor";
-import { applyOverlayPointer, type OverlayPointerPhase, type OverlayPointerState } from "./scene-layer-pointer";
+import { applyOverlayPointer, releaseOverlayPointers, type OverlayPointerPhase, type OverlayPointerState } from "./scene-layer-pointer";
 import type { UIControls2DInput } from "./ui-controls2d-input";
 
 /** What Play's game input reads from the Engine handle being built. */
@@ -108,6 +108,10 @@ export function createPlayGameInput({
   const releaseCapture = (pointerId: number) => {
     try { canvas.releasePointerCapture?.(pointerId); } catch { /* Capture may already have ended. */ }
   };
+  /** Ends the 2D Button presses this pointer alone holds, as a cancel: On Press End without On Click. */
+  const cancelOverlayPress = (pointerId: number) => {
+    for (const result of applyOverlayPointer(overlayPointerState, "cancel", [], pointerId)) options.onSceneLayerPointer?.(result);
+  };
   /**
    * A pointer lifted, cancelled or lost while the game takes no input: let go
    * of what it held (scroll, control, stick, 2D presses) as a cancel, and
@@ -117,9 +121,7 @@ export function createPlayGameInput({
     if (scrollDrag?.pointerId === pointerId) scrollDrag = null;
     uiControls.release(pointerId, true);
     joysticks.release(pointerId);
-    if (activeGamePointers.size === 0) {
-      for (const result of applyOverlayPointer(overlayPointerState, "cancel", [])) options.onSceneLayerPointer?.(result);
-    }
+    cancelOverlayPress(pointerId);
   };
   const onPointerDown = (event: PointerEvent) => {
     if (!acceptsGameInput()) return;
@@ -149,8 +151,7 @@ export function createPlayGameInput({
       if (!scrollDrag.active && Math.hypot(x - scrollDrag.startX, y - scrollDrag.startY) >= 8) {
         uiControls.cancelForScroll(event.pointerId);
         scrollDrag.active = true;
-        for (const hit of overlayPointerState.pressed.values()) options.onSceneLayerPointer?.({ layerId: hit.layerId, actorGuid: hit.actorGuid, componentId: hit.componentId, event: "onPressEnd" });
-        overlayPointerState.pressed.clear();
+        cancelOverlayPress(event.pointerId);
       }
       if (scrollDrag.active) {
         const { target, layer } = scrollDrag.target;
@@ -170,7 +171,7 @@ export function createPlayGameInput({
     }
     if (uiControls.move(event.pointerId, x, y)) return;
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
-    dispatchOverlayPointer("move", x, y);
+    dispatchOverlayPointer("move", x, y, event.pointerId);
   };
   const onPointerUp = (event: PointerEvent) => {
     if (!activeGamePointers.delete(event.pointerId)) return;
@@ -182,7 +183,7 @@ export function createPlayGameInput({
     if (uiControls.release(event.pointerId, false, point.x, point.y) || joysticks.release(event.pointerId)) return;
     const { x, y } = overlayPointerCanvasCoords(event);
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
-    dispatchOverlayPointer("up", x, y);
+    dispatchOverlayPointer("up", x, y, event.pointerId);
   };
   const onPointerCancel = (event: PointerEvent) => {
     if (!activeGamePointers.delete(event.pointerId)) return;
@@ -191,20 +192,19 @@ export function createPlayGameInput({
     if (uiControls.release(event.pointerId, true) || joysticks.release(event.pointerId)) return;
     const { x, y } = overlayPointerCanvasCoords(event);
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
-    dispatchOverlayPointer("cancel", x, y);
+    dispatchOverlayPointer("cancel", x, y, event.pointerId);
   };
   // A lifted or cancelled touch, and a mouse leaving the canvas, both end in
   // pointerleave: nothing stays hovered, while up/cancel keep a mouse's hover.
-  const onPointerLeave = () => {
+  const onPointerLeave = (event: PointerEvent) => {
     if (!acceptsGameInput()) return;
-    for (const event of applyOverlayPointer(overlayPointerState, "move", [])) options.onSceneLayerPointer?.(event);
+    for (const result of applyOverlayPointer(overlayPointerState, "move", [], event.pointerId)) options.onSceneLayerPointer?.(result);
   };
   const resetJoysticks = () => {
     scrollDrag = null;
     joysticks.reset();
     uiControls.reset();
-    for (const event of [...applyOverlayPointer(overlayPointerState, "cancel", []), ...applyOverlayPointer(overlayPointerState, "move", [])])
-      options.onSceneLayerPointer?.(event);
+    for (const event of releaseOverlayPointers(overlayPointerState)) options.onSceneLayerPointer?.(event);
     const captured = [...activeGamePointers];
     activeGamePointers.clear();
     activeControlKeys.clear();
@@ -243,7 +243,7 @@ export function createPlayGameInput({
     if (!activeGamePointers.delete(event.pointerId)) return;
     if (scrollDrag?.pointerId === event.pointerId) scrollDrag = null;
     joysticks.release(event.pointerId); uiControls.release(event.pointerId, true);
-    for (const result of applyOverlayPointer(overlayPointerState, "cancel", [])) options.onSceneLayerPointer?.(result);
+    cancelOverlayPress(event.pointerId);
   };
   const onOverlayTouch = (event: TouchEvent) => {
     if (acceptsGameInput()) event.preventDefault();

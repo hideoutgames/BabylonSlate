@@ -1050,7 +1050,25 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
         bodyRecord.body.setRotation(rotation, true);
         this.world.propagateModifiedBodyPositionsToColliders();
       }
-      ({ movement, grounded } = solve({ x: translation.x, y: translation.y }));
+      if (!character.desc.free && translation.y <= 0 && translation.x !== 0) {
+        // A move along the ground and the move down onto it are two solves: first along X, then down. One diagonal
+        // move meets the ground and slides the rest from exactly the skin distance, where Rapier's shape cast can
+        // report the flat ground ahead as a wall (a near-horizontal normal) and drop the rest of the step, which
+        // Movement then reads back as its velocity (a stall, or a landing that loses its speed). A grounded
+        // character also moves along from one skin higher, clear of the ground it stands on, and comes back down.
+        const lift = character.grounded ? character.desc.offset : 0;
+        moved = true;
+        if (lift) {
+          bodyRecord.body.setTranslation({ x: position.x, y: position.y + lift }, true);
+          this.world.propagateModifiedBodyPositionsToColliders();
+        }
+        const along = solve({ x: translation.x, y: 0 });
+        bodyRecord.body.setTranslation({ x: position.x + along.movement.x, y: position.y + lift + along.movement.y }, true);
+        this.world.propagateModifiedBodyPositionsToColliders();
+        const down = solve({ x: 0, y: translation.y - lift });
+        movement = { x: along.movement.x + down.movement.x, y: lift + along.movement.y + down.movement.y };
+        grounded = down.grounded;
+      } else ({ movement, grounded } = solve({ x: translation.x, y: translation.y }));
       if (!grounded && character.grounded && snap > 0 && translation.y <= 0) {
         // Rapier keeps the ground only within an absolute 5 cm of the start pose (its metre tuning), so a character
         // walking off a ledge at centimetre scale loses the ground its own snap needs: probe down from the solve.

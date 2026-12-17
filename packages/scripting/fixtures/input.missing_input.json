@@ -1,0 +1,29 @@
+{
+  "id": "input-missing-input",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "held",
+      "typeId": "input.isActionHeld",
+      "position": { "x": 0, "y": 0 },
+      "pins": [
+        {
+          "id": "input",
+          "name": "Input Action",
+          "kind": "data",
+          "direction": "in",
+          "type": { "kind": "structRef", "guid": "engine:InputType" }
+        },
+        {
+          "id": "held",
+          "name": "Held",
+          "kind": "data",
+          "direction": "out",
+          "type": { "kind": "bool" }
+        }
+      ],
+      "properties": {}
+    }
+  ],
+  "edges": []
+}

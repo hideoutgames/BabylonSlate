@@ -8,7 +8,7 @@ import { sameActorTags, useInheritedActorTags, withActorTags } from "./actor-def
 import { isEnvironmentTexturePayload, normalizeModelPayload } from "@haptic/assets";
 import { MODEL_MATERIALS_PICKER_ENTRY, patchInspectorComponentProperty } from "../lib/mesh-material-properties";
 import type { IDockviewPanelProps } from "dockview-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAreaEmissionStatus } from "../lib/use-area-emission-status";
 
 import {
@@ -68,6 +68,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { inspectorScrollMemory, sortedIdsKey } from "../lib/inspector-view-key";
 import { useOptionalSceneTools } from "../context/scene-tools-context";
 import { TimelineInspector } from "./timeline-inspector";
+import { useTimelineActorInspector } from "../lib/use-timeline-actor-inspector";
 import {
   useSceneEditing,
   selectionAfterLockChange,
@@ -155,10 +156,21 @@ export function SceneDetailsPanel(props: IDockviewPanelProps) {
   const doc = useOpenDocument(documentId);
   const sceneMode = useDocumentSceneMode(documentId);
   const sceneTools = useOptionalSceneTools();
+  const actorsSelected = useSceneEditing().selectedActorIds.length > 0;
+  // A mode change starts Timeline mode on the clip again, as does a new document (its own SceneTools).
+  const setSubject = sceneTools?.setTimelineInspectorSubject;
+  const modeSeen = useRef(sceneMode);
+  useEffect(() => {
+    if (modeSeen.current === sceneMode) return;
+    modeSeen.current = sceneMode;
+    setSubject?.("timeline");
+  }, [sceneMode, setSubject]);
   const view = inspectorScrollMemory(documentId, "scene-details");
   if (store && simulationDocumentId === documentId) return <SimulationInspector store={store} panel={props} scrollView={view} />;
-  // Timeline mode edits the selected clip's keys, tracks and settings here.
+  // Timeline mode shows the most recent selection: the selected clip's key, track, row or settings, or the
+  // actors selected after them. Without actors selected (none, or pruned by an Undo) it shows the clip.
   const timelineClip = sceneMode === "timeline" && sceneTools?.timelineClipId
+    && !(sceneTools.timelineInspectorSubject === "actors" && actorsSelected)
     ? (doc?.content as SerializedScene | undefined)?.timelineClips?.some((clip) => clip.id === sceneTools.timelineClipId)
     : false;
   return timelineClip && sceneTools
@@ -169,7 +181,7 @@ export function SceneDetailsPanel(props: IDockviewPanelProps) {
 function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
-  const { applySceneChange, updateProjectSettings } = useDocumentActions();
+  const { updateProjectSettings } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const renderSettings = useRenderSettings(projectDocument?.settings.render);
   const { assetRegistry, registryEpoch } = useRegistryState();
@@ -357,9 +369,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   );
 
   const doc = useOpenDocument(documentId);
-  const scene = isSceneWorkspaceKind(doc?.ref.kind)
+  const documentScene = isSceneWorkspaceKind(doc?.ref.kind)
     ? (doc.content as SerializedScene)
     : null;
+  // In Timeline mode the selected actors show, and edit, what the clip previews at the playhead.
+  const { scene, commit: commitScene } = useTimelineActorInspector(documentId, documentScene, selectedActorIds);
   const sceneRef = useRef<SerializedScene | null>(scene);
   sceneRef.current = scene;
   const overlay = doc?.ref.kind === "scene-layer";
@@ -488,12 +502,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     };
   }, [assetRegistry, classSaveGraphs, parentOf, prefabDocuments, registryEpoch]);
 
-  const mutate = useCallback(
-    (next: SerializedScene) => {
-      void applySceneChange(documentId, next);
-    },
-    [applySceneChange, documentId],
-  );
+  const mutate = commitScene;
 
   // While a multi-selection edit runs, each actor's change lands on this
   // working copy instead of the Scene this render read. Reading `sceneRef`

@@ -98,6 +98,8 @@ export type AnimGraphTargetControl = {
   playSlotAnimation(target: unknown, request: AnimGraphSlotPlayRequest, clips?: SlotClipLoader): number;
   stopSlotAnimation(target: unknown, slot: string, blendOutSeconds: number): void;
   isSlotActive(target: unknown, slot: string): boolean;
+  /** The Animation Graph a component runs, by name, with its declared variable names; undefined when it runs none. */
+  variableNames?(target: unknown): { graph: string; names: readonly string[] } | undefined;
 };
 
 export type AnimGraphControl = {
@@ -153,6 +155,11 @@ export interface ScriptHostServices {
   canRunOwner?(owner: EngineObject): boolean;
   inputBindings?: InputBindingControls;
   getInputState?: (input: InputTypeValue) => InputValueState | null;
+  /**
+   * Whether `owner` gets input events this tick: not while the game is paused and it does not tick on pause. Input
+   * polling reads nothing for an owner that would get none.
+   */
+  receivesInput?(owner: EngineObject | null): boolean;
   /**
    * The session's device input: cursor, touches, keys, motion, rumble and vibration. A script reads it
    * from any call, not only one a tick dispatched.
@@ -269,6 +276,11 @@ export interface ScriptHostServices {
     transform?: unknown,
   ): unknown;
   animGraphs?: AnimGraphTargetControl;
+  /** Get and Set Blackboard Value: a Behaviour Tree component's Blackboard (`BehaviourTreeRuntime`). */
+  behaviourTrees?: {
+    blackboardValue(component: ActorComponent, key: string): { found: boolean; value: unknown };
+    setBlackboardValue(component: ActorComponent, key: string, value: unknown): void;
+  };
   /** Play Slot Animation's waits: true once the play blends out, or for `completed` once it has played through. */
   waitSlotAnimation?(handle: number, phase: "blendOut" | "completed", owner?: EngineObject | null): PromiseLike<boolean> | boolean;
   spawnActor?(classId: string, transform?: unknown, owner?: EngineObject | null): Actor | null;
@@ -332,6 +344,10 @@ export interface ScriptHostServices {
    * or with pixel-matched cameras its whole ratio's (`pixelMatchedDesignFrame`), stable through Set Orthographic Size.
    */
   cameraViewHalfHeight?(orthographicSize: number): number;
+  /** Project World To Screen through the main Scene's view, in game view CSS pixels (`RuntimeCamera`). */
+  projectWorldToScreen?(worldLocation: Vec3): { screenPosition: { x: number; y: number }; behindCamera: boolean };
+  /** Deproject Screen To World through the main Scene's view (`RuntimeCamera`). */
+  deprojectScreenToWorld?(screenPosition: { x: number; y: number }): { worldOrigin: Vec3; worldDirection: Vec3; worldLocation: Vec3 };
   projectCursorToScene?(
     channel?: string,
     options?: { drawDebug?: boolean; duration?: number },
@@ -375,17 +391,22 @@ export interface ScriptHostServices {
     options?: LineTraceOptions & { channel?: string },
     caller?: EngineObject | null,
   ): OverlapResult;
+  /**
+   * `node` is the title of the node that pushes (`Add Impulse`): on a Static body the push does nothing, and the
+   * first one from each node warns once per actor. The same `node` on the calls below.
+   */
   addImpulse?(
     actor: Actor | null | undefined,
     impulse: Vec3,
     strength?: number,
+    node?: string,
   ): void;
   /** A world impulse at a world point on the actor's body. */
-  addImpulseAtPoint?(actor: Actor, impulse: Vec3, point: Vec3): void;
+  addImpulseAtPoint?(actor: Actor, impulse: Vec3, point: Vec3, node?: string): void;
   /** The actor's body velocity at its center of mass (angular in radians/second); null without a body. */
   physicsVelocity?(actor: Actor): { linear: Vec3; angular: Vec3; centerOfMass: Vec3 } | null;
   /** Replace the supplied velocities of the actor's dynamic body (angular in radians/second). */
-  setPhysicsVelocity?(actor: Actor, velocity: { linear?: Vec3; angular?: Vec3 }): void;
+  setPhysicsVelocity?(actor: Actor, velocity: { linear?: Vec3; angular?: Vec3 }, node?: string): void;
   setActorCollisionEnabled?(actor: Actor, enabled: boolean): void;
   isActorCollisionEnabled?(actor: Actor): boolean;
   moveCharacter?(

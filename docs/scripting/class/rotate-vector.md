@@ -21,4 +21,4 @@ Rotates a vector by a quaternion and returns the result.
 
 ## Notes
 
-- The quaternion should be normalised.
+- The quaternion is normalised first, so only its direction matters; a quaternion of length 0 leaves the vector unchanged.

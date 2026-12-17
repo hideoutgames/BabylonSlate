@@ -3,6 +3,7 @@ import {
   compileGraph,
   compileTransitionRuleGraph,
   objectRef,
+  validateGraphs,
   type GraphNode,
   type LogicGraph,
   type NodeRegistry,
@@ -260,6 +261,34 @@ describe("animation nodes", () => {
     expect(heard("Hit", "begin")).toEqual(["hit begin"]);
     expect(heard("Hit", "end")).toEqual(["hit end"]);
     expect(heard("Landing", "event")).toEqual([]);
+  });
+
+  it("warns when Get or Set Anim Graph Variable has no Name typed or wired", () => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "object",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "set", "anim.actor.setVariable", { "default:name": "" }),
+        node(registry, "named", "anim.actor.setVariable", { "default:name": "speed" }),
+        node(registry, "read", "anim.actor.getVariable"),
+        node(registry, "print", "debug.printString"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "set", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "set", sourcePinId: "execOut", targetNodeId: "named", targetPinId: "execIn" },
+        { id: "e3", sourceNodeId: "named", sourcePinId: "execOut", targetNodeId: "print", targetPinId: "execIn" },
+        { id: "e4", sourceNodeId: "read", sourcePinId: "value", targetNodeId: "print", targetPinId: "inString" },
+      ],
+    };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "anim.variable_name")
+      .map((entry) => [entry.severity, entry.nodeId, entry.pinId, entry.message]))
+      .toEqual([
+        ["warning", "set", "name", "Set Anim Graph Variable has no Name, so it sets nothing. Type the name of a variable of the Animation Graph."],
+        ["warning", "read", "name", "Get Anim Graph Variable has no Name, so it reads nothing. Type the name of a variable of the Animation Graph."],
+      ]);
   });
 
   it("takes an AnimationGraphComponent target on Get and Set Anim Graph Variable", () => {

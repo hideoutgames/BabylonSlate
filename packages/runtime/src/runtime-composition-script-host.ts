@@ -14,6 +14,7 @@ import { createComponentHostBindings } from "./runtime-host-components";
 import { createNavigationHostBindings } from "./runtime-host-navigation";
 import { createOutputHostBindings } from "./runtime-host-output";
 import { createPhysicsHostBindings } from "./runtime-host-physics";
+import { debugActorName, warnActor } from "./runtime-composition-systems";
 import { createCameraShakeHostBindings } from "./runtime-camera-shakes";
 import {
   createIlluminationHostBindings,
@@ -29,6 +30,7 @@ import { createCameraHostBindings } from "./runtime-host-camera";
 import { createScenePostProcessHostBindings } from "./scene-post-process";
 import { createSceneStreamHostBindings } from "./scene-streams";
 import { ScriptHost } from "./script-host";
+import { ticksWhilePaused } from "./runtime-game-pause";
 
 export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverOptions, registry: ClassRegistry): ScriptHost {
   const projectName = options.project?.name ?? "";
@@ -73,6 +75,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     canRunOwner: (owner) => rt.admission.canRun(owner),
     inputBindings: rt.resolver.bindings,
     getInputState: (input) => rt.resolver.getInputState(input),
+    // Input events reach an object only when it ticks: while the game is paused, only what ticks on pause.
+    receivesInput: (owner) => !rt.world.gamePaused || ticksWhilePaused(rt.world, owner),
     input: rt.worldInput,
     interfaceRegistry: rt.world.interfaceRegistry,
     classRegistry: registry,
@@ -132,6 +136,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       ragdolls: rt.ragdolls,
       movement: rt.movement,
       waterTime: () => rt.waterClock.time,
+      actorName: debugActorName,
+      warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
       projectCursorToScene: (channel, options, sceneLayerId) => sceneLayerId
         ? rt.camera.projectCursorToSceneLayer(sceneLayerId, channel)
         : rt.camera.projectCursorToScene(channel, options),
@@ -208,6 +214,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     },
     ...createSceneStreamHostBindings({ streams: rt.streams, world: () => rt.world }),
     animGraphs: rt.animGraphs,
+    behaviourTrees: rt.behaviourTrees,
     // A slot play's wait resumes in the tick its play blends out or ends, through the session boundary.
     waitSlotAnimation: (handle, phase, owner) => {
       const reached = rt.animGraphs.waitSlot(handle, phase);

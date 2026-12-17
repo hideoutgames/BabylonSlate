@@ -44,6 +44,8 @@ export const SPECULATIVE_CATALOG_READ_BYTES = 8192;
  * fetches only what of the header that did not cover. A hint the file no
  * longer matches is harmless: a shorter file fails that read, which is then
  * made again as two reads without one.
+ * A file that is not a readable `.hasset` (empty, cut short, a Git LFS
+ * pointer, an invalid header) rejects with {@link UnreadableAssetError}.
  */
 export async function readAssetCatalog(
   storage: ProjectStorageReader,
@@ -66,11 +68,11 @@ export async function readAssetCatalog(
       if (error instanceof SourceRevisionChangedError) throw error;
     }
   }
-  prefix ??= await storage.readBinaryRange(path, 0, HASSET_PREFIX_BYTES, undefined, options);
+  prefix ??= await readCatalogPrefix(storage, path, options);
   options.signal?.throwIfAborted();
-  const headerLength = readHassetHeaderLength(prefix.bytes);
+  const headerLength = await unreadableUnless(storage, path, prefix, options, () => readHassetHeaderLength(prefix.bytes));
   const payloadOffset = HASSET_PREFIX_BYTES + headerLength;
-  if (payloadOffset > prefix.totalSize) throw new Error(`Truncated .hasset header: ${path}`);
+  if (payloadOffset > prefix.totalSize) throw new UnreadableAssetError(path, CUT_SHORT_HEADER);
   let headerBytes: Uint8Array;
   if (payloadOffset <= prefix.bytes.byteLength) {
     headerBytes = prefix.bytes.subarray(0, payloadOffset);
@@ -79,10 +81,10 @@ export async function readAssetCatalog(
     const body = await storage.readBinaryRange(path, have, payloadOffset - have, prefix.revision, options);
     options.signal?.throwIfAborted();
     if (body.totalSize !== prefix.totalSize || body.revision !== prefix.revision) throw new SourceRevisionChangedError(`Asset changed while reading its header: ${path}`);
-    if (body.bytes.byteLength !== payloadOffset - have) throw new Error(`Truncated .hasset header: ${path}`);
+    if (body.bytes.byteLength !== payloadOffset - have) throw new UnreadableAssetError(path, CUT_SHORT_HEADER);
     headerBytes = concatBytes([prefix.bytes, body.bytes]);
   }
-  const header = readHassetHeader(headerBytes);
+  const header = await unreadableUnless(storage, path, prefix, options, () => readHassetHeader(headerBytes));
   // Strong-revision storage guarantees distinct storage revisions on every write, so
   // the adapter token itself uniquely identifies the catalog without hashing the header.
   const revision = storage.hasStrongSourceRevisions
@@ -98,6 +100,66 @@ export async function readAssetCatalog(
   options.signal?.throwIfAborted();
   for (const entry of header.chunks) validateChunkBounds(locator, entry);
   return { header, locator };
+}
+
+/**
+ * A `.hasset` file whose catalog cannot be read: empty, cut short, not a
+ * `.hasset` at all (such as a Git LFS pointer left in its place) or with an
+ * invalid header. `reason` says which, for the person who has to fix the file.
+ */
+export class UnreadableAssetError extends Error {
+  override readonly name = "UnreadableAssetError";
+  readonly path: string;
+  readonly reason: string;
+  constructor(path: string, reason: string, options?: ErrorOptions) {
+    super(`Cannot read ${path}: ${reason}`, options);
+    this.path = path;
+    this.reason = reason;
+  }
+}
+
+const CUT_SHORT_HEADER = "the file ends inside its header";
+/** The first line of a Git LFS pointer file, which a clone without LFS leaves in place of the file. */
+const GIT_LFS_POINTER = new TextEncoder().encode("version https://git-lfs.github.com/spec/");
+
+/** The fixed prefix; a file shorter than it (which a range read refuses) is unreadable. */
+async function readCatalogPrefix(storage: ProjectStorageReader, path: string, options: StorageReadOptions): Promise<StorageRangeRead> {
+  try {
+    return await storage.readBinaryRange(path, 0, HASSET_PREFIX_BYTES, undefined, options);
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (error instanceof SourceRevisionChangedError) throw error;
+    const { totalSize } = await storage.readBinaryRange(path, 0, 0, undefined, options);
+    if (totalSize === 0) throw new UnreadableAssetError(path, "the file is empty", { cause: error });
+    if (totalSize < HASSET_PREFIX_BYTES) throw new UnreadableAssetError(path, CUT_SHORT_HEADER, { cause: error });
+    throw error;
+  }
+}
+
+/** Run a parse of bytes already read; its failure is the file's, so it names the file and why. */
+async function unreadableUnless<T>(storage: ProjectStorageReader, path: string, prefix: StorageRangeRead, options: StorageReadOptions, parse: () => T): Promise<T> {
+  try {
+    return parse();
+  } catch (error) {
+    if (await isGitLfsPointer(storage, path, prefix, options)) {
+      throw new UnreadableAssetError(path, "this file is a Git LFS pointer; fetch LFS files", { cause: error });
+    }
+    const reason = error instanceof SyntaxError ? "its header is not valid JSON" : error instanceof Error ? error.message : String(error);
+    throw new UnreadableAssetError(path, reason, { cause: error });
+  }
+}
+
+async function isGitLfsPointer(storage: ProjectStorageReader, path: string, prefix: StorageRangeRead, options: StorageReadOptions): Promise<boolean> {
+  const length = GIT_LFS_POINTER.byteLength;
+  if (prefix.totalSize < length) return false;
+  // Bytes already read that differ settle it without another read.
+  for (let index = 0; index < Math.min(length, prefix.bytes.byteLength); index++) {
+    if (prefix.bytes[index] !== GIT_LFS_POINTER[index]) return false;
+  }
+  const bytes = prefix.bytes.byteLength >= length
+    ? prefix.bytes
+    : (await storage.readBinaryRange(path, 0, length, prefix.revision, options)).bytes;
+  return GIT_LFS_POINTER.every((byte, index) => bytes[index] === byte);
 }
 
 /** Weak timestamp/size tokens require a bounded header check before publication. */
@@ -121,7 +183,7 @@ function validateChunkBounds(asset: AssetSourceLocator, entry: ChunkEntry): void
     !Number.isSafeInteger(asset.payloadOffset + offset + length) ||
     asset.payloadOffset + offset + length > asset.totalSize ||
     entry.byteLength !== length) {
-    throw new Error(`Invalid bounds for chunk ${entry.id} in ${asset.path}`);
+    throw new UnreadableAssetError(asset.path, `chunk ${entry.id} lies outside the file, which may be cut short`);
   }
 }
 

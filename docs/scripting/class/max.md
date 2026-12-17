@@ -21,5 +21,4 @@ Returns the larger of two numbers.
 
 ## Notes
 
-- Accepts a Float, Vector2 or Vector3, but not a Color. A Float is applied to every component of the other input.
-- Two different vector types cannot be mixed; use [**Split**](split.md) and **Combine** to convert.
+- Takes and returns Floats. For whole numbers, use [Max Int](max-int.md).

@@ -105,3 +105,34 @@ describe("validateBehaviourTree", () => {
     ]);
   });
 });
+
+describe("validateBehaviourTree messages", () => {
+  function messages(doc: BehaviourTreeDocument, keys?: readonly string[]) {
+    return validateBehaviourTree(doc, { assetGuid: "tree-1", ...(keys ? { blackboardKeys: keys } : {}) })
+      .map((row) => [row.severity, row.code, row.nodeId, row.message]);
+  }
+
+  it("names nodes by their titles", () => {
+    const doc = createDefaultBehaviourTree();
+    doc.nodes.find((node) => node.id === "sequence")!.children = [];
+    doc.nodes.find((node) => node.id === "task")!.children = ["sequence"];
+    doc.nodes.find((node) => node.id === "root")!.children = ["sequence", "task"];
+    expect(messages(doc)).toEqual(expect.arrayContaining([
+      ["error", "bt.composite_empty", "sequence", "Sequence has no children; add at least one."],
+      ["error", "bt.task_has_children", "task", "Succeed is a task, so it cannot have children; move them under a Selector, Sequence or Parallel."],
+    ]));
+  });
+
+  it("warns for a Set Blackboard task or service and a decorator with no Key chosen", () => {
+    const doc = createDefaultBehaviourTree();
+    const task = doc.nodes.find((node) => node.id === "task")!;
+    task.classId = "bt.task.setBlackboard";
+    task.properties = { key: "", value: true };
+    task.services.push({ id: "svc", classId: "bt.service.setBlackboard", intervalMs: 500, randomDeviationMs: 0, properties: { key: "" } });
+    task.decorators.push({ id: "dec", classId: "bt.decorator.blackboardIsSet", abortMode: "none", observedKeys: [], properties: { key: "Target" } });
+    expect(messages(doc, ["Target"])).toEqual([
+      ["warning", "bt.missing_key", "task", "Set Blackboard has no Key chosen, so it does nothing. Choose a Blackboard key."],
+      ["warning", "bt.missing_key", "task", "Set Blackboard (service) has no Key chosen, so it does nothing. Choose a Blackboard key."],
+    ]);
+  });
+});

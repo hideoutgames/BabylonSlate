@@ -137,7 +137,7 @@ What a click would remove turns red as you hover it, and so does everything a dr
 Graphs are checked as you edit. Problems appear in **Compiler Results**, and each node with errors shows a red badge above it with its error count; tap a result to jump to the node. The result stays selected, with its details below the list, until you select something else; tap it again at any time to jump back to the node. Double-tap a result to open the Event Graph or function that holds the node, even when another window covers it. Right-click or hold a result for **Open**, **Copy Error** (or **Copy Warning**) and **Copy Details**.
 
 1. Tap **Compile** in the toolbar, or press <kbd>F7</kbd>. **Compiler Results** lists the errors and warnings of the class you have open, and **Compilation Error** appears next to the button while it has errors.
-2. Press Play. Play compiles the graphs the game uses: the scene it starts in, the Game Instance, the Game and Scene Subsystems, and every class they use. Other classes are not checked.
+2. Press Play. Play compiles the graphs the game uses: the scene it starts in, the Game Instance, the Game and Scene Subsystems, and every class they use, and checks the Behaviour Trees they use as the tree editor does. Other classes are not checked.
 3. If any of those graphs has errors, the **Compile Errors** dialog lists them. Tap a row to go to the node, or choose **Play Anyway**.
 
 Warnings never block Play. A loop that never ends stops Play and reports **Infinite loop detected**.
@@ -150,7 +150,9 @@ Results you may meet while wiring:
 
 | Result | Meaning |
 | --- | --- |
-| **Required input "…" is not connected** | An object or actor input has no wire (error), or a class or asset input has nothing selected (warning). Inputs with an inline value never raise it. |
+| **Required input "…" on … is not connected** | An object or actor input has no wire (error), or a class or asset input has nothing selected (warning). Inputs with an inline value never raise it. |
+| **"…" of … is a …, which does not connect to "…" (…) on …** | Error. The wire carries a type the input cannot take, such as a Vector2 into a Vector3 input. Use a conversion node or wire a value of the input's type. |
+| **… has no Input Action chosen, so it never runs** | Warning. An Event Input Action or Event Input Axis runs only for the Input it names. Choose one, or wire an Input Binding into it. |
 | **Event … appears more than once in this graph** | Error. An event can be on the graph once, so it would run twice. Keep one and use a [Sequence](class/sequence.md) to run several things. |
 | **Input "…" reads from …, which never runs** | Warning. A node with execution pins only runs when an execution wire reaches it, so the value you read from it is always empty. Wire the node into the chain before the node that reads it. |
 | **Input "…" reads from …, which runs from … but not from …** | Warning. A node with execution pins sets its outputs only in the event that runs it, so a node run by another event reads an empty value. Read the output in the same event, or store it in a variable and read the variable in the other event. |

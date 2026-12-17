@@ -27,6 +27,8 @@ function physicsContext(world: World, sync: PhysicsWorldSync) {
     ragdolls: { addImpulse: () => false, retireActor: () => {} },
     movement: { addImpulse: () => false },
     waterTime: () => 0,
+    actorName: (actor) => actor.guid,
+    warnActor: () => {},
     projectCursorToScene: () => { throw new Error("unused"); },
     projectTouchToScene: () => { throw new Error("unused"); },
   });

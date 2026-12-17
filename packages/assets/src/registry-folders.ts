@@ -10,17 +10,23 @@ import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { FOLDER_MARKER_NAME, type IndexedAsset, type RegistryHost } from "./registry-types";
 import { copyStorageTree, moveStorageTree } from "./storage-move";
 
+/** A file under `folderPath` the index leaves out, described for an error ("it holds …"), or null. */
+function unlistedFileIn(host: RegistryHost, rootId: string, folderPath: string): string | null {
+  const conflict = [...host.guidConflicts.values()].find((entry) => entry.rootId === rootId && isWithinFolder(entry.path, folderPath));
+  if (conflict) return `${conflict.path}, which is not listed because ${conflict.indexedPath} has the same asset id. Remove that file outside the editor first.`;
+  const unreadable = [...host.unreadableAssets.values()].find((entry) => entry.rootId === rootId && isWithinFolder(entry.path, folderPath));
+  if (unreadable) return `${unreadable.path}, which could not be read (${unreadable.reason}). Fix or remove that file outside the editor first.`;
+  return null;
+}
+
 export async function deleteFolderUnlocked(host: RegistryHost, rootId: string, relativeFolder: string): Promise<void> {
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
   const storage = host.storageOf(root);
   const folderPath = joinRootPath(root, relativeFolder);
   // The recursive remove below would also delete files the index does not show.
-  const hidden = [...host.guidConflicts.values()].find((conflict) =>
-    conflict.rootId === rootId && isWithinFolder(conflict.path, folderPath));
-  if (hidden) {
-    throw new Error(`Cannot delete ${folderPath}: it holds ${hidden.path}, which is not listed because ${hidden.indexedPath} has the same asset id. Remove that file outside the editor first.`);
-  }
+  const hidden = unlistedFileIn(host, rootId, folderPath);
+  if (hidden) throw new Error(`Cannot delete ${folderPath}: it holds ${hidden}`);
   for (const asset of [...host.byGuid.values()]) {
     if (asset.rootId === rootId && isWithinFolder(asset.path, folderPath)) {
       await host.deleteAssetUnlocked(asset.header.guid);
@@ -126,7 +132,7 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
     movedAssets.push(moved);
   }
   host.reportOwnSetChange(assets, movedAssets);
-  host.repathGuidConflicts(relocate);
+  host.repathUnlistedFiles(relocate);
   if (assets.length > 0) host.changed();
   await indexMovedCodeAssets(host, root.id, storage, host.blobsOf(root), assets.map((asset) => ({ asset, path: relocate(asset.path) })));
   for (const folder of [...host.knownFolders]) {
@@ -149,12 +155,9 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
   const fromPath = joinRootPath(source, relative);
   const folderName = newName?.trim() || relative.slice(relative.lastIndexOf("/") + 1);
   const toPath = joinRootPath(target, joinRelative(newParentRelative, folderName));
-  // The copy would carry an unlisted file whose guid another file holds.
-  const hidden = [...host.guidConflicts.values()].find((conflict) =>
-    conflict.rootId === source.id && isWithinFolder(conflict.path, fromPath));
-  if (hidden) {
-    throw new Error(`Cannot move ${fromPath} to another content root: it holds ${hidden.path}, which is not listed because ${hidden.indexedPath} has the same asset id. Remove that file outside the editor first.`);
-  }
+  // The copy would carry an unlisted file: one whose guid another file holds, or one that cannot be read.
+  const hidden = unlistedFileIn(host, source.id, fromPath);
+  if (hidden) throw new Error(`Cannot move ${fromPath} to another content root: it holds ${hidden}`);
   const sourceStorage = host.storageOf(source);
   const targetStorage = host.storageOf(target);
   if (!host.knownFolders.has(fromPath) && !(await sourceStorage.exists(fromPath))) {
@@ -198,7 +201,7 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     const path = relocate(asset.path);
     host.indexHeader(target.id, path, headers.get(asset.path)!, false, await host.statMtime(targetStorage, path));
   }
-  host.repathGuidConflicts(relocate);
+  host.repathUnlistedFiles(relocate);
   await indexMovedCodeAssets(host, target.id, targetStorage, targetBlobs, assets.map((asset) => ({ asset, path: relocate(asset.path) })));
   for (const folder of [...host.knownFolders]) {
     if (isWithinFolder(folder, fromPath)) host.removeKnownFolder(folder);

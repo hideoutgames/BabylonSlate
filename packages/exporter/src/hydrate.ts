@@ -416,6 +416,13 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
       name,
       blendSpace: { axes: payload.axes, samples: payload.samples, hysteresis: payload.hysteresis, keepTime: payload.keepTime },
     })),
+    // The closure's Models and their Skeletons: the runtime reports an Animation Graph whose Skeleton is not its actor's Model's.
+    ...[...game.modelPayloads.entries()].map(([guid, payload]) => ({
+      guid,
+      type: "Model",
+      name: (game.manifest.assets ?? []).find((entry) => entry.guid === guid)?.name?.trim() || guid,
+      ...(payload.skeletonGuid ? { skeletonGuid: payload.skeletonGuid } : {}),
+    })),
   ];
   const resolvedAnimGraphs = animGraphs.map((entry) => ({
     guid: entry.guid,

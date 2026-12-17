@@ -68,6 +68,17 @@ export interface GuidConflict {
 }
 
 /**
+ * An asset file a scan left out of the index because its catalog cannot be
+ * read (`UnreadableAssetError`): empty, cut short, a Git LFS pointer or an
+ * invalid header. The file stays on disk untouched; `reason` says why.
+ */
+export interface UnreadableAsset {
+  rootId: string;
+  path: string;
+  reason: string;
+}
+
+/**
  * Change counter behind `AssetRegistry.generation`. Registries that share one
  * clock (every remount of a project) advance it together, so a registry that
  * replaces another never reports an earlier or repeated generation.
@@ -150,6 +161,7 @@ export interface RegistryHost extends Pick<
   readonly roots: ReadonlyMap<string, ContentRoot>;
   readonly knownFolders: ReadonlySet<string>;
   readonly guidConflicts: Map<string, GuidConflict>;
+  readonly unreadableAssets: Map<string, UnreadableAsset>;
   /** Code source files (`.ts`) known to exist (`noteCompanion`). */
   readonly sourceFiles: ReadonlySet<string>;
   readonly alignmentRequeues: Set<string>;
@@ -189,7 +201,8 @@ export interface RegistryHost extends Pick<
     mtime: number | null,
     locator?: AssetSourceLocator,
   ): IndexedAsset;
-  repathGuidConflicts(map: (path: string) => string): void;
+  /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
+  repathUnlistedFiles(map: (path: string) => string): void;
   deleteAssetUnlocked(guid: string): Promise<void>;
   getRootOrThrow(rootId: string): ContentRoot;
   assertWritable(root: ContentRoot): void;

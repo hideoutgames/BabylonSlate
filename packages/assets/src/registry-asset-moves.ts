@@ -28,7 +28,7 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
     await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);
     if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, bytes);
     else await moveStorageFile(storage, asset.path, newPath, bytes);
-    host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
+    host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     if (asset.header.type === CODE_ASSET_TYPE) {
       // A Code asset's dependencies are its `.ts`'s as moved, edits made outside the editor included, in the index and the stored copy.
       const source = companionSource(companion);
@@ -91,7 +91,7 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     } else await targetStorage.writeBinary(newPath, bytes);
     // If removal fails, the complete copy remains for recovery.
     await sourceStorage.remove(asset.path);
-    host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
+    host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     const text = companionSource(companion);
     const stored = header.type === CODE_ASSET_TYPE ? await syncStoredCodeReferences(targetStorage, host.blobsOf(target), newPath, bytes, text) : header;
     return host.indexHeader(target.id, newPath, codeHeaderWithSourceReferences(stored, text), false, await host.statMtime(targetStorage, newPath));
@@ -149,7 +149,7 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);
     if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);
     else await moveStorageFile(storage, asset.path, newPath, fileBytes, encoded);
-    host.repathGuidConflicts((path) => path === asset.path ? newPath : path);
+    host.repathUnlistedFiles((path) => path === asset.path ? newPath : path);
     return host.indexHeader(asset.rootId, newPath, codeHeaderWithSourceReferences(readHassetHeader(encoded), source), false, await host.statMtime(storage, newPath));
   }
   await storage.writeBinary(asset.path, encoded);

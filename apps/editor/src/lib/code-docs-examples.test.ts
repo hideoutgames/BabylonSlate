@@ -645,7 +645,7 @@ describe("the Classes in Code page's statements", () => {
     { reason: /^Variables: /, words: "Variables" },
     { reason: /^Function calls: /, words: "function calls" },
     { reason: /^Only builds or reads an object from its inputs/, words: "**Make** and **Break** of plain values" },
-    { reason: /^Make and Break Structure: /, words: "**Make Structure**" },
+    { reason: /^Make, Break and Set Structure Members: /, words: "**Set Structure Members**" },
     { reason: /^Execute Script: /, words: "**Execute Script**" },
     { reason: /^Configured by node properties/, words: "set up in the node's details" },
     { reason: /^Its field is set up in the node: use Engine\.SaveGame\./, words: "The Save Game field nodes" },

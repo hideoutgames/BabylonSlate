@@ -121,6 +121,16 @@ export type CodegenContext = {
    * back to `expression`).
    */
   shared?(expression: string): string;
+  /**
+   * Pure codegen for outputs that describe one result, such as Random Array Item's Item and Index:
+   * the returned function gives an output's read of one evaluation of `expression`. Reads within a
+   * statement share an evaluation; a later statement keeps it until it reads an output already read
+   * since, which evaluates `expression` again. So outputs read by different nodes belong together,
+   * and a node that reads again gets a new evaluation. Reads `expression` afresh each time when the
+   * node has fewer than two wired outputs. Missing where the host compiles without statements
+   * (callers fall back to `shared`).
+   */
+  sharedResult?(expression: string): (outputId: string) => string;
   indent: string;
 };
 
@@ -191,6 +201,12 @@ export type NodeDefinition = {
    * must set it (`node-api.test.ts`). Graphs ignore it.
    */
   targetClasses?: readonly string[];
+  /**
+   * What each named data output reads when a subject input (Target) is empty or destroyed, as plain JSON values;
+   * an output it does not name reads its type's default. The subject guard reports the empty reference once and
+   * returns this, so Get Actor Scale reads 1 on every axis rather than 0.
+   */
+  emptySubjectOutputs?: Readonly<Record<string, unknown>>;
   /**
    * The node's default enabled state is Development Only (`defaultNodeEnabledState`): a node that
    * stores no `enabledState` runs in editor Play and is skipped by release export compiles. Print,

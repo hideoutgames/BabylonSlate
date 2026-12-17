@@ -66,6 +66,15 @@ A task, decorator or service can also be written as a [Code](../scripting/code.m
 
 The tree starts from its root when Play begins, and restarts from the root each time it finishes.
 
+## Feeding a tree from a Class graph
+
+The actor's own graphs, and Scene graphs, can read and write the tree's Blackboard through its Behaviour Tree component:
+
+- [Set Blackboard Value](../scripting/class/set-blackboard-value.md) stores a value under a key. Decorators and services see it on the tree's next update, and a decorator that observes the key aborts as when a task sets it. Values set in **Event Begin Play** are there for the tree's first update.
+- [Get Blackboard Value](../scripting/class/get-blackboard-value.md) reads a key's current value and whether the Blackboard has the key.
+
+Wire the component into **Target**, for example from a [Get Component Ref](../scripting/class/get-component-ref.md) of the actor's Behaviour Tree component, and type the key's name in **Key**. A key the Blackboard lacks, a value of another type, or a component with no tree sets nothing and warns once per actor and key.
+
 ## Debug the tree
 
 - **Compiler Results** lists problems such as an empty composite or a missing Blackboard key. Tap a row to select and frame the node, or double-tap it to also bring **Graph** forward. Right-click or hold a row to copy it.

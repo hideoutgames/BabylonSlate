@@ -1,7 +1,7 @@
-import { Dialog } from "@haptic/ui/components/dialog";
 import { Button } from "@haptic/ui/components/button";
 import { SelectableText } from "@haptic/editor-kit";
 import {
+  ProgressDialog,
   ProgressDialogContent,
   ProgressDialogFailure,
   ProgressDialogStatus,
@@ -37,7 +37,7 @@ export function PreparingPreviewDialog({
   const step = phase ? PREVIEW_PREPARE_PHASES.indexOf(phase) + 1 : 0;
   const total = PREVIEW_PREPARE_PHASES.length;
   return (
-    <Dialog open={open} onOpenChange={() => {}}>
+    <ProgressDialog open={open} onClose={error ? onCancel : undefined}>
       <ProgressDialogContent failed={Boolean(error)} data-testid="preparing-preview-dialog">
         {error ? (
           <ProgressDialogFailure
@@ -83,6 +83,6 @@ export function PreparingPreviewDialog({
           />
         )}
       </ProgressDialogContent>
-    </Dialog>
+    </ProgressDialog>
   );
 }

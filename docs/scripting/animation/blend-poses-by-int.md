@@ -22,5 +22,5 @@ Blends to the pose Active Index picks.
 
 ## Notes
 
-- Set **Poses**, the number of pose inputs from 2 to 16, and **Blend Time** in the **Inspector**.
+- Set **Poses**, the number of pose inputs from 2 to 16, and **Blend Time** in the **Inspector**: how long, in seconds, the blend to a newly picked pose takes. **Blend Time** starts at 0.2.
 - An index outside the range picks the nearest pose.

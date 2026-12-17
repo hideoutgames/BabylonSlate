@@ -611,11 +611,10 @@ export class ProjectService {
   }
 
   /**
-   * Asset files the editor rewrote outside a save (Texture encode states and
+   * Asset files the editor rewrote (document saves, Texture encode states and
    * committed encodes, a Scene's navmesh and audio reverb bakes, Audio clip
    * writes), with their mtimes before and after, so the editor does not
-   * report its own writes as external changes. Saves recapture the snapshot
-   * instead and are not reported.
+   * report its own writes as external changes.
    */
   onOwnAssetWrite(listener: (write: OwnAssetWrite) => void): () => void {
     this.ownWriteListeners.add(listener);
@@ -1232,11 +1231,12 @@ export class ProjectService {
       return { ...document, scenes, graphs };
     }
 
-    if (!scenes.length) {
+    // A file there that the scan could not read is reported, never scaffolded over.
+    if (!scenes.length && !(await this.storage.exists(MAIN_SCENE_FILE))) {
       await this.saveDocument("scene", MAIN_SCENE_FILE, createDefaultScene());
       scenes.push(MAIN_SCENE_FILE);
     }
-    if (!graphs.length) {
+    if (!graphs.length && !(await this.storage.exists(MAIN_CLASS_FILE))) {
       await this.saveDocument(
         "graph",
         MAIN_CLASS_FILE,
@@ -1313,8 +1313,9 @@ export class ProjectService {
     registry.setOwnWriteListener(this.reportOwnAssetWrite);
     registry.setOwnSetChangeListener(this.reportOwnAssetSetChange);
     registry.setCreatedTextureListener(({ header }) => this.textures.noteCreatedTexture(header));
-    // A remount reports only conflicts the previous catalog did not have.
+    // A remount reports only conflicts and unreadable files the previous catalog did not have.
     const reportedConflicts = new Set((this.assetRegistry?.listGuidConflicts() ?? []).map((conflict) => conflict.path));
+    const reportedUnreadable = new Set((this.assetRegistry?.listUnreadableAssets() ?? []).map((file) => `${file.path}\n${file.reason}`));
     await registry.mountRoot(projectContentRoot());
     if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.assetRegistry = registry;
@@ -1322,6 +1323,10 @@ export class ProjectService {
     for (const conflict of registry.listGuidConflicts()) {
       if (reportedConflicts.has(conflict.path)) continue;
       this.pushDiagnostic(`${conflict.path} is hidden: it has the same asset id as ${conflict.indexedPath}. Remove the copy or import it again to give it its own id.`);
+    }
+    for (const file of registry.listUnreadableAssets()) {
+      if (reportedUnreadable.has(`${file.path}\n${file.reason}`)) continue;
+      this.pushDiagnostic(`${file.path} is hidden: it cannot be read (${file.reason}). Fix or replace the file; the editor leaves it as it is.`);
     }
     await this.syncPlugins();
     // A fresh registry starts without the gameplay extension roots the service last mounted.
@@ -2194,7 +2199,8 @@ export class ProjectService {
         },
       },
     );
-    const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks));
+    // Reported as the editor's own write: a save outside Save All (a Class reparent) recaptures no snapshot.
+    const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks), this.reportOwnAssetWrite);
     if (code) await this.writeCodeDocument(path, storage, code, writeAsset);
     else await writeAsset();
     if (pluginContentChanged && ownerPlugin) {

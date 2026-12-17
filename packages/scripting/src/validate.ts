@@ -10,7 +10,7 @@ import {
   type TypeContext,
   type ValidateOptions,
 } from "./type-context";
-import { acceptsObjectReference, isAssignable, pinTypeEquals } from "./types";
+import { acceptsObjectReference, isAssignable, pinTypeEquals, type PinType } from "./types";
 import { isWritableVariableOutput } from "./variable-references";
 import {
   isClassConstraintTypeId,
@@ -35,6 +35,9 @@ import {
   normalizeStringSwitchCases,
 } from "./flow-switch-pins";
 import { isLoopKind } from "./structured-flow";
+import { ENUM_TYPED_NODE_IDS } from "./enum-switch-pins";
+import { STRUCT_TYPED_NODE_IDS } from "./struct-typed-nodes";
+import { pinTypeDisplayName } from "./pin-type-display-name";
 import { eventNameForEntry, localVariableIdent } from "./compile";
 import { collapseReroutes } from "./reroute";
 import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
@@ -212,7 +215,7 @@ function validateStructural(
     out.push(
       diagnostic({
         code: "pure.cycle",
-        message: `Pure data cycle involving node ${dataCycle}`,
+        message: `${nodeTitle(findNode(graph, dataCycle)!, registry)} is part of a loop of data wires, so its value depends on itself. Break the loop.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: dataCycle,
@@ -303,7 +306,7 @@ function validatePinTyping(
       out.push(
         diagnostic({
           code: "ref.missing_node",
-          message: "Edge references a missing node",
+          message: "A wire leads to a node that no longer exists. Delete the wire.",
           assetGuid: ctx.assetGuid,
           graphId: graph.id,
           nodeId: edge.sourceNodeId,
@@ -318,7 +321,7 @@ function validatePinTyping(
       out.push(
         diagnostic({
           code: "ref.missing_pin",
-          message: "Edge references a missing pin",
+          message: `A wire between ${nodeTitle(source, registry)} and ${nodeTitle(target, registry)} leads to a pin that no longer exists. Delete the wire.`,
           assetGuid: ctx.assetGuid,
           graphId: graph.id,
           nodeId: source.id,
@@ -345,7 +348,9 @@ function validatePinTyping(
       out.push(
         diagnostic({
           code: "type.mismatch",
-          message: `Cannot connect ${sp.kind} pin to ${tp.kind} pin`,
+          message: sp.kind === "exec"
+            ? `${pinLabel(sp, source, registry)} is an execution pin and ${pinPlace(tp, target, registry)} is a data pin; connect execution pins to execution pins and data pins to data pins.`
+            : `${pinLabel(sp, source, registry)} is a data pin and ${pinPlace(tp, target, registry)} is an execution pin; connect execution pins to execution pins and data pins to data pins.`,
           assetGuid: ctx.assetGuid,
           graphId: graph.id,
           nodeId: target.id,
@@ -364,7 +369,7 @@ function validatePinTyping(
       if (requiresReference && (!isWritableVariableOutput(source, sp, ctx.members) || !pinTypeEquals(from, to))) {
         out.push(diagnostic({
           code: "pin.invalid_reference",
-          message: `Input "${tp.name}" requires a writable ${to.kind} variable; values and read-only properties cannot be reference targets`,
+          message: `${pinPlace(tp, target, registry)} changes the variable wired to it, so it takes a ${pinTypeDisplayName(to, typeNames(ctx))} variable's Get node; a value or a read-only property cannot be changed.`,
           assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: target.id,
           pinId: tp.id, relatedNodeId: source.id,
         }));
@@ -380,7 +385,7 @@ function validatePinTyping(
         out.push(
           diagnostic({
             code: "type.mismatch",
-            message: `Type mismatch: ${from.kind} is not assignable to ${to.kind}`,
+            message: `${pinLabel(sp, source, registry)} is ${article(pinTypeDisplayName(from, typeNames(ctx)))}, which does not connect to "${humanizePropertyLabel(tp.name)}" (${pinTypeDisplayName(to, typeNames(ctx))}) on ${nodeTitle(target, registry)}.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: target.id,
@@ -403,7 +408,7 @@ function validatePinTyping(
       out.push(
         diagnostic({
           code: "pin.duplicate_connection",
-          message: `Input "${tp.name}" already has a connection`,
+          message: `${pinPlace(tp, target, registry)} already has a wire; an input takes one. Remove one of the wires.`,
           assetGuid: ctx.assetGuid,
           graphId: graph.id,
           nodeId: target.id,
@@ -433,7 +438,7 @@ function validatePinTyping(
       diagnostic({
         severity: "warning",
         code: "exec.multiple_wires",
-        message: `Exec output "${pin.name}" has ${count} wires; an exec output supports one. Use a Sequence node to run several in order.`,
+        message: `${pinLabel(pin, findNode(graph, nodeId)!, registry)} has ${count} wires; an execution output takes one. Use a Sequence node to run several in order.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId,
@@ -465,7 +470,7 @@ function validatePinTyping(
         out.push(
           diagnostic({
             code: "pin.invalid_default",
-            message: `Pin "${pin.name}" cannot store a literal default`,
+            message: `${pinPlace(pin, node, registry)} cannot hold a typed value; wire it instead.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -515,7 +520,7 @@ function validatePinTyping(
             diagnostic({
               severity: requiresReference || liveRef || interfaceOutput || mustBeSet ? "error" : "warning",
               code: "pin.missing_input",
-              message: `Required input "${humanizePropertyLabel(pin.name)}" is not connected`,
+              message: `Required input ${pinPlace(pin, node, registry)} is not connected`,
               assetGuid: ctx.assetGuid,
               graphId: graph.id,
               nodeId: node.id,
@@ -527,6 +532,39 @@ function validatePinTyping(
     }
   }
 
+  out.push(...sortArrayDiagnostics(graph, ctx, registry, wildcards.resolved));
+  return out;
+}
+
+/** Item kinds Sort Array's `<` comparison orders: numbers, text, Booleans, Enum member names and Tag ids. */
+const SORTABLE_ITEM_KINDS: ReadonlySet<string> = new Set(["int", "float", "string", "bool", "enumRef", "tag"]);
+const UNRESOLVED_ITEM_KINDS: ReadonlySet<string> = new Set(["resolvingWildcard", "wildcard", "boxedWildcard"]);
+
+/** Sort Array returns other items (vectors, Structures, objects, containers) in their original order. */
+function sortArrayDiagnostics(
+  graph: LogicGraph,
+  ctx: TypeContext,
+  registry: ValidateOptions["registry"],
+  resolved: ReadonlyMap<string, PinType>,
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const node of graph.nodes) {
+    if (node.typeId !== "array.sort") continue;
+    const pin = pinById(node, "array");
+    if (!pin) continue;
+    const type = resolved.get(pinTypeKey(node.id, pin.id)) ?? pin.type;
+    const item = type.kind === "array" ? type.element : undefined;
+    if (!item || SORTABLE_ITEM_KINDS.has(item.kind) || UNRESOLVED_ITEM_KINDS.has(item.kind)) continue;
+    out.push(diagnostic({
+      severity: "warning",
+      code: "array.sort_not_comparable",
+      message: `${nodeTitle(node, registry)} cannot order ${pinTypeDisplayName(item, typeNames(ctx))} items, so its Out keeps the Array's order. Sort numbers, strings, Booleans, Enums or Tags.`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+      pinId: pin.id,
+    }));
+  }
   return out;
 }
 
@@ -814,7 +852,7 @@ function validateMemberBindings(
     if (node.typeId === "variables.get" || node.typeId === "variables.set" || node.typeId === "variables.getValidated") {
       if (stringProp(node.properties, "componentId")) continue;
       const variableId = stringProp(node.properties, "variableId");
-      const variableName = stringProp(node.properties, "variableName") ?? "Variable";
+      const variableName = stringProp(node.properties, "variableName");
       const functionId =
         stringProp(node.properties, "functionId") ??
         ctx.activeFunctionId ??
@@ -825,7 +863,15 @@ function validateMemberBindings(
         : undefined;
       if (!found) {
         const access = node.typeId === "variables.set" ? "Set" : node.typeId === "variables.getValidated" ? "Validated Get" : "Get";
-        out.push(missing(node, "member.missing_variable", "variable", variableName, stringProp(node.properties, "classId") ?? ctx.classId, `${access} ${variableName}`));
+        out.push(variableName
+          ? missing(node, "member.missing_variable", "variable", variableName, stringProp(node.properties, "classId") ?? ctx.classId, `${access} ${variableName}`)
+          : diagnostic({
+            code: "member.missing_variable",
+            message: "This node's variable no longer exists. Choose a variable or delete the node.",
+            assetGuid: ctx.assetGuid,
+            graphId: graph.id,
+            nodeId: node.id,
+          }));
       } else if (local && found.functionId && found.functionId !== functionId) {
         out.push(
           diagnostic({
@@ -1361,18 +1407,11 @@ function validateTypeRefs(
       );
     }
     const structGuid = stringProp(node.properties, "structGuid");
-    if (node.typeId === "struct.make" || node.typeId === "struct.break") {
+    if (STRUCT_TYPED_NODE_IDS.has(node.typeId)) {
       reportTypeGuid(out, ctx, graph.id, "structRef", structGuid, node.id);
     }
     const enumGuid = stringProp(node.properties, "enumGuid");
-    if (
-      node.typeId === "enum.make" ||
-      node.typeId === "enum.equals" ||
-      node.typeId === "enum.notEquals" ||
-      node.typeId === "enum.toString" ||
-      node.typeId === "enum.switch" ||
-      node.typeId === "enum.select"
-    ) {
+    if (ENUM_TYPED_NODE_IDS.has(node.typeId)) {
       reportTypeGuid(out, ctx, graph.id, "enumRef", enumGuid, node.id);
     }
     for (const pin of node.pins) {
@@ -1450,6 +1489,29 @@ function validateFlowSwitchCases(
   return out;
 }
 
+/** Struct and Enum guids to their names, for type display names. */
+function typeNames(ctx: TypeContext): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const [guid, entry] of Object.entries(ctx.enums ?? {})) names[guid] = entry.name;
+  for (const [guid, entry] of Object.entries(ctx.structs ?? {})) names[guid] = entry.name;
+  return names;
+}
+
+/** "a Vector2", "an Int". */
+function article(text: string): string {
+  return `${/^[AEIOU]/.test(text) ? "an" : "a"} ${text}`;
+}
+
+/** `"Out" of Make Vector2`, for an output. */
+function pinLabel(pin: GraphPin, node: GraphNode, registry: ValidateOptions["registry"]): string {
+  return `"${humanizePropertyLabel(pin.name)}" of ${nodeTitle(node, registry)}`;
+}
+
+/** `"Location" on Set Actor Location`, for an input. */
+function pinPlace(pin: GraphPin, node: GraphNode, registry: ValidateOptions["registry"]): string {
+  return `"${humanizePropertyLabel(pin.name)}" on ${nodeTitle(node, registry)}`;
+}
+
 /** Editor-facing node name: the authored title, else the catalog title. */
 function nodeTitle(node: GraphNode, registry: ValidateOptions["registry"]): string {
   return (
@@ -1497,6 +1559,55 @@ export function singletonEventKey(
     return typeof asset === "string" && asset ? `${node.typeId}\0${asset}` : undefined;
   }
   return `${node.typeId}\0${stringProp(node.properties, "componentId") ?? ""}`;
+}
+
+/**
+ * An Event Input Action or Axis runs only for the Input it names; with none chosen and nothing wired into its
+ * Input Binding it never runs. Is Input Action Held and Get Input Axis Value with none read false and 0.
+ */
+function validateInputEventBindings(
+  graph: LogicGraph,
+  ctx: TypeContext,
+  registry: ValidateOptions["registry"],
+  incoming: IncomingEdge,
+  skipped: (node: GraphNode) => boolean,
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const node of graph.nodes) {
+    if (node.typeId !== "input.actionEvent" && node.typeId !== "input.axisEvent") continue;
+    if (skipped(node) || incoming(node.id, "binding") !== undefined) continue;
+    const input = (node.properties["default:binding"] as { Input?: { Asset?: unknown; Name?: unknown } } | undefined)?.Input;
+    if ((typeof input?.Asset === "string" && input.Asset) || (typeof input?.Name === "string" && input.Name)) continue;
+    const kind = node.typeId === "input.actionEvent" ? "Input Action" : "Input Axis";
+    out.push(diagnostic({
+      severity: "warning",
+      code: "event.missing_input",
+      message: `${eventTitle(node, registry)} has no ${kind} chosen, so it never runs. Choose one in the Input Binding.`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+      pinId: "binding",
+    }));
+  }
+  for (const node of graph.nodes) {
+    // Is Input Action Held and Get Input Axis Value read the Input on their Input pin: with none, nothing.
+    if (node.typeId !== "input.isActionHeld" && node.typeId !== "input.getAxisValue") continue;
+    if (skipped(node) || incoming(node.id, "input") !== undefined) continue;
+    const input = node.properties["default:input"] as { Asset?: unknown; Name?: unknown } | undefined;
+    if ((typeof input?.Asset === "string" && input.Asset) || (typeof input?.Name === "string" && input.Name)) continue;
+    const action = node.typeId === "input.isActionHeld";
+    const kind = action ? "Input Action" : "Input Axis";
+    out.push(diagnostic({
+      severity: "warning",
+      code: "input.missing_input",
+      message: `${nodeTitle(node, registry)} has no ${kind} chosen, so it always reads ${action ? "false" : "0"}. Choose one on its ${kind} pin.`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+      pinId: "input",
+    }));
+  }
+  return out;
 }
 
 /**
@@ -1669,6 +1780,7 @@ export function validateGraphs(
     diagnostics.push(...keep(validateBreakContext(graph, ctx, compiled, options)));
     diagnostics.push(...keep(validatePinTyping(graph, ctx, options.registry, incoming)));
     diagnostics.push(...keep(validateDuplicateEvents(graph, ctx, compiled, options.registry, incoming)));
+    diagnostics.push(...validateInputEventBindings(graph, ctx, options.registry, incoming, skipped));
     diagnostics.push(...validateEventsInFunctions(graph, ctx, options.registry));
     diagnostics.push(
       ...keep(validateUnexecutedSources(graph, ctx, compiled, byEntry, skipped, options.registry, incoming)),

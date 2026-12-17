@@ -59,6 +59,10 @@ import {
   vec4TupleToObject,
   type TypeSchemas,
   type StructField,
+  ENUM_TYPED_NODE_IDS,
+  enumTypedNodeTitle,
+  STRUCT_TYPED_NODE_IDS,
+  structTypedNodeTitle,
 } from "@haptic/scripting";
 import { growablePinList } from "./graph-pin-lists";
 import { nodeEnabledStatePatch } from "./graph-node-states";
@@ -176,10 +180,10 @@ type PinDefaultMapping = NonNullable<
 
 const INPUT_ASSET_TYPES = ["InputAction", "InputAxis"] as const;
 
-/** The Input asset types an `engine:InputType` pin of this node takes: the typed binding nodes take only their own. */
+/** The Input asset types an `engine:InputType` pin of this node takes: the typed binding and polling nodes take only their own. */
 export function inputTypeAssetTypes(nodeType: string | undefined): readonly string[] {
-  if (nodeType === "input.addActionBinding" || nodeType === "input.removeActionBinding") return ["InputAction"];
-  if (nodeType === "input.addAxisBinding" || nodeType === "input.removeAxisBinding") return ["InputAxis"];
+  if (nodeType === "input.addActionBinding" || nodeType === "input.removeActionBinding" || nodeType === "input.isActionHeld") return ["InputAction"];
+  if (nodeType === "input.addAxisBinding" || nodeType === "input.removeAxisBinding" || nodeType === "input.getAxisValue") return ["InputAxis"];
   return INPUT_ASSET_TYPES;
 }
 
@@ -746,21 +750,7 @@ export function enumNodePropertyRows(
       })),
       onChange: (nextGuid) => {
         const next = options.enums.find((entry) => entry.guid === nextGuid);
-        const title = next
-          ? typeId === "enum.make"
-            ? `Make ${next.name}`
-            : typeId === "enum.switch"
-              ? `Switch On ${next.name}`
-              : typeId === "enum.select"
-                ? `Select ${next.name}`
-              : typeId === "enum.equals"
-                ? `Equal ${next.name}`
-                : typeId === "enum.notEquals"
-                  ? `Not Equal ${next.name}`
-                  : typeId === "enum.toString"
-                    ? `${next.name} to String`
-                    : undefined
-          : undefined;
+        const title = next && ENUM_TYPED_NODE_IDS.has(typeId) ? enumTypedNodeTitle(typeId, next.name) : undefined;
         onPatch({
           enumGuid: nextGuid,
           members: next?.members ?? [],
@@ -800,7 +790,7 @@ export function structNodePropertyRows(
   structures: ReadonlyArray<{ guid: string; name: string; fields: StructField[] }>,
   dataDefinitions: ReadonlyArray<{ guid: string; name: string; fields: StructField[] }> = [],
 ): PropertyRow[] {
-  if (typeId !== "struct.make" && typeId !== "struct.break") return [];
+  if (!STRUCT_TYPED_NODE_IDS.has(typeId)) return [];
   const definition = data.dataDefinition === true || dataDefinitions.some((entry) => entry.guid === data.structGuid);
   const entries = definition ? dataDefinitions : structures;
   return [{
@@ -820,7 +810,7 @@ export function structNodePropertyRows(
         structGuid: guid,
         ...(definition ? { dataDefinition: true } : {}),
         fields: selected.fields,
-        title: `${typeId === "struct.make" ? "Make" : "Break"} ${selected.name}${definition ? " Data" : ""}`,
+        title: structTypedNodeTitle(typeId, `${selected.name}${definition ? " Data" : ""}`),
       });
     },
   }];
@@ -912,21 +902,30 @@ export function inputEventPropertyRows(
   assets: PinDefaultMapping["assetEntries"],
   wired: boolean,
 ): PropertyRow[] {
+  if (typeId === "input.getAxisValue") {
+    // Its Input Axis row is the pin's own; Value's dimensions are set here only while the axis is unknown.
+    const input = data["default:input"] as { Asset?: string } | undefined;
+    if (!wired && (assets ?? []).some((asset) => asset.type === "InputAxis" && asset.id === input?.Asset)) return [];
+    return [axisDimensionsRow(data, onPatch)];
+  }
   if (typeId !== "input.actionEvent" && typeId !== "input.axisEvent") return [];
   const action = typeId === "input.actionEvent";
   const binding = data["default:binding"] as { Input?: { Asset?: string } } | undefined;
   const bindingRow = wired ? undefined : inputEventBindingRow(typeId, binding, (next) => onPatch({ "default:binding": next }), assets);
   const rows: PropertyRow[] = bindingRow ? [bindingRow] : [];
   const available = (assets ?? []).filter((asset) => asset.type === (action ? "InputAction" : "InputAxis"));
-  if (!action && (wired || !available.some((asset) => asset.id === binding?.Input?.Asset))) {
-    rows.push({
-      kind: "enum", id: "valueType", label: "Axis Dimensions",
-      value: data.valueType === "2d" ? "2d" : "1d",
-      options: [{ value: "1d", label: "1D" }, { value: "2d", label: "2D" }],
-      onChange: (valueType) => onPatch({ valueType }),
-    });
-  }
+  if (!action && (wired || !available.some((asset) => asset.id === binding?.Input?.Asset))) rows.push(axisDimensionsRow(data, onPatch));
   return rows;
+}
+
+/** Whether an Input Axis node's Value is a Float (1D) or a Vector2 (2D) while its axis is unknown. */
+function axisDimensionsRow(data: Record<string, unknown>, onPatch: (patch: Record<string, unknown>) => void): PropertyRow {
+  return {
+    kind: "enum", id: "valueType", label: "Axis Dimensions",
+    value: data.valueType === "2d" ? "2d" : "1d",
+    options: [{ value: "1d", label: "1D" }, { value: "2d", label: "2D" }],
+    onChange: (valueType) => onPatch({ valueType }),
+  };
 }
 
 /** A growable pin list's count row; its limits and default come from {@link growablePinList}. */

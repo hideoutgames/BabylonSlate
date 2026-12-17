@@ -20,7 +20,7 @@ A typical setup, in your [Game Instance](game-instance.md) class:
 
 1. Connect [Event On First Scene Loaded](class/event-on-first-scene-loaded.md) to [Load Game](class/load-game.md).
 2. On **Failed**, check **Error Code**. `missing` means there is no save yet: call [New Game](class/new-game.md). Any other code means the save cannot be used: show **Error Message**.
-3. During play, update fields with the **Set Save** nodes and call [Save Game](class/save-game.md) at checkpoints.
+3. During play, update fields with the **Set Save** nodes and call [Save Game](class/save-game.md) at checkpoints. Save Game stores the field values as they are when the node runs: a **Set Save** after it, even in the same frame, goes into the next save. Actors' saved state is taken at the end of that frame.
 4. Read progress with the **Get Save** nodes.
 
 In a class written in code, use the `Engine.SaveGame` functions instead ([Save games in code](code.md#save-games-in-code)).
@@ -42,6 +42,10 @@ Save at checkpoints after meaningful progress. Closing or switching away from th
 | `apply-failed` | The save was valid but could not be restored to the game. |
 
 A failed save keeps the last valid save, and a failed load leaves the game as it was. Loading never changes a stored save: only **Save Game** (and **Import Save** in the editor) writes one.
+
+Save Game does not replace a save this build cannot load. If a slot holds a save that gives `incompatible`, such as an older save whose values no migration converts, saving to that slot fails with `incompatible` too, and the slot keeps that save until you remove it with [Delete Save](class/delete-save.md). To let the player start over, delete the save first, then save.
+
+A **Set Save** node given a value its field cannot hold, such as text for an Integer field (possible from **Code** or a [Set Save Field](class/set-save-field.md) node typed for another field), keeps the field's value and reports an error at the node; the rest of the graph still runs.
 
 ## Save actors
 

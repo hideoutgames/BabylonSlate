@@ -132,6 +132,7 @@ const CREATE_EVENT_TYPE = "flow.delegate.create";
 /** Fixed pin ids that a Make / Break Structure field named the same moves aside (see `struct.ts`). */
 const MAKE_FIXED_PINS: ReadonlySet<string> = new Set(["out"]);
 const BREAK_FIXED_PINS: ReadonlySet<string> = new Set(["in"]);
+const SET_MEMBERS_FIXED_PINS: ReadonlySet<string> = new Set(["in", "out"]);
 const MAX_DEPTH = 64;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -270,6 +271,10 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       }
       if (node.type === "struct.break") {
         return edgeTouches(ctx.slice, node.id, memberArgPinId(target.fieldName, BREAK_FIXED_PINS), "source");
+      }
+      if (node.type === "struct.setMembers") {
+        const pinId = memberArgPinId(target.fieldName, SET_MEMBERS_FIXED_PINS);
+        return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
       }
       return false;
     }

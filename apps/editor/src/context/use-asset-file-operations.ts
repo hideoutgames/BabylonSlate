@@ -141,6 +141,32 @@ export function useAssetFileOperations({
     ],
   );
 
+  /**
+   * Tabs whose content a file operation rewrote (a reference repaired or
+   * replaced): as for an asset rename, their Undo history is dropped, so no
+   * old edit command brings back what the operation removed, and their journal
+   * records are retired (a clean tab holds what its file holds) or replaced by
+   * a checkpoint of the rewritten content (a dirty one).
+   */
+  const retireRewrittenHistory = useCallback(async (ids: ReadonlySet<string>) => {
+    for (const id of ids) editSessionRef.current.dropDocument(id);
+    const journalGuid = projectService.guid;
+    if (!journalGuid || ids.size === 0) return;
+    const at = new Date().toISOString();
+    for (const id of ids) {
+      const doc = documentService.getDocument(id);
+      if (!doc) continue;
+      if (doc.dirty) {
+        const checkpoint = journalCheckpointLine(id, doc.content, at);
+        checkpoint.command.assetGuid = projectService.registry?.getByPath(doc.ref.path)?.header.guid;
+        journalBuffer.append(journalGuid, checkpoint);
+      } else {
+        journalBuffer.append(journalGuid, journalDiscardLine(id, at));
+      }
+    }
+    await journalBuffer.flush(journalGuid);
+  }, [documentService, editSessionRef, journalBuffer, projectService]);
+
   const replaceClassReferencesBeforeDelete = useCallback(async (
     replacements: readonly ClassAssetReplacement[],
     deletingGuids: ReadonlySet<string>,
@@ -172,13 +198,16 @@ export function useAssetFileOperations({
     // The referrer files now name the replacement. Open tabs follow at once,
     // from their current content, so a failed Project Settings write below
     // cannot leave a tab whose next Save writes the old reference back.
+    const rewritten = new Set<string>();
     for (const { doc } of openChanges) {
       const open = documentService.getDocument(doc.id);
       if (!open?.content) continue;
       const walked = replaceClassAssetReferences(open.content, replacements, definitionFields);
       if (!walked.changed) continue;
       documentService.applyFileRewrite(open.id, walked.value);
+      rewritten.add(open.id);
     }
+    await retireRewrittenHistory(rewritten);
     bump();
     const current = projectDocumentRef.current;
     if (current) {
@@ -190,7 +219,7 @@ export function useAssetFileOperations({
         setProjectDocument(next);
       }
     }
-  }, [bump, collectGraphTypeSchemas, documentService, projectService, saveProjectNow, setProjectDocument, projectDocumentRef, sourceControlRef]);
+  }, [bump, collectGraphTypeSchemas, documentService, projectService, retireRewrittenHistory, saveProjectNow, setProjectDocument, projectDocumentRef, sourceControlRef]);
 
   const rewriteEnumMemberValues = useCallback((request: EnumMemberValuesRewrite) => enqueueProjectWrite(async () => {
     cancelDebouncedSave();
@@ -257,31 +286,14 @@ export function useAssetFileOperations({
       // Undoing a rename alone would leave the rewritten values naming no member; undoing a delete only brings the member back.
       if (enumOpen && request.change.kind === "rename") rewritten.add(enumOpen.id);
       // Not undoable, as an asset rename: old edit commands must not bring the old values back.
-      for (const id of rewritten) editSessionRef.current.dropDocument(id);
-      const journalGuid = projectService.guid;
-      if (journalGuid && rewritten.size > 0) {
-        const at = new Date().toISOString();
-        for (const id of rewritten) {
-          const doc = documentService.getDocument(id);
-          if (!doc) continue;
-          // A clean tab holds what its file now holds; a dirty one recovers from its rewritten content.
-          if (doc.dirty) {
-            const checkpoint = journalCheckpointLine(id, doc.content, at);
-            checkpoint.command.assetGuid = registry.getByPath(doc.ref.path)?.header.guid;
-            journalBuffer.append(journalGuid, checkpoint);
-          } else {
-            journalBuffer.append(journalGuid, journalDiscardLine(id, at));
-          }
-        }
-        await journalBuffer.flush(journalGuid);
-      }
+      await retireRewrittenHistory(rewritten);
       bump();
       const users = new Set([...written.filter((path) => path !== enumPath), ...openChanges.map((doc) => doc.ref.path)]);
       return { assets: users.size, keptMapKeys };
     } finally {
       if (documentService.getDirtyDocuments().length || projectSaveState.current.isDirty(projectDocumentRef.current)) scheduleDebouncedSave();
     }
-  }), [bump, cancelDebouncedSave, captureMtimeSnapshot, documentService, enqueueProjectWrite, journalBuffer, projectService, scheduleDebouncedSave, editSessionRef, projectDocumentRef, projectSaveState, sourceControlRef]);
+  }), [bump, cancelDebouncedSave, captureMtimeSnapshot, documentService, enqueueProjectWrite, projectService, retireRewrittenHistory, scheduleDebouncedSave, projectDocumentRef, projectSaveState, sourceControlRef]);
 
   const renameAsset = useCallback((guid: string, newName: string) => enqueueProjectWrite(async () => {
     cancelDebouncedSave();
@@ -392,6 +404,7 @@ export function useAssetFileOperations({
         // A referrer someone else has locked keeps its reference and is reported with the others.
         refuse: (path) => lockedWriteRefusal(sourceControlRef.current, path),
       });
+      const repaired = new Set<string>();
       for (const doc of documentService.getOpenDocumentsOrdered()) {
         if (!isAssetDocumentKind(doc.ref.kind) || !doc.content) continue;
         await onProgress?.(doc.ref.path);
@@ -404,11 +417,15 @@ export function useAssetFileOperations({
         if (doc.ref.kind === "graph" && leavingAuthoredLineage.has(doc.ref.path) &&
           !Array.isArray((walked.value as { components?: unknown }).components)) {
           documentService.applyFileRewrite(doc.id, { ...(walked.value as object), components: [] } as typeof doc.content);
+          repaired.add(doc.id);
           continue;
         }
         if (!walked.changed) continue;
         documentService.applyFileRewrite(doc.id, walked.value);
+        repaired.add(doc.id);
       }
+      // Not undoable, as an asset rename: Undo must not bring a deleted asset's reference back.
+      await retireRewrittenHistory(repaired);
       const current = projectDocumentRef.current;
       await onProgress?.("Refreshing Assets");
       await projectService.remountRegistry();
@@ -453,6 +470,7 @@ export function useAssetFileOperations({
       collectGraphTypeSchemas,
       documentService,
       projectService,
+      retireRewrittenHistory,
       saveProjectNow,
       setProjectDocument,
       projectDocumentRef,

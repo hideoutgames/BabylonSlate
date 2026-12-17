@@ -109,6 +109,42 @@ describe("ScriptHost Object receivers", () => {
     expect(second.getVariable("flag")).toBe("wired");
   });
 
+  it("warns once per component and name when Get Anim Graph Variable reads a name its Animation Graph does not declare", () => {
+    const actor = new Actor({ classId: "Hero" });
+    actor.setVariable("name", "Knight");
+    const graph = new ActorComponent({ classId: "AnimationGraphComponent" });
+    actor.attachComponent(graph);
+    graph.setVariable("speed", 3);
+    const warnings: string[] = [];
+    const ctx = new ScriptHost(stubServices({
+      log: (level, _category, message) => { if (level === "warning") warnings.push(message); },
+      animGraphs: { variableNames: (target: unknown) => (target === graph ? { graph: "Locomotion", names: ["speed"] } : undefined) } as never,
+    })).createContext(actor, 0, 0);
+    expect(ctx.getAnimGraphVariable(graph, "speed")).toBe(3);
+    expect(ctx.getAnimGraphVariable(graph, "Sped")).toBeUndefined();
+    expect(ctx.getAnimGraphVariable(graph, "Sped")).toBeUndefined();
+    expect(warnings).toEqual([
+      "Get Anim Graph Variable: the Animation Graph \"Locomotion\" of Knight has no variable \"Sped\". Use one of: speed.",
+    ]);
+  });
+
+  it("reports a layout option name the setter does not know once, and changes nothing", () => {
+    const actor = new Actor({ classId: "Panel" });
+    const warnings: string[] = [];
+    const ctx = new ScriptHost(stubServices({
+      log: (level, _category, message) => { if (level === "warning") warnings.push(message); },
+    })).createContext(actor, 0, 0);
+    ctx.setLayoutBlock(actor, "slot", { size: "Fill", horizontalAlignment: "left" });
+    ctx.setLayoutBlock(actor, "slot", { size: "Fill" });
+    ctx.setLayoutBlock(actor, "container", { clipping: "hidden" });
+    expect(warnings).toEqual([
+      "Set Slot Size does not know \"Fill\", so it leaves Size as it was. Use auto or fill.",
+      "Set Clipping does not know \"hidden\", so it leaves Clipping as it was. Use inherit, overflow or clip.",
+    ]);
+    expect(actor.getVariable("layoutSlot")).toMatchObject({ horizontalAlignment: "left" });
+    expect((actor.getVariable("layoutSlot") as { size?: unknown }).size).not.toBe("Fill");
+  });
+
   it("gets and sets the Tick Mode of the wired AnimationGraphComponent by member name", () => {
     const actor = new Actor({ classId: "Hero" });
     const graph = new ActorComponent({ classId: "AnimationGraphComponent" });

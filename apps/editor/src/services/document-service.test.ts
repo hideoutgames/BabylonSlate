@@ -252,39 +252,38 @@ describe("DocumentService", () => {
     const edited = { ...original, name: "Edited" };
     service.updateScene(id, edited);
     expect(service.getDocument(id)?.dirty).toBe(true);
-    service.updateSceneFromHistory(id, structuredClone(original));
+    service.updateScene(id, structuredClone(original));
     expect(service.getDocument(id)?.dirty).toBe(false);
     service.updateScene(id, edited);
     const saved = { ...service.getDocument(id)! };
     service.updateScene(id, { ...edited, name: "Newer" });
     service.markAllClean([saved]);
     expect(service.getDocument(id)?.dirty).toBe(true);
-    service.updateSceneFromHistory(id, structuredClone(edited));
+    service.updateScene(id, structuredClone(edited));
     expect(service.getDocument(id)?.dirty).toBe(false);
     const moved = service.repathDocument("scene", MAIN_SCENE_FILE, "assets/Moved.scene.hasset")!;
-    service.updateScene(moved.newId, original, "compare");
+    service.updateScene(moved.newId, original);
     expect(service.getDocument(moved.newId)?.dirty).toBe(true);
-    service.updateScene(moved.newId, structuredClone(edited), "compare");
+    service.updateScene(moved.newId, structuredClone(edited));
     expect(service.getDocument(moved.newId)?.dirty).toBe(false);
   });
 
-  it("keeps forward edits dirty, even back to the saved content, until Undo, replay or a save", async () => {
+  it("is dirty exactly while the content differs from the saved content, forward edits included", async () => {
     const service = new DocumentService();
-    const saved = { name: "Saved", roughness: 0.5 };
+    const saved = { name: "Saved", roughness: 0.5, tags: ["stone"] };
     const project = createMockProjectService({ loadDocument: vi.fn(async () => structuredClone(saved)) });
     const id = await service.openDocument(project, { kind: "material", path: "assets/Test.material.hasset", label: "Material" });
     service.updateAssetDocument(id, { ...saved, roughness: 0.9 });
     expect(service.getDocument(id)?.dirty).toBe(true);
-    // Forward edits do not hash the document, so editing back stays dirty.
-    service.updateAssetDocument(id, structuredClone(saved));
-    expect(service.getDocument(id)?.dirty).toBe(true);
-    service.updateAssetDocument(id, { ...saved, roughness: 0.9 });
-    service.updateAssetDocument(id, structuredClone(saved), "compare");
+    // Typing the saved value back, in another key order, with an unset field: what Save would write is unchanged.
+    service.updateAssetDocument(id, { tags: ["stone"], roughness: 0.5, name: "Saved", note: undefined });
     expect(service.getDocument(id)?.dirty).toBe(false);
+    service.updateAssetDocument(id, { ...saved, tags: ["stone", "wet"] });
+    expect(service.getDocument(id)?.dirty).toBe(true);
     service.updateAssetDocument(id, { ...saved, roughness: 0.2 });
     service.markAllClean([{ ...service.getDocument(id)! }]);
     expect(service.getDocument(id)?.dirty).toBe(false);
-    service.updateAssetDocument(id, structuredClone(saved), "compare");
+    service.updateAssetDocument(id, structuredClone(saved));
     expect(service.getDocument(id)?.dirty).toBe(true);
   });
 

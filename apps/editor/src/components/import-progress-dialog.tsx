@@ -1,6 +1,5 @@
 import { Button } from "@haptic/ui/components/button";
-import { Dialog } from "@haptic/ui/components/dialog";
-import { ProgressDialogContent, ProgressDialogStatus } from "./progress-dialog-parts";
+import { ProgressDialog, ProgressDialogContent, ProgressDialogStatus } from "./progress-dialog-parts";
 
 export type ImportProgress = {
   /** Dialog title, such as `Importing` or `Converting`. */
@@ -44,7 +43,7 @@ export function ImportProgressDialog({ progress, onCancel }: ImportProgressDialo
         ? `${Math.round(value)}%`
         : null;
   return (
-    <Dialog open={progress !== null} onOpenChange={() => {}}>
+    <ProgressDialog open={progress !== null}>
       <ProgressDialogContent
         overlayClassName="data-closed:pointer-events-none"
         data-testid="importing-overlay"
@@ -70,6 +69,6 @@ export function ImportProgressDialog({ progress, onCancel }: ImportProgressDialo
           ) : null}
         />
       </ProgressDialogContent>
-    </Dialog>
+    </ProgressDialog>
   );
 }

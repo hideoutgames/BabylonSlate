@@ -357,6 +357,13 @@ Reading input works in any method, also in a class with no object, and sees this
 | `isKeyDown(key)` | Whether a key, mouse button, gamepad button or stick direction is held now, as an Input Action bound to it alone would be. Keys are named as the **Key** pins name them, such as `"Space"`, `"KeyW"`, `"MouseLeft"` or `"Gamepad1Button0"`. |
 | `getPressedKeys()` | The keys newly pressed this tick, in the order they were pressed, as **Event On Any Key Pressed** sees them. |
 
+### The screen in code
+
+| Function | Returns |
+| --- | --- |
+| `Engine.Camera.projectWorldToScreen(worldLocation)` | `{ screenPosition, behindCamera }`, as [Project World To Screen](class/project-world-to-screen.md). |
+| `Engine.Camera.deprojectScreenToWorld(screenPosition)` | `{ worldOrigin, worldDirection, worldLocation }`, as [Deproject Screen To World](class/deproject-screen-to-world.md). |
+
 ### Timers
 
 Where a node takes an **Event**, such as **Set Timer By Event**, its function takes a function: a method (`this.blink`) or an arrow function (`() => this.blink()`). It runs later as a call on this object, as the graph's custom event would:
@@ -426,7 +433,7 @@ In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the f
 Some nodes have no function, because code already has a way to do it or because they only make sense in a graph:
 
 - Flow control and events (**Branch**, loops, **Sequence**, **Gate**, **Switch On Tag** and the **Event** nodes) and the **Select** nodes: use `if`, `switch`, loops, `await`, `a ? b : c` and the class's methods, which Haptic calls for the Parent's events ([What each parent gives you](#what-each-parent-gives-you)).
-- Variables, function calls, **Make** and **Break** of plain values (vectors, rotators, colors, numbers), **Make Structure**, **Break Structure** and **Execute Script**: use fields, method calls, object literals, property access and code.
+- Variables, function calls, **Make** and **Break** of plain values (vectors, rotators, colors, numbers), **Make Structure**, **Break Structure**, **Set Structure Members** and **Execute Script**: use fields, method calls, object literals, property access, spread and code.
 - Nodes set up in the node's details rather than its pins, such as the Enum nodes, **Make Array**, **Make Map**, **Math Expression**, **Format String**, **Log** (use `this.log`), **Select By Tag**, **Read Data Entry**, a Scene's **Get Actor** and **Get Component**, **Get Component Ref** and the Timeline Clip and Timeline Proxy nodes. The Save Game field nodes are the exception: their functions take the field's name ([Save games in code](#save-games-in-code)). The Data Tree, Timeline Clip and Timeline Proxy nodes among them have no Code form: call them from a graph.
 - Nodes that write a variable passed by reference: the seeded **Random** nodes, the value tweens (**Tween Float** and the others that tween a variable; the actor, component and layout tweens are functions), **Assign Tag** and **Clear And Invalidate Timer By Handle** (call `clearTimerByHandle` and reset your handle).
 - **Play Slot Animation**, which ends in several outputs that one result cannot tell apart: play slot animations from a graph.

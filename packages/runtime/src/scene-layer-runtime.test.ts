@@ -26,7 +26,7 @@ import type { Actor } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
 import { createPlayBootCoordinator } from "./play-boot";
-import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
+import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
 // Counts the passes over Scene Layer documents; the real normalization still runs.
 vi.mock("@haptic/core", async (importOriginal) => {
@@ -2117,5 +2117,35 @@ describe("SceneLayer runtime compositor", () => {
         marginBottom: 0.04,
       },
     });
+  });
+});
+
+describe("Create Scene Layer", () => {
+  it("finishes with an invalid layer, and no error, when the layer's actor removes it in its own Begin Play", async () => {
+    const registry = createDefaultNodeRegistry();
+    // Splash, the layer's one actor: Begin Play > Remove Scene Layer (Get Owning Scene Layer).
+    const splash = compileClassScript({ registry, classId: "Splash", parentClassId: "SceneLayerActor", graph: { id: "event-graph", kind: "event",
+      nodes: [graphNode(registry, "begin", "flow.event.beginPlay"), graphNode(registry, "owning", "scene-layer.getOwningSceneLayer"),
+        graphNode(registry, "remove", "scene-layer.remove")],
+      edges: [wire("begin", "execOut", "remove", "execIn"), wire("owning", "out", "remove", "layer")] } });
+    // Menu: Begin Play > Create Scene Layer > Print (Is Valid of the new layer).
+    const menu = compileClassScript({ registry, classId: "Menu", graph: { id: "event-graph", kind: "event",
+      nodes: [graphNode(registry, "begin", "flow.event.beginPlay"),
+        graphNode(registry, "create", "scene-layer.create", { "default:asset": "splash", "default:zOrder": 0 }),
+        graphNode(registry, "valid", "actor.isValid"), graphNode(registry, "print", "debug.print")],
+      edges: [wire("begin", "execOut", "create", "execIn"), wire("create", "execOut", "print", "execIn"),
+        wire("create", "out", "valid", "target"), wire("valid", "out", "print", "value")] } });
+    const scenario = await startGraphScenario({
+      scripts: [menu, splash],
+      actors: [createActor("menu", "Menu", { classId: "Menu" })],
+      runtime: { sceneLayerLibrary: { splash: { ...createDefaultSceneLayer(), name: "Splash", actors: [createActor("splash", "Splash", { classId: "Splash" })] } } },
+    });
+    await scenario.tick(3);
+    try {
+      expect(scenario.commands.flatMap((command) => command.type === "print" ? [command.message] : [])).toEqual(["false"]);
+      expect(scenario.diagnostics()).toEqual([]);
+      expect(scenario.runtime.getWorld().getSceneLayers()).toEqual([]);
+      expect(scenario.runtime.getWorld().getActors().filter((actor) => actor.sceneLayerId)).toEqual([]);
+    } finally { scenario.stop(); }
   });
 });

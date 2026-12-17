@@ -248,7 +248,10 @@ describe("ranges", () => {
     expect(isInRange("int", 3, 5, 2)).toBe(true);
     expect(lerpFloatRange(2, 4, 0.5)).toBe(3);
     expect(lerpFloatRange(2, 4, 2)).toBe(6);
-    expect(lerpFloatRange(4, 2, 0)).toBe(2);
+    expect(lerpFloatRange(4, 2, 0)).toBe(4);
+    expect(lerpFloatRange(4, 2, 0.25)).toBe(3.5);
+    expect(mapFloatRange(75, 0, 100, 1, 0, false)).toBe(0.25);
+    expect(mapFloatRange(25, 100, 0, 0, 1, false)).toBe(0.75);
     expect(mapFloatRange(15, 0, 10, 100, 200, false)).toBe(250);
     expect(mapFloatRange(15, 0, 10, 100, 200, true)).toBe(200);
     expect(mapFloatRange(15, 3, 3, 100, 200, false)).toBe(100);

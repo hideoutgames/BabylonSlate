@@ -23,3 +23,4 @@ Builds a rotator from pitch, yaw and roll angles in degrees.
 ## Notes
 
 - Pitch turns about the X axis, Yaw about the vertical Y axis and Roll about the Z axis.
+- The turns apply in the order Yaw, Pitch, Roll, each about the axes the earlier turns left (Y, then X, then Z). Changing one angle can therefore move where the others point.

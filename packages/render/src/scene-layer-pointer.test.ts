@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
+import type { OverlayPointerHit } from "@haptic/core";
 import {
   applyOverlayPointer,
   createOverlayPointerState,
+  releaseOverlayPointers,
+  type OverlayPointerDispatch,
 } from "./scene-layer-pointer";
+
+const hit = (actorGuid: string): OverlayPointerHit => ({ layerId: "hud", actorGuid, hitTest: "block", hasButton: true });
+const names = (events: readonly OverlayPointerDispatch[]) => events.map((event) => `${event.actorGuid}:${event.event}`);
 
 describe("applyOverlayPointer", () => {
   it("emits enter/leave on move and click on press/release of the same actor", () => {
@@ -117,5 +123,46 @@ describe("applyOverlayPointer", () => {
     expect(applyOverlayPointer(state, "cancel", [])).toEqual([
       { layerId: "hud", actorGuid: "ok", event: "onPressEnd" },
     ]);
+  });
+
+  it("keeps each pointer's hover and press on two buttons apart", () => {
+    // Finger 1 holds Jump; finger 2 taps Pause.
+    const state = createOverlayPointerState();
+    expect(names(applyOverlayPointer(state, "down", [hit("jump")], 1))).toEqual(["jump:onMouseEnter", "jump:onPressStart"]);
+    expect(names(applyOverlayPointer(state, "down", [hit("pause")], 2))).toEqual(["pause:onMouseEnter", "pause:onPressStart"]);
+    expect(names(applyOverlayPointer(state, "up", [hit("pause")], 2))).toEqual(["pause:onPressEnd", "pause:onClick"]);
+    // Finger 1 slides off Jump: it leaves, still held, as one pointer does; Pause is untouched.
+    expect(names(applyOverlayPointer(state, "move", [], 1))).toEqual(["jump:onMouseLeave"]);
+    expect(names(applyOverlayPointer(state, "move", [hit("jump")], 1))).toEqual(["jump:onMouseEnter"]);
+    expect(names(applyOverlayPointer(state, "up", [hit("jump")], 1))).toEqual(["jump:onPressEnd", "jump:onClick"]);
+  });
+
+  it("holds one button while any pointer presses it, starting on the first and ending and clicking once on the last", () => {
+    const state = createOverlayPointerState();
+    expect(names(applyOverlayPointer(state, "down", [hit("jump")], 1))).toEqual(["jump:onMouseEnter", "jump:onPressStart"]);
+    expect(names(applyOverlayPointer(state, "down", [hit("jump")], 2))).toEqual([]);
+    expect(names(applyOverlayPointer(state, "up", [hit("jump")], 1))).toEqual([]);
+    expect(names(applyOverlayPointer(state, "move", [], 1))).toEqual([]);
+    expect(names(applyOverlayPointer(state, "up", [hit("jump")], 2))).toEqual(["jump:onPressEnd", "jump:onClick"]);
+    expect(names(applyOverlayPointer(state, "move", [], 2))).toEqual(["jump:onMouseLeave"]);
+  });
+
+  it("gives no Click when the last pointer holding a button lifts off it, though an earlier one lifted over it", () => {
+    const state = createOverlayPointerState();
+    applyOverlayPointer(state, "down", [hit("jump")], 1);
+    applyOverlayPointer(state, "down", [hit("jump")], 2);
+    expect(names(applyOverlayPointer(state, "up", [hit("jump")], 1))).toEqual([]);
+    expect(names(applyOverlayPointer(state, "up", [], 2))).toEqual(["jump:onPressEnd"]);
+  });
+
+  it("cancels only the cancelled pointer's press, and releases every pointer's hover and press once on reset", () => {
+    const state = createOverlayPointerState();
+    applyOverlayPointer(state, "move", [hit("menu")], 1);
+    applyOverlayPointer(state, "down", [hit("jump")], 7);
+    applyOverlayPointer(state, "down", [hit("fire")], 8);
+    expect(names(applyOverlayPointer(state, "cancel", [], 8))).toEqual(["fire:onPressEnd"]);
+    applyOverlayPointer(state, "down", [hit("menu")], 9);
+    expect(names(releaseOverlayPointers(state))).toEqual(["jump:onPressEnd", "menu:onPressEnd", "jump:onMouseLeave", "fire:onMouseLeave", "menu:onMouseLeave"]);
+    expect(names(releaseOverlayPointers(state))).toEqual([]);
   });
 });

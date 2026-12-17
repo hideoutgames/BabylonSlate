@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { RandomStream, drawSeeded, type RandomSeed } from "@haptic/core";
+import { RandomStream, createActor, drawSeeded, type RandomSeed } from "@haptic/core";
 import { Actor } from "@haptic/object-model";
 import { compileGraph, ENGINE_SEED_STRUCT_ID, ENGINE_STRUCTS, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { ScriptHost } from "./script-host";
-import { graphNode, wire } from "./testing/graph-scenario";
+import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
 const registry = createDefaultNodeRegistry();
 const SEED_ROW = { typeId: "struct", typeClassId: ENGINE_SEED_STRUCT_ID };
@@ -139,5 +139,55 @@ describe("Global randomization seed", () => {
     const expected = new RandomStream("9").next() % 3;
     expect(run("Pick")).toEqual({ Item: ["a", "b", "c"][expected], Index: expected, Seed: { Seed: "9", Step: 1 } });
     expect(errors).toEqual([]);
+  });
+});
+
+describe("Random Array Item read by several nodes", () => {
+  it("gives every node one draw's Item and Index, draws again each loop iteration, and takes one Step per draw", async () => {
+    const nodes: GraphNode[] = [
+      graphNode(registry, "begin", "flow.event.beginPlay"),
+      graphNode(registry, "loop", "flow.forLoop", { "default:firstIndex": 1, "default:lastIndex": 12 }),
+      graphNode(registry, "names", "array.make", { count: 4, itemType: { kind: "string" }, "default:item0": "a", "default:item1": "b", "default:item2": "c", "default:item3": "d" }),
+      graphNode(registry, "pick", "random.arrayItem"),
+      graphNode(registry, "seed", "variables.get", self("Loot", "struct", ENGINE_SEED_STRUCT_ID)),
+      graphNode(registry, "seeded", "random.seededArrayItem"),
+      graphNode(registry, "global", "random.getGlobalSeed"),
+      graphNode(registry, "steps", "random.getStepCount"),
+    ];
+    const edges: GraphEdge[] = [
+      wire("begin", "execOut", "loop", "execIn"),
+      wire("names", "out", "pick", "array"), wire("names", "out", "seeded", "array"), wire("seed", "value", "seeded", "seed"),
+      wire("seed", "value", "steps", "seed"),
+    ];
+    // Each loop iteration prints the plain Item, then its Index, then the Seeded Item and Index, each from its own Print.
+    let previous: [string, string] = ["loop", "loopBody"];
+    const print = (id: string, source: string, pinId: string, after = previous) => {
+      nodes.push(graphNode(registry, id, "debug.print"));
+      edges.push(wire(after[0], after[1], id, "execIn"), wire(source, pinId, id, "value"));
+      previous = [id, "execOut"];
+    };
+    print("item", "pick", "item");
+    print("index", "pick", "index");
+    print("seededItem", "seeded", "item");
+    print("seededIndex", "seeded", "index");
+    print("globalStep", "global", "seed", ["loop", "completed"]);
+    print("seededStep", "steps", "step");
+    const graph: LogicGraph = { id: "event-graph", kind: "event", nodes, edges };
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Probe", graph, variables: [{ name: "Loot", type: "struct", typeClassId: ENGINE_SEED_STRUCT_ID, defaultValue: { Seed: "loot", Step: 0 } }] as never })],
+      actors: [createActor("probe", "Probe", { classId: "Probe" })],
+      seed: 5,
+    });
+    scenario.stop();
+    const printed = scenario.commands.flatMap((command) => command.type === "print" ? [command.message] : []);
+
+    const rows = Array.from({ length: 12 }, (_, iteration) => printed.slice(iteration * 4, iteration * 4 + 4));
+    const names = ["a", "b", "c", "d"];
+    expect(rows.filter(([item, index]) => item !== names[Number(index)])).toEqual([]);
+    expect(rows.filter(([, , item, index]) => item !== names[Number(index)])).toEqual([]);
+    // Twelve iterations are twelve draws, not one draw kept for the whole event.
+    expect(new Set(rows.map(([item]) => item)).size).toBeGreaterThan(1);
+    expect(new Set(rows.map(([, , item]) => item)).size).toBeGreaterThan(1);
+    expect(printed.slice(48)).toEqual([expect.stringMatching(/Step: 12\b/), "12"]);
   });
 });

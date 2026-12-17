@@ -180,12 +180,14 @@ describe("countMemberReferences for other kinds", () => {
       node("break", "struct.break", { structGuid: "s1" }),
       node("make-out", "struct.make", { structGuid: "s1", "default:out__arg": 3 }),
       node("make-other", "struct.make", { structGuid: "s2" }),
+      node("set", "struct.setMembers", { structGuid: "s1", "default:Mana": 0 }),
       node("src", "math.add", {}),
     ],
     edges: [
       { id: "e1", source: "src", target: "make", sourceHandle: "out", targetHandle: "Health" },
       { id: "e2", source: "break", target: "src", sourceHandle: "Armor", targetHandle: "a" },
       { id: "e3", source: "src", target: "make-other", sourceHandle: "out", targetHandle: "Speed" },
+      { id: "e4", source: "src", target: "set", sourceHandle: "out", targetHandle: "Stamina" },
     ],
   });
   const enumUser = doc("Enum User", {
@@ -250,6 +252,8 @@ describe("countMemberReferences for other kinds", () => {
     ["a wired Break field", { kind: "structField", structGuid: "s1", fieldName: "Armor" }, [structUser], 1],
     ["a field named like a fixed pin, by its default", { kind: "structField", structGuid: "s1", fieldName: "out" }, [structUser], 1],
     ["an unwired field of that Structure", { kind: "structField", structGuid: "s1", fieldName: "Speed" }, [structUser], 0],
+    ["a typed Set Members field", { kind: "structField", structGuid: "s1", fieldName: "Mana" }, [structUser], 1],
+    ["a wired Set Members field", { kind: "structField", structGuid: "s1", fieldName: "Stamina" }, [structUser], 1],
     ["an Enum value on Make Enum", { kind: "enumMember", enumGuid: "e1", memberName: "Red" }, [enumUser], 1],
     ["a wired Switch case", { kind: "enumMember", enumGuid: "e1", memberName: "Green" }, [enumUser], 1],
     ["a pin default and a variable default", { kind: "enumMember", enumGuid: "e1", memberName: "Blue" }, [enumUser], 2],

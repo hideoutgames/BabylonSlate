@@ -30,6 +30,10 @@ import {
   REROUTE_NODE_TYPE,
   pinDefaultPropertyKey,
   type GraphPin,
+  ENUM_TYPED_NODE_IDS,
+  enumTypedNodeTitle,
+  STRUCT_TYPED_NODE_IDS,
+  structTypedNodeTitle,
 } from "@haptic/scripting";
 import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
 import {
@@ -124,6 +128,7 @@ export function shouldRegeneratePins(typeId: string): boolean {
   if (typeId.startsWith("tween.")) return true;
   if (typeId === "debug.executeScript") return true;
   if (isInputEvent(typeId)) return true;
+  if (typeId === "input.getAxisValue") return true;
   if (SELF_ACTOR_NODE_IDS.has(typeId)) return true;
   // Signature pins of Event Dispatcher nodes and Create Event follow their `pins` rows.
   if (isDispatcherNodeType(typeId) || typeId === CREATE_EVENT_NODE_TYPE_ID) return true;
@@ -156,14 +161,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === TIMELINE_GET_CLIP_NODE_ID ||
     typeId === TIMELINE_CREATE_CLIP_NODE_ID ||
     isTimelineProxyPickerNode(typeId) ||
-    typeId === "struct.make" ||
-    typeId === "struct.break" ||
-    typeId === "enum.make" ||
-    typeId === "enum.equals" ||
-    typeId === "enum.notEquals" ||
-    typeId === "enum.toString" ||
-    typeId === "enum.switch" ||
-    typeId === "enum.select" ||
+    STRUCT_TYPED_NODE_IDS.has(typeId) ||
+    ENUM_TYPED_NODE_IDS.has(typeId) ||
     typeId === "string.format" ||
     typeId === "flow.sequence" ||
     typeId === "flow.switchInt" ||
@@ -516,33 +515,7 @@ function timelineFromAssetPinProperties(
 }
 
 function isEnumCatalogType(typeId: string): boolean {
-  return (
-    typeId === "enum.make" ||
-    typeId === "enum.equals" ||
-    typeId === "enum.notEquals" ||
-    typeId === "enum.toString" ||
-    typeId === "enum.switch" ||
-    typeId === "enum.select"
-  );
-}
-
-function enumNodeTitle(typeId: string, enumName: string): string {
-  switch (typeId) {
-    case "enum.make":
-      return `Make ${enumName}`;
-    case "enum.equals":
-      return `Equal ${enumName}`;
-    case "enum.notEquals":
-      return `Not Equal ${enumName}`;
-    case "enum.toString":
-      return `${enumName} to String`;
-    case "enum.switch":
-      return `Switch On ${enumName}`;
-    case "enum.select":
-      return `Select ${enumName}`;
-    default:
-      return enumName;
-  }
+  return ENUM_TYPED_NODE_IDS.has(typeId);
 }
 
 export function dataLiteralEntry(nodeId: string, properties: Record<string, unknown>) {
@@ -600,7 +573,7 @@ export function applyStructEnumSchema(
       }
     }
   }
-  if (typeId === "struct.make" || typeId === "struct.break") {
+  if (STRUCT_TYPED_NODE_IDS.has(typeId)) {
     const guid =
       typeof properties.structGuid === "string"
         ? properties.structGuid.trim()
@@ -608,7 +581,7 @@ export function applyStructEnumSchema(
     const schema = guid ? options?.structs?.[guid] : undefined;
     if (schema) {
       properties.fields = schema.fields;
-      properties.title = `${typeId === "struct.make" ? "Make" : "Break"} ${schema.name}${options?.dataDefinitions?.[guid] ? " Data" : ""}`;
+      properties.title = structTypedNodeTitle(typeId, `${schema.name}${options?.dataDefinitions?.[guid] ? " Data" : ""}`);
     }
   }
   if (isEnumCatalogType(typeId)) {
@@ -621,7 +594,7 @@ export function applyStructEnumSchema(
     const schema = guid ? options?.enums?.[guid] : undefined;
     if (schema) {
       properties.members = schema.members;
-      properties.title = enumNodeTitle(typeId, schema.name);
+      properties.title = enumTypedNodeTitle(typeId, schema.name);
       if (typeId === "enum.make") {
         const current =
           typeof properties.value === "string" ? properties.value : "";
@@ -724,8 +697,7 @@ export function hydratedNodeTitle(
     (typeId === "flow.event.call" ||
       typeId === "flow.event.callParent" ||
       isInputEvent(typeId) ||
-      typeId === "struct.make" ||
-      typeId === "struct.break" ||
+      STRUCT_TYPED_NODE_IDS.has(typeId) ||
       isDataGraphNode(typeId) ||
       isEnumCatalogType(typeId) ||
       SAVE_FIELD_NODE_TYPE_IDS.has(typeId))
@@ -742,6 +714,14 @@ export function refreshInputEvent(
   graph: SerializedGraph,
   nodeId: string,
 ) {
+  if (typeId === "input.getAxisValue") {
+    // Get Input Axis Value's Value follows its unwired Input Axis's dimensions, as Event Input Axis's does.
+    if (graph.edges.some((edge) => edge.target === nodeId && edge.targetHandle === "input")) return;
+    const input = data["default:input"] as { Asset?: string } | undefined;
+    const asset = options?.inputAssets?.find((entry) => entry.guid === input?.Asset && entry.type === "InputAxis");
+    if (asset) data.valueType = asset.valueType;
+    return;
+  }
   if (!isInputEvent(typeId)) return;
   const action = typeId === "input.actionEvent";
   const wired = graph.edges.some((edge) => edge.target === nodeId && edge.targetHandle === "binding");

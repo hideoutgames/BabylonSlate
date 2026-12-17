@@ -115,7 +115,8 @@ export function emitFlowSwitch(
     s,
     node,
     ctx.input(meta.valuePin),
-    wiredCases.map((pin) => {
+    // A listed case never falls to Default, wired or not; without Default only the wired ones matter.
+    (defaultTargets.length > 0 ? cases : wiredCases).map((pin) => {
       const raw = flowSwitchCaseValueFromPinId(pin.id) ?? pin.name;
       return {
         pinId: pin.id,
@@ -237,12 +238,15 @@ export function emitStructuredFlow(
       emitBody(s, `    }`, anchor);
       emitBody(s, `  }`, anchor);
     } else if (meta.kind === "forEach") {
-      const arrayExpr = ctx.input(meta.arrayPin);
+      const arrayExpr = meta.items
+        ? (ctx.poolConstant?.(JSON.stringify(meta.items(node.properties))) ?? JSON.stringify(meta.items(node.properties)))
+        : ctx.input(meta.arrayPin);
       const elementSlot = ctx.output(meta.elementPin);
       const element = elementRead(s, node, meta.elementPin);
       const source = `__src_${jsIdent(node.id)}`;
       const iter = `__i_${jsIdent(node.id)}`;
-      const readOnly = isLoopBodyReadOnlyFor(s, node, meta.loopBodyPin, meta.arrayPin);
+      // A fixed list is a module constant nothing in the body can change.
+      const readOnly = meta.items !== undefined || isLoopBodyReadOnlyFor(s, node, meta.loopBodyPin, meta.arrayPin);
       emitBody(s, `  {`, anchor);
       emitBody(s, `    const ${source} = ${arrayExpr};`, anchor);
       if (readOnly) {
