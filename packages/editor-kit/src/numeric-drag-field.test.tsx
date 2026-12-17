@@ -396,13 +396,31 @@ describe("NumericDragField", () => {
 
   it("keeps out-of-range text as a draft and explains clamping on blur", () => {
     const onChange = vi.fn();
-    render(<NumericDragField value={1} min={0.001} onChange={onChange} data-testid="field" />);
+    function ClampedField() {
+      const [value, setValue] = useState(1);
+      return <NumericDragField value={value} min={0.001} onChange={(next) => { setValue(next); onChange(next); }} data-testid="field" />;
+    }
+    render(<ClampedField />);
     const input = screen.getByTestId("field");
     fireEvent.change(input, { target: { value: "0" } });
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.blur(input);
     expect(onChange).toHaveBeenLastCalledWith(0.001);
     expect(screen.getByRole("status").textContent).toContain("0.001");
+  });
+
+  it("keeps the clamping note while the field shows the adjusted value and drops it when the value changes elsewhere", () => {
+    const view = render(<NumericDragField value={2} min={0} onChange={() => {}} data-testid="field" />);
+    const input = screen.getByTestId("field");
+    fireEvent.change(input, { target: { value: "-1" } });
+    fireEvent.blur(input);
+    view.rerender(<NumericDragField value={0} min={0} onChange={() => {}} data-testid="field" />);
+    // Saving or re-rendering the same value keeps the note about the last commit.
+    view.rerender(<NumericDragField value={0} min={0} onChange={() => {}} data-testid="field" />);
+    expect(screen.getByRole("status").textContent).toBe("Adjusted to 0 to stay within the allowed range.");
+    // Undo or another selection shows a value the note no longer describes.
+    view.rerender(<NumericDragField value={2} min={0} onChange={() => {}} data-testid="field" />);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("selects the value on tap so typing overwrites it", async () => {

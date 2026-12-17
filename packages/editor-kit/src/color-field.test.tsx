@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -117,16 +118,21 @@ describe("ColorField", () => {
     );
     expect(screen.queryByTestId("tint-alpha")).toBeNull();
 
-    rerender(
-      <ColorField
-        value={[1, 0, 0]}
-        onChange={() => {}}
-        alpha={0.5}
-        onAlphaChange={onAlphaChange}
-        aria-label="Tint"
-        data-testid="tint"
-      />,
-    );
+    // A host that stores the alpha it is given, as every real one does: the adjustment note describes the stored value.
+    function Host() {
+      const [alpha, setAlpha] = useState(0.5);
+      return (
+        <ColorField
+          value={[1, 0, 0]}
+          onChange={() => {}}
+          alpha={alpha}
+          onAlphaChange={(next) => { onAlphaChange(next); setAlpha(next); }}
+          aria-label="Tint"
+          data-testid="tint"
+        />
+      );
+    }
+    rerender(<Host />);
     const alpha = screen.getByRole("textbox", { name: "Tint Alpha" }) as HTMLInputElement;
     expect(alpha.value).toBe("0.5");
     fireEvent.change(alpha, { target: { value: "2" } });

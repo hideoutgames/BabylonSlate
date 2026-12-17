@@ -114,6 +114,10 @@ import {
   type IndexedAsset,
   type ProjectTreeFile,
   type OwnAssetWrite,
+  type OwnAssetSetChange,
+  isProjectFolderRoot,
+  snapshotIndexedMtimes,
+  type AssetMtimeMap,
   INCOMPLETE_PROJECT_MANIFEST,
   isCompleteProjectManifest,
   readProjectManifest,
@@ -128,7 +132,7 @@ import {
   SEARCH_CATALOG_CLASS_IDS,
   searchNodeTitles,
 } from "../lib/search-catalog";
-import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
+import { isPluginDocumentReadOnly, pluginRootId } from "../lib/plugin-ui";
 import { requestProjectThumbnails } from "../lib/model-thumbnail-queue";
 import {
   normalizeProjectFolderName,
@@ -157,6 +161,7 @@ import {
   createInputAssets,
   openOwnedDocumentsProject,
   projectFolderIsEmpty,
+  scaffoldBasic2D,
   scaffoldFeatureTest,
   scaffoldKenneyMannequinEmpty,
   scaffoldOwnedProject,
@@ -174,6 +179,7 @@ import {
   clearDeletedAssetReferences,
   renameAsset,
   replaceClassReferencesBeforeDelete,
+  rewriteAssetDocuments,
   type ReferenceRepairHost,
 } from "./project-reference-repair";
 
@@ -261,6 +267,7 @@ export class ProjectService {
   /** Engine Extensions' storage, for the roots of engine gameplay extensions. */
   private engineExtensionStorage: ProjectStorage | null = null;
   private readonly ownWriteListeners = new Set<(write: OwnAssetWrite) => void>();
+  private readonly ownSetChangeListeners = new Set<(change: OwnAssetSetChange) => void>();
   private readonly diagnostics: string[] = [];
   private readonly diagnosticListeners = new Set<(line: string) => void>();
   /** `<path>\n<componentId>` of each unreadable Landscape already reported. */
@@ -364,7 +371,7 @@ export class ProjectService {
       syncContentRoots: async (extensions) => {
         const registry = this.assetRegistry;
         if (!registry) return;
-        await this.mountExtensionContent(registry, extensions);
+        await this.reportingOwnAssetSetChange(() => this.mountExtensionContent(registry, extensions));
         this.emitRegistryChange();
       },
       // Graph nodes join the editor's one node registry, which compile, validation and Add Node read.
@@ -394,7 +401,7 @@ export class ProjectService {
       "createFromTemplate", "openListedProject", "closeProject",
       "updateListedProject", "reconnect", "loadCurrentProject", "syncPlugins", "applyPluginOverrides",
       "createProjectPlugin", "deleteProjectPlugin", "importPlugin", "remountRegistry",
-      "replaceClassReferencesBeforeDelete", "clearDeletedAssetReferences", "renameAsset", "saveDocument",
+      "replaceClassReferencesBeforeDelete", "rewriteAssetDocuments", "clearDeletedAssetReferences", "renameAsset", "saveDocument",
       "writeSceneNavmeshChunk", "writeSceneAudioReverbChunk", "writeAudioClipChunk",
       "removeAudioClipChunk", "saveProject", "saveLayouts", "saveUnsavedAssets",
     ]);
@@ -620,6 +627,65 @@ export class ProjectService {
     for (const listener of this.ownWriteListeners) listener(write);
   };
 
+  /**
+   * Assets of the project folder the editor itself added to or removed from the
+   * catalog: the registry's create, import, duplicate, copy, move and delete,
+   * and the plugin and extension roots it mounted, unmounted or rewrote
+   * (enable, disable, import, delete), so the editor does not report them as
+   * external changes.
+   */
+  onOwnAssetSetChange(listener: (change: OwnAssetSetChange) => void): () => void {
+    this.ownSetChangeListeners.add(listener);
+    return () => {
+      this.ownSetChangeListeners.delete(listener);
+    };
+  }
+
+  private readonly reportOwnAssetSetChange = (change: OwnAssetSetChange): void => {
+    for (const listener of this.ownSetChangeListeners) listener(change);
+  };
+
+  /** The indexed mtimes of each mounted plugin and extension root in the project folder. */
+  private contentRootMtimes(): Map<string, AssetMtimeMap> {
+    const registry = this.assetRegistry;
+    const out = new Map<string, AssetMtimeMap>();
+    for (const root of registry?.listRoots() ?? []) {
+      if (root.kind === "project" || !isProjectFolderRoot(root)) continue;
+      out.set(root.id, snapshotIndexedMtimes(registry!.list({ rootId: root.id })));
+    }
+    return out;
+  }
+
+  /**
+   * Runs an editor operation that mounts or unmounts content roots and reports
+   * the assets of the roots it mounted or unmounted, and of `rewritten` roots
+   * whose files it replaced. Only those: a plugin sync rescans every enabled
+   * root, and a change made outside the editor to another root stays for the
+   * next rescan to report.
+   */
+  private async reportingOwnAssetSetChange<T>(
+    operation: () => Promise<T>,
+    rewritten: (result: T) => readonly string[] = () => [],
+  ): Promise<T> {
+    const before = this.contentRootMtimes();
+    const roots = new Set<string>();
+    try {
+      const result = await operation();
+      for (const rootId of rewritten(result)) roots.add(rootId);
+      return result;
+    } finally {
+      const after = this.contentRootMtimes();
+      for (const rootId of before.keys()) if (!after.has(rootId)) roots.add(rootId);
+      for (const rootId of after.keys()) if (!before.has(rootId)) roots.add(rootId);
+      const change: OwnAssetSetChange = { added: {}, removed: {} };
+      for (const rootId of roots) {
+        Object.assign(change.removed, before.get(rootId));
+        Object.assign(change.added, after.get(rootId));
+      }
+      if (Object.keys(change.added).length > 0 || Object.keys(change.removed).length > 0) this.reportOwnAssetSetChange(change);
+    }
+  }
+
   async retryTextureEncoding(
     guid: string,
     options?: { maxDimension?: number; force?: boolean; usage?: string },
@@ -784,7 +850,8 @@ export class ProjectService {
 
   /** Rediscovers plugins over the current engine plugin storage, after the bundled catalog loads again. */
   async reloadEnginePlugins(): Promise<void> {
-    await this.projectPlugins.sync();
+    // A project plugin that needs a bundled one mounts with it.
+    await this.reportingOwnAssetSetChange(() => this.projectPlugins.sync());
     this.emitRegistryChange();
   }
 
@@ -1241,6 +1308,7 @@ export class ProjectService {
       maxDimension,
     });
     registry.setOwnWriteListener(this.reportOwnAssetWrite);
+    registry.setOwnSetChangeListener(this.reportOwnAssetSetChange);
     registry.setCreatedTextureListener(({ header }) => this.textures.noteCreatedTexture(header));
     // A remount reports only conflicts the previous catalog did not have.
     const reportedConflicts = new Set((this.assetRegistry?.listGuidConflicts() ?? []).map((conflict) => conflict.path));
@@ -1304,15 +1372,15 @@ export class ProjectService {
   async applyPluginOverrides(
     overrides: Record<string, PluginEnableOverride>,
   ): Promise<void> {
-    return this.projectPlugins.applyOverrides(overrides);
+    return this.reportingOwnAssetSetChange(() => this.projectPlugins.applyOverrides(overrides));
   }
 
   async createProjectPlugin(displayName: string): Promise<PluginDescriptor> {
-    return this.projectPlugins.create(displayName);
+    return this.reportingOwnAssetSetChange(() => this.projectPlugins.create(displayName));
   }
 
   async deleteProjectPlugin(guid: string): Promise<void> {
-    return this.projectPlugins.delete(guid);
+    return this.reportingOwnAssetSetChange(() => this.projectPlugins.delete(guid));
   }
 
   async exportPlugin(guid: string): Promise<Uint8Array> {
@@ -1324,7 +1392,11 @@ export class ProjectService {
     decision?: "keep" | "replace",
     options?: PluginImportOptions,
   ): Promise<PluginImportResult> {
-    return this.projectPlugins.import(bytes, decision, options);
+    // A replace rewrites a mounted plugin's files in place.
+    return this.reportingOwnAssetSetChange(
+      () => this.projectPlugins.import(bytes, decision, options),
+      (result) => result.status === "imported" ? [pluginRootId(result.descriptor.pluginGuid)] : [],
+    );
   }
 
   private storageForPath(path: string): ProjectStorage {
@@ -1396,6 +1468,15 @@ export class ProjectService {
     },
   ): Promise<void> {
     return replaceClassReferencesBeforeDelete(this.referenceRepairHost(), replacements, deletingGuids, onProgress, options);
+  }
+
+  /** Rewrite stored assets together or not at all; see `rewriteAssetDocuments` in `project-reference-repair.ts`. */
+  async rewriteAssetDocuments(
+    guids: Iterable<string>,
+    rewrite: Parameters<typeof rewriteAssetDocuments>[2],
+    options?: Parameters<typeof rewriteAssetDocuments>[3],
+  ): Promise<string[]> {
+    return rewriteAssetDocuments(this.referenceRepairHost(), guids, rewrite, options);
   }
 
   /** Rename a Class and its name-based referrers as one recoverable file operation. */
@@ -1509,6 +1590,10 @@ export class ProjectService {
       progress?.advance();
       // FeatureTest pins import scale so the workload ignores Engine Settings.
       await scaffoldKenneyMannequinEmpty(this.starterHost(), document, kind === "feature-test" ? 1 : undefined);
+      progress?.advance();
+    }
+    if (kind === "2d") {
+      await scaffoldBasic2D(this.starterHost(), document);
       progress?.advance();
     }
     if (kind === "feature-test") {

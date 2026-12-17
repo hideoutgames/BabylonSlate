@@ -203,8 +203,8 @@ describe("material dock catalog", () => {
     );
   });
 
-  it("opens a Material Instance on its Preview with the Inspector beside it", () => {
-    expect(listDockWindows("material-instance").map((entry) => entry.title)).toEqual(["Preview", "Inspector"]);
+  it("opens a Material Instance on its Preview with the Inspector beside it and Compiler Results below", () => {
+    expect(listDockWindows("material-instance").map((entry) => entry.title)).toEqual(["Preview", "Inspector", "Compiler Results"]);
     expect(primaryDockPanel("material-instance")).toBe("material-instance-preview");
   });
 

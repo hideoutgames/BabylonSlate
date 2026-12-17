@@ -31,7 +31,10 @@ import { withInheritedOverrides } from "./component-overrides";
 
 export const PREFAB_ROOT_ID = "prefab-root";
 
-/** The starter box of a 3D prefab or Class; 2D scenes and Scene Layers start with no components. */
+/**
+ * What New Asset authors on a new Prefab or world Actor Class: the box in 3D, nothing in a 2D scene or Scene Layer.
+ * Only creation uses it; a Class that never authored components has none anywhere, as Play spawns none.
+ */
 export function defaultPrefabComponents(viewportMode: ViewportMode = "3d"): SerializedComponent[] {
   return viewportMode === "2d" ? [] : [createMeshComponent("prefab-mesh", "box")];
 }
@@ -55,15 +58,11 @@ export function authoredPrefabComponents(
   return graph && Array.isArray(graph.components) ? graph.components : undefined;
 }
 
-/**
- * Authored list when present (including empty); otherwise the default mesh,
- * which a 2D or SceneLayerActor Class (`viewportMode: "2d"`) does not get.
- */
+/** The authored list, or none for a graph that never authored components: what Play spawns and placement copies. */
 export function prefabComponentsFromGraph(
   graph: { components?: SerializedComponent[] } | null | undefined,
-  viewportMode: ViewportMode = "3d",
 ): SerializedComponent[] {
-  return authoredPrefabComponents(graph) ?? defaultPrefabComponents(viewportMode);
+  return authoredPrefabComponents(graph) ?? [];
 }
 
 export type PrefabComponentView = SerializedComponent & {

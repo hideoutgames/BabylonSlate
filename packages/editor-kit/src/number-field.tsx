@@ -74,10 +74,13 @@ export function NumberField({
   ...props
 }: NumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{
+  const [storedFeedback, setFeedback] = useState<{
     message: string;
     invalid: boolean;
+    /** The value an adjustment note describes; the note shows only while the field shows it. */
+    value?: number;
   } | null>(null);
+  const feedback = storedFeedback && (storedFeedback.value === undefined || storedFeedback.value === value) ? storedFeedback : null;
   const feedbackId = useId();
   const baselineRef = useRef(value);
   const cancelledRef = useRef(false);
@@ -116,9 +119,10 @@ export function NumberField({
       setFeedback({
         message: `Adjusted to ${next} to stay within the allowed range.`,
         invalid: false,
+        value: next,
       });
     else if (integer && draft !== null && parseExact(draft) !== next)
-      setFeedback({ message: `Rounded to ${next}; only whole numbers are allowed.`, invalid: false });
+      setFeedback({ message: `Rounded to ${next}; only whole numbers are allowed.`, invalid: false, value: next });
     if (next !== value) onChange(next);
     return next;
   };

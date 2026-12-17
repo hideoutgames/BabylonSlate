@@ -12,11 +12,13 @@
  */
 import type { AssetRegistry, IndexedAsset } from "@haptic/assets";
 import { walkAncestry } from "@haptic/editor-kit";
-import { classIdFromClassAsset } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { defaultNodeRegistry } from "./graph-hydration";
 import {
   countMemberReferences,
+  documentsScanOptions,
   isDocumentLocalTarget,
+  rewriteEnumMemberValues,
   referenceTargetClassId,
   type MemberReferenceDocument,
   type MemberReferenceOptions,
@@ -47,8 +49,16 @@ export type MemberReferenceScanInput = {
    * project-wide setting rather than to the asset (Save Game fields).
    */
   includeAllScripts?: boolean;
+  /**
+   * With one `enumMember` target: what a delete sets its values to. The result
+   * then also says how many Map entries keep the member as their key
+   * (`keptMapKeys`), because their Map already has this one.
+   */
+  enumReplacement?: string;
   signal?: AbortSignal;
 };
+
+export type MemberReferenceScanResult = MemberReferenceResult & { keptMapKeys?: number };
 
 const SCRIPT_ASSET_TYPES = new Set(["Class", "Scene", "SceneLayer", "AnimationGraph2D", "AnimationGraph3D"]);
 
@@ -63,6 +73,11 @@ const UNINDEXED_TARGET_KINDS = new Set<MemberReferenceTarget["kind"]>(["saveFiel
 /** Pins from the node catalog, as hydration builds them, for nodes saved without `__pins`. */
 function catalogPins(nodeType: string, data: Record<string, unknown>) {
   return defaultNodeRegistry().get(nodeType)?.pins(data).map((pin) => ({ id: pin.id, direction: pin.direction, type: pin.type }));
+}
+
+/** What the scan and the value rewrite read from the registry: catalog pins, stored Class variables and Structure fields. */
+export function registryReferenceOptions(assets: readonly IndexedAsset[]): MemberReferenceOptions {
+  return { graphPins: catalogPins, classVariables: headerClassVariables(assets), structFields: headerStructFields(assets) };
 }
 
 /** Class variables from stored Class headers, for actors whose Class is not among the scanned documents. */
@@ -98,17 +113,22 @@ function selfClassIdOf(asset: IndexedAsset | undefined): string | undefined {
  */
 export function scanMemberReferences(
   input: MemberReferenceScanInput,
-): MemberReferenceResult | Promise<MemberReferenceResult> {
+): MemberReferenceScanResult | Promise<MemberReferenceScanResult> {
   const { owner, targets, registry, signal } = input;
   const ownerAsset = registry?.getByPath?.(owner.path);
   const ownerGuid = ownerAsset?.header.guid ?? owner.path;
   const listed = registry?.list?.() ?? [];
   const options: MemberReferenceOptions = {
+    ...registryReferenceOptions(listed),
     parentOf: input.parentOf,
     deletedFunctionIds: input.deletedFunctionIds,
-    graphPins: catalogPins,
-    classVariables: headerClassVariables(listed),
-    structFields: headerStructFields(listed),
+  };
+  const count = (documents: readonly MemberReferenceDocument[], unchecked?: number): MemberReferenceScanResult => {
+    const result = countMemberReferences(targets, documents, { ...options, unchecked });
+    const [target] = targets;
+    if (input.enumReplacement === undefined || targets.length !== 1 || target?.kind !== "enumMember") return result;
+    const kept = rewriteEnumMemberValues(target, input.enumReplacement, documents, options, { includeUnchanged: true });
+    return { ...result, keptMapKeys: kept.reduce((sum, entry) => sum + entry.keptMapKeys, 0) };
   };
   const documents: MemberReferenceDocument[] = [{
     assetGuid: ownerGuid,
@@ -117,7 +137,7 @@ export function scanMemberReferences(
     selfClassId: owner.selfClassId ?? selfClassIdOf(ownerAsset),
     content: owner.content,
   }];
-  if (targets.every(isDocumentLocalTarget)) return countMemberReferences(targets, documents, options);
+  if (targets.every(isDocumentLocalTarget)) return count(documents);
 
   // Open documents are scanned as they are now, saved or not. A restored tab
   // holds no content until it is shown, so it is read from storage like a closed asset.
@@ -167,10 +187,10 @@ export function scanMemberReferences(
       if (!openByPath.has(asset.path)) toRead.push(asset);
     }
   }
-  if (!registry?.readAssetDocument || toRead.length === 0) return countMemberReferences(targets, documents, options);
+  if (!registry?.readAssetDocument || toRead.length === 0) return count(documents);
   return readCandidates(registry, toRead, signal).then(({ read, unchecked }) => {
     signal?.throwIfAborted();
-    return countMemberReferences(targets, [...documents, ...read], { ...options, unchecked });
+    return count([...documents, ...read], unchecked);
   });
 }
 
@@ -200,4 +220,31 @@ async function readCandidates(
     }
   }
   return { read, unchecked };
+}
+
+/**
+ * Rewrites one document's stored values that hold an Enum member, as an
+ * Enum member delete or rename does (`rewriteEnumMemberValues`), typed by the
+ * registry and by the open documents as they are now. `null` content: nothing
+ * to rewrite. `keptMapKeys`: Map entries that keep the member as their key.
+ */
+export function enumMemberValueRewriter(
+  target: Extract<MemberReferenceTarget, { kind: "enumMember" }>,
+  replacement: string,
+  registry: Pick<AssetRegistry, "list" | "getByPath"> | null,
+  openDocuments: ReadonlyArray<{ ref: { path: string; label?: string }; content: unknown }>,
+): (content: unknown, path: string) => { content: unknown; keptMapKeys: number } {
+  const assets = registry?.list() ?? [];
+  const asDocument = (path: string, content: unknown): MemberReferenceDocument => {
+    const asset = registry?.getByPath(path);
+    return { assetGuid: asset?.header.guid ?? path, assetName: asset?.header.name ?? path, isThisAsset: false, selfClassId: selfClassIdOf(asset), content };
+  };
+  const options = documentsScanOptions(
+    openDocuments.flatMap((doc) => doc.content ? [asDocument(doc.ref.path, doc.content)] : []),
+    { ...registryReferenceOptions(assets), parentOf: classParentLookup(assets) },
+  );
+  return (content, path) => {
+    const [result] = rewriteEnumMemberValues(target, replacement, [asDocument(path, content)], options, { includeUnchanged: true });
+    return { content: result && result.count > 0 ? result.content : null, keptMapKeys: result?.keptMapKeys ?? 0 };
+  };
 }

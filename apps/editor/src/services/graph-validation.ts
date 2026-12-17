@@ -18,6 +18,7 @@ import {
   overlayNamedSlots,
   parseMapDefaultEntries,
   type ColorPalette,
+  type SaveGameDefinition,
   type ScriptBodyTransform,
   type SerializedGraph,
 } from "@haptic/core";
@@ -52,6 +53,7 @@ import {
 } from "@haptic/object-model";
 import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
 import { collectParentEventNames } from "../lib/overridable-functions";
+import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
 import {
   CREATE_OBJECT_NODE_ID,
   DATA_DEFINITION_PIN_ID,
@@ -144,6 +146,8 @@ export type ValidateSerializedGraphOptions = {
   subsystemClasses?: readonly SubsystemClassEntry[];
   /** The project's Global Events; with it, a node naming one that does not exist is `globalEvent.missing_asset`. */
   globalEvents?: readonly GlobalEventCatalogEntry[];
+  /** The project's default Save Game, resolved; with it, a Get or Set Save node whose field is gone is `saveGame.missing_field`. */
+  saveGameDefinition?: SaveGameDefinition;
   /** The project's color palettes; with them, a Palette Color default naming a deleted swatch is `paletteColor.missing`. */
   colorPalettes?: readonly ColorPalette[];
   /** The registry's folders and asset paths; with them, an Asset Registry literal naming neither is `assetRegistry.missing_path`. */
@@ -293,6 +297,30 @@ function globalEventDiagnostics(
       out.push(diagnostic({
         code: "globalEvent.missing_asset",
         message: `The Global Event '${name}' no longer exists. Delete the node or replace it with another Global Event's`,
+        assetGuid: options.assetGuid,
+        graphId: graph.id,
+        nodeId: node.id,
+      }));
+    }
+  }
+  return out;
+}
+
+/** A Get or Set Save node whose field the default Save Game no longer has: it would read or write nothing. */
+function saveFieldDiagnostics(
+  graphs: readonly LogicGraph[],
+  options: ValidateSerializedGraphOptions,
+): Diagnostic[] {
+  const definition = options.saveGameDefinition;
+  if (!definition) return [];
+  const out: Diagnostic[] = [];
+  for (const graph of graphs) {
+    for (const node of graph.nodes) {
+      const name = missingSaveFieldName(node.typeId, node.properties, definition);
+      if (name === null) continue;
+      out.push(diagnostic({
+        code: "saveGame.missing_field",
+        message: missingSaveFieldMessage(name),
         assetGuid: options.assetGuid,
         graphId: graph.id,
         nodeId: node.id,
@@ -599,6 +627,7 @@ export function validateSerializedGraph(
       ...hostLineageDiagnostics(collapsed, options),
       ...dataGraphDiagnostics(collapsed, options),
       ...globalEventDiagnostics(collapsed, options),
+      ...saveFieldDiagnostics(collapsed, options),
       ...assetRegistryPathDiagnostics(collapsed, options),
       ...paletteColorDiagnostics(null, collapsed, options),
       ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
@@ -614,6 +643,7 @@ export function validateSerializedGraph(
     // A Cast's Result kind follows the project Class hierarchy, as on the canvas.
     parentOf: options.parentOf,
     globalEvents: options.globalEvents,
+    saveGameDefinition: options.saveGameDefinition,
     // Calls check against the functions and Custom Events they name, as the canvas shows them.
     classId: options.classId,
     otherClassGraphs: options.otherClassGraphs,
@@ -649,6 +679,7 @@ export function validateSerializedGraph(
     ...hostLineageDiagnostics(collapsed, options),
     ...dataGraphDiagnostics(collapsed, options),
     ...globalEventDiagnostics(collapsed, options),
+    ...saveFieldDiagnostics(collapsed, options),
     ...assetRegistryPathDiagnostics(collapsed, options),
     ...paletteColorDiagnostics(content, collapsed, options),
     ...namedSlotDiagnostics(content, options),

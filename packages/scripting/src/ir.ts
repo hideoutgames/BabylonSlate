@@ -51,6 +51,12 @@ export type GraphPin = {
    */
   accepts?: PinType[];
   /**
+   * Types besides `type` that this output may become: the host connects it to an input of one of
+   * these types and then retypes the node so the output has it (an untyped numeric operator's Out).
+   * Validation still checks the wire against `type`.
+   */
+  produces?: PinType[];
+  /**
    * The value comes from a Soft (Load On Demand) asset or Class declaration (a variable or a Structure or Data
    * field). Display only: the editor draws the pin dashed; types, wiring and compile ignore it.
    */

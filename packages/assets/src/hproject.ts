@@ -50,6 +50,8 @@ export async function writeProjectTree(
 export async function readProjectTree(
   storage: ProjectStorage,
   root = "",
+  /** Folders with one of these names are left out, unread, at any depth. */
+  skipFolders: ReadonlySet<string> = new Set(),
 ): Promise<ProjectTreeFile[]> {
   const out: ProjectTreeFile[] = [];
 
@@ -58,6 +60,7 @@ export async function readProjectTree(
     for (const entry of entries) {
       const path = dir ? `${dir}/${entry.name}` : entry.name;
       if (entry.isDir) {
+        if (skipFolders.has(entry.name)) continue;
         await walk(path);
       } else {
         out.push({ path, data: await storage.readBinary(path) });
@@ -94,12 +97,22 @@ export function decodeProjectZip(bytes: Uint8Array): ProjectTreeFile[] {
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** Export Project: directory tree → zip bytes (ignores derived data by construction). */
+/**
+ * A Git repository's own data: history, Large File Storage objects and a config that can hold
+ * credentials in its remote URLs. Never part of a project's files.
+ */
+const GIT_REPOSITORY_FOLDERS: ReadonlySet<string> = new Set([".git"]);
+
+/**
+ * Export Project: directory tree → zip bytes (ignores derived data by construction). The backup
+ * holds the project's own files only: no `.git` folder, at the root or inside a plugin or
+ * extension. `.gitignore` and `.gitattributes` are project files and stay.
+ */
 export async function exportProjectZip(
   storage: ProjectStorage,
   snapshot?: ProjectDocument,
 ): Promise<Uint8Array> {
-  const files = await readProjectTree(storage);
+  const files = await readProjectTree(storage, "", GIT_REPOSITORY_FOLDERS);
   if (snapshot) {
     const manifest = files.find((file) => file.path === PROJECT_MANIFEST_FILE);
     if (!manifest) throw new Error("Project manifest is missing");

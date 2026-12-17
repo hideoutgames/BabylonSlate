@@ -346,46 +346,94 @@ type ValueTarget = Extract<MemberReferenceTarget, { kind: "enumMember" | "struct
 type FieldsOf = (structGuid: string) => readonly MemberReferenceSlot[] | undefined;
 
 /**
- * Whether one value of type `typeId` / `typeClassId` holds the Enum member or
- * sets the Structure field: itself, or any Structure field inside it, however
- * deep (Structures in Structures, and their Arrays and Maps).
+ * Called for each place a value holds the target: an Enum value that is the
+ * member (`mapKeys` set when it is a Map key: the keys of that Map), or a
+ * Structure value that sets the field. Returns the value to store there: the
+ * same value to leave it.
  */
-function valueHolds(
+type ValueVisitor = (value: unknown, mapKeys?: readonly unknown[]) => unknown;
+
+/**
+ * One value of type `typeId` / `typeClassId`, walked for the target: itself,
+ * then every Structure or Data Definition field present in it, however deep
+ * (Structures in Structures, and their Arrays and Maps). Copy on write: the
+ * result is `value` itself unless `visit` replaced something inside it.
+ */
+function walkValue(
   typeId: string | undefined,
   typeClassId: string | undefined,
   value: unknown,
   target: ValueTarget,
   fieldsOf: FieldsOf,
+  visit: ValueVisitor,
   seen: ReadonlySet<string>,
-): boolean {
-  if (value === undefined || value === null) return false;
-  if (typeId === "enum") return target.kind === "enumMember" && typeClassId === target.enumGuid && value === target.memberName;
-  if (typeId !== "struct" || !typeClassId || !isRecord(value)) return false;
-  if (target.kind === "structField" && typeClassId === target.structGuid && Object.hasOwn(value, target.fieldName)) return true;
-  if (seen.has(typeClassId)) return false;
+): unknown {
+  if (value === undefined || value === null) return value;
+  if (typeId === "enum") {
+    return target.kind === "enumMember" && typeClassId === target.enumGuid && value === target.memberName ? visit(value) : value;
+  }
+  if (typeId !== "struct" || !typeClassId || !isRecord(value)) return value;
+  if (target.kind === "structField" && typeClassId === target.structGuid && Object.hasOwn(value, target.fieldName)) return visit(value);
+  if (seen.has(typeClassId)) return value;
   const inner = new Set(seen).add(typeClassId);
-  return (fieldsOf(typeClassId) ?? []).some((field) =>
-    Object.hasOwn(value, field.name) && slotHolds(field, value[field.name], target, fieldsOf, inner));
+  let next = value;
+  for (const field of fieldsOf(typeClassId) ?? []) {
+    if (!Object.hasOwn(value, field.name)) continue;
+    const child = walkSlot(field, value[field.name], target, fieldsOf, visit, inner);
+    if (child !== value[field.name]) {
+      if (next === value) next = { ...value };
+      next[field.name] = child;
+    }
+  }
+  return next;
 }
 
-/** Whether a value stored in `slot` holds the Enum member or sets the Structure field, at any depth. */
-function slotHolds(
+/** A value stored in `slot` (single, Array or Map), walked as `walkValue` does. */
+function walkSlot(
   slot: MemberReferenceSlot,
   value: unknown,
   target: ValueTarget,
   fieldsOf: FieldsOf,
+  visit: ValueVisitor,
   seen: ReadonlySet<string> = new Set(),
-): boolean {
-  if (value === undefined || value === null) return false;
-  const items = Array.isArray(value) ? value : [];
-  if (slot.container === "map") {
-    // Map defaults are `{ key, value }` entries.
-    return items.some((entry) => isRecord(entry) &&
-      (valueHolds(slot.typeId, slot.typeClassId, entry.value, target, fieldsOf, seen) ||
-        valueHolds(slot.keyTypeId, slot.keyTypeClassId, entry.key, target, fieldsOf, seen)));
+): unknown {
+  if (value === undefined || value === null) return value;
+  if (slot.container !== "map" && slot.container !== "array") {
+    return walkValue(slot.typeId, slot.typeClassId, value, target, fieldsOf, visit, seen);
   }
-  if (slot.container === "array") return items.some((entry) => valueHolds(slot.typeId, slot.typeClassId, entry, target, fieldsOf, seen));
-  return valueHolds(slot.typeId, slot.typeClassId, value, target, fieldsOf, seen);
+  if (!Array.isArray(value)) return value;
+  const keys = slot.container === "map" ? value.map((entry) => isRecord(entry) ? entry.key : undefined) : [];
+  let next: unknown[] = value;
+  value.forEach((entry, index) => {
+    let child: unknown;
+    if (slot.container === "array") {
+      child = walkValue(slot.typeId, slot.typeClassId, entry, target, fieldsOf, visit, seen);
+    } else {
+      // Map defaults are `{ key, value }` entries.
+      if (!isRecord(entry)) return;
+      const entryValue = walkValue(slot.typeId, slot.typeClassId, entry.value, target, fieldsOf, visit, seen);
+      const keyIsMember = slot.keyTypeId === "enum" && target.kind === "enumMember" &&
+        slot.keyTypeClassId === target.enumGuid && entry.key === target.memberName;
+      const key = keyIsMember
+        ? visit(entry.key, keys)
+        : walkValue(slot.keyTypeId, slot.keyTypeClassId, entry.key, target, fieldsOf, visit, seen);
+      child = entryValue === entry.value && key === entry.key ? entry : { ...entry, key, value: entryValue };
+    }
+    if (child === entry) return;
+    if (next === value) next = [...value];
+    next[index] = child;
+  });
+  return next;
+}
+
+/** Whether a value stored in `slot` holds the Enum member or sets the Structure field, at any depth. */
+function slotHolds(slot: MemberReferenceSlot, value: unknown, target: ValueTarget, fieldsOf: FieldsOf): boolean {
+  let hit = false;
+  walkSlot(slot, value, target, fieldsOf, (found) => {
+    hit = true;
+    return found;
+  });
+  return hit;
 }
 
 function slotOfPinType(name: string, type: unknown): MemberReferenceSlot | null {
@@ -417,7 +465,7 @@ function slotsOf(rows: unknown): MemberReferenceSlot[] {
 function forEachStoredValue(
   content: unknown,
   slotsForClass: (classId: string) => readonly MemberReferenceSlot[],
-  visit: (holder: object, slot: MemberReferenceSlot, value: unknown) => void,
+  visit: (holder: object, slot: MemberReferenceSlot, value: unknown, set: (next: unknown) => void) => void,
 ): void {
   const walk = (value: unknown, depth: number) => {
     if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return;
@@ -427,20 +475,22 @@ function forEachStoredValue(
     }
     const record = value as Record<string, unknown>;
     if (Object.hasOwn(record, "defaultValue")) {
-      if (typeof record.typeId === "string") visit(record, record as unknown as MemberReferenceSlot, record.defaultValue);
+      const set = (next: unknown) => { record.defaultValue = next; };
+      if (typeof record.typeId === "string") visit(record, record as unknown as MemberReferenceSlot, record.defaultValue, set);
       const pinSlot = slotOfPinType(String(record.name ?? ""), record.type);
-      if (pinSlot) visit(record, pinSlot, record.defaultValue);
+      if (pinSlot) visit(record, pinSlot, record.defaultValue, set);
     }
     if (typeof record.classId === "string" && isRecord(record.properties)) {
       const properties = record.properties;
       for (const slot of slotsForClass(record.classId)) {
         const key = slot.propertyKey ?? slot.name;
-        if (Object.hasOwn(properties, key)) visit(record, slot, properties[key]);
+        if (Object.hasOwn(properties, key)) visit(record, slot, properties[key], (next) => { properties[key] = next; });
       }
     }
     if (isRecord(record.values) && Array.isArray(record.schema)) {
+      const values = record.values;
       for (const slot of slotsOf(record.schema)) {
-        if (Object.hasOwn(record.values, slot.name)) visit(record, slot, record.values[slot.name]);
+        if (Object.hasOwn(values, slot.name)) visit(record, slot, values[slot.name], (next) => { values[slot.name] = next; });
       }
     }
     for (const child of Object.values(record)) {
@@ -496,6 +546,19 @@ function declaredFunctionNames(content: unknown): Set<string> {
   return names;
 }
 
+/** A node's pins: stored, else from the node catalog. */
+function pinsOfNode(node: GraphNode, options: MemberReferenceOptions): readonly MemberReferencePin[] {
+  if (Array.isArray(node.data.__pins)) {
+    return node.data.__pins.flatMap((pin) => isRecord(pin) && typeof pin.id === "string" ? [pin as MemberReferencePin] : []);
+  }
+  const type = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
+  try {
+    return options.graphPins?.(type, node.data) ?? [];
+  } catch {
+    return [];
+  }
+}
+
 /** How many references to `targets` one document holds. */
 export function countDocumentReferences(
   targets: readonly MemberReferenceTarget[],
@@ -507,17 +570,7 @@ export function countDocumentReferences(
   const inHierarchy = (classId: string | undefined, targetClassId: string) => Boolean(classId) && isA(classId!, targetClassId);
   const declaredFunctions = declaredFunctionNames(doc.content);
   const ownComponentClassIds = componentClassIds(doc.content);
-  const pinsOf = (node: GraphNode): readonly MemberReferencePin[] => {
-    if (Array.isArray(node.data.__pins)) {
-      return node.data.__pins.flatMap((pin) => isRecord(pin) && typeof pin.id === "string" ? [pin as MemberReferencePin] : []);
-    }
-    const type = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
-    try {
-      return options.graphPins?.(type, node.data) ?? [];
-    } catch {
-      return [];
-    }
-  };
+  const pinsOf = (node: GraphNode) => pinsOfNode(node, options);
   // Function graphs this delete removes, including each deleted function's own body.
   const skipped = new Set(doc.isThisAsset ? options.deletedFunctionIds ?? [] : []);
   if (doc.isThisAsset) {
@@ -561,18 +614,7 @@ export function countMemberReferences(
   options: MemberReferenceOptions & { unchecked?: number } = {},
 ): MemberReferenceResult {
   const byAsset: MemberReferenceAsset[] = [];
-  // Classes among the documents declare their variables as they are now, unsaved edits included.
-  const declared = new Map(documents.flatMap((doc) => doc.selfClassId ? [[doc.selfClassId, documentVariables(doc.content)] as const] : []));
-  // Likewise Structures and Data Definitions declare their fields as they are now.
-  const structures = new Map(documents.flatMap((doc) => {
-    const fields = documentFields(doc.content);
-    return fields ? [[doc.assetGuid, fields] as const] : [];
-  }));
-  const scanOptions: MemberReferenceOptions = {
-    ...options,
-    classVariables: (classId) => declared.get(classId) ?? options.classVariables?.(classId),
-    structFields: (guid) => structures.get(guid) ?? options.structFields?.(guid),
-  };
+  const scanOptions = documentsScanOptions(documents, options);
   for (const doc of documents) {
     const count = countDocumentReferences(targets, doc, scanOptions);
     if (count > 0) {
@@ -589,4 +631,95 @@ export function countMemberReferences(
     byAsset,
     unchecked: options.unchecked ?? 0,
   };
+}
+
+/** Options for scanning `documents`: their own Class variables and Structure fields as they are now. */
+export function documentsScanOptions(documents: readonly MemberReferenceDocument[], options: MemberReferenceOptions): MemberReferenceOptions {
+  // Classes among the documents declare their variables as they are now, unsaved edits included.
+  const declared = new Map(documents.flatMap((doc) => doc.selfClassId ? [[doc.selfClassId, documentVariables(doc.content)] as const] : []));
+  // Likewise Structures and Data Definitions declare their fields as they are now.
+  const structures = new Map(documents.flatMap((doc) => {
+    const fields = documentFields(doc.content);
+    return fields ? [[doc.assetGuid, fields] as const] : [];
+  }));
+  const scanOptions: MemberReferenceOptions = {
+    ...options,
+    classVariables: (classId) => declared.get(classId) ?? options.classVariables?.(classId),
+    structFields: (guid) => structures.get(guid) ?? options.structFields?.(guid),
+  };
+  return scanOptions;
+}
+
+export type EnumMemberRewrite = {
+  assetGuid: string;
+  assetName: string;
+  /** The document with every value that held the member set to the replacement; the input is left as it was. */
+  content: unknown;
+  /** Places rewritten, counted as `countMemberReferences` counts them. */
+  count: number;
+  /** Map entries keyed by the member that keep it, because the Map already has the replacement as a key. */
+  keptMapKeys: number;
+};
+
+/**
+ * Sets every stored value that holds an Enum member to `replacement`, in the
+ * places `countMemberReferences` counts as values: declared defaults, placed
+ * actor, component and tree node properties, Data Tree entries, node pin
+ * defaults and Make Enum, at any depth inside Arrays, Maps and Structures.
+ * Switch and Select are left: hydration drops the member's pin and wires.
+ * A Map key is kept when the Map already has `replacement` as a key, so no
+ * entry is lost. Returns the documents that changed (or kept a key, with
+ * `includeUnchanged`).
+ */
+export function rewriteEnumMemberValues(
+  target: Extract<MemberReferenceTarget, { kind: "enumMember" }>,
+  replacement: string,
+  documents: readonly MemberReferenceDocument[],
+  options: MemberReferenceOptions = {},
+  { includeUnchanged = false }: { includeUnchanged?: boolean } = {},
+): EnumMemberRewrite[] {
+  const scanOptions = documentsScanOptions(documents, options);
+  const parentOf = options.parentOf ?? (() => null);
+  const fieldsOf: FieldsOf = (guid) => scanOptions.structFields?.(guid);
+  const slotsForClass = (classId: string) =>
+    walkAncestry(classId, parentOf).flatMap((id) => scanOptions.classVariables?.(id) ?? []);
+  const results: EnumMemberRewrite[] = [];
+  for (const doc of documents) {
+    const content = structuredClone(doc.content);
+    const changed = new Set<object>();
+    let keptMapKeys = 0;
+    const visit: ValueVisitor = (_value, mapKeys) => {
+      if (mapKeys?.includes(replacement)) {
+        keptMapKeys += 1;
+        return _value;
+      }
+      return replacement;
+    };
+    const rewrite = (holder: object, slot: MemberReferenceSlot, value: unknown, set: (next: unknown) => void) => {
+      const next = walkSlot(slot, value, target, fieldsOf, visit);
+      if (next === value) return;
+      set(next);
+      changed.add(holder);
+    };
+    forEachGraphSlice(content, (slice) => {
+      for (const node of slice.nodes) {
+        const pins = pinsOfNode(node, scanOptions);
+        for (const pin of pins) {
+          if (pin.direction === "out") continue;
+          const slot = slotOfPinType(pin.id, pin.type);
+          const key = `default:${pin.id}`;
+          if (slot) rewrite(node, slot, node.data[key], (next) => { node.data[key] = next; });
+        }
+        if (node.type === "enum.make" && node.data.enumGuid === target.enumGuid && node.data.value === target.memberName) {
+          node.data.value = replacement;
+          changed.add(node);
+        }
+      }
+    });
+    forEachStoredValue(content, slotsForClass, rewrite);
+    if (changed.size > 0 || (includeUnchanged && keptMapKeys > 0)) {
+      results.push({ assetGuid: doc.assetGuid, assetName: doc.assetName, content: changed.size > 0 ? content : doc.content, count: changed.size, keptMapKeys });
+    }
+  }
+  return results;
 }

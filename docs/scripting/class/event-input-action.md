@@ -27,7 +27,7 @@ Runs when a chosen Input Action starts, stays held or is released.
 
 | Setting | Description |
 | --- | --- |
-| Input Action | The Input Action asset to listen to, the same choice as the **Input Binding** pin's dropdown. Lists only Input Action assets. Hidden while **Input Binding** is wired. |
+| Input Action | The Input Action asset to listen to, the same choice as the **Input Binding** pin's dropdown. Lists only Input Action assets; ones that share a name show their folder. Hidden while **Input Binding** is wired. |
 
 ## Notes
 

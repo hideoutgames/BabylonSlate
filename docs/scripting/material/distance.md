@@ -4,7 +4,7 @@ node: vector.distance
 
 # Distance
 
-Returns the straight-line distance between two Vector3 positions.
+Returns the straight-line distance between two values, such as two positions.
 
 ## Inputs
 

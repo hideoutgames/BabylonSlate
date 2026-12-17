@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { createFakeWebLocks } from "./test-support/fake-web-locks";
+import { createFakeBroadcastChannels } from "./test-support/fake-broadcast-channel";
+import { askProjectHolderToClose, isProjectTaken, setProjectCloseRequestHandler, subscribeProjectTaken, takeProjectFromSilentHolder, type ProjectCloseAnswer } from "./project-close-request";
 import { createMemoryOpfsRoot, opfsDirectoryName, opfsProjectFolder } from "./test-support/memory-opfs";
 import { webcrypto } from "node:crypto";
 import { createStorage } from "./create-storage";
@@ -364,14 +366,14 @@ describe("OPFS / web storage adapter", () => {
     expect((await storage.stat("nested/child")).isDir).toBe(true);
   });
 
-  it("persists project meta across adapter instances", async () => {
+  it("persists the project list across adapter instances, which open its projects again", async () => {
     const storage = await openedAdapter();
     await storage.writeText("project.json", '{"persisted":true}');
-    const name = storage.getCurrentFolder()!.name;
+    const handle = storage.getCurrentFolder()!;
 
     const reopened = new OpfsStorageAdapter();
-    expect(reopened.getCurrentFolder()?.name).toBe(name);
-    expect(reopened.getCurrentFolder()).not.toBeNull();
+    expect(await reopened.listProjects()).toEqual([handle]);
+    await reopened.openKnownFolder(handle);
     expect(await reopened.readText("project.json")).toBe('{"persisted":true}');
   });
 
@@ -570,6 +572,7 @@ describe("OPFS / web storage adapter", () => {
     await deletion;
     const reopened = new OpfsStorageAdapter();
     expect(await reopened.listProjects()).toEqual([next]);
+    await reopened.openKnownFolder(next);
     expect(await reopened.readText("project.json")).toBe("new project");
   });
 
@@ -591,6 +594,7 @@ describe("OPFS / web storage adapter", () => {
     expect(new TextDecoder().decode(bytes)).toBe("original");
     const reopened = new OpfsStorageAdapter();
     expect(await reopened.listProjects()).toHaveLength(1);
+    await reopened.openKnownFolder(storage.getCurrentFolder()!);
     expect(await reopened.readText("project.json")).toBe("original");
   });
 });
@@ -625,6 +629,18 @@ describe("OPFS project session lock", () => {
     expect(isProjectOpenElsewhere(await first.openKnownFolder(handle).catch((error: unknown) => error))).toBe(true);
     await second.releaseFolder();
     await first.openKnownFolder(handle);
+  });
+
+  it("starts a new tab with no project bound, so it never writes a project another tab has open", async () => {
+    const first = new OpfsStorageAdapter();
+    const handle = await first.openDocumentsProject("Shared");
+    await first.writeText("project.json", "first tab");
+
+    const second = new OpfsStorageAdapter();
+    expect(second.getCurrentFolder()).toBeNull();
+    await expect(second.writeText("project.json", "second tab")).rejects.toThrow("No project folder selected");
+    expect(await first.readText("project.json")).toBe("first tab");
+    expect(await second.listProjects()).toEqual([handle]);
   });
 
   it("keeps the bound project locked and usable when another bind is refused", async () => {
@@ -976,5 +992,145 @@ describe("OPFS adapter over the storage worker", () => {
     await expect(write).rejects.toThrow("Storage stopped while writing asset.hasset; the change may or may not have been made");
     await expect(storage.readBinaryRange("asset.hasset", 0, 2, before.revision)).rejects.toBeInstanceOf(SourceRevisionChangedError);
     expect((await storage.readBinaryRange("asset.hasset", 0, 2)).bytes).toEqual(new Uint8Array([5, 6]));
+  });
+});
+
+/** Each adapter stands for a tab: they share the origin's OPFS, localStorage, Web Locks and BroadcastChannels. */
+describe("asking the tab that has a project open to close it", () => {
+  let unregister: (() => void) | null = null;
+  let locks: ReturnType<typeof createFakeWebLocks>;
+  beforeEach(() => {
+    vi.stubGlobal("crypto", webcrypto);
+    const root = createMemoryOpfsRoot();
+    locks = createFakeWebLocks();
+    vi.stubGlobal("navigator", { storage: { getDirectory: async () => root }, locks });
+    vi.stubGlobal("BroadcastChannel", createFakeBroadcastChannels());
+  });
+  afterEach(() => {
+    unregister?.();
+    unregister = null;
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  /** The holder's editor: its Close Project flow, recording the projects it was asked about. */
+  function holderEditor(flow: (projectId: string) => Promise<ProjectCloseAnswer>) {
+    const asked: string[] = [];
+    unregister = setProjectCloseRequestHandler(async (projectId) => {
+      asked.push(projectId);
+      return flow(projectId);
+    });
+    return asked;
+  }
+
+  it("opens the project once the holder's Close Project flow closes it", async () => {
+    const holder = new OpfsStorageAdapter();
+    const handle = await holder.openDocumentsProject("Shared");
+    const asked = holderEditor(async () => {
+      await holder.releaseFolder();
+      return "closed";
+    });
+    const requester = new OpfsStorageAdapter();
+    await expect(requester.openKnownFolder(handle)).rejects.toSatisfy(isProjectOpenElsewhere);
+
+    const onAsked = vi.fn();
+    expect(await askProjectHolderToClose(handle.id, { onAsked })).toBe("released");
+    expect(onAsked).toHaveBeenCalledOnce();
+    expect(asked).toEqual(["opfs:Shared"]);
+    expect(await requester.openKnownFolder(handle)).toEqual(handle);
+  });
+
+  it("reports a project the holder kept open, which stays open there", async () => {
+    const holder = new OpfsStorageAdapter();
+    const handle = await holder.openDocumentsProject("Shared");
+    holderEditor(async () => "kept");
+
+    expect(await askProjectHolderToClose(handle.id)).toBe("kept");
+    expect(holder.getCurrentFolder()).toEqual(handle);
+    await expect(new OpfsStorageAdapter().openKnownFolder(handle)).rejects.toSatisfy(isProjectOpenElsewhere);
+  });
+
+  it("reports no answer when the holder cannot hear the request, and a timeout when it never closes", async () => {
+    const holder = new OpfsStorageAdapter();
+    const handle = await holder.openDocumentsProject("Shared");
+    holderEditor(() => new Promise<ProjectCloseAnswer>(() => {}));
+    expect(await askProjectHolderToClose(handle.id, { closeMs: 20 })).toBe("timeout");
+
+    // Another browser profile or window shares no channel with this tab.
+    vi.stubGlobal("BroadcastChannel", createFakeBroadcastChannels());
+    expect(await askProjectHolderToClose(handle.id, { answerMs: 20 })).toBe("no-answer");
+    expect(holder.getCurrentFolder()).toEqual(handle);
+  });
+
+  it("is answered only by the tab that holds the project now, never by one that closed it", async () => {
+    const earlier = new OpfsStorageAdapter();
+    const handle = await earlier.openDocumentsProject("Shared");
+    await earlier.openDocumentsProject("Other");
+    const holder = new OpfsStorageAdapter();
+    await holder.openKnownFolder(handle);
+    const asked = holderEditor(async () => "kept");
+
+    expect(await askProjectHolderToClose(handle.id)).toBe("kept");
+    expect(asked).toEqual(["opfs:Shared"]);
+    expect(earlier.getCurrentFolder()?.name).toBe("Other");
+  });
+
+  it("finds a project no tab holds free without asking", async () => {
+    const closed = new OpfsStorageAdapter();
+    const handle = await closed.openDocumentsProject("Shared");
+    await closed.releaseFolder();
+    const asked = holderEditor(async () => "kept");
+    expect(await askProjectHolderToClose(handle.id)).toBe("released");
+    expect(asked).toEqual([]);
+  });
+
+  it("frees a project whose tab went away without releasing it, so the next open needs no request", async () => {
+    locks.client = "closed tab";
+    const gone = new OpfsStorageAdapter();
+    const handle = await gone.openDocumentsProject("Shared");
+    locks.client = "new tab";
+    const storage = new OpfsStorageAdapter();
+    await expect(storage.openKnownFolder(handle)).rejects.toSatisfy(isProjectOpenElsewhere);
+
+    // Closing, reloading or crashing the tab: the browser frees its locks; nothing else holds the project.
+    locks.destroyClient("closed tab");
+    expect(await storage.openKnownFolder(handle)).toEqual(handle);
+  });
+
+  it("Open Here takes the project from a tab that did not answer, which then writes nothing more", async () => {
+    locks.client = "silent tab";
+    const silent = new OpfsStorageAdapter();
+    const handle = await silent.openDocumentsProject("Shared");
+    await silent.writeText("project.json", "saved there");
+    const taken = vi.fn();
+    const unsubscribe = subscribeProjectTaken(taken);
+    try {
+      locks.client = "this tab";
+      expect(await askProjectHolderToClose(handle.id, { answerMs: 20 })).toBe("no-answer");
+      await takeProjectFromSilentHolder(handle.id);
+      const here = new OpfsStorageAdapter();
+      expect(await here.openKnownFolder(handle)).toEqual(handle);
+      expect(taken).toHaveBeenCalledExactlyOnceWith("opfs:Shared");
+
+      // The silent tab keeps reading, and every write is refused with the reason.
+      expect(await silent.readText("project.json")).toBe("saved there");
+      await expect(silent.writeText("project.json", "late save")).rejects.toThrow("This project was opened in another tab. This tab is read-only.");
+      await expect(silent.writeText("project.json", "late save")).rejects.toSatisfy(isProjectTaken);
+      await expect(silent.mkdir("assets/New")).rejects.toSatisfy(isProjectTaken);
+      await expect(silent.remove("project.json")).rejects.toSatisfy(isProjectTaken);
+      expect(await here.readText("project.json")).toBe("saved there");
+
+      // Only the new holder answers a close request now.
+      const asked = holderEditor(async () => "kept");
+      expect(await askProjectHolderToClose(handle.id)).toBe("kept");
+      expect(asked).toEqual(["opfs:Shared"]);
+
+      // Closing there releases nothing of this tab's, and writes nothing.
+      await silent.releaseFolder();
+      await here.writeText("project.json", "saved here");
+      expect(await here.readText("project.json")).toBe("saved here");
+    } finally {
+      unsubscribe();
+    }
   });
 });

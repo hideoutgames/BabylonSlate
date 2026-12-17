@@ -274,6 +274,17 @@ function acceptedForRetype(
 }
 
 /**
+ * An output that lists `produces` (an untyped numeric operator's Out) also wires into an input of
+ * exactly one of those types; the editor then retypes the node so its output has that type.
+ */
+function producedForRetype(
+  outgoing: { produces?: ReadonlyArray<{ kind: string }> },
+  incoming: { type: { kind: string } },
+): boolean {
+  return outgoing.produces?.some((type) => pinTypeEquals(type as PinType, incoming.type as PinType)) === true;
+}
+
+/**
  * Add Node's Cast To rule (dragged class, cast class): related when one is the
  * other or inherits from it (up or down the hierarchy, never a sibling). A
  * dragged `Object` reaches every class; graph-ui never lists Cast To Object.
@@ -291,6 +302,7 @@ export function scriptPinCompatibility(
   return (outgoing, incoming) =>
     adoptsDelegateSignature(outgoing, incoming) ||
     acceptedForRetype(outgoing, incoming, hierarchy) ||
+    (incoming.reference !== "required" && producedForRetype(outgoing, incoming)) ||
     // A reference input takes a writable variable of its exact type; a wildcard one (Set By-Ref Var) takes any.
     // A Reroute knot's output (`anyKind`) passes on whatever feeds it, which the rule cannot see: validation
     // reads the wire through the knot and reports `pin.invalid_reference` when that source is not writable.

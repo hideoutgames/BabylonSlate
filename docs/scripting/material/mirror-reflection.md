@@ -26,4 +26,4 @@ Returns the reflection a Mirror component shows at the current point of its surf
 - For ripples, feed **Offset** a small value that changes across the surface, such as [**Perlin Noise**](perlin-noise.md) of [**UV**](uv.md) and [**Time**](time.md) multiplied by about 0.01, or the X and Y of a normal map scaled down the same way.
 - A mirror draws only the part of the scene its surface can show. When **Offset** comes from another node, the mirror can't tell how far the node reads, so each reflection draws the whole mirrored view, which costs more. A fixed **Offset** value keeps the saving.
 - The output skips the Mirror's **Tint**: multiply it yourself.
-- Only in Surface materials, in the fragment stage.
+- Only in Surface and Landscape materials, in the fragment stage.

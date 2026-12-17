@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assetFileSuffix,
+  memberNameError,
   nextCopyName,
   stripAssetFileSuffix,
   stripTrailingCopyIndex,
@@ -102,5 +103,27 @@ describe("asset file suffix helpers", () => {
     expect(`${nextCopyName(stem, ["PlayerProgress"])}${assetFileSuffix(fileName)}`).toBe(
       "PlayerProgress_1.savegame.hasset",
     );
+  });
+});
+
+describe("memberNameError", () => {
+  const ident = (name: string) => name.replace(/[^A-Za-z0-9_$]/g, "_");
+  it.each([
+    ["Health", ["Speed"], {}, null],
+    ["  ", ["Speed"], {}, "Enter a key name."],
+    ["", [], {}, "Enter a key name."],
+    ["Speed", ["Speed"], {}, 'A key named "Speed" already exists.'],
+    // Surrounding spaces are not part of the name.
+    [" Speed ", ["Speed"], {}, 'A key named "Speed" already exists.'],
+    // Lookups are exact, so another case is another name...
+    ["speed", ["Speed"], {}, null],
+    // ...unless the consumer folds case.
+    ["speed", ["Speed"], { caseInsensitive: true }, 'A key named "speed" already exists.'],
+    // Characters stay free.
+    ["Hit/Me:now", ["Speed"], {}, null],
+    // A consumer key (a generated identifier) collides where the names differ.
+    ["Hit/Me", ["Hit_Me"], { key: ident }, 'A key named "Hit/Me" already exists.'],
+  ] as const)("names %j among %j (%j) → %j", (name, siblings, options, expected) => {
+    expect(memberNameError(name, siblings, { noun: "key", ...options })).toBe(expected);
   });
 });

@@ -14,7 +14,7 @@ import {
   type SaveGameMapKeyType,
   type SaveGameValue,
 } from "@haptic/core";
-import { nextCopyName } from "@haptic/assets";
+import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
@@ -157,12 +157,11 @@ function useSaveGameDocument() {
   };
 }
 
+/** Saved values are keyed by field name (exactly), so a name is non-empty, unique and no reserved object key. */
 function fieldNameError(definition: SaveGameDefinition, name: string, id?: string): string | null {
-  if (!name.trim()) return "Enter a field name.";
   if (name.length > 128) return "Use 128 characters or fewer.";
-  if (["__proto__", "constructor", "prototype"].includes(name)) return "Choose a different field name; this name is reserved.";
-  if (definition.fields.some((field) => field.id !== id && field.name === name)) return "A field with this name already exists.";
-  return null;
+  if (["__proto__", "constructor", "prototype"].includes(name.trim())) return "Choose a different field name; this name is reserved.";
+  return memberNameError(name, definition.fields.filter((field) => field.id !== id).map((field) => field.name), { noun: "field" });
 }
 
 type TransformValue = {
@@ -316,6 +315,7 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
         onSelect={select}
         renamingId={renamingId}
         onRenameRequest={linked ? undefined : (id) => { setRenameError(null); setRenamingId(id); }}
+        validateRename={(id, name) => stored ? fieldNameError(stored, name, id) : null}
         onRenameDone={finishRename}
         emptyLabel="No Matching Fields"
         aria-label="Save Fields"

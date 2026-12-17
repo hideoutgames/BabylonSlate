@@ -988,6 +988,73 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(renameAsset).not.toHaveBeenCalled();
   });
 
+  describe("a new asset the Filter or search would hide", () => {
+    function material(guid: string, name: string): IndexedAsset {
+      const asset = texture(0);
+      return { ...asset, path: `assets/${name}.mat.hasset`, header: { ...asset.header, type: "Material", name, guid } };
+    }
+    /** New Asset > Material named `name`; the registry lists the created asset from then on. */
+    async function createMaterial(assets: IndexedAsset[], name: string) {
+      const createAsset = vi.fn(async () => {
+        const created = material(name.toLowerCase(), name);
+        assets.push(created);
+        return created;
+      });
+      docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset };
+      // As the provider does: the grid reads the registry again.
+      docs.noteAssetsCreated.mockImplementation(() => { docs.registryEpoch += 1; });
+      fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+      fireEvent.click(screen.getByTestId("search-item-Material"));
+      fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: name } });
+      fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+      await waitFor(() => expect(createAsset).toHaveBeenCalledOnce());
+    }
+    const tile = (name: string) => screen.queryByTestId(`content-item-assets/${name}.mat.hasset`);
+
+    it("clears a type filter that hides it and selects it", async () => {
+      const assets = [texture(1)];
+      installRegistry(assets);
+      render(<ContentBrowserWorkspace />);
+      fireEvent.click(screen.getByTestId("content-browser-filter"));
+      fireEvent.click(await screen.findByTestId("content-browser-filter-Texture"));
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+      await createMaterial(assets, "Stone");
+
+      await waitFor(() => expect(tile("Stone")?.getAttribute("data-selected")).toBe("true"));
+      // The filter is gone: the Texture shows again beside it.
+      expect(screen.getByTestId("content-item-assets/tex-1.hasset")).toBeTruthy();
+    });
+
+    it("clears a search that hides it and selects it", async () => {
+      const assets = [texture(1)];
+      installRegistry(assets);
+      render(<ContentBrowserWorkspace />);
+      fireEvent.change(screen.getByTestId("content-browser-search"), { target: { value: "tex" } });
+
+      await createMaterial(assets, "Stone");
+
+      await waitFor(() => expect(tile("Stone")?.getAttribute("data-selected")).toBe("true"));
+      expect((screen.getByTestId("content-browser-search") as HTMLInputElement).value).toBe("");
+    });
+
+    it("keeps a type filter that already shows it", async () => {
+      const assets = [texture(1), material("rock", "Rock")];
+      installRegistry(assets);
+      render(<ContentBrowserWorkspace />);
+      fireEvent.click(screen.getByTestId("content-browser-filter"));
+      fireEvent.click(await screen.findByTestId("content-browser-filter-Material"));
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByTestId("content-item-assets/tex-1.hasset")).toBeNull());
+
+      await createMaterial(assets, "Stone");
+
+      await waitFor(() => expect(tile("Stone")?.getAttribute("data-selected")).toBe("true"));
+      expect(tile("Rock")).toBeTruthy();
+      expect(screen.queryByTestId("content-item-assets/tex-1.hasset")).toBeNull();
+    });
+  });
+
   it("creates an enabled extension's asset type from New Asset with its fields' defaults and opens it", async () => {
     installRegistry([]);
     docs.extensionSnapshot = { ...docs.extensionSnapshot, assetTypes: extensionAssetTypes([{
@@ -1038,6 +1105,29 @@ describe("ContentBrowserWorkspace grid window", () => {
 
     await waitFor(() => expect(createAsset).toHaveBeenCalledOnce());
     expect(createAsset).toHaveBeenCalledWith("project", "Innkeeper.class.hasset", expect.objectContaining({ parentClass: "DialoguePlayer" }), { pending: true });
+  });
+
+  it.each([
+    { mode: "2d", meshKinds: [] },
+    { mode: "3d", meshKinds: ["box"] },
+  ])("starts a new Actor Class with $meshKinds mesh kinds authored while a $mode Scene is the open scene", async ({ mode, meshKinds }) => {
+    installRegistry([]);
+    docs.openDocuments = [{ id: "level", ref: { kind: "scene", path: "assets/Level.scene.hasset" }, content: { viewportMode: mode } }];
+    const createAsset = vi.fn(async () => ({ ...texture(0), path: "assets/Mover.class.hasset" }));
+    docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset };
+    render(<ContentBrowserWorkspace />);
+
+    fireEvent.click(screen.getByTestId("content-browser-new-asset"));
+    fireEvent.click(screen.getByTestId("search-item-Class"));
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Mover" } });
+    tapTreeRow(screen.getByRole("tree", { name: "Parent Class" }).querySelector('[data-testid="tree-row-Actor"]')!);
+    fireEvent.click(screen.getByTestId("content-browser-new-asset-create"));
+
+    await waitFor(() => expect(createAsset).toHaveBeenCalledOnce());
+    const result = (createAsset.mock.calls[0] as unknown as [string, string, { parentClass: string; payload: { components?: Array<{ properties: { meshKind?: string } }> } }])[2];
+    expect(result.parentClass).toBe("Actor");
+    // Authored, so Play spawns what the Class shows: never a box the game does not draw.
+    expect(result.payload.components?.map((component) => component.properties.meshKind)).toEqual(meshKinds);
   });
 
   it("retains the new asset draft when the storage write fails", async () => {

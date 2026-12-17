@@ -1,4 +1,4 @@
-import { createDefaultMaterialDocument, materialDependencies, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, ignoredMaterialOutputPins, materialDependencies, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 import type { GlbBrowseMaterial } from "./glb-parse";
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -33,6 +33,9 @@ export function importedGltfMaterial(name: string, material: GlbBrowseMaterial, 
   doc.blendMode = source.alphaMode === "BLEND" ? "translucent" : source.alphaMode === "MASK" ? "masked" : "opaque";
   doc.alphaCutoff = number(source.alphaCutoff, 0.5);
   doc.twoSided = source.doubleSided === true;
+  // Inputs the Blend Mode or Shading Model leaves unread (an OPAQUE material's alpha, an unlit one's lighting) stay
+  // unwired, as glTF ignores them too, so the Material imports with no Compiler Results warning.
+  const ignored = ignoredMaterialOutputPins(doc, false);
   const add = (id: string, type: string, properties: Record<string, unknown> = {}) => {
     doc.nodes.push({ id, type, position: { x: -560 + (doc.nodes.length % 3) * 180, y: doc.nodes.length * 80 }, properties });
     return id;
@@ -78,6 +81,7 @@ export function importedGltfMaterial(name: string, material: GlbBrowseMaterial, 
     return sampleId;
   };
   const channel = (id: string, values: number[], texture: string | null, pin: string) => {
+    if (ignored.has(id)) return;
     const value = factor(`${id}-factor`, values);
     if (!texture) { wire(value, "out", "output", id); return; }
     const multiply = add(`${id}-multiply`, "math.multiply");
@@ -89,14 +93,14 @@ export function importedGltfMaterial(name: string, material: GlbBrowseMaterial, 
   const albedo = sample("albedo", pbr.baseColorTexture, "color");
   channel("baseColor", [number(base[0], 1), number(base[1], 1), number(base[2], 1)], albedo, "rgb");
   channel("opacity", [number(base[3], 1)], albedo, "a");
-  const metallicRoughness = sample("metallic-roughness", pbr.metallicRoughnessTexture, "data");
+  const metallicRoughness = ignored.has("metallic") ? null : sample("metallic-roughness", pbr.metallicRoughnessTexture, "data");
   channel("metallic", [number(pbr.metallicFactor, 1)], metallicRoughness, "b");
   channel("roughness", [number(pbr.roughnessFactor, 1)], metallicRoughness, "g");
   const emission = Array.isArray(source.emissiveFactor) ? source.emissiveFactor : [];
   const strength = number(record(extensions.KHR_materials_emissive_strength).emissiveStrength, 1);
   channel("emissive", [0, 1, 2].map((i) => number(emission[i], 0) * strength), sample("emission", source.emissiveTexture, "color"), "rgb");
   // glTF occlusion darkens only indirect light, which is what Environment Influence scales.
-  const occlusion = sample("occlusion", source.occlusionTexture, "data");
+  const occlusion = ignored.has("environmentInfluence") ? null : sample("occlusion", source.occlusionTexture, "data");
   if (occlusion) {
     const strength = add("occlusion-strength", "math.mix", {
       [materialPinDefaultPropertyKey("a")]: [1],

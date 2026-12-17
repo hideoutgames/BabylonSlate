@@ -119,6 +119,72 @@ describe("navigation nodes", () => {
     expect(run({ x: 1, y: 2, z: 3 })).toEqual([true, { x: 1, y: 2, z: 3 }]);
   });
 
+  describe("Move To's two exec outputs", () => {
+    const registry = createDefaultNodeRegistry();
+    const node = (id: string, type: string, properties: Record<string, unknown> = {}) => ({
+      id, typeId: type, position: { x: 0, y: 0 }, pins: registry.get(type)!.pins(properties), properties,
+    });
+    const edge = (source: string, sourcePin: string, target: string, targetPin: string) =>
+      ({ id: `${source}.${sourcePin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
+    /** Begin Play → Move To; a log of Result on the first output, and on On Finished when `finished`. */
+    function compileMove(finished: boolean) {
+      return compileGraph({
+        id: "g",
+        kind: "event",
+        nodes: [
+          node("entry", "flow.event.beginPlay"),
+          node("move", "navigation.moveTo"),
+          node("then", "debug.log", { category: "Then" }),
+          ...(finished ? [node("done", "debug.log", { category: "Done" })] : []),
+        ],
+        edges: [
+          edge("entry", "execOut", "move", "execIn"),
+          edge("move", "execOut", "then", "execIn"),
+          edge("move", "result", "then", "message"),
+          ...(finished ? [edge("move", "onFinished", "done", "execIn"), edge("move", "result", "done", "message")] : []),
+        ],
+      }, { assetGuid: "a", registry });
+    }
+    function run(compiled: ReturnType<typeof compileGraph>) {
+      const body = compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+      const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => unknown;
+      const logs: string[] = [];
+      const moves: unknown[][] = [];
+      let finish: (result: string) => void = () => {};
+      const entry = onBeginPlay({
+        // Target is unwired: the actor running the graph.
+        self: { guid: "walker" },
+        moveTo: (...args: unknown[]) => { moves.push(args); return 7; },
+        waitMoveTo: (handle: number) => ({ then: (resolve: (value: string) => void) => { if (handle === 7) finish = resolve; } }),
+        formatValue: (value: unknown) => value,
+        log: (_severity: string, category: string, value: unknown) => logs.push(`${category}: ${String(value)}`),
+      });
+      return { logs, moves, entry, finish: (result: string) => finish(result) };
+    }
+
+    it("compiles to the plain call, waiting for nothing, while On Finished is unwired", () => {
+      const compiled = compileMove(false);
+      expect(compiled.entryPoints.find((point) => point.event === "onBeginPlay")?.isAsync).toBe(false);
+      const { logs, moves } = run(compiled);
+      expect(moves.map((args) => args.length)).toEqual([2]);
+      expect(logs).toEqual(["Then: None"]);
+    });
+
+    it("runs the first output at once with Result None and On Finished with the move's result when it ends", () => {
+      const compiled = compileMove(true);
+      expect(compiled.entryPoints.find((point) => point.event === "onBeginPlay")?.isAsync).toBe(true);
+      const { logs, moves, entry, finish } = run(compiled);
+      expect(moves.map((args) => args[2])).toEqual([true]);
+      expect(logs).toEqual(["Then: None"]);
+      let ended = false;
+      (entry as PromiseLike<unknown>).then(() => { ended = true; });
+      expect(ended).toBe(false);
+      finish("Success");
+      expect(logs).toEqual(["Then: None", "Done: Success"]);
+      expect(ended).toBe(true);
+    });
+  });
+
   it("Add Obstacle sends a box when Kind is unwired", () => {
     const registry = createDefaultNodeRegistry();
     const node = (id: string, type: string) => ({

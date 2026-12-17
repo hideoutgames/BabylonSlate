@@ -21,7 +21,7 @@ Double-tap the asset to open it. The window has **Preview**, **Cubemap** and an 
 5. Choose **Create Skybox Textures**. The status shows how many of the 6 faces are created.
 6. Assign the new Textures to the face slots of a [Skybox](../components/skybox.md) component.
 
-**Create Skybox Textures** is also in the **Inspector**. It needs a source Texture. Haptic writes the six Textures next to this asset, with Usage set to **Skybox**. Choosing it again replaces the same six Textures, so existing Skybox slots stay connected.
+**Create Skybox Textures** is also in the **Inspector**. It needs a source Texture; until you pick one, it is unavailable and says so. Haptic writes the six Textures next to this asset, with Usage set to **Skybox**. Choosing it again replaces the same six Textures, so existing Skybox slots stay connected.
 
 ## Settings
 

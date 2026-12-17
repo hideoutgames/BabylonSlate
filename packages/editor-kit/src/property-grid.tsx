@@ -855,17 +855,19 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
             disabled={row.disabled}
             data-testid={`property-${row.id}`}
           >
-            {/* Base UI renders the raw value unless the label is formatted. */}
-            <SelectValue>
-              {(value: unknown) =>
-                row.mixed
-                  ? MIXED_VALUES_LABEL
-                  : enumLabel(
-                    row,
-                    row.options.find((option) => option.value === value)?.label ??
-                      String(value ?? ""),
-                  )
-              }
+            {/* Base UI renders the raw value unless the label is formatted. A label wider than the trigger ends in an ellipsis. */}
+            <SelectValue className="min-w-0">
+              {(value: unknown) => (
+                <span className="truncate">
+                  {row.mixed
+                    ? MIXED_VALUES_LABEL
+                    : enumLabel(
+                      row,
+                      row.options.find((option) => option.value === value)?.label ??
+                        String(value ?? ""),
+                    )}
+                </span>
+              )}
             </SelectValue>
           </SelectTrigger>
           {/* Start-aligned, so a list wider than a narrow trigger (an inline pin) never spills left of it. */}

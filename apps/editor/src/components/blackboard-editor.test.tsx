@@ -56,8 +56,13 @@ function BlackboardEditor({ payload, onChange }: { payload: Record<string, unkno
   );
 }
 
+/** The AI Blackboard with one Bool key, `alert`, which the open Patrol tree reads. */
+function alertBoard(): Record<string, unknown> {
+  return { name: "AI", keys: [{ name: "alert", type: { kind: "bool" } }] };
+}
+
 describe("BlackboardEditor", () => {
-  it("adds a typed key", () => {
+  it("starts a new Blackboard with no keys and adds a typed key", () => {
     const onChange = vi.fn();
     render(
       <BlackboardEditor
@@ -65,19 +70,22 @@ describe("BlackboardEditor", () => {
         onChange={onChange}
       />,
     );
-    expect(screen.getByTestId("tree-row-key:0").textContent).toContain("alert");
+    expect(screen.queryByTestId("tree-row-key:0")).toBeNull();
+    expect(screen.getByTestId("blackboard-keys-tree").textContent).toContain("No Keys");
+    expect((screen.getByTestId("blackboard-duplicate-key") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("blackboard-delete-key") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId("blackboard-add-key"));
-    const next = onChange.mock.calls.at(-1)?.[0] as {
-      keys: Array<{ name: string }>;
-    };
-    expect(next.keys.some((key) => key.name === "key")).toBe(true);
+    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({
+      name: "AI",
+      keys: [{ name: "key", type: { kind: "bool" }, defaultValue: false }],
+    });
   });
 
   it("renames a key on double-tap instead of an always-open name field", async () => {
     const onChange = vi.fn();
     render(
       <BlackboardEditor
-        payload={createDefaultBlackboard("AI") as unknown as Record<string, unknown>}
+        payload={alertBoard()}
         onChange={onChange}
       />,
     );
@@ -99,11 +107,80 @@ describe("BlackboardEditor", () => {
     expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ keys: [{ name: "threat" }] });
   });
 
+  describe("key names", () => {
+    const twoKeys = () => ({ name: "AI", keys: [
+      { name: "alert", type: { kind: "bool" } },
+      { name: "target", type: { kind: "bool" } },
+    ] });
+    function startRename(name: string) {
+      const label = within(screen.getByTestId("blackboard-keys-tree")).getByText(name);
+      for (let tap = 0; tap < 2; tap++) {
+        act(() => {
+          for (const type of ["pointerdown", "pointerup"]) {
+            const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
+            Object.defineProperty(event, "pointerId", { value: 1 });
+            Object.defineProperty(event, "pointerType", { value: "mouse" });
+            label.dispatchEvent(event);
+          }
+        });
+      }
+      return screen.getByRole("textbox", { name: `Rename ${name}` });
+    }
+
+    it.each([
+      ["target", 'A key named "target" already exists.'],
+      ["  ", "Enter a key name."],
+    ])("refuses %j with its reason and keeps the rename open", (name, reason) => {
+      const onChange = vi.fn();
+      render(<BlackboardEditor payload={twoKeys()} onChange={onChange} />);
+      const input = startRename("alert");
+      fireEvent.change(input, { target: { value: name } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert").textContent).toBe(reason);
+      expect(screen.getByRole("textbox", { name: "Rename alert" })).toBe(input);
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("keeps any characters in a key name", () => {
+      const onChange = vi.fn();
+      render(<BlackboardEditor payload={twoKeys()} onChange={onChange} />);
+      const input = startRename("alert");
+      fireEvent.change(input, { target: { value: "Hit/Me:now" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ keys: [{ name: "Hit/Me:now" }, { name: "target" }] });
+    });
+
+    it("refuses a duplicate typed in the Inspector's Name with its reason", () => {
+      const onChange = vi.fn();
+      render(<BlackboardEditor payload={twoKeys()} onChange={onChange} />);
+      const name = screen.getByTestId("property-name");
+      fireEvent.focus(name);
+      fireEvent.change(name, { target: { value: "target" } });
+      fireEvent.blur(name);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByTestId("property-row-name").textContent).toContain('A key named "target" already exists.');
+      fireEvent.focus(name);
+      fireEvent.change(name, { target: { value: "threat" } });
+      fireEvent.blur(name);
+      expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ keys: [{ name: "threat" }, { name: "target" }] });
+    });
+
+    it("adds keys under names no other key has", () => {
+      const onChange = vi.fn();
+      render(<BlackboardEditor payload={{ name: "AI", keys: [{ name: "key", type: { kind: "bool" } }] }} onChange={onChange} />);
+      fireEvent.click(screen.getByTestId("blackboard-add-key"));
+      expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ keys: [{ name: "key" }, { name: "key_1" }] });
+    });
+  });
+
   it("deletes the selected key", () => {
     const onChange = vi.fn();
     render(
       <BlackboardEditor
-        payload={createDefaultBlackboard("AI") as unknown as Record<string, unknown>}
+        payload={alertBoard()}
         onChange={onChange}
       />,
     );
@@ -136,7 +213,7 @@ describe("BlackboardEditor", () => {
     const onChange = vi.fn();
     render(
       <BlackboardKeys
-        payload={createDefaultBlackboard("AI") as unknown as Record<string, unknown>}
+        payload={alertBoard()}
         documentPath="assets/AI.blackboard.hasset"
         onChange={onChange}
         selected={0}
@@ -197,7 +274,7 @@ describe("BlackboardEditor", () => {
     const onChange = vi.fn();
     render(
       <BlackboardEditor
-        payload={createDefaultBlackboard("AI") as unknown as Record<string, unknown>}
+        payload={alertBoard()}
         onChange={onChange}
       />,
     );
@@ -217,7 +294,7 @@ describe("BlackboardEditor", () => {
     const onChange = vi.fn();
     render(
       <BlackboardEditor
-        payload={createDefaultBlackboard("AI") as unknown as Record<string, unknown>}
+        payload={alertBoard()}
         onChange={onChange}
       />,
     );

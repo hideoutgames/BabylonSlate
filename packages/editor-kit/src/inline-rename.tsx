@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
 import { doubleTapWindowMs } from "./gesture-timing";
@@ -13,14 +14,21 @@ export interface InlineRenameInputProps {
   value: string;
   /** `name` is the trimmed text, or null when cancelled, empty, or unchanged. */
   onDone: (name: string | null, reason: InlineRenameEnd) => void;
+  /**
+   * Why a name (trimmed; empty included) is refused, or null to accept it. A refused name is not
+   * committed: the field stays open with its text and shows the reason until it is fixed or Escape cancels.
+   */
+  validate?: (name: string) => string | null;
   className?: string;
   "aria-label"?: string;
   "data-testid"?: string;
 }
 
 /** Text input that opens focused with its text selected; Enter or click-away commits, Escape cancels. */
-export function InlineRenameInput({ value, onDone, className, "aria-label": label, "data-testid": testId }: InlineRenameInputProps) {
+export function InlineRenameInput({ value, onDone, validate, className, "aria-label": label, "data-testid": testId }: InlineRenameInputProps) {
   const ref = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const finished = useRef(false);
   const mountedAt = useRef(0);
   const userMoved = useRef(false);
@@ -45,10 +53,18 @@ export function InlineRenameInput({ value, onDone, className, "aria-label": labe
     if (finished.current) return;
     finished.current = true;
     const next = ref.current?.value.trim() ?? "";
+    if (commit && next !== value && validate) {
+      const refused = validate(next);
+      if (refused) {
+        finished.current = false;
+        setError(refused);
+        return;
+      }
+    }
     onDone(commit && next && next !== value ? next : null, reason);
   };
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
-  return <Input
+  const input = <Input
     ref={ref}
     defaultValue={value}
     aria-label={label}
@@ -58,6 +74,9 @@ export function InlineRenameInput({ value, onDone, className, "aria-label": labe
     autoCorrect="off"
     enterKeyHint="done"
     className={cn("h-6 min-h-6 min-w-0 flex-1 rounded-sm px-1 py-0 text-[13px] md:text-[13px] pointer-coarse:h-9", className)}
+    aria-invalid={error ? true : undefined}
+    aria-describedby={error ? errorId : undefined}
+    onChange={error ? () => setError(null) : undefined}
     onPointerDown={stop}
     onClick={stop}
     onDoubleClick={stop}
@@ -76,6 +95,12 @@ export function InlineRenameInput({ value, onDone, className, "aria-label": labe
       else if (event.key === "Escape") { event.preventDefault(); finish(false, "escape"); }
     }}
   />;
+  if (!validate) return input;
+  // The reason floats under the field so the row keeps its height.
+  return <div className="relative flex min-w-0 flex-1">
+    {input}
+    {error ? <FieldError id={errorId} className="absolute top-full left-0 z-10 mt-0.5 w-max max-w-64 rounded-sm border bg-popover px-1.5 py-0.5 text-xs shadow-sm">{error}</FieldError> : null}
+  </div>;
 }
 
 /** Calls `onDoubleTap` for a second touch/pen tap within the double-tap window; mouse uses native dblclick. */
@@ -95,6 +120,8 @@ export function useDoubleTap(onDoubleTap: () => void) {
 export interface EditableNameProps {
   value: string;
   onRename: (name: string) => void;
+  /** Refuses a name with a visible reason and keeps editing (`InlineRenameInput.validate`). */
+  validate?: (name: string) => string | null;
   /** Controlled editing state; omit to let double-click / double-tap / F2 own it. */
   editing?: boolean;
   onEditingChange?: (editing: boolean) => void;
@@ -105,7 +132,7 @@ export interface EditableNameProps {
 }
 
 /** Plain text name that becomes an `InlineRenameInput` on double-click, double-tap, or F2. */
-export function EditableName({ value, onRename, editing: controlled, onEditingChange, disabled = false, className, "aria-label": label, "data-testid": testId }: EditableNameProps) {
+export function EditableName({ value, onRename, validate, editing: controlled, onEditingChange, disabled = false, className, "aria-label": label, "data-testid": testId }: EditableNameProps) {
   const [local, setLocal] = useState(false);
   const editing = !disabled && (controlled ?? local);
   const setEditing = (next: boolean) => {
@@ -115,7 +142,7 @@ export function EditableName({ value, onRename, editing: controlled, onEditingCh
   const textRef = useRef<HTMLSpanElement>(null);
   const onTap = useDoubleTap(() => { if (!disabled) setEditing(true); });
   if (editing) {
-    return <InlineRenameInput value={value} aria-label={label} data-testid={testId} className={className} onDone={(name, reason) => {
+    return <InlineRenameInput value={value} aria-label={label} data-testid={testId} className={className} validate={validate} onDone={(name, reason) => {
       if (name !== null) onRename(name);
       setEditing(false);
       if (reason !== "blur") requestAnimationFrame(() => textRef.current?.focus({ preventScroll: true }));
