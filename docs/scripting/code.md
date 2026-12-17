@@ -351,7 +351,7 @@ A graph [Class](classes.md) can choose a Code asset as its **Parent Class**. It 
 
 ## Types
 
-Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line you wrote, and the **Session Report** opens the Code asset at that line. Packaged games carry only the JavaScript.
+Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Packaged games carry only the JavaScript.
 
 ## Edit in an external editor
 
