@@ -27,7 +27,7 @@ test(
     await expect(page.getByTestId("windows-menu")).toBeEnabled();
     // Add Preset offers the presets of the axis's Value; WASD is a 2D one and a new axis is 1D.
     await workspace.getByTestId("property-dimensions").click();
-    await page.getByRole("option", { name: "2D · X and Y", exact: true }).click();
+    await page.getByRole("option", { name: /^2D\b/ }).click();
     await workspace.getByRole("button", { name: "Add Preset" }).click();
     await page.getByTestId("search-item-wasd").click();
     await expect(
