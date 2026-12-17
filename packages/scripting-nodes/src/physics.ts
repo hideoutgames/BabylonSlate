@@ -281,6 +281,7 @@ export const physicsNodes: NodeDefinition[] = [
   {
     id: "physics.lineTrace",
     title: "Line Trace",
+    searchAliases: ["raycast"],
     category: "physics",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

@@ -111,6 +111,25 @@ describe("parseCommandArgs", () => {
     });
   });
 
+  it("refuses arguments no parameter takes, and says to quote a name with spaces", () => {
+    const rate: CommandParameter[] = [{ name: "rate", type: "float", optional: true }];
+    expect(parseCommandArgs(tokenizeCommand("0.5 2"), rate)).toEqual({ ok: false, output: 'unexpected argument "2"' });
+    expect(parseCommandArgs(tokenizeCommand("now"), [])).toEqual({ ok: false, output: 'unexpected argument "now"' });
+    const query: CommandParameter[] = [{ name: "query", type: "string" }];
+    expect(parseCommandArgs(tokenizeCommand("Hero Big Ship"), query)).toEqual({
+      ok: false,
+      output: 'unexpected argument "Big"; put a name with spaces in quotes: "Hero Big Ship"',
+    });
+    expect(parseCommandArgs(tokenizeCommand('"Hero Big Ship"'), query)).toEqual({ ok: true, args: { query: "Hero Big Ship" } });
+  });
+
+  it("takes a keyword a parameter accepts besides its type", () => {
+    const fps: CommandParameter[] = [{ name: "fps", type: "int", optional: true, keywords: ["reset"] }];
+    expect(parseCommandArgs(tokenizeCommand("RESET"), fps)).toEqual({ ok: true, args: { fps: "reset" } });
+    expect(parseCommandArgs(tokenizeCommand("30"), fps)).toEqual({ ok: true, args: { fps: 30 } });
+    expect(parseCommandArgs(tokenizeCommand("fast"), fps)).toEqual({ ok: false, output: 'parameter "fps" expects int or reset, got "fast"' });
+  });
+
   it("requires missing non-optional parameters", () => {
     expect(parseCommandArgs(tokenizeCommand(""), [{ name: "scene", type: "string" }])).toEqual({
       ok: false,

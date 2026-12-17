@@ -2,7 +2,7 @@
 export const ARITHMETIC_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "+": ["+", "a + b", "plus", "sum"],
   "-": ["-", "−", "a - b", "minus"],
-  "*": ["*", "×", "·", "a * b", "a × b", "product"],
+  "*": ["*", "×", "·", "a * b", "a × b", "product", "times"],
   "/": ["/", "÷", "a / b", "quotient"],
   "%": ["%", "a % b", "mod", "remainder"],
 };

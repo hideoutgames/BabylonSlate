@@ -724,6 +724,7 @@ export const flowNodes: NodeDefinition[] = [
   {
     id: "flow.branch",
     title: "Branch",
+    searchAliases: ["if", "else"],
     category: "flow",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

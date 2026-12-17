@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { tryReparentUserClass } from "./reparent-class";
+import { reparentParentOptions, tryReparentUserClass } from "./reparent-class";
+import { classParentLookup } from "./class-asset-lookup";
 
 function classAsset(
   path: string,
@@ -66,5 +67,53 @@ describe("tryReparentUserClass", () => {
       assets: [hero],
     });
     expect(result.ok).toBe(false);
+  });
+
+  describe("keeps a Class's kind", () => {
+    const assets = [
+      hero,
+      classAsset("assets/MyGame.class.hasset", "GameInstance"),
+      classAsset("assets/BaseGame.class.hasset", "GameInstance"),
+      classAsset("assets/Score.class.hasset", "GameSubsystem"),
+      classAsset("assets/Waves.class.hasset", "SceneSubsystem"),
+      classAsset("assets/MathLib.class.hasset", "FunctionLibrary"),
+      classAsset("assets/ToolLib.class.hasset", "EditorFunctionLibrary"),
+      classAsset("assets/Item.class.hasset", "Object"),
+    ];
+
+    it.each([
+      ["MyGame", "BaseGame", true],
+      ["MyGame", "GameInstance", true],
+      ["MyGame", "Actor", false],
+      ["MyGame", "Hero", false],
+      ["Hero", "SceneLayerActor", true],
+      ["Hero", "GameInstance", false],
+      ["Score", "SceneSubsystem", false],
+      ["Score", "GameSubsystem", true],
+      ["Waves", "GameSubsystem", false],
+      ["MathLib", "EditorFunctionLibrary", false],
+      ["ToolLib", "FunctionLibrary", false],
+      ["Item", "Actor", false],
+      ["Item", "Object", true],
+    ])("%s under %s: allowed %s", (classId, newParentId, allowed) => {
+      const result = tryReparentUserClass({ classId, newParentId, assets });
+      expect(result.ok).toBe(allowed);
+    });
+
+    it("says why a Game Instance Class cannot take an Actor parent", () => {
+      const result = tryReparentUserClass({ classId: "MyGame", newParentId: "Actor", assets });
+      expect(result.ok ? null : result.error).toBe(
+        "MyGame is a Game Instance Class, so its parent must be Game Instance or a Class under it, not Actor. Create a new Class to make another kind.",
+      );
+    });
+
+    it("offers the Inspector only parents of the same kind, never the Class itself", () => {
+      const parentOf = classParentLookup(assets);
+      expect(reparentParentOptions("MyGame", assets, parentOf).map((option) => option.id)).toEqual([
+        "GameInstance",
+        "BaseGame",
+      ]);
+      expect(reparentParentOptions("Score", assets, parentOf).map((option) => option.id)).toEqual(["GameSubsystem"]);
+    });
   });
 });

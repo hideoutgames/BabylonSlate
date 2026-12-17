@@ -51,7 +51,7 @@ interface RuntimeConsoleHost {
   scriptHost(): Pick<ScriptHost, "invokeCommand" | "invokeCommandAsync">;
   assetPreloads(): Pick<RuntimeAssetPreloads, "getState" | "acquire" | "release">;
   sceneRealizer(): Pick<SceneRealizer, "change">;
-  scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "requested">;
+  scalability(): Pick<ScalabilitySession, "executeQuality" | "executeAntiAliasingMethod" | "requested" | "resetFrameCap">;
   requestScalability(request: ScalabilityRequest): void;
   physics(): Pick<RuntimePhysicsWorlds, "setShowCollision" | "main" | "syncLayers" | "emitDebugColliders">;
   navigation(): Pick<RuntimeNavigation, "setShowPathfinding" | "setShowNavAgent">;
@@ -75,14 +75,15 @@ interface RuntimeConsoleHost {
   setTimeDilation(rate: number): void;
   objectLifetime(): Pick<RuntimeObjectLifetime, "request" | "lastPass" | "collector">;
   emit(command: CommandMessage): void;
+  /** The session's master volume over the Audio Mixer's (`RuntimeVoices.globalVolume`). */
+  globalVolume(): number | null;
 }
 
 /**
  * The Play console host on the driver side: the command registry (builtins
  * and user commands), user command Class bindings with on-demand asset
  * preparation and the session-lifetime abort signal, the `ConsoleCommandHost`
- * adapter that runs builtins against driver subsystems, console actor lookup
- * and the console volume. Parsing, dispatch and builtin handlers live in
+ * adapter that runs builtins against driver subsystems, and console actor lookup. Parsing, dispatch and builtin handlers live in
  * `@haptic/debugger`. The driver keeps the log ring and time dilation,
  * and calls `stop()` explicitly in Stop. It is not a registered subsystem.
  */
@@ -92,7 +93,6 @@ export class RuntimeConsole {
   private readonly lifetime = new AbortController();
   private readonly demandAssetCatalog: boolean;
   private flushingActors = false;
-  private volume = 1;
   private readonly host: RuntimeConsoleHost;
 
   constructor(options: RuntimeConsoleOptions, host: RuntimeConsoleHost) {
@@ -183,16 +183,14 @@ export class RuntimeConsole {
       setGpuProbe: (action) => host.emit({ type: "setGpuProbeDebug", action }),
       setFramesInFlight: (mode) => host.emit({ type: "setFramesInFlightDebug", mode }),
       setPreserveDrawingBuffer: (enabled) => host.emit({ type: "setPreserveDrawingBufferDebug", enabled: Boolean(enabled) }),
+      resetFrameCap: () => host.scalability().resetFrameCap(),
       setFrameCap: (fps) => {
         // 0, or anything that is not a positive number, follows the display.
         host.requestScalability({ kind: "patch", frameCap: Number.isFinite(fps) && fps > 0 ? fps : PLAY_FRAME_CAP_DISPLAY });
       },
       getFrameCap: () => host.scalability().requested.frameCap,
-      setVolume: (volume) => {
-        this.volume = Number(volume);
-        host.emit({ type: "setGlobalVolume", volume: this.volume });
-      },
-      getVolume: () => this.volume,
+      setVolume: (volume) => host.emit({ type: "setGlobalVolume", volume }),
+      getVolume: () => host.globalVolume(),
       quit: () => {
         host.stop();
         // The host cannot see the runtime stop itself; it ends its session on this.
@@ -222,8 +220,16 @@ export class RuntimeConsole {
         host.emit({ type: "setShowAudioDebug", enabled: Boolean(enabled) });
       },
       dumpActors: () => formatDumpActors(host.inspectWorld()),
-      inspectActor: (query) =>
-        formatInspectActor(host.inspectWorld(), query, null),
+      inspectActor: (query) => {
+        const snapshot = host.inspectWorld();
+        // A Play Inspector selection names any object by its id; a typed name resolves as possess does.
+        const byId = formatInspectActor(snapshot, query.trim());
+        if (byId !== undefined) return { success: true, output: byId };
+        const target = this.resolveActor(query);
+        if (!(target instanceof Actor)) return target;
+        const shown = formatInspectActor(snapshot, target.guid);
+        return shown === undefined ? { success: false, output: `actor '${query}' has no inspect snapshot` } : { success: true, output: shown };
+      },
       possessActorCamera: (query) => {
         const target = this.resolveActor(query);
         if (!(target instanceof Actor)) return target;
@@ -268,11 +274,13 @@ export class RuntimeConsole {
         host.resume();
         host.emit({ type: "sessionPaused", paused: host.paused() });
       },
+      // One tick, then paused, from a running game too.
       step: () => {
         const wasPaused = host.userPaused();
         host.resume();
         host.tick();
-        if (wasPaused) host.pause();
+        host.pause();
+        if (!wasPaused) host.emit({ type: "sessionPaused", paused: host.paused() });
       },
       setTimeDilation: (rate) => {
         host.setTimeDilation(Number(rate));

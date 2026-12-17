@@ -146,6 +146,7 @@ export const actorNodes: NodeDefinition[] = [
   {
     id: "actor.destroy",
     title: "Destroy Actor",
+    searchAliases: ["kill", "delete"],
     category: "actor",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -172,6 +173,7 @@ export const actorNodes: NodeDefinition[] = [
   {
     id: "actor.isValid",
     title: "Is Valid",
+    searchAliases: ["null"],
     category: "actor",
     pure: true,
     pins: () => [

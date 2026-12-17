@@ -93,7 +93,7 @@ A class inherits its parent's variables, functions, events, interfaces and compo
 - To let child classes replace a function, turn on **Overridable** for it in the parent. The child then picks it from the **Functions** **+** menu.
 - When the parent is another Class, a new class's starting events, and the native events and inherited custom events you add from the **Events** **+** menu, come wired to a [Call Parent Event](class/call-parent-event.md) node so the parent's logic still runs. Delete that node to replace the parent's behaviour; choose **Add Super Node** from the event's context menu to add it again. A class whose parent is an engine class has no parent script, so it gets no Call Parent Event.
 - Input events, such as [Event Input Action](class/event-input-action.md), add to the parent's instead of replacing them: on each tick the parent's input events run first, then the child's, then [Event Tick](class/event-tick.md).
-- To change an actor class's parent, choose **Parent Class** in the **Inspector** while nothing is selected, or with **Prefab Root** selected in **Components**. Only actor parents are offered.
+- To change a class's parent, choose **Parent Class** in the **Inspector** while nothing is selected, or with **Prefab Root** selected in **Components**. A new parent keeps the class's kind, so only parents of that kind are offered: an actor class takes an actor parent, a Game Instance class a Game Instance parent, a Game Subsystem or Scene Subsystem class a parent of the same subsystem kind, and so on. To make a different kind of class, create a new one.
 - Classes can inherit up to 16 levels deep.
 
 Use [Cast To](class/cast-to.md) to treat an object as one of its subclasses.

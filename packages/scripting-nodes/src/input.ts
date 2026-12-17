@@ -224,6 +224,7 @@ export const inputNodes: NodeDefinition[] = [
   {
     id: "input.getCursorPosition",
     title: "Get Cursor Position",
+    searchAliases: ["mouse position"],
     category: "input",
     pure: true,
     pins: () => [

@@ -120,6 +120,7 @@ export const arrayMapNodes: NodeDefinition[] = [
   {
     id: "array.length",
     title: "Get Array Length",
+    searchAliases: ["size", "count"],
     category: "array",
     pure: true,
     pins: () => [
@@ -177,6 +178,7 @@ export const arrayMapNodes: NodeDefinition[] = [
   {
     id: "array.contains",
     title: "Has Array Item",
+    searchAliases: ["contains"],
     category: "array",
     pure: true,
     pins: () => [

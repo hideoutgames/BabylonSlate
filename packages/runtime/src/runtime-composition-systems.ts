@@ -333,6 +333,7 @@ export function createConsole(rt: RuntimeComposition, options: RuntimeDriverOpti
     snapshots: () => rt.snapshots,
     logs: () => rt.logs,
     inspectWorld: () => rt.inspectWorld(),
+    globalVolume: () => rt.voices.globalVolume(),
     actorSlot: (actor) => rt.actorSlot(actor),
     possessCamera: (actor) => rt.camera.possess(actor),
     stop: () => rt.stop(),
