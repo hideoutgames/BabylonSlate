@@ -1,4 +1,4 @@
-import { classIdForAssetPath, CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
+import { classIdForAssetPath, CODE_ASSET_TYPE, isClassAssetType, nextAssetCopyName } from "@haptic/core";
 import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
@@ -9,7 +9,7 @@ import { newAssetGuid } from "./guid";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { applyImportGuidRemap, type ImportResult } from "./importers";
 import { writeCreatedFolder } from "./registry-folders";
-import { isWithinFolder, joinRelative, joinRootPath, sanitizeFileName } from "./registry-paths";
+import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, nextCopyName, stripAssetFileSuffix } from "./unique-names";
@@ -50,49 +50,29 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
     ? asset.path.slice(asset.path.lastIndexOf("/") + 1)
     : asset.path;
   const suffix = assetFileSuffix(fileName);
-  // The copy is named after the source's file stem as it is (spaces and all); only a file with no
-  // stem falls back to its header name, made safe for a file name.
-  const stemSource = stripAssetFileSuffix(fileName) || sanitizeFileName(decoded.header.name ?? "") || "asset";
-  const targetFolderPath = joinRootPath(root, targetFolderRelative);
-  const siblingStems: string[] = [];
-  for (const other of host.byPath.values()) {
-    if (other.rootId !== rootId) continue;
-    const parent = other.path.includes("/")
-      ? other.path.slice(0, other.path.lastIndexOf("/"))
-      : "";
-    if (parent !== targetFolderPath) continue;
-    const otherFile = other.path.includes("/")
-      ? other.path.slice(other.path.lastIndexOf("/") + 1)
-      : other.path;
-    siblingStems.push(stripAssetFileSuffix(otherFile));
-  }
-  // A Class's or Code asset's file stem is its class id, which no other class in any root may use.
-  const classIds = isClassAssetType(decoded.header.type)
-    ? new Set([...host.byGuid.values()]
-      .filter((other) => !other.placeholder && isClassAssetType(other.header.type))
-      .map((other) => classIdForAssetPath(other.path)))
-    : null;
-  // Pick and claim the copy's name together, skipping names another write
-  // holds and unindexed files already on disk.
-  let uniqueName: string;
+  // The copy's display name follows the source's (`Hero` → `Hero 2`); its file takes that name's safe stem.
+  const sourceName = decoded.header.name?.trim() || stripAssetFileSuffix(fileName) || "Asset";
+  const uniqueName = nextAssetCopyName(sourceName, (name) => host.isAssetNameTaken(rootId, targetFolderRelative, name, suffix));
+  // Pick and claim the copy's path together. A path holding a file the index does not know (on disk, or a
+  // Code copy's `.ts`) stays reserved while the next one is picked, so the rule numbers past it.
+  const skipped: Array<() => void> = [];
   let candidate: string;
   let release: () => void;
-  for (;;) {
-    uniqueName = nextCopyName(stemSource, siblingStems);
-    candidate = joinRootPath(root, joinRelative(targetFolderRelative, `${uniqueName}${suffix}`));
-    siblingStems.push(uniqueName);
-    if (host.isPathReserved(candidate) || host.byPath.has(candidate)) continue;
-    if (classIds?.has(classIdForAssetPath(candidate))) continue;
-    release = host.reservePath(candidate, `Asset already exists: ${candidate}`);
-    let free = false;
-    try {
-      // A Code copy's `.ts` name must be free too.
-      const companion = companionPathFor(candidate);
-      free = !(await destStorage.exists(candidate)) && !(companion && await destStorage.exists(companion));
-    } finally {
-      if (!free) release();
+  try {
+    for (;;) {
+      candidate = joinRootPath(root, host.newAssetPath(rootId, targetFolderRelative, uniqueName, suffix, { classAsset: isClassAssetType(decoded.header.type) }));
+      release = host.reservePath(candidate, `Asset already exists: ${candidate}`);
+      let free = false;
+      try {
+        const companion = companionPathFor(candidate);
+        free = !(await destStorage.exists(candidate)) && !(companion && await destStorage.exists(companion));
+      } finally {
+        if (!free) skipped.push(release);
+      }
+      if (free) break;
     }
-    if (free) break;
+  } finally {
+    for (const skip of skipped) skip();
   }
   try {
     const { chunks, ...headerRest } = decoded.header;
@@ -236,7 +216,7 @@ export async function copyFolder(
  * stems), as a `.hasset` import does for colliding guids. References to
  * assets outside the folder are left as they were.
  */
-async function remapFolderCopyReferences(
+export async function remapFolderCopyReferences(
   host: RegistryHost,
   copies: ReadonlyArray<{ source: IndexedAsset; copy: IndexedAsset }>,
 ): Promise<IndexedAsset[]> {

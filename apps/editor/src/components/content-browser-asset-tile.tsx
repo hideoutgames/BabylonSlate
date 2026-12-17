@@ -1,4 +1,4 @@
-import { isCheckeredThumbnailType, stripAssetFileSuffix, type IndexedAsset } from "@haptic/assets";
+import { isCheckeredThumbnailType, type IndexedAsset } from "@haptic/assets";
 import { assetTypeLabel } from "@haptic/core";
 import {
   TYPE_VISUAL_ICON_TILE_SIZE,
@@ -190,7 +190,7 @@ export function ContentBrowserAssetTile({
         <CardHeader className="min-h-0 w-full flex-1 content-center gap-0.5 p-1.5">
           <ContentBrowserTileName
             name={asset.header.name}
-            renameValue={stripAssetFileSuffix(asset.path.split("/").at(-1) ?? asset.header.name)}
+            renameValue={asset.header.name}
             editing={editing}
             onRenameDone={onRenameDone}
             unsaved={unsaved}

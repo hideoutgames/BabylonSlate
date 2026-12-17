@@ -97,6 +97,8 @@ export function buildNewAssetResult(options: {
   parentOf?: (id: string) => string | null | undefined;
   /** The class name a Code parent's source declares, which a new Code child's `extends` names. */
   codeClassNameOf?: (classId: string) => string | undefined;
+  /** The file stem the asset is written with (a Class's or Code asset's class id); without it, `newAssetFileName`'s. */
+  fileStem?: string;
   parentGraphs?: Record<string, import("@haptic/core").SerializedGraph>;
   /** New Material domain; pickers pass `particle` / `postProcess` / `landscape`. */
   materialDomain?: MaterialDomain;
@@ -190,7 +192,7 @@ export function buildNewAssetResult(options: {
   if (type === "Class") {
     // The class id is the file stem; an engine id would be swallowed by the
     // locked engine class of that name at runtime.
-    const classId = classIdForGraphPath(newAssetFileName(type, name));
+    const classId = options.fileStem ?? classIdForGraphPath(newAssetFileName(type, name));
     if (isLockedEngineClassId(classId)) {
       throw new Error(`"${classId}" is an engine class name. Choose another Class name.`);
     }
@@ -250,16 +252,15 @@ export function buildNewAssetResult(options: {
   }
 
   if (type === "Code") {
-    // The Class Name is the class id (the file stem) and the class the source declares.
-    if (!isCodeClassName(name)) {
-      throw new Error("A Class Name starts with a letter or _ and holds only letters, digits and _.");
-    }
-    const classId = classIdForGraphPath(newAssetFileName(type, name));
+    // The class id is the file stem; the source declares it as its class, made an identifier when the stem
+    // is not one (`2D_Door` → `_2D_Door`).
+    const classId = options.fileStem ?? classIdForGraphPath(newAssetFileName(type, name));
     if (isLockedEngineClassId(classId) || engineParentOf(classId) !== undefined) {
-      throw new Error(`"${classId}" is an engine class name. Choose another Class Name.`);
+      throw new Error(`"${classId}" is an engine class name. Choose another name.`);
     }
+    const className = isCodeClassName(classId) ? classId : `_${classId}`;
     const parent = parentClass ?? defaultParentClassForType(type)!;
-    const payload = createDefaultCodeAsset(codeTemplateSource(name, parent, options.parentOf, options.codeClassNameOf?.(parent) ?? parent));
+    const payload = createDefaultCodeAsset(codeTemplateSource(className, parent, options.parentOf, options.codeClassNameOf?.(parent) ?? parent));
     return { ...documentAsset(type, name, guid, payload as unknown as Record<string, unknown>), parentClass: parent };
   }
 

@@ -2,17 +2,14 @@ import type { IndexedAsset, TextureCompressionState as SavedTextureCompressionSt
 import {
   normalizeAnimationPayload,
   normalizeModelPayload,
+  assetFileSuffix,
   contentEntryNameError,
   PARTICLE_SYSTEM_MAX_EMITTERS,
-  renamedAssetPath,
 } from "@haptic/assets";
 import {
   isDefaultActorClassId,
   CLASS_ASSET_TYPES,
   CODE_ASSET_TYPE,
-  codeSourcePathFor,
-  isClassAssetType,
-  isCodeAssetPath,
   isExtensionAssetType,
   isSceneWorkspaceKind,
   type SerializedScene,
@@ -24,13 +21,11 @@ import {
   walkAncestry,
   type TypeVisual,
 } from "@haptic/editor-kit";
-import { classIdForGraphPath } from "../services/script-compiler";
 import { ENGINE_BASE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import {
   classIdFromClassAsset,
   classParentLookup,
-  isEngineClassId,
-  newAssetFileName,
+  newAssetFileSuffix,
 } from "./class-asset-lookup";
 import { joinAssetFolderPath } from "./content-browser-tree";
 import { extensionAssetTypeVisual, findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "./extension-asset-types";
@@ -577,29 +572,6 @@ export function contentBrowserContextActions(options: {
   return actions;
 }
 
-/**
- * Class ids are file stems shared by the whole project, so `Rain-Weather` and
- * `Rain_Weather`, or one stem in two folders, would compile to one class.
- * Why a Class written at `path` cannot take its id, or null. `exceptPath` is
- * the Class being renamed.
- */
-export function classIdConflict(
-  assets: ReadonlyArray<{ path: string; header: { type: string } }>,
-  path: string,
-  exceptPath?: string,
-): string | null {
-  const classId = classIdForGraphPath(path);
-  if (isEngineClassId(classId)) {
-    return `"${classId}" is an engine class name. Choose another Class name.`;
-  }
-  return assets.some((asset) =>
-    isClassAssetType(asset.header.type) &&
-    asset.path !== exceptPath &&
-    classIdForGraphPath(asset.path) === classId)
-    ? `Another Class already uses the class id "${classId}".`
-    : null;
-}
-
 export function visualForIndexedAsset(
   asset: IndexedAsset,
   parentOf: (id: string) => string | null,
@@ -633,19 +605,35 @@ export function openSceneViewportMode(
   return (scene?.content as SerializedScene | null | undefined)?.viewportMode === "2d" ? "2d" : "3d";
 }
 
+/**
+ * Whether New Asset refuses `name` in `folderPath`: another asset there whose file has the type's suffix
+ * shows that name (letter case ignored). The file name is never the reason: the file-name rule numbers
+ * a file that would collide (`Cafe` beside `Café`).
+ */
 export function isNewAssetNameTaken(
-  existingPaths: Iterable<string>,
+  assets: Iterable<{ path: string; header: { name: string } }>,
   folderPath: string,
   type: CreatableAssetType | (string & {}),
   name: string,
 ): boolean {
-  const fileName = newAssetFileName(type, name);
-  if (!fileName) return false;
-  const path = joinAssetFolderPath(folderPath, fileName);
-  // A Code asset's `.ts` source needs its name too (`existingPaths` lists the registry's `.ts` files).
-  const source = type === CODE_ASSET_TYPE ? codeSourcePathFor(path) : null;
-  for (const existing of existingPaths) {
-    if (existing === path || existing === source) return true;
+  const wanted = name.trim().toLowerCase();
+  if (!wanted) return false;
+  return shownInFolder(assets, folderPath, newAssetFileSuffix(type), wanted);
+}
+
+function shownInFolder(
+  assets: Iterable<{ path: string; header: { name: string; guid?: string } }>,
+  folderPath: string,
+  suffix: string,
+  wanted: string,
+  exceptPath?: string,
+): boolean {
+  const prefix = `${folderPath.replace(/\/+$/, "")}/`;
+  for (const asset of assets) {
+    if (asset.path === exceptPath || !asset.path.startsWith(prefix)) continue;
+    const file = asset.path.slice(prefix.length);
+    if (file.includes("/") || assetFileSuffix(file) !== suffix) continue;
+    if (asset.header.name.trim().toLowerCase() === wanted) return true;
   }
   return false;
 }
@@ -735,20 +723,15 @@ export function lastSceneClassDeleteLines(
   return lines;
 }
 
+/** Whether Rename refuses `newName` for the asset at `currentPath`: another asset of its kind in the folder shows it. */
 export function isRenameNameTaken(
-  existingPaths: Iterable<string>,
+  assets: Iterable<{ path: string; header: { name: string } }>,
   currentPath: string,
   newName: string,
 ): boolean {
   if (contentEntryNameError(newName)) return false;
-  const newPath = renamedAssetPath(currentPath, newName);
-  if (newPath === currentPath) return false;
-  // A Code asset's `.ts` moves with it, so another file of that name is taken too.
-  const source = isCodeAssetPath(newPath) ? codeSourcePathFor(newPath) : null;
-  for (const existing of existingPaths) {
-    if (existing === newPath || existing === source) return true;
-  }
-  return false;
+  const folder = currentPath.includes("/") ? currentPath.slice(0, currentPath.lastIndexOf("/")) : "";
+  return shownInFolder(assets, folder, assetFileSuffix(currentPath.slice(folder.length + 1)), newName.trim().toLowerCase(), currentPath);
 }
 
 /**

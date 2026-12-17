@@ -1,8 +1,9 @@
-import { CODE_ASSET_TYPE, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_TYPE, isClassAssetType, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
 import { stampDocumentChunkName } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
-import { joinRootPath, parentPath, renamedAssetPath } from "./registry-paths";
+import { contentEntryNameError, joinRootPath, parentPath } from "./registry-paths";
+import { assetFileSuffix } from "./unique-names";
 import type { IndexedAsset, RegistryHost } from "./registry-types";
 import { moveStorageFile } from "./storage-move";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
@@ -48,7 +49,7 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
     host.changed();
     host.reportOwnSetChange([asset], [moved]);
     return moved;
-  });
+  }, asset.path);
 }
 
 /**
@@ -98,15 +99,36 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
   });
 }
 
-export async function renameAssetUnlocked(host: RegistryHost, guid: string, newName: string): Promise<IndexedAsset> {
+/**
+ * Where a rename of `asset` to `newName` puts it: the trimmed name (its display name) and the path of its
+ * safe stem (`newAssetPath`; its own path stays free to it, so a name with the file's stem in any case
+ * keeps the file or changes only its case). Refuses a name `contentEntryNameError` refuses and a name
+ * another asset of its kind in the folder shows.
+ */
+export function renameTarget(host: RegistryHost, asset: IndexedAsset, newName: string, classIdTaken?: (classId: string) => boolean): { name: string; path: string } {
+  const error = contentEntryNameError(newName);
+  if (error) throw new Error(error);
+  const name = newName.trim();
+  const root = host.roots.get(asset.rootId);
+  if (!root) return { name, path: asset.path };
+  const folder = parentPath(asset.path);
+  const suffix = assetFileSuffix(asset.path.slice(folder.length + 1));
+  const relativeFolder = folder === root.pathPrefix ? "" : folder.slice(root.pathPrefix.length + 1);
+  if (host.isAssetNameTaken(root.id, relativeFolder, name, suffix, asset.header.guid)) {
+    throw new Error(`An asset named "${name}" already exists in this folder.`);
+  }
+  const relative = host.newAssetPath(root.id, relativeFolder, name, suffix, { except: asset.path, classAsset: isClassAssetType(asset.header.type), classIdTaken });
+  return { name, path: joinRootPath(root, relative) };
+}
+
+export async function renameAssetUnlocked(host: RegistryHost, guid: string, newName: string, classIdTaken?: (classId: string) => boolean): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
   if (!asset) throw new Error(`Unknown asset ${guid}`);
   const root = host.roots.get(asset.rootId);
   if (root) host.assertWritable(root);
-  const safe = newName.trim();
-  const newPath = renamedAssetPath(asset.path, safe);
-  if (newPath === asset.path) return rewriteRenamedAsset(host, asset, safe, newPath);
-  return host.withReservedPath(newPath, `Target path already exists: ${newPath}`, () => rewriteRenamedAsset(host, asset, safe, newPath));
+  const { name, path: newPath } = renameTarget(host, asset, newName, classIdTaken);
+  if (newPath === asset.path) return rewriteRenamedAsset(host, asset, name, newPath);
+  return host.withReservedPath(newPath, `Target path already exists: ${newPath}`, () => rewriteRenamedAsset(host, asset, name, newPath), asset.path);
 }
 
 async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe: string, newPath: string): Promise<IndexedAsset> {

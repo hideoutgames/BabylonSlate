@@ -910,11 +910,12 @@ describe("ContentBrowserWorkspace grid window", () => {
     );
   });
 
-  it("rejects duplicate typed asset names before submitting a rename", () => {
+  it("rejects a rename to a name another asset of its kind in the folder shows, starting from the shown name", () => {
     const assets = [texture(0), texture(1)];
-    assets[0]!.path = "assets/Hero.class.hasset";
-    assets[0]!.header.name = "Hero.class";
+    assets[0]!.path = "assets/Hero_Ship.class.hasset";
+    assets[0]!.header.name = "Hero Ship";
     assets[1]!.path = "assets/Villain.class.hasset";
+    assets[1]!.header.name = "Villain";
     installRegistry(assets);
     const renameAsset = vi.fn();
     docs.assetRegistry = { ...(docs.assetRegistry as object), renameAsset };
@@ -922,12 +923,12 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.contextMenu(screen.getByTestId(`content-item-${assets[0]!.path}`));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const field = screen.getByTestId(`content-item-rename-${assets[0]!.path}`) as HTMLInputElement;
-    expect(field.value).toBe("Hero");
-    fireEvent.change(field, { target: { value: "Villain" } });
+    expect(field.value).toBe("Hero Ship");
+    fireEvent.change(field, { target: { value: "villain" } });
     // A refused inline name reopens in the dialog with the reason.
     fireEvent.keyDown(field, { key: "Enter" });
     const input = screen.getByTestId("content-browser-name-input") as HTMLInputElement;
-    expect(input.value).toBe("Villain");
+    expect(input.value).toBe("villain");
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByTestId("content-browser-name-confirm").hasAttribute("disabled")).toBe(true);
     fireEvent.keyDown(input, { key: "Enter" });
@@ -957,24 +958,24 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.queryByTestId("content-browser-name-dialog")).toBeNull();
   });
 
-  it("refuses a Class name whose class id another Class uses, in New Asset and Rename", () => {
+  it("takes a Class name whose class id another Class uses in New Asset and Rename: the file-name rule numbers it", () => {
     const rain = texture(0);
     rain.path = "assets/Weather/Rain_Weather.class.hasset";
-    rain.header = { ...rain.header, type: "Class", name: "Rain_Weather", guid: "rain" };
+    rain.header = { ...rain.header, type: "Class", name: "Rain Weather", guid: "rain" };
     const hero = texture(1);
     hero.path = "assets/Hero.class.hasset";
     hero.header = { ...hero.header, type: "Class", name: "Hero", guid: "hero" };
     installRegistry([rain, hero], ["Weather"]);
-    const renameAsset = vi.fn();
-    docs.assetRegistry = { ...(docs.assetRegistry as object), renameAsset };
     render(<ContentBrowserWorkspace />);
-    const taken = 'Another Class already uses the class id "Rain_Weather".';
 
     fireEvent.click(screen.getByTestId("content-browser-new-asset"));
     fireEvent.click(screen.getByTestId("search-item-Class"));
     fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Rain-Weather" } });
-    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe(taken);
-    expect(screen.getByTestId("content-browser-new-asset-create").hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByTestId("new-asset-name-taken")).toBeNull();
+    expect(screen.getByTestId("content-browser-new-asset-create").hasAttribute("disabled")).toBe(false);
+    // Only a name the folder already shows is taken.
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "hero" } });
+    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe("An asset with this name already exists in the folder.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     fireEvent.contextMenu(screen.getByTestId(`content-item-${hero.path}`));
@@ -982,10 +983,8 @@ describe("ContentBrowserWorkspace grid window", () => {
     const field = screen.getByTestId(`content-item-rename-${hero.path}`);
     fireEvent.change(field, { target: { value: "Rain Weather" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    const input = screen.getByTestId("content-browser-name-input");
-    expect(screen.getByTestId("content-browser-name-taken").textContent).toBe(taken);
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(renameAsset).not.toHaveBeenCalled();
+    // Accepted inline: no dialog reopens with a reason.
+    expect(screen.queryByTestId("content-browser-name-input")).toBeNull();
   });
 
   describe("a new asset the Filter or search would hide", () => {

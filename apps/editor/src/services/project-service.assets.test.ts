@@ -59,6 +59,7 @@ import { CodeSourceChangedError } from "./code-source-conflict";
 import { DocumentService } from "./document-service";
 import { createDefaultLogicGraphSerialized } from "./graph-validation";
 import { MANNEQUIN_CLASS_FILE } from "../lib/scaffold-empty-3d";
+import { classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 import { runProjectScene } from "../testing/run-project-scene";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
@@ -298,13 +299,47 @@ describe("project documents as .hasset", () => {
     expect(readAssetDocumentHeader(await storage.readBinary("assets/Sliding.code.hasset")).parentClass).toBe("Gate");
   });
 
-  it("rejects renaming a project Class to an engine Class before writing references", async () => {
-    const { service, storage } = await scaffolded();
+  it("renames a Class to an engine Class's name with a numbered file and class id, keeping the typed name for its tab and its saves", async () => {
+    const { service } = await scaffolded();
     const guid = service.guidForPath(MAIN_CLASS_FILE)!;
-    const bytes = await storage.readBinary(MAIN_CLASS_FILE);
-    await expect(service.renameAsset(guid, "Actor")).rejects.toThrow(/engine class name/);
-    expect(await storage.readBinary(MAIN_CLASS_FILE)).toEqual(bytes);
-    expect(service.registry!.getByGuid(guid)?.path).toBe(MAIN_CLASS_FILE);
+    const renamed = await service.renameAsset(guid, "Actor");
+    expect([renamed.path, renamed.header.name, classIdFromClassAsset(renamed)]).toEqual(["assets/Actor_2.class.hasset", "Actor", "Actor_2"]);
+    const documents = new DocumentService();
+    const id = await documents.openDocument(service, { kind: "graph", path: renamed.path, label: "Actor_2" });
+    expect(documents.getDocument(id)?.ref.label).toBe("Actor");
+    await service.saveDocument("graph", renamed.path, documents.getDocument(id)!.content as SerializedGraph);
+    expect(service.registry!.getByGuid(guid)?.header.name).toBe("Actor");
+  });
+
+  it("keeps an asset's display name through every save, though its file is named by the file-name rule", async () => {
+    const { service, storage } = await scaffolded();
+    await service.registry!.createAsset("project", "Levels/Hero_Ship.scene.hasset", {
+      type: "Scene", name: "Hero Ship", guid: "hero-ship", version: 1, dependencies: [], payload: createDefaultScene() as unknown as Record<string, unknown>, chunks: [],
+    });
+    const path = "assets/Levels/Hero_Ship.scene.hasset";
+    await service.saveDocument("scene", path, await service.loadDocument("scene", path) as SerializedScene);
+    await service.writeSceneNavmeshChunk(path, new Uint8Array([1, 2, 3]), createDefaultScene() as unknown as Record<string, unknown>);
+    expect(readAssetDocumentHeader(await storage.readBinary(path)).name).toBe("Hero Ship");
+    const documents = new DocumentService();
+    const id = await documents.openDocument(service, { kind: "scene", path, label: "Hero_Ship" });
+    expect(documents.getDocument(id)?.ref.label).toBe("Hero Ship");
+  });
+
+  it("points a duplicated Class's reference to itself at the copy, as a folder copy does", async () => {
+    const { service } = await scaffolded();
+    const registry = service.registry!;
+    const path = "assets/Enemies/Spawner.class.hasset";
+    await service.saveDocument("graph", path, { nodes: [], edges: [] }, { parentClass: "Actor" });
+    const self = service.guidForPath(path)!;
+    await service.saveDocument("graph", path, { nodes: [], edges: [], members: [
+      { kind: "variable", name: "Next Wave", typeId: "asset", typeClassId: "Class", defaultValue: self },
+    ] } as unknown as SerializedGraph, { parentClass: "Actor" });
+    const copy = await registry.duplicateAsset(self, "project", "Enemies");
+    const copied = await service.loadDocument("graph", copy.path) as { members: Array<{ defaultValue: unknown }> };
+    expect(copied.members[0]!.defaultValue).toBe(copy.header.guid);
+    expect([copy.path, copy.header.name]).toEqual(["assets/Enemies/Spawner_2.class.hasset", "Spawner 2"]);
+    const original = await service.loadDocument("graph", path) as { members: Array<{ defaultValue: unknown }> };
+    expect(original.members[0]!.defaultValue).toBe(self);
   });
 
   it.each([false, true])("restores the Class path if a dependent scene write fails (persistent: %s)", async (persistent) => {

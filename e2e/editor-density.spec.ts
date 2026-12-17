@@ -330,7 +330,7 @@ test.describe("Editor density and IA", () => {
     await sceneTile.click({ button: "right" });
     await page.getByTestId("context-menu-item-duplicate").click();
     await expect(
-      page.locator('[data-asset-path="assets/main_1.scene.hasset"]'),
+      page.locator('[data-asset-path="assets/main_2.scene.hasset"]'),
     ).toBeVisible();
   });
 
@@ -365,10 +365,10 @@ test.describe("Editor density and IA", () => {
     ).toHaveCount(0);
     await page.getByTestId("context-menu-item-duplicate").click();
     await expect(
-      page.locator('[data-asset-path="assets/Alpha_1.hasset"]'),
+      page.locator('[data-asset-path="assets/Alpha_2.hasset"]'),
     ).toBeVisible();
     await expect(
-      page.locator('[data-asset-path="assets/Beta_1.hasset"]'),
+      page.locator('[data-asset-path="assets/Beta_2.hasset"]'),
     ).toBeVisible();
 
     await createContentBrowserFolder(page, "fx");

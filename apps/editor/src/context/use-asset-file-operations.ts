@@ -5,13 +5,13 @@ import { documentId, removeAlwaysPackageFolders, isAssetDocumentKind } from "@ha
 import {
   clearDeletedAssetRefs,
   clearDeletedRefsFromProjectSettings,
-  renamedAssetPath,
   replaceClassAssetReferences,
   type ClassAssetReplacement,
 } from "@haptic/assets";
 import { journalCheckpointLine, journalDiscardLine, journalRepathLine, type EditSession } from "@haptic/edit";
 import {
   classIdFromClassAsset,
+  isEngineClassId,
 } from "../lib/class-asset-lookup";
 import { refreshMtimeSnapshotAfterEditorSave } from "../lib/external-change";
 import type { JournalBuffer } from "../lib/journal-buffer";
@@ -301,7 +301,7 @@ export function useAssetFileOperations({
       const registry = projectService.registry;
       const before = registry?.getByGuid(guid);
       if (!registry || !before) throw new Error("The asset is unavailable.");
-      const nextPath = renamedAssetPath(before.path, newName);
+      const nextPath = registry.renamedAssetPath(guid, newName, { classIdTaken: isEngineClassId });
       const replacements: ClassAssetReplacement[] = isClassAssetType(before.header.type)
         ? [{ guid, classId: classIdFromClassAsset(before), replacement: { guid, classId: classIdFromClassAsset({ ...before, path: nextPath }) } }]
         : [];
@@ -369,7 +369,7 @@ export function useAssetFileOperations({
       }
       // The registry stamped the file's payload name; an open tab follows it.
       for (const doc of documentService.getOpenDocumentsOrdered()) {
-        if (doc.ref.path === before.path) documentService.applyAssetRename(doc.id, renamed.header.name);
+        if (doc.ref.path === before.path || doc.ref.path === renamed.path) documentService.applyAssetRename(doc.id, renamed.header.name);
       }
       const current = projectDocumentRef.current;
       if (current && replacements.length) {

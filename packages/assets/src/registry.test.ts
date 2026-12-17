@@ -97,9 +97,9 @@ describe("AssetRegistry", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const definition = await registry.duplicateAsset("definition", "project", "");
-    expect(definition.path).toBe("assets/Item_1.datadefinition.hasset");
+    expect(definition.path).toBe("assets/Item_2.datadefinition.hasset");
     const copy = await registry.duplicateAsset("items", "project", "");
-    expect(copy.path).toBe("assets/Items_1.datatree.hasset");
+    expect(copy.path).toBe("assets/Items_2.datatree.hasset");
     expect(copy.header.guid).not.toBe("items");
     const renamed = await registry.renameAsset(copy.header.guid, "Equipment");
     expect(renamed.path).toBe("assets/Equipment.datatree.hasset");
@@ -424,23 +424,22 @@ describe("AssetRegistry", () => {
       expect(await storage.readText("assets/Rock_1.hasset")).toBe("not yet scanned");
     });
 
-    it("refuses a rename onto a path a creation is still writing", async () => {
+    it("numbers a rename past a path a creation is still writing", async () => {
       const storage = await createStorage();
       await writeAsset(storage, "assets/Stone.hasset", { guid: "stone", type: "Material", name: "Stone" });
-      const stoneBytes = await storage.readBinary("assets/Stone.hasset");
       const registry = new AssetRegistry(storage);
       await registry.mountRoot(projectContentRoot());
       const { writing, release } = holdFirstWrite(storage, /^assets\/Rock\.hasset$/);
       const creation = registry.createAsset("project", "Rock.hasset", material("rock"));
       await writing;
       // The rename settles while the creation's file is not on disk yet.
-      await expect(registry.renameAsset("stone", "Rock")).rejects.toThrow(/already exists/);
+      const renamed = await registry.renameAsset("stone", "Rock");
+      expect([renamed.path, renamed.header.name]).toEqual(["assets/Rock_2.hasset", "Rock"]);
       release();
       await creation;
       expect(registry.getByGuid("rock")?.path).toBe("assets/Rock.hasset");
       expect(await guidOnDisk(storage, "assets/Rock.hasset")).toBe("rock");
-      expect(registry.getByGuid("stone")?.path).toBe("assets/Stone.hasset");
-      expect(await storage.readBinary("assets/Stone.hasset")).toEqual(stoneBytes);
+      expect(await guidOnDisk(storage, "assets/Rock_2.hasset")).toBe("stone");
     });
   });
 
@@ -637,13 +636,17 @@ describe("AssetRegistry", () => {
     expect(registry.accountedPayloadBytes).toBe(256);
   });
 
-  it("names an imported asset by the file it writes, whose name replaces characters outside letters, digits, _, - and .", async () => {
+  it("keeps an imported file's name as the display name and writes the safe file name, numbered on a second import", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
-    const [texture] = await registry.importFile("project", "", "Hero Texture.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
-    expect([texture!.path, texture!.header.name]).toEqual(["assets/Hero_Texture.hasset", "Hero_Texture"]);
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const [texture] = await registry.importFile("project", "", "Héro Texture.png", png);
+    const [again] = await registry.importFile("project", "", "Héro Texture.png", png);
+    expect([texture!.path, texture!.header.name, again!.path, again!.header.name]).toEqual([
+      "assets/Hero_Texture.hasset", "Héro Texture", "assets/Hero_Texture_2.hasset", "Héro Texture 2",
+    ]);
   });
 
   it("imports PNG and GLB and keeps them after remount", async () => {
@@ -1425,7 +1428,7 @@ describe("AssetRegistry", () => {
     expect(copy.header.name).toBe("tex");
   });
 
-  it("duplicates in the same folder using stem_N and writes header.name", async () => {
+  it("names a same-folder duplicate after its display name, whose underscores are no copy number", async () => {
     const storage = await createStorage();
     await writeAsset(storage, "assets/Duplicate_1.hasset", {
       guid: "dup-1",
@@ -1446,25 +1449,41 @@ describe("AssetRegistry", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const copy = await registry.duplicateAsset("dup-1", "project", "");
-    expect(copy.path).toBe("assets/Duplicate_3.hasset");
-    expect(copy.header.name).toBe("Duplicate_3");
+    expect(copy.path).toBe("assets/Duplicate_1_2.hasset");
+    expect(copy.header.name).toBe("Duplicate_1 2");
     expect(copy.header.guid).not.toBe("dup-1");
   });
 
-  it("duplicates a spaced name as typed, and keeps a Class duplicate's derived class id unique", async () => {
+  it("names a duplicate after its display name (Name 2) with that name's safe file name, keeping class ids unique", async () => {
     const storage = await createStorage();
+    // Named before the rule: the file keeps its spaced name until renamed, and copies follow the rule.
     await writeAsset(storage, "assets/Player Sprite.sprite.hasset", { guid: "sprite", type: "Sprite", name: "Player Sprite" });
-    await writeAsset(storage, "assets/My Hero.class.hasset", { guid: "hero", type: "Class", name: "My Hero" });
-    // `My Hero_1` would have the class id `My_Hero_1`, which this Class has.
-    await writeAsset(storage, "assets/b/My_Hero_1.class.hasset", { guid: "hero-1", type: "Class", name: "My_Hero_1" });
+    await writeAsset(storage, "assets/My_Hero.class.hasset", { guid: "hero", type: "Class", name: "My Hero" });
+    // `My_Hero_2` is another folder's Class's class id.
+    await writeAsset(storage, "assets/b/my_hero_2.class.hasset", { guid: "hero-2", type: "Class", name: "Other" });
 
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const sprite = await registry.duplicateAsset("sprite", "project", "");
+    const again = await registry.duplicateAsset("sprite", "project", "");
     const hero = await registry.duplicateAsset("hero", "project", "");
-    expect([sprite.path, sprite.header.name, hero.path, hero.header.name]).toEqual([
-      "assets/Player Sprite_1.sprite.hasset", "Player Sprite_1", "assets/My Hero_2.class.hasset", "My Hero_2",
+    expect([sprite.path, sprite.header.name, again.path, again.header.name, hero.path, hero.header.name]).toEqual([
+      "assets/Player_Sprite_2.sprite.hasset", "Player Sprite 2",
+      "assets/Player_Sprite_3.sprite.hasset", "Player Sprite 3",
+      "assets/My_Hero_2_2.class.hasset", "My Hero 2",
     ]);
+  });
+
+  it("refuses a new path that differs from an existing asset's only by case, as macOS, Windows and iOS disks do", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Names/Dup.hasset", { guid: "dup", type: "Enum", name: "Dup" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const result = { type: "Enum", name: "dup", guid: "dup-lower", version: 1, dependencies: [], payload: {}, chunks: [] };
+    await expect(registry.createAsset("project", "Names/dup.hasset", result)).rejects.toThrow("Asset already exists: assets/Names/dup.hasset");
+    // The file-name rule numbers past it instead.
+    expect(registry.newAssetPath("project", "Names", "dup", ".hasset")).toBe("Names/dup_2.hasset");
+    await expect(registry.createFolder("project", "names")).rejects.toThrow("Folder already exists: assets/names");
   });
 
   it("never gives a copied or duplicated Class another Class's class id", async () => {
@@ -1475,12 +1494,14 @@ describe("AssetRegistry", () => {
 
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
-    // Copy to Folder keeps a free stem for other types, but Hero and Hero_1 are taken class ids.
+    // Copy to Folder keeps the name and a free stem for other types, but Hero and Hero_1 are taken class ids.
     expect((await registry.copyAsset("rock", "project", "d")).path).toBe("assets/d/Rock.hasset");
     const copy = await registry.copyAsset("hero", "project", "d");
     expect(copy.path).toBe("assets/d/Hero_2.class.hasset");
-    expect(copy.header.name).toBe("Hero_2");
-    expect((await registry.duplicateAsset("hero", "project", "a")).path).toBe("assets/a/Hero_3.class.hasset");
+    expect(copy.header.name).toBe("Hero");
+    // `Hero 2` would be `Hero_2`, the copy's class id.
+    const duplicate = await registry.duplicateAsset("hero", "project", "a");
+    expect([duplicate.path, duplicate.header.name]).toEqual(["assets/a/Hero_2_2.class.hasset", "Hero 2"]);
   });
 
   it("preserves .scene.hasset when duplicating a scene", async () => {
@@ -1500,11 +1521,11 @@ describe("AssetRegistry", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const copy = await registry.duplicateAsset("scene-1", "project", "");
-    expect(copy.path).toBe("assets/main_1.scene.hasset");
-    expect(copy.header.name).toBe("main_1");
+    expect(copy.path).toBe("assets/main_2.scene.hasset");
+    expect(copy.header.name).toBe("main 2");
     const copyBytes = await storage.readBinary(copy.path);
     const copyDoc = await decodeAssetDocument(copyBytes);
-    expect(copyDoc.payload.name).toBe("main_1");
+    expect(copyDoc.payload.name).toBe("main 2");
   });
 
   it("rewrites scene payload name when renaming a Scene asset", async () => {
@@ -1626,26 +1647,30 @@ describe("AssetRegistry", () => {
     const renamed = await registry.renameAsset("original", "Renamed");
     expect(renamed.path).toBe(`assets/Renamed${suffix}`);
     const duplicate = await registry.duplicateAsset("original", "project");
-    expect(duplicate.path).toBe(`assets/Renamed_1${suffix}`);
+    expect(duplicate.path).toBe(`assets/Renamed_2${suffix}`);
     expect(duplicate.header.type).toBe(type);
   });
 
-  it("preserves Unicode names, Class suffixes, and the existing asset when a rename collides", async () => {
+  it("renames the display name as typed and the file to its safe name, refusing a name the folder already shows", async () => {
     const storage = await createStorage();
     await writeAsset(storage, "assets/Player.class.hasset", { guid: "player", type: "Class", name: "Player" });
     await writeAsset(storage, "assets/Other.class.hasset", { guid: "other", type: "Class", name: "Other" });
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const renamed = await registry.renameAsset("player", "Hero 🤖 Ünïcødé");
-    expect(renamed.path).toBe("assets/Hero 🤖 Ünïcødé.class.hasset");
-    expect(renamed.header.name).toBe("Hero 🤖 Ünïcødé");
+    expect([renamed.path, renamed.header.name]).toEqual(["assets/Hero_Unicode.class.hasset", "Hero 🤖 Ünïcødé"]);
     expect(await storage.exists("assets/Player.class.hasset")).toBe(false);
-    await expect(registry.renameAsset("other", "Hero 🤖 Ünïcødé")).rejects.toThrow(/already exists/);
+    await expect(registry.renameAsset("other", "hero 🤖 ünïcødé")).rejects.toThrow('An asset named "hero 🤖 ünïcødé" already exists in this folder.');
     await expect(registry.renameAsset("player", "../Other")).rejects.toThrow(/path separators/);
+    // A different name with the same safe file name is numbered.
+    const numbered = await registry.renameAsset("other", "Hero Unicode");
+    expect([numbered.path, numbered.header.name]).toEqual(["assets/Hero_Unicode_2.class.hasset", "Hero Unicode"]);
+    // A case-only change of the name changes the file's case, never numbers it against itself.
+    const recased = await registry.renameAsset("other", "hero unicode");
+    expect([recased.path, recased.header.name]).toEqual(["assets/hero_unicode_2.class.hasset", "hero unicode"]);
     const fresh = new AssetRegistry(storage);
     await fresh.mountRoot(projectContentRoot());
-    expect(fresh.getByGuid("player")?.path).toBe("assets/Hero 🤖 Ünïcødé.class.hasset");
-    expect(fresh.getByGuid("other")?.path).toBe("assets/Other.class.hasset");
+    expect([fresh.getByGuid("player")?.path, fresh.getByGuid("player")?.header.name]).toEqual(["assets/Hero_Unicode.class.hasset", "Hero 🤖 Ünïcødé"]);
   });
 
   it("moves a folder and all assets under it", async () => {
@@ -1759,9 +1784,9 @@ describe("AssetRegistry", () => {
     const documentAt = async (path: string) => (await decodeAssetDocument(await storage.readBinary(path))).payload;
     const brick = copyAt("assets/kit_1/brick.hasset").header.guid;
     const wall = copyAt("assets/kit_1/wall.hasset");
-    // Class ids come from file stems and stay unique, so the copies are Enemy_1 and Boss_1.
-    const enemy = copyAt("assets/kit_1/Enemy_1.class.hasset");
-    const boss = copyAt("assets/kit_1/Boss_1.class.hasset");
+    // Class ids come from file stems and stay unique, so the copies are Enemy_2 and Boss_2.
+    const enemy = copyAt("assets/kit_1/Enemy_2.class.hasset");
+    const boss = copyAt("assets/kit_1/Boss_2.class.hasset");
     const arena = copyAt("assets/kit_1/levels/arena.scene.hasset");
     const hero = copyAt("assets/kit_1/sprites/hero.hasset");
 
@@ -1779,19 +1804,19 @@ describe("AssetRegistry", () => {
     expect(enemy.header.parentClass).toBe("Base");
     expect(enemy.header.dependencies).toEqual([wall.header.guid, "class-base"]);
 
-    expect(boss.header.parentClass).toBe("Enemy_1");
+    expect(boss.header.parentClass).toBe("Enemy_2");
     expect(boss.header.dependencies).toEqual([enemy.header.guid]);
-    expect(boss.header.classReferences).toEqual(["Enemy_1"]);
+    expect(boss.header.classReferences).toEqual(["Enemy_2"]);
 
     expect(await documentAt(arena.path)).toEqual({
       name: "arena",
       actors: [
-        { id: "a1", classId: "Enemy_1", components: [{ id: "mesh", classId: "MeshComponent", properties: { materialGuid: wall.header.guid } }] },
+        { id: "a1", classId: "Enemy_2", components: [{ id: "mesh", classId: "MeshComponent", properties: { materialGuid: wall.header.guid } }] },
         { id: "a2", classId: "Base", components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "tex-stone" } }] },
       ],
     });
     expect(arena.header.dependencies).toEqual([enemy.header.guid, wall.header.guid, "class-base", "tex-stone"]);
-    expect(arena.header.classReferences).toEqual(["Enemy_1", "Base"]);
+    expect(arena.header.classReferences).toEqual(["Enemy_2", "Base"]);
 
     expect(await documentAt(hero.path)).toEqual({ textureGuid: brick });
     expect(await documentAt(copyAt("assets/kit_1/drops.datatree.hasset").path)).toEqual({

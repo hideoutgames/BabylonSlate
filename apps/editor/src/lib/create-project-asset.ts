@@ -1,12 +1,12 @@
 import {
+  assetFileSuffix,
   contentEntryNameError,
   EXTENSION_ASSET_FORMAT_VERSION,
   newAssetGuid,
-  nextCopyName,
   type AssetRegistry,
   type IndexedAsset,
 } from "@haptic/assets";
-import { isClassAssetType } from "@haptic/core";
+import { isClassAssetType, nextAssetCopyName } from "@haptic/core";
 import type { DataDefinitionAsset, DataTreeAsset, SerializedGraph, ViewportMode } from "@haptic/core";
 import { validateDataDefinition, validateDataTree, type TypeSchemas } from "@haptic/scripting";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
@@ -39,7 +39,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
  * writes it (`AssetRegistry.createAsset`).
  */
 export async function createProjectAsset(options: {
-  registry: Pick<AssetRegistry, "createAsset"> & Partial<Pick<AssetRegistry, "list">>;
+  registry: Pick<AssetRegistry, "createAsset"> & Partial<Pick<AssetRegistry, "list" | "newAssetPath" | "isAssetNameTaken">>;
   /** Hold the new asset unsaved until Save All instead of writing its file now. */
   pending?: boolean;
   rootId: string;
@@ -95,7 +95,7 @@ export async function createProjectAsset(options: {
     const issue = validateDataTree(options.dataTree, options.typeSchemas ?? { structs: {}, enums: {} }).find(issue => issue.severity === "error");
     if (issue) throw new Error(issue.message);
   }
-  const fileName = newAssetFileName(type, name);
+  const relativePath = newAssetRelativePath(options.registry, options.rootId, options.folderRelative, type, name);
   const parentClass =
     isClassAssetType(type)
       ? (options.parentClass ?? defaultParentClassForType(type))
@@ -112,6 +112,7 @@ export async function createProjectAsset(options: {
   const result = buildNewAssetResult({
     type,
     name,
+    fileStem: assetFileStemOf(relativePath),
     guid: newAssetGuid(),
     parentClass,
     parentOf: options.classParentOf,
@@ -139,17 +140,40 @@ export async function createProjectAsset(options: {
   if (type === "DataDefinition" || type === "DataTree" || linkedDefinition) {
     Object.assign(result, assetHeaderDependencyMetadata(type, result.payload, options.registry.list?.() ?? [], result.parentClass));
   }
-  return options.registry.createAsset(
-    options.rootId,
-    joinAssetFolderPath(options.folderRelative, fileName),
-    result,
-    { pending: options.pending },
-  );
+  return options.registry.createAsset(options.rootId, relativePath, result, { pending: options.pending });
+}
+
+/**
+ * Where New Asset writes an asset named `name`: the file-name rule's path (`AssetRegistry.newAssetPath`:
+ * safe ASCII stem, numbered on a collision in any letter case, a Class's class id unique among the
+ * project's and engine classes). Refuses a name another asset of the type's suffix in the folder shows.
+ * A registry without those reads (a test double) gets the unnumbered `newAssetFileName`.
+ */
+function newAssetRelativePath(
+  registry: Partial<Pick<AssetRegistry, "newAssetPath" | "isAssetNameTaken">>,
+  rootId: string,
+  folderRelative: string,
+  type: string,
+  name: string,
+): string {
+  const suffix = newAssetFileSuffix(type);
+  if (registry.isAssetNameTaken?.(rootId, folderRelative, name, suffix)) {
+    throw new Error(`An asset named "${name}" already exists in this folder.`);
+  }
+  return registry.newAssetPath
+    ? registry.newAssetPath(rootId, folderRelative, name, suffix, { classAsset: isClassAssetType(type), classIdTaken: isEngineClassId })
+    : joinAssetFolderPath(folderRelative, newAssetFileName(type, name));
+}
+
+/** A path's file stem without its type suffix (`Levels/Hero_2.class.hasset` → `Hero_2`). */
+function assetFileStemOf(path: string): string {
+  const file = path.slice(path.lastIndexOf("/") + 1);
+  return file.replace(/\.[a-z0-9]+\.hasset$/i, "").replace(/\.hasset$/i, "");
 }
 
 /** New Asset's write for an extension asset type: `<Name>.hasset` holding every field's default, unsaved with `pending`. */
 export async function createExtensionAsset(options: {
-  registry: Pick<AssetRegistry, "createAsset">;
+  registry: Pick<AssetRegistry, "createAsset"> & Partial<Pick<AssetRegistry, "newAssetPath" | "isAssetNameTaken">>;
   pending?: boolean;
   rootId: string;
   folderRelative: string;
@@ -157,8 +181,7 @@ export async function createExtensionAsset(options: {
   name: string;
 }): Promise<IndexedAsset> {
   const name = newAssetName(options.name);
-  const fileName = newAssetFileName(options.type.type, name);
-  return options.registry.createAsset(options.rootId, joinAssetFolderPath(options.folderRelative, fileName), {
+  return options.registry.createAsset(options.rootId, newAssetRelativePath(options.registry, options.rootId, options.folderRelative, options.type.type, name), {
     type: options.type.type,
     name,
     guid: newAssetGuid(),
@@ -183,8 +206,8 @@ export function isPickerCreatableAssetType(
 }
 
 /**
- * A new asset's name, which is also its file stem: trimmed, and refused with Rename's message
- * (`contentEntryNameError`) when Rename would refuse it.
+ * A new asset's display name: trimmed, and refused with Rename's message (`contentEntryNameError`)
+ * when Rename would refuse it. Its file name comes from it by the file-name rule.
  */
 function newAssetName(requested: string): string {
   const error = contentEntryNameError(requested);
@@ -193,53 +216,27 @@ function newAssetName(requested: string): string {
 }
 
 /**
- * Name for a picker-created asset: the requested name (or `New<Type>`) when its
- * file is free in `folderPath`, else the next `_N` copy name. A Class's class id
- * (its stem with other characters replaced by `_`) must also avoid every project
- * and engine class id.
+ * Display name for a picker-created asset: the requested name (or `New<Type>`) when no asset of the
+ * type's suffix in `folderPath` shows it (letter case ignored), else `Name 2`, `Name 3`. The file name
+ * and a Class's class id are numbered separately by the file-name rule when they collide.
  */
 export function uniqueNewAssetName(options: {
-  type: CreatableAssetType;
+  type: CreatableAssetType | (string & {});
   preferred?: string;
   /** Full folder path (`assets/Levels`). */
   folderPath: string;
-  existingPaths: Iterable<string>;
-  /** Class ids used anywhere in the project (Class creation only). */
-  classIds?: Iterable<string>;
+  assets: Iterable<{ path: string; header: { name: string } }>;
 }): string {
-  const { type } = options;
-  const isClass = isClassAssetType(type);
-  const fallback = `New${type}`;
-  const requested = options.preferred?.trim() || fallback;
-  const suffix = newAssetFileSuffix(type);
+  const requested = options.preferred?.trim() || `New${options.type}`;
+  const suffix = newAssetFileSuffix(options.type);
   const prefix = `${options.folderPath.replace(/\/+$/, "")}/`;
-  const used: string[] = [];
-  for (const path of options.existingPaths) {
-    if (!path.startsWith(prefix) || !path.endsWith(suffix)) continue;
-    const fileName = path.slice(prefix.length);
-    if (fileName.includes("/")) continue;
-    used.push(fileName.slice(0, -suffix.length));
+  const shown = new Set<string>();
+  for (const asset of options.assets) {
+    if (!asset.path.startsWith(prefix) || asset.path.slice(prefix.length).includes("/")) continue;
+    if (assetFileSuffix(asset.path.slice(prefix.length)) !== suffix) continue;
+    shown.add(asset.header.name.trim().toLowerCase());
   }
-  // The name is the file stem.
-  const stem = requested;
-  const usedSet = new Set(used);
-  const usedClassIds = new Set(options.classIds ?? []);
-  // Checks every candidate, including the base nextCopyName returns after
-  // stripping `_N` (`GameInstance_1` → `GameInstance`).
-  const taken = (candidate: string) => {
-    if (usedSet.has(candidate)) return true;
-    if (!isClass) return false;
-    const classId = classIdForGraphPath(newAssetFileName(type, candidate));
-    return usedClassIds.has(classId) || isEngineClassId(classId);
-  };
-  if (!taken(stem)) return stem;
-  const blocked = [...usedSet, stem];
-  let candidate = nextCopyName(stem, blocked);
-  while (taken(candidate)) {
-    blocked.push(candidate);
-    candidate = nextCopyName(stem, blocked);
-  }
-  return candidate;
+  return nextAssetCopyName(requested, (candidate) => shown.has(candidate.toLowerCase()));
 }
 
 /**
@@ -316,7 +313,7 @@ function pickerCreateFolder(
   };
 }
 
-type PickerRegistry = Pick<AssetRegistry, "createAsset" | "list" | "listRoots">;
+type PickerRegistry = Pick<AssetRegistry, "createAsset" | "list" | "listRoots" | "newAssetPath" | "isAssetNameTaken">;
 
 /**
  * Creates an extension asset for a picker's Create New row (a Dialogue input's
@@ -331,15 +328,12 @@ export async function createPickerExtensionAsset(options: {
   name?: string;
 }): Promise<IndexedAsset> {
   const folder = pickerCreateFolder(options.ownerPath, options.registry.listRoots());
-  const requested = options.name?.trim() || `New ${options.type.title}`;
-  const prefix = `${folder.folderPath.replace(/\/+$/, "")}/`;
-  const used = new Set(options.registry.list().flatMap((asset) => asset.path.startsWith(prefix) ? [asset.path.slice(prefix.length)] : []));
-  let name = requested;
-  const blocked = [requested];
-  while (used.has(newAssetFileName(options.type.type, name))) {
-    name = nextCopyName(requested, blocked);
-    blocked.push(name);
-  }
+  const name = uniqueNewAssetName({
+    type: options.type.type,
+    preferred: options.name?.trim() || `New ${options.type.title}`,
+    folderPath: folder.folderPath,
+    assets: options.registry.list(),
+  });
   return createExtensionAsset({
     registry: options.registry,
     pending: true,
@@ -384,19 +378,7 @@ export async function createPickerAsset(options: {
     throw new Error(`A new ${type} asset cannot be a child of ${parentClass}.`);
   }
   const folder = pickerCreateFolder(options.ownerPath, registry.listRoots());
-  const classIds =
-    isClassAssetType(type)
-      ? assets
-          .filter((asset) => isClassAssetType(asset.header.type))
-          .map((asset) => classIdFromClassAsset(asset))
-      : undefined;
-  const name = uniqueNewAssetName({
-    type,
-    preferred: options.name,
-    folderPath: folder.folderPath,
-    existingPaths: assets.map((asset) => asset.path),
-    classIds,
-  });
+  const name = uniqueNewAssetName({ type, preferred: options.name, folderPath: folder.folderPath, assets });
   return createProjectAsset({
     pending: true,
     registry,

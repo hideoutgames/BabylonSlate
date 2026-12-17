@@ -87,6 +87,23 @@ describe("clearDeletedAssetRefs", () => {
     expect(result.value).toBe(payload);
   });
 
+  it("removes a deleted Tileset from a Tilemap as Remove Tileset does, clearing its painted cells and keeping the others'", () => {
+    const map = {
+      chunkSize: 2,
+      tilesets: [{ guid: "tex-1", firstGid: 1, tileCount: 4 }, { guid: "rocks", firstGid: 5, tileCount: 4 }],
+      layers: [{ id: "ground", chunks: [{ cx: 0, cy: 0, tiles: [1, 4, 5, 0] }, { cx: 1, cy: 0, tiles: [2, 0, 0, 0] }] }],
+    };
+    expect(clearDeletedAssetRefs(map, deleted)).toEqual({
+      value: {
+        chunkSize: 2,
+        tilesets: [{ guid: "rocks", firstGid: 5, tileCount: 4 }],
+        // A chunk left with no painted cell is dropped, as Remove Tileset drops it.
+        layers: [{ id: "ground", chunks: [{ cx: 0, cy: 0, tiles: [0, 0, 5, 0] }] }],
+      },
+      changed: true,
+    });
+  });
+
   it("leaves an actor classId when that class was deleted", () => {
     const payload = { actors: [{ classId: "HeroGame" }] };
     expect(

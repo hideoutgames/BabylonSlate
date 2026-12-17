@@ -129,7 +129,7 @@ describe("blobs in more than one content root", () => {
     await registry.mountRoot(projectContentRoot());
     await registry.mountRoot({ id: "plugin:props", kind: "plugin", pathPrefix: "plugins/Props/assets" });
     const copy = await registry.duplicateAsset("rock", "plugin:props");
-    expect(copy.path).toBe("plugins/Props/assets/Rock.texture.hasset");
+    expect(copy.path).toBe("plugins/Props/assets/Rock.hasset");
     // Each root keeps its own blob store, so the same blob is now in two folders.
     const sha = locator.blob;
     expect(await storage.exists(`plugins/Props/assets/.blobs/${sha}`)).toBe(true);
@@ -143,11 +143,11 @@ describe("blobs in more than one content root", () => {
       { path: `assets/.blobs/${sha}`, kind: "added" },
       { path: "assets/Rock.texture.hasset", kind: "added" },
       { path: `plugins/Props/assets/.blobs/${sha}`, kind: "added" },
-      { path: "plugins/Props/assets/Rock.texture.hasset", kind: "added" },
+      { path: "plugins/Props/assets/Rock.hasset", kind: "added" },
     ], lookup);
     expect(grouped.rows.map((row) => row.paths)).toEqual([
       ["assets/Rock.texture.hasset", `assets/.blobs/${sha}`],
-      ["plugins/Props/assets/Rock.texture.hasset", `plugins/Props/assets/.blobs/${sha}`],
+      ["plugins/Props/assets/Rock.hasset", `plugins/Props/assets/.blobs/${sha}`],
     ]);
     expect(commitPaths(grouped, new Set(["assets/Rock.texture.hasset"]), lookup)).toEqual([
       `assets/.blobs/${sha}`,
@@ -161,11 +161,11 @@ describe("blobs in more than one content root", () => {
       { path: `assets/.blobs/${sha}`, mine: "added", theirs: "added" },
       { path: "assets/Rock.texture.hasset", mine: "added", theirs: "added" },
       { path: `plugins/Props/assets/.blobs/${sha}`, mine: "added", theirs: "added" },
-      { path: "plugins/Props/assets/Rock.texture.hasset", mine: "added", theirs: "added" },
+      { path: "plugins/Props/assets/Rock.hasset", mine: "added", theirs: "added" },
     ], registryChangeLookup(registry));
     expect(rows.map((row) => row.paths)).toEqual([
       ["assets/Rock.texture.hasset", `assets/.blobs/${sha}`],
-      ["plugins/Props/assets/Rock.texture.hasset", `plugins/Props/assets/.blobs/${sha}`],
+      ["plugins/Props/assets/Rock.hasset", `plugins/Props/assets/.blobs/${sha}`],
     ]);
   });
 });

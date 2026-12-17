@@ -102,6 +102,11 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
   if (isWithinFolder(toPath, fromPath)) {
     throw new Error("Cannot move a folder into itself");
   }
+  // Folder names keep their case as typed, but two that differ only by case are one folder on macOS, Windows and iOS.
+  const folded = toPath.toLowerCase();
+  if (folded !== fromPath.toLowerCase() && [...host.knownFolders].some((folder) => folder.toLowerCase() === folded)) {
+    throw new Error(`Folder already exists: ${toPath}`);
+  }
 
   const assets = [...host.byGuid.values()].filter(
     (asset) =>

@@ -9,7 +9,7 @@ A class written in TypeScript (or plain JavaScript, with `override` on each meth
 ## Create
 
 1. In the **Content Browser**, choose **New Asset > Class > Code**. Like every new asset, it is unsaved until you choose **Save All** or auto-save runs.
-2. Enter a **Class Name**. It is the asset's name and the class's name in the code, so it must start with a letter or `_` and hold only letters, digits and `_`.
+2. Enter a **Class Name**. It is the asset's name. The class in the new code is named after the asset's file name ([Asset names](../editor/content-browser.md#asset-names)): `Sliding Door` declares `Sliding_Door`, and a name that starts with a digit gets a leading `_`, so `2D Door` declares `_2D_Door`.
 3. Choose a **Parent**: any engine base a [Class](class.md) can extend (an Actor, an Actor Component, an Object, the Game Instance, a subsystem, a Function Library, a Debug Command, an Editor Utility, a Behaviour Tree task, decorator, service or composite, a Rich Text 2D class or a Custom Easing Curve), or another Code asset.
 4. Select **Create**. The new asset opens with a constructor and the methods that Parent gives a class, each calling its parent's ([what each parent gives you](../scripting/code.md#what-each-parent-gives-you)).
 
