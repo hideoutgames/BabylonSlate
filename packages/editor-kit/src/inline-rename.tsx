@@ -2,9 +2,12 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
+import { stopPlainKeyPropagation } from "./field-keys";
 import { doubleTapWindowMs } from "./gesture-timing";
+import { useDraftFlush } from "./text-draft";
 
-export type InlineRenameEnd = "enter" | "escape" | "blur";
+/** How a rename ended; `save` is Save All (or a close) committing a name still being typed. */
+export type InlineRenameEnd = "enter" | "escape" | "blur" | "save";
 
 /** Closing menus and dialogs restore focus to their trigger just after the input mounts; such a blur without a user gesture is undone. */
 const FOCUS_SETTLE_MS = 400;
@@ -24,7 +27,10 @@ export interface InlineRenameInputProps {
   "data-testid"?: string;
 }
 
-/** Text input that opens focused with its text selected; Enter or click-away commits, Escape cancels. */
+/**
+ * Text input that opens focused with its text selected; Enter or click-away commits, Escape cancels. Save All
+ * commits a changed name still being typed and ends the rename (`save`); a refused, empty or unchanged one stays open.
+ */
 export function InlineRenameInput({ value, onDone, validate, className, "aria-label": label, "data-testid": testId }: InlineRenameInputProps) {
   const ref = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +69,12 @@ export function InlineRenameInput({ value, onDone, validate, className, "aria-la
     }
     onDone(commit && next && next !== value ? next : null, reason);
   };
+  useDraftFlush(() => {
+    const next = ref.current?.value.trim() ?? "";
+    if (finished.current || !next || next === value) return false;
+    finish(true, "save");
+    return finished.current;
+  });
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   const input = <Input
     ref={ref}
@@ -88,7 +100,8 @@ export function InlineRenameInput({ value, onDone, validate, className, "aria-la
       finish(true, "blur");
     }}
     onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-      event.stopPropagation();
+      // Plain keys stay out of the tree or canvas around the field; Ctrl/Cmd chords reach Save All.
+      stopPlainKeyPropagation(event);
       if (event.nativeEvent.isComposing) return;
       if (event.key === "Tab") userMoved.current = true;
       if (event.key === "Enter") { event.preventDefault(); finish(true, "enter"); }

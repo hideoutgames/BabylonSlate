@@ -182,6 +182,28 @@ describe("inline default editing sessions", () => {
     expect(graphKey).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["string", "Hello"],
+    ["float", 2],
+    ["vec3", { x: 1, y: 2, z: 3 }],
+  ] as const)("lets Ctrl/Cmd chords typed in a %s literal reach the editor's shortcuts, and keeps plain keys off them", (kind, value) => {
+    // The editor's shortcut dispatcher listens on the window, so Save All (Mod+S) runs from the field.
+    const shortcuts = vi.fn();
+    window.addEventListener("keydown", shortcuts);
+    try {
+      render(<PinDefaultEditor {...request(kind, value)} />);
+      const input = screen.getAllByRole("textbox")[0]!;
+      fireEvent.keyDown(input, { key: "Delete", code: "Delete" });
+      fireEvent.keyDown(input, { key: "a", code: "KeyA" });
+      expect(shortcuts).not.toHaveBeenCalled();
+      expect(fireEvent.keyDown(input, { key: "s", code: "KeyS", ctrlKey: true })).toBe(true);
+      expect(fireEvent.keyDown(input, { key: "k", code: "KeyK", metaKey: true })).toBe(true);
+      expect(shortcuts.mock.calls.map(([event]) => (event as KeyboardEvent).code)).toEqual(["KeyS", "KeyK"]);
+    } finally {
+      window.removeEventListener("keydown", shortcuts);
+    }
+  });
+
   it("lets the host edit an Input Binding pin, else shows a set binding's read-only name and an unset one nothing", () => {
     const pin = { id: "binding", name: "Input Binding", direction: "in" as const, kind: "data" as const,
       type: { kind: "structRef", guid: "engine:InputBinding" } };

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { FieldError } from "@haptic/ui/components/field";
 import { NumericDragField } from "./numeric-drag-field";
 import { SelectAllInput } from "./select-all-input";
+import { useDraftFlush } from "./text-draft";
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
 import { ColorPicker } from "./color-picker";
 import { colorFromHex, colorToHex, parseHexColor, type ColorValue } from "./color-hex";
@@ -51,16 +52,21 @@ export function ColorField({
   const withAlpha = alpha !== undefined && onAlphaChange !== undefined;
   // A `#rgb` draft applies on blur or Enter. Typing `#00ff00` passes through
   // `#00f`, which must not apply blue on the way.
+  // Returns whether it applied a colour (a full hex already applied while typing).
   const finishDraft = () => {
-    if (draft === null) return;
+    if (draft === null) return false;
     const parsed = parseHexColor(draft);
+    const applies = parsed !== undefined && !FULL_HEX.test(draft.trim());
     if (!parsed) {
       if (draft.trim()) setError(true);
-    } else if (!FULL_HEX.test(draft.trim())) {
+    } else if (applies) {
       onChange(parsed);
     }
     setDraft(null);
+    return applies;
   };
+  // Save All applies a short hex still being typed, as leaving the field does.
+  useDraftFlush(finishDraft);
 
   return (
     <div

@@ -25,7 +25,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { SearchInput, TypeVisualIcon } from "@haptic/editor-kit";
+import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation } from "@haptic/editor-kit";
 import { Separator } from "@haptic/ui/components/separator";
 import { useProjectSearch } from "../context/project-search-context";
 import {
@@ -122,7 +122,7 @@ export function GlobalSearchDialog({
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") return;
-              event.stopPropagation();
+              stopPlainKeyPropagation(event);
               if (event.nativeEvent.isComposing || pending) return;
               const arrow =
                 event.key === "ArrowDown" || event.key === "ArrowUp";

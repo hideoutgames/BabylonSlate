@@ -10,6 +10,7 @@ import {
 import { useSelectAllOnActivate } from "./select-all-on-activate";
 import { stripNumberUnit, withNumberUnit } from "./number-units";
 import { scrubSnapStrength, scrubValue } from "./numeric-scrub";
+import { useDraftFlush } from "./text-draft";
 
 export interface NumericDragFieldProps {
   /** Visual scrub-handle text (axis letter). Omit for a compact unlabeled handle. */
@@ -132,6 +133,46 @@ export function NumericDragField({
   /** The last typed value already sent through `onChange` in this edit. */
   const liveRef = useRef<number | undefined>(undefined);
   const selectAll = useSelectAllOnActivate();
+
+  /** Ends a typed edit as leaving the field does; returns whether it ended one. */
+  const finishTyped = (): boolean => {
+    if (draft === null) return false;
+    if (itemBaselinesRef.current.length > 1 && onItemsChange) {
+      const values = evaluateItems(draft, true);
+      if (values) {
+        onItemsChange(values);
+        onItemsEnd?.(values, "typed");
+      } else {
+        setError("Invalid expression. Restored the values.");
+        onItemsChange([...itemBaselinesRef.current]);
+      }
+      setDraft(null);
+      return values !== undefined;
+    }
+    const parsed = evaluate(draft, baselineRef.current);
+    const next = parsed === undefined ? undefined : clamp(parsed, min, max);
+    const validationError = next === undefined ? undefined : validate?.(next);
+    // An edit that ends invalid still ends on the last value it sent, which the field shows.
+    const live = liveRef.current;
+    liveRef.current = undefined;
+    let ended: number | undefined;
+    if (next === undefined) {
+      setError("Invalid expression. Restored the last valid value.");
+      ended = live;
+    } else if (validationError) {
+      setError(`${validationError} Restored the last valid value.`);
+      ended = live;
+    } else {
+      if (parsed !== next) setNotice({ message: `Adjusted to ${next} to stay within the allowed range.`, value: next });
+      if (next !== value) onChange(next);
+      ended = next;
+    }
+    if (ended !== undefined) onDragEnd?.(ended, "typed");
+    setDraft(null);
+    return ended !== undefined;
+  };
+  // Save All ends a value still being typed as leaving the field does (hosts commit it in `onDragEnd`).
+  useDraftFlush(finishTyped);
 
   const onPointerDown = useCallback(
     (event: PointerEvent<HTMLSpanElement>) => {
@@ -323,37 +364,7 @@ export function NumericDragField({
               cancelledRef.current = false;
               return;
             }
-            if (draft === null) return;
-            if (itemBaselinesRef.current.length > 1 && onItemsChange) {
-              const values = evaluateItems(draft, true);
-              if (values) {
-                onItemsChange(values);
-                onItemsEnd?.(values, "typed");
-              } else {
-                setError("Invalid expression. Restored the values.");
-                onItemsChange([...itemBaselinesRef.current]);
-              }
-              setDraft(null);
-              return;
-            }
-            const parsed = evaluate(draft, baselineRef.current);
-            const next = parsed === undefined ? undefined : clamp(parsed, min, max);
-            const validationError = next === undefined ? undefined : validate?.(next);
-            // An edit that ends invalid still ends on the last value it sent, which the field shows.
-            const live = liveRef.current;
-            liveRef.current = undefined;
-            if (next === undefined) {
-              setError("Invalid expression. Restored the last valid value.");
-              if (live !== undefined) onDragEnd?.(live, "typed");
-            } else if (validationError) {
-              setError(`${validationError} Restored the last valid value.`);
-              if (live !== undefined) onDragEnd?.(live, "typed");
-            } else {
-              if (parsed !== next) setNotice({ message: `Adjusted to ${next} to stay within the allowed range.`, value: next });
-              if (next !== value) onChange(next);
-              onDragEnd?.(next, "typed");
-            }
-            setDraft(null);
+            finishTyped();
           }}
         />
       </div>

@@ -5,6 +5,7 @@ import {
   PaletteColorField,
   TagPicker,
   humanizePropertyLabel,
+  stopPlainKeyPropagation,
   useDraftFlush,
 } from "@haptic/editor-kit";
 import { Checkbox } from "@haptic/ui/components/checkbox";
@@ -32,7 +33,10 @@ function StringDefault({ value, disabled, onChange, label, testId }: {
   const cancelled = useRef(false);
   // Save All commits text still being typed, as the field's blur would.
   useDraftFlush(() => {
-    if (!disabled && draft !== null && draft !== text) onChange(draft);
+    const committing = !disabled && draft !== null && draft !== text;
+    if (committing) onChange(draft);
+    setDraft(null);
+    return committing;
   });
   return <Input value={draft ?? text} disabled={disabled} aria-label={label} data-testid={testId}
     className="graph-pin-default-input h-8 w-24 min-w-16 text-base"
@@ -60,11 +64,7 @@ function NumberDefault({ value, integer, disabled, onChange, label, testId, min,
   const number = pinDefaultAsNumber(value);
   const [draft, setDraft] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
-  // Save All commits a number still being typed, as the field's blur would.
-  useDraftFlush(() => {
-    const normalized = draft === null ? null : integer ? Math.trunc(draft) : draft;
-    if (!disabled && normalized !== null && normalized !== number) onChange(normalized);
-  });
+  // Save All ends a number still being typed through the field's own flush, which calls `onDragEnd`.
   const cancel = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault(); event.stopPropagation();
@@ -172,7 +172,7 @@ export function PinDefaultEditor(request: EditorProps) {
   }
   return <div className="nodrag nopan nowheel graph-pin-default-editor shrink-0" data-pin-default={preview.kind}
     onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
-    onDoubleClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key !== "Escape") event.stopPropagation(); }}>
+    onDoubleClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key !== "Escape") stopPlainKeyPropagation(event); }}>
     {control}
   </div>;
 }

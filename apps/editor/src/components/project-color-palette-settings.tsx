@@ -3,6 +3,7 @@ import { CopyIcon, DownloadIcon, UploadIcon } from "lucide-react";
 import { paletteColorFromHex, paletteColorToHex, type ColorPalette, type PaletteRgba, type ProjectDocument } from "@haptic/core";
 import {
   ColorPicker,
+  CommitTextInput,
   DEFAULT_PALETTE_NAME,
   DeletePaletteDialog,
   EntryListEditor,
@@ -11,7 +12,6 @@ import {
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
-import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
 import type { DocumentActions } from "../context/document-context-types";
 import {
@@ -125,7 +125,11 @@ export function ProjectColorPaletteSettings({ projectDocument, updateProjectSett
                   id="settings-color-palette-name"
                   value={selected.name}
                   data-testid="settings-color-palette-name"
-                  onCommit={(name) => write(renamePalette(palettes, selected.id, name))}
+                  onCommit={(text) => {
+                    // An empty name is ignored: the field shows the stored one again.
+                    const name = text.trim();
+                    if (name && name !== selected.name) write(renamePalette(palettes, selected.id, name));
+                  }}
                 />
                 <Button type="button" variant="outline" size="sm" className="shrink-0 pointer-coarse:min-h-11"
                   data-testid="settings-color-palette-duplicate"
@@ -169,7 +173,10 @@ export function ProjectColorPaletteSettings({ projectDocument, updateProjectSett
                         value={item.name}
                         aria-label={`Color ${index + 1} Name`}
                         data-testid={`settings-color-palette-colors-${index}-name`}
-                        onCommit={(name) => write(updateSwatch(palettes, selected.id, item.id, { name }))}
+                        onCommit={(text) => {
+                          const name = text.trim();
+                          if (name && name !== item.name) write(updateSwatch(palettes, selected.id, item.id, { name }));
+                        }}
                       />
                       <CommitTextInput
                         value={swatchHex(item.color)}
@@ -229,58 +236,4 @@ function typedSwatchColor(text: string, current: PaletteRgba): PaletteRgba | und
   const color = paletteColorFromHex(text);
   if (!color) return undefined;
   return text.trim().replace(/^#/, "").length === 8 ? color : [color[0], color[1], color[2], current[3]];
-}
-
-/**
- * A name or hex edited in place: applies on Enter or leaving the field, Escape restores; an empty value is ignored.
- * A value the caller rejects shows the stored one again.
- */
-function CommitTextInput({
-  value,
-  onCommit,
-  id,
-  className,
-  "aria-label": ariaLabel,
-  "data-testid": testId,
-}: {
-  value: string;
-  onCommit: (value: string) => void;
-  id?: string;
-  className?: string;
-  "aria-label"?: string;
-  "data-testid"?: string;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const finish = (text: string) => {
-    setDraft(null);
-    const name = text.trim();
-    if (name && name !== value) onCommit(name);
-  };
-  return (
-    <Input
-      id={id}
-      aria-label={ariaLabel}
-      className={cn("min-h-[var(--chrome-row,28px)] min-w-0 flex-1", className)}
-      value={draft ?? value}
-      spellCheck={false}
-      autoComplete="off"
-      data-testid={testId}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={(event) => finish(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          setDraft(null);
-          // Blurring after the reset commits nothing: the field shows the stored name again.
-          const input = event.currentTarget;
-          requestAnimationFrame(() => input.blur());
-        }
-      }}
-    />
-  );
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useContext, useRef, useState, type ReactNode } from "react";
-import { SearchDropdown } from "@haptic/editor-kit";
+import { InlineRenameInput, SearchDropdown } from "@haptic/editor-kit";
 import { GraphKeybindsContext } from "@haptic/graph-ui";
 import { Button } from "@haptic/ui/components/button";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "@haptic/ui/components/alert-dialog";
@@ -377,6 +377,34 @@ describe("KeybindProvider", () => {
     row.focus();
     fireEvent.keyDown(row, { key: "b", code: "KeyB" });
     expect(brush).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs Save All and Engine Settings from an inline rename, which keeps plain keys from the tree around it and Select All native", () => {
+    const save = vi.fn();
+    const settings = vi.fn();
+    const selectAll = vi.fn();
+    const tree = vi.fn();
+    render(
+      <KeybindProvider>
+        <Command id="editor.saveAll" run={save} />
+        <Command id="editor.engineSettings" run={settings} />
+        <Command id="edit.selectAll" run={selectAll} />
+        <div onKeyDown={(event) => tree(event.key)}>
+          <InlineRenameInput value="Health" onDone={() => undefined} aria-label="Rename" />
+        </div>
+      </KeybindProvider>,
+    );
+    const field = screen.getByRole("textbox", { name: "Rename" });
+    expect(fireEvent.keyDown(field, { key: "Delete", code: "Delete" })).toBe(true);
+    expect(tree).not.toHaveBeenCalled();
+    // Save All's chord is claimed, so the browser's Save Page never opens.
+    expect(fireEvent.keyDown(field, ctrl("S"))).toBe(false);
+    expect(fireEvent.keyDown(field, { key: ",", code: "Comma", ctrlKey: true })).toBe(false);
+    // Select All is not handled while typing: the field selects its own text.
+    expect(fireEvent.keyDown(field, ctrl("A"))).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect(selectAll).not.toHaveBeenCalled();
   });
 
   it("runs a command-modifier shortcut from a search menu's trigger and from its search field, which keeps typed letters", async () => {

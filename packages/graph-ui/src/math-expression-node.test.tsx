@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushTextDrafts } from "@haptic/editor-kit";
 import { mathExpressionPins } from "@haptic/scripting";
 import { GraphEditor, type GraphEditorProps } from "./graph-editor";
 import type { GraphDocument } from "./graph-types";
@@ -69,6 +70,30 @@ describe("Math Expression node", () => {
     fireEvent.change(field, { target: { value: "y = a * 2" } });
     act(() => field.blur());
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets Ctrl/Cmd chords typed in the formula reach the editor's shortcuts, and Save All's flush commits it once", async () => {
+    const onChange = vi.fn();
+    const shortcuts = vi.fn();
+    window.addEventListener("keydown", shortcuts);
+    try {
+      const { getByTestId } = renderGraph({ onChange });
+      fireEvent.doubleClick(getByTestId("math-expression-formula"));
+      const field = await waitFor(() => getByTestId("math-expression-formula-input") as HTMLTextAreaElement);
+      fireEvent.change(field, { target: { value: "y = a * 3" } });
+      fireEvent.keyDown(field, { key: "Delete", code: "Delete" });
+      expect(shortcuts).not.toHaveBeenCalled();
+      // The dispatcher on the window runs Save All for Mod+S, which flushes the formula first.
+      fireEvent.keyDown(field, { key: "s", code: "KeyS", ctrlKey: true });
+      expect(shortcuts).toHaveBeenCalledTimes(1);
+      act(() => { flushTextDrafts(); });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect((onChange.mock.calls[0]![0] as GraphDocument).nodes.find((node) => node.id === "mx")!.data.formula).toBe("y = a * 3");
+      act(() => field.blur());
+      expect(onChange).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", shortcuts);
+    }
   });
 
   it("starts typing on a second tap within the double-tap time", async () => {
