@@ -2,7 +2,7 @@ import { checkStorageRevision, checkWriteRevision, StorageReadCounter, validateS
 import type { BigIntStats, Dirent, Stats } from "node:fs";
 import { lstat, open, mkdir, readdir, readFile, readlink, realpath, rename, rm, stat, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { projectFolderName, projectRelativePath } from "./project-path";
+import { byName, projectFolderMissingMessage, projectFolderName, projectRelativePath } from "./project-path";
 import { isStagedWrite, stagedWriteName } from "./staged-write";
 import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
 import type {
@@ -273,12 +273,13 @@ export class NodeStorageAdapter implements ProjectStorage {
    * rename, so a write landing just after this one never passes for it.
    */
   async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
-    const { full } = await this.resolvePath(path);
+    const { full, root } = await this.resolvePath(path);
     // A link inside the project keeps pointing at its (checked) target.
     const target = await realpath(full).catch(() => full);
     const conditional = options?.expectedRevision !== undefined;
     // A conditional write creates no folder for a file that is not there.
     if (conditional) checkWriteRevision(path, await this.currentRevision(path, target), options);
+    await requireRoot(root, path);
     await mkdir(dirname(target), { recursive: true });
     const staged = join(dirname(target), stagedWriteName());
     try {
@@ -371,7 +372,7 @@ export class NodeStorageAdapter implements ProjectStorage {
         ...(e.isSymbolicLink() ? { link: true } : {}),
       });
     }
-    return out;
+    return byName(out);
   }
 
   /** Staged write files directly in `path` (regular files only, never a link), which `readdir` leaves out. */
@@ -398,7 +399,9 @@ export class NodeStorageAdapter implements ProjectStorage {
   }
 
   async mkdir(path: string, recursive = true): Promise<void> {
-    await mkdir((await this.resolvePath(path)).full, { recursive });
+    const { full, root } = await this.resolvePath(path);
+    await requireRoot(root, path);
+    await mkdir(full, { recursive });
   }
 
   async remove(path: string): Promise<void> {
@@ -440,6 +443,19 @@ async function realAncestors(root: NodeRoot, full: string): Promise<string[]> {
     reals.push(await realpath(current));
   }
   return reals;
+}
+
+/**
+ * Rejects as not found when the project folder itself is gone (deleted, or moved in Finder or Explorer),
+ * so a save never creates a new, partial project where it was: the folders a write makes are below it.
+ */
+async function requireRoot(root: NodeRoot, path: string): Promise<void> {
+  const missing = (cause?: unknown) => new StorageNotFoundError(path, { cause, message: projectFolderMissingMessage(root.path) });
+  const info = await stat(root.path).catch((error: unknown) => {
+    const code = errorCode(error);
+    throw code === "ENOENT" || code === "ENOTDIR" ? missing(error) : error;
+  });
+  if (!info.isDirectory()) throw missing();
 }
 
 function escapes(root: string, full: string): boolean {

@@ -34,7 +34,7 @@ describe("Publish files", () => {
     await storage.writeText(".gitignore", "build/");
     await writePublishFiles(storage);
     expect(await storage.readText(".gitattributes")).toBe(`${GITATTRIBUTES_LFS_RULE}\n`);
-    expect(await storage.readText(".gitignore")).toBe("build/\nlayout.json\n.haptic-*.tmp\n.haptic-move-*\n");
+    expect(await storage.readText(".gitignore")).toBe("build/\nlayout.json\n.haptic-*.tmp\n.haptic-move-*\n.DS_Store\nThumbs.db\ndesktop.ini\n");
     // Running again changes nothing.
     await writePublishFiles(storage);
     expect(await storage.readText(".gitattributes")).toBe(`${GITATTRIBUTES_LFS_RULE}\n`);

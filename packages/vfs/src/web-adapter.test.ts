@@ -284,9 +284,9 @@ describe("OPFS / web storage adapter", () => {
     await storage.openDocumentsProject("Test.hproject");
 
     expect(await storage.readdir("")).toEqual([
-      { name: "main.scene.hasset", isDir: false, size: 3, mtime: 7 },
-      { name: "Input", isDir: true, size: null, mtime: null },
       { name: "Backup.crswap", isDir: true, size: null, mtime: null },
+      { name: "Input", isDir: true, size: null, mtime: null },
+      { name: "main.scene.hasset", isDir: false, size: 3, mtime: 7 },
     ]);
   });
 
@@ -775,9 +775,9 @@ describe("OPFS adapter over the storage worker", () => {
       ["RangeError", "Storage byte range 8+5 exceeds file size 10", false],
       ["StorageNotFoundError", "File not found: missing.bin", true],
       [
-        { name: "project.json", isDir: false, size: 7, mtime: 1 },
         { name: "assets", isDir: true, size: null, mtime: null },
         { name: "empty", isDir: true, size: null, mtime: null },
+        { name: "project.json", isDir: false, size: 7, mtime: 1 },
       ],
       { isDir: true, size: null, mtime: null },
       { isDir: false, size: 10, mtime: 1 },

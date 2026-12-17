@@ -1,4 +1,5 @@
 import { isStagedWrite, stagedWriteName } from "./staged-write";
+import { projectRelativePath } from "./project-path";
 
 /**
  * OPFS file operations, addressed by a project's directory name and a
@@ -147,13 +148,8 @@ export function opfsRevision(lastModified: number, size: number, counter: number
 }
 
 export function splitOpfsPath(path: string): string[] {
-  const parts = path
-    .replace(/^\.\/+/, "")
-    .replace(/^\/+/, "")
-    .split("/")
-    .filter((s) => s.length > 0 && s !== ".");
-  if (parts.includes("..")) throw new Error(`Path escapes project root: ${path}`);
-  return parts;
+  const clean = projectRelativePath(path, true);
+  return clean ? clean.split("/") : [];
 }
 
 export interface OpfsFileStat {

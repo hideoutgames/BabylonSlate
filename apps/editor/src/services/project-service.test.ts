@@ -1237,6 +1237,21 @@ describe("project open in another tab", () => {
     expect((await first.openListedProject(handle)).document.metadata.name).toBe("Shared");
   });
 
+  it("gives the project up when its project.json cannot be read, so another tab can open it", async () => {
+    const seed = new ProjectService(new OpfsStorageAdapter());
+    await seed.createEmptyProject("Broken");
+    const handle = (await seed.listProjects())[0]!;
+    await seed.storagePort.writeText("project.json", "{ this is not json");
+    await seed.closeProject();
+
+    const failed = new OpfsStorageAdapter();
+    await expect(new ProjectService(failed).openListedProject(handle)).rejects.toThrow();
+    expect(failed.getCurrentFolder()).toBeNull();
+    const other = new OpfsStorageAdapter();
+    await other.openKnownFolder(handle);
+    expect(other.getCurrentFolder()?.id).toBe(handle.id);
+  });
+
   it("imports under the next free name when another tab has the project of that name open", async () => {
     const source = new ProjectService(new MemoryStorageAdapter("documents"));
     await source.createEmptyProject("Imported", { kind: "2d" });

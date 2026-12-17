@@ -129,6 +129,23 @@ describe("Changes window", () => {
     expect(screen.getByTestId("changes-status").textContent).toMatch(/^Up to date\. Checked/);
   });
 
+  it("names each committed symbolic link the working copy left out, until the status no longer has one", async () => {
+    const { service, port } = await integratedSync();
+    state.sync = service;
+    const status = port.status.bind(port);
+    const spy = vi.spyOn(port, "status").mockImplementation(async () => ({ ...(await status()), skippedLinks: ["assets/Linked.hasset", "assets/up"] }));
+    await service.refreshStatus();
+    renderPanel();
+    const warning = screen.getByTestId("changes-skipped-links");
+    expect(warning.textContent).toContain("Symbolic Links Skipped");
+    expect(within(warning).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["assets/Linked.hasset", "assets/up"]);
+    spy.mockRestore();
+    await act(async () => {
+      await service.refreshStatus();
+    });
+    expect(screen.queryByTestId("changes-skipped-links")).toBeNull();
+  });
+
   it("marks added assets with a plus, deleted ones with a minus and modified ones with M, beside who holds each lock", async () => {
     const { service, storage } = await integratedSync();
     state.sync = service;

@@ -1659,12 +1659,13 @@ describe("project documents as .hasset", () => {
 
   it("reports a copied asset file hidden because its guid duplicates another asset, once", async () => {
     const { storage, service } = await scaffolded();
-    await storage.mkdir("assets/Copies", true);
-    await storage.writeBinary("assets/Copies/main.scene.hasset", await storage.readBinary(MAIN_SCENE_FILE));
+    // Listed after the original (folders list by name on every storage), so the original keeps the id.
+    await storage.mkdir("assets/old", true);
+    await storage.writeBinary("assets/old/main.scene.hasset", await storage.readBinary(MAIN_SCENE_FILE));
     await service.remountRegistry();
     await service.remountRegistry();
-    expect(service.sessionDiagnostics.filter((line) => line.includes("assets/Copies/main.scene.hasset"))).toEqual([
-      `assets/Copies/main.scene.hasset is hidden: it has the same asset id as ${MAIN_SCENE_FILE}. Remove the copy or import it again to give it its own id.`,
+    expect(service.sessionDiagnostics.filter((line) => line.includes("assets/old/main.scene.hasset"))).toEqual([
+      `assets/old/main.scene.hasset is hidden: it has the same asset id as ${MAIN_SCENE_FILE}. Remove the copy or import it again to give it its own id.`,
     ]);
   });
 

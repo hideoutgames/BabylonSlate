@@ -1,6 +1,6 @@
 import type { DirEntry, FileStat, ProjectFolderHandle, ProjectStorage, StorageReadOptions, StorageWriteResult } from "@haptic/core";
 import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
-import { projectRelativePath } from "./project-path";
+import { byName, projectRelativePath } from "./project-path";
 import { StorageReadCounter, validateStorageRange } from "./storage-range";
 
 const textDecoder = new TextDecoder();
@@ -117,7 +117,7 @@ class MountedProjectStorage implements ProjectStorage {
       entries.set(childName, { name: childName, ...stat });
     }
     if ((!target || source === "file") && !entries.size && cleaned) throw new StorageNotFoundError(path, { message: `Directory not found: ${path}` });
-    return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return byName([...entries.values()]);
   }
 }
 
