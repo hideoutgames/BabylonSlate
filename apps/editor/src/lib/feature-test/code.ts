@@ -1,6 +1,6 @@
 import { defaultPropertiesForClassId, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
-import { createDefaultCodeAsset, type SerializedGraph } from "@haptic/core";
-import { comp, meshComp, tfm, type FeatureTestContext } from "./context";
+import { createDefaultCodeAsset, formatAssetReference, type SerializedGraph } from "@haptic/core";
+import { comp, meshComp, requireRef, tfm, type FeatureTestContext } from "./context";
 import { classGraph, gExec, gNode, gWire } from "./graph";
 import { m, zonePoint } from "./layout";
 
@@ -15,7 +15,12 @@ export const FEATURE_TEST_CODE_CLASSES = {
    * simulated; writes its speed into its owner's Text 3D and logs the Text Changed it hears from it (a component event).
    */
   spin: "FT_CodeSpin",
-  /** Class with a box, a Text 3D (Label) and a Code Component bound to `FT_CodeSpin`, overriding its Speed. */
+  /**
+   * Code asset, Actor Component: input in Code. Binds the `FT_ScriptPulse` Input Action (counts its presses, keeps the
+   * last press's length) and each tick reads the `FT_ScriptNudge` Input Axis and Left Shift to slide its owner.
+   */
+  input: "FT_CodeInput",
+  /** Class with a box, a Text 3D (Label), a Code Component bound to `FT_CodeSpin` overriding its Speed, and one bound to `FT_CodeInput`. */
   host: "FT_CodeHost",
   /** Code asset, Behaviour Tree task: rolls the actor running its tree for a second, then succeeds. */
   hop: "FT_CodeHop",
@@ -145,6 +150,51 @@ export default class FT_CodeHop extends BTTask {
 }
 `;
 
+/**
+ * `FT_CodeInput`'s source for the project's `FT_ScriptPulse` Input Action and `FT_ScriptNudge` Input Axis, by their
+ * Asset References: input in Code, which does nothing until one of them is pressed.
+ */
+export function featureTestCodeInputSource(pulse: string, nudge: string): string {
+  return `/** A Code asset run by a Code Component: the Pulse action and the Nudge axis, in code. */
+export default class FT_CodeInput extends ActorComponent {
+  pulses = 0;
+  lastPulseSeconds = 0;
+
+  constructor() {
+    super();
+    this.tickEnabled = true;
+  }
+
+  override beginPlay() {
+    super.beginPlay();
+    // Event Input Action in code: started and released run when the event node's pins would.
+    Engine.Input.bindAction("${pulse}", {
+      started: () => {
+        this.pulses += 1;
+        this.log("FT_CodeInput pulse", this.pulses);
+      },
+      released: (input) => {
+        this.lastPulseSeconds = input.lastHeldSeconds;
+      },
+    });
+  }
+
+  override tick(deltaSeconds: number) {
+    super.tick(deltaSeconds);
+    // Reading input: the Nudge axis this tick (zero while nothing is pressed), twice as far with Left Shift held.
+    const nudge = Engine.Input.getAxisValue<HapticVector2>("${nudge}").value;
+    if (nudge.x === 0 && nudge.y === 0) return;
+    const speed = Engine.Input.isKeyDown("ShiftLeft") ? 200 : 100;
+    Engine.Transform.addActorWorldOffset(this.owner, { x: nudge.x * speed * deltaSeconds, y: nudge.y * speed * deltaSeconds, z: 0 });
+  }
+
+  override destroyed() {
+    super.destroyed();
+  }
+}
+`;
+}
+
 /** The showcase's sources, by class id. */
 export const FEATURE_TEST_CODE_SOURCES = {
   [FEATURE_TEST_CODE_CLASSES.spinner]: SPINNER_SOURCE,
@@ -205,8 +255,8 @@ export function featureTestCodeCommandGraph(): SerializedGraph {
 }
 
 /**
- * The Code showcase: an Actor Code asset, an Actor Component Code asset run by a Code Component on a
- * Class, a Behaviour Tree task Code asset in the tree of a third Class, the `ft_code` command that spawns
+ * The Code showcase: an Actor Code asset, two Actor Component Code assets run by Code Components on a
+ * Class (one of them handling input through `Engine.Input`), a Behaviour Tree task Code asset in the tree of a third Class, the `ft_code` command that spawns
  * the three in the Scripting zone and waits for the Spinner's async Boost, and the Code Debug Command `ft_code_echo`. Code runs only in a
  * trusted project (the starter is), and the headless scene gate makes no Workspace Trust decision,
  * so nothing a gated scene loads holds Code: the command Class loads only when the command runs
@@ -217,6 +267,13 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
     { ...createDefaultCodeAsset(SPINNER_SOURCE) }, { parentClass: "Actor" });
   const spin = await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.spin}.code.hasset`,
     { ...createDefaultCodeAsset(SPIN_SOURCE) }, { parentClass: "ActorComponent" });
+  const inputAsset = (type: "InputAction" | "InputAxis", name: string) => {
+    const asset = ctx.registry.list().find((entry) => entry.rootId === "project" && entry.header.type === type && entry.header.name === name);
+    return formatAssetReference({ guid: requireRef(asset?.header.guid, `the ${name} ${type}`), path: asset!.path });
+  };
+  const input = await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.input}.code.hasset`,
+    { ...createDefaultCodeAsset(featureTestCodeInputSource(inputAsset("InputAction", "FT_ScriptPulse"), inputAsset("InputAxis", "FT_ScriptNudge"))) },
+    { parentClass: "ActorComponent" });
   const hostGraph: SerializedGraph = {
     ...classGraph({ nodes: [], edges: [] }),
     components: [
@@ -225,6 +282,8 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
       comp("ft-code-host-label", "Text3DComponent", { text: "", size: m(0.3), alignment: "center" }, tfm([0, 1.2, 0]), { name: "Label" }),
       // The component's own Speed replaces the class's 45.
       comp("ft-code-host-spin", "CodeComponent", { codeGuid: spin.guid, Speed: 120 }, undefined, { name: "Spin" }),
+      // Input in Code: nothing moves until FT_ScriptNudge or FT_ScriptPulse is pressed.
+      comp("ft-code-host-input", "CodeComponent", { codeGuid: input.guid }, undefined, { name: "Input" }),
     ],
   };
   await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.host, parentClass: "Actor", graph: hostGraph });

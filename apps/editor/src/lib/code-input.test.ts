@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import type { InputAssetDefinition } from "@haptic/core";
+import { createActor, createDefaultScene, type InputAssetDefinition, type SerializedActor } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import type { RawInputEvent } from "@haptic/input";
 import { codeAssetReferences } from "@haptic/assets";
@@ -10,6 +10,7 @@ import { compileGraph, type GraphNode, type LogicGraph } from "@haptic/scripting
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { loadCodeTools } from "./code-tools";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { featureTestCodeInputSource } from "./feature-test/code";
 
 /**
  * Input in Code (`Engine.Input`): each binding runs as the Event Input node of a graph Class does on the same input,
@@ -130,10 +131,14 @@ type Session = {
   step: (...events: Array<Omit<RawInputEvent, "tick">>) => void;
 };
 
-async function session(scripts: readonly ScriptBundleEntry[]): Promise<Session> {
+async function session(scripts: readonly ScriptBundleEntry[], actors?: SerializedActor[]): Promise<Session> {
   const commands: CommandMessage[] = [];
-  const runtime = createInProcessRuntime({ seed: 1, dt: DT, inputAssets: ASSETS, onCommand: (command) => commands.push(command) });
+  const runtime = createInProcessRuntime({
+    seed: 1, dt: DT, inputAssets: ASSETS, onCommand: (command) => commands.push(command),
+    ...(actors ? { playSceneGuid: "input-scene", playScene: { ...createDefaultScene(), actors } } : {}),
+  });
   await runtime.loadScripts(scripts.map((script) => ({ ...script, assetGuid: script.assetGuid.replace(/\W/g, "-") })));
+  if (actors) await runtime.realizePlayWorld();
   runtime.start();
   let tick = 0;
   return {
@@ -492,6 +497,34 @@ describe("the Classes in Code page's Input section", () => {
     const bundles = await codeBundles([{ name: "Runner", source: `export default class Runner extends Actor {\n${example}\n}\n` }]);
     const logs = await play(bundles, "Runner", [[key("Space", "down"), key("KeyD", "down")], [], [key("Space", "up")]]);
     expect(logs).toEqual(["jump", "move 1 0", "boost", "move 1 0", "boost", "landed after 0.25", "move 1 0"]);
+  });
+});
+
+describe("the Feature Test's Code input", () => {
+  it("counts Pulse presses and slides its owner with Nudge, twice as fast with Left Shift, and does nothing with no input", async () => {
+    const code = await compileCode([{ name: "FT_CodeInput", parent: "ActorComponent", source: featureTestCodeInputSource(JUMP, MOVE) }]);
+    expect(code.diagnostics).toEqual([]);
+    const run = await session(code.bundles.map((bundle) => ({ ...bundle, assetGuid: "input-guid" })), [
+      createActor("host", "Host", { components: [{ id: "input", classId: "CodeComponent", properties: { codeGuid: "input-guid" } }] }),
+    ]);
+    try {
+      const host = run.runtime.getWorld().getActors().find((actor) => actor.getVariable("name") === "Host")!;
+      const x = () => host.transform.position.x;
+      run.step();
+      run.step();
+      expect([x(), run.logs()]).toEqual([0, []]);
+      run.step(key("KeyD", "down"));
+      expect(x()).toBe(25);
+      run.step(key("ShiftLeft", "down"), key("Space", "down"));
+      expect(x()).toBe(75);
+      run.step(key("Space", "up"), key("KeyD", "up"), key("ShiftLeft", "up"));
+      expect(x()).toBe(75);
+      expect(run.logs()).toEqual(["FT_CodeInput pulse 1"]);
+      expect(host.components[0]!.getVariable("Last Pulse Seconds")).toBe(0);
+      expect(run.errors()).toEqual([]);
+    } finally {
+      run.runtime.stop();
+    }
   });
 });
 
