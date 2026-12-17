@@ -58,6 +58,18 @@ export function codeBaseHasObjects(base: string): boolean {
   return !OBJECTLESS_BASES.has(base);
 }
 
+/** Behaviour Tree node bases: a node's Code instance runs on the actor whose tree runs it and is no object of its own. */
+const BEHAVIOUR_TREE_NODE_BASES: readonly string[] = ["BTTask", "BTDecorator", "BTService", "BTComposite"];
+
+/**
+ * Whether a Code class of engine base `base` is the class of the object other code holds a reference to (an Actor, a
+ * component, the Game Instance, a subsystem, an Object), so its public members are reached on that reference. False
+ * for a base with no object and for a Behaviour Tree node, whose `this.self` is the actor of another class.
+ */
+export function codeBaseIsReferencedObject(base: string): boolean {
+  return codeBaseHasObjects(base) && !engineClassAncestry(base).some((id) => BEHAVIOUR_TREE_NODE_BASES.includes(id));
+}
+
 /**
  * The engine bases a Code asset can extend whose objects are one of `classIds` (or descend from one): the bases
  * whose Code classes have a member acting on those classes on `this`. One rule for the editor's member table and the

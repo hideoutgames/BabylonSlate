@@ -20,7 +20,7 @@
  * Private names (`_x`, `#x`) are never members. Ordinary methods and fields are not checked.
  */
 import { humanizePropertyLabel } from "@haptic/core";
-import { codeBaseHasObjects, isEngineObjectMemberName, type CodeBaseMember } from "@haptic/object-model";
+import { codeBaseIsReferencedObject, isEngineObjectMemberName, type CodeBaseMember } from "@haptic/object-model";
 import { engineClassDisplayName, engineMembersByName } from "./code-members";
 import { CODE_DEBUG_COMMAND_STATIC, CODE_RESERVED_MEMBERS, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 
@@ -139,7 +139,7 @@ export function codeUnreachableMemberDiagnostics(
   engineBase: string,
   overridable: ReadonlySet<string> = new Set(engineMembersByName().keys()),
 ): CodeSourceDiagnostic[] {
-  if (!codeBaseHasObjects(engineBase)) return [];
+  if (!codeBaseIsReferencedObject(engineBase)) return [];
   const members = [
     ...analysis.fields.map((field) => ({ name: field.name, line: field.line, column: field.column })),
     ...analysis.methods.filter((method) => !overridable.has(method.name)).map((method) => ({ name: method.name, line: method.line, column: method.column })),
