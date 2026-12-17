@@ -1,4 +1,5 @@
 import { codeAssetReferences } from "./code-asset-references";
+import { findCodeNames } from "@haptic/core";
 import { assetRegistryPackageQuery, type QueryGraphNode } from "./asset-registry-queries";
 import {
   areaEmissionTextureGuids,
@@ -85,6 +86,8 @@ export interface AssetDependencyClass {
   parentClassId?: string | null;
   members?: readonly GraphClassMember[];
   requiredVariableNames?: readonly string[];
+  /** A Code class's name as its source declares it, by which other Code names it as a value. */
+  codeClassName?: string;
 }
 
 export interface AssetDependencyPin {
@@ -100,6 +103,8 @@ export interface AssetDependencyContext {
   dependencies?: readonly string[];
   parentClass?: string | null;
   classes?: readonly AssetDependencyClass[];
+  /** The project's Script Interfaces, which a Code class names by their names (`implements Interactable`). */
+  scriptInterfaces?: ReadonlyArray<{ guid: string; name: string }>;
   definitionFields?: DataDefinitionFieldsResolver;
   /** Authoring hosts supply their node catalog; no scripting dependency enters assets. */
   graphPins?: (type: string, properties: Record<string, unknown>) => readonly AssetDependencyPin[] | undefined;
@@ -629,7 +634,31 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     // (`Engine.Assets.loadAsset("<path>#<guid>")`), which it resolves without waiting, and refers to the Global Events
     // its source calls or binds by one. Its defaults are plain values.
     addClass(context.parentClass);
-    if (typeof payload.source === "string") for (const reference of codeAssetReferences(payload.source)) add(reference.guid, reference.required);
+    if (typeof payload.source === "string") {
+      for (const reference of codeAssetReferences(payload.source)) add(reference.guid, reference.required);
+      // A project class named as a value (`Engine.Actor.spawnActor(Minion)`): the Code compile binds a name one class
+      // has (a Code class's declared name, a graph Class's id) to that class, which the class needs as a loadAsset does.
+      const byName = new Map<string, string[]>();
+      for (const entry of classes) {
+        for (const name of new Set([entry.codeClassName ?? entry.classId])) byName.set(name, [...byName.get(name) ?? [], entry.classId]);
+      }
+      // The class the source declares names itself, not a dependency.
+      const own = new Set([...payload.source.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)].map((match) => match[1]!));
+      // A Script Interface it names (`implements Interactable`, `Engine.Interfaces.call(other, Interactable, …)`), by its
+      // name with underscores for other characters, as a graph Class lists the interfaces it implements.
+      const interfaces = new Map<string, string[]>();
+      for (const iface of context.scriptInterfaces ?? []) {
+        const name = iface.name.replace(/[^A-Za-z0-9_$]+/g, "_");
+        interfaces.set(name, [...interfaces.get(name) ?? [], iface.guid]);
+      }
+      for (const name of findCodeNames(payload.source)) {
+        if (own.has(name)) continue;
+        const ids = byName.get(name);
+        if (ids?.length === 1) addClass(ids[0]);
+        const guids = interfaces.get(name);
+        if (guids?.length === 1 && !ids) add(guids[0], false);
+      }
+    }
   } else if (assetType === "Prefab") {
     components(payload.components);
     addMany(areaEmissionTextureGuids(payload), false);

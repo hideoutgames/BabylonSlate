@@ -24,8 +24,8 @@ export const TIMER_MAX_FIRES_PER_STEP = 64;
  * Set Timer By Event timers, counted in simulation time (so they follow time dilation) while their
  * owner may run; during a game pause only owners that tick on pause count. A timer fires its event
  * when its interval ends; a looping one then starts the next. An event has one timer: setting it again
- * restarts it. Timers end with their owner or the
- * delegate's object, and when Play stops. Handles are ids from 1; 0 is no timer.
+ * restarts it (a Code function is one event: the same function again restarts its timer). Timers end with their owner or
+ * the delegate's object, a Code function's timer also when the scripts reload, and when Play stops. Handles are ids from 1; 0 is no timer.
  */
 export class ScriptTimers implements RuntimeSubsystem {
   private readonly timers = new Map<number, Timer>();
@@ -161,11 +161,11 @@ export class ScriptTimers implements RuntimeSubsystem {
     this.byEvent = new WeakMap();
   }
 
-  /** The timer, after dropping it when its owner or event object has gone. */
+  /** The timer, after dropping it when its owner or event object has gone, or its Code function's scripts were replaced. */
   private live(id: number): Timer | undefined {
     const timer = this.timers.get(id);
     if (!timer) return undefined;
-    if (timer.owner?.destroyed || timer.delegate.object.destroyed) {
+    if (timer.owner?.destroyed || !timer.delegate.live) {
       this.remove(timer);
       return undefined;
     }

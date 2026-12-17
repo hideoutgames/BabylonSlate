@@ -89,4 +89,4 @@ When you change a library function's inputs or outputs, or make it Pure, its Cal
 
 An **EditorFunctionLibrary** works the same way, but its functions can be called only from editor tools. See [Editor Scripting](editor-scripting.md).
 
-A Function Library can also be written as a [Code](code.md#what-each-parent-gives-you) asset: each of its public methods is a function graphs call.
+A Function Library can also be written as a [Code](code.md#what-each-parent-gives-you) asset: each of its public methods is a function graphs call. Code calls any library's functions through its name, such as `MathLib.double(2)` ([Function Libraries in Code](code.md#function-libraries)).

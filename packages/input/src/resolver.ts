@@ -1,4 +1,5 @@
 import {
+  inputControlFromKey,
   inputKeyFromControl,
   type InputKey,
   type InputTypeValue,
@@ -743,6 +744,15 @@ export class InputResolver {
     if (!keys) this.padKeys.set(pad, keys = []);
     for (let i = keys.length; i <= index; i++) keys.push(`${pad}:${i}`);
     return keys[index]!;
+  }
+
+  /**
+   * Whether `key` (an `engine:Key` member) is held as of the last resolved tick: exactly when an Input Action bound to
+   * that key alone, with no modifiers, is held. A name that is no key is never held.
+   */
+  isKeyDown(key: InputKey): boolean {
+    const control = inputControlFromKey(key);
+    return control !== null && actionBindingHeld({ device: control.device, code: control.code }, this.state);
   }
 
   getInputState(input: InputTypeValue): InputValueState | null {

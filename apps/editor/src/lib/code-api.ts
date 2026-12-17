@@ -10,6 +10,7 @@
 import { ASSET_TYPES, fnv1a, type TagRegistry } from "@haptic/core";
 import { buildNodeApi, nodeApiBuilder, nodeApiMathFunctions, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { withClassGenerics } from "./code-api-class-generics";
 
 let api: NodeApi | null = null;
 let builder: Generator<void, NodeApi, void> | null = null;
@@ -26,7 +27,8 @@ function advance(more: () => boolean): NodeApi | null {
     for (;;) {
       const step = builder.next();
       if (step.done) {
-        api = step.value;
+        // Functions taking a class are typed by the class passed (`spawnActor(Minion)` gives a Minion).
+        api = withClassGenerics(step.value);
         builder = null;
         resolveScheduled?.(api);
         return api;

@@ -59,10 +59,12 @@ export function assetHeaderDependencyMetadata(
       classId: classIdFromClassAsset(asset),
       parentClassId: asset.header.parentClass,
       requiredVariableNames: asset.header.requiredVariableNames,
+      ...(typeof asset.header.payload?.codeClassName === "string" ? { codeClassName: asset.header.payload.codeClassName } : {}),
       // Saved Class headers carry `classHeaderMeta` variables, not graph members.
       members: (asset.header.payload?.members ?? (Array.isArray(asset.header.payload?.variables)
         ? asset.header.payload.variables.map(variable => ({ ...variable, kind: "variable" })) : [])) as import("@haptic/core").GraphClassMember[],
     }] : []),
+    scriptInterfaces: classes.flatMap(asset => asset.header.type === "ScriptInterface" && asset.header.guid ? [{ guid: asset.header.guid, name: asset.header.name }] : []),
     definitionFields: guid => definitions.get(guid),
     graphPins: (type, properties) => defaultNodeRegistry().get(typeof properties.__nodeType === "string" ? properties.__nodeType : type)?.pins(properties),
   });

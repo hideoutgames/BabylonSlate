@@ -68,6 +68,17 @@ describe("node API completions in a Code tab", () => {
     expect(types?.options.map((entry) => entry.label)).toEqual(expect.arrayContaining(["Class", "Texture", "Audio", "Material"]));
   });
 
+  it("list Engine.Input's bindings and reads beside its node functions", async () => {
+    const result = await complete("Engine.Input.");
+    const labels = result?.options.map((entry) => entry.label) ?? [];
+    expect(labels).toEqual(expect.arrayContaining([
+      "bindAction", "bindAxis", "bindAnyKey", "bindGamepadConnected", "bindGamepadDisconnected", "bindTouch",
+      "getActionValue", "getAxisValue", "isKeyDown", "getPressedKeys", "getCursorPosition",
+    ]));
+    expect(option(result, "bindAction").detail).toBe("(action: String | InputType, handlers: any) => () => void");
+    expect(option(result, "isKeyDown").detail).toBe("(key: Key) => Bool");
+  });
+
   it("leave other members to the rest of the source", async () => {
     expect((await complete("this.Engine."))?.options.some((entry) => entry.label === "Actor")).toBeFalsy();
     expect((await complete("this.ctx."))?.options.some((entry) => entry.label === "delay")).toBe(true);

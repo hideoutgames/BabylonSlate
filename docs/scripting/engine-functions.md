@@ -328,6 +328,23 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
 | [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
+| `bindAction(action: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Action does; returns the function that unbinds them. Code only: no node. |
+| `bindAxis(axis: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Axis does; returns the function that unbinds them. Code only: no node. |
+| `bindAnyKey(handler: any)` | `() => void` | Runs on this object for every key newly pressed, as Event On Any Key Pressed does; returns the function that unbinds it. Code only: no node. |
+| `bindGamepadConnected(handler: any)` | `() => void` | Runs on this object when a gamepad connects, as Event On Gamepad Connected does; returns the function that unbinds it. Code only: no node. |
+| `bindGamepadDisconnected(handler: any)` | `() => void` | Runs on this object when a gamepad disconnects, as Event On Gamepad Disconnected does; returns the function that unbinds it. Code only: no node. |
+| `bindTouch(handlers: any)` | `() => void` | Runs began, moved and ended on this object as Event On Touch Began, Moved and Ended do; returns the function that unbinds them. Code only: no node. |
+| `getActionValue(action: String \| InputType)` | `{ value: Bool, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Action's state this tick: its value, whether it started, is held or was released, and its held seconds. Code only: no node. |
+| `getAxisValue(axis: String \| InputType)` | `{ value: Float \| Vector2, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Axis's state this tick: its value (a number, or X and Y), whether it started, is held or was released, and its held seconds. Code only: no node. |
+| `isKeyDown(key: Key)` | `Bool` | Whether a key, mouse button, gamepad button or stick direction is held this tick. Code only: no node. |
+| `getPressedKeys()` | `Key[]` | The keys, buttons and stick directions newly pressed this tick, in the order they were pressed. Code only: no node. |
+
+## Interfaces
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| `call(target: Object, iface: any, method: String, ...args: any)` | `any` | Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults. Code only: no node. |
+| `implements(target: Object, iface: any)` | `Bool` | Whether an object's class implements a Script Interface. Code only: no node. |
 
 ## Light
 
@@ -635,6 +652,10 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`deleteSave`](class/delete-save.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String }>` | Deletes a saved slot, including the older copies kept for migration. Waits: use `await`. |
 | [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Registers a spawned actor so its state is saved and restored with the game. Also `this.registerSaveActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`registerSaveMigration`](class/register-save-migration.md)`(fromVersion?: Int)` | `void` | Registers a step that upgrades saves from an older Save Game schema version. |
+| `getSaveField(field: String)` | `T` | The value of the default Save Game's field with this name, as its Get Save node reads it. Code only: no node. |
+| `setSaveField(field: String, value: any)` | `void` | Sets the default Save Game's field with this name, as its Set Save node does. Code only: no node. |
+| `getMigrationField(field: String)` | `T` | Inside saveMigration: the staged save's field with this name, or with this permanent ID for a removed field. Code only: no node. |
+| `setMigrationField(field: String, value: any)` | `void` | Inside saveMigration: sets the staged save's field with this name, or with this permanent ID. Code only: no node. |
 
 ## Scalability
 
@@ -748,6 +769,12 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`padRight`](class/pad-right.md)`(string: String, length?: Int, padCharacter?: String)` | `String` | Adds characters after a string until it reaches a length. |
 | [`formatFloat`](class/format-float.md)`(value: Float, decimals?: Int)` | `String` | Turns a number into text with a fixed number of decimals. |
 
+## Subsystems
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| `get(classValue: Class)` | `Object` | The Game or Scene Subsystem of a class, as Get &lt;Subsystem> gives it, or null. Code only: no node. |
+
 ## System
 
 | Function | Returns | Description |
@@ -839,6 +866,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`delay`](class/delay.md)`(duration: Float)` | `Promise<void>` | Waits for a number of seconds, then continues. Waits: use `await`. |
 | [`retriggerableDelay`](class/retriggerable-delay.md)`(duration: Float)` | `Promise<void>` | Waits for a number of seconds after its latest call, then continues once. Waits: use `await`. |
 | [`delayOneTick`](class/delay-one-tick.md)`()` | `Promise<void>` | Waits until the next frame, then continues. Waits: use `await`. |
+| [`setTimerByEvent`](class/set-timer-by-event.md)`(event: Event, time?: Float, looping?: Bool, initialStartDelay?: Float)` | `TimerHandle` | Runs Event after Time seconds of game time, and again every Time seconds while Looping is on. |
 | [`clearTimerByHandle`](class/clear-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Stops the timer; it will not run its event again. |
 | [`pauseTimerByHandle`](class/pause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Holds the timer where it is until Unpause Timer By Handle. |
 | [`unpauseTimerByHandle`](class/unpause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Lets a paused timer count on from where it stopped. |

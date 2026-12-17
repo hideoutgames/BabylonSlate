@@ -4,6 +4,7 @@ import { createActor, createDefaultScene, type SerializedActor } from "@haptic/c
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import { FEATURE_TEST_CODE_SOURCES, featureTestCodeCommandGraph, featureTestCodeHopTree } from "../lib/feature-test/code";
+import { FEATURE_TEST_DESCRIBE, featureTestMathLibraryGraph } from "../lib/feature-test/scripting";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
 import { codeGraphCompileClasses, codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
@@ -471,7 +472,7 @@ export default class Leaky extends Actor {
 });
 
 describe("the Feature Test's Code showcase", () => {
-  it("logs, turns its actor and runs its component, Physics Tick included, with the Code Component's Speed", async () => {
+  it("logs, turns its actor, blinks on a timer and runs its component, Physics Tick and its owner's Text Changed included, with the Code Component's Speed", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
       { name: "FT_CodeSpin", parent: "ActorComponent", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpin },
@@ -479,17 +480,26 @@ describe("the Feature Test's Code showcase", () => {
     expect(diagnostics).toEqual([]);
     const scripts = bundles.map((bundle) => bundle.classId === "FT_CodeSpin" ? { ...bundle, assetGuid: "spin-guid" } : bundle);
     const { runtime, logs } = await session(scripts, [
-      createActor("host", "Host", { components: [{ id: "spin", classId: "CodeComponent", properties: { codeGuid: "spin-guid", Speed: 120 } }] }),
+      createActor("host", "Host", { components: [
+        { id: "label", classId: "Text3DComponent", name: "Label", properties: { text: "" } },
+        { id: "spin", classId: "CodeComponent", properties: { codeGuid: "spin-guid", Speed: 120 } },
+      ] }),
     ]);
     try {
       const spinner = runtime.spawnScriptedActor({ classId: "FT_CodeSpinner" })!;
       for (let index = 0; index < 60; index++) runtime.tick();
-      expect(logs()).toEqual(["FT_CodeSpin turns Host at 120", "FT_CodeSpinner began at 90 degrees per second"]);
-      expect(spinner.transform.rotation.y).not.toBe(0);
+      // The component's Set Text on its owner's label runs the Text Changed it hears (a component event in Code).
+      expect(logs()).toEqual([
+        "FT_CodeSpin turns Host at 120", "FT_CodeSpin heard Text3DComponent say 120 degrees per second", "FT_CodeSpinner began at 90 degrees per second",
+        // Its looping timer, a method passed as the event, cleared by its handle after the third.
+        "FT_CodeSpinner blink 1", "FT_CodeSpinner blink 2", "FT_CodeSpinner blink 3", "FT_CodeSpinner stopped blinking: cleared",
+      ]);
       const host = runtime.getWorld().getActors().find((entry) => entry.getVariable("name") === "Host")!;
-      expect(host.components[0]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
+      expect(host.components[0]!.getVariable("text")).toBe("120 degrees per second");
+      expect(spinner.transform.rotation.y).not.toBe(0);
+      expect(host.components[1]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
       // Each tick runs one physics step, and Physics Tick receives the step's length.
-      expect(host.components[0]!.getVariable("Physics Seconds")).toBeCloseTo(1, 5);
+      expect(host.components[1]!.getVariable("Physics Seconds")).toBeCloseTo(1, 5);
     } finally {
       runtime.stop();
     }
@@ -497,15 +507,30 @@ describe("the Feature Test's Code showcase", () => {
 });
 
 describe("the Feature Test's Code commands", () => {
-  it("runs ft_code_echo from its static debugCommand, and ft_code waits for the Spinner's async Boost", async () => {
-    const code = await compile([
+  it("runs ft_code_echo from its static debugCommand, and ft_code waits for the Spinner's async Boost, then calls the Code interface implementation", async () => {
+    const docs = [
       { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
       { name: "FT_CodeEcho", parent: "DebugCommand", source: FEATURE_TEST_CODE_SOURCES.FT_CodeEcho },
-    ]);
+      { name: "FT_CodeDescribed", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeDescribed },
+      { name: "FT_CodeWave", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeWave },
+    ];
+    const parents = new Map<string, string>([...docs.map((doc) => [doc.name, doc.parent] as const), ["FT_ScriptMathLib", "FunctionLibrary"]]);
+    // The starter's Script Interface and graph Function Library, as their saved headers list them.
+    const code = compileCodeDocumentsWith(await loadCodeTools(), documents(docs), {
+      parentOf: (id) => parents.get(id) ?? null,
+      codeClassIds: new Set(docs.map((doc) => doc.name)),
+      parentCatalog: codeParentCatalog([
+        ...docs.map((doc) => ({ path: `assets/${doc.name}.code.hasset`, header: { type: "Code", name: doc.name, parentClass: doc.parent, payload: { codeClassName: doc.name } } })),
+        { path: "assets/FT_ScriptMathLib.class.hasset", header: { type: "Class", name: "FT_ScriptMathLib", parentClass: "FunctionLibrary", payload: { functions: [{ id: "wave", name: "Wave", pins: [] }] } } },
+        { path: "assets/FT_ScriptDescribable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "FT_ScriptDescribable", guid: "describable", payload: { methods: [{ name: FEATURE_TEST_DESCRIBE.method, pins: FEATURE_TEST_DESCRIBE.pins }] } } },
+      ]),
+    });
     expect(code.diagnostics).toEqual([]);
-    const graphs = compileGraphDocuments([{ path: "assets/FT_CodeCommand.class.hasset", content: featureTestCodeCommandGraph(), parentClassId: "DebugCommand" }],
-      { codeClasses: codeGraphCompileClasses(code.bundles) });
-    const { runtime } = await session([...code.bundles, ...graphs]);
+    const graphs = compileGraphDocuments([
+      { path: "assets/FT_CodeCommand.class.hasset", content: featureTestCodeCommandGraph("describable"), parentClassId: "DebugCommand" },
+      { path: "assets/FT_ScriptMathLib.class.hasset", content: featureTestMathLibraryGraph(), parentClassId: "FunctionLibrary" },
+    ], { codeClasses: codeGraphCompileClasses(code.bundles) });
+    const { runtime, logs } = await session([...code.bundles, ...graphs]);
     try {
       expect(runtime.executeConsoleCommand("ft_code_echo hello shout")).toEqual({ success: true, output: "HELLO" });
       let result: unknown;
@@ -517,7 +542,9 @@ describe("the Feature Test's Code commands", () => {
       // Boost waits half a second of game time before the command reports.
       expect(result).toBeUndefined();
       for (let index = 0; index < 40 && result === undefined; index++) { runtime.tick(); await settle(); }
-      expect(result).toEqual({ success: true, output: "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner" });
+      expect(result).toEqual({ success: true, output: "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; FT_CodeDescribed is FT_CodeDescribed (Code)" });
+      // 2 × sin(0.5), rounded to hundredths, from the graph library's Pure Wave.
+      expect(logs()).toContain("FT_CodeWave reads Wave 0.96");
     } finally {
       runtime.stop();
     }

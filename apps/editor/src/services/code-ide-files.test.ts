@@ -77,14 +77,24 @@ describe("syncCodeIdeFiles", () => {
     expect(zipped).toEqual(expect.arrayContaining([HAPTIC_DTS_FILE, IDE_TSCONFIG_FILE, "assets/Code/Mover.ts"]));
   });
 
-  it("keys a regeneration on the Code assets' paths only", async () => {
+  it("keys a regeneration on the Code assets' paths and, with Code, on the graph Classes' members only", async () => {
     const { registry } = await project();
+    const door = (functions: unknown[]) => ({ guid: "door", type: "Class", name: "Door", version: 1, dependencies: [], parentClass: "Actor", payload: { functions, variables: [] }, chunks: [] });
+    await registry.createAsset("project", "Door.class.hasset", door([]));
+    // Without Code nothing is declared, whatever the graph Classes are.
+    expect(codeIdeFilesKey(registry.list())).toBe("");
     await registry.createAsset("project", "Code/Mover.code.hasset", code("mover", "Mover"));
     const before = codeIdeFilesKey(registry.list());
     await registry.createAsset("project", "Other/Notes.hasset", { guid: "m", type: "Material", name: "Notes", version: 1, dependencies: [], payload: {}, chunks: [] });
     expect(codeIdeFilesKey(registry.list())).toBe(before);
     await registry.renameAsset("mover", "Walker");
-    expect(codeIdeFilesKey(registry.list())).toBe("project:assets/Code/Walker.code.hasset");
+    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor\nassets/Door.class.hasset:["Actor",[],[]]');
+    await registry.deleteAsset("door");
+    await registry.createAsset("project", "Door.class.hasset", door([{ id: "fn", name: "Open", pins: [] }]));
+    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor\nassets/Door.class.hasset:["Actor",[{"id":"fn","name":"Open","pins":[]}],[]]');
+    // A Script Interface's functions are declared too.
+    await registry.createAsset("project", "Usable.scriptinterface.hasset", { guid: "usable", type: "ScriptInterface", name: "Usable", version: 1, dependencies: [], payload: { methods: [{ name: "Use", pins: [] }] }, chunks: [] });
+    expect(codeIdeFilesKey(registry.list())).toBe('project:assets/Code/Walker.code.hasset:Actor\nassets/Door.class.hasset:["Actor",[{"id":"fn","name":"Open","pins":[]}],[]]\nassets/Usable.scriptinterface.hasset:["Usable",[{"name":"Use","pins":[]}]]');
   });
 
   it("declares enabled plugins' Code classes: a project plugin's by its .ts, an engine plugin's loosely", async () => {

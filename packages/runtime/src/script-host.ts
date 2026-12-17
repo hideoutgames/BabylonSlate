@@ -1,20 +1,22 @@
-import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY, humanizePropertyLabel, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
 import {
   interfaceHandlerKey,
   isCreatableObjectChain,
   isLockedEngineClassId,
   SUBSYSTEM_CLASS_ID,
   Actor,
+  ActorComponent,
   SceneSubsystem,
   EngineObject,
-  type ActorComponent,
   type LifecycleHooks,
   type TickContext,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
-import { globalEventEntryName, INPUT_EVENT, PHYSICS_TICK_EVENT } from "@haptic/scripting";
+import { camelCaseName, globalEventEntryName, INPUT_EVENT, jsIdent, PHYSICS_TICK_EVENT } from "@haptic/scripting";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { CodeClassTable } from "./code-classes";
+import { NOT_A_MEMBER, setCodeMemberNames, type CodeMemberResolver } from "./code-object-members";
+import { isReleasedObject, reportDestroyedTarget } from "./destroyed-access";
 import { loadCompiledModule } from "./module-loader";
 import { canOwnPhysicsTick, PhysicsTickOwners } from "./physics-tick-owners";
 import { advanceTickInterval, clearTickInterval, tickIntervalPhase } from "./tick-interval";
@@ -31,9 +33,9 @@ import type {
 } from "./script-context-types";
 import type { ScriptCostMeter } from "./script-cost-meter";
 import type { ScriptDebugTrace } from "./script-debug";
-import { entryMatchesComponentInvoke, isTextComponent } from "./script-host-helpers";
+import { entryMatchesComponentInvoke, findComponentById, isTextComponent } from "./script-host-helpers";
 import { createHostMembers } from "./script-host-members";
-import { DispatcherBindings } from "./script-dispatchers";
+import { DispatcherBindings, type EventDelegate } from "./script-dispatchers";
 import { forwardedComponentEvent } from "./default-actor-forwarding";
 import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
 import type { ScriptHostServices } from "./script-host-services";
@@ -83,6 +85,43 @@ type IndexedEntryPoint = {
 };
 
 const NO_ENTRY_POINTS: readonly IndexedEntryPoint[] = [];
+
+/** A member other Code reaches on an object (`CodeMemberResolver`), found once per class and name. */
+type ObjectMember =
+  | { kind: "codeField"; variable: string }
+  | { kind: "codeMethod"; codeClassId: string; method: string; exportName: string; title: string }
+  | { kind: "graphVariable"; variable: string }
+  | { kind: "graphFunction"; exportName: string; title: string; inputs: readonly string[]; outputs: readonly string[] }
+  | { kind: "engine" };
+
+/** The outputs of a graph function's call as Code receives them: none, the one value, or an object by camelCase name. */
+function graphFunctionResult(outputs: readonly string[], record: unknown): unknown {
+  const values = record && typeof record === "object" ? record as Record<string, unknown> : {};
+  if (outputs.length === 0) return undefined;
+  if (outputs.length === 1) return values[outputs[0]!];
+  return Object.fromEntries(outputs.map((name) => [camelCaseName(name), values[name]]));
+}
+
+/**
+ * The live component `componentId` names on the actor a component event runs on: `self`, or a Code Component's owner;
+ * null when it is gone.
+ */
+function sendingComponent(self: EngineObject | null, componentId: string | undefined): ActorComponent | null {
+  if (!componentId) return null;
+  const actor = self instanceof Actor ? self : self instanceof ActorComponent ? self.owner : null;
+  return findComponentById(actor, componentId);
+}
+
+/**
+ * The class whose scripts run for `component`: a Code Component's Code class (bound at its creation, else its asset's,
+ * as physics may ask before it is created), else its own.
+ */
+function componentScriptClassId(component: ActorComponent, codeClassIdForAsset: (assetGuid: string) => string | null): string {
+  if (component.classId !== CODE_COMPONENT_CLASS_ID) return component.classId;
+  const bound = component.getVariable(CODE_COMPONENT_CLASS_PROPERTY);
+  if (typeof bound === "string" && bound) return bound;
+  return codeClassIdForAsset(String(component.getVariable(CODE_COMPONENT_CODE_PROPERTY) ?? "")) ?? component.classId;
+}
 
 /** The class whose Event Physics Tick runs for `owner`: a Code Component's bound Code class (as its other hooks), else its own. */
 function physicsTickClassId(owner: EngineObject): string {
@@ -183,6 +222,18 @@ export class ScriptHost {
   private physicsTickIndex = 0;
   private physicsTickAdmit: ((owner: EngineObject) => boolean) | null = null;
   private readonly physicsTickVisitor = (owner: EngineObject): void => this.dispatchPhysicsTick(owner);
+  /** What this host answers through the engine objects' Code member accessors (`code-object-members.ts`). */
+  private readonly memberResolver: CodeMemberResolver = {
+    activity: () => this.code.activity(),
+    get: (target, name) => this.objectMemberValue(target, name),
+    set: (target, name, value) => this.setObjectMember(target, name, value),
+  };
+  /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
+  private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
+  /** Each object's callable members, so reading one twice gives the same function. */
+  private objectCallables = new WeakMap<EngineObject, Map<string, (...args: unknown[]) => unknown>>();
+  /** Each Function Library as a value in Code (`libraryValue`); cleared with the lineage. */
+  private readonly libraries = new Map<string, Readonly<Record<string, (...args: unknown[]) => unknown>>>();
 
   constructor(services: ScriptHostServices) {
     this.services = services;
@@ -207,7 +258,9 @@ export class ScriptHost {
     this.code = new CodeClassTable({
       ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId],
       bindGlobalEvent: (self, guid, run) => this.bindGlobalEvent(self, guid, run),
+      bindInput: (self, run) => this.bindCodeInput(self, run),
       reportError: (error, owner) => this.reportLatentError(error, owner),
+      library: (classId) => this.libraryValue(classId),
     });
     this.hostMembers = createHostMembers({
       ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
@@ -292,7 +345,8 @@ export class ScriptHost {
         if (point.event !== event) continue;
         const handler = entry.exports[point.name];
         if (typeof handler !== "function") continue;
-        const context = this.createContext(self, 0, 0, { saveMigrationData: snapshot }, { saveMigrationData: snapshot }, entry.script.assetGuid);
+        // From Version is the step's own: a Code class's `saveMigration(fromVersion)` reads it from the arguments.
+        const context = this.createContext(self, 0, 0, { saveMigrationData: snapshot, fromVersion: snapshot.schemaVersion }, { saveMigrationData: snapshot }, entry.script.assetGuid);
         await this.invokeOwned(self, () => (handler as (ctx: ScriptContext) => unknown)(context));
       }
     }
@@ -367,9 +421,11 @@ export class ScriptHost {
     this.byClassId.clear();
     for (const [classId, entries] of prepared) this.byClassId.set(classId, entries);
     this.code.replace([...prepared.values()].flat());
+    setCodeMemberNames(this.memberResolver, this.objectMemberNames());
     // A reload drops Code bindings: their handlers belong to the classes it replaced.
     for (const key of this.codeGlobalEventBindings) this.globalEvents.forget(key);
     this.codeGlobalEventBindings.clear();
+    this.dropCodeInputBindings();
     this.clearLineageCaches();
     const retained = new Set(scripts.map((script) => script.assetGuid));
     for (const key of this.orphanFlowStates.keys()) if (!retained.has(key.split("\0", 1)[0]!)) this.orphanFlowStates.delete(key);
@@ -383,6 +439,8 @@ export class ScriptHost {
     this.extensions = null;
     this.byClassId.clear();
     this.code.clear();
+    this.dropCodeInputBindings();
+    setCodeMemberNames(this.memberResolver, []);
     this.clearLineageCaches();
     this.orphanFlowStates.clear();
     this.textChangeDispatches.clear();
@@ -404,12 +462,16 @@ export class ScriptHost {
 
   private clearLineageCaches(): void {
     this.lineageByClassId.clear();
+    this.componentReceiverEventSet = null;
     this.hooksByClassId.clear();
     this.tickingByClassId.clear();
     this.functionScriptsByClassId.clear();
     this.lifecycleScriptsByClassId.clear();
     this.inputScriptsByClassId.clear();
     this.interfaceTargetByClass.clear();
+    this.objectMembers.clear();
+    this.objectCallables = new WeakMap();
+    this.libraries.clear();
     // The loaded events changed: each Global Event's receivers are found again, in registration order.
     this.globalEvents.invalidate();
   }
@@ -472,7 +534,7 @@ export class ScriptHost {
       for (let index = 0; index < loaded.length; index++) {
         const points = this.entryPointsFor(loaded[index]!, event);
         for (let p = 0; p < points.length; p++) {
-          if (entryMatchesComponentInvoke(points[p]!.point.componentId, componentId, self)) return loaded;
+          if (entryMatchesComponentInvoke(points[p]!.point, componentId, self)) return loaded;
         }
       }
     }
@@ -526,6 +588,14 @@ export class ScriptHost {
   }
 
   /**
+   * Whether `self`'s tick has anything to run: its class ticks (`classTicks`), or its Code bound input
+   * (`Engine.Input`), which runs in the tick's input phase.
+   */
+  objectTicks(self: EngineObject, classId: string): boolean {
+    return this.classTicks(classId) || this.codeInputBindings.has(self);
+  }
+
+  /**
    * Whether a tick has anything to run for `classId`: an Event Tick or an input event somewhere in
    * its lineage. Objects of a Class without either skip tick admission (`LifecycleHooks.ticks`).
    */
@@ -566,6 +636,11 @@ export class ScriptHost {
           this.dispatchEvent(loaded, INPUT_EVENT, self, ctx.dt, ctx.tickIndex);
           if (self.destroyed) return;
         }
+        // Then the input Code bound on this object, in the order it bound it.
+        if (this.codeInputBindings.has(self)) {
+          this.dispatchCodeInput(self, ctx);
+          if (self.destroyed) return;
+        }
         const loaded = this.lifecycleScriptsFor(classId, "onTick");
         if (!loaded) return;
         if (self instanceof Actor) {
@@ -586,6 +661,7 @@ export class ScriptHost {
         // After its last event, which may still Call its dispatchers and Global Events.
         this.dispatchers.forget(self);
         this.globalEvents.forget(self);
+        this.codeInputBindings.delete(self);
       },
     };
     this.hooksByClassId.set(classId, hooks);
@@ -634,6 +710,7 @@ export class ScriptHost {
     this.clearFlowState(self);
     this.dispatchers.forget(self);
     this.globalEvents.forget(self);
+    this.codeInputBindings.delete(self);
     this.physicsTickOwners.remove(self);
   }
 
@@ -720,6 +797,87 @@ export class ScriptHost {
   /** The live Global Event registrations, in delivery order. */
   globalEventReceivers(): readonly GlobalEventReceiverSpec[] {
     return this.globalEvents.registered();
+  }
+
+  /**
+   * A function Code passed for an Event (`EventDelegate` of kind `code`), fired by a timer: it runs with `values` as a
+   * call on its object, in the caller's frame, as a custom event's delegate would. Nothing runs once the object is gone
+   * or may not run now, or the scripts that passed it were replaced; an error is reported as the Code's.
+   */
+  invokeCodeDelegate(delegate: EventDelegate, values: readonly unknown[], deltaSeconds: number, tickIndex: number): void {
+    const self = delegate.object;
+    if (!delegate.code || !delegate.live || self.stateReleased || !this.canInvokeOwner(self)) return;
+    const ctx = this.acquireContext(self, deltaSeconds, tickIndex);
+    let keepContext = false;
+    try {
+      const result = delegate.code.run(values, ctx);
+      if (isThenable(result)) {
+        // An `async` function keeps its context until it settles, as an `async` method does.
+        keepContext = true;
+        result.then(undefined, (error) => this.reportLatentError(error, self));
+      }
+    } catch (error) {
+      this.services.reportError(error);
+      if (isInfiniteLoopError(error)) throw error;
+    } finally {
+      if (!keepContext) this.releaseContext(ctx);
+    }
+  }
+
+  /**
+   * Code input bindings (`Engine.Input.bind…`) by object, in the order they bound: each runs every tick in its object's
+   * input phase. A reload replaces the map, which drops them all, and a binding whose object ends goes with it.
+   */
+  private codeInputBindings = new Map<EngineObject, Array<{ run: (ctx: ScriptContext) => unknown; live: boolean }>>();
+
+  private dropCodeInputBindings(): void {
+    for (const bindings of this.codeInputBindings.values()) for (const binding of bindings) binding.live = false;
+    this.codeInputBindings = new Map();
+  }
+
+  /** `Engine.Input.bind…`: `run` runs every tick in `self`'s input phase until the returned function unbinds it. */
+  private bindCodeInput(self: EngineObject, run: (ctx: ScriptContext) => unknown): () => void {
+    const bindings = this.codeInputBindings;
+    let list = bindings.get(self);
+    if (!list) bindings.set(self, list = []);
+    const binding = { run, live: true };
+    list.push(binding);
+    return () => {
+      if (!binding.live) return;
+      binding.live = false;
+      const current = bindings.get(self);
+      const index = current?.indexOf(binding) ?? -1;
+      if (index >= 0) current!.splice(index, 1);
+      if (current && current.length === 0) bindings.delete(self);
+    };
+  }
+
+  /**
+   * Runs `self`'s Code input bindings for this tick, after its Class's input events: each as a call on its object, with
+   * the tick's delta and index, as those events run. One bound or unbound by a handler counts from the next tick; an
+   * `async` handler keeps its context until it settles.
+   */
+  private dispatchCodeInput(self: EngineObject, tick: TickContext): void {
+    const bindings = this.codeInputBindings.get(self);
+    if (!bindings) return;
+    for (const binding of bindings.slice()) {
+      if (!binding.live) continue;
+      if (self.destroyed) return;
+      const ctx = this.acquireContext(self, tick.dt, tick.tickIndex);
+      let keepContext = false;
+      try {
+        const result = binding.run(ctx);
+        if (isThenable(result)) {
+          keepContext = true;
+          result.then(undefined, (error) => this.reportLatentError(error, self));
+        }
+      } catch (error) {
+        this.services.reportError(error);
+        if (isInfiniteLoopError(error)) throw error;
+      } finally {
+        if (!keepContext) this.releaseContext(ctx);
+      }
+    }
   }
 
   /** Code bindings of this session (`Engine.GlobalEvents.bind`), dropped by a script reload. */
@@ -926,6 +1084,10 @@ export class ScriptHost {
     if (self && !this.canInvokeOwner(self)) return;
     const loaded = this.eventScriptsFor(classId, event, self, componentId);
     if (loaded) this.dispatchEvent(loaded, event, self, 0, 0, args, undefined, componentId);
+    // Then the actor's Code Components (and other components of a Code class) that handle it, in component order.
+    if (componentId !== undefined && self instanceof Actor && !self.destroyed && this.componentReceiverEvents().has(event)) {
+      this.dispatchComponentReceivers(self, event, args, componentId);
+    }
     // A default actor's component event also fires its generated dispatcher, which scripts Bind on the actor.
     if (componentId !== undefined && self instanceof Actor && !self.destroyed && this.dispatchers.hasBindings(self)) {
       const forwarded = forwardedComponentEvent(this.services.classRegistry, self, componentId, event, args);
@@ -941,14 +1103,267 @@ export class ScriptHost {
     const owner = component.owner;
     if (!owner) return false;
     if (this.eventScriptsFor(owner.classId, event, owner, component.guid) !== undefined) return true;
+    if (this.componentsReceive(owner, event, component.guid)) return true;
     const forwarded = owner instanceof Actor && this.dispatchers.hasBindings(owner)
       ? forwardedComponentEvent(this.services.classRegistry, owner, component.guid, event, {}) : null;
     return forwarded !== null && this.dispatchers.bound(owner, forwarded.name).length > 0;
   }
 
+  /**
+   * Whether a component of `actor` handles component event `event` of its actor's components: a Code Component, or a
+   * component of a Code class (`anyComponent` entries), so a sender's event reaches it (`invokeEvent`). Near free
+   * while no loaded component class handles `event`.
+   */
+  componentsReceive(actor: Actor, event: string, componentId?: string): boolean {
+    if (!this.componentReceiverEvents().has(event)) return false;
+    for (const component of actor.components) {
+      // With no sender named, any of the actor's components stands for it: these entries run for every one.
+      if (!component.destroyed && this.componentReceiverScripts(component, event, componentId ?? component.guid) !== undefined) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Events that a loaded component class's `anyComponent` entry handles (a Code Component's or an Actor Component
+   * Code class's component event methods), found once per load: only they make `invokeEvent` visit an actor's
+   * components.
+   */
+  private componentReceiverEventSet: ReadonlySet<string> | null = null;
+
+  private componentReceiverEvents(): ReadonlySet<string> {
+    if (this.componentReceiverEventSet) return this.componentReceiverEventSet;
+    const events = new Set<string>();
+    for (const [classId, loaded] of this.byClassId) {
+      if (!(this.services.classRegistry?.isA(classId, "ActorComponent") ?? false)) continue;
+      for (const entry of loaded) {
+        for (const point of entry.script.entryPoints) if (point.anyComponent === true && point.event) events.add(point.event);
+      }
+    }
+    this.componentReceiverEventSet = events;
+    return events;
+  }
+
+  /** The scripts of `component`'s class (a Code Component's bound Code class) that run component event `event`. */
+  private componentReceiverScripts(component: ActorComponent, event: string, componentId: string): LoadedScript[] | undefined {
+    const classId = componentScriptClassId(component, (assetGuid) => this.codeClassIdForAsset(assetGuid));
+    if (isLockedEngineClassId(classId)) return undefined;
+    return this.eventScriptsFor(classId, event, component, componentId);
+  }
+
+  /** `event` of `actor`'s component `componentId` on each component of `actor` whose class handles it, as a call on that component. */
+  private dispatchComponentReceivers(actor: Actor, event: string, args: Record<string, unknown>, componentId: string): void {
+    const components = actor.components;
+    for (let index = 0; index < components.length; index++) {
+      const component = components[index]!;
+      if (component.destroyed || !this.canInvokeOwner(component)) continue;
+      const loaded = this.componentReceiverScripts(component, event, componentId);
+      if (loaded) this.dispatchEvent(loaded, event, component, 0, 0, args, undefined, componentId);
+      if (actor.destroyed) return;
+    }
+  }
+
   /** Runs component event `event` on `component`'s owner, as that component's event. */
   fireComponentEvent(component: ActorComponent, event: string, args: Record<string, unknown>): void {
     this.fireComponentOwnerEvent(component, event, args);
+  }
+
+  /**
+   * The member names Code reaches on this host's objects: each Code class's public methods and fields, each graph
+   * Class's functions and variables by the camelCase of their names, and the engine members the Code modules install.
+   */
+  private objectMemberNames(): Set<string> {
+    const names = new Set<string>();
+    for (const entries of this.byClassId.values()) {
+      for (const { script } of entries) {
+        if (script.code) {
+          for (const { field } of script.code.fields) names.add(field);
+          for (const method of script.code.methods ?? []) names.add(method);
+          for (const member of script.code.engineMembers ?? []) names.add(member);
+          continue;
+        }
+        for (const point of script.entryPoints) if (point.event === undefined && point.title) names.add(camelCaseName(point.title));
+        for (const variable of script.variables ?? []) names.add(camelCaseName(variable.name));
+      }
+    }
+    return names;
+  }
+
+  /**
+   * `target`'s member `name` as other Code reaches it: its Code class's (the nearest first), else its graph Class
+   * lineage's function or variable, else an engine member; null for none.
+   */
+  private objectMemberOf(target: EngineObject, name: string): ObjectMember | null {
+    const codeClassId = this.code.codeClassIdOf(target);
+    const key = codeClassId === null || codeClassId === target.classId ? target.classId : `${target.classId}\0${codeClassId}`;
+    let byName = this.objectMembers.get(key);
+    if (!byName) this.objectMembers.set(key, byName = new Map());
+    if (byName.has(name)) return byName.get(name)!;
+    let member: ObjectMember | null = null;
+    const code = codeClassId === null ? null : this.code.codeMember(codeClassId, name);
+    if (code?.kind === "field") member = { kind: "codeField", variable: code.variable };
+    else if (code?.kind === "method") {
+      const title = humanizePropertyLabel(name);
+      member = { kind: "codeMethod", codeClassId: codeClassId!, method: name, exportName: jsIdent(title), title };
+    }
+    for (const loaded of member ? [] : this.scriptLineage(target.classId)) {
+      for (const { script } of loaded) {
+        if (script.code) continue;
+        const point = script.entryPoints.find((entry) => entry.event === undefined && entry.title && camelCaseName(entry.title) === name);
+        if (point) {
+          member = { kind: "graphFunction", exportName: point.name, title: point.title!, inputs: point.inputs ?? [], outputs: point.outputs ?? [] };
+          break;
+        }
+        const variable = script.variables?.find((entry) => camelCaseName(entry.name) === name);
+        if (variable) {
+          member = { kind: "graphVariable", variable: variable.name };
+          break;
+        }
+      }
+      if (member) break;
+    }
+    // Engine members are installed as Code classes are first built, so they are looked up on each read, never cached.
+    if (member) byName.set(name, member);
+    return member ?? { kind: "engine" };
+  }
+
+  /** `CodeMemberResolver.get`: the value, or `NOT_A_MEMBER` when no Code runs here or `target` has no such member. */
+  private objectMemberValue(target: EngineObject, name: string): unknown {
+    const call = this.code.currentCall();
+    if (!call) return NOT_A_MEMBER;
+    const member = this.objectMemberOf(target, name);
+    switch (member?.kind) {
+      case "codeField":
+        // A Code object's first access makes its instance, so its computed initialisers have run, as a call would.
+        if (!target.destroyed) this.code.ensureInstance(target);
+        return call.ctx.getVariableFrom(target, member.variable);
+      case "graphVariable":
+        return call.ctx.getVariableFrom(target, member.variable);
+      case "codeMethod":
+      case "graphFunction":
+        return this.objectCallable(target, name, member);
+      default:
+        return this.code.engineMember(target, name);
+    }
+  }
+
+  /** `CodeMemberResolver.set`: false when no Code runs here or `target` has no such member. */
+  private setObjectMember(target: EngineObject, name: string, value: unknown): boolean {
+    const call = this.code.currentCall();
+    if (!call) return false;
+    const member = this.objectMemberOf(target, name);
+    switch (member?.kind) {
+      case "codeField":
+        if (!target.destroyed) this.code.ensureInstance(target);
+        call.ctx.setVariableOn(target, member.variable, value);
+        return true;
+      case "graphVariable":
+        call.ctx.setVariableOn(target, member.variable, value);
+        return true;
+      case "codeMethod":
+      case "graphFunction":
+        throw new TypeError(`${name} is a function of ${this.classDisplayName(target.classId) ?? target.classId}; it cannot be assigned.`);
+      default:
+        return this.code.setEngineMember(target, name, value);
+    }
+  }
+
+  private objectCallable(
+    target: EngineObject,
+    name: string,
+    member: Extract<ObjectMember, { kind: "codeMethod" | "graphFunction" }>,
+  ): (...args: unknown[]) => unknown {
+    let byName = this.objectCallables.get(target);
+    if (!byName) this.objectCallables.set(target, byName = new Map());
+    let callable = byName.get(name);
+    if (!callable) {
+      callable = member.kind === "codeMethod"
+        ? (...args: unknown[]) => this.callCodeMethod(target, member, args)
+        : (...args: unknown[]) => this.callGraphFunction(target, member, args);
+      byName.set(name, callable);
+    }
+    return callable;
+  }
+
+  /**
+   * Another object's Code method, called from Code: as a graph's Call Function on that target (a destroyed object is
+   * reported and the call returns undefined; one that may not run now, or is being destroyed, returns undefined), but
+   * with the method's own arguments and result, and its error thrown to the caller, which reports it unless it catches
+   * it. The method runs as a call on `target`: its own context (`this.ctx`, `Engine.*` act on it), timed by the cost
+   * meter under the target class's function as a graph's call is.
+   */
+  private callCodeMethod(target: EngineObject, member: Extract<ObjectMember, { kind: "codeMethod" }>, args: readonly unknown[]): unknown {
+    if (isReleasedObject(target)) {
+      reportDestroyedTarget(this.services, (classId) => this.classDisplayName(classId), "call", member.title, target);
+      return undefined;
+    }
+    if (!this.canInvokeOwner(target)) return undefined;
+    const caller = this.code.currentCall()?.ctx;
+    const script = this.functionScriptsFor(member.codeClassId, member.exportName)?.find((entry) => typeof entry.exports[member.exportName] === "function")?.script;
+    const ctx = this.acquireContext(target, caller?.deltaSeconds ?? 0, caller?.tickIndex ?? 0, undefined, undefined, script?.assetGuid ?? "");
+    let keepContext = false;
+    try {
+      const run = (context: ScriptContext) => this.code.callOn(context, member.method, args);
+      const result = script ? this.invokeEntry(target, script, member.exportName, run, ctx) : run(ctx);
+      // An `async` method keeps its context until it settles, as an entry point's does.
+      keepContext = isThenable(result);
+      return result;
+    } finally {
+      if (!keepContext) this.releaseContext(ctx);
+    }
+  }
+
+  /**
+   * Function Library `classId` as a value in Code (`MathLib.double(2)`): one function per function of the library and its
+   * parents (the nearest first), by camelCase name, a Code library's by its method's name. Each is exactly a graph's
+   * static Call of that function, in the caller's call (`callGraphFunction` with the class id as its target): its
+   * inputs in order, its one output, its outputs by camelCase name or nothing, a Promise of that when it waits; a Code
+   * method runs on the library's one instance, whose fields every call shares.
+   */
+  private libraryValue(classId: string): Readonly<Record<string, (...args: unknown[]) => unknown>> {
+    const cached = this.libraries.get(classId);
+    if (cached) return cached;
+    const functions: Record<string, (...args: unknown[]) => unknown> = {};
+    for (const loaded of this.scriptLineage(classId)) {
+      for (const { script } of loaded) {
+        const points = script.entryPoints.filter((point) => point.event === undefined && point.title);
+        const named = script.code
+          // A Code method's export is titled as graphs show it, or, implementing an interface function, as that function.
+          ? (script.code.methods ?? []).flatMap((method) => {
+            const point = points.find((entry) => entry.title === humanizePropertyLabel(method) || camelCaseName(entry.title!) === method);
+            return point ? [[method, point] as const] : [];
+          })
+          : points.map((point) => [camelCaseName(point.title!), point] as const);
+        for (const [name, point] of named) {
+          if (Object.hasOwn(functions, name)) continue;
+          const member = { kind: "graphFunction" as const, exportName: point.name, title: point.title!, inputs: point.inputs ?? [], outputs: point.outputs ?? [] };
+          functions[name] = (...args: unknown[]) => this.callGraphFunction(classId, member, args);
+        }
+      }
+    }
+    const library = Object.freeze(functions);
+    this.libraries.set(classId, library);
+    return library;
+  }
+
+  /**
+   * Another object's graph function, called from Code with positional arguments (its inputs in order): exactly a
+   * graph's Call Function on that target, in the caller's call. It returns its one output, an object of its outputs by
+   * camelCase name, or nothing; a latent function returns a Promise of that. Its errors are reported as a graph's are.
+   */
+  private callGraphFunction(target: EngineObject | string, member: Extract<ObjectMember, { kind: "graphFunction" }>, args: readonly unknown[]): unknown {
+    const fnArgs: Record<string, unknown> = {};
+    member.inputs.forEach((input, index) => { fnArgs[input] = args[index]; });
+    const caller = this.code.currentCall()?.ctx;
+    const ctx = caller ?? this.acquireContext(null, 0, 0);
+    try {
+      const result = ctx.invokeFunction(target, member.exportName, fnArgs);
+      if (!isThenable(result)) return graphFunctionResult(member.outputs, result);
+      return new Promise((resolve, reject) => {
+        result.then((settled) => resolve(graphFunctionResult(member.outputs, settled)), reject);
+      });
+    } finally {
+      if (!caller) this.releaseContext(ctx as PooledScriptContext);
+    }
   }
 
   /** The class id of the loaded Code asset `assetGuid` (a Code Component's asset), or null. */
@@ -1251,14 +1666,19 @@ export class ScriptHost {
   ): { error: unknown } | null {
     let failure: { error: unknown } | null = null;
     let anyLatent = false;
+    // A Code component event method's extras name the sending component; made once, for the first such entry.
+    let componentExtras: ScriptExtras | undefined;
     for (const entry of loaded) {
       for (const { point, fn } of this.entryPointsFor(entry, event)) {
-        if (!entryMatchesComponentInvoke(point.componentId, componentId, self)) {
+        if (!entryMatchesComponentInvoke(point, componentId, self)) {
           continue;
         }
+        const callExtras = point.anyComponent === true
+          ? componentExtras ??= { ...extras, eventComponent: sendingComponent(self, componentId) }
+          : extras;
         // Every call runs, also while an earlier run of a latent entry still waits: each waits on its own.
         const ctx = this.acquireContext(
-          self, deltaSeconds, tickIndex, commandArgs, extras, entry.script.assetGuid,
+          self, deltaSeconds, tickIndex, commandArgs, callExtras, entry.script.assetGuid,
         );
         let keepContext = false;
         try {

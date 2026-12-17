@@ -38,7 +38,7 @@ export function codeIdeEngineApiNow(index: DocsIndex | null = null): CodeIdeEngi
   const api = {
     declarations: engineApiDeclarations(codeNodeApi(), codeNodeApiMath(), ASSET_TYPES, docs) + engineMemberDeclarations(byBase, ASSET_TYPES),
     memberBases: [...byBase.keys()],
-    typeNames: [...new Set([...ASSET_TYPES, "Class"])],
+    typeNames: [...new Set([...ASSET_TYPES, "Class", "TimerHandle"])],
   };
   built = { api, index };
   return api;

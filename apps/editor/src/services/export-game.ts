@@ -678,6 +678,7 @@ export async function collectAndExportGame(
     // and a Code asset whose source has an error fails the export instead of shipping without it.
     const { codeGraphCompileClasses, compileCodeDocuments } = await import("./code-compiler");
     const { classIdForGraphPath } = await import("./script-compiler");
+    const codeClassIds = new Set(params.assets.filter((asset) => asset.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path ?? asset.name)));
     const code = await compileCodeDocuments(codeDocs, {
       parentOf: params.parentOf,
       // Engine functions compile as the graphs of this build do: Development Only stripped, the project's Tags.
@@ -688,7 +689,17 @@ export async function collectAndExportGame(
         const asset = params.assets.find((entry) => entry.guid === guid);
         return asset ? { type: asset.type } : undefined;
       },
-      codeClassIds: new Set(params.assets.filter((asset) => asset.type === CODE_ASSET_TYPE).map((asset) => classIdForGraphPath(asset.path ?? asset.name))),
+      codeClassIds,
+      // `extends` names a Code class by its class id here; a graph Class is a class value by its id (`spawnActor(Door)`).
+      parentCatalog: {
+        codeClasses: new Map([...codeClassIds].map((id) => [id, [{ classId: id, path: id }]])),
+        graphClasses: new Set(params.assets.filter((asset) => asset.type === "Class").map((asset) => classIdForGraphPath(asset.path ?? asset.name))),
+        // `implements Interactable`: the Script Interfaces with their functions, as the editor's compile reads them.
+        interfaces: params.assets.flatMap((asset) => {
+          const payload = asset.type === "ScriptInterface" ? params.payloadByGuid?.(asset.guid) as { methods?: unknown } | null | undefined : undefined;
+          return payload ? [{ guid: asset.guid, name: asset.name, path: asset.path ?? asset.name, methods: Array.isArray(payload.methods) ? payload.methods : [] }] : [];
+        }),
+      },
     });
     const failed = code.diagnostics.find((diagnostic) => diagnostic.severity === "error");
     if (failed) {
