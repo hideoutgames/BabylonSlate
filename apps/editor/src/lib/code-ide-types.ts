@@ -6,7 +6,7 @@
  * (`codeIdeTypesInput`), and the text is built from named sections, so later sections append.
  */
 import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
-import { engineParentOf } from "@haptic/editor-kit";
+import { engineClassIds, engineParentOf } from "@haptic/editor-kit";
 import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, engineScriptApiFor } from "@haptic/object-model";
 import { camelCaseName, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
@@ -100,6 +100,8 @@ export interface CodeIdeTypesInput {
   interfaces?: readonly CodeIdeInterface[];
   engineApi?: CodeIdeEngineApi;
   baseMembers?: BaseClassMemberTable;
+  /** Every engine class id (`engineClassIds`): those not declared otherwise are loose types an annotation can name. */
+  engineClasses?: readonly string[];
   /** The project's Enums (`codeIdeEnums`): a value of one is its member's name. */
   enums?: readonly CodeIdeEnum[];
   /** The project's Structures (`codeIdeStructures`): a value of one is an object keyed by its fields' names. */
@@ -230,6 +232,8 @@ function engineTypeAliases(input: CodeIdeTypesInput): string[] {
       }
     }
   }
+  // Every other engine class an annotation can name (a component class, a Material Object), as Code types a field of one.
+  for (const classId of input.engineClasses ?? []) if (!declared.has(classId) && /^[A-Za-z_$][\w$]*$/.test(classId)) names.add(classId);
   return [...names].sort().map((name) => `type ${name} = any;`);
 }
 
@@ -557,7 +561,7 @@ export function codeIdeTypesInput(
     engineVersion: ENGINE_VERSION, bases: codeIdeBases(), contextMembers,
     codeClasses: codeIdeClasses(assets, inProjectFolder), graphClasses: codeIdeGraphClasses(assets), baseMembers: codeIdeMemberTable(),
     libraries: codeIdeLibraries(assets), interfaces: codeIdeInterfaces(assets),
-    enums: codeIdeEnums(assets), structures: codeIdeStructures(assets),
+    enums: codeIdeEnums(assets), structures: codeIdeStructures(assets), engineClasses: engineClassIds(),
     ...(engineApi ? { engineApi } : {}),
   };
 }

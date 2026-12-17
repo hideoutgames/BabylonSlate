@@ -389,6 +389,13 @@ describe("an IDE reads Code assets without errors", () => {
     ]);
   }, 60_000);
 
+  it("accepts every engine class as an annotation, as the compiler types a field of one, loosely where it declares no members", async () => {
+    const output = await typeCheck({
+      "assets/Code/Holder2.ts": "export default class Holder2 extends Actor {\n  mesh: MeshComponent | null = null;\n  material: MaterialObject | null = null;\n  wait: BTTask_Wait | null = null;\n}\n",
+    });
+    expect(output.split("\n").filter((line) => line.includes("error"))).toEqual([]);
+  }, 60_000);
+
   it("declares the project's Enums as their member names and Structures as their fields, as Code holds their values", async () => {
     const team = { path: "assets/Team.enum.hasset", header: { type: "Enum", name: "Team", guid: "team", payload: {
       kind: "enum", guid: "team", name: "Team", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] } } };

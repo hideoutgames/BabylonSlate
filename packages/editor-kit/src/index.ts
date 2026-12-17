@@ -459,6 +459,7 @@ export {
   TYPE_VISUAL_ICON_TILE_SIZE,
   TYPE_VISUAL_ICON_TILE_STROKE_WIDTH,
   TypeVisualIcon,
+  engineClassIds,
   engineParentOf,
   resolveActorTypeVisual,
   resolveComponentTypeVisual,
