@@ -293,7 +293,10 @@ export function compileCodeDocumentsWith(
         ancestorDispatchers.push(...options.headerDispatchers?.(id) ?? []);
       }
     }
-    const interfaces = codeInterfaceDiagnostics(analysis, source, interfaceCatalog, ancestorMethods);
+    const interfaces = codeInterfaceDiagnostics(analysis, source, interfaceCatalog, ancestorMethods, {
+      members: codeEngineMembersFor(parentClassId, options.parentOf),
+      baseName: engineClassDisplayName(codeEngineBaseOf(parentClassId, options.parentOf)),
+    });
     if (interfaces.diagnostics.some((entry) => entry.severity !== "warning")) {
       diagnostics.push(...interfaces.diagnostics.map((entry) => diagnosticOf(doc.path, entry)));
       continue;

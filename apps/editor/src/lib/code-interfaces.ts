@@ -90,14 +90,17 @@ function lineColumnOf(source: string, offset: number): { line: number; column: n
 }
 
 /**
- * The problems of a class's interfaces: a name that is no interface (or two), a function no method implements (its own
- * or a Code parent's), and an implementing method that takes more required parameters than the function passes.
+ * The problems of a class's interfaces: a name that is no interface (or two), a function whose method would be an
+ * engine member of the class's base (`beginPlay`, `beginOverlap`: the method is only the engine's entry point, so Call
+ * Interface would run nothing), a function no method implements (its own or a Code parent's), and an implementing method
+ * that takes more required parameters than the function passes.
  */
 export function codeInterfaceDiagnostics(
   analysis: Pick<CodeSourceAnalysis, "implementsNames" | "methods" | "className">,
   source: string,
   catalog: readonly CodeInterfaceAsset[],
   inheritedMethods: ReadonlyArray<Pick<CodeMethod, "name">> | readonly string[],
+  engine: { members: ReadonlyArray<{ name: string; title: string }>; baseName: string } = { members: [], baseName: "" },
 ): { interfaces: CodeInterfaceAsset[]; diagnostics: CodeSourceDiagnostic[] } {
   const diagnostics: CodeSourceDiagnostic[] = [];
   const interfaces: CodeInterfaceAsset[] = [];
@@ -112,6 +115,15 @@ export function codeInterfaceDiagnostics(
     if (interfaces.includes(resolved.iface)) continue;
     interfaces.push(resolved.iface);
     for (const fn of codeInterfaceFunctions([resolved.iface]).values()) {
+      const member = engine.members.find((entry) => entry.name === fn.methodName);
+      if (member) {
+        diagnostics.push({
+          code: "code.interface_engine_member",
+          message: `${analysis.className || "This class"} implements ${written.name}, but its ${fn.method.name} function would be ${fn.methodName}, which is ${engine.baseName}'s ${member.title}; rename the function in ${written.name}.`,
+          ...at,
+        });
+        continue;
+      }
       const own = analysis.methods.find((method) => method.name === fn.methodName);
       if (!own && !inherited.has(fn.methodName)) {
         diagnostics.push({

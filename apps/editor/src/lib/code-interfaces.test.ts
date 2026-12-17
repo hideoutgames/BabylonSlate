@@ -311,6 +311,25 @@ describe("a Code class implementing a Script Interface", () => {
   });
 });
 
+describe("an interface function named like an engine member", () => {
+  it("is an error, as the method would only be the engine's entry point and Call Interface would run nothing", async () => {
+    const touchable = { path: "assets/Touchable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Touchable", guid: "iface-touchable", payload: {
+      guid: "iface-touchable", name: "Touchable", methods: [{ name: "Begin Overlap", pins: [] }, { name: "Begin Play", pins: [] }, { name: "Touch", pins: [] }],
+    } } };
+    const { bundles, diagnostics } = await compileCode([{ name: "Pad", parent: "Actor", source: `export default class Pad extends Actor implements Touchable {
+  override beginOverlap(instigator: Actor, component: ActorComponent) {}
+  override beginPlay() {}
+  touch() {}
+}
+` }], [], [touchable]);
+    expect(diagnostics.map((d) => [d.code, d.severity, d.message])).toEqual([
+      ["code.interface_engine_member", "error", "Line 1: Pad implements Touchable, but its Begin Overlap function would be beginOverlap, which is Actor's On Begin Overlap; rename the function in Touchable."],
+      ["code.interface_engine_member", "error", "Line 1: Pad implements Touchable, but its Begin Play function would be beginPlay, which is Actor's Begin Play; rename the function in Touchable."],
+    ]);
+    expect(bundles).toEqual([]);
+  });
+});
+
 describe("Code calling an interface on another object", () => {
   it("reaches a graph object, a Code object and one that does not implement it as Call Interface does", async () => {
     const { bundles, diagnostics } = await compileCode([CODE_CRATE, CODE_CALLER]);
