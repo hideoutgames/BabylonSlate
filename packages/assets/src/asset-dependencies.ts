@@ -409,6 +409,20 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
     }
   };
+  // A Timeline key sets its asset while the clip plays, so it loads with its owner (a muted track sets nothing).
+  const timelineTracks = (tracks: unknown): void => {
+    for (const track of rows(tracks)) {
+      if (track.valueType !== "asset") continue;
+      for (const key of rows(track.keys)) add(key.Value, track.muted !== true);
+    }
+  };
+  // An event key's values follow the types of its track's inputs, as a Call's pin literals do.
+  const timelineEventTracks = (tracks: unknown): void => {
+    for (const track of rows(tracks)) {
+      const inputs = rows(track.inputs);
+      for (const key of rows(track.keys)) for (const input of inputs) memberValue(input, row(key.values)[String(input.name)], true);
+    }
+  };
   const graph = (input: unknown): void => {
     const source = row(input);
     const serialized = source as unknown as SerializedGraph;
@@ -613,15 +627,23 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       switcherEntries(row(actor.properties));
       components(actor.components);
     }
-    // A clip's Timeline Asset ships with the game but loads nothing: the clip is in this document.
-    for (const clip of rows(payload.timelineClips)) add(clip.timelineAsset, false);
+    for (const clip of rows(payload.timelineClips)) {
+      // A clip's Timeline Asset ships with the game but loads nothing: the clip is in this document.
+      add(clip.timelineAsset, false);
+      for (const object of rows(clip.objects)) timelineTracks(object.tracks);
+      timelineEventTracks(clip.eventTracks);
+    }
     // The SceneScript / SceneLayerScript references assets like a Class graph.
     if (payload.script) graph(payload.script);
   } else if (assetType === "TimelineClip2D" || assetType === "TimelineClip3D") {
     // Its Timeline Asset and the proxies' Classes ship with it; the Editor Preview's Models,
     // Materials and Textures are editor-only and never become dependencies.
     add(payload.timelineAsset, false);
-    for (const proxy of rows(payload.proxies)) addClass(proxy.classId, false);
+    for (const proxy of rows(payload.proxies)) {
+      addClass(proxy.classId, false);
+      timelineTracks(proxy.tracks);
+    }
+    timelineEventTracks(payload.eventTracks);
   } else if (assetType === "Class") {
     addClass(context.parentClass);
     // A Scene Layer Actor Switcher Class's own entries, from its Actor Defaults.

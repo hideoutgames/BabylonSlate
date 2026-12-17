@@ -2,7 +2,7 @@ import { codeAssetPathForSource, codeSourcePathFor, isCodeAssetPath, isStorageNo
 import { combinedCodeMtime, headerFollowingCodeSource } from "./registry-companions";
 import { createReadAhead } from "./bounded-concurrency";
 import type { ContentRoot } from "./content-root";
-import { readAssetCatalog } from "./payload-loader";
+import { readAssetCatalog, UnreadableAssetError } from "./payload-loader";
 import { FOLDER_MARKER_NAME, type RegistryHost } from "./registry-types";
 import { STORAGE_MOVE_BACKUP_PREFIX } from "./storage-move";
 
@@ -78,7 +78,18 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
       }
       if (!path.endsWith(".hasset")) continue;
       const slot = slots[nextSlot++]!;
-      const { header, locator } = await readCatalog(slot.run, slot.index);
+      let catalog;
+      try {
+        catalog = await readCatalog(slot.run, slot.index);
+      } catch (error) {
+        if (!(error instanceof UnreadableAssetError)) throw error;
+        if (host.roots.get(root.id) !== root) break;
+        // One broken file (empty, cut short, a Git LFS pointer) must not hide the rest of the project.
+        host.unreadableAssets.set(path, { rootId: root.id, path, reason: error.reason });
+        host.changed();
+        continue;
+      }
+      const { header, locator } = catalog;
       if (host.roots.get(root.id) !== root) break;
       const indexed = host.byGuid.get(header.guid);
       if (indexed && !indexed.placeholder && indexed.path !== path) {

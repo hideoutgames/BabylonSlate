@@ -41,6 +41,8 @@ A clip animates actors through tracks. Each actor in the clip has a row in the *
 | **Class Variables** | The actor's Class variables (inherited ones too) of a single Bool, Int, Float, String, Vector2, Vector3, Rotator, Color, Enum or Asset value. |
 | A component | The properties Play can change while the game runs: for example a Light's **Intensity** and **Color**, a Mesh's **Cast Shadows** and **Material**, an Audio component's **Volume**, and the opacity, tint, offset, size and text values of 2D components. |
 
+An asset a key sets, such as a Material on a Mesh's **Material** track, counts as used by the Scene, Scene Layer or Timeline Clip asset that holds the clip: it loads with it, ships in your exported game, appears in **Show References**, and deleting it warns you first. A muted track's assets still ship but do not load until something asks for them.
+
 Right-click or long-press a track or an actor's row for its menu:
 
 | Row | Menu |

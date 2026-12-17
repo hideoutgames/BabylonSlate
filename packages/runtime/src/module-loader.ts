@@ -21,8 +21,13 @@ export interface CompiledModuleSource {
   entryPoints: ReadonlyArray<{ name: string }>;
 }
 
-/** An exported function declaration starting a line (after any indentation); group 1 is its name. */
-const EXPORT_DECLARATION = /(?<=^[ \t]*)export(?= (?:async )?function ([A-Za-z_$][\w$]*)\()/gm;
+/**
+ * An exported function declaration starting a line (after any indentation); group 1 is
+ * its name and the match ends after `export`. Anchored at the line start, not a
+ * lookbehind, so a long run of spaces is read once rather than from every position.
+ */
+const EXPORT_DECLARATION = /^[ \t]*export(?= (?:async )?function ([A-Za-z_$][\w$]*)\()/gm;
+const EXPORT_KEYWORD_LENGTH = "export".length;
 
 /**
  * Generated graphs export functions. The module shim keeps their functions
@@ -49,7 +54,7 @@ function loadViaFunctionShim({ source, entryPoints }: CompiledModuleSource, labe
   // Only listed names are exports: a line-start lookalike with another name
   // sits in authored text (a template or comment line) and stays as written.
   for (const match of source.matchAll(EXPORT_DECLARATION)) {
-    declarations.get(match[1]!)?.push(match.index);
+    declarations.get(match[1]!)?.push(match.index + match[0].length - EXPORT_KEYWORD_LENGTH);
   }
   const exportOffsets: number[] = [];
   for (const [name, offsets] of declarations) {
@@ -61,7 +66,7 @@ function loadViaFunctionShim({ source, entryPoints }: CompiledModuleSource, labe
   // Blank just the export keywords: strings, comments, templates, regexp
   // bodies, line numbers and all declaration columns remain untouched.
   let body = source;
-  for (const start of exportOffsets.sort((a, b) => b - a)) body = `${body.slice(0, start)}      ${body.slice(start + 6)}`;
+  for (const start of exportOffsets.sort((a, b) => b - a)) body = `${body.slice(0, start)}      ${body.slice(start + EXPORT_KEYWORD_LENGTH)}`;
   const members = names.map((name) => `[${JSON.stringify(name)}]: ${name}`).join(",");
   // A final real directive supersedes previous source labels without rewriting
   // authored text that happens to contain a sourceURL-looking template line.

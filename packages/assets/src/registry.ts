@@ -54,6 +54,7 @@ import {
   type OwnAssetWrite,
   type RegistryHost,
   type ThumbnailWriter,
+  type UnreadableAsset,
 } from "./registry-types";
 
 export { FOLDER_MARKER_NAME, RegistryGenerationClock } from "./registry-types";
@@ -67,6 +68,7 @@ export type {
   IndexedAsset,
   OwnAssetWrite,
   ThumbnailWriter,
+  UnreadableAsset,
 } from "./registry-types";
 export { contentEntryNameError, renamedAssetPath } from "./registry-paths";
 
@@ -95,6 +97,7 @@ export class AssetRegistry {
   private readonly knownFolders = new Set<string>();
   /** Scanned files left unindexed because another file has their guid, by path. */
   private readonly guidConflicts = new Map<string, GuidConflict>();
+  private readonly unreadableAssets = new Map<string, UnreadableAsset>();
   /**
    * Code source files (`.ts`) the scans found and the registry's own operations wrote, by path: a Code
    * asset whose `.ts` is not here is broken, and a `.ts` here takes its name from a new Code asset.
@@ -166,6 +169,7 @@ export class AssetRegistry {
       roots: this.roots,
       knownFolders: this.knownFolders,
       guidConflicts: this.guidConflicts,
+      unreadableAssets: this.unreadableAssets,
       sourceFiles: this.sourceFiles,
       alignmentRequeues: this.alignmentRequeues,
       textureWriteChain: this.textureWriteChain,
@@ -199,7 +203,7 @@ export class AssetRegistry {
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
       indexScannedHeader: (rootId, path, header, mtime, locator) => this.indexHeader(rootId, path, header, false, mtime, locator, false),
-      repathGuidConflicts: (map) => this.repathGuidConflicts(map),
+      repathUnlistedFiles: (map) => this.repathUnlistedFiles(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
       assertWritable: (root) => this.assertWritable(root),
@@ -483,6 +487,15 @@ export class AssetRegistry {
     return [...this.guidConflicts.values()];
   }
 
+  /**
+   * Asset files the scans left out of the index because their catalog cannot
+   * be read. They stay on disk untouched; a folder holding one cannot be
+   * deleted or moved to another root here until the file is fixed or removed.
+   */
+  listUnreadableAssets(): UnreadableAsset[] {
+    return [...this.unreadableAssets.values()];
+  }
+
   unmountRoot(rootId: string): void {
     const root = this.roots.get(rootId);
     if (this.roots.delete(rootId)) this.changed();
@@ -493,6 +506,9 @@ export class AssetRegistry {
     }
     for (const [path, conflict] of [...this.guidConflicts]) {
       if (conflict.rootId === rootId) this.guidConflicts.delete(path);
+    }
+    for (const [path, unreadable] of [...this.unreadableAssets]) {
+      if (unreadable.rootId === rootId) this.unreadableAssets.delete(path);
     }
     if (!root) return;
     for (const path of [...this.sourceFiles]) {
@@ -718,13 +734,19 @@ export class AssetRegistry {
     return this.withAssetWrite(guid, () => moveAssetUnlocked(this.host, guid, rootId, newRelativePath));
   }
 
-  /** Keep recorded guid conflicts pointing at files a move relocated. */
-  private repathGuidConflicts(map: (path: string) => string): void {
+  /** Keep recorded guid conflicts and unreadable files pointing at files a move relocated. */
+  private repathUnlistedFiles(map: (path: string) => string): void {
     for (const [path, conflict] of [...this.guidConflicts]) {
       const next = { ...conflict, path: map(conflict.path), indexedPath: map(conflict.indexedPath) };
       if (next.path === conflict.path && next.indexedPath === conflict.indexedPath) continue;
       this.guidConflicts.delete(path);
       this.guidConflicts.set(next.path, next);
+    }
+    for (const [path, unreadable] of [...this.unreadableAssets]) {
+      const next = { ...unreadable, path: map(unreadable.path) };
+      if (next.path === unreadable.path) continue;
+      this.unreadableAssets.delete(path);
+      this.unreadableAssets.set(next.path, next);
     }
   }
 
@@ -1066,6 +1088,8 @@ export class AssetRegistry {
     const indexed: IndexedAsset = { rootId, path, header, placeholder, mtime, locator };
     // A write that finishes after its root was unmounted leaves the index alone.
     if (!placeholder && !this.roots.has(rootId)) return indexed;
+    // A file read (or written) whole again is no longer unreadable.
+    if (!placeholder && this.unreadableAssets.delete(path)) this.changed();
     // The same catalog indexed again (a save's re-index after a read already indexed its bytes) keeps the entry: its
     // identity is what in-flight reads check for a change, so replacing it would fail them for nothing. A locator's
     // revision digests the header, so an equal locator means an equal header, unless a Code asset's dependencies
