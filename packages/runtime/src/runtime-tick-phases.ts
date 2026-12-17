@@ -146,6 +146,8 @@ function tickSceneSystems(rt: RuntimeComposition, simDt: number): void {
     if (rt.navigation.active && rt.admission.canTickScene()) {
       rt.navigation.tickCrowd(rt.world.liveActorsByGuid(), simDt);
     }
+    // Move To's On Finished, with or without a navmesh (a move that could not start fails too).
+    if (rt.admission.canTickScene()) rt.navigation.settleMoves();
   }
 }
 

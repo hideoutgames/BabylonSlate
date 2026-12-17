@@ -26,6 +26,18 @@ export interface ContentRoot {
   storage?: ProjectStorage;
 }
 
+/**
+ * A root whose files live in the project folder (project content, project
+ * plugins, project extensions): only these take part in the editor's external
+ * change check. Engine plugins, engine extensions and extension-generated
+ * assets mount from their own storage outside the project, which nothing in the
+ * project folder changes; an extension's generated assets are even written
+ * anew by every mount.
+ */
+export function isProjectFolderRoot(root: Pick<ContentRoot, "storage">): boolean {
+  return root.storage === undefined;
+}
+
 export function projectContentRoot(id = "project"): ContentRoot {
   return { id, kind: "project", label: "Content", pathPrefix: ASSETS_DIR };
 }

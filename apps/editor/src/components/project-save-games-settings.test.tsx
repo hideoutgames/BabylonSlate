@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SaveGameService, type SaveGameStorage } from "@haptic/core";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { SaveGameService, type SaveGameDefinition, type SaveGameStorage } from "@haptic/core";
 import { ProjectSaveGamesSettings } from "./project-save-games-settings";
 
 // Base UI forwards native checkbox/switch activation through PointerEvent.
@@ -14,7 +14,7 @@ const harness = vi.hoisted(() => ({
   defaultSlot: "default",
   defaultProfile: "default",
   settings: vi.fn(),
-  definition: { id: "progress", schemaVersion: 1, fields: [{ id: "score", name: "Score", type: "int" as const, defaultValue: 0 }] },
+  definition: { id: "progress", schemaVersion: 1, fields: [{ id: "score", name: "Score", type: "int", defaultValue: 0 }] } as SaveGameDefinition,
 }));
 vi.mock("@haptic/vfs", async (importOriginal) => ({ ...await importOriginal<typeof import("@haptic/vfs")>(), createSaveGameStorage: () => harness.storage }));
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -24,6 +24,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   openDocuments: [{ id: "save-game:Progress.savegame.hasset", ref: { kind: "save-game", path: "Progress.savegame.hasset" }, content: harness.definition }],
   updateProjectSettings: harness.settings,
 })));
+const DEFINITION = harness.definition;
 let preview: SaveGameService;
 let exported: SaveGameService;
 beforeEach(async () => {
@@ -39,6 +40,7 @@ beforeEach(async () => {
     withLock: async (_key, operation) => operation(),
   };
   harness.settings.mockClear();
+  harness.definition = DEFINITION;
   harness.definitionGuid = "progress";
   harness.defaultSlot = "default";
   harness.defaultProfile = "default";
@@ -59,7 +61,36 @@ describe("Preview Saves manager", () => {
     fireEvent.change(screen.getByLabelText("Profile", { exact: true }), { target: { value: "guest" } });
     await screen.findByRole("button", { name: "Inspect checkpoint" });
     expect(screen.queryByRole("button", { name: "Inspect default" })).toBeNull();
-    expect(screen.queryByText("Saved Fields · default")).toBeNull();
+    expect(screen.queryByText("Saved Fields")).toBeNull();
+  });
+
+  it("shows an inspected save's fields in its own row, also for a save from an older schema", async () => {
+    harness.definition = { ...DEFINITION, schemaVersion: 2 };
+    // A later slot, so the default save is not the last row.
+    expect((await preview.saveGame({ slot: "later" })).ok).toBe(true);
+    render(<ProjectSaveGamesSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect default" }));
+    const row = screen.getByRole("group", { name: "Save default" });
+    await waitFor(() => expect(within(row).getByText("42")).toBeTruthy());
+    expect(within(row).getByText(/Schema 1 · Generation 1/)).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Save later" })).queryByText("42")).toBeNull();
+  });
+
+  it("says in the row why a save cannot be inspected", async () => {
+    // A save whose Score was stored as text: this definition holds an Integer.
+    const text = new SaveGameService({ projectId: "project", preview: true, storage: harness.storage!,
+      definition: { ...DEFINITION, fields: [{ id: "score", name: "Score", type: "string", defaultValue: "" }] } });
+    text.getSaveData().Score = "many";
+    expect((await text.saveGame({ slot: "typed" })).ok).toBe(true);
+    await harness.storage!.write("save-games/project/preview/default/broken/generation-a.save", "not a save");
+    render(<ProjectSaveGamesSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect typed" }));
+    const typed = screen.getByRole("group", { name: "Save typed" });
+    await waitFor(() => expect(within(typed).getByText(/Saved field “Score” needs a schema migration/)).toBeTruthy());
+    expect(screen.queryByText(/Saved Fields/)).toBeNull();
+    const broken = screen.getByRole("group", { name: "Save broken" });
+    expect(within(broken).getByText("Corrupt")).toBeTruthy();
+    expect(within(broken).getByRole("button", { name: "Inspect broken" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("keeps the open inspection while the default slot is edited", async () => {
@@ -86,7 +117,7 @@ describe("Preview Saves manager", () => {
     release();
     await screen.findByRole("button", { name: "Inspect checkpoint" });
     await waitFor(() => expect(screen.queryByText("Working…")).toBeNull());
-    expect(screen.queryByText("Saved Fields · default")).toBeNull();
+    expect(screen.queryByText("Saved Fields")).toBeNull();
   });
 
   it("flags a Default Slot too long to store and an empty Default Profile until they are fixed", async () => {

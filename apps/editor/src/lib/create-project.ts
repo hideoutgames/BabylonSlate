@@ -116,7 +116,7 @@ export function createStepProgress(total: number, report?: (percent: number) => 
  */
 export function starterStepCount(kind: BuiltInStarterKind = "empty"): number {
   const withAssets = kind === "empty" || kind === "feature-test";
-  return 3 + 4 + (withAssets ? 2 : 0) + (kind === "feature-test" ? 1 : 0);
+  return 3 + 4 + (withAssets ? 2 : 0) + (kind === "2d" || kind === "feature-test" ? 1 : 0);
 }
 
 /**

@@ -22,7 +22,7 @@ While Haptic creates and opens the project, the loading screen names the step it
 | --- | --- |
 | Blank | An empty project with one empty scene. |
 | Basic 3D | A 3D scene with a sky, a sun, a camera and an animated Mannequin character, plus ready-made Input Actions and Axes (Jump, Confirm, Move, Look). |
-| Basic 2D | A 2D scene with a camera and a starter Class. |
+| Basic 2D | A 2D scene with a camera and a robot character: a starter Class whose Sprite shows the robot, placed where the camera looks. The robot's Texture and Sprite are in **Robot** in the Content Browser (Kenney's toon robot, CC0). |
 | Feature Test | A large showcase of every engine feature. Listed only when **Debug Mode** is on (see below). |
 
 Installed templates appear under **Installed**. To add one, choose **Add Template** in the template list and pick a project ZIP made with **Export Project**. **Engine Settings > Templates** lists the templates you have.

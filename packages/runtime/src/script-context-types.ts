@@ -49,7 +49,7 @@ import type { AnimStateFacts } from "@haptic/anim-graph";
 import type { InfiniteLoopCounter, ScriptLoopLocation } from "@haptic/debugger";
 import type { ScriptAccessLocation } from "./destroyed-access";
 import type { InputBindingControls } from "@haptic/input";
-import type { EditorDataApi } from "@haptic/scripting";
+import type { EditorDataApi, MoveToResult } from "@haptic/scripting";
 import type { ScriptAssetRegistry } from "./asset-catalog";
 import type { RuntimeDataApi } from "./data-catalog";
 import type { LogSeverity } from "./log-ring";
@@ -885,7 +885,10 @@ export interface ScriptContext {
   getBlackboard(key: string): unknown;
   setBlackboard(key: string, value: unknown): void;
   findPathTo(from: Vec3, to: Vec3): Vec3[];
-  moveTo(actor: EngineObject | null | undefined, destination: Vec3): void;
+  /** Move To: starts the move; `track` (its On Finished is wired) returns the handle for `waitMoveTo`, else 0. */
+  moveTo(actor: EngineObject | null | undefined, destination: Vec3, track?: boolean): number;
+  /** Move To's On Finished: how the move ended, never in the tick it started. */
+  waitMoveTo(handle: number): PromiseLike<MoveToResult> | MoveToResult;
   stopMovement(actor: EngineObject | null | undefined): void;
   isPathValid(from: Vec3, to: Vec3): boolean;
   getClosestNavigablePoint(point: Vec3): Vec3 | null;

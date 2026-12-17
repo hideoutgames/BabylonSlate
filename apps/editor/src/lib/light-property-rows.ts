@@ -80,6 +80,7 @@ export function lightPropertyRows(
       id: rowId(actorId, component.id, "shadowPriority"),
       label: "Shadow Priority",
       value: asNumber(component.properties.shadowPriority, 0),
+      defaultValue: 0,
       onChange: (next) => update("shadowPriority", next),
     },
   ];

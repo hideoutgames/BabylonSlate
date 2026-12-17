@@ -163,6 +163,30 @@ describe("completion keys", () => {
     expect(view.state.doc.toString()).toBe("spe\n");
     expect(onChange).toHaveBeenLastCalledWith("spe\n");
   });
+
+  it("takes rebound keys in the same commit that loads them, leaving the old key no window", async () => {
+    const store = new MemoryAppSettingsStore();
+    await store.save({ ...defaultEngineSettings(), keybinds: { "code.complete": ["Ctrl+J"] } });
+    function Hydrated() {
+      return <span data-testid="complete-chords">{useKeybindings().get("code.complete")?.join(",")}</span>;
+    }
+    const { view } = mount((editor) => (
+      <AppSettingsProvider store={store}><KeybindProvider><Hydrated />{editor}</KeybindProvider></AppSettingsProvider>
+    ));
+    const chords = screen.getByTestId("complete-chords");
+    // The first moment anything can react to the loaded settings: right after the commit that shows them.
+    const pressedOnLoad = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (chords.textContent !== "Ctrl+J") return;
+        observer.disconnect();
+        press(view, CTRL_SPACE);
+        resolve();
+      });
+      observer.observe(chords, { childList: true, characterData: true, subtree: true });
+    });
+    await pressedOnLoad;
+    expect(completionStatus(view.state)).toBeNull();
+  });
 });
 
 describe("touch key bar", () => {

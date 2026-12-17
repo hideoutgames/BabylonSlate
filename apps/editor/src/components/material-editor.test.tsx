@@ -10,6 +10,7 @@ import { MemoryStorageAdapter } from "@haptic/vfs";
 import {
   createDefaultMaterialDocument,
   createDefaultMaterialFunctionDocument,
+  createDefaultMaterialInstanceDocument,
   createMaterialPreviewState,
   lowerMaterialDocument,
   materialPreviewReducer,
@@ -33,6 +34,8 @@ const harness: {
   registryEpoch: number;
   previewNode: MaterialNodePreviewTarget | null;
   setPreviewNode: ReturnType<typeof vi.fn>;
+  /** The provider's Material Instance state, for a `material-instance` tab. */
+  instance: unknown;
   zoomDrive: { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; step: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
 } = {
   content: createDefaultMaterialDocument("Rock") as unknown as Record<
@@ -49,6 +52,7 @@ const harness: {
   registryEpoch: 0,
   previewNode: null,
   setPreviewNode: vi.fn(),
+  instance: null,
   zoomDrive: { start: vi.fn(), stop: vi.fn(), step: vi.fn(), dispose: vi.fn() },
 };
 let assetRegistry: AssetRegistry;
@@ -92,6 +96,7 @@ vi.mock("../context/material-editing-context", () => ({
     frameBudgetMs: 1000 / 60,
     previewNode: harness.previewNode,
     setPreviewNode: harness.setPreviewNode,
+    instance: harness.instance,
   }),
 }));
 
@@ -144,6 +149,7 @@ beforeEach(async () => {
   harness.focusNode = vi.fn();
   harness.previewNode = null;
   harness.setPreviewNode = vi.fn();
+  harness.instance = null;
 });
 
 afterEach(() => {
@@ -777,6 +783,28 @@ describe("Material compiler results", () => {
       "material-diagnostic-material.postProcessCost",
     );
     expect(row.getAttribute("data-severity")).toBe("warning");
+  });
+});
+
+describe("Material Instance compiler results", () => {
+  it("warns about an override of another kind than the root's parameter", () => {
+    const document = { ...createDefaultMaterialInstanceDocument("Rock Wet", "root"), overrides: { Tint: { kind: "float", value: 1 } } };
+    harness.kind = "material-instance";
+    harness.content = document as unknown as Record<string, unknown>;
+    harness.instance = { document, status: "ready", parameters: [{ name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } }] };
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    const row = screen.getByTestId("material-diagnostic-materialInstance.unusedOverride");
+    expect(row.getAttribute("data-severity")).toBe("warning");
+    expect(row.textContent).toContain("Override \"Tint\" is a Float, but the parent Material's \"Tint\" parameter is a Color, so it is not used.");
+  });
+
+  it("lists nothing while the root's parameters are still loading", () => {
+    const document = { ...createDefaultMaterialInstanceDocument("Rock Wet", "root"), overrides: { Tint: { kind: "float", value: 1 } } };
+    harness.kind = "material-instance";
+    harness.content = document as unknown as Record<string, unknown>;
+    harness.instance = { document, status: "loading", parameters: [] };
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    expect(screen.getByText("No Issues")).toBeTruthy();
   });
 });
 

@@ -106,6 +106,27 @@ describe("hproject codec", () => {
     await expect(exportProjectZip(storage)).rejects.toThrow("Provider is offline");
   });
 
+  it("exports no Git repository data, at the root or inside a plugin, yet keeps the Git ignore and attributes files", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.openDocumentsProject("Backup");
+    const text = (value: string) => new TextEncoder().encode(value);
+    await writeProjectTree(storage, [
+      ...createEmptyProjectFiles({ guid: "backup", name: "Backup" }),
+      { path: ".git/config", data: text("[remote \"origin\"]\n\turl = https://example.com/repo.git\n") },
+      { path: ".git/objects/ab/cdef", data: text("history") },
+      { path: ".git/lfs/objects/12/34/1234", data: text("lfs") },
+      { path: "plugins/pack/.git/HEAD", data: text("ref: refs/heads/main\n") },
+      { path: ".gitignore", data: text("layout.json\n") },
+      { path: ".gitattributes", data: text("*.hasset binary\n") },
+      { path: "assets/git.notes.hasset", data: text("asset") },
+    ]);
+
+    const paths = decodeProjectZip(await exportProjectZip(storage)).map((file) => file.path);
+
+    expect(paths.filter((path) => path.split("/").includes(".git"))).toEqual([]);
+    expect(paths).toEqual(expect.arrayContaining([".gitignore", ".gitattributes", "assets/git.notes.hasset", "project.json"]));
+  });
+
   it("parameterises manifest kind for plugins", () => {
     const files = createEmptyProjectFiles({
       kind: "plugin",

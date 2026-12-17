@@ -1,4 +1,5 @@
 import { checkStorageRevision, checkWriteRevision, rethrowStorageReadFailure, StorageReadCounter, validateStorageRange } from "./storage-range";
+import { listenForProjectCloseRequests, notifyProjectTaken, ProjectTakenError, projectSessionLockName } from "./project-close-request";
 import { isStorageNotFound, ProjectOpenElsewhereError, SourceRevisionChangedError, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
@@ -93,27 +94,51 @@ interface ProjectSession {
  * different lock from the lifecycle one, which only covers a bind or a delete.
  * Locks die with their document, so a reload or a crash frees the project.
  * Resolves to null when another tab holds it; without Web Locks nothing can be
- * told, so the claim always succeeds.
+ * told, so the claim always succeeds. Another tab can take the lock (Open Here
+ * after this tab did not answer its request): the held request then rejects
+ * with `AbortError`, and `onTaken` runs once, at once.
  */
-function claimSession(id: string): Promise<ProjectSession | null> {
+function claimSession(id: string, onTaken: () => void): Promise<ProjectSession | null> {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (!locks) return Promise.resolve({ id, release: async () => {} });
   return new Promise((resolve, reject) => {
-    const done = locks.request(`haptic:opfs-session:${id}`, { ifAvailable: true }, (lock) => {
+    // Held from the grant until this tab releases the lock or another tab takes it.
+    let held = false;
+    let stopListening = () => {};
+    const done = locks.request(projectSessionLockName(id), { ifAvailable: true }, (lock) => {
       if (!lock) {
         resolve(null);
         return undefined;
       }
+      held = true;
+      // Only the holder hears another tab ask it to close the project.
+      stopListening = listenForProjectCloseRequests(id, () => held);
       return new Promise<void>((end) => {
-        resolve({ id, release: () => { end(); return done.then(() => undefined, () => undefined); } });
+        resolve({
+          id,
+          release: () => {
+            held = false;
+            stopListening();
+            end();
+            return done.then(() => undefined, () => undefined);
+          },
+        });
       });
     });
-    done.catch(reject);
+    done.catch((error: unknown) => {
+      if (!held) {
+        reject(error);
+        return;
+      }
+      held = false;
+      stopListening();
+      if (error instanceof DOMException && error.name === "AbortError") onTaken();
+    });
   });
 }
 
+/** The origin's project list. Which project a tab has open is the tab's own state, never stored here. */
 interface OpfsMeta {
-  currentId: string | null;
   projects: Array<{ id: string; name: string }>;
 }
 
@@ -124,7 +149,7 @@ function loadMeta(): OpfsMeta {
   } catch {
     /* ignore */
   }
-  return { currentId: null, projects: [] };
+  return { projects: [] };
 }
 
 function saveMeta(meta: OpfsMeta): void {
@@ -172,6 +197,24 @@ export class OpfsStorageAdapter implements ProjectStorage {
   private readonly files: OpfsFileOps;
   /** Held while a project is bound; libraries are shared app data and take none. */
   private session: ProjectSession | null = null;
+  /**
+   * The bound project whose session lock another tab took: it stays bound for
+   * reading, and every write is refused (`ProjectTakenError`) until it is released.
+   */
+  private taken: string | null = null;
+
+  /** Another tab took `session`'s lock: stop writing at once, then tell the editor. */
+  private readonly sessionTaken = (id: string) => () => {
+    if (this.session?.id !== id) return;
+    this.session = null;
+    this.taken = id;
+    notifyProjectTaken(id);
+  };
+
+  /** Writes stop the moment another tab takes the project. */
+  private assertNotTaken(): void {
+    if (this.taken !== null && this.taken === this.folder?.id) throw new ProjectTakenError();
+  }
 
   constructor(options: OpfsStorageOptions = {}) {
     this.library = options.library === true;
@@ -183,7 +226,6 @@ export class OpfsStorageAdapter implements ProjectStorage {
       if (!meta.projects.some((project) => project.id === handle.id)) {
         meta.projects.push({ id: handle.id, name: handle.name });
       }
-      meta.currentId = handle.id;
     });
     this.folder = handle;
     return handle;
@@ -206,7 +248,7 @@ export class OpfsStorageAdapter implements ProjectStorage {
       }
       // A refused bind changes nothing: the previous project stays bound.
       const previous = this.session;
-      const session = previous?.id === handle.id ? previous : await claimSession(handle.id);
+      const session = previous?.id === handle.id ? previous : await claimSession(handle.id, this.sessionTaken(handle.id));
       if (!session) throw new ProjectOpenElsewhereError();
       try {
         await this.ensureProjectDir(handle);
@@ -216,6 +258,7 @@ export class OpfsStorageAdapter implements ProjectStorage {
         throw error;
       }
       this.session = session;
+      this.taken = null;
       if (previous && previous !== session) await previous.release();
       return handle;
     });
@@ -258,26 +301,17 @@ export class OpfsStorageAdapter implements ProjectStorage {
     }));
   }
 
+  /** Only a project this adapter bound, and so holds the session lock of: a new tab starts with none. */
   getCurrentFolder(): ProjectFolderHandle | null {
-    if (this.folder || this.library) return this.folder;
-    const meta = loadMeta();
-    if (!meta.currentId) return null;
-    const found = meta.projects.find((p) => p.id === meta.currentId);
-    if (!found) return null;
-    this.folder = { id: found.id, name: found.name, tier: "opfs" };
     return this.folder;
   }
 
   async releaseFolder(): Promise<void> {
-    const folder = this.getCurrentFolder();
     this.folder = null;
+    this.taken = null;
     const session = this.session;
     this.session = null;
     await session?.release();
-    if (this.library) return;
-    await updateMeta((meta) => {
-      if (meta.currentId === folder?.id) meta.currentId = null;
-    });
   }
 
   async deleteProject(handle: ProjectFolderHandle): Promise<void> {
@@ -291,7 +325,7 @@ export class OpfsStorageAdapter implements ProjectStorage {
     if (!loadMeta().projects.some((project) => project.id === handle.id)) return;
     // Deleting needs the session as much as opening does: another tab's project must stay.
     const owned = this.session?.id === handle.id;
-    const session = owned ? this.session : await claimSession(handle.id);
+    const session = owned ? this.session : await claimSession(handle.id, () => {});
     if (!session) throw new ProjectOpenElsewhereError();
     let spent = !owned;
     try {
@@ -305,7 +339,6 @@ export class OpfsStorageAdapter implements ProjectStorage {
       // Another adapter may have registered or selected a project during disk I/O.
       await updateMeta((latest) => {
         latest.projects = latest.projects.filter((project) => project.id !== handle.id);
-        if (latest.currentId === handle.id) latest.currentId = null;
       });
       if (this.folder?.id === handle.id) {
         this.folder = null;
@@ -384,9 +417,12 @@ export class OpfsStorageAdapter implements ProjectStorage {
    * but this adapter's own calls writes them between the compare and the write.
    */
   async writeBinary(path: string, data: Uint8Array, options?: StorageWriteOptions): Promise<StorageWriteResult> {
+    this.assertNotTaken();
     const key = this.revisionKey(this.assertFolder(), path);
     return this.run(path, async (dirName) => {
       if (options?.expectedRevision !== undefined) checkWriteRevision(path, await this.revisionNow(dirName, path, key), options);
+      // Taken while the revision was read: the bytes never leave this tab.
+      this.assertNotTaken();
       // Ranges read while the write is staged see a changed revision.
       const before = writeRevisions.get(key);
       const staged = ++writeSequence;
@@ -440,10 +476,12 @@ export class OpfsStorageAdapter implements ProjectStorage {
   }
 
   async mkdir(path: string, recursive = true): Promise<void> {
+    this.assertNotTaken();
     await this.run(path, (dirName) => this.files.mkdir(dirName, path, recursive));
   }
 
   async remove(path: string): Promise<void> {
+    this.assertNotTaken();
     const key = this.revisionKey(this.assertFolder(), path);
     const revisions = writeRevisionsUnder(key);
     await this.run(path, (dirName) => this.files.remove(dirName, path));

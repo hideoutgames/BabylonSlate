@@ -25,7 +25,15 @@ On Android and the web, nothing else holds a copy of your project. Use **Project
 
 On the web, a project can be open in only one browser tab at a time. If you open it from the Homepage in a second tab, Haptic stays on the Homepage and shows **This project is open in another tab. Close it there and try again.** Editing or deleting the project from another tab is refused the same way.
 
-To open the project in the new tab, choose **Settings > Project Browser** in the first tab, or close that tab. Reloading or closing a tab also frees its project, even after a crash. Different projects can be open in different tabs.
+To open the project in the new tab, choose **Ask That Tab To Close It** on the message. The other tab comes forward if the browser allows it and closes the project the same way **Settings > Project Browser** does:
+
+- With nothing unsaved, it closes at once and the project opens in your new tab.
+- With unsaved changes, that tab asks you to **Save All**, **Discard** or **Cancel**, and says another tab asked to open the project. Saving or discarding closes it there and opens it here. **Cancel** keeps it open there, and the message says **The other tab kept the project open.**
+- If no tab answers within a few seconds, the message says **No tab answered. Close the project in the other tab or window.** This happens when the project is open in another browser profile, or in a tab the browser has paused. If that tab answered but hasn't closed the project after two minutes, the message says so instead.
+
+In those two cases the message also offers **Open Here**. It opens the project in your tab without waiting for the other one. If that other tab is still open, it becomes read-only and says **This project was opened in another tab. This tab is read-only.** Its unsaved changes stay on screen but can't be saved, and **Close Project** there closes it without saving anything. Use **Open Here** only when you can't reach the other tab: anything left unsaved there is lost. After **Cancel** in the other tab, **Open Here** isn't offered, because someone chose to keep the project open there.
+
+You can also choose **Settings > Project Browser** in the first tab, or close that tab. Reloading or closing a tab also frees its project, even after a crash, and a project that fails to open or create stays free for other tabs. A tab in the background still counts as open. A new tab never takes over a project another tab has open. Different projects can be open in different tabs.
 
 ## Choose your own folder
 

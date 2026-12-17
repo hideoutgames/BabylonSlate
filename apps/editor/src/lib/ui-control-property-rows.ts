@@ -37,7 +37,7 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
   if (numeric) rows.push(bool("readOnly"));
   if (kind === "2DDropdownComponent") rows.push(text("placeholder"), number("selectedIndex", -1, p.options.length - 1));
   if (kind === "2DTextInputComponent" || numeric || kind === "2DDropdownComponent") {
-    rows.push(pixels("fontSize"), { kind: "color", id: id("textColor"), label: "Text Color", value: colorFromHex(p.textColor), onChange: value => update("textColor", colorToHex(value)) });
+    rows.push(pixels("fontSize"), { kind: "color", id: id("textColor"), label: "Text Color", value: colorFromHex(p.textColor), defaultValue: colorFromHex(parseUIControl2DProperties(kind, {}).textColor), onChange: value => update("textColor", colorToHex(value)) });
   }
   rows.push(...overlayVisualStylePropertyRows(actorId, component, update));
   const parts = ["background", ...(slider || progress || kind === "2DToggleComponent" ? ["track", "fill"] : []), ...(slider || kind === "2DToggleComponent" ? ["thumb"] : []), ...(["2DCheckboxComponent", "2DRadioButtonComponent", "2DDropdownComponent", "2DTextInputComponent", "2DNumericInputComponent"].includes(kind) ? ["indicator"] : [])];

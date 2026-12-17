@@ -4,7 +4,7 @@ node: vector.length
 
 # Length
 
-Returns the length of a Vector3.
+Returns the length of a value: the size of a vector, or how far a Float is from 0.
 
 ## Inputs
 

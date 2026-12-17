@@ -59,11 +59,12 @@ import {
   validateParticleGraphDocument,
 } from "@haptic/particle-graph";
 import { physicsActorsDiagnostics } from "@haptic/physics";
-import { loadCompiledModule } from "@haptic/runtime";
+import { loadCompiledModule, ScriptHost } from "@haptic/runtime";
 import { requiredGameAssets, type GameManifest } from "@haptic/exporter";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
 import {
   lowerMaterialDocument,
+  validateMaterialDocument,
   materializeMaterialInstances,
   normalizeMaterialDocument,
   normalizeMaterialFunctionDocument,
@@ -75,12 +76,13 @@ import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ENGINE_BUILT_IN_ASSET_GUIDS } from "@haptic/assets";
 import { engineContentStorage } from "@haptic/assets/test-support/engine-content-node";
 import { animClipCatalogFromAssets } from "../lib/anim-clip-catalog";
-import { ENGINE_BASE_CLASSES } from "@haptic/object-model";
+import { ClassRegistry, ENGINE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset } from "../lib/class-asset-lookup";
 import {
   CREATABLE_ASSET_TYPES,
   isMaterialSamplerTextureAsset,
 } from "../lib/content-browser-helpers";
+import { createEditorUtilityObjects, EDITOR_UTILITY_EVENTS, fireEditorUtilityEvent } from "../lib/editor-utility-scripts";
 import { loadOptionalEngineContent } from "../lib/engine-content";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "../lib/feature-test/engine-content-files";
 import { FEATURE_TEST_CODE_CLASSES } from "../lib/feature-test/code";
@@ -676,6 +678,39 @@ describe("FeatureTest starter", () => {
       .toEqual([classIdFromClassAsset(spring), FEATURE_TEST_CODE_CLASSES.spin]);
   });
 
+  it("runs the registered Editor Utility Object, which counts each scene save once", async () => {
+    const playContent = createPlayContentService({
+      documents: new DocumentService(),
+      project: reopened,
+      readAssetChunk: (path, chunk) => reopened.readAssetChunk(path, chunk),
+      projectDocument: () => document,
+      onPreviewScriptsCompiled: () => {},
+    });
+    // As the editor's utility host starts them: the registered utilities' scripts, one object each, its events on it.
+    const scripts = await playContent.collectEditorUtilityScripts();
+    const classes = new ClassRegistry();
+    const logs: string[] = [];
+    const host = new ScriptHost({
+      classRegistry: classes,
+      log: (_severity, _category, message) => logs.push(message),
+      print: (message) => logs.push(message),
+      destroyActor: () => {},
+      executeConsoleCommand: () => ({ success: false, output: "" }),
+      delay: async () => {},
+      reportError: (error) => { throw error; },
+    });
+    for (const script of scripts) await host.load(script);
+    const objects = createEditorUtilityObjects(classes, scripts, document.settings.editorUtilityObjects);
+    for (const event of [EDITOR_UTILITY_EVENTS.startup, EDITOR_UTILITY_EVENTS.sceneSaved, EDITOR_UTILITY_EVENTS.sceneSaved]) {
+      fireEditorUtilityEvent(host, objects, event);
+    }
+    expect(logs).toEqual([
+      "FeatureTest editor utility started",
+      "FeatureTest scene saved 1 times this session",
+      "FeatureTest scene saved 2 times this session",
+    ]);
+  });
+
   it("places the frame and physics tick showcase beside a plain stack, and the frame meter in FT_HUD", async () => {
     const documents = await sceneDocuments();
     const classIdOf = (name: string) =>
@@ -751,6 +786,12 @@ describe("FeatureTest starter", () => {
         : [{ path: registry.getByGuid(guid)?.path, errors: lowered.diagnostics.filter((row) => row.severity === "error") }];
     });
     expect(materialErrors).toEqual([]);
+    // No scaffold Material wires (or types a value into) an output input its Blend Mode or Shading Model ignores.
+    const ignoredInputs = [...materials].flatMap(([guid, material]) =>
+      validateMaterialDocument(material, { functions, textureExists })
+        .filter((row) => row.code === "material.ignoredInput")
+        .map((row) => `${registry.getByGuid(guid)?.path}: ${row.message}`));
+    expect(ignoredInputs).toEqual([]);
     // Every Material domain is showcased, and the Decal domain in every Blend Mode, lit and unlit.
     expect([...new Set([...materials.values()].map((material) => material.domain))].sort())
       .toEqual(["decal", "landscape", "particle", "postProcess", "surface", "text", "ui"]);

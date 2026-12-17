@@ -20,14 +20,21 @@ import {
 } from "@haptic/core";
 import {
   DEFAULT_UNDO_BYTE_BUDGET,
+  MemoryStorageAdapter,
   OpfsStorageAdapter,
+  PROJECT_TAKEN_MESSAGE,
+  takeProjectFromSilentHolder,
   createAppSettingsStore,
   createDerivedStorage,
 } from "@haptic/vfs";
 import { MANUAL_SOURCE_CONTROL, signedInHosts } from "../testing/source-control-hosts";
 import { FakeLockProvider } from "@haptic/source-control";
 import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
-import { AUDIO_REVERB_CHUNK_ID, appendJournalLines, decodeAssetDocument, readJournalLines, sealJournalForRecovery } from "@haptic/assets";
+import { createFakeBroadcastChannels } from "@haptic/vfs/test-support/fake-broadcast-channel";
+import {
+  AUDIO_REVERB_CHUNK_ID, appendJournalLines, createDefaultPluginSettings, decodeAssetDocument, encodeAssetDocument, readJournalLines,
+  sealJournalForRecovery, writeProjectPlugin,
+} from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
 import { SetActorTransformCommand, SetSceneNameCommand, commandToJournalPayload, resolveJournalLines, serializeJournalLine } from "@haptic/edit";
 import { UndoHistoryNotice } from "../components/undo-history-notice";
@@ -36,6 +43,7 @@ import { subscribeModelThumbnailJobs } from "../lib/model-thumbnail-queue";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { JOURNAL_FLUSH_DELAY_MS } from "../lib/journal-buffer";
 import { registerNavBakeSaveFlush } from "../lib/nav-bake-save";
+import { EDITOR_UTILITY_EVENTS, EDITOR_UTILITY_LIFECYCLE_EVENT } from "../lib/editor-utility-scripts";
 import { registerAudioReverbSaveFlush } from "../lib/audio-reverb-bake";
 import { setEditorQuiet } from "../lib/editor-quiet";
 import { receiveActiveAppSettingsUpdate } from "./app-settings-context";
@@ -87,6 +95,18 @@ vi.mock("../lib/engine-extensions", async (importOriginal) => ({
 vi.mock("../lib/engine-extension-library", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/engine-extension-library")>()),
   ensureEngineExtensionLibrary: (await provider()).emptyEngineLibrary,
+}));
+// Desktop's project folder watch (`project:changed`): tests fire it as the watch does.
+const folderWatch = vi.hoisted(() => new Set<() => void>());
+vi.mock("@haptic/vfs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@haptic/vfs")>()),
+  getProjectFilesHost: () => ({
+    openExternally: async () => {},
+    subscribeExternalChanges: (listener: () => void) => {
+      folderWatch.add(listener);
+      return () => folderWatch.delete(listener);
+    },
+  }),
 }));
 vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render/scene-load-readiness")>()),
@@ -233,6 +253,24 @@ describe("DocumentProvider actions and route", () => {
     const percents = events.filter((event): event is number => typeof event === "number");
     expect(percents).toEqual([...percents].sort((a, b) => a - b));
     expect(new Set(percents).size).toBe(percents.length);
+  });
+
+  it("a Save All that writes the open Scene tells Editor Utilities once, and one with nothing to save does not", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    const events: string[] = [];
+    const listen = (event: Event) => events.push(String((event as CustomEvent<{ event?: string }>).detail?.event));
+    window.addEventListener(EDITOR_UTILITY_LIFECYCLE_EVENT, listen);
+    try {
+      await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 1)));
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      expect(events).toEqual([EDITOR_UTILITY_EVENTS.sceneSaved]);
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      expect(events).toEqual([EDITOR_UTILITY_EVENTS.sceneSaved]);
+    } finally {
+      window.removeEventListener(EDITOR_UTILITY_LIFECYCLE_EVENT, listen);
+    }
   });
 
   it("Save All commits a draft still being typed in an Inspector field before it saves", async () => {
@@ -565,13 +603,16 @@ describe("DocumentProvider actions and route", () => {
     act(() => actions.closeDocument(documentId(goneRef)));
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     const scene = openScene(MAIN_SCENE_ID);
-    const mainClassId = classIdForGraphPath(MAIN_CLASS_FILE);
+    // An Object Class authors no components; the Basic 2D starter's Class authored its Sprite.
+    const sidekick = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Sidekick", parentClass: "Object" }));
+    act(() => actions.noteAssetsCreated());
+    const mainClassId = classIdForGraphPath(sidekick.path);
     // The instance also has a component of its own, which no Class sync touches.
     const own = { ...createMeshComponent("hero-own", "sphere") };
     await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...scene, actors: [...scene.actors, { ...createActor("hero", "Hero", { classId: mainClassId }), components: [own] }] }));
-    const mainRef = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const mainRef = { kind: "graph" as const, path: sidekick.path, label: "Sidekick" };
     await act(() => actions.openDocument(mainRef));
-    // Main never authored components: Gone is the only Class of its lineage with any.
+    // Sidekick never authored components: Gone is the only Class of its lineage with any.
     expect(await act(() => actions.reparentClassDocument(documentId(mainRef), "Gone"))).toBeNull();
     const heroRows = () => openScene(MAIN_SCENE_ID).actors.find((actor) => actor.id === "hero")!.components.map((component) => component.sourceId ?? component.id);
     expect(heroRows()).toEqual(["gone-mesh", "hero-own"]);
@@ -583,8 +624,8 @@ describe("DocumentProvider actions and route", () => {
       await actions.repairAfterAssetDelete(new Set([gone.header.guid]), new Set(["Gone"]), undefined, [], authoredParents);
     });
 
-    expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Object");
-    // Main left a lineage with components: it is an empty template, not a new Class with the starter Box.
+    expect(registry.getByPath(sidekick.path)?.header.parentClass).toBe("Object");
+    // Sidekick left a lineage with components: it is an empty template, not a new Class with the starter Box.
     expect((actions.getOpenDocuments().find((doc) => doc.id === documentId(mainRef))!.content as SerializedGraph).components).toEqual([]);
     expect(heroRows()).toEqual(["hero-own"]);
   });
@@ -1111,6 +1152,64 @@ describe("DocumentProvider actions and route", () => {
     await waitFor(() => expect(documents().assetRegistry).not.toBe(registry));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(documents().externalChangePrompt).toBeNull();
+  });
+
+  it("offers no Reload Project on returning to the app after importing and enabling a plugin with many assets", async () => {
+    // A plugin with eight assets, off by default, as another project exports it.
+    const source = new MemoryStorageAdapter("documents");
+    await source.openDocumentsProject("Source.hproject");
+    const exporter = new ProjectService(source);
+    await exporter.loadCurrentProject();
+    await writeProjectPlugin(source, "pack", createDefaultPluginSettings({ pluginGuid: "pack-guid", displayName: "Pack" }));
+    for (let index = 0; index < 8; index += 1) {
+      await source.writeBinary(`plugins/pack/assets/Rain${index}.material.hasset`, await encodeAssetDocument({ type: "Material", name: `Rain${index}`, guid: `rain-${index}`, version: 1, payload: {} }));
+    }
+    await exporter.remountRegistry();
+    const zip = await exporter.exportPlugin("pack-guid");
+    await exporter.closeProject();
+
+    const actions = await openProject();
+    // What Engine Settings > Engine Plugins' Project Only does for a plugin the project does not have yet.
+    await act(async () => {
+      expect((await actions.importPlugin(zip)).status).toBe("imported");
+      await actions.applyPluginOverrides({ "pack-guid": { enabled: true } });
+    });
+    expect(documents().assetRegistry!.list({ rootId: "plugin:pack-guid" })).toHaveLength(8);
+
+    const registry = documents().assetRegistry;
+    act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: false } })); });
+    act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: true } })); });
+    await waitFor(() => expect(documents().assetRegistry).not.toBe(registry));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(documents().externalChangePrompt).toBeNull();
+  });
+
+  it("offers no File Changed On Disk when the folder watch reports the editor's own navmesh bake of the open Scene, yet still for another app's change", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    const payload = openScene(MAIN_SCENE_ID) as unknown as Record<string, unknown>;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    await act(() => actions.withSceneWrite((writer) => writer.writeSceneNavmeshChunk(MAIN_SCENE_FILE, new Uint8Array([4, 2]), payload)));
+    expect(await actions.readAssetChunk(MAIN_SCENE_FILE, "navmesh")).toEqual(new Uint8Array([4, 2]));
+    /** What the watch's `project:changed` does: the same rescan as returning to the app. */
+    const watchReports = async () => {
+      const registry = documents().assetRegistry;
+      act(() => { for (const listener of folderWatch) listener(); });
+      await waitFor(() => expect(documents().assetRegistry).not.toBe(registry));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    };
+    expect(folderWatch.size).toBe(1);
+    await watchReports();
+    expect(documents().externalChangePrompt).toBeNull();
+
+    // Another app rewrites the Scene.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    const storage = new OpfsStorageAdapter();
+    await storage.openDocumentsProject("Stable");
+    await storage.writeBinary(MAIN_SCENE_FILE, await storage.readBinary(MAIN_SCENE_FILE));
+    await watchReports();
+    expect(documents().externalChangePrompt).toMatchObject({ kind: "reload-clean", cleanChangedPaths: [MAIN_SCENE_FILE] });
   });
 
   describe("after a pull", () => {
@@ -2080,6 +2179,74 @@ describe("DocumentProvider actions and route", () => {
       delete (navigator as { locks?: unknown }).locks;
     }
   });
+
+  it("turns read-only once another tab takes its project with Open Here: saves are refused with the reason and Close Project writes nothing", async () => {
+    const locks = createFakeWebLocks();
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    vi.stubGlobal("BroadcastChannel", createFakeBroadcastChannels());
+    try {
+      locks.client = "this tab";
+      const actions = await openProject();
+      await act(() => actions.saveAll());
+      const listed = documents().listedProjects.find((project) => project.label === "Stable")!;
+      const compileOnSave = documents().projectDocument!.settings.compileOnSave;
+      act(() => actions.updateProjectSettings({ compileOnSave: !compileOnSave }));
+
+      locks.client = "other tab";
+      await act(() => takeProjectFromSilentHolder(listed.id));
+      const otherTab = new OpfsStorageAdapter();
+      await otherTab.openKnownFolder(listed);
+      const manifest = await otherTab.readText("project.json");
+
+      expect(actions.getAuthoringLock()).toMatchObject({ readOnly: true, reason: PROJECT_TAKEN_MESSAGE });
+      expect(await act(() => actions.saveAll())).toBe("authoring-locked");
+      // The unsaved change stays in memory, unwritten.
+      expect(documents().projectDirty).toBe(true);
+      expect(documents().projectDocument!.settings.compileOnSave).toBe(!compileOnSave);
+      expect(await act(() => actions.closeProject())).toEqual({ outcome: "closed" });
+      expect(seen.route).toBe("home");
+      expect(await otherTab.readText("project.json")).toBe(manifest);
+      await expect(new OpfsStorageAdapter().openKnownFolder(listed)).rejects.toSatisfy(isProjectOpenElsewhere);
+      await otherTab.releaseFolder();
+    } finally {
+      vi.unstubAllGlobals();
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
+  it("keeps no claim on a project it failed to open or create, so another tab can open it", async () => {
+    Object.defineProperty(navigator, "locks", { configurable: true, value: createFakeWebLocks() });
+    try {
+      const actions = await openProject();
+      const listed = documents().listedProjects.find((project) => project.label === "Stable")!;
+      await act(() => actions.forceCloseProject());
+      const otherTab = new OpfsStorageAdapter();
+      await otherTab.openKnownFolder(listed);
+      const manifest = await otherTab.readText("project.json");
+      await otherTab.writeText("project.json", "not a manifest");
+      await otherTab.releaseFolder();
+
+      // An unreadable project.json fails the open after the project was claimed.
+      await act(async () => { await expect(actions.openListedProject(listed)).rejects.toThrow(SyntaxError); });
+      expect(seen.route).toBe("home");
+      await otherTab.openKnownFolder(listed);
+      await otherTab.writeText("project.json", manifest);
+      await otherTab.releaseFolder();
+
+      // New Project under a name that is taken fails the same way.
+      await act(async () => { await expect(actions.createEmptyProject("Stable", { kind: "2d" })).rejects.toThrow("Name already exists."); });
+      expect(seen.route).toBe("home");
+      await otherTab.openKnownFolder(listed);
+      expect(otherTab.getCurrentFolder()?.id).toBe(listed.id);
+      await otherTab.releaseFolder();
+
+      await act(() => actions.openListedProject(listed));
+      expect(seen.route).toBe("editor");
+      await act(() => actions.forceCloseProject());
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
 });
 
 describe("DocumentProvider Save All and files someone else has locked", () => {
@@ -2309,14 +2476,13 @@ describe("DocumentProvider closed document history", () => {
     const actions = await openProject();
     const second = await createScene(actions, "Second");
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
-    const instance = createActor("actor-main-instance", "Main Instance", {
-      classId: classIdForGraphPath(MAIN_CLASS_FILE),
-    });
     const scene = openScene(MAIN_SCENE_ID);
+    // The Basic 2D starter's placed robot is the Main Class instance, in step with the Class.
+    const instance = scene.actors.find((actor) => actor.classId === classIdForGraphPath(MAIN_CLASS_FILE))!;
     await act(() =>
       actions.applySceneChange(MAIN_SCENE_ID, {
         ...scene,
-        actors: [...scene.actors, instance],
+        actors: [...scene.actors, createActor("actor-plain", "Plain")],
       }),
     );
     await saveAndSwitchScene(actions, second.path);
@@ -2334,7 +2500,7 @@ describe("DocumentProvider closed document history", () => {
     const graph = documents().openDocuments.find((doc) => doc.id === classDocId)!
       .content as SerializedGraph;
     const sprite: SerializedComponent = {
-      id: "component-sprite",
+      id: "component-second-sprite",
       classId: "SpriteComponent",
       properties: {},
       parentId: null,
@@ -2350,9 +2516,8 @@ describe("DocumentProvider closed document history", () => {
     const synced = openScene(MAIN_SCENE_ID).actors.find(
       (actor) => actor.id === instance.id,
     )!;
-    expect(synced.components.map((component) => component.sourceId)).toEqual([
-      sprite.id,
-    ]);
+    const synchronized = [...(graph.components ?? []).map((component) => component.id), sprite.id];
+    expect(synced.components.map((component) => component.sourceId)).toEqual(synchronized);
     // History from before the sync cannot replay onto the synced instance.
     expect(documents().canUndoActiveDocument).toBe(false);
     expect(documents().canRedoActiveDocument).toBe(false);
@@ -2363,7 +2528,7 @@ describe("DocumentProvider closed document history", () => {
     await act(() => actions.openDocument(sceneRef(second.path)));
     const saved = (await actions.loadAssetDocument("scene", MAIN_SCENE_FILE)) as SerializedScene;
     expect(saved.actors.find((actor) => actor.id === instance.id)!.components.map((component) => component.sourceId))
-      .toEqual([sprite.id]);
+      .toEqual(synchronized);
   });
 
   it("gives a Scene created at a deleted Scene's path none of the deleted Scene's history", async () => {

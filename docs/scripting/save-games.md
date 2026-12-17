@@ -14,7 +14,7 @@ Fields can be Boolean, Integer, Float, String, Tag, TagContainer, Enum, Vector2,
 
 ## Save and load
 
-When a Save Game is the project default, **Add Node** lists a **Get Save** and **Set Save** node for each of its fields, such as **Get Save Coins**.
+When a Save Game is the project default, **Add Node** lists a **Get Save** and **Set Save** node for each of its fields, such as **Get Save Coins**. These nodes follow their field: renaming it renames them, and changing its type or container changes their pin. A node whose field you delete shows an error in **Compiler Results** until you delete or replace it, and export stops while one remains.
 
 A typical setup, in your [Game Instance](game-instance.md) class:
 
@@ -33,13 +33,13 @@ Save at checkpoints after meaningful progress. Closing or switching away from th
 | --- | --- |
 | `missing` | No save exists in that slot. Offer a new game. |
 | `corrupt` | The stored save is damaged. Keep it, and offer to delete it with **Delete Save**. |
-| `incompatible` | The save was made by a different Save Game or schema version that this build cannot load. |
+| `incompatible` | This build cannot load the save: it was made by another project or Save Game, by a higher **Schema Version**, or a saved value no longer fits its field's type and no migration converts it. A missing or failed migration step gives it too. |
 | `storage-full` | The device rejected the write. The previous save is kept. |
 | `unavailable` | Save storage cannot be used on this device. |
 | `invalid` | The request or a field value is not valid. |
 | `apply-failed` | The save was valid but could not be restored to the game. |
 
-A failed save keeps the last valid save, and a failed load leaves the game as it was.
+A failed save keeps the last valid save, and a failed load leaves the game as it was. Loading never changes a stored save: only **Save Game** (and **Import Save** in the editor) writes one.
 
 ## Save actors
 
@@ -49,17 +49,19 @@ Saved actors belong to the scene that is active when you save; switch to that sc
 
 ## Change the format
 
-Renaming a field or adding one with a default needs no extra work. For other changes, such as new units, raise **Advanced > Schema Version** in the Save Game's **Inspector**, then:
+Renaming a field or adding one with a default needs no extra work. A save from a lower **Schema Version** loads without a migration as long as its values still fit: fields keep their saved values, new fields take their defaults and removed fields are dropped. The stored save is not changed by the load. The next **Save Game** to that slot writes the current Schema Version and keeps the older save beside it until you delete the save.
+
+For changes that need converted values, such as new units, raise **Advanced > Schema Version** in the Save Game's **Inspector**, then:
 
 1. In **Event On Init**, before **Load Game**, call [Register Save Migration](class/register-save-migration.md) with **From Version** set to the old version.
 2. Handle [Event On Save Migration](class/event-on-save-migration.md) and convert values with the **Get Migration** and **Set Migration** field nodes, or [Get Migration Field](class/get-migration-field.md) and [Set Migration Field](class/set-migration-field.md).
-3. Register a step for every version up to the current one.
+3. Register a step for every version up to the current one. Once any step is registered, a missing step stops the load with `incompatible`.
 
 ## Test saves in the editor
 
 Play and Preview Build share a set of preview saves, separate from the saves of your exported game. Manage them in **Project Settings > Save Games**:
 
 - **Wipe Preview Saves On Play** starts every Play session without saves.
-- **Preview Saves** lists the saves of a **Profile**. Use **Inspect**, **Export Save** and **Delete Save** on a save, or **Import Save** to test recovery.
+- **Preview Saves** lists the saves of a **Profile**, each with the time it was saved, its **Schema** (the Schema Version it was saved with) and its **Generation** (how many times that slot has been written). Use **Inspect** to show a save's fields in its row, **Export Save** and **Delete Save** on a save, or **Import Save** to test recovery. **Refresh Saves** shows saves written since the list was loaded, such as during Play.
 - **Reset Preview Saves** removes all preview saves.
 - **Request Persistent Storage** asks the browser not to clear saves automatically. The browser can refuse.

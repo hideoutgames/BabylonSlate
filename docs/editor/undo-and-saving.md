@@ -35,7 +35,7 @@ These actions change files or settings directly and cannot be undone:
 
 ## Save All
 
-Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved.
+Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved. A value you are still typing in a field, such as an **Inspector** row or a default on a graph node, is saved too.
 
 If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** or auto-save writes it.
 
@@ -102,3 +102,5 @@ When you return to Haptic after another app changed the project's files, for exa
 | Reload Project | Many files or `project.json` changed | **Reload Project** or **Keep Open** |
 | File Changed On Disk | A document with unsaved edits changed | **Reload From Disk** (loses your edits) or **Keep Edits** |
 | Reload From Disk | Open documents without unsaved edits changed | **Reload From Disk** or **Keep Open** |
+
+Changes Haptic makes itself never prompt: saving, creating, importing, copying, moving or deleting assets and folders in the Content Browser, and enabling, disabling, importing or deleting a plugin or extension. Plugins and extensions Haptic loads from outside your project folder, such as the ones that come with Haptic, are not part of this check.

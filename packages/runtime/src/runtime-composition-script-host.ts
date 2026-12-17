@@ -197,6 +197,15 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     setGlobalParameter: (collection, name, value, types) => rt.globalParameters.set(collection, name, value, types) !== null,
     getGlobalParameter: (collection, name, types) => rt.globalParameters.get(collection, name, types),
     ...createNavigationHostBindings({ navigation: () => rt.navigation }),
+    // A move's end resumes its On Finished in the tick it is reported, through the session boundary.
+    waitMoveTo: (handle, owner) => {
+      const ended = rt.navigation.waitMove(handle);
+      if (typeof ended === "string") return ended;
+      return ended.then((result) => {
+        const pending = continueSimulation(owner ?? null);
+        return pending ? pending.then(() => result) : result;
+      });
+    },
     ...createSceneStreamHostBindings({ streams: rt.streams, world: () => rt.world }),
     animGraphs: rt.animGraphs,
     // A slot play's wait resumes in the tick its play blends out or ends, through the session boundary.

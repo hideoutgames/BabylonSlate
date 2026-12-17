@@ -77,7 +77,8 @@ export function ProjectSaveGamesSettings() {
   const pendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [inspection, setInspection] = useState<{ slot: string; values: Record<string, SaveGameValue> } | null>(null);
+  // An inspection, or why it failed, shows in the row of the save it belongs to.
+  const [inspection, setInspection] = useState<{ slot: string; values?: Record<string, SaveGameValue>; error?: string } | null>(null);
   // Advanced whenever an effect clears the inspection, so an Inspect still loading then cannot bring back a stale save.
   const inspectionGeneration = useRef(0);
   const [deleteTarget, setDeleteTarget] = useState<SaveGameInfo | "all" | null>(null);
@@ -166,23 +167,26 @@ export function ProjectSaveGamesSettings() {
           if (service) setNotice(resultValue(await service.requestPersistence()) ? "Persistent storage granted for this origin." : "Persistent storage was not granted. Keep exported backups.");
         })}>Request Persistent Storage</Button>
       </div>
-      {!saves.length ? <Empty><EmptyHeader><EmptyTitle>{service ? "No Preview Saves" : "Choose A Save Definition"}</EmptyTitle><EmptyDescription>{service ? "Save from Play or import a save to inspect it here." : "Select the project's default Save Game asset to inspect or import saves. Reset remains available without a definition."}</EmptyDescription></EmptyHeader></Empty> : saves.map((save) => <Field key={`${save.profile}:${save.slot}`} className="rounded-md border border-border p-3">
+      {!saves.length ? <Empty><EmptyHeader><EmptyTitle>{service ? "No Preview Saves" : "Choose A Save Definition"}</EmptyTitle><EmptyDescription>{service ? "Save from Play or import a save to inspect it here." : "Select the project's default Save Game asset to inspect or import saves. Reset remains available without a definition."}</EmptyDescription></EmptyHeader></Empty> : saves.map((save) => <Field key={`${save.profile}:${save.slot}`} aria-label={`Save ${save.slot}`} className="rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{save.slot}</span><Badge variant="outline">{save.status === "ok" ? save.recovered ? "Recovered" : "Valid" : save.status === "corrupt" ? "Corrupt" : "Incompatible"}</Badge></div>
         <FieldDescription>{save.createdAt ? `${new Date(save.createdAt).toLocaleString()} · Schema ${save.schemaVersion} · Generation ${save.sequence}` : save.error?.message}</FieldDescription>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled || save.status !== "ok"} aria-label={`Inspect ${save.slot}`} onClick={() => void run(async () => {
             if (!service) return;
             const generation = inspectionGeneration.current;
-            resultValue(await service.loadGame(save));
+            const loaded = await service.loadGame(save);
             // A Default Profile edit or a new definition while it loaded already cleared the inspection.
             if (inspectionGeneration.current !== generation) return;
-            setInspection({ slot: save.slot, values: structuredClone(service.getSaveData()) });
+            setInspection(loaded.ok
+              ? { slot: save.slot, values: structuredClone(service.getSaveData()) }
+              : { slot: save.slot, error: `${loaded.error.code}: ${loaded.error.message}` });
           })}>Inspect</Button>
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled || save.status === "corrupt"} aria-label={`Export ${save.slot}`} onClick={() => void run(async () => { if (service) setNotice(savedFileNotice(`Save ${save.slot}`, await saveExportedSave(resultValue(await service.exportSave(save)), save.slot))); })}>Export Save</Button>
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled} aria-label={`Delete ${save.slot}`} onClick={() => setDeleteTarget(save)}>Delete Save</Button>
         </div>
+        {inspection?.slot === save.slot && inspection.error ? <FieldError>{inspection.error}</FieldError> : null}
+        {inspection?.slot === save.slot && inspection.values ? <FieldSet className="gap-2 border-t border-border pt-2"><FieldLegend variant="label">Saved Fields</FieldLegend>{Object.entries(inspection.values).map(([name, value]) => <Field key={name} orientation="horizontal" className="gap-2"><FieldLabel className="shrink-0">{name}</FieldLabel><p className="min-w-0 select-text break-words text-sm">{displayValue(value)}</p></Field>)}{Object.keys(inspection.values).length === 0 ? <FieldDescription>No custom fields in this save.</FieldDescription> : null}</FieldSet> : null}
       </Field>)}
-      {inspection ? <FieldSet className="rounded-md border border-border p-3"><FieldLegend>Saved Fields · {inspection.slot}</FieldLegend>{Object.entries(inspection.values).map(([name, value]) => <Field key={name}><FieldLabel>{name}</FieldLabel><p className="select-text break-words text-sm">{displayValue(value)}</p></Field>)}{Object.keys(inspection.values).length === 0 ? <FieldDescription>No custom fields in this save.</FieldDescription> : null}</FieldSet> : null}
       </div>
     </SettingsSection>
     <AssetPicker open={pickerOpen} onOpenChange={setPickerOpen} title="Pick Save Game" assets={(assetRegistry?.list() ?? []).map((entry) => ({ guid: entry.header.guid, name: entry.header.name, type: entry.header.type, path: entry.path }))} allowedTypes={["SaveGame"]} allowNone createOptions={{ ownerPath: null }} onPick={(definitionGuid) => { updateProjectSettings({ saveGame: { ...settings, definitionGuid } }); setPickerOpen(false); }} />

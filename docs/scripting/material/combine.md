@@ -4,7 +4,7 @@ node: vector.combine
 
 # Combine
 
-Builds a Vector2, Vector3 or Color from separate Float values.
+Builds a Vector2, Vector3 or Vector4 from separate Float values.
 
 ## Inputs
 
@@ -13,7 +13,7 @@ Builds a Vector2, Vector3 or Color from separate Float values.
 | X | Float | 0 |  |
 | Y | Float | 0 |  |
 | Z | Float | 0 |  |
-| W | Float | 1 | The alpha of the [**Color**](color.md) output. It is not used by **XY** or **XYZ**. |
+| W | Float | 1 | The fourth component of **XYZW**, such as a colour's alpha. It is not used by **XY** or **XYZ**. |
 
 ## Outputs
 

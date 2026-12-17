@@ -139,7 +139,7 @@ export function numericOperandsValid(typeId: string, properties: Record<string, 
   return numericOperandChoices(typeId, b).includes(a) && numericResultType(a, b) !== undefined;
 }
 
-// One frozen `accepts` list per choice set, so building pins allocates no lists.
+// One frozen `accepts` / `produces` list per choice set, so building pins allocates no lists.
 const ACCEPTS = new Map<readonly NumericOperandType[], readonly PinType[]>();
 function acceptsFor(choices: readonly NumericOperandType[]): PinType[] {
   let accepts = ACCEPTS.get(choices);
@@ -158,6 +158,12 @@ function operandPin(
   defaultValue?: number,
 ): GraphPin {
   return { ...pin(id, name, "in", OPERAND_PIN_TYPES[type], "data", false, defaultValue), accepts: acceptsFor(choices) };
+}
+
+/** Out, of `type`; while no operand has a type or a value it may also become any type the operation gives. */
+function outPin(typeId: string, properties: Record<string, unknown>, type: NumericOperandType): GraphPin {
+  const out = pin("out", "Out", "out", OPERAND_PIN_TYPES[type]);
+  return numericOperandsUntyped(typeId, properties) ? { ...out, produces: acceptsFor(allowedOperandTypes(typeId)) } : out;
 }
 
 /** Add, Subtract and Multiply: an Integer or Float B with no wire and no stored value is 1. */
@@ -196,7 +202,7 @@ export function retypeNumericOperands(
 ): Record<string, unknown> {
   const operands = numericOperands(typeId);
   if (operands.length === 0) return properties;
-  const allowed = typeId === "math.mod" ? SCALAR_CHOICES : NUMERIC_OPERAND_TYPES;
+  const allowed = allowedOperandTypes(typeId);
   const chosen = operands.map((operand) => isNumericOperandType(properties[operand.property]));
   const before = operands.map((operand) => numericOperandType(properties, operand.property));
   const links = operands.map((operand) => wired(operand.pinId));
@@ -225,6 +231,43 @@ export function retypeNumericOperands(
     next[operand.property] = type;
     if (type !== before[index]) delete next[pinDefaultPropertyKey(operand.pinId)];
   });
+  return next;
+}
+
+/** The types an operator's operands may take: numbers only for Modulo. */
+function allowedOperandTypes(typeId: string): readonly NumericOperandType[] {
+  return typeId === "math.mod" ? SCALAR_CHOICES : NUMERIC_OPERAND_TYPES;
+}
+
+/**
+ * Whether no operand of a numeric operator node has a type or a stored value yet, so its Out may
+ * still become any type the operation gives (`GraphPin.produces`). False for any other node.
+ */
+export function numericOperandsUntyped(typeId: string, properties: Record<string, unknown>): boolean {
+  const operands = numericOperands(typeId);
+  return operands.length > 0 && operands.every((operand) =>
+    !isNumericOperandType(properties[operand.property]) &&
+    properties[pinDefaultPropertyKey(operand.pinId)] === undefined);
+}
+
+/**
+ * The operand types after the node's Out is wired into an input of type `target`, for a node whose
+ * operands have no type, wire or stored value (`numericOperandsUntyped`): every operand takes
+ * `target` when it is an Integer or a vector the operation gives, so Out has that type. A Float
+ * input needs nothing (Out is already a Float). Returns `properties` itself when nothing changes.
+ */
+export function retypeNumericOperandsToOutput(
+  typeId: string,
+  properties: Record<string, unknown>,
+  target: NumericOperandType | undefined,
+  operandWired: (pinId: string) => boolean,
+): Record<string, unknown> {
+  if (!target || target === "float" || !allowedOperandTypes(typeId).includes(target)) return properties;
+  if (!numericOperandsUntyped(typeId, properties)) return properties;
+  const operands = numericOperands(typeId);
+  if (operands.some((operand) => operandWired(operand.pinId))) return properties;
+  const next = { ...properties };
+  for (const operand of operands) next[operand.property] = target;
   return next;
 }
 
@@ -404,7 +447,7 @@ function binaryOperatorNode(id: string, title: string): NodeDefinition {
       return [
         operandPin("a", "A", a, numericOperandChoices(id, b)),
         operandPin("b", "B", b, numericOperandChoices(id, a), operandBDefault(id, b)),
-        pin("out", "Out", "out", OPERAND_PIN_TYPES[out]),
+        outPin(id, properties, out),
       ];
     },
     codegen: (ctx) => ({ out: binaryExpr(ctx, op) }),
@@ -433,7 +476,7 @@ export const numericOperatorNodes: NodeDefinition[] = [
       const type = numericOperandType(properties, "inType");
       return [
         operandPin("in", "In", type, NUMERIC_OPERAND_TYPES),
-        pin("out", "Out", "out", OPERAND_PIN_TYPES[type]),
+        outPin(NUMERIC_NEGATE_NODE_ID, properties, type),
       ];
     },
     codegen: (ctx) => {

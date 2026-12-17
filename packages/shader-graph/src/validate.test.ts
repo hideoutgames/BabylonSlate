@@ -38,7 +38,7 @@ describe("material validation", () => {
     const doc = createDefaultMaterialDocument("Scorch", "decal");
     expect(validateMaterialDocument(doc)).toEqual([]);
     doc.nodes.push({ id: "scene", type: "input.sceneColor", position: { x: 0, y: 0 }, properties: {} });
-    expect(validateMaterialDocument(doc).find((row) => row.nodeId === "scene")).toMatchObject({ severity: "error", message: expect.stringContaining("decal") });
+    expect(validateMaterialDocument(doc).find((row) => row.nodeId === "scene")).toMatchObject({ severity: "error", message: "\"Scene Color\" cannot be used in a Decal material" });
   });
 
   it("accepts the default post-process material", () => {
@@ -74,7 +74,7 @@ describe("material validation", () => {
     const surfaceInUi = createDefaultMaterialDocument("Panel", "ui");
     surfaceInUi.nodes.push({ id: "wp", type: "input.worldPosition", position: { x: 0, y: 0 }, properties: {} });
     expect(validateMaterialDocument(surfaceInUi)).toEqual([
-      expect.objectContaining({ code: "material.domainMismatch", nodeId: "wp", message: expect.stringContaining("user interface material") }),
+      expect.objectContaining({ code: "material.domainMismatch", nodeId: "wp", message: "\"World Position\" cannot be used in a User Interface material" }),
     ]);
   });
 
@@ -349,6 +349,15 @@ describe("material validation", () => {
     expect(codes(doc, { textureExists: () => true })).not.toContain(
       "material.missingInput",
     );
+  });
+
+  it("requires a wire into Triplanar's Texture: a texture left on the node does not satisfy it", () => {
+    // Only Texture Sample and Texture Sample LOD pick a texture of their own in the Inspector, and only they bind one.
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "tri", type: "texture.triplanar", position: { x: 0, y: 0 }, properties: { textureGuid: "tex-1" } });
+    expect(validateMaterialDocument(doc, { textureExists: () => true }).filter((row) => row.code === "material.missingInput")).toEqual([
+      expect.objectContaining({ nodeId: "tri", pinId: "texture", message: "\"Triplanar\" needs a value on \"Texture\"" }),
+    ]);
   });
 
   it("flags a texture parameter whose asset is gone", () => {
@@ -888,5 +897,121 @@ describe("Named Reroute validation", () => {
     doc.edges.push(wire("e-uv-ddx", "uv", "uv", "ddx", "value"), wire("e-ddx-r", "ddx", "out", "r", "in"),
       wire("e-u-wpo", "u", "out", "output", "worldPositionOffset"));
     expect(validateMaterialDocument(doc).find((row) => row.code === "material.stageMismatch")?.nodeId).toBe("ddx");
+  });
+});
+
+describe("material diagnostic messages", () => {
+  // Compiler Results shows these to the author: node titles, pin display names and Title Case domain names, never ids.
+  type Case = [name: string, build: () => MaterialDocument, code: string, message: string];
+  const node = (id: string, type: string, properties: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, properties });
+  const edge = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
+    ({ id: `${sourceNodeId}.${sourcePinId}-${targetNodeId}.${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+  const withNode = (domain: Parameters<typeof createDefaultMaterialDocument>[1], type: string) => () => {
+    const doc = createDefaultMaterialDocument("Domain", domain);
+    doc.nodes.push(node("n1", type));
+    return doc;
+  };
+  const cases: Case[] = [
+    ["a loop by node titles", () => {
+      const doc = createDefaultMaterialDocument();
+      doc.nodes.push(node("n1", "math.add"), node("n2", "math.multiply"));
+      doc.edges.push(edge("n1", "out", "n2", "a"), edge("n2", "out", "n1", "a"));
+      return doc;
+    }, "material.cycle", "Nodes form a loop: Add → Multiply → Add"],
+    ["a second wire into a pin by its name", () => {
+      const doc = createDefaultMaterialDocument();
+      doc.nodes.push(node("n1", "const.float"), node("n2", "const.float"));
+      doc.edges.push(edge("n1", "out", "output", "metallic"), edge("n2", "out", "output", "metallic"));
+      return doc;
+    }, "material.duplicateConnection", "Input \"Metallic\" on \"Material Output\" already has a connection"],
+    ["a Surface input pin the Decal Output lacks", () => {
+      const doc = createDefaultMaterialDocument("Decal", "decal");
+      doc.nodes.push(node("n1", "const.float"));
+      doc.edges.push(edge("n1", "out", "output", "alphaClip"));
+      return doc;
+    }, "material.unknownPin", "\"Decal Output\" has no input pin \"Alpha Clip\""],
+    ["World Position Offset on the Decal Output", () => {
+      const doc = createDefaultMaterialDocument("Decal", "decal");
+      doc.nodes.push(node("n1", "const.vec3"));
+      doc.edges.push(edge("n1", "out", "output", "worldPositionOffset"));
+      return doc;
+    }, "material.unknownPin", "\"Decal Output\" has no input pin \"World Position Offset\""],
+    ["an output pin the node lacks", () => {
+      const doc = createDefaultMaterialDocument();
+      doc.nodes.push(node("n1", "math.add"));
+      doc.edges.push(edge("n1", "rgbaOut", "output", "metallic"));
+      return doc;
+    }, "material.unknownPin", "\"Add\" has no output pin \"RGBA Out\""],
+    ["a Surface", withNode("surface", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Surface material"],
+    ["a Landscape", withNode("landscape", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Landscape material"],
+    ["a Decal", withNode("decal", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Decal material"],
+    ["a Post Process", withNode("postProcess", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Post Process material"],
+    ["a Particle", withNode("particle", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Particle material"],
+    ["a Text", withNode("text", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Text material"],
+    ["a User Interface", withNode("ui", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a User Interface material"],
+  ];
+
+  it.each(cases)("names %s", (_name, build, code, message) => {
+    expect(validateMaterialDocument(build()).filter((row) => row.code === code).map((row) => row.message)).toEqual([message]);
+  });
+});
+
+describe("output inputs the Blend Mode or Shading Model ignores", () => {
+  type Domain = MaterialDocument["domain"];
+  type Case = [
+    name: string,
+    material: { domain: Domain; blendMode: MaterialDocument["blendMode"]; shadingModel: MaterialDocument["shadingModel"] },
+    wired: string[],
+    typed: Record<string, number[]>,
+    expected: Array<[pinId: string, message: string]>,
+  ];
+  const surface = (blendMode: MaterialDocument["blendMode"], shadingModel: MaterialDocument["shadingModel"] = "pbr", domain: Domain = "surface") =>
+    ({ domain, blendMode, shadingModel });
+  const OPAQUE_OPACITY = "Opacity is not used when Blend Mode is Opaque, except on a Scene Layer.";
+  const ALPHA_CLIP = "Alpha Clip is used only when Blend Mode is Masked.";
+  const cases: Case[] = [
+    ["a wired Opacity on an Opaque Surface", surface("opaque"), ["opacity"], {}, [["opacity", OPAQUE_OPACITY]]],
+    ["a typed Opacity of 0 on an Opaque Surface", surface("opaque"), [], { opacity: [0] }, [["opacity", OPAQUE_OPACITY]]],
+    ["no typed Opacity equal to its default", surface("opaque"), [], { opacity: [1] }, []],
+    ["Alpha Clip on a Translucent Surface, not its Opacity", surface("translucent"), ["opacity", "alphaClip"], {}, [["alphaClip", ALPHA_CLIP]]],
+    ["Alpha Clip on a Multiply Surface", surface("multiply"), ["alphaClip"], {}, [["alphaClip", ALPHA_CLIP]]],
+    ["a typed Alpha Clip on an Additive Surface", surface("additive"), [], { alphaClip: [0.5] }, [["alphaClip", ALPHA_CLIP]]],
+    ["Opacity on a Masked Surface whose Alpha Clip is wired", surface("masked"), ["opacity", "alphaClip"], {},
+      [["opacity", "Opacity is not used when Blend Mode is Masked and Alpha Clip is set, except on a Scene Layer."]]],
+    ["nothing on a Masked Surface that clips by Opacity", surface("masked"), ["opacity"], {}, []],
+    ["the lighting inputs of an Unlit Surface, not its Normal, Emissive or Opacity", surface("translucent", "unlit"),
+      ["metallic", "specular", "roughness", "environmentInfluence", "normal", "emissive", "opacity"], {}, [
+        ["metallic", "Metallic is not used by an Unlit Material."],
+        ["specular", "Specular is not used by an Unlit Material."],
+        ["roughness", "Roughness is not used by an Unlit Material."],
+        ["environmentInfluence", "Environment Influence is not used by an Unlit Material."],
+      ]],
+    ["a wired Opacity on an Opaque Landscape", surface("opaque", "pbr", "landscape"), ["opacity"], {},
+      [["opacity", "Opacity is not used when Blend Mode is Opaque."]]],
+    ["a wired Opacity on an Opaque Decal", surface("opaque", "pbr", "decal"), ["opacity"], {},
+      [["opacity", "Opacity is not used when Blend Mode is Opaque."]]],
+    ["nothing on a Masked Decal, which clips by Opacity", surface("masked", "pbr", "decal"), ["opacity"], {}, []],
+    ["the lighting inputs of an Unlit Decal", surface("translucent", "unlit", "decal"), ["opacity", "normal", "roughness", "metallic", "emissive"], {}, [
+      ["normal", "Normal is not used by an Unlit Material."],
+      ["roughness", "Roughness is not used by an Unlit Material."],
+      ["metallic", "Metallic is not used by an Unlit Material."],
+    ]],
+    ["nothing on a User Interface Material", surface("translucent", "unlit", "ui"), ["opacity"], {}, []],
+    ["nothing on a Particle Material", surface("additive", "unlit", "particle"), ["color"], {}, []],
+  ];
+
+  it.each(cases)("warns about %s", (_name, material, wired, typed, expected) => {
+    const doc = { ...createDefaultMaterialDocument("Ignored", material.domain), blendMode: material.blendMode, shadingModel: material.shadingModel };
+    const output = doc.nodes.find((node) => node.id === "output")!;
+    doc.edges = doc.edges.filter((edge) => !(edge.targetNodeId === "output" && wired.includes(edge.targetPinId)));
+    for (const pinId of wired) {
+      doc.nodes.push({ id: `p-${pinId}`, type: "param.float", position: { x: 0, y: 0 }, properties: { name: pinId, value: [0.5] } });
+      doc.edges.push({ id: `e-${pinId}`, sourceNodeId: `p-${pinId}`, sourcePinId: "out", targetNodeId: "output", targetPinId: pinId });
+    }
+    for (const [pinId, value] of Object.entries(typed)) output.properties[`default:${pinId}`] = value;
+    const rows = validateMaterialDocument(doc);
+    expect(rows.filter((row) => row.severity === "error")).toEqual([]);
+    expect(rows.filter((row) => row.code === "material.ignoredInput").map((row) => [row.pinId, row.message])).toEqual(expected);
+    for (const row of rows.filter((entry) => entry.code === "material.ignoredInput")) expect(row).toMatchObject({ severity: "warning", nodeId: "output" });
   });
 });

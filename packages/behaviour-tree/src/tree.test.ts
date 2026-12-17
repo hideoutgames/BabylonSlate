@@ -33,12 +33,12 @@ describe("behaviour tree documents", () => {
     expect(parseBehaviourTreeDocument({ nodes: "nope" })).toBeNull();
   });
 
-  it("creates a blackboard with pin-typed keys and round-trips", () => {
-    const board = createDefaultBlackboard("AI");
-    expect(board.name).toBe("AI");
-    expect(board.keys.some((key) => key.name === "alert" && key.type.kind === "bool")).toBe(
-      true,
-    );
+  it("creates an empty blackboard", () => {
+    expect(createDefaultBlackboard("AI")).toEqual({ name: "AI", keys: [] });
+  });
+
+  it("round-trips a blackboard with pin-typed keys", () => {
+    const board = { name: "AI", keys: [{ name: "alert", type: { kind: "bool" as const } }] };
     const parsed = parseBlackboardDocument(JSON.parse(JSON.stringify(board)));
     expect(parsed).toEqual(board);
   });

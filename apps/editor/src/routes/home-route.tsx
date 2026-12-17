@@ -2,6 +2,15 @@ import { FeatureTestCheckResume } from "../components/feature-test-check-resume"
 import { Homepage } from "../components/homepage";
 import { HomepageMobileAccountGate } from "../components/homepage-mobile-account-gate";
 import { useDocumentActions, useEditorShellState } from "../context/document-context";
+import { askProjectHolderToClose, projectCloseRequestsSupported, takeProjectFromSilentHolder } from "@haptic/vfs";
+
+/** Desktop and iPad have one window per project, so only the web can have the project open in another tab. */
+const askToClose = projectCloseRequestsSupported()
+  ? (handle: { id: string }, onAsked: () => void) => askProjectHolderToClose(handle.id, { onAsked })
+  : undefined;
+const openHere = projectCloseRequestsSupported()
+  ? (handle: { id: string }) => takeProjectFromSilentHolder(handle.id)
+  : undefined;
 
 export default function HomeRoute() {
   const {
@@ -39,6 +48,8 @@ export default function HomeRoute() {
         onCreateFromTemplate={createFromTemplate}
         onOpenExternal={openProject}
         onOpenProject={openListedProject}
+        onAskToClose={askToClose}
+        onOpenHere={openHere}
         onCloneProject={cloneProject}
         onUpdateProject={updateListedProject}
         onRemoveFromList={removeListedProject}

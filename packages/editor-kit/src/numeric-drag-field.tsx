@@ -122,7 +122,10 @@ export function NumericDragField({
   const [dragging, setDragging] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // The clamping note describes the value its commit produced, so it shows only
+  // while the field still shows that value (an Undo or a new selection drops it).
+  const [notice, setNotice] = useState<{ message: string; value: number } | null>(null);
+  const noticeMessage = notice && notice.value === value ? notice.message : null;
   const errorId = useId();
   const baselineRef = useRef(value);
   const cancelledRef = useRef(false);
@@ -263,7 +266,7 @@ export function NumericDragField({
           )}
           aria-label={ariaLabel ?? (label || undefined)}
           aria-invalid={Boolean(error) || undefined}
-          aria-describedby={error || notice ? errorId : undefined}
+          aria-describedby={error || noticeMessage ? errorId : undefined}
           data-testid={testId}
           disabled={disabled}
           value={draft ?? (perItem ? mixedLabel : mixed ? "" : withNumberUnit(formatNumericDisplay(value, precision), unit))}
@@ -346,7 +349,7 @@ export function NumericDragField({
               setError(`${validationError} Restored the last valid value.`);
               if (live !== undefined) onDragEnd?.(live, "typed");
             } else {
-              if (parsed !== next) setNotice(`Adjusted to ${next} to stay within the allowed range.`);
+              if (parsed !== next) setNotice({ message: `Adjusted to ${next} to stay within the allowed range.`, value: next });
               if (next !== value) onChange(next);
               onDragEnd?.(next, "typed");
             }
@@ -355,7 +358,7 @@ export function NumericDragField({
         />
       </div>
       {error && <FieldError id={errorId}>{error}</FieldError>}
-      {notice && <FieldDescription id={errorId} role="status">{notice}</FieldDescription>}
+      {noticeMessage && <FieldDescription id={errorId} role="status">{noticeMessage}</FieldDescription>}
     </div>
   );
 }
