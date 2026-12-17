@@ -13,12 +13,13 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { classHeaderMeta, createDefaultScene, ENGINE_DEFAULT_ACTOR_CLASS_IDS, UNITS_PER_METRE, type ClassAssetRef, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
+import { classHeaderMeta, createDefaultScene, ENGINE_DEFAULT_ACTOR_CLASS_IDS, UNITS_PER_METRE, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
 import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, type Actor } from "@haptic/object-model";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { compileGraph, validateGraphs, type GraphNode, type LogicGraph, type NodeRegistry } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { docsCodeBlock, docsCodeBlocks, type DocsCodeBlock } from "../testing/code-docs-examples";
+import type { ClassAssetRef } from "./class-asset-lookup";
 import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
@@ -215,7 +216,7 @@ const REGISTRY: Record<string, Entry> = {
       // Play answers the command's class preload once its script is loaded, as here.
       const runtime: RuntimeDriver = createInProcessRuntime({
         seed: 1, preferSoftwarePhysics: true, classAssetGuids: { Heal: "Heal-guid" },
-        consoleCommands: [{ ...consoleCommand!, assetGuid: "Heal-guid" }], playSceneGuid: "scene", playScene: createDefaultScene(),
+        consoleCommands: [{ ...consoleCommand!, classId: "Heal", assetGuid: "Heal-guid" }], playSceneGuid: "scene", playScene: createDefaultScene(),
         onCommand: (command) => {
           if (command.type === "assetPreload") queueMicrotask(() => runtime.notifyAssetPreloadResult({ preloadId: command.preloadId, success: true }));
         },

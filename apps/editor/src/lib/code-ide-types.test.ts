@@ -18,7 +18,7 @@ import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeEngineMemberStub, codeEngineMemberStubs } from "./code-override-completions";
 import { codeTemplateSource } from "./code-template";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
-import type { ClassAssetRef } from "@haptic/core";
+import type { ClassAssetRef } from "./class-asset-lookup";
 
 const FIXTURE: CodeIdeTypesInput = {
   engineVersion: "1.2.3",
