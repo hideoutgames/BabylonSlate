@@ -381,7 +381,7 @@ export function classGraphFromHeaderPayload(
         fn.overridable = true;
       }
       if ((entry as { pure?: unknown }).pure === true) fn.pure = true;
-      // A Code class's `async` method: its Calls wait for it.
+      // A Code class's `async` method, or a graph Class's function that waits: its Calls wait for it.
       if ((entry as { async?: unknown }).async === true) fn.async = true;
       const implementsInterface = (entry as { implementsInterface?: unknown })
         .implementsInterface;

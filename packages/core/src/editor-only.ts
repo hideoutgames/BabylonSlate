@@ -108,7 +108,7 @@ export type ClassHeaderFunction = {
   implementsInterface?: { assetGuid: string; methodName: string };
   overrides?: { classId: string; name: string };
   category?: string;
-  /** A Code class's `async` method, which a Call waits for (`GraphClassMember.async`). */
+  /** A function a Call waits for: a Code class's `async` method, or a graph Class's latent function in its saved header (`GraphClassMember.async`). */
   async?: true;
 };
 

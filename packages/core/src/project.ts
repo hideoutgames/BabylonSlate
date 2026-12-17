@@ -470,7 +470,7 @@ export interface GraphClassMember {
   /**
    * A function its Calls wait for, as for a function with a latent node, whose Return Value is the settled value: a
    * Code class's `async` method, or an extension class's latent function. A graph function's waiting otherwise comes
-   * from its own nodes.
+   * from its own nodes, which its saved header records here (`headerMetaForSave`).
    */
   async?: true;
   /** Prefab component id when this is a virtual object-ref for that component. */
