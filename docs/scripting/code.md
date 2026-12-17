@@ -22,7 +22,7 @@ export default class Door extends Actor {
 
   override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
-    this.ctx.addActorLocalRotation(this.self, { yaw: this.openSpeed * deltaSeconds });
+    this.addActorLocalRotation({ pitch: 0, yaw: this.openSpeed * deltaSeconds, roll: 0 });
   }
 
   override destroyed() {
@@ -137,7 +137,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 | --- | --- |
 | `this.self` | The engine object the class runs on: the actor, the component, the Game Instance or the object. For a Behaviour Tree node, the actor whose tree runs it; for a Function Library, a Debug Command or an Editor Utility Object, null. |
 | `this.owner` | For a component, its actor; otherwise null. |
-| `this.ctx` | The script API: the functions graph nodes run, such as `this.ctx.addActorLocalRotation(this.self, { yaw: 90 })` or `this.ctx.delay(1)`. |
+| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. |
 | `this.deltaSeconds` | The seconds the current tick covers. |
 | `this.log(...values)` | Writes the values to the **Output Log**. |
 | `this.print(value, duration?)` | Shows the value on screen, as **Print String** does. |
@@ -206,8 +206,8 @@ override async beginPlay() {
 ```
 
 - **Names**: `Engine.<Category>.<function>`. The category is the node's category in **Add Node** without spaces (**Scene Layer** is `SceneLayer`), and the function is the node's title in camelCase: **Set Actor Location** is `setActorLocation`, **Sin (Degrees)** is `sinDegrees`, **Spawn Actor Deferred** is `spawnActorDeferred`.
-- **Parameters** are the node's inputs, in the order the node shows them. Leave one out and it has the value its pin has with nothing connected: its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location.
-- **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `{ hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success. [Cast To](class/cast-to.md) ends in **Success** or **Failed** and returns its **Result** either way, which is None when the cast fails.
+- **Parameters** are the node's inputs, in the order the node shows them. A parameter whose pin has a default can be left out only when every parameter after it can be too (`?` on the [Engine Functions](engine-functions.md) page): it then has the value its pin has with nothing connected, its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location. Arguments go by position, so a parameter with a default that a required one follows is written: pass `undefined` for its default (`| undefined` on the page), as in `Engine.Transform.setActorLocation(undefined, { x: 0, y: 2, z: 0 })`. `null` is not the default: it is None. The same function as a [member](#members-you-inherit) takes no object, so `this.setActorLocation({ x: 0, y: 2, z: 0 })` moves this actor.
+- **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `Engine.Physics.lineTrace` returns `{ hitResult, hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success. [Cast To](class/cast-to.md) ends in **Success** or **Failed** and returns its **Result** either way, which is None when the cast fails.
 - **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
 - **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it; it returns a changed copy, as the node does.
 - **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: two numbers give a number, two vectors of one size that size, and a vector with a number (on either side) that vector, so `Engine.Math.add({ x: 1, y: 2 }, 3)` is a Vector2 and `Engine.Math.add(1, 2)` a number. Your code editor knows which.

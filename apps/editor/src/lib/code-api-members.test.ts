@@ -306,6 +306,26 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     }
   });
 
+  it("take a rotator missing axes, as plain JavaScript can pass one: those axes are 0, never NaN", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "Turner", parent: "Actor", source: `export default class Turner extends Actor {
+  override beginPlay() {
+    this.addActorLocalRotation({ yaw: 30 });
+    this.ctx.addActorLocalRotation(this.self, { yaw: 15 });
+    const turned = this.getActorRotation();
+    this.log(turned.pitch, turned.yaw.toFixed(6), turned.roll);
+  }
+}` }]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs, errors } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Turner" });
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["0 45.000000 0"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("put the Scene Layer element's members on its classes only: not on a Game Instance or a world Actor", async () => {
     const probe = "typeof this.setRenderTransformTranslation, typeof this.getLayoutSlot, typeof this.tweenRenderTransformScale, typeof this.getPostProcessEntry, typeof this.getDisplayName";
     const { bundles, diagnostics } = await compile([
@@ -398,6 +418,9 @@ describe("this. completion", () => {
     const result = await source(new CompletionContext(state, state.doc.length, false));
     const location = result?.options.find((option) => option.label === "getActorLocation");
     expect(location).toMatchObject({ type: "method", detail: "() => Vector3" });
+    const setLocation = (await source(new CompletionContext(EditorState.create({ doc: "this.setActorL" }), 14, false)))
+      ?.options.find((option) => option.label === "setActorLocation");
+    expect(setLocation?.detail).toBe("(location: Vector3) => void");
     expect(typeof location?.info).toBe("function");
     // After the class's own members (boost 10) and the base API.
     expect(location?.boost).toBe(-1);
