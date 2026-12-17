@@ -54,6 +54,12 @@ Play needs every asset the game loads at the start. When one does not exist, is 
 
 When a project setting names the missing asset, such as **Startup Scene** or **Game Instance**, the row names the setting in **Project Settings** instead. Fix the reference, or remove it, and press Play again. Other preparation failures show in the **Output Log**, or in a **Play Failed** dialog when no Output Log is open.
 
+Play, Simulate and Preview Build also say why they did not start where you pressed them, as well as in the **Output Log**:
+
+- While another operation holds the documents read-only, such as a Pull, **Play Could Not Start** (or **Simulation Could Not Start**, or **Preview Build Failed**) says so. Press the button again once it finishes.
+- **Simulate** needs a world Scene open with its **Scene Viewport**: **Simulation Could Not Start** says to open one.
+- A Simulation with compile errors shows **Simulation Could Not Start** with the errors, each opening its class at the node. Fix them and press **Simulate** again; only Play offers **Play Anyway**.
+
 Other asset editors have their own windows, such as **Preview** and **Inspector** for a Texture. See [Scenes](../scenes/index.md) and [Actors](../scenes/actors.md).
 
 The **Inspector** remembers how far you scrolled for each thing it shows, such as each actor, component, Class member or graph node. Select something else and come back, or switch tabs and return, and it opens where you left it; something you have not looked at yet starts at the top. Each tab's Inspector remembers on its own, for as long as the editor is open; nothing is saved with the project.

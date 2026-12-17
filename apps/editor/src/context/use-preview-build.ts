@@ -37,7 +37,7 @@ import { resolvePreviewStartupGuid, type PlaySceneLoad } from "../services/play-
 import type { PlaySessionResult } from "../services/play-session";
 import { prepareSaveGameConfiguration } from "../services/save-game-configuration";
 import type { DocumentActions } from "./document-context-types";
-import { type PlayRequestInputs, type PlayUnsavedPrompt } from "./play-context-hooks";
+import { readOnlyRefusal, type PlayRequestInputs, type PlayUnsavedPrompt } from "./play-context-hooks";
 import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 
 /**
@@ -250,6 +250,8 @@ export function usePreviewBuild({
     const authoring = getAuthoringLock();
     if (authoring.readOnly) {
       appendLog(`Preview Build did not start: ${authoring.reason}.`);
+      // Shown where Preview Build was pressed, with what to do; Retry presses it again.
+      setPreviewPreparationError(readOnlyRefusal(authoring.reason));
       return;
     }
     // Read at call time (see playRequestInputsRef); shadows the render values.

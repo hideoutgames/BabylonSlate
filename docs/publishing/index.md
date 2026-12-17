@@ -54,6 +54,7 @@ Windows and Linux games are the same web game in a desktop player built on Elect
 - Keep the whole folder together; the game reads its files from the `resources` folder beside the program.
 - The game's saves are stored per project in your user data folder under `Haptic Games`, so renaming the project keeps them.
 - The game window cannot open other pages. Links it opens go to the system browser.
+- [Quit Game](../scripting/class/quit-game.md) closes the game window, which quits the game.
 - Desktop games can connect to HTTPS and secure WebSocket (`wss`) servers, for example from **Execute Script**, but not over plain HTTP or WS. They cannot load scripts, pages, images, sounds or fonts from the network: those come only from the game's own files.
 - The folder includes the licences of Electron and Chromium (`LICENSE`, `LICENSES.chromium.html`) beside `legal/THIRD-PARTY-NOTICES.txt` in `resources/game`. Keep them when you share the game.
 ### Linux formats
@@ -99,6 +100,8 @@ To sign and notarize with your Developer ID:
 
 Packaging then signs the app, sends it to Apple and attaches the notarization ticket, which can take several minutes. Without a profile, the app is signed but not notarized, and other Macs block it until a player allows it.
 
+[Quit Game](../scripting/class/quit-game.md) closes the game window and quits the app, as on Windows and Linux.
+
 The app's ID, name, version and build number come from **Project Settings > Export > App Identity**. Until you set an App ID, the app uses a placeholder such as `com.example.spacegame` and Packaging reminds you.
 
 ## Android games
@@ -115,6 +118,8 @@ Choose the **Format** in the Packaging summary:
 | App Bundle | Uploading to Google Play |
 
 The first package downloads Gradle and the Android libraries it needs, which can take several minutes; later packages are faster.
+
+[Quit Game](../scripting/class/quit-game.md) closes the game, as when the player leaves it. The Back button reaches the game as <kbd>Escape</kbd>.
 
 ### Signing
 
@@ -149,6 +154,8 @@ Xcode signs the game for your team and makes or renews its provisioning profile 
 | Development | Installing on the devices registered to your team, for example from Xcode's **Window > Devices and Simulators** |
 
 The app's ID, name, version and build number come from **Project Settings > Export > App Identity**. iOS needs the version as up to three numbers, such as `1.2.3`, and the Display Name cannot contain `$(` or `${`, which Xcode would read as one of its settings. Raise the build number for every upload. Packaging can take several minutes.
+
+iOS apps do not quit themselves: [Quit Game](../scripting/class/quit-game.md) stops the game and the app stays open until the player leaves it. Give the game its own end or title screen instead.
 
 The game declares that it uses no encryption beyond the standard HTTPS the system provides, so TestFlight and App Store uploads skip the export compliance question. If your game's scripts add their own encryption, check Apple's export compliance rules before you upload.
 
@@ -214,6 +221,8 @@ The report is plain text. It holds:
 - what failed: starting the game, loading a scene (with the scene's id and the loading step), the game worker, or a game script that ran into an infinite loop;
 - the full error message and its stack trace, with any underlying causes, and the last error the game code reported;
 - the browser or system the game ran on, whether it was cross-origin isolated, the graphics card name when the game got as far as creating its graphics, and the time.
+
+When a file of the game is missing or damaged, for example a data file left out of an upload, the error names the asset by type, name and project path where the export knows them, such as `Scene "Second" (Levels/Second.hasset) has no data file assets/data-1.bin in this export.`, and ends with the asset's id.
 
 It never includes your project's files. Each part is cut off after 4000 characters. The stack trace names places in the packaged game's code, which is minified, so it points at the failing step rather than at your source.
 

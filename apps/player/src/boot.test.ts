@@ -515,6 +515,11 @@ describe("player startup and Stop ownership", () => {
     sessions.push(startPlayer({ game, canvas, onConsoleEvent: (command) => commands.push(command) }));
     canvas.dispatchEvent(new Event("touchstart"));
     await vi.waitFor(() => expect(commands).toContainEqual({ type: "log", severity: "warning", message: "Audio could not start: AudioContext resume was rejected" }));
+    // A key press on the page retries too, as browsers allow; the refusal is not reported again for every key.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Space" }));
+    await vi.waitFor(() => expect(handle.unlockAudio).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(commands.filter((command) => command.message === "Audio could not start: AudioContext resume was rejected")).toHaveLength(1);
   });
 
   it.each([

@@ -18,6 +18,7 @@ import {
   createEngine,
   navDebugBlockersFromActors,
   postProcessDiagnosticMessage,
+  unlockAudioOnUserActivation,
 } from "@haptic/render";
 import { spawnableLightsFromScripts } from "@haptic/render/spawnable-lights";
 import { encodeInputEvents } from "@haptic/input";
@@ -812,12 +813,12 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   if (deviceMotionRequested) input.enableMotion();
   if (options.mode === "simulate") input.setSuppressed(false);
 
-  const unlock = () => {
-    void handle.unlockAudio().catch((error: unknown) =>
-      options.onLog?.(`Audio unlock: ${error instanceof Error ? error.message : String(error)}`, "warning"));
-  };
-  canvas.addEventListener("pointerdown", unlock);
-  canvas.addEventListener("touchstart", unlock);
+  // Keys count as the game reads them, anywhere in the page; a refusal is reported once.
+  const releaseAudioUnlock = unlockAudioOnUserActivation(() => handle.unlockAudio(), {
+    pointer: canvas,
+    keys: canvas.ownerDocument.defaultView ?? window,
+    onFailure: (error) => options.onLog?.(`Audio unlock: ${error instanceof Error ? error.message : String(error)}`, "warning"),
+  });
 
   let snapBuf = new Float32Array(snapshotFloatCount(256));
   let fpsWindowStart = performance.now();
@@ -1050,8 +1051,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       tickWaiters.dispose();
       handle.attachGameFrames(null);
       frames?.attach(null);
-      canvas.removeEventListener("pointerdown", unlock);
-      canvas.removeEventListener("touchstart", unlock);
+      releaseAudioUnlock();
       input.dispose();
       if (runtime) {
         runtime.stop();

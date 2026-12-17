@@ -27,6 +27,7 @@ import {
   engineCommandBus,
   isExtensionDocumentKind,
   nearestTextureFiltering,
+  parseDocumentId,
   pixelMatchedCameras,
   type ExtensionGameLibrary,
 } from "@haptic/core";
@@ -90,7 +91,6 @@ import {
   type PlaySceneLoad,
 } from "../services/play-physics";
 import {
-  documentIdToRevealForDiagnostic,
   navigateToSessionReportEntry,
   type SessionReportNavigationHost,
   type SessionReportNavigationResult,
@@ -122,6 +122,7 @@ import {
   type PlayOptions,
   type PlayRequestInputs,
   type PlayUnsavedPrompt,
+  readOnlyRefusal,
 } from "./play-context-hooks";
 import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 import { usePlayDebuggerDefaults } from "./use-play-debugger-defaults";
@@ -302,9 +303,14 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const [playBlockedOpen, setPlayBlockedOpen] = useState(false);
   const [blockedDiagnostics, setBlockedDiagnostics] = useState<Diagnostic[]>([]);
-  const [playFailure, setPlayFailure] = useState<{ simulating: boolean; reason: string } | null>(null);
+  /** A Play or Simulation that did not start: a refusal, or a preparation failure the Output Log would not show. */
+  const [playFailure, setPlayFailure] = useState<{ title: string; description?: string; reason: string } | null>(null);
   /** Required assets Play could not resolve: rows that go to what uses each one. Play cannot run past them. */
-  const [assetProblems, setAssetProblems] = useState<{ simulating: boolean; diagnostics: Diagnostic[] } | null>(null);
+  /**
+   * Problems that stop Play or Simulation with no Play Anyway: missing required assets, or compile errors stopping a
+   * Simulation. Outlives the session it stopped.
+   */
+  const [assetProblems, setAssetProblems] = useState<{ simulating: boolean; diagnostics: Diagnostic[]; description?: string } | null>(null);
   const [injectThrow, setInjectThrow] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportEntries, setReportEntries] = useState<SessionReportEntry[]>([]);
@@ -855,6 +861,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       const authoring = getAuthoringLock();
       if (authoring.readOnly) {
         appendLog(`${simulating ? "Simulation" : "Play"} did not start: ${authoring.reason}.`);
+        setPlayFailure({ title: `${simulating ? "Simulation" : "Play"} Could Not Start`, description: "The documents are read-only.",
+          reason: readOnlyRefusal(authoring.reason) });
         return;
       }
       // Read at call time (see playRequestInputsRef); shadows the render values.
@@ -869,6 +877,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       const simulationViewport = simulationTarget ? simulationViewports.current.get(simulationTarget.id) : undefined;
       if (simulating && (!simulationTarget || !simulationViewport)) {
         appendLog("Open a world Scene and its Scene Viewport to simulate.");
+        setPlayFailure({ title: "Simulation Could Not Start", description: "Simulation runs in an open Scene Viewport.",
+          reason: "Open a world Scene and its Scene Viewport, then press Simulate." });
         return;
       }
       if (!simulating && (
@@ -1078,7 +1088,10 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
 
         if (!inject && projectHasBlockingErrors(nextDiagnostics)) {
           if (simulating) {
+            // Simulation has no Play Anyway: the dialog lists what to fix.
             appendLog("Simulation could not start because the project has compile errors.");
+            setAssetProblems({ simulating, diagnostics: nextDiagnostics,
+              description: "Simulation runs only when every Class compiles. Fix these errors, then press Simulate again. Choose a row to go to it." });
             return;
           }
           pendingScriptsRef.current = nextScripts;
@@ -1109,7 +1122,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           const reason = error instanceof Error ? error.message : String(error);
           appendLog(`${failure}: ${reason}`);
           // With no Output Log window visible, the log line alone would go unseen.
-          if (!outputLogWindowVisible()) setPlayFailure({ simulating, reason });
+          if (!outputLogWindowVisible()) setPlayFailure({ title: simulating ? "Simulation Failed" : "Play Failed", reason });
         }
         setPrepareState(null);
         setScripts([]);
@@ -1485,7 +1498,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         ) : null}
         {playFailure ? (
           <PlayFailedDialog
-            title={playFailure.simulating ? "Simulation Failed" : "Play Failed"}
+            title={playFailure.title}
+            description={playFailure.description}
             reason={playFailure.reason}
             onClose={() => setPlayFailure(null)}
           />
@@ -1494,7 +1508,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           open={assetProblems !== null}
           diagnostics={assetProblems?.diagnostics ?? []}
           title={assetProblems?.simulating ? "Simulation Could Not Start" : "Play Could Not Start"}
-          description="Required assets are missing or cannot be read. Choose a row to go to what uses it."
+          description={assetProblems?.description ?? "Required assets are missing or cannot be read. Choose a row to go to what uses it."}
+          locationSources={reportLocationSources}
           onOpenChange={(open) => { if (!open) setAssetProblems(null); }}
           onNavigate={(d) => {
             setAssetProblems(null);
@@ -1506,6 +1521,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           diagnostics={blockedDiagnostics}
           title="Compile Errors"
           description="Fix errors before Play, or play anyway. Choose a row to go to it."
+          locationSources={reportLocationSources}
           onOpenChange={(open) => {
             setPlayBlockedOpen(open);
             if (!open && pendingScriptsRef.current) {
@@ -1514,15 +1530,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             }
           }}
           onNavigate={(d) => {
-            const revealId = documentIdToRevealForDiagnostic(
-              d,
-              getOpenDocuments().map((doc) => doc.id),
-            );
-            setFocusDiagnostic(d, revealId ?? undefined);
-            if (revealId) setActiveDocument(revealId);
             setPlayBlockedOpen(false);
             pendingScriptsRef.current = null;
             void sessionOwner.stop(sessionTicketRef.current ?? undefined);
+            // Opens the asset at the node, open or not, as a Compiler Results row of another asset does.
+            void openSessionSource({ ...d, assetGuid: d.assetGuid || parseDocumentId(d.graphId)?.path });
           }}
           onPlayAnyway={() => {
             setPlayBlockedOpen(false);
