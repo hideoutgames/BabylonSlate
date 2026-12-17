@@ -40,7 +40,7 @@ interface ScriptRuntimeOptions {
 interface ScriptRuntimeHost {
   world(): World;
   stopped(): boolean;
-  scriptHost(): Pick<ScriptHost, "replaceScripts" | "hooksFor" | "classTicks" | "invokeEvent" | "invokeGameShutdownEvent" | "bindInterfaceHandlers" | "scriptsFor" | "invokeEngineFunction" | "releaseObject" | "refreshPhysicsTickOwners">;
+  scriptHost(): Pick<ScriptHost, "replaceScripts" | "hooksFor" | "classTicks" | "objectTicks" | "invokeEvent" | "invokeGameShutdownEvent" | "bindInterfaceHandlers" | "scriptsFor" | "invokeEngineFunction" | "releaseObject" | "refreshPhysicsTickOwners">;
   /** The custom easing curves baked from the loaded Classes, by Class id: every load, empty when there are none. */
   customEasingCurvesBaked(curves: Record<string, number[]>): void;
   /** The Rich Text Decorators of the loaded Classes, by tag: every load, empty when there are none. */
@@ -262,7 +262,7 @@ export class ScriptRuntime {
         this.admission.runCreation(self, () => scripts().hooksFor(self.classId)?.onCreation?.(self));
       },
       onTick: (self, ctx) => this.admission.guardTick(scripts().hooksFor(self.classId), self, ctx),
-      ticks: (self) => scripts().classTicks(self.classId),
+      ticks: (self) => scripts().objectTicks(self, self.classId),
       onDestroyed: (self) => this.admission.runDestroyed(self, () => scripts().hooksFor(self.classId)?.onDestroyed?.(self)),
     };
   }

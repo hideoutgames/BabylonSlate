@@ -21,6 +21,12 @@ export interface CodeApiScope {
    * the object of the call in progress. Returns the unbind, or null when that call has no object.
    */
   bindGlobalEvent(guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
+  /**
+   * The `Engine.Input` bindings: `listener` runs every tick for the object of the call in progress, in its input phase
+   * (where a graph Class's input events run), as a call on that object with the tick's context. Returns the unbind, or
+   * null when that call has no object.
+   */
+  bindInput(listener: (ctx: ScriptContext) => unknown): (() => void) | null;
   /** The shared base class of engine base `classId`, whose prototype holds the engine members Code calls on `this`. */
   engineBase(classId: string): abstract new () => object;
 }
@@ -39,6 +45,8 @@ export interface CodeApiCalls {
   running(call: CodeApiCall): boolean;
   /** Binds `handler` for `call`'s object; null when it has none. */
   bindGlobalEvent?(call: CodeApiCall, guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
+  /** Binds `listener` to `call`'s object's input phase; null when it has none. */
+  bindInput?(call: CodeApiCall, listener: (ctx: ScriptContext) => unknown): (() => void) | null;
   /** The table's base class for an engine class (`CodeClassTable.engineBase`). */
   engineBase?(classId: string): abstract new () => object;
   /**
@@ -98,6 +106,11 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
       const call = current();
       if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
       return calls.bindGlobalEvent?.(call, guid, handler) ?? null;
+    },
+    bindInput(listener) {
+      const call = current();
+      if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
+      return calls.bindInput?.(call, listener) ?? null;
     },
     engineBase(classId) {
       if (!calls.engineBase) throw new Error("This script host has no engine base classes.");

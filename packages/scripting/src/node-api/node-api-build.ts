@@ -19,6 +19,7 @@ import type { PinType } from "../types";
 import { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";
 import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./node-api-variants";
 import { NODE_API_HANDWRITTEN } from "./node-api-handwritten";
+import { INPUT_EVENT_BINDINGS } from "./node-api-input";
 
 /** A parameter of a node function: a data input of its node, in pin order. */
 export interface NodeApiParam {
@@ -220,6 +221,8 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
   if (def.structuredFlow) return "Flow control: use if, switch, loops and await.";
   const execIn = pins.filter((pin) => pin.kind === "exec" && pin.direction === "in");
   const execOut = pins.filter((pin) => pin.kind === "exec" && pin.direction === "out");
+  const inputBinding = INPUT_EVENT_BINDINGS[def.id];
+  if (inputBinding) return `An input event: a Code class binds it with ${inputBinding}.`;
   if (execIn.length === 0 && execOut.length > 0) return "An event: a Code class reacts to it with a method.";
   if (execIn.length > 1) return "Several exec inputs: each starts something different.";
   const outs = execOut.map((pin) => pin.id).sort().join(",");
