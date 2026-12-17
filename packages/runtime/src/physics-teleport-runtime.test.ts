@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createActor, createDefaultSceneLayer, createDefaultSceneSettings } from "@haptic/core";
+import { createActor, createDefaultSceneLayer, createDefaultSceneSettings, UNITS_PER_METRE } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 
@@ -60,7 +60,8 @@ it("publishes gameplay pose writes to real Havok before a same-event query and p
     );
     await runtime.loadPhysics();
     const sync = runtime.getPhysicsSync()!;
-    sync.addImpulse(actor.guid, { x: 6, y: 0, z: 0 });
+    // 6 m/s on 1 kg, kept through the teleport: 10 cm in a 1/60 s step.
+    sync.addImpulse(actor.guid, { x: 6 * UNITS_PER_METRE, y: 0, z: 0 });
     runtime.invokeScriptEvent("Teleporter", "Teleport", actor);
     expect(runtime.getDiagnostics().entries()).toEqual([]);
     expect(actor.getVariable("immediateHit")).toBe(true);
@@ -68,7 +69,7 @@ it("publishes gameplay pose writes to real Havok before a same-event query and p
       sync.lineTrace({ x: 0, y: 2, z: 0 }, { x: 0, y: -2, z: 0 }).hit,
     ).toBe(false);
     sync.step(1 / 60, world);
-    expect(actor.transform.position.x).toBeCloseTo(8.1, 2);
+    expect(actor.transform.position.x).toBeCloseTo(8 + 0.1 * UNITS_PER_METRE, 1);
     expect(actor.transform.rotation.w).toBeCloseTo(1);
 
     runtime.invokeScriptEvent("Teleporter", "Reset", actor);

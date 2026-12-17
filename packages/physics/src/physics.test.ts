@@ -253,7 +253,11 @@ describe("@haptic/physics", () => {
       linearDamping: 0,
       angularDamping: 0,
       gravityScale: 1,
+      axisLocks: { positionX: false, positionY: false, positionZ: false, rotationX: false, rotationY: false, rotationZ: false },
     });
+    // Only `true` locks an axis.
+    expect(parseRigidBodyProperties({ lockPositionY: true, lockRotationZ: true, lockRotationX: "yes" }).axisLocks)
+      .toEqual({ positionX: false, positionY: true, positionZ: false, rotationX: false, rotationY: false, rotationZ: true });
     expect(parseColliderProperties({}, "3d").shape.kind).toBe("box");
     expect(parseColliderProperties({}, "2d").shape.kind).toBe("box2d");
     expect(parseColliderProperties({}, "3d").renderInGame).toBe(false);

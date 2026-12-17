@@ -1826,6 +1826,7 @@ export class PhysicsWorldSync {
       angularDamping: props.angularDamping,
       gravityScale: props.gravityScale,
       lockRotation,
+      axisLocks: props.axisLocks,
       transform: pose,
       reportContacts: this.claimContactReporting(actor),
     });

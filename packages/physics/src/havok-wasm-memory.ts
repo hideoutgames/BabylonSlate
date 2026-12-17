@@ -6,6 +6,7 @@ import type {
   Result,
   Vector3 as HavokVec3,
 } from "@babylonjs/havok";
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { PhysicsTransform, Quat, Vec3 } from "./types";
 
 /** Null native shape handle (detaches a body's shape in Havok 1.3.14). */
@@ -90,9 +91,9 @@ export function readBodyBufferTransform(
   floatIndex: number,
   out: PhysicsTransform,
 ): void {
-  out.position.x = heap[floatIndex + 12]!;
-  out.position.y = heap[floatIndex + 13]!;
-  out.position.z = heap[floatIndex + 14]!;
+  out.position.x = heap[floatIndex + 12]! / HAVOK_METRES_PER_UNIT;
+  out.position.y = heap[floatIndex + 13]! / HAVOK_METRES_PER_UNIT;
+  out.position.z = heap[floatIndex + 14]! / HAVOK_METRES_PER_UNIT;
   setRotationFromMatrix(out.rotation, heap, floatIndex);
 }
 
@@ -142,6 +143,36 @@ function setRotationFromMatrix(
   out.w = w / length;
 }
 
+/**
+ * Havok works in metres: its contact, penetration recovery and sleep tolerances are absolute and tuned for metres, so a
+ * centimetre world settles stacks badly and leaves overlapping bodies inside each other. Every length crossing the
+ * Havok boundary (positions, sizes, linear velocities, gravity, impulses, query distances) is scaled by this factor on
+ * the way in and divided by it on the way out; inertia scales by its square. Rotations, angular velocities,
+ * directions, masses, damping and materials cross unchanged.
+ */
+export const HAVOK_METRES_PER_UNIT = 1 / UNITS_PER_METRE;
+
+/** A world length in Havok metres. */
+export function toHavokLength(length: number): number {
+  return length * HAVOK_METRES_PER_UNIT;
+}
+
+/** A Havok length in world units. */
+export function fromHavokLength(length: number): number {
+  return length / HAVOK_METRES_PER_UNIT;
+}
+
+/** A world-unit vector that carries a length (point, offset, linear velocity, gravity, impulse) in Havok metres. */
+export function toHavokPoint(v: Vec3): HavokVec3 {
+  return [v.x * HAVOK_METRES_PER_UNIT, v.y * HAVOK_METRES_PER_UNIT, v.z * HAVOK_METRES_PER_UNIT];
+}
+
+/** A Havok vector that carries a length, in world units. */
+export function fromHavokPoint(v: readonly number[]): Vec3 {
+  return { x: v[0]! / HAVOK_METRES_PER_UNIT, y: v[1]! / HAVOK_METRES_PER_UNIT, z: v[2]! / HAVOK_METRES_PER_UNIT };
+}
+
+/** A unitless vector (direction, normal, axis, angular velocity), passed unchanged. */
 export function toHavokVec3(v: Vec3): HavokVec3 {
   return [v.x, v.y, v.z];
 }

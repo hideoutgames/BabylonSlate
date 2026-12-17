@@ -23,7 +23,11 @@ import {
   checked,
   checkedValue,
   conjugateQuat,
+  fromHavokLength,
+  fromHavokPoint,
   IDENTITY_HAVOK_QUAT,
+  toHavokLength,
+  toHavokPoint,
   vec3Cross,
   vec3Dot,
 } from "./havok-wasm-memory";
@@ -51,11 +55,6 @@ const MIN_CHARACTER_SOLVE_DT = 1e-3;
 /** Share of the relative approach speed a push removes, and the penetration recovery rate (Babylon's controller). */
 const PUSH_DAMP_FACTOR = 0.9;
 const PUSH_RECOVERY_TAU = 0.4;
-/**
- * Babylon's angular push term multiplies inertia (mass · length²) by the squared contact arm, so it is tuned for
- * metres; dividing by this keeps a push the same at centimetre scale.
- */
-const PUSH_ANGULAR_SCALE = UNITS_PER_METRE ** 4;
 
 /** A dynamic body the character touched during one solve, pushed once the solve ends. */
 type CharacterContact = {
@@ -159,7 +158,7 @@ export class HavokCharacters {
     const halfSegment = height / 2 - radius;
     const shape = checkedValue(
       this.host.havok,
-      this.host.havok.HP_Shape_CreateCapsule([0, halfSegment, 0], [0, -halfSegment, 0], radius),
+      this.host.havok.HP_Shape_CreateCapsule([0, toHavokLength(halfSegment), 0], [0, -toHavokLength(halfSegment), 0], toHavokLength(radius)),
       "character capsule creation",
     );
     this.characters.set(desc.id, {
@@ -284,14 +283,14 @@ export class HavokCharacters {
 
       // 1. Depenetration: resolve any existing overlap within `keepDistance`.
       for (let depen = 0; depen < 3; depen++) {
-        scratchPos[0] = posX; scratchPos[1] = posY; scratchPos[2] = posZ;
+        scratchPos[0] = toHavokLength(posX); scratchPos[1] = toHavokLength(posY); scratchPos[2] = toHavokLength(posZ);
         checked(
           havok,
           havok.HP_World_ShapeProximityWithCollector(worldId, this.proximityCollector, [
             character.shape,
             scratchPos,
             IDENTITY_HAVOK_QUAT,
-            keepDistance,
+            toHavokLength(keepDistance),
             false,
             body.hpBodyId,
           ]),
@@ -306,11 +305,12 @@ export class HavokCharacters {
         let deepestDist = keepDistance;
         let pushNx = 0, pushNy = 0, pushNz = 0;
         for (let i = 0; i < hits; i++) {
-          const [dist, , hitWorld] = checkedValue(
+          const [havokDist, , hitWorld] = checkedValue(
             havok,
             havok.HP_QueryCollector_GetShapeProximityResult(this.proximityCollector, i),
             "character depenetration result",
           );
+          const dist = fromHavokLength(havokDist);
           if (depen === 0) this.recordDynamicContact(touched, hitWorld, dist);
           if (dist < deepestDist) {
             deepestDist = dist;
@@ -337,8 +337,8 @@ export class HavokCharacters {
         const len = Math.hypot(remX, remY, remZ);
         if (len <= MOVE_EPS) break;
 
-        scratchPos[0] = posX; scratchPos[1] = posY; scratchPos[2] = posZ;
-        scratchEnd[0] = posX + remX; scratchEnd[1] = posY + remY; scratchEnd[2] = posZ + remZ;
+        scratchPos[0] = toHavokLength(posX); scratchPos[1] = toHavokLength(posY); scratchPos[2] = toHavokLength(posZ);
+        scratchEnd[0] = toHavokLength(posX + remX); scratchEnd[1] = toHavokLength(posY + remY); scratchEnd[2] = toHavokLength(posZ + remZ);
         checked(
           havok,
           havok.HP_World_ShapeCastWithCollector(worldId, this.castCollector, [
@@ -486,8 +486,8 @@ export class HavokCharacters {
           const castDist = needsSupportCast && needsSnapCast
             ? Math.max(supportDist, snapCastDist)
             : needsSnapCast ? snapCastDist : supportDist;
-          scratchPos[0] = posX; scratchPos[1] = posY; scratchPos[2] = posZ;
-          scratchEnd[0] = posX; scratchEnd[1] = posY - castDist; scratchEnd[2] = posZ;
+          scratchPos[0] = toHavokLength(posX); scratchPos[1] = toHavokLength(posY); scratchPos[2] = toHavokLength(posZ);
+          scratchEnd[0] = toHavokLength(posX); scratchEnd[1] = toHavokLength(posY - castDist); scratchEnd[2] = toHavokLength(posZ);
           checked(
             havok,
             havok.HP_World_ShapeCastWithCollector(worldId, this.castCollector, [
@@ -592,7 +592,7 @@ export class HavokCharacters {
     for (const contact of touched) if (contact.bodyId[0] === hpBodyId[0]) return;
     touched.push({
       bodyId: hpBodyId,
-      position: { x: point[3][0], y: point[3][1], z: point[3][2] },
+      position: fromHavokPoint(point[3]),
       normal: { x: point[4][0], y: point[4][1], z: point[4][2] },
       distance: Number.isFinite(distance) ? distance : 0,
     });
@@ -605,8 +605,9 @@ export class HavokCharacters {
    * infinitely strong, so it pushes a body of any mass to the same speed; mass only scales the impulse. As in Babylon,
    * the angular term weights the contact arm by Havok's unit-mass inertia in the inertia frame, measured in metres.
    */
-  private pushDynamicBodies(touched: readonly CharacterContact[], vx: number, vy: number, vz: number, dt: number): void {
+  private pushDynamicBodies(touched: readonly CharacterContact[], unitVx: number, unitVy: number, unitVz: number, dt: number): void {
     const havok = this.host.havok;
+    const vx = toHavokLength(unitVx), vy = toHavokLength(unitVy), vz = toHavokLength(unitVz);
     for (const contact of touched) {
       const bodyId = this.host.bodyIdByHpId.get(Number(contact.bodyId[0]));
       const record = bodyId === undefined ? undefined : this.host.bodies.get(bodyId);
@@ -617,10 +618,11 @@ export class HavokCharacters {
         "character push mass properties",
       );
       if (!(mass > 0)) continue;
+      // In Havok metres throughout, as Babylon's controller works.
       const com = rotateQuatVec(record.pose.rotation, { x: centerOfMass[0], y: centerOfMass[1], z: centerOfMass[2] });
-      const rx = contact.position.x - record.pose.position.x - com.x;
-      const ry = contact.position.y - record.pose.position.y - com.y;
-      const rz = contact.position.z - record.pose.position.z - com.z;
+      const rx = toHavokLength(contact.position.x - record.pose.position.x) - com.x;
+      const ry = toHavokLength(contact.position.y - record.pose.position.y) - com.y;
+      const rz = toHavokLength(contact.position.z - record.pose.position.z) - com.z;
       const [lx, ly, lz] = checkedValue(havok, havok.HP_Body_GetLinearVelocity(record.hpBodyId), "character push velocity");
       const [ax, ay, az] = checkedValue(havok, havok.HP_Body_GetAngularVelocity(record.hpBodyId), "character push spin");
       const n = contact.normal;
@@ -628,20 +630,20 @@ export class HavokCharacters {
       const approach =
         (lx + ay * rz - az * ry - vx) * n.x + (ly + az * rx - ax * rz - vy) * n.y + (lz + ax * ry - ay * rx - vz) * n.z;
       let deltaVelocity = -approach * PUSH_DAMP_FACTOR;
-      if (contact.distance < 0) deltaVelocity += (contact.distance * PUSH_RECOVERY_TAU) / dt;
+      if (contact.distance < 0) deltaVelocity += (toHavokLength(contact.distance) * PUSH_RECOVERY_TAU) / dt;
       if (deltaVelocity >= 0) continue;
       const arm = rotateQuatVec(
         conjugateQuat({ x: inertiaOrientation[0], y: inertiaOrientation[1], z: inertiaOrientation[2], w: inertiaOrientation[3] }),
         vec3Cross({ x: rx, y: ry, z: rz }, n),
       );
       const inverseMass = 1 / mass +
-        (inertia[0] * arm.x * arm.x + inertia[1] * arm.y * arm.y + inertia[2] * arm.z * arm.z) / PUSH_ANGULAR_SCALE;
+        (inertia[0] * arm.x * arm.x + inertia[1] * arm.y * arm.y + inertia[2] * arm.z * arm.z);
       const impulse = deltaVelocity / inverseMass;
       checked(
         havok,
         havok.HP_Body_ApplyImpulse(
           record.hpBodyId,
-          [contact.position.x, contact.position.y, contact.position.z],
+          toHavokPoint(contact.position),
           [n.x * impulse, n.y * impulse, n.z * impulse],
         ),
         "character push impulse",

@@ -6,7 +6,7 @@ import type { ScriptHostServices } from "./script-host-services";
 
 type PhysicsMemberKey =
   | "physicsVelocity" | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType"
-  | "setActorCollisionEnabled" | "isActorCollisionEnabled";
+  | "setActorCollisionEnabled" | "isActorCollisionEnabled" | "setAxisLocks" | "getAxisLocks";
 
 const DEGREES = 180 / Math.PI;
 const ZERO = (): Vec3 => ({ x: 0, y: 0, z: 0 });
@@ -94,6 +94,28 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
       const body = liveActor(actor)?.components.find((component) => component.classId === "RigidBodyComponent" && !component.destroyed);
       const value = body?.getVariable("motionType");
       return Object.keys(MOTION_TYPES).find((member) => MOTION_TYPES[member] === value) ?? "Static";
+    },
+    setAxisLocks: (actor, group, x, y, z) => {
+      const body = liveActor(actor)?.components.find((component) => component.classId === "RigidBodyComponent" && !component.destroyed);
+      if (!body) return;
+      const prefix = group === "rotation" ? "lockRotation" : "lockPosition";
+      let changed = false;
+      for (const [axis, value] of [["X", x], ["Y", y], ["Z", z]] as const) {
+        const key = `${prefix}${axis}`;
+        if ((body.getVariable(key) === true) === (value === true)) continue;
+        body.setVariable(key, value === true);
+        changed = true;
+      }
+      if (changed) services.refreshComponent?.(body, prefix);
+    },
+    getAxisLocks: (actor, group) => {
+      const body = liveActor(actor)?.components.find((component) => component.classId === "RigidBodyComponent" && !component.destroyed);
+      const prefix = group === "rotation" ? "lockRotation" : "lockPosition";
+      return {
+        x: body?.getVariable(`${prefix}X`) === true,
+        y: body?.getVariable(`${prefix}Y`) === true,
+        z: body?.getVariable(`${prefix}Z`) === true,
+      };
     },
     setActorCollisionEnabled: (actor, enabled) => {
       const target = liveActor(actor);
