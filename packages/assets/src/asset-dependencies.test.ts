@@ -281,6 +281,30 @@ describe("typed asset dependencies", () => {
     expect(child.dependencies).toEqual(["door-code"]);
   });
 
+  it("requires the project classes a Code source names as values, by a Code class's declared name or a graph Class's id", () => {
+    const source = [
+      "export default class Spawner extends Actor {",
+      "  override async beginPlay() {",
+      "    await Engine.Actor.spawnActor(Minion);",
+      "    Engine.Casting.castToObject(this.self, Door);",
+      "    this.log(\"Shared\", this.Plain, Spawner);",
+      "  }",
+      "}",
+    ].join("\n");
+    const metadata = collectAssetDependencyMetadata("Code", { source }, {
+      parentClass: "Actor",
+      classes: [
+        { guid: "minion-code", classId: "Minion_Code", codeClassName: "Minion" },
+        { guid: "door-class", classId: "Door" },
+        // A name two classes have binds to neither; a member (`this.Plain`), a string and the class itself are no value.
+        { guid: "shared-a", classId: "Shared" }, { guid: "shared-b", classId: "Other", codeClassName: "Shared" },
+        { guid: "plain", classId: "Plain" }, { guid: "spawner", classId: "Spawner" },
+      ],
+    });
+    expect(metadata.dependencies).toEqual(["door-class", "minion-code"]);
+    expect(metadata.requiredDependencies).toEqual(["door-class", "minion-code"]);
+  });
+
   it("loads the Material picked on a Register or Unregister post-processing node with its owner", () => {
     for (const type of ["scene.registerPostProcess", "scene-layer.registerPostProcess"]) {
       const metadata = collectAssetDependencyMetadata("Class", {

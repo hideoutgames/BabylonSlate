@@ -235,7 +235,7 @@ export default class Door extends Actor {
 - **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
 - **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is a warning. In the method, `super.<name>(…)` runs the engine's, as for any parent's method ([auto-complete](#override-with-auto-complete) writes it). A field with an inherited member's name is also reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
 - They work in every method, after an `await` and in a Global Event handler, as the engine functions do. In a constructor there is no call in progress yet, so they throw.
-- They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind, so `other.getActorLocation()` also works on another class's Actor. Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
+- They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind. While your code runs, another object of that kind has them too: `other.getActorLocation()` works on any Actor you hold ([Other objects](#other-objects)). Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
 
 ## Calling engine functions
 
@@ -435,9 +435,48 @@ async openSlowly(seconds: number): Promise<number> {
 - If the object running the graph is destroyed while the method waits, the graph stops there, as it does at a **Delay**.
 - A child that overrides an `async` method with one that is not `async` still works: the graph goes on at once. One that makes an inherited method `async` is waited for too.
 - Engine methods such as `beginPlay` or `tick` can be `async` as well, but Haptic does not wait for them: it starts each one and goes on, so `tick` runs every frame even while an earlier one still waits. A BT Task's `activate` and `tick` are the exception: the task finishes when the method does.
-- Code calling Code is ordinary JavaScript: use `await` as usual.
+- Code calling another object's method calls it on the object ([Other objects](#other-objects)); an `async` one returns a Promise to `await`.
 
 Graphs see the members of an open Code asset as you type them, as they do an open graph Class's; a closed Code asset's members are the ones it was last saved with.
+
+## Other objects
+
+A reference to another object, such as the actor `Engine.Actor.spawnActor` gives you, is the object itself. While your code runs it also has that object's members, so you call and read them on the reference:
+
+```ts
+export default class Spawner extends Actor {
+  override async beginPlay() {
+    const minion = await Engine.Actor.spawnActor(Minion);
+    minion.hurt(3);
+    minion.health -= 1;
+    this.log(minion.health, minion.getActorLocation());
+    const door = Engine.Casting.castToObject(Engine.Actor.getActorOfClass(Door), Door);
+    door?.openBy(90);
+  }
+}
+```
+
+Here `Minion` is a Code class with a `health` field and a `hurt` method, and `Door` a graph Class with an **Open By** function.
+
+- **What it has**: the public methods and fields of its Code class and the Code classes that class extends; the functions and variables of its graph Class, by their names in camelCase (**Open By** is `openBy(…)`, **Is Open** is `isOpen`); and the [members you inherit](#members-you-inherit) that a Code class of its kind has on `this` and your project's Code uses, such as `getActorLocation()`.
+- **Calls run on that object**: inside `minion.hurt(3)`, `this.self`, `this.ctx` and the engine functions act on the minion, as when a graph calls **Hurt** on it. When the call returns, yours act on your object again, also after an `await`. A child class's override runs, as in any JavaScript.
+- **A graph function** takes its inputs in the order the function shows them. It returns its one output, an object with a field per output when it has several (named in camelCase), or nothing. One that waits, such as one with a **Delay**, returns a Promise: `await door.openSlowly(2)`.
+- **Fields and variables** read and write the object's variable, as **Get** and **Set** do in a graph, so graphs and the **Inspector** see the same value.
+- **The reference stays the object**: store it in a field, pass it to graphs and engine functions, and compare it with `===`. Nothing is copied.
+- **A member the object does not have** is `undefined`, so `typeof other.hurt === "function"` tells you whether it has one. Methods and fields whose names start with `_` or `#`, getters and setters, static members and fields without a starting value are private to the class.
+- **Errors**: an error in the other object's method is thrown to your code, as in any JavaScript call: catch it with `try`, or it is reported once, with the Code asset and line where it was thrown. An error in a graph function is reported as a graph's is, and the call returns nothing.
+- **Destroyed objects** behave as they do for a graph's **Call**: an actor that **Destroy Actor** removes finishes at the end of the frame and answers calls until then; a call on an object whose destruction has finished is reported and returns `undefined`.
+- **Only while your code runs**: in its methods, after an `await` and in a Global Event handler. In a constructor, a timer or a promise callback you keep for later, there is no call in progress, and the members read as `undefined`.
+- **Names the engine uses**: a member named like one every engine object of that kind already has, such as `owner`, `transform`, `spawnOrder` or `getVariable`, is the engine's on the reference, so other objects cannot reach yours. Haptic reports such a public field or method of your class as a warning; graphs, the **Inspector** and the class's own code still reach it.
+
+### Classes as values
+
+A project class's name is a value in Code: the class, as a class pin holds it and `Engine.Assets.loadAsset<Class>` gives it. Pass it wherever an engine function takes a class, such as `Engine.Actor.spawnActor(Minion)`, `Engine.Actor.getAllActorsOfClass(Minion)` or `Engine.Casting.castToObject(other, Minion)`. A Code class is named by the name after its `class` keyword, a graph Class by its name in the **Content Browser** (`Door`; a name with spaces has underscores, `Front_Door`).
+
+- A class named this way is part of your class, as a `loadAsset` reference is: it loads with it in Play and is packed into exported games.
+- A name two classes have, a name your source declares itself (a variable, a parameter or your own class) and your class's Parent are not class values. The Parent's name is its JavaScript class, for `extends` and `super`.
+- The value is the class itself, not a JavaScript class: `other instanceof Minion` does not work, and is reported as a warning. Use `Engine.Casting.castToObject(other, Minion)`, which returns the object or None.
+- In an [external editor](#edit-in-an-external-editor), the result of `spawnActor`, `castToObject` and the other functions that take a class has the type of the class you pass, so `minion.hurt(1)` and `door.openBy(90)` are checked there.
 
 ## Extend it with a graph Class
 
@@ -456,7 +495,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
 - If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), and the Code classes of your project and its enabled plugins, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, and your graph Classes with their functions and variables as [other objects](#other-objects) have them, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets, or your graph Classes' functions and variables, change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects
