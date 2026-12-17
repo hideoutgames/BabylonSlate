@@ -24,6 +24,7 @@ import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
 import { clearAutoDisabledOnWiredNodes } from "./graph-node-states";
 import { codeHeaderMeta } from "./code-compile";
+import { codeEngineBaseOf } from "./code-members";
 import { loadedCodeTools } from "./code-tools";
 import {
   animGraphMembersFromVariables,
@@ -209,10 +210,11 @@ function openCodeHeaderGraph(content: unknown): SerializedGraph | null {
   const tools = loadedCodeTools();
   if (!tools) return null;
   const payload = normalizeCodeAsset(content);
-  // Members do not depend on the Parent; the name only checks `extends`.
+  // The name only checks `extends`. An engine Parent decides which component event names are its members; a Code
+  // Parent is not known here, so its class's ones stay functions until it is saved.
   const analysis = tools.analyze(payload.source, "");
   if (!analysis.className) return null;
-  return classGraphFromHeaderPayload(codeHeaderMeta(analysis, payload) as unknown as Record<string, unknown>);
+  return classGraphFromHeaderPayload(codeHeaderMeta(analysis, payload, codeEngineBaseOf(analysis.extendsName || "Object")) as unknown as Record<string, unknown>);
 }
 
 /** Open Class and Code documents' graphs by class id, in tab order. */

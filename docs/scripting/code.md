@@ -68,8 +68,8 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 
 | Parent | New asset | Also available |
 | --- | --- | --- |
-| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)` |
-| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)` |
+| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)` and the [component events](#component-events) |
+| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)` and the [component events](#component-events) |
 | Scene Layer Actor Switcher | As Scene Layer Actor | Also `sceneLayerActorSwitching(previousActor, currentActor, previousIndex: number, index: number)` and `sceneLayerActorSwitched(…)` with the same parameters |
 | Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)` |
 | Scene Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `sceneLoaded(sceneName: string)`, `streamedSceneLoaded(streamingActor, scene)`, `streamedSceneUnloaded(streamingActor, scene)`, `sceneLayerAdded(sceneLayer)`, `sceneLayerRemoved(sceneLayer)`, `sceneActorSpawned(actor)`, `sceneActorDestroyed(actor)` |
@@ -95,6 +95,52 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 - `physicsTick` runs before every physics step, as [**Event Physics Tick**](class/event-physics-tick.md) does, with the step's length as `deltaSeconds`; `this.tickEnabled` and `this.tickInterval` do not apply to it. Only a class that writes it runs it, marked `override` like any other.
 
 The constructor and methods are written only when the asset is created. Changing `extends` later changes nothing else.
+
+## Component events
+
+An Actor class reacts to the events of its components with methods, as a graph Class does with an event node on a component (**Event On Begin Overlap**, **Event On Click** and the rest). Each method runs for any component of the actor that sends the event, and its last parameter is that component:
+
+```ts
+export default class Sensor extends Actor {
+  override beginOverlap(instigator: Actor, component: ActorComponent) {
+    super.beginOverlap(instigator, component);
+    this.log(Engine.Object.getDisplayName(instigator), "entered", Engine.Object.getDisplayName(component));
+  }
+
+  override hit(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent) {
+    this.log("hit by", Engine.Object.getDisplayName(otherActor));
+  }
+
+  override click(component: ActorComponent | null) {
+    this.log("clicked", component === null ? "the actor" : Engine.Object.getDisplayName(component));
+  }
+}
+```
+
+| Method | Parameters before `component` | Sent by |
+| --- | --- | --- |
+| `hit` | `hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3` | Collider |
+| `beginOverlap`, `endOverlap` | `instigator: Actor` | Collider |
+| `movementStarted`, `movementStopped`, `movementJumped`, `movementLeftGround`, `movementLanded` | `velocity: Vector3, speed: number` | Movement |
+| `textChanged` | `text: string` | Text 3D, 2D Text, 2D Rich Text |
+| `letterShown` | `index: number, character: string` | 2D Rich Text |
+| `appearFinished`, `disappearFinished` | none | 2D Rich Text |
+| `audioFinished` | none | Audio |
+| `particlesFinished` | `reason: ParticlesFinishedReason` | Particle |
+| `mouseEnter`, `mouseLeave`, `click`, `pressStart`, `pressEnd` | none; `component` is `ActorComponent \| null` | 2D Button, or the Scene Layer actor itself |
+| `focusEnter`, `focusLeave`, `focusActivate` | none | 2D Button, 2D Focus Target and the 2D controls that take focus |
+| `uiValueChanged` | `value: number` | 2D Slider, 2D Numeric Input, 2D Progress Bar |
+| `uiRangeChanged` | `lowerValue: number, upperValue: number` | 2D Range Slider |
+| `uiCheckedChanged` | `checked: boolean` | 2D Checkbox, 2D Radio Button, 2D Toggle |
+| `uiTextChanged`, `uiTextSubmitted` | `text: string` | 2D Text Input |
+| `uiSelectionChanged` | `index: number, value: string` | 2D Dropdown |
+
+- The parameters are the values the event node gives, in the order the node shows them. To tell components apart, compare `component` with one you hold, or read its name with `Engine.Object.getDisplayName(component)`.
+- They run when the graph event would, with the same values: not at all while the actor's **Generate Hit Events** or **Generate Overlap Events** is off, and never after the actor is destroyed. A component that is gone by then is passed as `null`.
+- A pointer on a Scene Layer actor with several 2D Buttons that does not say which one reaches the actor itself, as it reaches an event node set to no component in a graph: `mouseEnter`, `mouseLeave`, `click`, `pressStart` and `pressEnd` then run with `component` `null`, on the actor's own class only.
+- An Actor Component class (and a [Code Component](../components/code-component.md)) has the same methods: they run for the events of the components of the actor it is on, with `this.self` the component and `this.owner` the actor. The actor's own method runs first, then each component's, in the actor's component order.
+- None is in a new asset; [auto-complete](#override-with-auto-complete) writes them. `super.<method>(…)` runs the parent class's, and does nothing for an engine Parent.
+- These names are only events on an Actor or an Actor Component. On any other Parent, such as the Game Instance, a method called `click` or `hit` is an ordinary function graphs can call.
 
 ## Debug Commands
 
@@ -125,7 +171,7 @@ export default class Heal extends DebugCommand {
 
 Haptic checks the class against the parent its `extends` names every time it compiles, so problems appear in the list under the code (and as underlines in it) as soon as you change it, and go away when you fix them or change it back:
 
-- A method named after an event or function of another engine base, which this Parent never calls, is an error, such as **Game Instance has no Begin Play; it will never run.** Rename it, or delete it.
+- A method named after an event or function of another engine base, which this Parent never calls, is an error, such as **Game Instance has no Begin Play; it will never run.** Rename it, or delete it. The [component events](#component-events) are the exception: on another Parent their names are ordinary functions, and only `override` on one is an error (**Game Instance has no Begin Overlap.**).
 - `super.<method>()` where no parent has that method is an error at the call, such as **Game Instance has no Begin Play.**
 - An override that takes more required parameters than Haptic passes is a warning: the extra parameters are always `undefined`.
 
@@ -189,7 +235,7 @@ export default class Door extends Actor {
 - **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
 - **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is a warning. In the method, `super.<name>(…)` runs the engine's, as for any parent's method ([auto-complete](#override-with-auto-complete) writes it). A field with an inherited member's name is also reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
 - They work in every method, after an `await` and in a Global Event handler, as the engine functions do. In a constructor there is no call in progress yet, so they throw.
-- They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind, so `other.getActorLocation()` also works on another class's Actor. Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
+- They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind. While your code runs, another object of that kind has them too: `other.getActorLocation()` works on any Actor you hold ([Other objects](#other-objects)). Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
 
 ## Calling engine functions
 
@@ -210,7 +256,7 @@ override async beginPlay() {
 - **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `{ hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success. [Cast To](class/cast-to.md) ends in **Success** or **Failed** and returns its **Result** either way, which is None when the cast fails.
 - **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
 - **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it; it returns a changed copy, as the node does.
-- **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: `Engine.Math.add({ x: 1, y: 2 }, 3)`.
+- **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: two numbers give a number, two vectors of one size that size, and a vector with a number (on either side) that vector, so `Engine.Math.add({ x: 1, y: 2 }, 3)` is a Vector2 and `Engine.Math.add(1, 2)` a number. Your code editor knows which.
 - **Tags** functions take and return Tags as graphs hold them, such as a Tag variable's value, and know your project's Tags: `Engine.Tags.matchesTag(this.team, this.enemyTag)`.
 - **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
 - Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
@@ -305,7 +351,7 @@ label = "Door";
 spawnPoint = { x: 0, y: 1, z: 0 };
 ```
 
-- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**). Its type comes from the annotation or the value: `number` is Float, `string` String, `boolean` Bool, and `{ x, y, z }` a Vector3. Anything else is a Wildcard.
+- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**), with the type a graph Class's variable of the same type has (see [Types of variables and pins](#types-of-variables-and-pins)).
 - The starting value in the code is the default for every object of the class. A placed actor's or a [Code Component](../components/code-component.md)'s own value in the scene's **Inspector** replaces it for that one (**Reset** returns to the code's value), and a graph's **Set** changes it for one object.
 - Only field declarations are variables. Values you assign to `this.something` in the constructor or a method are the object's own state, not variables graphs or the **Inspector** see.
 - Fields whose name starts with `_` or `#`, and fields without a starting value, are private to the code.
@@ -321,7 +367,28 @@ openBy(degrees: number): number {
 }
 ```
 
-A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins; without one a pin is a Wildcard.
+A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins as the table below says; without one a pin is a Wildcard. A graph function's Map pins are always keyed by String, so a `Map` parameter or result whose key is not a `string` is a Wildcard pin.
+
+### Types of variables and pins
+
+A field's type comes from its annotation, else from a `new Map<K, V>()` or `new Array<T>()` starting value, else from the starting value itself. A parameter's or result's comes from its annotation.
+
+| You write | Graphs see |
+| --- | --- |
+| `number`, `string`, `boolean` | Float, String, Bool |
+| `Vector2`, `Vector3`, `Vector4`, `Rotator`, `Color`, `PaletteColor`, `Transform` | The value type of that name (`Vector` is a Vector3) |
+| `Actor`, `ActorComponent` or another engine class; a Code class or graph Class of the project | An object reference of that class |
+| `Class` | A class reference |
+| `Texture`, `Material`, `Audio` or another asset type | An asset reference of that type |
+| The name of an Enum or Structure asset | That Enum or Structure |
+| `T[]`, `readonly T[]`, `Array<T>` | An Array of `T` |
+| `Map<K, V>` | A Map from `K` to `V` |
+| `T \| null` | `T` |
+| A starting value with no annotation: `3`, `"a"`, `true`, `{ x, y }`, `{ x, y, z }`, `{ pitch, yaw, roll }` | Float, String, Bool, Vector2, Vector3, Rotator |
+| `[1, 2]`, `["a"]`, `new Map([["a", 1]])` with no annotation | An Array or Map of the one type every element (and every key) has |
+| Anything else: another name, a union, an Array of Arrays, an empty `[]` or `new Map()` with no annotation | Wildcard |
+
+A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`) is worked out for each object when it starts, and its type still comes from the annotation.
 
 ### Async methods
 
@@ -341,17 +408,58 @@ async openSlowly(seconds: number): Promise<number> {
 - If the object running the graph is destroyed while the method waits, the graph stops there, as it does at a **Delay**.
 - A child that overrides an `async` method with one that is not `async` still works: the graph goes on at once. One that makes an inherited method `async` is waited for too.
 - Engine methods such as `beginPlay` or `tick` can be `async` as well, but Haptic does not wait for them: it starts each one and goes on, so `tick` runs every frame even while an earlier one still waits. A BT Task's `activate` and `tick` are the exception: the task finishes when the method does.
-- Code calling Code is ordinary JavaScript: use `await` as usual.
+- Code calling another object's method calls it on the object ([Other objects](#other-objects)); an `async` one returns a Promise to `await`.
 
 Graphs see the members of an open Code asset as you type them, as they do an open graph Class's; a closed Code asset's members are the ones it was last saved with.
+
+## Other objects
+
+A reference to another object, such as the actor `Engine.Actor.spawnActor` gives you, is the object itself. While your code runs it also has that object's members, so you call and read them on the reference:
+
+```ts
+export default class Spawner extends Actor {
+  override async beginPlay() {
+    const minion = await Engine.Actor.spawnActor(Minion);
+    minion.hurt(3);
+    minion.health -= 1;
+    this.log(minion.health, minion.getActorLocation());
+    const door = Engine.Casting.castToObject(Engine.Actor.getActorOfClass(Door), Door);
+    door?.openBy(90);
+  }
+}
+```
+
+Here `Minion` is a Code class with a `health` field and a `hurt` method, and `Door` a graph Class with an **Open By** function.
+
+- **What it has**: the public methods and fields of its Code class and the Code classes that class extends; the functions and variables of its graph Class, by their names in camelCase (**Open By** is `openBy(…)`, **Is Open** is `isOpen`); and the [members you inherit](#members-you-inherit) that a Code class of its kind has on `this` and your project's Code uses, such as `getActorLocation()`.
+- **Calls run on that object**: inside `minion.hurt(3)`, `this.self`, `this.ctx` and the engine functions act on the minion, as when a graph calls **Hurt** on it. When the call returns, yours act on your object again, also after an `await`. A child class's override runs, as in any JavaScript.
+- **A graph function** takes its inputs in the order the function shows them. It returns its one output, an object with a field per output when it has several (named in camelCase), or nothing. One that waits, such as one with a **Delay**, returns a Promise: `await door.openSlowly(2)`.
+- **Fields and variables** read and write the object's variable, as **Get** and **Set** do in a graph, so graphs and the **Inspector** see the same value.
+- **The reference stays the object**: store it in a field, pass it to graphs and engine functions, and compare it with `===`. Nothing is copied.
+- **A member the object does not have** is `undefined`, so `typeof other.hurt === "function"` tells you whether it has one. Methods and fields whose names start with `_` or `#`, getters and setters, static members and fields without a starting value are private to the class.
+- **Errors**: an error in the other object's method is thrown to your code, as in any JavaScript call: catch it with `try`, or it is reported once, with the Code asset and line where it was thrown. An error in a graph function is reported as a graph's is, and the call returns nothing.
+- **Destroyed objects** behave as they do for a graph's **Call**: an actor that **Destroy Actor** removes finishes at the end of the frame and answers calls until then; a call on an object whose destruction has finished is reported and returns `undefined`.
+- **Only while your code runs**: in its methods, after an `await` and in a Global Event handler. In a constructor, a timer or a promise callback you keep for later, there is no call in progress, and the members read as `undefined`.
+- **Names the engine uses**: a member named like one every engine object of that kind already has, such as `owner`, `transform`, `spawnOrder` or `getVariable`, is the engine's on the reference, so other objects cannot reach yours. Haptic reports such a public field or method of your class as a warning; graphs, the **Inspector** and the class's own code still reach it.
+
+### Classes as values
+
+A project class's name is a value in Code: the class, as a class pin holds it and `Engine.Assets.loadAsset<Class>` gives it. Pass it wherever an engine function takes a class, such as `Engine.Actor.spawnActor(Minion)`, `Engine.Actor.getAllActorsOfClass(Minion)` or `Engine.Casting.castToObject(other, Minion)`. A Code class is named by the name after its `class` keyword, a graph Class by its name in the **Content Browser** (`Door`; a name with spaces has underscores, `Front_Door`).
+
+- A class named this way is part of your class, as a `loadAsset` reference is: it loads with it in Play and is packed into exported games.
+- A name two classes have, a name your source declares itself (a variable, a parameter or your own class) and your class's Parent are not class values. The Parent's name is its JavaScript class, for `extends` and `super`.
+- The value is the class itself, not a JavaScript class: `other instanceof Minion` does not work, and is reported as a warning. Use `Engine.Casting.castToObject(other, Minion)`, which returns the object or None.
+- In an [external editor](#edit-in-an-external-editor), the result of `spawnActor`, `castToObject` and the other functions that take a class has the type of the class you pass, so `minion.hurt(1)` and `door.openBy(90)` are checked there.
 
 ## Extend it with a graph Class
 
 A graph [Class](classes.md) can choose a Code asset as its **Parent Class**. It inherits the Code class's functions and variables, and its events' **Call Parent** runs the Code class's method for that event. The other way round is not possible: a Code asset extends only engine bases and other Code assets.
 
+A Code parent's [component event](#component-events) methods run for the graph Class too, as a parent graph Class's events on its components do. An event node the graph Class puts on one of its components replaces the parent's method for that component only; the method still runs for the others. As for a parent graph Class's events on components, **Call Parent** on such an event node does not run it.
+
 ## Types
 
-Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line you wrote, and the **Session Report** opens the Code asset at that line. Packaged games carry only the JavaScript.
+Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Packaged games carry only the JavaScript.
 
 ## Edit in an external editor
 
@@ -360,7 +468,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
 - If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function, `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), and the Code classes of your project and its enabled plugins, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, and your graph Classes with their functions and variables as [other objects](#other-objects) have them, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets, or your graph Classes' functions and variables, change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects

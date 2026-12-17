@@ -189,8 +189,11 @@ describe("codeTemplateSource", () => {
     expect(codeTemplateSource("Game", "GameInstance")).not.toContain("tickInterval");
   });
 
-  it("never writes physicsTick, which completion offers instead", () => {
-    for (const base of ["Actor", "ActorComponent", "SceneLayerActor"]) expect(codeTemplateSource("Made", base)).not.toContain("physicsTick");
+  it("never writes physicsTick or a component event, which completion offers instead", () => {
+    for (const base of ["Actor", "ActorComponent", "SceneLayerActor"]) {
+      const source = codeTemplateSource("Made", base);
+      for (const name of ["physicsTick", "beginOverlap", "hit", "click", "textChanged", "uiValueChanged"]) expect(source, base).not.toContain(name);
+    }
   });
 
   it("marks every member of every base's template override, and never the constructor", () => {

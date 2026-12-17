@@ -47,6 +47,19 @@ const FIXTURE: CodeIdeTypesInput = {
     { classId: "Glider", sourcePath: "plugins/Flight/assets/Glider.ts" },
     { classId: "Hover" },
   ],
+  graphClasses: [
+    {
+      classId: "Door", parent: "Actor",
+      functions: [
+        { name: "Open By", inputs: [{ name: "Degrees", typeId: "float" }], outputs: [{ name: "Total", typeId: "float" }] },
+        { name: "Pick Two", inputs: [], outputs: [{ name: "First", typeId: "vec3" }, { name: "Second", typeId: "string", container: "array" }], async: true },
+      ],
+      variables: [{ name: "Is Open", typeId: "bool" }],
+    },
+    // A Code class's id, and a name that is no identifier, are not declared again.
+    { classId: "Mover", parent: "Actor", functions: [], variables: [] },
+    { classId: "Front-Door", parent: "Actor", functions: [], variables: [] },
+  ],
 };
 
 const COMMON = [
@@ -135,12 +148,20 @@ describe("haptic.d.ts", () => {
       "declare const Walker: typeof import(\"./assets/Code/Walker\").default;",
       "type Walker = InstanceType<typeof Walker>;",
       "",
+      "// Project graph Classes",
+      "declare class Door extends Actor {",
+      "  openBy(degrees: number): number;",
+      "  pickTwo(): Promise<{ first: Vector3; second: Array<string> }>;",
+      "  isOpen: boolean;",
+      "}",
+      "",
     ].join("\n"));
   });
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
       "Value types", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
+      "Project graph Classes",
     ]);
   });
 
@@ -164,6 +185,12 @@ describe("haptic.d.ts", () => {
     // Event Physics Tick is a member of the bases that have it, which `override physicsTick` type-checks against.
     expect(hapticDts(real)).toMatch(/declare class Actor \{[^}]*\n {2}physicsTick\(deltaSeconds: number\): void;/);
     expect(hapticDts(real)).not.toMatch(/declare class GameInstance \{[^}]*physicsTick\(/);
+    // Component events are members of the Actor and Actor Component bases only, typed, the sending component last.
+    for (const base of ["Actor", "ActorComponent"]) {
+      expect(hapticDts(real)).toMatch(new RegExp(`declare class ${base} \\{[^}]*\\n {2}beginOverlap\\(instigator: Actor, component: ActorComponent\\): void;`));
+      expect(hapticDts(real)).toMatch(new RegExp(`declare class ${base} \\{[^}]*\\n {2}hit\\(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent\\): void;`));
+    }
+    expect(hapticDts(real)).not.toMatch(/declare class GameInstance \{[^}]*beginOverlap\(/);
   });
 
   it("writes a tsconfig.json that reads the Code sources and haptic.d.ts and emits nothing", () => {
@@ -256,6 +283,20 @@ describe("an IDE reads Code assets without errors", () => {
     sources["assets/Code/Heal.ts"] = heal;
     sources["assets/Code/HealAll.ts"] = "export default class HealAll extends Heal {\n  static override debugCommand = { category: \"Cheats\" };\n}\n";
     sources["assets/Code/Plain.ts"] = "export default class Plain extends DebugCommand {\n  static override debugCommand = { name: \"plain\" };\n  override run() {}\n}\n";
+    // Component events on an Actor and an Actor Component, overridden as completion writes them; a Game Instance's own click is its own.
+    sources["assets/Code/Sensor.ts"] = [
+      "export default class Sensor extends Actor {",
+      "  override beginOverlap(instigator: Actor, component: ActorComponent) {",
+      "    super.beginOverlap(instigator, component);",
+      "  }",
+      "  override hit(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent) {",
+      "    super.hit(hitResult, otherActor, location, normal, component);",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    sources["assets/Code/Watcher.ts"] = "export default class Watcher extends ActorComponent {\n  override uiValueChanged(value: number, component: ActorComponent) {\n    this.log(value, component);\n  }\n}\n";
+    sources["assets/Code/Game.ts"] = "export default class Game extends GameInstance {\n  click(times: number): number {\n    return times;\n  }\n}\n";
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("Engine.Transform.getActorLocation()");
     expect(await typeCheck(sources)).toBe("");

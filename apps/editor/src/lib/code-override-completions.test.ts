@@ -21,6 +21,13 @@ async function complete(text: string, parents: CodeParentMembers, explicit = fal
 }
 
 const ACTOR: CodeParentMembers = { members: codeBaseMembersFor("Actor").members, ancestors: [] };
+/** An Actor's component event methods, in the engine catalog's order: offered after its lifecycle. */
+const COMPONENT_EVENTS = [
+  "uiValueChanged", "focusEnter", "focusLeave", "focusActivate", "uiRangeChanged", "uiCheckedChanged", "uiTextChanged", "uiTextSubmitted",
+  "uiSelectionChanged", "textChanged", "letterShown", "appearFinished", "disappearFinished", "audioFinished", "particlesFinished", "hit",
+  "beginOverlap", "endOverlap", "movementStarted", "movementStopped", "movementJumped", "movementLeftGround", "movementLanded", "mouseEnter",
+  "mouseLeave", "click", "pressStart", "pressEnd",
+];
 const COMMAND: CodeParentMembers = { members: codeBaseMembersFor("DebugCommand").members, ancestors: [] };
 const EASING: CodeParentMembers = { members: codeBaseMembersFor("CustomEasingCurve").members, ancestors: [] };
 
@@ -30,12 +37,32 @@ describe("override completion", () => {
   beginPlay() {}
   ti|
 }`, ACTOR);
-    expect(result?.options.map((option) => [option.label, option.detail])).toEqual([
+    const options = result!.options.map((option) => [option.label, option.detail]);
+    expect(options.slice(0, 4)).toEqual([
       ["constructor", "()"],
       ["tick", "(deltaSeconds: number)"],
       ["physicsTick", "(deltaSeconds: number)"],
       ["destroyed", "()"],
     ]);
+    // Then every component event, the sending component last.
+    expect(options.slice(4).map(([label]) => label)).toEqual(COMPONENT_EVENTS);
+    expect(options).toContainEqual(["beginOverlap", "(instigator: Actor, component: ActorComponent)"]);
+    expect(options).toContainEqual(["hit", "(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent)"]);
+    expect(options).toContainEqual(["click", "(component: ActorComponent | null)"]);
+  });
+
+  it("writes a component event's override with the sending component as its last parameter", async () => {
+    const text = `export default class Made extends Actor {
+  |
+}`;
+    const { state, result } = await complete(text, ACTOR, true);
+    const member = ACTOR.members.find((entry) => entry.name === "beginOverlap")!;
+    expect(result!.options.map((option) => option.label)).toContain("beginOverlap");
+    expect(state.update(codeOverrideInsertion(state, result!.from, text.indexOf(CARET), member)).state.doc.toString()).toBe(`export default class Made extends Actor {
+  override beginOverlap(instigator: Actor, component: ActorComponent) {
+    super.beginOverlap(instigator, component);
+  }
+}`);
   });
 
   it("inserts the whole method marked override, indented as the line, with the caret on its body's first line", async () => {
@@ -67,16 +94,18 @@ describe("override completion", () => {
   destroyed() {}
   |
 }`, parents, true);
-    expect(atMember.result?.options.map((option) => [option.label, option.detail])).toEqual([
+    const atMemberOptions = atMember.result!.options.map((option) => [option.label, option.detail]);
+    expect([...atMemberOptions.slice(0, 2), atMemberOptions.at(-1)]).toEqual([
       ["constructor", "()"], ["physicsTick", "(deltaSeconds: number)"], ["open", "(by: number): string"],
     ]);
+    expect(atMemberOptions.slice(2, -1).map(([label]) => label)).toEqual(COMPONENT_EVENTS);
     const afterSuper = await complete(`export default class Made extends Door {
   beginPlay() {
     super.|
   }
 }`, parents);
     expect(afterSuper.result?.from).toBe(afterSuper.state.doc.toString().indexOf("super.") + "super.".length);
-    expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
+    expect(afterSuper.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", ...COMPONENT_EVENTS, "open"]);
     // The whole Code chain, nearest first: a grandparent's method is reachable through super too.
     const chain: CodeParentMembers = { ...parents, ancestors: [...parents.ancestors, { className: "Gate", fields: [], methods: [{ name: "lock", params: [], returnAnnotation: "" }] }] };
     const afterSuperChain = await complete(`export default class Made extends Door {
@@ -84,7 +113,7 @@ describe("override completion", () => {
     super.|
   }
 }`, chain);
-    expect(afterSuperChain.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open", "lock"]);
+    expect(afterSuperChain.result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", ...COMPONENT_EVENTS, "open", "lock"]);
   });
 
   it("completes after a typed override without writing it twice, and marks a Code ancestor's method override", async () => {
@@ -97,7 +126,7 @@ describe("override completion", () => {
 }`;
     const { state, result } = await complete(text, parents);
     // The constructor never takes override, so it is not offered after one.
-    expect(result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", "open"]);
+    expect(result?.options.map((option) => option.label)).toEqual(["beginPlay", "tick", "physicsTick", "destroyed", ...COMPONENT_EVENTS, "open"]);
     const open = result!.options.find((option) => option.label === "open")!;
     const next = state.update(codeOverrideInsertion(state, result!.from, text.indexOf(CARET), { name: "open", params: [{ name: "by", type: "number", source: { kind: "arg", key: "by" } }], returns: "string" })).state;
     expect(open.detail).toBe("(by: number): string");
@@ -215,7 +244,7 @@ describe("override completion of engine members", () => {
     const { result } = await complete(`export default class Made extends Actor {
   getA|
 }`, ACTOR_MEMBERS);
-    expect(result?.options.map((option) => option.label)).toEqual(["constructor", "beginPlay", "tick", "physicsTick", "destroyed"]);
+    expect(result?.options.map((option) => option.label)).toEqual(["constructor", "beginPlay", "tick", "physicsTick", "destroyed", ...COMPONENT_EVENTS]);
     expect(codeNodeApiReady()).toBe(false);
   });
 
@@ -267,9 +296,9 @@ describe("override completion of engine members", () => {
   |
 }`, parents, true);
     const labels = result!.options.map((option) => option.label);
-    expect(labels.slice(0, 5)).toEqual(["constructor", "tick", "physicsTick", "destroyed", "getActorName"]);
+    expect(labels.slice(0, 5 + COMPONENT_EVENTS.length)).toEqual(["constructor", "tick", "physicsTick", "destroyed", ...COMPONENT_EVENTS, "getActorName"]);
     const location = labels.indexOf("setActorLocation");
-    expect(location).toBeGreaterThan(4);
+    expect(location).toBeGreaterThan(4 + COMPONENT_EVENTS.length);
     const option = result!.options[location]!;
     expect(option).toMatchObject({ detail: "Engine Member (location: Vector3) => void", type: "method" });
     expect(String(option.info)).not.toBe("");

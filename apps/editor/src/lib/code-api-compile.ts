@@ -489,6 +489,8 @@ export function applyCodeApi(
       source: [...prefix, ...lines].join("\n"),
       anchors: entry.anchors.map((anchor) => ({ ...anchor, line: anchor.line + offset })),
       ...(trustGatedNodes.length > 0 ? { trustGatedNodes } : {}),
+      // The engine members the module installs, which Code then reaches on any object of their bases too.
+      ...(entry.code && members.length > 0 ? { code: { ...entry.code, engineMembers: members.map((member) => member.name) } } : {}),
     },
   };
 }

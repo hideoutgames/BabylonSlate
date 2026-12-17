@@ -295,7 +295,7 @@ export default class Pulse extends Actor {
     expect(bundles[0]!.variables).toEqual([
       { name: "Brightness", type: "float", defaultValue: 2 },
       { name: "Label", type: "string", defaultValue: "lamp" },
-      { name: "Items", type: "wildcard" },
+      { name: "Items", type: "string", container: "array" },
     ]);
     const { runtime, logs } = await session(bundles);
     try {
@@ -376,6 +376,32 @@ export default class Pulse extends Actor {
     }
   });
 
+  it("reports a runtime error at the Code asset's source line and column, where a stripped type stood before it too", async () => {
+    const { bundles } = await compile([{
+      name: "Thrower", parent: "Actor", source: `export default class Thrower extends Actor {
+  override beginPlay(): void {
+    const target: any = null;
+    const count: number = 2; target.boom(count as number);
+  }
+}`,
+    }]);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
+    // Play keys each script by its asset's guid; its anchors keep the path the editor opens.
+    await runtime.loadScripts(bundles.map((bundle) => ({ ...bundle, assetGuid: "thrower-guid" })));
+    runtime.start();
+    try {
+      runtime.spawnScriptedActor({ classId: "Thrower" });
+      const diagnostic = commands.find((command): command is Extract<CommandMessage, { type: "diagnostic" }> => command.type === "diagnostic");
+      // \`boom\` of \`target.boom(…)\` on line 4, column 37 as written (the strip removed \`: number\` before it).
+      expect(diagnostic).toMatchObject({ assetGuid: "assets/Thrower.code.hasset", bodyLine: 4, bodyColumn: 37 });
+      // The Session Report's entry carries it too.
+      expect(runtime.getDiagnostics().entries()[0]).toMatchObject({ bodyLine: 4, bodyColumn: 37 });
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("reports a runtime error at the Code asset's source line", async () => {
     const { bundles } = await compile([{
       name: "Broken", parent: "Actor", source: `interface Unused { a: number }
@@ -443,7 +469,7 @@ export default class Leaky extends Actor {
 });
 
 describe("the Feature Test's Code showcase", () => {
-  it("logs, turns its actor and runs its component, Physics Tick included, with the Code Component's Speed", async () => {
+  it("logs, turns its actor and runs its component, Physics Tick and its owner's Text Changed included, with the Code Component's Speed", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
       { name: "FT_CodeSpin", parent: "ActorComponent", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpin },
@@ -451,17 +477,24 @@ describe("the Feature Test's Code showcase", () => {
     expect(diagnostics).toEqual([]);
     const scripts = bundles.map((bundle) => bundle.classId === "FT_CodeSpin" ? { ...bundle, assetGuid: "spin-guid" } : bundle);
     const { runtime, logs } = await session(scripts, [
-      createActor("host", "Host", { components: [{ id: "spin", classId: "CodeComponent", properties: { codeGuid: "spin-guid", Speed: 120 } }] }),
+      createActor("host", "Host", { components: [
+        { id: "label", classId: "Text3DComponent", name: "Label", properties: { text: "" } },
+        { id: "spin", classId: "CodeComponent", properties: { codeGuid: "spin-guid", Speed: 120 } },
+      ] }),
     ]);
     try {
       const spinner = runtime.spawnScriptedActor({ classId: "FT_CodeSpinner" })!;
       for (let index = 0; index < 60; index++) runtime.tick();
-      expect(logs()).toEqual(["FT_CodeSpin turns Host at 120", "FT_CodeSpinner began at 90 degrees per second"]);
-      expect(spinner.transform.rotation.y).not.toBe(0);
+      // The component's Set Text on its owner's label runs the Text Changed it hears (a component event in Code).
+      expect(logs()).toEqual([
+        "FT_CodeSpin turns Host at 120", "FT_CodeSpin heard Text3DComponent say 120 degrees per second", "FT_CodeSpinner began at 90 degrees per second",
+      ]);
       const host = runtime.getWorld().getActors().find((entry) => entry.getVariable("name") === "Host")!;
-      expect(host.components[0]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
+      expect(host.components[0]!.getVariable("text")).toBe("120 degrees per second");
+      expect(spinner.transform.rotation.y).not.toBe(0);
+      expect(host.components[1]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
       // Each tick runs one physics step, and Physics Tick receives the step's length.
-      expect(host.components[0]!.getVariable("Physics Seconds")).toBeCloseTo(1, 5);
+      expect(host.components[1]!.getVariable("Physics Seconds")).toBeCloseTo(1, 5);
     } finally {
       runtime.stop();
     }

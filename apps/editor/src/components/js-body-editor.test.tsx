@@ -61,6 +61,9 @@ it("compact: no symbol bar, and a diagnostic's body line still moves the caret t
   const view = EditorView.findFromDOM(container.querySelector(".cm-editor")!)!;
   rerender(editor(40));
   expect(view.state.selection.main.head).toBe(view.state.doc.line(40).from);
+  // A runtime error's column puts the caret on it: the "=" of "const line12 = 12;" is at column 14.
+  rerender(<CodeBodyEditor language="javascript" value={body} onChange={vi.fn()} compact bodyLine={12} bodyColumn={14} />);
+  expect(view.state.selection.main.head).toBe(view.state.doc.line(12).from + 13);
 });
 
 it("shows no language or key hint bar in either variant or language", () => {
