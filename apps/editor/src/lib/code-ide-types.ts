@@ -11,6 +11,7 @@ import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-mod
 import { camelCaseName, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
+import { codeInterfaceCatalog, codeInterfaceFunctions, codeInterfaceIdentifier } from "./code-interfaces";
 
 export const HAPTIC_DTS_FILE = "haptic.d.ts";
 export const IDE_TSCONFIG_FILE = "tsconfig.json";
@@ -73,6 +74,13 @@ export interface CodeIdeGraphClass {
   variables: readonly CodeIdeGraphValue[];
 }
 
+/** A project Script Interface `haptic.d.ts` declares: a TypeScript interface of its functions, and its name as a value. */
+export interface CodeIdeInterface {
+  /** Its name as Code writes it (`codeInterfaceIdentifier`). */
+  name: string;
+  functions: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[] }>;
+}
+
 /** Every engine base's members (inherited ones included, as `codeBaseMembersFor` gives them), by base id. */
 export type BaseClassMemberTable = Readonly<Record<string, readonly CodeIdeMember[]>>;
 
@@ -84,6 +92,10 @@ export interface CodeIdeTypesInput {
   codeClasses: readonly CodeIdeClass[];
   /** The project's graph Classes (`codeIdeGraphClasses`). */
   graphClasses?: readonly CodeIdeGraphClass[];
+  /** The class ids of its Function Libraries, graph and Code: as a value each is the library, its functions its members. */
+  libraries?: readonly string[];
+  /** The project's Script Interfaces (`codeIdeInterfaces`). */
+  interfaces?: readonly CodeIdeInterface[];
   engineApi?: CodeIdeEngineApi;
   baseMembers?: BaseClassMemberTable;
 }
@@ -254,6 +266,13 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
       .flatMap((entry) => {
         if (!entry.sourcePath) return [`declare const ${entry.classId}: any;`, `type ${entry.classId} = any;`];
         const module = `./${entry.sourcePath.replace(/\.ts$/, "")}`;
+        // A Function Library is never made: as a value its name is the library, with its methods (`Helpers.clamp01(x)`).
+        if (input.libraries?.includes(entry.classId)) {
+          return [
+            `declare const ${entry.classId}: InstanceType<typeof import(${JSON.stringify(module)}).default>;`,
+            `type ${entry.classId} = typeof ${entry.classId};`,
+          ];
+        }
         return [
           `declare const ${entry.classId}: typeof import(${JSON.stringify(module)}).default;`,
           `type ${entry.classId} = InstanceType<typeof ${entry.classId}>;`,
@@ -265,7 +284,44 @@ export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
     // As a value a graph Class is its class id (`Engine.Actor.spawnActor(Door)`); its objects have its functions and variables.
     render: (input) => graphClassDeclarations(input),
   },
+  {
+    name: "Project Script Interfaces",
+    render: (input) => interfaceDeclarations(input),
+  },
 ];
+
+/** A graph function's or interface function's parameters and result, as Code calls it. */
+function functionSignature(fn: { inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[]; async?: boolean }): string {
+  const params = fn.inputs.map((pin) => `${pinFieldName(pin.name)}: ${graphValueType(pin)}`).join(", ");
+  const result = fn.outputs.length === 0 ? "void" : fn.outputs.length === 1 ? graphValueType(fn.outputs[0]!)
+    : `{ ${fn.outputs.map((pin) => `${camelCaseName(pin.name)}: ${graphValueType(pin)}`).join("; ")} }`;
+  return `(${params}): ${fn.async ? `Promise<${result}>` : result}`;
+}
+
+/**
+ * Each Script Interface as a TypeScript interface, its functions in camelCase (so `implements Interactable` checks the
+ * methods), and its name as a value of `HapticInterface<…>`, which `Engine.Interfaces` takes.
+ */
+function interfaceDeclarations(input: CodeIdeTypesInput): string[] {
+  const taken = new Set([...input.bases.map((base) => base.id), ...input.codeClasses.map((entry) => entry.classId),
+    ...(input.graphClasses ?? []).map((entry) => entry.classId), ...LIBRARY_GLOBALS]);
+  const counts = new Map<string, number>();
+  for (const iface of input.interfaces ?? []) counts.set(iface.name, (counts.get(iface.name) ?? 0) + 1);
+  const declared = (input.interfaces ?? []).filter((iface) => /^[A-Za-z_$][\w$]*$/.test(iface.name) && !taken.has(iface.name) && counts.get(iface.name) === 1);
+  return [
+    "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
+    "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
+    ...[...declared].sort((a, b) => a.name.localeCompare(b.name)).flatMap((iface) => [
+      `interface ${iface.name} {`,
+      ...indent(iface.functions.flatMap((fn) => {
+        const name = camelCaseName(fn.name);
+        return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}${functionSignature(fn)};`] : [];
+      })),
+      "}",
+      `declare const ${iface.name}: HapticInterface<${iface.name}>;`,
+    ]),
+  ];
+}
 
 /** A graph pin or variable type as TypeScript. */
 function graphValueType(value: Pick<CodeIdeGraphValue, "typeId" | "container">): string {
@@ -284,15 +340,16 @@ function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
   const names = new Set([...taken, ...declared.map((entry) => entry.classId)]);
   return declared.sort((a, b) => a.classId.localeCompare(b.classId)).flatMap((entry) => {
     const heritage = entry.parent && names.has(entry.parent) && !LIBRARY_GLOBALS.has(entry.parent) ? ` extends ${entry.parent}` : "";
+    const functions = entry.functions.flatMap((fn) => {
+      const name = camelCaseName(fn.name);
+      return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}${functionSignature(fn)};`] : [];
+    });
+    // A Function Library is never made: as a value its name is the library, its functions its members (`MathLib.double(2)`).
+    if (input.libraries?.includes(entry.classId)) {
+      return [`declare const ${entry.classId}: {`, ...indent(functions), "};", `type ${entry.classId} = typeof ${entry.classId};`];
+    }
     const members = [
-      ...entry.functions.flatMap((fn) => {
-        const name = camelCaseName(fn.name);
-        if (!/^[A-Za-z_$][\w$]*$/.test(name)) return [];
-        const params = fn.inputs.map((pin) => `${pinFieldName(pin.name)}: ${graphValueType(pin)}`).join(", ");
-        const result = fn.outputs.length === 0 ? "void" : fn.outputs.length === 1 ? graphValueType(fn.outputs[0]!)
-          : `{ ${fn.outputs.map((pin) => `${pinFieldName(pin.name)}: ${graphValueType(pin)}`).join("; ")} }`;
-        return [`${name}(${params}): ${fn.async ? `Promise<${result}>` : result};`];
-      }),
+      ...functions,
       ...entry.variables.flatMap((variable) => {
         const name = camelCaseName(variable.name);
         return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}: ${graphValueType(variable)};`] : [];
@@ -399,6 +456,28 @@ export function codeIdeTypesInput(
   return {
     engineVersion: ENGINE_VERSION, bases: codeIdeBases(), contextMembers,
     codeClasses: codeIdeClasses(assets, inProjectFolder), graphClasses: codeIdeGraphClasses(assets), baseMembers: codeIdeMemberTable(),
+    libraries: codeIdeLibraries(assets), interfaces: codeIdeInterfaces(assets),
     ...(engineApi ? { engineApi } : {}),
   };
+}
+
+/** The class ids of the Function Libraries (and Editor Function Libraries) among `assets`, graph and Code. */
+export function codeIdeLibraries(assets: ReadonlyArray<ClassAssetRef>): string[] {
+  const parents = new Map(assets.filter((asset) => asset.header.type === "Class" || asset.header.type === "Code")
+    .map((asset) => [classIdFromClassAsset(asset), asset.header.parentClass ?? null] as const));
+  const parentOf = (id: string) => parents.has(id) ? parents.get(id)! : engineParentOf(id) ?? null;
+  return [...parents.keys()].filter((id) => {
+    for (let current: string | null = parentOf(id), seen = 0; current && seen < 64; current = parentOf(current), seen++) {
+      if (current === "FunctionLibrary" || current === "EditorFunctionLibrary") return true;
+    }
+    return false;
+  });
+}
+
+/** The Script Interfaces of `assets`, from their saved headers (`codeInterfaceCatalog`). */
+export function codeIdeInterfaces(assets: ReadonlyArray<ClassAssetRef>): CodeIdeInterface[] {
+  return codeInterfaceCatalog(assets).map((iface) => ({
+    name: codeInterfaceIdentifier(iface.name),
+    functions: [...codeInterfaceFunctions([iface]).values()].map((fn) => ({ name: fn.method.name, inputs: fn.inputs, outputs: fn.outputs })),
+  }));
 }

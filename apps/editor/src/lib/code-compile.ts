@@ -24,6 +24,8 @@ import { jsIdent } from "@haptic/scripting";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
 import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 import { codeMemberDiagnostics } from "./code-validation";
+import { camelCaseName } from "@haptic/scripting";
+import { codeInterfaceExportName, codeInterfaceFunctions, type CodeInterfaceAsset, type CodeInterfaceFunction } from "./code-interfaces";
 
 /** The export that defines a Code asset's class (`CODE_DEFINE_EXPORT` in the runtime). */
 export const CODE_DEFINE_EXPORT = "__define";
@@ -67,6 +69,22 @@ export interface CodeCompileInput {
   inheritedMembers?: ReadonlySet<string>;
   /** The Document id diagnostics and anchors name (`code:<path>`). */
   graphId: string;
+  /** The Script Interfaces its `implements` names (`codeInterfaceDiagnostics`), and those its Code ancestors name. */
+  interfaces?: readonly CodeInterfaceAsset[];
+  inheritedInterfaces?: readonly CodeInterfaceAsset[];
+}
+
+/**
+ * What a graph reads from a Code method's result: an engine member's, or an interface function's outputs (one is the
+ * value; several are the result's fields by camelCase name).
+ */
+export type CodeCallResult = CodeBaseMemberResult | { kind: "outputs"; outputs: Array<{ field: string; output: string }> };
+
+/** The result an interface function's implementation hands its caller: its outputs, or nothing. */
+function interfaceResult(fn: CodeInterfaceFunction): CodeCallResult | undefined {
+  if (fn.outputs.length === 0) return undefined;
+  if (fn.outputs.length === 1) return { kind: "output", output: fn.outputs[0]!.name };
+  return { kind: "outputs", outputs: fn.outputs.map((pin) => ({ field: camelCaseName(pin.name), output: pin.name })) };
 }
 
 export interface CodeCompileResult {
@@ -264,7 +282,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const exportsText: string[] = [];
   // One frozen call description per entry point, made when the module loads, so a call allocates none.
   const calls: string[] = [];
-  const callConstant = (result?: CodeBaseMemberResult, latent = false): string => {
+  const callConstant = (result?: CodeCallResult, latent = false): string => {
     const name = `__codeCall${calls.length}`;
     calls.push(`const ${name} = Object.freeze(${JSON.stringify({ classId: input.classId, ...(result ? { result } : {}), ...(latent ? { latent: true } : {}) })});`);
     return name;
@@ -292,8 +310,23 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
       title: member.title,
     });
   }
+  // A method that implements an interface function is that function to graphs: its name, its pins (by the interface's
+  // input and output names), as a graph implementation is; Call Interface and a graph's Call run the same export.
+  const declaredInterfaces = input.interfaces ?? [];
+  const implementing = codeInterfaceFunctions([...declaredInterfaces, ...input.inheritedInterfaces ?? []]);
+  const interfaceExport = (fn: CodeInterfaceFunction, isAsync: boolean) => {
+    const exportName = codeInterfaceExportName(fn);
+    const args = fn.inputs.map((pin) => `ctx.args[${JSON.stringify(pin.name)}]`).join(", ");
+    exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(fn.methodName)}, [${args}], ${callConstant(interfaceResult(fn), isAsync)}); }`);
+    entryPoints.push({ name: exportName, isAsync, title: fn.method.name });
+  };
   for (const method of analysis.methods) {
     if (memberNames.has(method.name)) continue;
+    const fn = implementing.get(method.name);
+    if (fn) {
+      interfaceExport(fn, method.isAsync);
+      continue;
+    }
     const exportName = codeFunctionExportName(method.name);
     const args = method.params.map((param) => `ctx.args[${JSON.stringify(humanizePropertyLabel(param.name))}]`).join(", ");
     // A graph's Call waits for an `async` method (`CodeCall.latent`): it goes on once the Promise settles.
@@ -301,6 +334,17 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method.name)}, [${args}], ${call}); }`);
     entryPoints.push({ name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name) });
   }
+  // An interface this class names whose function a Code parent's method implements: this class's export runs it.
+  for (const fn of codeInterfaceFunctions(declaredInterfaces).values()) {
+    if (own.has(fn.methodName)) continue;
+    interfaceExport(fn, methodFor(fn.methodName, analysis, input.ancestors)?.isAsync === true);
+  }
+  const implementedInterfaces = declaredInterfaces.map((iface) => iface.guid);
+  const interfaceImplementations = declaredInterfaces.flatMap((iface) => [...codeInterfaceFunctions([iface]).values()].map((fn) => ({
+    interfaceGuid: iface.guid,
+    method: fn.method.name,
+    exportName: codeInterfaceExportName(fn),
+  })));
   const source = [
     `export function ${CODE_DEFINE_EXPORT}(${analysis.extendsName}) {`,
     ...lines,
@@ -333,6 +377,9 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     anchors,
     entryPoints,
     parentClassId: input.parentClassId,
+    // As a graph Class implementing the same interfaces carries them (`classMetadataFromGraph`).
+    ...(implementedInterfaces.length > 0 ? { implementedInterfaces } : {}),
+    ...(interfaceImplementations.length > 0 ? { interfaceImplementations } : {}),
     ...(variables.length > 0 ? { variables } : {}),
     code: {
       fields: analysis.fields.map((field) => ({ field: field.name, variable: field.variable })),
@@ -371,11 +418,13 @@ export function codeHeaderMeta(
   analysis: Pick<CodeSourceAnalysis, "methods" | "fields">,
   payload?: unknown,
   rootClass = "Object",
+  interfaces: { declared?: readonly CodeInterfaceAsset[]; inherited?: readonly CodeInterfaceAsset[] } = {},
 ): CodeHeaderMeta {
   void payload;
   // An engine member is an override (an entry point the engine calls) or, on another base, an error: never a function.
   const engineMembers = engineMembersByName();
   const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !method.isGenerator);
+  const implementing = codeInterfaceFunctions([...interfaces.declared ?? [], ...interfaces.inherited ?? []]);
   const variableDefaults: Record<string, unknown> = {};
   for (const field of analysis.fields) {
     if (!field.computed) variableDefaults[field.variable] = field.literal;
@@ -383,29 +432,45 @@ export function codeHeaderMeta(
   return {
     ...classHeaderMeta({
       members: [
+        // The interfaces its `implements` names, as a graph Class's Interfaces list them.
+        ...(interfaces.declared ?? []).map((iface) => ({ id: `code:interface:${iface.guid}`, kind: "interface", name: iface.name, assetGuid: iface.guid })),
         ...analysis.fields.map((field) => ({
           id: `code:${field.name}`,
           kind: "variable",
           name: field.variable,
           typeId: codeFieldType(field),
         })),
-        ...methods.map((method) => ({
-          id: `code:${method.name}`,
-          kind: "function",
-          name: humanizePropertyLabel(method.name),
-          // A Call of an `async` method waits for it, as for a latent function.
-          async: method.isAsync,
-          pins: [
-            ...method.params.map((param) => ({
-              name: humanizePropertyLabel(param.name),
-              typeId: codeAnnotationType(param.annotation),
-              direction: "in" as const,
-            })),
-            ...(codeMethodReturns(method)
-              ? [{ name: CODE_RETURN_VALUE, typeId: codeAnnotationType(method.returnAnnotation), direction: "out" as const }]
-              : []),
-          ],
-        })),
+        ...methods.map((method) => {
+          const fn = implementing.get(method.name);
+          // An interface function's implementation has its name and pins, as a graph implementation's are locked to them.
+          if (fn) {
+            return {
+              id: `code:${method.name}`,
+              kind: "function",
+              name: fn.method.name,
+              async: method.isAsync,
+              pins: fn.method.pins.map((pin) => ({ ...pin })),
+              implementsInterface: { assetGuid: fn.iface.guid, methodName: fn.method.name },
+            };
+          }
+          return {
+            id: `code:${method.name}`,
+            kind: "function",
+            name: humanizePropertyLabel(method.name),
+            // A Call of an `async` method waits for it, as for a latent function.
+            async: method.isAsync,
+            pins: [
+              ...method.params.map((param) => ({
+                name: humanizePropertyLabel(param.name),
+                typeId: codeAnnotationType(param.annotation),
+                direction: "in" as const,
+              })),
+              ...(codeMethodReturns(method)
+                ? [{ name: CODE_RETURN_VALUE, typeId: codeAnnotationType(method.returnAnnotation), direction: "out" as const }]
+                : []),
+            ],
+          };
+        }),
       ],
     }),
     variableDefaults,

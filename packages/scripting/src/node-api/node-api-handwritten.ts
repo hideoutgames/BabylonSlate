@@ -129,6 +129,61 @@ const GLOBAL_EVENT_BIND_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
   };
 })()`;
 
+/**
+ * What an interface's name is in Code (the compiler's `codeInterfaceValueSource`): its asset guid, and each function by
+ * its camelCase name with its name, its inputs' names in order and its outputs (camelCase field, pin name, default).
+ */
+const INTERFACE_PRELUDE = `
+  const fail = (fn, message) => { throw new Error("Engine.Interfaces." + fn + ": " + message + "."); };
+  const interfaceOf = (fn, iface) => {
+    if (!iface || typeof iface !== "object" || typeof iface.guid !== "string" || !iface.methods) fail(fn, "the second argument is not a Script Interface; write its name, such as Interactable");
+    return iface;
+  };`;
+
+/**
+ * `Engine.Interfaces.call(target, iface, method, ...args)`: Call Interface <Function> on `target`, as the node does:
+ * the arguments are the function's inputs in order; a target that does not implement it (or none) runs nothing and its
+ * outputs read their defaults. Returns nothing, the one output's value, or an object of the outputs by camelCase name.
+ */
+const INTERFACE_CALL_SOURCE = `(() => {${INTERFACE_PRELUDE}
+  return function (ctx, target, iface, method, ...args) {
+    const known = interfaceOf("call", iface);
+    const fn = typeof method === "string" && Object.prototype.hasOwnProperty.call(known.methods, method) ? known.methods[method] : undefined;
+    if (!fn) fail("call", known.name + " has no function " + String(method));
+    const inputs = {};
+    fn.inputs.forEach((name, index) => { inputs[name] = args[index]; });
+    const outputs = ctx.callInterface(target ?? null, known.guid, fn.name, inputs) ?? {};
+    const read = (output) => outputs[output.output] === undefined ? output.fallback() : outputs[output.output];
+    if (fn.outputs.length === 0) return undefined;
+    if (fn.outputs.length === 1) return read(fn.outputs[0]);
+    const result = {};
+    for (const output of fn.outputs) result[output.field] = read(output);
+    return result;
+  };
+})()`;
+
+/**
+ * `Engine.Interfaces.implements(target, iface)`: whether `target`'s class implements the interface (its own or a parent's
+ * Interfaces, or a Code class's `implements`); false for none and for a destroyed object, as Cast To fails on one.
+ */
+const INTERFACE_IMPLEMENTS_SOURCE = `(() => {${INTERFACE_PRELUDE}
+  return function (ctx, target, iface) {
+    const known = interfaceOf("implements", iface);
+    if (!target || typeof target !== "object" || target.destroyed === true) return false;
+    return Array.isArray(target.implementedInterfaces) && target.implementedInterfaces.includes(known.guid);
+  };
+})()`;
+
+/**
+ * `Engine.Subsystems.get(classValue)`: Get <Subsystem> for the class passed (a class value or a class pin's value), as
+ * the node: the live Game or Scene Subsystem of that class or a subclass, or null.
+ */
+const SUBSYSTEM_GET_SOURCE = "function (ctx, classValue) { return ctx.getSubsystem(classValue); }";
+
+/** A class value: a project class by name (its constructor's type) or any class pin value (`code-api-class-generics`). */
+const CLASS_GENERIC = "C extends Class | (abstract new (...args: any) => any) = Class";
+const INSTANCE_OF = "(C extends abstract new (...args: any) => infer I ? I : any)";
+
 export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
   {
     id: "handwritten:Engine.Assets.loadAsset",
@@ -187,5 +242,59 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     hiddenParams: 2,
     passesScope: true,
     declaration: "bind<TFields = Record<string, unknown>>(reference: string, handler: (fields: TFields) => void): () => void;",
+  },
+  {
+    id: "handwritten:Engine.Interfaces.call",
+    title: "Call Interface",
+    namespace: "Interfaces",
+    name: "call",
+    params: [
+      { name: "target", type: "Object", optional: false },
+      { name: "iface", type: "any", optional: false },
+      { name: "method", type: "String", optional: false },
+      { name: "...args", type: "any", optional: true },
+    ],
+    returns: "any",
+    fields: [],
+    description: "Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults.",
+    async: false,
+    source: INTERFACE_CALL_SOURCE,
+    usesContext: true,
+    handWritten: true,
+    rest: true,
+    declaration: "call<I, K extends keyof I & string>(target: any, iface: HapticInterface<I>, method: K, ...args: I[K] extends (...args: infer A) => any ? A : never): I[K] extends (...args: any) => infer R ? R : never;",
+  },
+  {
+    id: "handwritten:Engine.Interfaces.implements",
+    title: "Implements Interface",
+    namespace: "Interfaces",
+    name: "implements",
+    params: [
+      { name: "target", type: "Object", optional: false },
+      { name: "iface", type: "any", optional: false },
+    ],
+    returns: "Bool",
+    fields: [],
+    description: "Whether an object's class implements a Script Interface.",
+    async: false,
+    source: INTERFACE_IMPLEMENTS_SOURCE,
+    usesContext: false,
+    handWritten: true,
+    declaration: "implements<I>(target: any, iface: HapticInterface<I>): boolean;",
+  },
+  {
+    id: "handwritten:Engine.Subsystems.get",
+    title: "Get Subsystem",
+    namespace: "Subsystems",
+    name: "get",
+    params: [{ name: "classValue", type: "Class", optional: false }],
+    returns: "Object",
+    fields: [],
+    description: "The Game or Scene Subsystem of a class, as Get <Subsystem> gives it, or null.",
+    async: false,
+    source: SUBSYSTEM_GET_SOURCE,
+    usesContext: true,
+    handWritten: true,
+    declaration: `get<${CLASS_GENERIC}>(classValue: C): ${INSTANCE_OF} | null;`,
   },
 ];

@@ -1,14 +1,26 @@
 /**
- * A project class's name as a value in Code: `Engine.Actor.spawnActor(Minion)`. Each name a Code module reads but
- * never declares, and that names exactly one project class (a Code class by the name its source declares, a graph
- * Class by its class id), is bound at the start of the module's `__define` to the value a class pin holds for that
- * class: its class id, as `Engine.Assets.loadAsset<Class>` returns it. Lines never move. An ambiguous name, a name the
- * source declares anywhere, the class's Parent (`extends Minion` binds `Minion` to the class itself) and JavaScript's
- * own globals are left alone. The value is a class id, not a JavaScript class, so `instanceof` on it is a warning.
+ * A project class's, Script Interface's or Function Library's name as a value in Code. Each name a Code module reads
+ * but never declares, and that names exactly one of them (a Code class by the name its source declares, a graph Class
+ * by its class id, an Interface by its asset name as an identifier), is bound at the start of the module's `__define`:
+ * - a class to the value a class pin holds for it, its class id, as `Engine.Assets.loadAsset<Class>` returns it
+ *   (`Engine.Actor.spawnActor(Minion)`);
+ * - a Function Library (graph or Code; a library is never spawned) to the library: an object whose members are its
+ *   functions in camelCase (`MathLib.double(2)`), which the runtime's scope builds (`CodeApiScope.library`);
+ * - an Interface to what `Engine.Interfaces` takes (`codeInterfaceValueSource`).
+ * Lines never move. An ambiguous name, a name the source declares anywhere, the class's Parent (`extends Minion` binds
+ * `Minion` to the class itself) and JavaScript's own globals are left alone. A class value is a class id, not a
+ * JavaScript class, so `instanceof` on it is a warning.
  */
 import type { CodeCompileResult } from "./code-compile";
-import type { CodeApiParse } from "./code-api-compile";
+import { CODE_API_SCOPE, type CodeApiParse } from "./code-api-compile";
 import type { CodeSourceDiagnostic } from "./code-source";
+import { codeInterfaceIdentifier, codeInterfaceValueSource, type CodeInterfaceAsset } from "./code-interfaces";
+
+/** What a name is bound to. */
+export type CodeNameValue =
+  | { kind: "class"; classId: string }
+  | { kind: "library"; classId: string; editorOnly: boolean }
+  | { kind: "interface"; iface: CodeInterfaceAsset };
 
 /** JavaScript's standard globals and the Code API's names, which a class value never replaces. */
 const RESERVED_GLOBALS = new Set([
@@ -84,31 +96,61 @@ function namesOf(program: AstNode): { declared: Set<string>; read: Set<string>; 
 }
 
 /**
- * The class values a project offers Code: each Code class by its declared name and each graph Class by its class id,
- * a name two classes share left out.
+ * The values a project offers Code: each Code class by its declared name, each graph Class by its class id (a Function
+ * Library among them is its library, `libraryOf`), and each Interface by its name; a name two of them share left out.
  */
-export function codeClassValues(codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string }>>, graphClasses: Iterable<string>): Map<string, string> {
-  const found = new Map<string, string[]>();
-  const add = (name: string, classId: string) => found.set(name, [...new Set([...found.get(name) ?? [], classId])]);
-  for (const [name, entries] of codeClasses) for (const entry of entries) add(name, entry.classId);
-  for (const classId of graphClasses) add(classId, classId);
-  return new Map([...found].flatMap(([name, ids]) => ids.length === 1 && /^[A-Za-z_$][\w$]*$/.test(name) ? [[name, ids[0]!] as const] : []));
+export function codeClassValues(
+  codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string }>>,
+  graphClasses: Iterable<string>,
+  extras: {
+    interfaces?: readonly CodeInterfaceAsset[];
+    /** Whether a class is a Function Library, and an Editor Function Library; null for any other class. */
+    libraryOf?: (classId: string) => "game" | "editor" | null;
+  } = {},
+): Map<string, CodeNameValue> {
+  const found = new Map<string, CodeNameValue[]>();
+  const key = (value: CodeNameValue) => value.kind === "interface" ? `i:${value.iface.guid}` : `c:${value.classId}`;
+  const add = (name: string, value: CodeNameValue) => {
+    const list = found.get(name) ?? [];
+    if (!list.some((entry) => key(entry) === key(value))) list.push(value);
+    found.set(name, list);
+  };
+  const classValue = (classId: string): CodeNameValue => {
+    const library = extras.libraryOf?.(classId) ?? null;
+    return library ? { kind: "library", classId, editorOnly: library === "editor" } : { kind: "class", classId };
+  };
+  for (const [name, entries] of codeClasses) for (const entry of entries) add(name, classValue(entry.classId));
+  for (const classId of graphClasses) add(classId, classValue(classId));
+  for (const iface of extras.interfaces ?? []) add(codeInterfaceIdentifier(iface.name), { kind: "interface", iface });
+  return new Map([...found].flatMap(([name, values]) => values.length === 1 && /^[A-Za-z_$][\w$]*$/.test(name) ? [[name, values[0]!] as const] : []));
 }
 
-/** `result` with the class names its module reads bound to their class values (`codeClassValues`). */
+/** The JavaScript a bound name's value is, on the module's `__define` line. */
+function valueSource(value: CodeNameValue): string {
+  if (value.kind === "class") return JSON.stringify(value.classId);
+  if (value.kind === "library") return `${CODE_API_SCOPE}.library(${JSON.stringify(value.classId)})`;
+  return codeInterfaceValueSource(value.iface);
+}
+
+/**
+ * `result` with the names its module reads bound to their values (`codeClassValues`). `editorCode` says whether the
+ * class may call an Editor Function Library (an Editor Utility Object or Editor Function Library itself): elsewhere
+ * naming one is an error, as its functions are offered only to editor graphs.
+ */
 export function applyCodeClassValues(
   result: CodeCompileResult,
   stripped: string,
   extendsName: string,
   parse: CodeApiParse,
-  classValues: ReadonlyMap<string, string>,
+  classValues: ReadonlyMap<string, CodeNameValue>,
+  editorCode = false,
 ): CodeCompileResult {
   const entry = result.entry;
   if (!entry || classValues.size === 0) return result;
   const { declared, read, instanceofs } = namesOf(parse(stripped) as AstNode);
   const bound = [...read].filter((name) =>
     classValues.has(name) && !declared.has(name) && name !== extendsName && !RESERVED_GLOBALS.has(name)).sort();
-  const warnings: CodeSourceDiagnostic[] = instanceofs.filter((use) => bound.includes(use.name)).map((use) => ({
+  const warnings: CodeSourceDiagnostic[] = instanceofs.filter((use) => bound.includes(use.name) && classValues.get(use.name)!.kind === "class").map((use) => ({
     code: "code.class_instanceof",
     severity: "warning",
     message: `${use.name} is a class value (its class id), not a JavaScript class: instanceof always throws. Use Engine.Casting.castToObject(value, ${use.name}).`,
@@ -116,11 +158,38 @@ export function applyCodeClassValues(
     column: use.column,
     length: use.name.length,
   }));
+  const editorLibraries = editorCode ? [] : bound.filter((name) => {
+    const value = classValues.get(name)!;
+    return value.kind === "library" && value.editorOnly;
+  });
+  if (editorLibraries.length > 0) {
+    const errors = editorLibraries.map((name): CodeSourceDiagnostic => ({
+      code: "code.editor_library",
+      message: `${name} is an Editor Function Library: only Editor Utility Objects and Editor Function Libraries call it.`,
+      ...firstUse(stripped, name),
+    }));
+    return { entry: null, diagnostics: [...result.diagnostics, ...warnings, ...errors] };
+  }
   if (bound.length === 0) return warnings.length > 0 ? { ...result, diagnostics: [...result.diagnostics, ...warnings] } : result;
   const lines = entry.source.split("\n");
   const define = lines.findIndex((line) => line.startsWith("export function __define("));
   if (define < 0) throw new Error("A Code module has its __define line.");
+  // A library is the scope's: `__define` takes it as its second parameter, which a module without the node API lacks.
+  if (bound.some((name) => classValues.get(name)!.kind === "library") && !lines[define]!.includes(CODE_API_SCOPE)) {
+    lines[define] = lines[define]!.replace(/^export function __define\(([^)]*)\)/, `export function __define($1, ${CODE_API_SCOPE})`);
+  }
   // On `__define`'s own line, so no authored line moves.
-  lines[define] += ` ${bound.map((name) => `const ${name} = ${JSON.stringify(classValues.get(name))};`).join(" ")}`;
+  lines[define] += ` ${bound.map((name) => `const ${name} = ${valueSource(classValues.get(name)!)};`).join(" ")}`;
   return { ...result, diagnostics: [...result.diagnostics, ...warnings], entry: { ...entry, source: lines.join("\n") } };
+}
+
+/** Where `name` is first written as a whole word in `stripped` (its lines are the authored source's). */
+function firstUse(stripped: string, name: string): { line: number; column: number; length: number } {
+  const lines = stripped.split("\n");
+  const pattern = new RegExp(`(?<![\\w$.])${name.replace(/[$]/g, "\\$")}(?![\\w$])`);
+  for (let index = 0; index < lines.length; index++) {
+    const match = pattern.exec(lines[index]!);
+    if (match) return { line: index + 1, column: match.index + 1, length: name.length };
+  }
+  return { line: 1, column: 1, length: name.length };
 }

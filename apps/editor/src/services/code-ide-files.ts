@@ -42,13 +42,17 @@ export async function syncCodeIdeFiles(
 }
 
 /**
- * What a set of assets means for `haptic.d.ts`: its Code assets' paths, project and plugin roots alike, and, with any
- * Code asset, each graph Class's parent, functions and variables, which it declares. Empty without Code assets.
+ * What a set of assets means for `haptic.d.ts`: its Code assets' paths and parents (a Function Library is declared as
+ * its library), project and plugin roots alike, and, with any Code asset, each graph Class's parent, functions and
+ * variables and each Script Interface's name and functions, which it declares. Empty without Code assets.
  */
 export function codeIdeFilesKey(assets: readonly IndexedAsset[]): string {
-  const code = assets.filter((asset) => asset.header.type === "Code" && !asset.placeholder).map((asset) => `${asset.rootId}:${asset.path}`).sort();
+  const code = assets.filter((asset) => asset.header.type === "Code" && !asset.placeholder)
+    .map((asset) => `${asset.rootId}:${asset.path}:${asset.header.parentClass ?? ""}`).sort();
   if (code.length === 0) return "";
   const graphClasses = assets.filter((asset) => asset.header.type === "Class" && !asset.placeholder).map((asset) =>
     `${asset.path}:${JSON.stringify([asset.header.parentClass ?? null, asset.header.payload?.functions ?? [], asset.header.payload?.variables ?? []])}`).sort();
-  return [...code, ...graphClasses].join("\n");
+  const interfaces = assets.filter((asset) => asset.header.type === "ScriptInterface" && !asset.placeholder).map((asset) =>
+    `${asset.path}:${JSON.stringify([asset.header.name, asset.header.payload?.methods ?? []])}`).sort();
+  return [...code, ...graphClasses, ...interfaces].join("\n");
 }
