@@ -337,13 +337,13 @@ function trustGatedField(nodes: readonly TrustGatedNode[]): Pick<ScriptBundleEnt
 
 /**
  * Names an entry point as the graph does: its entry node's canvas title (`Event Tick`), or a function's
- * name. The Profiler's Scripts view lists entries by it.
+ * name. The Profiler's Scripts view lists entries by it. A function's also lists its input and output pins.
  */
 function withEntryTitle(
   point: CompiledEntryPoint,
   eventGraphId: string,
   graph: SerializedGraph,
-): CompiledEntryPoint & { title?: string } {
+): CompiledEntryPoint & { title?: string; inputs?: string[]; outputs?: string[] } {
   if (point.graphId === eventGraphId) {
     const node = graph.nodes.find((candidate) => candidate.id === point.nodeId);
     if (!node) return point;
@@ -354,7 +354,10 @@ function withEntryTitle(
   const memberId = Object.keys(graph.functionGraphs ?? {}).find((id) =>
     functionGraphExportName({ id, name: graph.members?.find((member) => member.id === id)?.name }) === point.graphId);
   if (memberId === undefined) return point;
-  return { ...point, title: graph.members?.find((member) => member.id === memberId)?.name ?? memberId };
+  const member = graph.members?.find((candidate) => candidate.id === memberId);
+  // Its pins in order, so Code calls it with positional arguments and reads its outputs by name.
+  const pins = (direction: "in" | "out") => (member?.pins ?? []).filter((pin) => pin.direction === direction && pin.typeId !== "exec").map((pin) => pin.name);
+  return { ...point, title: member?.name ?? memberId, inputs: pins("in"), outputs: pins("out") };
 }
 
 /** A single Enum variable is never empty: unset or empty, it starts as its enum's first member. */

@@ -20,8 +20,8 @@
  * Private names (`_x`, `#x`) are never members. Ordinary methods and fields are not checked.
  */
 import { humanizePropertyLabel } from "@haptic/core";
-import type { CodeBaseMember } from "@haptic/object-model";
-import { engineMembersByName } from "./code-members";
+import { codeBaseHasObjects, isEngineObjectMemberName, type CodeBaseMember } from "@haptic/object-model";
+import { engineClassDisplayName, engineMembersByName } from "./code-members";
 import { CODE_DEBUG_COMMAND_STATIC, CODE_RESERVED_MEMBERS, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 
 export interface CodeMemberContext {
@@ -123,4 +123,33 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
   }
   // In source order, as the problem list shows them.
   return diagnostics.sort((a, b) => a.line - b.line || a.column - b.column);
+}
+
+export const CODE_UNREACHABLE_MEMBER = "code.unreachable_member";
+
+/**
+ * `code.unreachable_member` (warning, at the member): a public method or field of a class whose objects other code
+ * holds references to, named like a member every engine object of its kind already has (`isEngineObjectMemberName`:
+ * `spawnOrder`, `getVariable`, `owner`, …). Through another object's reference the engine's own member wins, so only
+ * the class's own code (`this.<name>`), graphs and the Inspector reach it. The engine's events a class overrides
+ * (`beginPlay`) are not members others call, so they are left out.
+ */
+export function codeUnreachableMemberDiagnostics(
+  analysis: Pick<CodeSourceAnalysis, "methods" | "fields">,
+  engineBase: string,
+  overridable: ReadonlySet<string> = new Set(engineMembersByName().keys()),
+): CodeSourceDiagnostic[] {
+  if (!codeBaseHasObjects(engineBase)) return [];
+  const members = [
+    ...analysis.fields.map((field) => ({ name: field.name, line: field.line, column: field.column })),
+    ...analysis.methods.filter((method) => !overridable.has(method.name)).map((method) => ({ name: method.name, line: method.line, column: method.column })),
+  ];
+  return members.filter((member) => isEngineObjectMemberName(member.name)).map((member): CodeSourceDiagnostic => ({
+    code: CODE_UNREACHABLE_MEMBER,
+    severity: "warning",
+    message: `${member.name} is the engine's own member of every ${engineClassDisplayName(engineBase)}, so other objects cannot reach this one through a reference.`,
+    line: member.line,
+    column: member.column,
+    length: member.name.length,
+  })).sort((a, b) => a.line - b.line || a.column - b.column);
 }
