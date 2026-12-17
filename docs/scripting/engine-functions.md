@@ -635,6 +635,10 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`deleteSave`](class/delete-save.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String }>` | Deletes a saved slot, including the older copies kept for migration. Waits: use `await`. |
 | [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Registers a spawned actor so its state is saved and restored with the game. Also `this.registerSaveActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`registerSaveMigration`](class/register-save-migration.md)`(fromVersion?: Int)` | `void` | Registers a step that upgrades saves from an older Save Game schema version. |
+| `getSaveField(field: String)` | `T` | The value of the default Save Game's field with this name, as its Get Save node reads it. Code only: no node. |
+| `setSaveField(field: String, value: any)` | `void` | Sets the default Save Game's field with this name, as its Set Save node does. Code only: no node. |
+| `getMigrationField(field: String)` | `T` | Inside saveMigration: the staged save's field with this name, or with this permanent ID for a removed field. Code only: no node. |
+| `setMigrationField(field: String, value: any)` | `void` | Inside saveMigration: sets the staged save's field with this name, or with this permanent ID. Code only: no node. |
 
 ## Scalability
 
@@ -839,6 +843,7 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`delay`](class/delay.md)`(duration: Float)` | `Promise<void>` | Waits for a number of seconds, then continues. Waits: use `await`. |
 | [`retriggerableDelay`](class/retriggerable-delay.md)`(duration: Float)` | `Promise<void>` | Waits for a number of seconds after its latest call, then continues once. Waits: use `await`. |
 | [`delayOneTick`](class/delay-one-tick.md)`()` | `Promise<void>` | Waits until the next frame, then continues. Waits: use `await`. |
+| [`setTimerByEvent`](class/set-timer-by-event.md)`(event: Event, time?: Float, looping?: Bool, initialStartDelay?: Float)` | `TimerHandle` | Runs Event after Time seconds of game time, and again every Time seconds while Looping is on. |
 | [`clearTimerByHandle`](class/clear-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Stops the timer; it will not run its event again. |
 | [`pauseTimerByHandle`](class/pause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Holds the timer where it is until Unpause Timer By Handle. |
 | [`unpauseTimerByHandle`](class/unpause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Lets a paused timer count on from where it stopped. |

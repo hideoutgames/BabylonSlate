@@ -21,9 +21,9 @@ async function complete(text: string, parents: CodeParentMembers, explicit = fal
 }
 
 const ACTOR: CodeParentMembers = { members: codeBaseMembersFor("Actor").members, ancestors: [] };
-/** An Actor's component event methods, in the engine catalog's order: offered after its lifecycle. */
+/** An Actor's save migration, then its component event methods in the engine catalog's order: offered after its lifecycle. */
 const COMPONENT_EVENTS = [
-  "uiValueChanged", "focusEnter", "focusLeave", "focusActivate", "uiRangeChanged", "uiCheckedChanged", "uiTextChanged", "uiTextSubmitted",
+  "saveMigration", "uiValueChanged", "focusEnter", "focusLeave", "focusActivate", "uiRangeChanged", "uiCheckedChanged", "uiTextChanged", "uiTextSubmitted",
   "uiSelectionChanged", "textChanged", "letterShown", "appearFinished", "disappearFinished", "audioFinished", "particlesFinished", "hit",
   "beginOverlap", "endOverlap", "movementStarted", "movementStopped", "movementJumped", "movementLeftGround", "movementLanded", "mouseEnter",
   "mouseLeave", "click", "pressStart", "pressEnd",
@@ -44,8 +44,9 @@ describe("override completion", () => {
       ["physicsTick", "(deltaSeconds: number)"],
       ["destroyed", "()"],
     ]);
-    // Then every component event, the sending component last.
+    // Then the save migration and every component event, the sending component last.
     expect(options.slice(4).map(([label]) => label)).toEqual(COMPONENT_EVENTS);
+    expect(options).toContainEqual(["saveMigration", "(fromVersion: number)"]);
     expect(options).toContainEqual(["beginOverlap", "(instigator: Actor, component: ActorComponent)"]);
     expect(options).toContainEqual(["hit", "(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent)"]);
     expect(options).toContainEqual(["click", "(component: ActorComponent | null)"]);

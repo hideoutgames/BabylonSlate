@@ -11,7 +11,8 @@
  * anchor moves down with it, so an error still names the line the user wrote.
  */
 import { findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
-import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
+import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, isNodeApiEventType, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
+import { codeMemberBasesOf } from "@haptic/object-model";
 import type { GlobalEventField } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 import { codeApiMemberNames, codeApiMemberOwner, codeApiMembers, codeApiMembersOf } from "./code-api-members";
@@ -45,6 +46,8 @@ interface CodeApiReferences {
   memberNames: Set<string>;
   /** Where the source first reads a member of `this` by a computed name (`this[name]`). */
   thisDynamic?: { line: number; column: number };
+  /** Each call of an `Engine.Namespace.function`, its arguments' syntax: what an Event parameter is passed. */
+  calls: Array<{ key: string; line: number; column: number; args: AstNode[] }>;
 }
 
 function isNode(value: unknown): value is AstNode {
@@ -105,6 +108,7 @@ function findReferences(program: AstNode): CodeApiReferences {
     forAwaits: [],
     memberNames: new Set(),
     declared: new Set(NAMES.filter((name) => declared.has(name))),
+    calls: [],
   };
   const consumed = new Set<AstNode>();
   const dynamic = (name: ApiName, at: AstNode) => {
@@ -116,6 +120,15 @@ function findReferences(program: AstNode): CodeApiReferences {
     if (node.type === "AwaitExpression") {
       const argument = node.argument as AstNode;
       refs.awaits.push({ start: node.start, end: node.end, argumentStart: argument.start, argumentEnd: argument.end });
+    }
+    if (node.type === "CallExpression" && isNode(node.callee) && node.callee.type === "MemberExpression" && !node.callee.computed) {
+      const outer = node.callee as AstNode;
+      const inner = outer.object;
+      if (isNode(inner) && inner.type === "MemberExpression" && !inner.computed && identifierName(inner.object) === "Engine" && !refs.declared.has("Engine")) {
+        const namespace = identifierName(inner.property);
+        const name = identifierName(outer.property);
+        if (namespace && name) refs.calls.push({ key: `${namespace}.${name}`, line: node.loc.start.line, column: node.loc.start.column + 1, args: node.arguments as AstNode[] });
+      }
     }
     if (node.type === "ForOfStatement" && node.await === true) refs.forAwaits.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
     if (node.type === "MemberExpression") {
@@ -202,6 +215,42 @@ function memberWarnings(refs: CodeApiReferences, fields: readonly { name: string
     }
   }
   return warnings;
+}
+
+/** Syntax that is a value but never a function: what an Event parameter cannot be passed. */
+const NOT_FUNCTION_SYNTAX: ReadonlySet<string> = new Set(["Literal", "TemplateLiteral", "ObjectExpression", "ArrayExpression", "ClassExpression"]);
+
+/**
+ * What a call passes for a parameter that takes an Event: a function, which runs later on the class's object. A class
+ * with no object (a Function Library, a Debug Command) cannot pass one, and a literal that is no function (`"ping"`,
+ * `5`, `{}`) is never one; `null` is left to the node, which reports it as an unwired Event.
+ */
+function eventArgumentProblems(refs: CodeApiReferences, byKey: ReadonlyMap<string, NodeApiFunction>, base: string): CodeSourceDiagnostic[] {
+  const problems: CodeSourceDiagnostic[] = [];
+  const objectless = !codeMemberBasesOf([base]).includes(base);
+  for (const call of refs.calls) {
+    const fn = byKey.get(call.key);
+    const events = fn ? fn.params.flatMap((param, index) => isNodeApiEventType(param.type) ? [index] : []) : [];
+    if (events.length === 0) continue;
+    if (objectless) {
+      problems.push({
+        code: "code.engine_event_no_object",
+        message: `Engine.${call.key} runs the function you pass on this class's object, and a ${engineClassDisplayName(base)} has none.`,
+        line: call.line, column: call.column,
+      });
+      continue;
+    }
+    for (const index of events) {
+      const arg = call.args[index];
+      if (!arg || !NOT_FUNCTION_SYNTAX.has(arg.type) || (arg.type === "Literal" && arg.value === null)) continue;
+      problems.push({
+        code: "code.engine_event_function",
+        message: `Engine.${call.key} takes a function as its event: pass a method (this.ping) or an arrow function (() => this.ping()).`,
+        line: call.line, column: call.column,
+      });
+    }
+  }
+  return problems;
 }
 
 /** How the class compiles, besides its source: as the graphs of the same build compile. */
@@ -409,6 +458,7 @@ export function applyCodeApi(
       });
     }
   }
+  diagnostics.push(...eventArgumentProblems(refs, byKey, options.engineBase ?? "Object"));
   const className = entry.className?.trim() || entry.classId;
   const loads: { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } = refs.engine.some((ref) => `Engine.${ref.key}` === LOAD_ASSET_CALL)
     ? loadAssetCalls(options.source ?? analysis.stripped, analysis.stripped, (line) => `${className} line ${line}`, options.assetOf)

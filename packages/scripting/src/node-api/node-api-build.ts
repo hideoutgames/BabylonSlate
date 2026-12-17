@@ -18,7 +18,7 @@ import { NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } f
 import type { PinType } from "../types";
 import { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";
 import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./node-api-variants";
-import { NODE_API_HANDWRITTEN } from "./node-api-handwritten";
+import { NODE_API_HANDWRITTEN, NODE_API_HANDWRITTEN_FOR } from "./node-api-handwritten";
 
 /** A parameter of a node function: a data input of its node, in pin order. */
 export interface NodeApiParam {
@@ -172,7 +172,8 @@ export function nodeApiTypeName(type: PinType): string {
     case "enumRef": return type.guid.replace(/^engine:/, "") || "Enum";
     case "array": return `${nodeApiTypeName(type.element)}[]`;
     case "map": return `Map<${nodeApiTypeName(type.key)}, ${nodeApiTypeName(type.value)}>`;
-    case "delegate": return "Event";
+    // A function code passes for an Event: `Event`, or `Event<Float, Actor>` with the event's inputs.
+    case "delegate": return type.inputs.length === 0 ? "Event" : `Event<${type.inputs.map(nodeApiTypeName).join(", ")}>`;
     default: return "any";
   }
 }
@@ -230,9 +231,6 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
   const data = pins.filter((pin) => pin.kind === "data");
   if (data.some((pin) => pin.direction === "in" && pin.reference === "required")) {
     return "Writes a variable passed by reference.";
-  }
-  if (data.some((pin) => pin.direction === "in" && pin.type.kind === "delegate")) {
-    return "Takes an Event (a graph delegate), which code cannot pass.";
   }
   if (data.some((pin) => pin.type.kind === "pose" || pin.type.kind === "frame")) {
     return "An Animation Graph pose node: poses are not values.";
@@ -431,6 +429,11 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
   for (const def of source.list()) {
     if (options.only && !options.only(def)) continue;
     yield;
+    const replacement = NODE_API_HANDWRITTEN_FOR[def.id];
+    if (replacement) {
+      exclude(def, `Its field is set up in the node: use ${replacement} (hand-written), which takes the field's name.`);
+      continue;
+    }
     const namespace = NODE_API_NAMESPACES[def.category];
     let pins: GraphPin[];
     const pinReads = new Set<string>();

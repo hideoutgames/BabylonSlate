@@ -30,7 +30,7 @@ export function codeIdeEngineApiNow(): CodeIdeEngineApi {
   built = {
     declarations: engineApiDeclarations(codeNodeApi(), codeNodeApiMath(), ASSET_TYPES) + engineMemberDeclarations(byBase, ASSET_TYPES),
     memberBases: [...byBase.keys()],
-    typeNames: [...new Set([...ASSET_TYPES, "Class"])],
+    typeNames: [...new Set([...ASSET_TYPES, "Class", "TimerHandle"])],
   };
   return built;
 }

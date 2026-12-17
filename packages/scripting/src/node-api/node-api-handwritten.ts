@@ -129,7 +129,82 @@ const GLOBAL_EVENT_BIND_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
   };
 })()`;
 
+/**
+ * The Save Game field functions: the field named `field` in the default Save Game (as its Get and Set Save nodes are
+ * set up for it: permanent id, type and container), else `field` taken as a permanent id (a field the Save Game no
+ * longer has, inside a migration), passed to the context member the node calls, so values are checked, converted and
+ * refused (`Unknown save field: …`) as the node's are.
+ */
+const SAVE_FIELD_PRELUDE = `
+  const fieldOf = (ctx, field) => ctx.saveGameFieldNamed(field) ?? { id: String(field), type: "string", container: "single" };`;
+
+const GET_SAVE_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field) {
+    const found = fieldOf(ctx, field);
+    return ctx.getSaveField(found.id, found.type, found.container);
+  };
+})()`;
+
+const SET_SAVE_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field, value) {
+    const found = fieldOf(ctx, field);
+    ctx.setSaveField(found.id, value, found.type, found.container);
+  };
+})()`;
+
+const GET_MIGRATION_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field) {
+    const found = fieldOf(ctx, field);
+    return ctx.getSaveMigrationField(found.id, found.type, found.container);
+  };
+})()`;
+
+const SET_MIGRATION_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field, value) {
+    const found = fieldOf(ctx, field);
+    ctx.setSaveMigrationField(found.id, value, found.type, found.container);
+  };
+})()`;
+
+/** The hand-written function a node set up in its properties is replaced by, by node id: what its exclusion names. */
+export const NODE_API_HANDWRITTEN_FOR: Readonly<Record<string, string>> = {
+  "saveGame.getField": "Engine.SaveGame.getSaveField",
+  "saveGame.setField": "Engine.SaveGame.setSaveField",
+  "saveGame.migrationGetField": "Engine.SaveGame.getMigrationField",
+  "saveGame.migrationSetField": "Engine.SaveGame.setMigrationField",
+};
+
+/** A Save Game field function, by its node's title. */
+function saveFieldFunction(name: string, title: string, write: boolean, source: string, description: string): NodeApiFunction {
+  return {
+    id: `handwritten:Engine.SaveGame.${name}`,
+    title,
+    namespace: "SaveGame",
+    name,
+    params: [
+      { name: "field", type: "String", optional: false },
+      ...(write ? [{ name: "value", type: "any", optional: false }] : []),
+    ],
+    returns: write ? "void" : "T",
+    fields: [],
+    description,
+    async: false,
+    source,
+    usesContext: true,
+    handWritten: true,
+    declaration: write ? `${name}(field: string, value: unknown): void;` : `${name}<T = unknown>(field: string): T;`,
+  };
+}
+
 export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
+  saveFieldFunction("getSaveField", "Get Save Field", false, GET_SAVE_FIELD_SOURCE,
+    "The value of the default Save Game's field with this name, as its Get Save node reads it."),
+  saveFieldFunction("setSaveField", "Set Save Field", true, SET_SAVE_FIELD_SOURCE,
+    "Sets the default Save Game's field with this name, as its Set Save node does."),
+  saveFieldFunction("getMigrationField", "Get Migration Field", false, GET_MIGRATION_FIELD_SOURCE,
+    "Inside saveMigration: the staged save's field with this name, or with this permanent ID for a removed field."),
+  saveFieldFunction("setMigrationField", "Set Migration Field", true, SET_MIGRATION_FIELD_SOURCE,
+    "Inside saveMigration: sets the staged save's field with this name, or with this permanent ID."),
   {
     id: "handwritten:Engine.Assets.loadAsset",
     title: "Load Asset",

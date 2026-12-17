@@ -33,7 +33,7 @@ import type { ScriptCostMeter } from "./script-cost-meter";
 import type { ScriptDebugTrace } from "./script-debug";
 import { entryMatchesComponentInvoke, findComponentById, isTextComponent } from "./script-host-helpers";
 import { createHostMembers } from "./script-host-members";
-import { DispatcherBindings } from "./script-dispatchers";
+import { DispatcherBindings, type EventDelegate } from "./script-dispatchers";
 import { forwardedComponentEvent } from "./default-actor-forwarding";
 import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
 import type { ScriptHostServices } from "./script-host-services";
@@ -313,7 +313,8 @@ export class ScriptHost {
         if (point.event !== event) continue;
         const handler = entry.exports[point.name];
         if (typeof handler !== "function") continue;
-        const context = this.createContext(self, 0, 0, { saveMigrationData: snapshot }, { saveMigrationData: snapshot }, entry.script.assetGuid);
+        // From Version is the step's own: a Code class's `saveMigration(fromVersion)` reads it from the arguments.
+        const context = this.createContext(self, 0, 0, { saveMigrationData: snapshot, fromVersion: snapshot.schemaVersion }, { saveMigrationData: snapshot }, entry.script.assetGuid);
         await this.invokeOwned(self, () => (handler as (ctx: ScriptContext) => unknown)(context));
       }
     }
@@ -742,6 +743,31 @@ export class ScriptHost {
   /** The live Global Event registrations, in delivery order. */
   globalEventReceivers(): readonly GlobalEventReceiverSpec[] {
     return this.globalEvents.registered();
+  }
+
+  /**
+   * A function Code passed for an Event (`EventDelegate` of kind `code`), fired by a timer: it runs with `values` as a
+   * call on its object, in the caller's frame, as a custom event's delegate would. Nothing runs once the object is gone
+   * or may not run now, or the scripts that passed it were replaced; an error is reported as the Code's.
+   */
+  invokeCodeDelegate(delegate: EventDelegate, values: readonly unknown[], deltaSeconds: number, tickIndex: number): void {
+    const self = delegate.object;
+    if (!delegate.code || !delegate.live || self.stateReleased || !this.canInvokeOwner(self)) return;
+    const ctx = this.acquireContext(self, deltaSeconds, tickIndex);
+    let keepContext = false;
+    try {
+      const result = delegate.code.run(values, ctx);
+      if (isThenable(result)) {
+        // An `async` function keeps its context until it settles, as an `async` method does.
+        keepContext = true;
+        result.then(undefined, (error) => this.reportLatentError(error, self));
+      }
+    } catch (error) {
+      this.services.reportError(error);
+      if (isInfiniteLoopError(error)) throw error;
+    } finally {
+      if (!keepContext) this.releaseContext(ctx);
+    }
   }
 
   /** Code bindings of this session (`Engine.GlobalEvents.bind`), dropped by a script reload. */
