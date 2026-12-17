@@ -1,6 +1,6 @@
 # Classes in Code
 
-A [Code](../assets/code.md) asset is a class you write in TypeScript or plain JavaScript instead of a graph. It can extend every engine base a graph [Class](classes.md) can (an Actor, an Actor Component, an Object, the Game Instance, a subsystem, a Function Library, a Debug Command, an Editor Utility, a Behaviour Tree node, a Rich Text 2D class or a Custom Easing Curve) or another Code asset, and it works wherever a graph Class of that kind does.
+A [Code](../assets/code.md) asset is a class you write in TypeScript or plain JavaScript instead of a graph. It can extend every engine base a graph [Class](classes.md) can (an Actor, an Actor Component, an Object, the Game Instance, a subsystem, a Function Library, a Debug Command, an Editor Utility, a Behaviour Tree node, a Rich Text 2D class or a Custom Easing Curve) or another Code asset, and it works wherever a graph Class of that kind does. Where Code and graphs differ, each section says so.
 
 ## Write a class
 
@@ -69,12 +69,12 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 
 | Parent | New asset | Also available |
 | --- | --- | --- |
-| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
-| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
-| Scene Layer Actor Switcher | As Scene Layer Actor | Also `sceneLayerActorSwitching(previousActor, currentActor, previousIndex: number, index: number)` and `sceneLayerActorSwitched(…)` with the same parameters |
-| Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)`, `saveMigration(fromVersion: number)` |
-| Scene Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `sceneLoaded(sceneName: string)`, `streamedSceneLoaded(streamingActor, scene)`, `streamedSceneUnloaded(streamingActor, scene)`, `sceneLayerAdded(sceneLayer)`, `sceneLayerRemoved(sceneLayer)`, `sceneActorSpawned(actor)`, `sceneActorDestroyed(actor)`, `saveMigration(fromVersion: number)` |
 | Object | `init()` | `saveMigration(fromVersion: number)` ([Save games in code](#save-games-in-code)) |
+| Actor, Render Target Capture, Scene Streaming Actor, Actor Component and the [default actors](../scenes/actors.md#default-actors) | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
+| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings: ScalabilitySnapshot)`, `sceneLayerActorSwitchedTo(switcher: SceneLayerActorSwitcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher: SceneLayerActorSwitcher, index: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
+| Scene Layer Actor Switcher | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings: ScalabilitySnapshot)`, `sceneLayerActorSwitchedTo(switcher: SceneLayerActorSwitcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher: SceneLayerActorSwitcher, index: number)`, `sceneLayerActorSwitching(previousActor: SceneLayerActor, currentActor: SceneLayerActor, previousIndex: number, index: number)`, `sceneLayerActorSwitched(previousActor: SceneLayerActor, currentActor: SceneLayerActor, previousIndex: number, index: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
+| Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings: ScalabilitySnapshot)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)`, `saveMigration(fromVersion: number)` |
+| Scene Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `sceneLoaded(sceneName: string)`, `streamedSceneLoaded(streamingActor: SceneStreamingActor, scene: Scene)`, `streamedSceneUnloaded(streamingActor: SceneStreamingActor, scene: Scene)`, `sceneLayerAdded(sceneLayer: SceneLayer)`, `sceneLayerRemoved(sceneLayer: SceneLayer)`, `sceneActorSpawned(actor: Actor)`, `sceneActorDestroyed(actor: Actor)`, `saveMigration(fromVersion: number)` |
 | Function Library, Editor Function Library | An empty class: its methods are the library's functions | |
 | Debug Command | `run()` | |
 | Editor Utility Object | `editorBeginPlay()`, `editorStartup()`, `sceneOpen()`, `sceneSaved()`, `editorShutdown()` | |
@@ -82,9 +82,9 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 | BT Decorator | `evaluate(): boolean` | |
 | BT Service | `tick(deltaSeconds: number)` | |
 | BT Composite | An empty class: the composite's kind comes from its Parent | |
-| Rich Text 2D Appear Mode | `letterAppear(letter, alpha: number)` | |
-| Rich Text 2D Letter Effect | `updateLetters(letters, deltaSeconds: number, strength: number)`, `getKeys(): string[]` | |
-| Rich Text 2D Decorator | `getTag(): string`, `decorate(value: string, content: string, component): string` | |
+| Rich Text 2D Appear Mode | `letterAppear(letter: RichText2DLetter, alpha: number)` | |
+| Rich Text 2D Letter Effect | `updateLetters(letters: RichText2DLetter[], deltaSeconds: number, strength: number)`, `getKeys(): string[]` | |
+| Rich Text 2D Decorator | `getTag(): string`, `decorate(value: string, content: string, component: ActorComponent): string` | |
 | Custom Easing Curve | `evaluate(alpha: number): number` | |
 
 - Each method runs when the matching graph event or function would, with the same values as its parameters. A Code asset whose Parent is another Code asset gets the methods of the engine base at the root.
@@ -187,7 +187,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 | `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. |
 | `this.deltaSeconds` | The seconds the current tick covers. |
 | `this.log(...values)` | Writes the values to the **Output Log**. |
-| `this.print(value, duration?)` | Shows the value on screen, as **Print String** does. |
+| `this.print(value, duration?)` | Shows the value on screen for `duration` seconds (2 by default), as **Print** does. |
 | `this.destroy()` | Destroys the actor (for a component, its actor). |
 
 `this.ctx` belongs to the call Haptic is making: use it inside methods Haptic calls, not from a timer or a promise you keep for later. An `async` method keeps it after each `await`:
@@ -251,6 +251,8 @@ override async beginPlay() {
   Engine.Audio.playSound(this.clickSound);
 }
 ```
+
+Here `clickSound` is a field of the class holding an Audio asset (`clickSound: Audio | null = null;`).
 
 - **Names**: `Engine.<Category>.<function>`. The category is the node's category in **Add Node** without spaces (**Scene Layer** is `SceneLayer`), and the function is the node's title in camelCase: **Set Actor Location** is `setActorLocation`, **Sin (Degrees)** is `sinDegrees`, **Spawn Actor Deferred** is `spawnActorDeferred`.
 - **Parameters** are the node's inputs, in the order the node shows them. A parameter whose pin has a default can be left out only when every parameter after it can be too (`?` on the [Engine Functions](engine-functions.md) page): it then has the value its pin has with nothing connected, its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location. Arguments go by position, so a parameter with a default that a required one follows is written: pass `undefined` for its default (`| undefined` on the page), as in `Engine.Transform.setActorLocation(undefined, { x: 0, y: 2, z: 0 })`. `null` is not the default: it is None. The same function as a [member](#members-you-inherit) takes no object, so `this.setActorLocation({ x: 0, y: 2, z: 0 })` moves this actor.
@@ -423,10 +425,12 @@ In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the f
 
 Some nodes have no function, because code already has a way to do it or because they only make sense in a graph:
 
-- Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods; for the input events, `Engine.Input`'s bindings.
-- Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
-- Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes and **Math Expression**, and nodes that write a variable passed by reference, such as the seeded **Random** nodes. The Save Game field nodes are functions that take the field's name instead ([Save games in code](#save-games-in-code)).
-- Event Dispatcher nodes (declare a dispatcher as a field and use its methods, see [Event Dispatchers](#event-dispatchers)), Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), **Call Interface** (use `Engine.Interfaces`, see [Interfaces](#interfaces)), **Get** *Subsystem* (use `Engine.Subsystems.get`, see [Subsystems](#subsystems)), Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Flow control and events (**Branch**, loops, **Sequence**, **Gate**, **Switch On Tag** and the **Event** nodes) and the **Select** nodes: use `if`, `switch`, loops, `await`, `a ? b : c` and the class's methods, which Haptic calls for the Parent's events ([What each parent gives you](#what-each-parent-gives-you)).
+- Variables, function calls, **Make** and **Break** of plain values (vectors, rotators, colors, numbers), **Make Structure**, **Break Structure** and **Execute Script**: use fields, method calls, object literals, property access and code.
+- Nodes set up in the node's details rather than its pins, such as the Enum nodes, **Make Array**, **Make Map**, **Math Expression**, **Format String**, **Log** (use `this.log`), **Select By Tag**, **Read Data Entry**, a Scene's **Get Actor** and **Get Component**, **Get Component Ref** and the Timeline Clip and Timeline Proxy nodes. The Save Game field nodes are the exception: their functions take the field's name ([Save games in code](#save-games-in-code)). The Data Tree, Timeline Clip and Timeline Proxy nodes among them have no Code form: call them from a graph.
+- Nodes that write a variable passed by reference: the seeded **Random** nodes, the value tweens (**Tween Float** and the others that tween a variable; the actor, component and layout tweens are functions), **Assign Tag** and **Clear And Invalidate Timer By Handle** (call `clearTimerByHandle` and reset your handle).
+- **Play Slot Animation**, which ends in several outputs that one result cannot tell apart: play slot animations from a graph.
+- Event Dispatcher nodes (declare a dispatcher as a field and use its methods, see [Event Dispatchers](#event-dispatchers)), Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), **Call Interface** (use `Engine.Interfaces`, see [Interfaces](#interfaces)), **Get** *Subsystem* (use `Engine.Subsystems.get`, see [Subsystems](#subsystems)), Animation Graph nodes (a Code class cannot be an Animation Graph's script), editor-only nodes and nodes that extensions add.
 - Calls of your project's Function Library functions: call them through the library's name ([Function Libraries](#function-libraries)).
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
@@ -470,7 +474,7 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 | `Actor`, `ActorComponent` or another engine class; a Code class or graph Class of the project | An object reference of that class |
 | `Class` | A class reference |
 | `Texture`, `Material`, `Audio` or another asset type | An asset reference of that type |
-| The name of an Enum or Structure asset | That Enum or Structure |
+| The name of an Enum or Structure asset | That Enum or Structure: an Enum's value is its member's name as text (`"Red"`), a Structure's an object keyed by its fields' names as the Structure shows them (`stats["Max Health"]`) |
 | `T[]`, `readonly T[]`, `Array<T>` | An Array of `T` |
 | `Map<K, V>` | A Map from `K` to `V` |
 | `T \| null` | `T` |
@@ -698,7 +702,7 @@ A Code parent's [component event](#component-events) methods run for the graph C
 
 ## Types
 
-Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types). Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Packaged games carry only the JavaScript.
+Haptic removes the TypeScript types when it compiles the code and does not check them, as for [Execute Script](typescript.md#types); only the problems the Code tab lists are checked, and an [external editor](#edit-in-an-external-editor) checks the types. Lines never move, so a problem or a runtime error names the line and column you wrote, and the **Session Report** opens the Code asset with the caret there. Packaged games carry only the JavaScript.
 
 ## Edit in an external editor
 
@@ -707,7 +711,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
 - If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset`, `Engine.GlobalEvents`, `Engine.Interfaces` and `Engine.Subsystems`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, `EventDispatcher`, your graph Classes with their functions, variables and Event Dispatchers as [other objects](#other-objects) have them, your Function Libraries with their functions and your Script Interfaces as TypeScript interfaces, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets, your graph Classes' functions and variables, or your Script Interfaces change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the value types (`Vector3`, `Rotator`, `Color`…), the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it, the hand-written `Engine.Assets.loadAsset`, Save Game field functions, `Engine.GlobalEvents`, `Engine.Input`, `Engine.Interfaces` and `Engine.Subsystems` included), the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, `EventDispatcher`, your graph Classes with their functions, variables and Event Dispatchers as [other objects](#other-objects) have them, your Function Libraries with their functions, your Script Interfaces as TypeScript interfaces and your Enums and Structures as the types [Types of variables and pins](#types-of-variables-and-pins) gives them; and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Other engine classes than the bases and default actors, such as a component class or a Material Object, are loosely typed there, and a graph Class's function that waits is declared without `Promise`, so `await` it anyway. Haptic rewrites `haptic.d.ts` when your Code assets, your graph Classes' functions, variables and Event Dispatchers, your Script Interfaces, your Enums or your Structures change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects

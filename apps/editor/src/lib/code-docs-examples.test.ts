@@ -13,8 +13,8 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { classHeaderMeta, createDefaultScene, UNITS_PER_METRE, type ClassAssetRef, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
-import type { Actor } from "@haptic/object-model";
+import { classHeaderMeta, createDefaultScene, ENGINE_DEFAULT_ACTOR_CLASS_IDS, UNITS_PER_METRE, type ClassAssetRef, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
+import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, type Actor } from "@haptic/object-model";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { compileGraph, validateGraphs, type GraphNode, type LogicGraph, type NodeRegistry } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -24,6 +24,8 @@ import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
 import { codeEngineMemberStub, codeEngineMemberStubs } from "./code-override-completions";
+import { codeNodeApi } from "./code-api";
+import { engineClassDisplayName } from "./code-members";
 import type { GlobalEventCatalogEntry } from "./global-event-catalog";
 import { typeScriptStripperFor } from "./typescript-strip";
 import { codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith } from "../services/code-compiler";
@@ -585,5 +587,86 @@ describe.each(Object.entries(REGISTRY).filter(([, entry]) => isExecuteScript(ent
     const { parseErrors, outputs } = await runExecuteScript(createDefaultNodeRegistry(), block(key), example);
     expect(parseErrors).toEqual([]);
     expect(outputs).toEqual(example.expected);
+  });
+});
+
+/** The text of the `## <heading>` section of a docs page. */
+function section(page: string, heading: string): string {
+  const text = readFileSync(new URL(`../../../../docs/${page}`, import.meta.url), "utf8");
+  const start = text.indexOf(`\n## ${heading}\n`);
+  if (start < 0) throw new Error(`docs/${page} has no section ${heading}.`);
+  const end = text.indexOf("\n## ", start + 1);
+  return text.slice(start, end < 0 ? undefined : end);
+}
+
+/** A Markdown table's body rows, as cells (a `\|` in a code span is a pipe, not a cell end). */
+function tableRows(text: string): string[][] {
+  return text.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| ---")).slice(1)
+    .map((line) => line.slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|")));
+}
+
+const codeSpans = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
+
+describe("the Classes in Code page's statements", () => {
+  it("lists in What each parent gives you, for every engine base, the methods the engine gives it", () => {
+    const rows = tableRows(section("scripting/code.md", "What each parent gives you"));
+    const byName = new Map(ENGINE_CODE_BASE_CLASSES.map((base) => [engineClassDisplayName(base), base]));
+    const signature = (member: { name: string; params: ReadonlyArray<{ name: string; type: string }>; returns?: string }) =>
+      `${member.name}(${member.params.map((param) => `${param.name}: ${param.type}`).join(", ")})${member.returns ? `: ${member.returns}` : ""}`;
+    const listed = new Map<string, { newAsset: string[]; also: string[]; componentEvents: boolean }>();
+    for (const [parents, newAsset, also] of rows) {
+      const names = parents!.replace(/ and the \[default actors\]\([^)]*\)/, "").split(/, | and /).map((name) => name.trim()).filter(Boolean);
+      const bases = names.map((name) => byName.get(name) ?? `unknown Parent ${name}`);
+      if (parents!.includes("[default actors]")) bases.push(...ENGINE_CODE_BASE_CLASSES.filter((base) => ENGINE_DEFAULT_ACTOR_CLASS_IDS.includes(base)));
+      for (const base of bases) listed.set(base, { newAsset: codeSpans(newAsset!), also: codeSpans(also!), componentEvents: also!.includes("[component events]") });
+    }
+    const expected = new Map(ENGINE_CODE_BASE_CLASSES.map((base) => {
+      const members = codeBaseMembersFor(base).members;
+      return [base, {
+        newAsset: members.filter((member) => member.template && !member.componentEvent).map(signature),
+        also: members.filter((member) => !member.template && !member.componentEvent).map(signature),
+        componentEvents: members.some((member) => member.componentEvent),
+      }];
+    }));
+    expect(Object.fromEntries(listed)).toEqual(Object.fromEntries(expected));
+  });
+
+  /**
+   * Every reason the engine gives for a node having no function, and the words of What is not a function that cover
+   * it. A reason no row matches, a row no reason matches and a row whose words the section lacks all fail.
+   */
+  const NOT_A_FUNCTION: ReadonlyArray<{ reason: RegExp; words: string | null }> = [
+    { reason: /^Flow control and events:/, words: "Flow control and events" },
+    { reason: /^Flow control: /, words: "**Switch On Tag**" },
+    { reason: /^Select: /, words: "the **Select** nodes" },
+    { reason: /^An event: a Code class reacts to it with a method/, words: "the class's methods" },
+    { reason: /^Variables: /, words: "Variables" },
+    { reason: /^Function calls: /, words: "function calls" },
+    { reason: /^Only builds or reads an object from its inputs/, words: "**Make** and **Break** of plain values" },
+    { reason: /^Make and Break Structure: /, words: "**Make Structure**" },
+    { reason: /^Execute Script: /, words: "**Execute Script**" },
+    { reason: /^Configured by node properties/, words: "set up in the node's details" },
+    { reason: /^Its field is set up in the node: use Engine\.SaveGame\./, words: "The Save Game field nodes" },
+    { reason: /^Writes a variable passed by reference/, words: "write a variable passed by reference" },
+    { reason: /^Several exec outputs/, words: "**Play Slot Animation**" },
+    { reason: /^Event Dispatchers: /, words: "Event Dispatcher nodes" },
+    { reason: /^Global Events: /, words: "Global Event nodes" },
+    { reason: /^An input event: /, words: "the input events" },
+    { reason: /^Interface calls: /, words: "**Call Interface**" },
+    { reason: /^Get Subsystem: /, words: "**Get** *Subsystem*" },
+    { reason: /^Animation Graph scripts only/, words: "Animation Graph nodes" },
+    { reason: /^Editor only: /, words: "editor-only nodes" },
+    // Entry is offered in no graph, so no reader looks for it.
+    { reason: /^A compile root for tools/, words: null },
+  ];
+
+  it("covers in What is not a function every reason a node has no function, and no reason the engine no longer gives", () => {
+    const text = section("scripting/code.md", "Calling engine functions");
+    const reasons = [...new Set(codeNodeApi().excluded.map((entry) => entry.reason))];
+    expect(reasons.filter((reason) => !NOT_A_FUNCTION.some((row) => row.reason.test(reason)))
+      .map((reason) => `${reason}: add a row to NOT_A_FUNCTION and a sentence to What is not a function.`)).toEqual([]);
+    expect(NOT_A_FUNCTION.filter((row) => !reasons.some((reason) => row.reason.test(reason))).map((row) => `${row.reason}: no node has this reason any more.`)).toEqual([]);
+    const subsection = text.slice(text.indexOf("### What is not a function"));
+    expect(NOT_A_FUNCTION.flatMap((row) => row.words && !subsection.includes(row.words) ? [row.words] : [])).toEqual([]);
   });
 });
