@@ -10,7 +10,7 @@ A function is a named graph with inputs and outputs that you can call from event
 
 A function runs from its **Input** node, so it holds no events: **Add Node** offers no events in a function graph, custom ones included, and pasting events into one leaves them out. Events belong in the **Event Graph**; a function can still run a custom event with [Call Custom Event](class/call-custom-event.md). An event left in a function graph is reported in **Compiler Results**.
 
-Select a function in the **Class** window to reopen its tab. Renaming a function updates its tab and this class's Call nodes; deleting it closes the tab and removes them. If a Call node uses the function, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
+Select a function in the **Class** window to reopen its tab. Renaming a function updates its tab and every node that uses it, in this class, its child classes and other classes: each node names the function itself, not its name. Deleting it closes the tab and removes this class's Call nodes; Call nodes in other classes stay and **Compiler Results** reports them. If a Call node uses the function, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 
 ## Settings
 
@@ -85,7 +85,7 @@ A Function Library holds functions that every Class graph in the project can cal
 2. Add functions as usual. A library has only **Functions** and **Local Variables**: no variables, events or interfaces.
 3. In any other graph, open **Add Node** and choose the function's name.
 
-When you change a library function's inputs or outputs, or make it Pure, its Call nodes in other Classes change with it. Wires to pins that no longer exist are removed, and values you typed into the remaining inputs are kept. If you rename or delete the function, its Calls keep their pins and **Compiler Results** reports that the function is not declared.
+When you change a library function's inputs or outputs, or make it Pure, its Call nodes in other Classes change with it. Wires to pins that no longer exist are removed, and values you typed into the remaining inputs are kept. Renaming the function renames its Calls too. If you delete it, its Calls keep their pins and **Compiler Results** reports each one, such as **Heal: the function Heal no longer exists on Base. Choose another function or delete the node.**
 
 An **EditorFunctionLibrary** works the same way, but its functions can be called only from editor tools. See [Editor Scripting](editor-scripting.md).
 

@@ -3,6 +3,7 @@ import { createEmptyProject } from "@haptic/core";
 import {
   clearDeletedAssetRefs,
   clearDeletedRefsFromProjectSettings,
+  fallbackParentClass,
 } from "./clear-asset-refs";
 
 const deleted = new Set(["tex-1", "hud-1"]);
@@ -139,5 +140,17 @@ describe("clearDeletedRefsFromProjectSettings", () => {
     expect(result.value.gameInstanceClass).toBeNull();
     expect(result.value.editorUtilityObjects).toEqual(["KeepTools"]);
     expect(result.value.startupSceneGuid).toBe("scene-keep");
+  });
+});
+
+describe("fallbackParentClass", () => {
+  const parents = new Map<string, string | null>([["Base", "Actor"], ["Mid", "Base"]]);
+  it.each([
+    ["a child of a deleted Actor Class goes to that Class's parent", "Base", ["Base"], "Actor"],
+    ["past every deleted ancestor", "Mid", ["Base", "Mid"], "Actor"],
+    ["a parent that is not deleted stays", "Hero", ["Base"], "Hero"],
+    ["Object when the deleted Class's parent is not known", "Ghost", ["Ghost"], "Object"],
+  ])("%s", (_name, parent, deleted, expected) => {
+    expect(fallbackParentClass(parent, new Set(deleted), (id) => parents.get(id))).toBe(expected);
   });
 });

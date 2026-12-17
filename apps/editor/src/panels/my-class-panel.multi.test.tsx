@@ -934,7 +934,8 @@ describe("Events add menu", () => {
     );
     const next = applyGraphChange.mock.calls[0]![1];
     expect(next.nodes.map((node) => node.type)).toEqual(["flow.event.beginPlay", "flow.event.callParent"]);
-    expect(next.nodes[1]!.data).toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" });
+    expect(next.nodes[1]!.data).toMatchObject({ eventType: "flow.event.beginPlay" });
+    expect(next.nodes[1]!.data).not.toHaveProperty("parentClassId");
     expect(next.edges).toHaveLength(1);
   });
 

@@ -109,7 +109,7 @@ test.describe("Scene Layer load errors", () => {
     await report.screenshot({ path: testInfo.outputPath("session-report.png") });
 
     // One row, under the Class that does not compile, naming both assets and the cause in full, and no id.
-    const message = 'Scene Layer "HUD_Main" could not be created: Class "Widget" does not compile. Function "Trigger Appear" is not declared.';
+    const message = 'Scene Layer "HUD_Main" could not be created: Class "Widget" does not compile. Trigger Appear: the function Trigger Appear no longer exists on Widget. Choose another function or delete the node.';
     expect(groupTexts.map((text) => text.split("\n")[0])).toEqual(["Widget"]);
     expect(rowTexts).toHaveLength(1);
     expect(rowTexts[0]).toContain(message);

@@ -1453,6 +1453,7 @@ describe("GraphScriptCompileCache", () => {
           type: "functions.call",
           position: { x: 200, y: 0 },
           data: {
+            memberId: "clamp",
             functionName: "Clamp Score",
             classId: "ScoreLib",
             implicitSelf: true,

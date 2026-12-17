@@ -4,6 +4,7 @@ import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
 import { stableStringify } from "./bytes";
 import { replaceClassAssetReferences, type ClassAssetReplacement } from "./class-asset-refs";
+import { declaredClassMemberIds, remapClassMemberIds } from "./class-copy-ids";
 import type { DataDefinitionFieldsResolver } from "./data-asset-refs";
 import { newAssetGuid } from "./guid";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
@@ -18,7 +19,18 @@ import { companionPathFor, companionSource, copyCompanion, readCompanion, withSt
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, rootId: string, targetFolderRelative: string, signal?: AbortSignal): Promise<IndexedAsset> {
+/**
+ * `memberIds` collects a Class copy's member ids (original → copy), so a folder copy can point the other copies'
+ * references at them.
+ */
+export async function duplicateAssetUnlocked(
+  host: RegistryHost,
+  guid: string,
+  rootId: string,
+  targetFolderRelative: string,
+  signal?: AbortSignal,
+  memberIds: Map<string, string> = new Map(),
+): Promise<IndexedAsset> {
   signal?.throwIfAborted();
   const asset = host.byGuid.get(guid);
   if (!asset) throw new Error(`Unknown asset ${guid}`);
@@ -95,8 +107,15 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
     if (free) break;
   }
   try {
-    const { chunks, ...headerRest } = decoded.header;
+    const { chunks, ...copiedHeader } = decoded.header;
     void chunks;
+    let headerRest = copiedHeader;
+    if (decoded.header.type === "Class") {
+      headerRest = renewClassMemberIds(chunksById, copiedHeader, memberIds, {
+        from: classIdForAssetPath(asset.path),
+        to: classIdForAssetPath(candidate),
+      });
+    }
     stampDocumentChunkName(chunksById, uniqueName);
     // A Code asset's `.ts`, read once: what the copy gets and what its dependencies come from.
     const companion = await readCompanion(sourceStorage, asset.path);
@@ -123,6 +142,33 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
   } finally {
     release();
   }
+}
+
+/** A Class copy's own member ids, renewed in its document and header (see `class-copy-ids.ts`). */
+function renewClassMemberIds<H extends { payload: Record<string, unknown> }>(
+  chunks: Map<string, ChunkInput>,
+  header: H,
+  memberIds: Map<string, string>,
+  selfClass: { from: string; to: string },
+): H {
+  const chunk = chunks.get(DOCUMENT_CHUNK_ID);
+  let document: unknown;
+  try {
+    document = chunk ? JSON.parse(textDecoder.decode(chunk.data)) : header.payload;
+  } catch {
+    return header;
+  }
+  const own = new Map<string, string>();
+  for (const id of declaredClassMemberIds(document)) {
+    const renewed = crypto.randomUUID();
+    own.set(id, renewed);
+    memberIds.set(id, renewed);
+  }
+  if (chunk) {
+    const next = remapClassMemberIds(document, own, selfClass);
+    if (next !== document) chunks.set(DOCUMENT_CHUNK_ID, { ...chunk, data: textEncoder.encode(JSON.stringify(next)) });
+  }
+  return { ...header, payload: remapClassMemberIds(header.payload, own, selfClass) };
 }
 
 /** See `AssetRegistry.copyFolder`. */
@@ -205,6 +251,8 @@ export async function copyFolder(
     }
 
     const copies: Array<{ source: IndexedAsset; copy: IndexedAsset }> = [];
+    // Every copied Class's member ids, original → copy: one copy's references to another's members follow.
+    const memberIds = new Map<string, string>();
     onProgress?.(0, assets.length);
     for (const asset of assets) {
       const parent = asset.path.includes("/")
@@ -215,12 +263,12 @@ export async function copyFolder(
       const destFolder = suffix
         ? joinRelative(destRelative, suffix)
         : destRelative;
-      const copy = await host.withCreationWrite(() => duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal));
+      const copy = await host.withCreationWrite(() => duplicateAssetUnlocked(host, asset.header.guid, rootId, destFolder, signal, memberIds));
       copies.push({ source: asset, copy });
       onProgress?.(copies.length, assets.length);
     }
     signal?.throwIfAborted();
-    const remapped = await remapFolderCopyReferences(host, copies);
+    const remapped = await remapFolderCopyReferences(host, copies, memberIds);
     // After the remap, so a copied Sprite or Tileset already samples its copied Texture.
     await alignCreatedTextures(host, remapped);
   } catch (error) {
@@ -239,6 +287,7 @@ export async function copyFolder(
 async function remapFolderCopyReferences(
   host: RegistryHost,
   copies: ReadonlyArray<{ source: IndexedAsset; copy: IndexedAsset }>,
+  memberIds: ReadonlyMap<string, string>,
 ): Promise<IndexedAsset[]> {
   const guids = new Map(copies.map(({ source, copy }) => [source.header.guid, copy.header.guid]));
   const classes: ClassAssetReplacement[] = copies
@@ -259,7 +308,7 @@ async function remapFolderCopyReferences(
   const remapped: IndexedAsset[] = [];
   for (const { copy } of copies) {
     const guid = copy.header.guid;
-    remapped.push(await host.withAssetWrite(guid, () => rewriteCopiedReferences(host, guid, guids, classes, classIds, definitionFields)));
+    remapped.push(await host.withAssetWrite(guid, () => rewriteCopiedReferences(host, guid, guids, classes, classIds, definitionFields, memberIds)));
   }
   return remapped;
 }
@@ -271,6 +320,7 @@ async function rewriteCopiedReferences(
   classes: readonly ClassAssetReplacement[],
   classIds: ReadonlyMap<string, string>,
   definitionFields: DataDefinitionFieldsResolver,
+  memberIds: ReadonlyMap<string, string>,
 ): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
   if (!asset) throw new Error(`Unknown asset ${guid}`);
@@ -300,8 +350,9 @@ async function rewriteCopiedReferences(
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`Copied ${asset.path}, but could not point its references at the folder's copies: ${reason}`, { cause: error });
   }
+  // Class ids follow the copies, and so do member ids: a copy naming another copied Class's member names its copy's.
   const replaceClasses = <T>(value: T): T =>
-    classes.length > 0 ? replaceClassAssetReferences(value, classes, definitionFields).value : value;
+    remapClassMemberIds(classes.length > 0 ? replaceClassAssetReferences(value, classes, definitionFields).value : value, memberIds);
   const classIdsOf = (entries: readonly string[] | undefined) => entries?.map((entry) => classIds.get(entry) ?? entry);
   // A Code copy's `.ts` is not rewritten: its references, stored and indexed, stay the ones its text names.
   const source = header.type === CODE_ASSET_TYPE ? (await readCodeSource(storage, asset.path))?.source ?? null : null;

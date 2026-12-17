@@ -9,7 +9,6 @@
  * left naming something that no longer exists, mirroring `removeClassMember`
  * and the member checks in `@haptic/scripting`'s validator.
  */
-import { formatEventMemberName } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
 import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
@@ -18,8 +17,8 @@ export type MemberReferenceTarget =
   /** A Class variable; `functionId` marks a function's Local Variable, used only inside that function. */
   | { kind: "variable"; classId: string; variableId: string; functionId?: string }
   | { kind: "function"; classId: string; functionId: string; name: string }
-  | { kind: "event"; classId: string; name: string }
-  | { kind: "dispatcher"; classId: string; name: string }
+  | { kind: "event"; classId: string; eventId: string; name: string }
+  | { kind: "dispatcher"; classId: string; dispatcherId: string; name: string }
   /** A Script Interface the Class implements: Calls of it on Self. */
   | { kind: "interface"; classId: string; interfaceGuid: string }
   | { kind: "component"; classId: string; componentId: string }
@@ -129,6 +128,7 @@ const SAVE_FIELD_TYPES = new Set([
   "saveGame.migrationSetField",
 ]);
 const DISPATCHER_PREFIX = "flow.dispatcher.";
+const CREATE_EVENT_TYPE = "flow.delegate.create";
 /** Fixed pin ids that a Make / Break Structure field named the same moves aside (see `struct.ts`). */
 const MAKE_FIXED_PINS: ReadonlySet<string> = new Set(["out"]);
 const BREAK_FIXED_PINS: ReadonlySet<string> = new Set(["in"]);
@@ -188,7 +188,6 @@ type MatchContext = {
   /** Whether `classId` is the target's class or one of its subclasses. */
   inHierarchy: (classId: string | undefined, targetClassId: string) => boolean;
   /** Functions this document's own class declares, by name. */
-  declaredFunctions: ReadonlySet<string>;
   /** The node's pins: stored, else from the catalog. */
   pinsOf: (node: GraphNode) => readonly MemberReferencePin[];
   /** Whether class `classId` is `ancestorId` or derives from it. */
@@ -232,30 +231,22 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       if (!VARIABLE_ACCESS_TYPES.has(node.type) || text(node.data.componentId)) return false;
       if (node.data.variableId !== target.variableId) return false;
       return Boolean(target.functionId) || ctx.inHierarchy(nodeClassId(node, doc), target.classId);
-    case "function": {
-      if (node.type !== "functions.call" || node.data.functionName !== target.name) return false;
-      const classId = nodeClassId(node, doc);
-      if (!ctx.inHierarchy(classId, target.classId)) return false;
-      // A subclass's own function of that name answers its Calls.
-      return doc.isThisAsset || classId !== doc.selfClassId || !ctx.declaredFunctions.has(target.name);
-    }
-    case "event": {
-      const name = formatEventMemberName(target.name);
-      if (node.type === "flow.event.call") {
-        return formatEventMemberName(text(node.data.name)) === name &&
-          ctx.inHierarchy(nodeClassId(node, doc), target.classId);
+    // Calls, Call Custom Event, dispatcher nodes, Create Event, inherited overrides and Call Parent Event name the
+    // member by id, wherever they are.
+    case "function":
+      return (node.type === "functions.call" || node.type === CREATE_EVENT_TYPE) && node.data.memberId === target.functionId &&
+        !(node.type === CREATE_EVENT_TYPE && node.data.memberKind !== "function");
+    case "event":
+      if (node.type === "flow.event.call" || (node.type === CREATE_EVENT_TYPE && node.data.memberKind !== "function")) {
+        return node.data.memberId === target.eventId;
       }
-      // This Class's own Call Parent sits in the event it overrides; a subclass's calls up to it.
-      if (node.type === "flow.event.callParent" && !doc.isThisAsset) {
-        return node.data.eventType === "flow.event.custom" &&
-          formatEventMemberName(text(node.data.eventName)) === name &&
-          ctx.inHierarchy(doc.selfClassId, target.classId);
+      // This Class's own Call Parent sits in the event it overrides; a subclass's overrides and calls up to it.
+      if ((node.type === "flow.event.callParent" || node.type === "flow.event.custom") && !doc.isThisAsset) {
+        return node.data.eventId === target.eventId;
       }
       return false;
-    }
     case "dispatcher":
-      return node.type.startsWith(DISPATCHER_PREFIX) && node.data.name === target.name &&
-        ctx.inHierarchy(nodeClassId(node, doc), target.classId);
+      return node.type.startsWith(DISPATCHER_PREFIX) && node.data.memberId === target.dispatcherId;
     case "interface":
       return node.type === "interface.call" && node.data.interfaceGuid === target.interfaceGuid &&
         node.data.implicitSelf === true && ctx.inHierarchy(doc.selfClassId, target.classId);
@@ -536,16 +527,6 @@ function countBlackboardKeyUses(content: unknown, target: Extract<MemberReferenc
   return count;
 }
 
-function declaredFunctionNames(content: unknown): Set<string> {
-  const names = new Set<string>();
-  const graph = isRecord(content) && isRecord(content.script) ? content.script : content;
-  if (!isRecord(graph) || !Array.isArray(graph.members)) return names;
-  for (const member of graph.members) {
-    if (isRecord(member) && member.kind === "function" && typeof member.name === "string") names.add(member.name);
-  }
-  return names;
-}
-
 /** A node's pins: stored, else from the node catalog. */
 function pinsOfNode(node: GraphNode, options: MemberReferenceOptions): readonly MemberReferencePin[] {
   if (Array.isArray(node.data.__pins)) {
@@ -568,7 +549,6 @@ export function countDocumentReferences(
   const parentOf = options.parentOf ?? (() => null);
   const isA = (classId: string, ancestorId: string) => walkAncestry(classId, parentOf).includes(ancestorId);
   const inHierarchy = (classId: string | undefined, targetClassId: string) => Boolean(classId) && isA(classId!, targetClassId);
-  const declaredFunctions = declaredFunctionNames(doc.content);
   const ownComponentClassIds = componentClassIds(doc.content);
   const pinsOf = (node: GraphNode) => pinsOfNode(node, options);
   // Function graphs this delete removes, including each deleted function's own body.
@@ -582,7 +562,7 @@ export function countDocumentReferences(
   const fieldsOf: FieldsOf = (guid) => options.structFields?.(guid);
   forEachGraphSlice(doc.content, (slice, functionId) => {
     if (functionId && skipped.has(functionId)) return;
-    const ctx: MatchContext = { doc, slice, functionId, inHierarchy, declaredFunctions, pinsOf, isA, ownComponentClassIds, fieldsOf };
+    const ctx: MatchContext = { doc, slice, functionId, inHierarchy, pinsOf, isA, ownComponentClassIds, fieldsOf };
     for (const node of slice.nodes) {
       if (scoped.some((target) => nodeMatches(target, node, ctx))) found.add(node);
     }

@@ -36,7 +36,7 @@ test("H12/M28: Ping with its created declaration compiles and runs after reload 
     nodes: [
       event!,
       { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
-      { id: "call", type: "flow.event.call", position: { x: 300, y: 0 }, data: { name: "Ping", implicitSelf: true, pins: [] } },
+      { id: "call", type: "flow.event.call", position: { x: 300, y: 0 }, data: { memberId: event!.id, name: "Ping", implicitSelf: true, pins: [] } },
       { id: "print", type: "debug.print", position: { x: 300, y: 180 }, data: { "default:value": "PING_CALLED", "default:key": "ping", "default:duration": 30 } },
     ],
     edges: [

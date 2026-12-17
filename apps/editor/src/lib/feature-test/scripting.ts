@@ -564,6 +564,7 @@ function setVarOn(id: string, member: GraphClassMember, classId: string, x: numb
 function callSelf(id: string, x: number, y: number, member: GraphClassMember, defaults: Record<string, unknown> = {}): GraphNode {
   return gNode(id, "functions.call", x, y, {
     title: member.name,
+    memberId: member.id,
     functionName: member.name,
     implicitSelf: true,
     pins: member.pins,
@@ -582,6 +583,7 @@ function callStatic(
 ): GraphNode {
   return gNode(id, "functions.call", x, y, {
     title: member.name,
+    memberId: member.id,
     functionName: member.name,
     classId,
     implicitSelf: true,
@@ -602,6 +604,7 @@ function callOn(
 ): GraphNode {
   return gNode(id, "functions.call", x, y, {
     title: member.name,
+    memberId: member.id,
     functionName: member.name,
     classId,
     implicitSelf: false,
@@ -613,6 +616,7 @@ function callOn(
 function callEvent(id: string, x: number, y: number, event: GraphClassMember, defaults: Record<string, unknown>): GraphNode {
   return gNode(id, "flow.event.call", x, y, {
     title: `Call ${event.name}`,
+    memberId: event.id,
     name: event.name,
     implicitSelf: true,
     pins: event.pins,
@@ -984,7 +988,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
     pins: [{ name: "Strength", typeId: "float", direction: "out" }],
   };
   const onPulsedNode = (id: string, x: number, y: number, typeId: string, title: string) =>
-    gNode(id, typeId, x, y, { title, name: onPulsed.name, implicitSelf: true, pins: onPulsed.pins });
+    gNode(id, typeId, x, y, { title, memberId: onPulsed.id, name: onPulsed.name, implicitSelf: true, pins: onPulsed.pins });
   const describable: GraphClassMember = {
     id: "ft-script-iface-describable",
     kind: "interface",

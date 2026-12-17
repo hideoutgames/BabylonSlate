@@ -31,9 +31,7 @@ import {
   pinDefaultPropertyKey,
   type GraphPin,
 } from "@haptic/scripting";
-import { ENGINE_CLASS_SCRIPT_APIS, isLockedEngineClassId } from "@haptic/object-model";
-import { formatEventMemberName } from "@haptic/editor-kit";
-import { customEventRows, parentLookup } from "./graph-class-symbols";
+import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
 import {
   CREATE_EVENT_NODE_TYPE_ID,
   pinDefaultClassId,
@@ -477,8 +475,8 @@ export function withSoftVariablePins<T extends { id: string; kind: string; soft?
 ): T[] {
   if (!VARIABLE_ACCESS_NODE_IDS.has(typeId)) return pins;
   const variableId = typeof properties.variableId === "string" ? properties.variableId : "";
-  const matches = (member: GraphClassMember) => member.kind === "variable" && !member.functionId &&
-    (variableId ? member.id === variableId : member.name === properties.variableName);
+  if (!variableId) return pins;
+  const matches = (member: GraphClassMember) => member.kind === "variable" && !member.functionId && member.id === variableId;
   const target = typeof properties.classId === "string" && properties.classId.trim() ? properties.classId.trim() : options.classId;
   let declaration = !target || target === options.classId ? members?.find(matches) : undefined;
   if (!declaration && target) {
@@ -509,8 +507,7 @@ function timelineFromAssetPinProperties(
   const type = typeof data.__nodeType === "string" ? data.__nodeType : source?.type;
   // Only this Class's own variables have their default here.
   const variable = type && VARIABLE_GET_NODE_IDS.has(type) && data.implicitSelf === true
-    ? graph.members?.find((member) => member.kind === "variable" && !member.functionId &&
-      (typeof data.variableId === "string" && data.variableId ? member.id === data.variableId : member.name === data.variableName))
+    ? graph.members?.find((member) => member.kind === "variable" && !member.functionId && member.id === data.variableId)
     : undefined;
   const guid = variable?.typeId === "asset" && variable.typeClassId === "Timeline" && typeof variable.defaultValue === "string"
     ? variable.defaultValue.trim()
@@ -671,78 +668,6 @@ export function applyInterfaceCallPins(
     ? (properties.pins as GraphClassMemberPin[])
     : [];
   properties.pins = (live ?? snapshot).filter(isCallInterfaceMethodPin);
-}
-
-/** A Class's graph as a member Call reads it: its declared members and, for Custom Events placed without one, its nodes. */
-type CallableClassGraph = Pick<SerializedGraph, "members" | "nodes">;
-
-/** The live signature a Call Function or Call Custom Event node is bound to (`memberCallSignature`). */
-export type MemberCallSignature = { pins: GraphClassMemberPin[]; pure?: true };
-
-/**
- * The live signature of the Class member a Call Function (`functions.call`) or Call Custom Event
- * (`flow.event.call`) node names: the function or Custom Event of that name on its bound Class
- * (`classId`, else `options.classId`) or the nearest ancestor that declares it. The node's own Class
- * reads `ownGraph` (the document being hydrated or compiled) while it carries members, every other
- * Class `options.otherClassGraphs`. Undefined, so the node keeps the signature saved on it, for an
- * engine function (`runtime`), a component's event, a member of an engine Class, a Class not known
- * here, or a name no Class in the lineage declares (renamed or deleted; validation reports it).
- */
-export function memberCallSignature(
-  typeId: string,
-  properties: Record<string, unknown>,
-  ownGraph: Partial<CallableClassGraph> | undefined,
-  options?: Pick<HydrateGraphOptions, "classId" | "otherClassGraphs" | "parentOf">,
-): MemberCallSignature | undefined {
-  const call = typeId === "functions.call";
-  if (!call && typeId !== "flow.event.call") return undefined;
-  if (call && typeof properties.runtime === "string" && properties.runtime.trim()) return undefined;
-  if (!call && typeof properties.componentId === "string" && properties.componentId.trim()) return undefined;
-  const name = call
-    ? (typeof properties.functionName === "string" ? properties.functionName : "")
-    : formatEventMemberName(typeof properties.name === "string" ? properties.name : "");
-  const bound = typeof properties.classId === "string" && properties.classId.trim()
-    ? properties.classId.trim()
-    : options?.classId?.trim();
-  if (!name || !bound) return undefined;
-  const parentOf = parentLookup(options?.parentOf);
-  const seen = new Set<string>();
-  for (let classId: string | null | undefined = bound; classId && !seen.has(classId); classId = parentOf(classId)) {
-    seen.add(classId);
-    // Engine functions and events are the catalog's, never a project Class's.
-    if (isLockedEngineClassId(classId)) return undefined;
-    const graph = classId === options?.classId && ownGraph?.members ? ownGraph : options?.otherClassGraphs?.[classId];
-    if (!graph) return undefined;
-    if (call) {
-      const member = graph.members?.find((entry) => entry.kind === "function" && entry.name === name);
-      if (member) return { pins: member.pins ?? [], ...(member.pure === true ? { pure: true as const } : {}) };
-    } else {
-      const event = customEventRows({ nodes: graph.nodes ?? [], edges: [], members: graph.members })
-        .find((entry) => entry.name === name);
-      if (event) return { pins: event.pins };
-    }
-  }
-  return undefined;
-}
-
-/**
- * A Call Function or Call Custom Event node follows the member it names (`memberCallSignature`): its
- * `pins` rows become the member's signature and a Call's `pure` the function's, so a function edited in
- * another Class (a Function Library, a parent) reshapes its Calls everywhere. Wires to pins that are
- * gone are then pruned like any other. A member not found here leaves the node's saved signature.
- */
-export function applyMemberCallSignature(
-  typeId: string,
-  properties: Record<string, unknown>,
-  ownGraph: Partial<CallableClassGraph> | undefined,
-  options?: Pick<HydrateGraphOptions, "classId" | "otherClassGraphs" | "parentOf">,
-): void {
-  const live = memberCallSignature(typeId, properties, ownGraph, options);
-  if (!live) return;
-  properties.pins = live.pins;
-  if (typeId !== "functions.call") return;
-  if (live.pure) properties.pure = true;
-  else delete properties.pure;
 }
 
 /**

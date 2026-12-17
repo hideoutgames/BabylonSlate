@@ -121,7 +121,7 @@ export function createDefaultLogicGraphSerialized(
 
   const inherited = inheritedCustomEventSeeds(options);
   inherited.forEach((event) => {
-    if (graph.nodes.some((node) => node.type === "flow.event.custom" && node.data.name === event.name)) return;
+    if (graph.nodes.some((node) => node.type === "flow.event.custom" && node.data.eventId === event.id)) return;
     // Names that differ only in punctuation ("Foo Bar", "Foo-Bar") share a slug; each gets its own node.
     const slug = event.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     let eventId = `event-custom-${slug}`;
@@ -129,6 +129,7 @@ export function createDefaultLogicGraphSerialized(
       eventId = `event-custom-${slug}-${suffix}`;
     }
     const y = nextEventRowY(graph);
+    // An override of the parent's custom event: it names that event by id and declares no member of its own.
     graph = {
       ...graph,
       nodes: [
@@ -138,20 +139,13 @@ export function createDefaultLogicGraphSerialized(
           type: "flow.event.custom",
           position: { x: EVENT_COLUMN_X, y },
           data: {
-            title: formatEventTitle(event.name),
+            title: formatEventTitle(event.name, "Inherited"),
             name: event.name,
             pins: event.pins,
+            eventQualifier: "Inherited",
+            eventId: event.id,
             __nodeType: "flow.event.custom",
           },
-        },
-      ],
-      members: [
-        ...(graph.members ?? []),
-        {
-          id: eventId,
-          kind: "event",
-          name: event.name,
-          pins: event.pins,
         },
       ],
     };
@@ -160,6 +154,7 @@ export function createDefaultLogicGraphSerialized(
         eventNodeId: eventId,
         eventType: "flow.event.custom",
         eventName: event.name,
+        parentEventId: event.id,
         parentClassId,
         pins: event.pins,
       });

@@ -19,6 +19,7 @@ export {
   jsIdent,
 } from "./compile-events";
 export * from "./latent-functions";
+export * from "./member-resolve";
 export * from "./variable-references";
 export * from "./node-enabled-state";
 export * from "./wildcard";

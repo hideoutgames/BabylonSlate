@@ -1394,6 +1394,51 @@ describe("AssetRegistry", () => {
     expect((await registry.duplicateAsset("hero", "project", "a")).path).toBe("assets/a/Hero_3.class.hasset");
   });
 
+  it("gives a duplicated Class its own member ids, its references to its own members following", async () => {
+    const storage = await createStorage();
+    const hero = {
+      members: [
+        { id: "var-health", kind: "variable", name: "Health", typeId: "float" },
+        { id: "fn-heal", kind: "function", name: "Heal", pins: [] },
+        { id: "ev-hit", kind: "event", name: "Hit", pins: [] },
+      ],
+      nodes: [
+        { id: "ev-hit", type: "flow.event.custom", position: { x: 0, y: 0 }, data: { name: "Hit", pins: [] } },
+        { id: "call", type: "functions.call", position: { x: 0, y: 0 }, data: { memberId: "fn-heal", functionName: "Heal", classId: "Hero", implicitSelf: true } },
+        // A Base member the copy reaches as Hero does: its id and Class stay.
+        { id: "base-get", type: "variables.get", position: { x: 0, y: 0 }, data: { variableId: "base-armor", variableName: "Armor", classId: "Base" } },
+      ],
+      edges: [{ id: "e", source: "ev-hit", sourceHandle: "execOut", target: "call", targetHandle: "exec" }],
+      functionGraphs: {
+        "fn-heal": { nodes: [{ id: "get", type: "variables.get", position: { x: 0, y: 0 }, data: { variableId: "var-health", variableName: "Health" } }], edges: [] },
+      },
+    };
+    await storage.mkdir("assets", true);
+    await storage.writeBinary("assets/Hero.class.hasset", await encodeAssetDocument(
+      { type: "Class", name: "Hero", guid: "hero", version: 1, payload: hero },
+      { parentClass: "Base", headerMeta: { functions: [{ id: "fn-heal", name: "Heal", pins: [] }] } },
+    ));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const copy = await registry.duplicateAsset("hero", "project", "");
+    const doc = (await decodeAssetDocument(await storage.readBinary(copy.path))).payload as typeof hero;
+    const ids = doc.members.map((member) => member.id);
+    expect(ids.some((id) => ["var-health", "fn-heal", "ev-hit"].includes(id))).toBe(false);
+    const [health, heal, hit] = ids;
+    expect(doc.nodes.map((node) => [node.id, node.data])).toEqual([
+      [hit, { name: "Hit", pins: [] }],
+      ["call", { memberId: heal, functionName: "Heal", classId: "Hero_1", implicitSelf: true }],
+      ["base-get", { variableId: "base-armor", variableName: "Armor", classId: "Base" }],
+    ]);
+    expect(doc.edges[0]).toMatchObject({ source: hit, target: "call" });
+    expect(Object.keys(doc.functionGraphs)).toEqual([heal]);
+    expect((doc.functionGraphs as Record<string, typeof hero.functionGraphs["fn-heal"]>)[heal!]!.nodes[0]!.data.variableId).toBe(health);
+    expect(copy.header.payload.functions).toEqual([{ id: heal, name: "Heal", pins: [] }]);
+    // The original keeps its ids.
+    const original = (await decodeAssetDocument(await storage.readBinary("assets/Hero.class.hasset"))).payload as typeof hero;
+    expect(original.members.map((member) => member.id)).toEqual(["var-health", "fn-heal", "ev-hit"]);
+  });
+
   it("preserves .scene.hasset when duplicating a scene", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);

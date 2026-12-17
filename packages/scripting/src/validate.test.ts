@@ -976,7 +976,7 @@ describe("validateGraphs", () => {
           properties: {
             name: "On Foo",
             eventQualifier: "Inherited",
-            parentClassId: "Pawn",
+            eventId: "ev-foo",
           },
         },
       ],
@@ -984,7 +984,7 @@ describe("validateGraphs", () => {
     };
     const diags = validateGraphs([graph], {
       assetGuid: "a",
-      parentEventNames: new Set(),
+      parentEventIds: new Set(),
     });
     expect(diags.some((d) => d.code === "event.missing_inherited")).toBe(true);
   });
@@ -1004,7 +1004,7 @@ describe("validateGraphs", () => {
               properties: {
                 name: "On Foo",
                 eventQualifier: "Inherited",
-                parentClassId: "Pawn",
+                eventId: "ev-foo",
               },
             },
           ],
@@ -1013,7 +1013,7 @@ describe("validateGraphs", () => {
       ],
       {
         assetGuid: "a",
-        parentEventNames: new Set(["On Foo"]),
+        parentEventIds: new Set(["ev-foo"]),
       },
     );
     expect(diags.some((d) => d.code === "event.missing_inherited")).toBe(false);

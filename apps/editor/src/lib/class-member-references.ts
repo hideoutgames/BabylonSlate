@@ -1,5 +1,5 @@
 import type { SerializedGraph } from "@haptic/core";
-import { inheritedFunctionClassId, type ClassMemberEditContext } from "./class-members";
+import type { ClassMemberEditContext } from "./class-members";
 import type { MemberReferenceTarget } from "./member-references";
 
 /** The Class tree row fields that say what a member is. */
@@ -16,9 +16,8 @@ export type ClassMemberReferenceRow = {
 
 /**
  * What deleting these Class tree rows can leave broken, for the reference
- * check: one target per declared member. A function whose parent declares one
- * of its name has none, since `removeClassMember` retargets its Calls there;
- * native events and component rows have none. `deletedFunctionIds` are the
+ * check: one target per declared member, by its id; native events and
+ * component rows have none. `deletedFunctionIds` are the
  * function graphs going with the delete, whose contents do not count.
  */
 export function classMemberReferenceTargets(
@@ -47,17 +46,15 @@ export function classMemberReferenceTargets(
       case "function":
         if (!declared) break;
         deletedFunctionIds.add(declared.id);
-        if (!inheritedFunctionClassId(declared, context)) {
-          targets.push({ kind: "function", classId, functionId: declared.id, name: declared.name });
-        }
+        targets.push({ kind: "function", classId, functionId: declared.id, name: declared.name });
         break;
       case "event":
-        if ((row.eventType ?? "flow.event.custom") === "flow.event.custom") {
-          targets.push({ kind: "event", classId, name: row.name });
+        if ((row.eventType ?? "flow.event.custom") === "flow.event.custom" && id) {
+          targets.push({ kind: "event", classId, eventId: declared?.id ?? id, name: row.name });
         }
         break;
       case "dispatcher":
-        targets.push({ kind: "dispatcher", classId, name: declared?.name ?? row.name });
+        if (declared) targets.push({ kind: "dispatcher", classId, dispatcherId: declared.id, name: declared.name });
         break;
       case "interface": {
         const interfaceGuid = declared?.assetGuid ?? row.assetGuid;

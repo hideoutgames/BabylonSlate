@@ -279,12 +279,7 @@ type ClassMemberPasteResult = {
 };
 
 type TargetMember = { member: GraphClassMember; classId?: string };
-type TargetEvent = { name: string; pins: GraphClassMemberPin[]; classId?: string };
-
-/** `Source Class + name` keys a member of the paste by what its function bodies call it. */
-function nameKey(classId: string | undefined, name: string): string {
-  return `${classId ?? ""}\0${name}`;
-}
+type TargetEvent = { id: string; name: string; pins: GraphClassMemberPin[]; classId?: string };
 
 function typeKey(spec: {
   typeId?: unknown;
@@ -397,36 +392,37 @@ type ReferenceTargets = {
   pastedVariablesById: Map<string, GraphClassMember>;
   /** Source component id → the variable of its copy. */
   pastedComponents: Map<string, GraphClassMember>;
-  pastedVariablesByName: Map<string, GraphClassMember>;
-  pastedFunctionsByName: Map<string, GraphClassMember>;
-  pastedEventsByName: Map<string, { name: string; classId?: string }>;
+  /** Source function, custom event and dispatcher ids → their copies. */
+  pastedFunctionsById: Map<string, GraphClassMember>;
+  pastedEventsById: Map<string, { id: string; name: string; classId?: string }>;
+  pastedDispatchersById: Map<string, GraphClassMember>;
   /** `Copy component id + source event name` → the unbound custom event pasted for a custom event of that component. */
   pastedComponentEvents: Map<string, { name: string; pins: GraphClassMemberPin[] }>;
   variables: TargetMember[];
   functions: TargetMember[];
   events: TargetEvent[];
+  dispatchers: TargetMember[];
 };
 
 /**
- * Point a node of a pasted function body at the member it meant, in the order
- * of the paste: the copy that came with it, then the target Class's member of
- * the same name and type. Anything else is left as it was, so validation
- * reports it; no member is created. Only references to the running object
- * qualify; a node that wires in its target object keeps its binding.
+ * Point a node of a pasted function body at the member it meant, once, at paste time, in this order: the copy
+ * that came with it (by the source member's id); the member it names if the target Class or a parent declares
+ * it (by id); else the target's member of the same name and type, whose id it then stores. Anything else is
+ * left naming its old id, so validation reports it; no member is created. Only references to the running
+ * object qualify; a node that wires in its target object keeps its binding.
  */
 function remapReferences(node: GraphNode, fn: FunctionPaste, refs: ReferenceTargets): GraphNode {
   const data = node.data;
   const sourceClassId = fn.source.sourceClassId;
   const isSelf = data.implicitSelf !== false && !data.componentId;
   const isOwn = !data.classId || data.classId === sourceClassId;
+  const memberId = String(data.memberId ?? "");
   switch (node.type) {
     case "variables.get":
     case "variables.set":
     case "variables.getValidated": {
       if (data.scope === "local" || typeof data.functionId === "string") {
-        const local =
-          fn.locals.get(String(data.variableId)) ??
-          [...fn.locals.values()].find((entry) => entry.name === data.variableName);
+        const local = fn.locals.get(String(data.variableId));
         return local ? patchVariableAccessNode(node, local) : node;
       }
       if (typeof data.componentId === "string") {
@@ -437,11 +433,10 @@ function remapReferences(node: GraphNode, fn: FunctionPaste, refs: ReferenceTarg
         return withClassId({ ...patched, data: { ...patched.data, componentId: copy.componentId } }, refs.classId);
       }
       if (!isSelf || data.propertyKey) return node;
-      const pasted = isOwn
-        ? (refs.pastedVariablesById.get(String(data.variableId)) ??
-          refs.pastedVariablesByName.get(nameKey(sourceClassId, String(data.variableName))))
-        : undefined;
+      const pasted = isOwn ? refs.pastedVariablesById.get(String(data.variableId)) : undefined;
       if (pasted) return withClassId(patchVariableAccessNode(node, pasted), refs.classId);
+      const declared = refs.variables.find((entry) => entry.member.id === data.variableId);
+      if (declared) return withClassId(node, declared.classId);
       const type = typeKey(data);
       const found = refs.variables.find(
         (entry) => entry.member.name === data.variableName && typeKey(entry.member) === type,
@@ -450,35 +445,52 @@ function remapReferences(node: GraphNode, fn: FunctionPaste, refs: ReferenceTarg
     }
     case "functions.call": {
       if (!isSelf || data.runtime) return node;
-      const name = String(data.functionName);
-      const pasted = isOwn ? refs.pastedFunctionsByName.get(nameKey(sourceClassId, name)) : undefined;
+      const pasted = isOwn ? refs.pastedFunctionsById.get(memberId) : undefined;
       if (pasted) {
         return withClassId(
-          { ...node, data: { ...data, functionName: pasted.name, title: pasted.name } },
+          { ...node, data: { ...data, memberId: pasted.id, functionName: pasted.name, title: pasted.name } },
           refs.classId,
         );
       }
+      const declared = refs.functions.find((entry) => entry.member.id === memberId);
+      if (declared) return withClassId(node, declared.classId);
       const signature = signatureKey(data.pins);
       const found = refs.functions.find(
-        (entry) => entry.member.name === name && signatureKey(entry.member.pins) === signature,
+        (entry) => entry.member.name === data.functionName && signatureKey(entry.member.pins) === signature,
       );
-      return found ? withClassId(node, found.classId) : node;
+      return found ? withClassId({ ...node, data: { ...data, memberId: found.member.id } }, found.classId) : node;
     }
     case "flow.event.call": {
       if (!isSelf) return node;
-      const name = formatEventMemberName(String(data.name ?? ""));
-      const pasted = isOwn ? refs.pastedEventsByName.get(nameKey(sourceClassId, name)) : undefined;
+      const pasted = isOwn ? refs.pastedEventsById.get(memberId) : undefined;
       if (pasted) {
         return withClassId(
-          { ...node, data: { ...data, name: pasted.name, title: `Call ${pasted.name}` } },
+          { ...node, data: { ...data, memberId: pasted.id, name: pasted.name, title: `Call ${pasted.name}` } },
           refs.classId,
         );
       }
+      const declared = refs.events.find((entry) => entry.id === memberId);
+      if (declared) return withClassId(node, declared.classId);
+      const name = formatEventMemberName(String(data.name ?? ""));
       const signature = signatureKey(data.pins);
       const found = refs.events.find(
         (entry) => entry.name === name && signatureKey(entry.pins) === signature,
       );
-      return found ? withClassId(node, found.classId) : node;
+      return found ? withClassId({ ...node, data: { ...data, memberId: found.id } }, found.classId) : node;
+    }
+    case "flow.dispatcher.call":
+    case "flow.dispatcher.bind":
+    case "flow.dispatcher.unbind":
+    case "flow.dispatcher.unbindAll": {
+      if (!isSelf || !memberId) return node;
+      const pasted = isOwn ? refs.pastedDispatchersById.get(memberId) : undefined;
+      if (pasted) return withClassId({ ...node, data: { ...data, memberId: pasted.id, name: pasted.name } }, refs.classId);
+      const declared = refs.dispatchers.find((entry) => entry.member.id === memberId);
+      if (declared) return withClassId(node, declared.classId);
+      const signature = signatureKey(data.pins);
+      const found = refs.dispatchers.find((entry) =>
+        entry.member.name === data.name && signatureKey((entry.member.pins ?? []).filter((pin) => pin.typeId !== "exec")) === signature);
+      return found ? withClassId({ ...node, data: { ...data, memberId: found.member.id } }, found.classId) : node;
     }
     default:
       return node;
@@ -688,9 +700,9 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     classId,
     pastedVariablesById: new Map(),
     pastedComponents: new Map(),
-    pastedVariablesByName: new Map(),
-    pastedFunctionsByName: new Map(),
-    pastedEventsByName: new Map(),
+    pastedFunctionsById: new Map(),
+    pastedEventsById: new Map(),
+    pastedDispatchersById: new Map(),
     pastedComponentEvents: new Map(),
     variables: [
       ...declaredMembers(options.graph, "variable").map((member) => ({ member, classId })),
@@ -708,6 +720,12 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
       ...customEventsFromGraph(options.graph).map((event) => ({ ...event, classId })),
       ...ancestors.flatMap((ancestor) =>
         customEventsFromGraph(ancestor.graph).map((event) => ({ ...event, classId: ancestor.classId })),
+      ),
+    ],
+    dispatchers: [
+      ...declaredMembers(options.graph, "dispatcher").map((member) => ({ member, classId })),
+      ...ancestors.flatMap((ancestor) =>
+        declaredMembers(ancestor.graph, "dispatcher").map((member) => ({ member, classId: ancestor.classId })),
       ),
     ],
   };
@@ -786,7 +804,6 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     added.push(copy);
     originalOf.set(copy.id, entry.member.id);
     refs.pastedVariablesById.set(entry.member.id, copy);
-    refs.pastedVariablesByName.set(nameKey(entry.sourceClassId, name), copy);
     pasted.push({ kind: "variable", id: copy.id, name: copy.name });
   }
   // A copy is attached to the Class root unless the component it hung from came along
@@ -824,7 +841,7 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     }
     functions.push({ source: entry, member, locals });
     originalOf.set(member.id, entry.member.id);
-    refs.pastedFunctionsByName.set(nameKey(entry.sourceClassId, entry.member.name), member);
+    refs.pastedFunctionsById.set(entry.member.id, member);
     pasted.push({ kind: "function", id: member.id, name: member.name });
   }
 
@@ -834,6 +851,7 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     id: string;
     eventType: string;
     eventName?: string;
+    parentEventId?: string;
     parentClassId: string;
     pins?: GraphClassMemberPin[];
   }> = [];
@@ -849,13 +867,15 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     if (key !== undefined) presentEvents.add(key);
   }
   // Only the target's own nodes make a native event present; a parent's does not.
-  // Each inherited custom event maps to the nearest ancestor that has it.
-  const inheritedEvents = new Map<string, string>();
+  // Each inherited custom event, by id and (for the one-shot paste match) by name, maps to the nearest ancestor that has it.
+  const inheritedEvents = new Map<string, { id: string; classId: string }>();
+  const inheritedEventIds = new Map<string, { id: string; classId: string }>();
   for (const ancestor of ancestors) {
     for (const event of customEventsFromGraph(ancestor.graph)) {
       claimEvent(event.name);
       const inheritedKey = `${CUSTOM_EVENT}\0${event.name}`;
-      if (!inheritedEvents.has(inheritedKey)) inheritedEvents.set(inheritedKey, ancestor.classId);
+      if (!inheritedEvents.has(inheritedKey)) inheritedEvents.set(inheritedKey, { id: event.id, classId: ancestor.classId });
+      if (!inheritedEventIds.has(event.id)) inheritedEventIds.set(event.id, { id: event.id, classId: ancestor.classId });
     }
   }
   for (const event of customEventsFromGraph(options.graph)) claimEvent(event.name);
@@ -911,32 +931,31 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
       if (!entry.bound) {
         const name = freeCustomEventName(customEventName(source), takenEvents);
         customEvent(name, pins);
-        refs.pastedEventsByName.set(nameKey(entry.sourceClassId, customEventName(source)), {
-          name,
-          classId,
-        });
+        const copy = added[added.length - 1]!;
+        refs.pastedEventsById.set(source.id, { id: copy.id, name, classId });
         continue;
       }
       const key = eventKey(source);
+      // An override names its parent's event by id: the target's parents have it, else (once, now) one of its name.
+      const inheritedFrom = source.data.eventQualifier === "Inherited"
+        ? inheritedEventIds.get(String(source.data.eventId)) ?? inheritedEvents.get(`${CUSTOM_EVENT}\0${customEventName(source)}`)
+        : undefined;
       if (key !== undefined && presentEvents.has(key)) {
         skipped.push({ kind: "event", name: title, reason: "present" });
-      } else if (
-        source.data.eventQualifier === "Inherited" &&
-        !inheritedEvents.has(`${CUSTOM_EVENT}\0${customEventName(source)}`)
-      ) {
+      } else if (source.data.eventQualifier === "Inherited" && !inheritedFrom) {
         skipped.push({ kind: "event", name: title, reason: "unavailable" });
       } else {
         if (key !== undefined) presentEvents.add(key);
-        const node = placeEvent(source, pins);
+        const node = placeEvent(inheritedFrom ? { ...source, data: { ...source.data, eventId: inheritedFrom.id } } : source, pins);
         pasted.push({ kind: "event", id: node.id, name: customEventName(source) });
         // An override of an inherited event calls its parent's, like one added from the Events menu.
-        const inheritedFrom = inheritedEvents.get(`${CUSTOM_EVENT}\0${customEventName(source)}`);
-        if (source.data.eventQualifier === "Inherited" && inheritedFrom) {
+        if (inheritedFrom) {
           callParents.push({
             id: node.id,
             eventType: node.type,
             eventName: customEventName(source),
-            parentClassId: inheritedFrom,
+            parentEventId: inheritedFrom.id,
+            parentClassId: inheritedFrom.classId,
             pins,
           });
         }
@@ -970,12 +989,6 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     }
   }
 
-  const functionGraphs: NonNullable<SerializedGraph["functionGraphs"]> = {};
-  for (const fn of functions) {
-    added.push(fn.member, ...fn.locals.values());
-    functionGraphs[fn.member.id] = pastedFunctionGraph(fn, refs, newId);
-  }
-
   // Event Dispatchers are the member alone, named free among the target's and its parents' dispatchers.
   const takenDispatchers = new Set([
     ...(options.graph.members ?? []),
@@ -993,7 +1006,14 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
     };
     added.push(member);
     originalOf.set(member.id, entry.member.id);
+    refs.pastedDispatchersById.set(entry.member.id, member);
     pasted.push({ kind: "dispatcher", id: member.id, name: member.name });
+  }
+
+  const functionGraphs: NonNullable<SerializedGraph["functionGraphs"]> = {};
+  for (const fn of functions) {
+    added.push(fn.member, ...fn.locals.values());
+    functionGraphs[fn.member.id] = pastedFunctionGraph(fn, refs, newId);
   }
 
   if (pasted.length === 0) return { graph: options.graph, pasted, skipped };
@@ -1013,6 +1033,7 @@ export function pasteClassMembers(options: ClassMemberPasteOptions): ClassMember
       eventNodeId: call.id,
       eventType: call.eventType,
       ...(call.eventName ? { eventName: call.eventName } : {}),
+      ...(call.parentEventId ? { parentEventId: call.parentEventId } : {}),
       parentClassId: call.parentClassId,
       ...(call.pins ? { pins: call.pins } : {}),
     });
