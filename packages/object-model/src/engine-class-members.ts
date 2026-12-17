@@ -12,7 +12,7 @@ import {
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, SCENE_SUBSYSTEM_CLASS_ID,
 } from "./ids";
 import {
-  END_EVENT, INIT_EVENT, TICK_EVENT, engineNativeEventsFor, engineScriptApiFor,
+  ENGINE_CLASS_SCRIPT_APIS, END_EVENT, INIT_EVENT, TICK_EVENT, engineNativeEventsFor, engineScriptApiFor,
   type EngineOverridableFunction, type EngineScriptEvent, type EngineScriptPin,
 } from "./engine-script-api";
 
@@ -159,8 +159,11 @@ export function engineClassOverridableFunctions(chain: readonly string[]): reado
   return [];
 }
 
-/** How a Code method's parameter gets its value: `ctx.args[key]`, or the call's delta seconds. */
-export type CodeBaseMemberArg = { kind: "arg"; key: string } | { kind: "deltaSeconds" };
+/**
+ * How a Code method's parameter gets its value: `ctx.args[key]`, the call's delta seconds, or the component that sent
+ * a component event (`ctx.eventComponent`).
+ */
+export type CodeBaseMemberArg = { kind: "arg"; key: string } | { kind: "deltaSeconds" } | { kind: "component" };
 
 export interface CodeBaseMemberParam {
   /** The parameter's name in the generated method. */
@@ -196,6 +199,16 @@ export interface CodeBaseMember {
   description?: string;
   /** Whether New Asset's template writes it: a base's lifecycle where it has one, else every member. */
   template: boolean;
+  /**
+   * A component event (`COMPONENT_EVENTS`): it runs for any component of the actor that sends it, which is its last
+   * parameter. Only Actor and Actor Component bases have these members.
+   */
+  componentEvent?: true;
+  /**
+   * A component event the engine also sends the actor itself, with no component (`UNBOUND_COMPONENT_EVENT_TYPES`): its
+   * method runs then too, with `component` null, so the parameter is typed `ActorComponent | null`.
+   */
+  unboundToo?: true;
 }
 
 /** One engine base's members, as every Code reader takes them. */
@@ -242,6 +255,13 @@ export function codeTypeForPin(pin: Pick<EngineScriptPin, "typeId" | "typeClassI
   return pin.container === "array" ? `${type}[]` : type;
 }
 
+/** An event's method name: its export without `on`, camelCased with a leading acronym lowered (`onUIValueChanged` → `uiValueChanged`). */
+function eventMethodName(exportName: string): string {
+  const name = exportName.replace(/^on(?=[A-Z])/, "");
+  const acronym = /^[A-Z]+(?=[A-Z][a-z])/.exec(name)?.[0];
+  return acronym && acronym.length > 1 ? acronym.toLowerCase() + name.slice(acronym.length) : camelName(name);
+}
+
 /** `Get Keys` → `getKeys`, `Alpha` → `alpha`. */
 function camelName(name: string): string {
   const words = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -255,7 +275,7 @@ function functionExportName(name: string): string {
 }
 
 function eventMember(event: EngineScriptEvent, template: boolean, chain: readonly string[]): CodeBaseMember {
-  const name = METHOD_NAMES[event.eventType] ?? camelName(event.exportName.replace(/^on(?=[A-Z])/, ""));
+  const name = METHOD_NAMES[event.eventType] ?? eventMethodName(event.exportName);
   return {
     name,
     kind: "event",
@@ -273,6 +293,35 @@ function eventMember(event: EngineScriptEvent, template: boolean, chain: readonl
     ...(event.eventType === "bt.event.tick" && !chain.includes("BTTask") ? {} : EVENT_RESULTS[event.eventType]),
     template,
   };
+}
+
+/** The sending component, the last parameter of every component event's method. */
+const COMPONENT_PARAM: CodeBaseMemberParam = { name: "component", type: "ActorComponent", source: { kind: "component" } };
+
+/**
+ * The component events the engine also sends an actor with no component: a Scene Layer actor's pointer events when the
+ * pointer names none of its 2D Buttons (`SceneLayerOverlay.pointer`), which a graph's unbound event node receives.
+ * Every other component event always names its sender.
+ */
+export const UNBOUND_COMPONENT_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "flow.event.onMouseEnter", "flow.event.onMouseLeave", "flow.event.onClick", "flow.event.onPressStart", "flow.event.onPressEnd",
+]);
+
+/**
+ * Every component-bound event of the engine catalog (`ENGINE_CLASS_SCRIPT_APIS[].events`), once per event type, in
+ * catalog order: what an actor's components send it (Hit, Begin Overlap, On Click, On Text Changed, …).
+ */
+export const COMPONENT_EVENTS: readonly EngineScriptEvent[] = (() => {
+  const byType = new Map<string, EngineScriptEvent>();
+  for (const api of ENGINE_CLASS_SCRIPT_APIS) for (const event of api.events ?? []) if (!byType.has(event.eventType)) byType.set(event.eventType, event);
+  return [...byType.values()];
+})();
+
+/** A component event's member: the event's values in catalog order, then the sending component; never in a template. */
+function componentEventMember(event: EngineScriptEvent, chain: readonly string[]): CodeBaseMember {
+  const member = eventMember(event, false, chain);
+  if (!UNBOUND_COMPONENT_EVENT_TYPES.has(event.eventType)) return { ...member, params: [...member.params, COMPONENT_PARAM], componentEvent: true };
+  return { ...member, params: [...member.params, { ...COMPONENT_PARAM, type: "ActorComponent | null" }], componentEvent: true, unboundToo: true };
 }
 
 function functionMember(fn: EngineOverridableFunction): CodeBaseMember {
@@ -304,8 +353,9 @@ const membersByClass = new Map<string, CodeBaseMembers>();
 
 /**
  * The members a class gets from engine base `classId` (its nearest engine ancestor, intermediate bases included):
- * one per native event and one per overridable function, in that order. Empty for a base with neither
- * (Function Libraries, Behaviour Tree composites).
+ * one per native event, then on an Actor or Actor Component base one per component event (`COMPONENT_EVENTS`: an
+ * actor hears its components', a component its owner's components'), then one per overridable function. Empty for a
+ * base with none (Function Libraries, Behaviour Tree composites).
  */
 export function codeBaseMembersFor(classId: string): CodeBaseMembers {
   const cached = membersByClass.get(classId);
@@ -313,8 +363,10 @@ export function codeBaseMembersFor(classId: string): CodeBaseMembers {
   const chain = engineClassAncestry(classId);
   const events = engineClassEvents(chain);
   const hasLifecycle = events.some((event) => LIFECYCLE_EVENT_TYPES.has(event.eventType));
+  const receivesComponentEvents = chain.includes("Actor") || chain.includes("ActorComponent");
   const members = [
     ...events.map((event) => eventMember(event, !hasLifecycle || LIFECYCLE_EVENT_TYPES.has(event.eventType), chain)),
+    ...receivesComponentEvents ? COMPONENT_EVENTS.map((event) => componentEventMember(event, chain)) : [],
     ...engineClassOverridableFunctions(chain).map(functionMember),
   ];
   const entry: CodeBaseMembers = { classId, members };

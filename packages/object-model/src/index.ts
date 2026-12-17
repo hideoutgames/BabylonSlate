@@ -57,6 +57,7 @@ export {
   ENGINE_CODE_BASE_CLASSES,
   codeBaseHasObjects,
   codeBaseIsReferencedObject,
+  UNBOUND_COMPONENT_EVENT_TYPES,
   codeBaseMembersFor,
   codeMemberBasesOf,
   codeTypeForPin,

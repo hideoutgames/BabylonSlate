@@ -18,7 +18,7 @@ import {
   type ClassHeaderMeta,
   type ConsoleCommandMetadata,
 } from "@haptic/core";
-import type { CodeBaseMember, CodeBaseMemberParam, CodeBaseMemberResult } from "@haptic/object-model";
+import { codeBaseMembersFor, type CodeBaseMember, type CodeBaseMemberParam, type CodeBaseMemberResult } from "@haptic/object-model";
 import { codeBaseTicks, engineMembersByName } from "./code-members";
 import { jsIdent } from "@haptic/scripting";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
@@ -127,7 +127,9 @@ function tickSettingDiagnostics(analysis: Pick<CodeSourceAnalysis, "stripped">, 
 
 /** The JavaScript an engine member's parameter reads its value from. */
 function memberArgument(param: CodeBaseMemberParam): string {
-  return param.source.kind === "deltaSeconds" ? "ctx.deltaSeconds" : `ctx.args[${JSON.stringify(param.source.key)}]`;
+  if (param.source.kind === "deltaSeconds") return "ctx.deltaSeconds";
+  if (param.source.kind === "component") return "ctx.eventComponent";
+  return `ctx.args[${JSON.stringify(param.source.key)}]`;
 }
 
 /** The parameters a Debug Command reads: its run method's own, each a command argument by name. */
@@ -281,6 +283,9 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
       ...(member.eventType ? { event: member.entry } : {}),
       isAsync: asyncMethods.has(member.name),
       title: member.title,
+      // A component event's method runs for whichever component of the object sends it.
+      ...(member.componentEvent ? { anyComponent: true } : {}),
+      ...(member.unboundToo ? { unboundToo: true } : {}),
     });
   }
   for (const method of analysis.methods) {
@@ -376,8 +381,10 @@ export function codeHeaderMeta(
 ): CodeHeaderMeta {
   void payload;
   // An engine member is an override (an entry point the engine calls) or, on another base, an error: never a function.
+  // A component event's name (`click`) is a member only of the bases that receive it; elsewhere it is a function.
   const engineMembers = engineMembersByName();
-  const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !method.isGenerator);
+  const ownMembers = new Set(codeBaseMembersFor(rootClass).members.map((member) => member.name));
+  const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !ownMembers.has(method.name) && !method.isGenerator);
   const variableDefaults: Record<string, unknown> = {};
   for (const field of analysis.fields) {
     if (!field.computed) variableDefaults[field.variable] = codeDefaultValue(field.literal);

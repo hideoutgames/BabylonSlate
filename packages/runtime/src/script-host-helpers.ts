@@ -171,18 +171,22 @@ function componentMatchesId(
 /**
  * Host invokes (Begin Play / Tick / Destroyed) run unbound entries.
  * Component invokes run the entry whose compiled id matches the live guid or
- * the prefab `sourceId` after instance remapping. Leftover unbound Hit/Click
- * does not run for every component.
+ * the prefab `sourceId` after instance remapping, and every `anyComponent`
+ * entry (a Code class's component event method); an invoke naming no
+ * component runs an `anyComponent` entry only when it is `unboundToo` (a Scene
+ * Layer actor's pointer events), as it runs a graph's unbound node.
+ * Leftover unbound Hit/Click does not run for every component.
  */
 export function entryMatchesComponentInvoke(
-  entryComponentId: string | undefined,
+  entry: { componentId?: string; anyComponent?: boolean; unboundToo?: boolean },
   invokeComponentId: string | undefined,
   self: EngineObject | null,
 ): boolean {
   const bound =
-    typeof entryComponentId === "string" ? entryComponentId.trim() : "";
+    typeof entry.componentId === "string" ? entry.componentId.trim() : "";
   const invoked =
     typeof invokeComponentId === "string" ? invokeComponentId.trim() : "";
+  if (entry.anyComponent === true) return invoked !== "" || entry.unboundToo === true;
   if (!invoked) return !bound;
   if (!bound) return false;
   if (bound === invoked) return true;

@@ -178,7 +178,7 @@ export type ScriptContextConstructor = new (
 
 /** The members a context holds as its own values, set when it is built. */
 type CallValueKey =
-  | "data" | "editorData" | "self" | "deltaSeconds" | "tickIndex" | "debugTrace" | "commandArgs" | "args" | "animFacts"
+  | "data" | "editorData" | "self" | "deltaSeconds" | "tickIndex" | "debugTrace" | "commandArgs" | "args" | "animFacts" | "eventComponent"
   | "inputBindings" | "getInputState" | "gamepadConnections" | "btFinish" | "btEvaluate" | "getBlackboard" | "setBlackboard";
 /** The members that act on a call's state: methods every context of a host shares. */
 type CallMethods = Omit<ScriptContext, HostContextKey | CallValueKey | "random">;
@@ -485,6 +485,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     get getInputState(): ScriptContext["getInputState"] { return services.getInputState; }
     get gamepadConnections(): ScriptContext["gamepadConnections"] { return input?.gamepadConnections ?? NO_GAMEPAD_CONNECTIONS; }
     get animFacts(): ScriptContext["animFacts"] { return this.#extras?.animFacts; }
+    get eventComponent(): ScriptContext["eventComponent"] { return this.#extras?.eventComponent ?? null; }
     get btFinish(): ScriptContext["btFinish"] { return this.#extras?.btFinish ?? NO_BT_HOOK; }
     get btEvaluate(): ScriptContext["btEvaluate"] { return this.#extras?.btEvaluate ?? NO_BT_HOOK; }
     get getBlackboard(): ScriptContext["getBlackboard"] { return this.#extras?.getBlackboard ?? NO_BT_HOOK; }
