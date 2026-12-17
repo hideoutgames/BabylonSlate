@@ -158,15 +158,23 @@ export function codeComponentPropertyRows(
       ? { ...codeRow, error: `${context.assetLabel(guid) ?? "This Code asset"} is not an Actor Component class, so it does not run on a Code Component.` }
       : codeRow,
   ];
-  const variables = Array.isArray(header?.variables) ? header.variables as Array<{ name?: unknown; typeId?: unknown }> : [];
+  const variables = Array.isArray(header?.variables)
+    ? header.variables as Array<{ name?: unknown; typeId?: unknown; typeClassId?: unknown; container?: unknown }>
+    : [];
   const defaults = header?.variableDefaults && typeof header.variableDefaults === "object" ? header.variableDefaults as Record<string, unknown> : {};
   for (const variable of variables) {
     if (typeof variable.name !== "string" || typeof variable.typeId !== "string") continue;
     const name = variable.name;
     const initial = defaults[name];
     const current = Object.hasOwn(component.properties, name) ? component.properties[name] : initial;
-    const built = variableDefaultPropertyRows(variable.typeId, current, (next) => update(name, next), { label: name, pinId: name });
-    const resets = variableDefaultPropertyRows(variable.typeId, initial, () => undefined, { label: name, pinId: name });
+    // Typed as the class header lists it, as a graph variable of the same type: an Array or Map has no row here.
+    const options = {
+      label: name, pinId: name,
+      ...(typeof variable.typeClassId === "string" ? { typeClassId: variable.typeClassId } : {}),
+      ...(variable.container === "array" || variable.container === "map" ? { container: variable.container } : {}),
+    };
+    const built = variableDefaultPropertyRows(variable.typeId, current, (next) => update(name, next), options);
+    const resets = variableDefaultPropertyRows(variable.typeId, initial, () => undefined, options);
     built.forEach((row, index) => rows.push({
       ...row,
       id: rowId(actorId, component.id, `${name}${index ? `-${index}` : ""}`),

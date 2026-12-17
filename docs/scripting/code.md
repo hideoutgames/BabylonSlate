@@ -284,7 +284,7 @@ label = "Door";
 spawnPoint = { x: 0, y: 1, z: 0 };
 ```
 
-- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**). Its type comes from the annotation or the value: `number` is Float, `string` String, `boolean` Bool, and `{ x, y, z }` a Vector3. Anything else is a Wildcard.
+- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**), with the type a graph Class's variable of the same type has (see [Types of variables and pins](#types-of-variables-and-pins)).
 - The starting value in the code is the default for every object of the class. A placed actor's or a [Code Component](../components/code-component.md)'s own value in the scene's **Inspector** replaces it for that one (**Reset** returns to the code's value), and a graph's **Set** changes it for one object.
 - Only field declarations are variables. Values you assign to `this.something` in the constructor or a method are the object's own state, not variables graphs or the **Inspector** see.
 - Fields whose name starts with `_` or `#`, and fields without a starting value, are private to the code.
@@ -300,7 +300,28 @@ openBy(degrees: number): number {
 }
 ```
 
-A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins; without one a pin is a Wildcard.
+A graph calls it as **Open By**, with a **Degrees** input. Annotations type the pins as the table below says; without one a pin is a Wildcard. A graph function's Map pins are always keyed by String, so a `Map` parameter or result whose key is not a `string` is a Wildcard pin.
+
+### Types of variables and pins
+
+A field's type comes from its annotation, else from a `new Map<K, V>()` or `new Array<T>()` starting value, else from the starting value itself. A parameter's or result's comes from its annotation.
+
+| You write | Graphs see |
+| --- | --- |
+| `number`, `string`, `boolean` | Float, String, Bool |
+| `Vector2`, `Vector3`, `Vector4`, `Rotator`, `Color`, `PaletteColor`, `Transform` | The value type of that name (`Vector` is a Vector3) |
+| `Actor`, `ActorComponent` or another engine class; a Code class or graph Class of the project | An object reference of that class |
+| `Class` | A class reference |
+| `Texture`, `Material`, `Audio` or another asset type | An asset reference of that type |
+| The name of an Enum or Structure asset | That Enum or Structure |
+| `T[]`, `readonly T[]`, `Array<T>` | An Array of `T` |
+| `Map<K, V>` | A Map from `K` to `V` |
+| `T \| null` | `T` |
+| A starting value with no annotation: `3`, `"a"`, `true`, `{ x, y }`, `{ x, y, z }`, `{ pitch, yaw, roll }` | Float, String, Bool, Vector2, Vector3, Rotator |
+| `[1, 2]`, `["a"]`, `new Map([["a", 1]])` with no annotation | An Array or Map of the one type every element (and every key) has |
+| Anything else: another name, a union, an Array of Arrays, an empty `[]` or `new Map()` with no annotation | Wildcard |
+
+A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`) is worked out for each object when it starts, and its type still comes from the annotation.
 
 ### Async methods
 

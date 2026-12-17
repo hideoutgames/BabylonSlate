@@ -24,6 +24,7 @@ import { jsIdent } from "@haptic/scripting";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
 import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 import { codeMemberDiagnostics } from "./code-validation";
+import { codeDefaultValue, codeFieldValueType, codePinValueType, type CodeTypeNames } from "./code-types";
 
 /** The export that defines a Code asset's class (`CODE_DEFINE_EXPORT` in the runtime). */
 export const CODE_DEFINE_EXPORT = "__define";
@@ -67,41 +68,14 @@ export interface CodeCompileInput {
   inheritedMembers?: ReadonlySet<string>;
   /** The Document id diagnostics and anchors name (`code:<path>`). */
   graphId: string;
+  /** The project's class, Enum and Structure names field annotations may use (`codeFieldValueType`). */
+  types?: CodeTypeNames;
 }
 
 export interface CodeCompileResult {
   /** Null when the source has errors. */
   entry: ScriptBundleEntry | null;
   diagnostics: CodeSourceDiagnostic[];
-}
-
-/** A Code variable's engine type from its annotation, else its literal initialiser; Wildcard otherwise. */
-export function codeFieldType(field: Pick<CodeField, "annotation" | "literal">): string {
-  const annotation = field.annotation.replace(/\s+/g, "");
-  const byAnnotation: Record<string, string> = {
-    number: "float", boolean: "bool", string: "string",
-    Vector2: "vec2", Vector3: "vec3", Vector4: "vec4", Rotator: "rotator", Color: "color", Transform: "transform",
-  };
-  if (byAnnotation[annotation]) return byAnnotation[annotation]!;
-  if (annotation) return "wildcard";
-  const value = field.literal;
-  if (typeof value === "number") return "float";
-  if (typeof value === "boolean") return "bool";
-  if (typeof value === "string") return "string";
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const keys = Object.keys(value).sort().join(",");
-    const numeric = Object.values(value).every((entry) => typeof entry === "number");
-    if (numeric && keys === "x,y") return "vec2";
-    if (numeric && keys === "x,y,z") return "vec3";
-    if (numeric && keys === "w,x,y,z") return "vec4";
-    if (numeric && keys === "pitch,roll,yaw") return "rotator";
-  }
-  return "wildcard";
-}
-
-/** A Code method's pin type from an annotation; Wildcard for none or anything else. */
-export function codeAnnotationType(annotation: string): string {
-  return codeFieldType({ annotation: annotation.replace(/^Promise<(.*)>$/, "$1") || "", literal: undefined });
 }
 
 /** The export name a graph's Call reaches a Code method by: its Title Case name as an identifier. */
@@ -319,11 +293,16 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     bodyLine: index + 1,
   }));
   // A field's initialiser is its default; a placed object or component overrides it for itself.
-  const variables = analysis.fields.map((field) => ({
-    name: field.variable,
-    type: codeFieldType(field),
-    ...(!field.computed ? { defaultValue: structuredClone(field.literal) } : {}),
-  }));
+  // Typed as a graph Class's variable of the same type (`classMetadataFromGraph`); a Map's default is its entries.
+  const variables = analysis.fields.map((field) => {
+    const { typeId, ...type } = codeFieldValueType(field, input.types);
+    return {
+      name: field.variable,
+      type: typeId,
+      ...type,
+      ...(!field.computed ? { defaultValue: codeDefaultValue(field.literal) } : {}),
+    };
+  });
   const command = codeBaseRunsCommands(input.members) ? codeConsoleCommand(input.classId, analysis) : undefined;
   const entry: ScriptBundleEntry = {
     assetGuid: input.path,
@@ -367,6 +346,7 @@ export function codeHeaderMeta(
   analysis: Pick<CodeSourceAnalysis, "methods" | "fields">,
   payload?: unknown,
   rootClass = "Object",
+  types?: CodeTypeNames,
 ): CodeHeaderMeta {
   void payload;
   // An engine member is an override (an entry point the engine calls) or, on another base, an error: never a function.
@@ -374,7 +354,7 @@ export function codeHeaderMeta(
   const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !method.isGenerator);
   const variableDefaults: Record<string, unknown> = {};
   for (const field of analysis.fields) {
-    if (!field.computed) variableDefaults[field.variable] = field.literal;
+    if (!field.computed) variableDefaults[field.variable] = codeDefaultValue(field.literal);
   }
   return {
     ...classHeaderMeta({
@@ -383,7 +363,7 @@ export function codeHeaderMeta(
           id: `code:${field.name}`,
           kind: "variable",
           name: field.variable,
-          typeId: codeFieldType(field),
+          ...codeFieldValueType(field, types),
         })),
         ...methods.map((method) => ({
           id: `code:${method.name}`,
@@ -394,11 +374,11 @@ export function codeHeaderMeta(
           pins: [
             ...method.params.map((param) => ({
               name: humanizePropertyLabel(param.name),
-              typeId: codeAnnotationType(param.annotation),
+              ...codePinValueType(param.annotation, types),
               direction: "in" as const,
             })),
             ...(codeMethodReturns(method)
-              ? [{ name: CODE_RETURN_VALUE, typeId: codeAnnotationType(method.returnAnnotation), direction: "out" as const }]
+              ? [{ name: CODE_RETURN_VALUE, ...codePinValueType(method.returnAnnotation, types), direction: "out" as const }]
               : []),
           ],
         })),
