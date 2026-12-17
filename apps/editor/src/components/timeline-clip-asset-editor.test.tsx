@@ -184,7 +184,8 @@ describe("Timeline Clip asset proxies", () => {
     // A new dialog starts empty, so the next proxy is named after its Class.
     addNamed("");
     expect(last().proxies.at(-1)!.name).toBe("Door");
-  });
+    // Three passes through the Class dialog: each takes over a second on a loaded CI runner.
+  }, 20_000);
 
   it("offers Material and Texture in 2D, and keeps the Timeline Asset required", () => {
     harness.kind = "timeline-clip-2d";
