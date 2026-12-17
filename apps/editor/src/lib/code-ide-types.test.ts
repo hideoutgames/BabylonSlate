@@ -18,6 +18,7 @@ import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeEngineMemberStub, codeEngineMemberStubs } from "./code-override-completions";
 import { codeTemplateSource } from "./code-template";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import type { ClassAssetRef } from "@haptic/core";
 
 const FIXTURE: CodeIdeTypesInput = {
   engineVersion: "1.2.3",
@@ -172,13 +173,15 @@ describe("haptic.d.ts", () => {
       "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
       "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
       "",
+      "// Project Enums and Structures",
+      "",
     ].join("\n"));
   });
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
       "Value types", "Event Dispatchers", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
-      "Project graph Classes", "Project Script Interfaces",
+      "Project graph Classes", "Project Script Interfaces", "Project Enums and Structures",
     ]);
   });
 
@@ -222,7 +225,7 @@ describe("haptic.d.ts", () => {
 });
 
 /** Writes `sources` with haptic.d.ts (the Engine API included) and tsconfig.json into a fresh folder; what tsc prints. */
-async function typeCheck(sources: Record<string, string>): Promise<string> {
+async function typeCheck(sources: Record<string, string>, others: ReadonlyArray<ClassAssetRef & { path: string }> = []): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "haptic-ide-"));
   try {
     for (const [path, text] of Object.entries(sources)) {
@@ -233,7 +236,7 @@ async function typeCheck(sources: Record<string, string>): Promise<string> {
       path: path.replace(/\.ts$/, ".code.hasset"),
       header: { type: "Code", name: path.slice(path.lastIndexOf("/") + 1, -3), parentClass: null },
     }));
-    await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput(assets, scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
+    await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput([...assets, ...others], scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
     await writeFile(join(folder, "tsconfig.json"), ideTsconfig());
     const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
     try {
@@ -383,6 +386,38 @@ describe("an IDE reads Code assets without errors", () => {
     });
     expect(output.split("\n").filter((line) => line.includes("error"))).toEqual([
       expect.stringMatching(/Holder\.ts\(7,54\): error TS2339: Property 'missing' does not exist on type 'Gauge'\./),
+    ]);
+  }, 60_000);
+
+  it("declares the project's Enums as their member names and Structures as their fields, as Code holds their values", async () => {
+    const team = { path: "assets/Team.enum.hasset", header: { type: "Enum", name: "Team", guid: "team", payload: {
+      kind: "enum", guid: "team", name: "Team", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] } } };
+    const loadout = { path: "assets/Loadout.struct.hasset", header: { type: "Structure", name: "Loadout", guid: "loadout", payload: {
+      kind: "structure", guid: "loadout", name: "Loadout", fields: [
+        { id: "f1", name: "Max Health", typeId: "float" },
+        { id: "f2", name: "Side", typeId: "enum", typeClassId: "team" },
+        { id: "f3", name: "Tags", typeId: "string", container: "array" },
+      ] } } };
+    const output = await typeCheck({
+      "assets/Code/Squad.ts": [
+        "export default class Squad extends Actor {",
+        "  team: Team = \"Red\";",
+        "  loadout: Loadout | null = null;",
+        "  pick(other: Team): number {",
+        "    const max: number = this.loadout[\"Max Health\"];",
+        "    const side: Team = this.loadout.Side;",
+        "    const tags: string[] = this.loadout.Tags;",
+        "    return other === \"Blue\" && side === this.team ? max : tags.length;",
+        "  }",
+        "  wrong(): Team {",
+        "    return \"Green\";",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    }, [team, loadout]);
+    expect(output.split("\n").filter((line) => line.includes("error"))).toEqual([
+      expect.stringMatching(/Squad\.ts\(11,5\): error TS2322: Type '"Green"' is not assignable to type 'Team'\./),
     ]);
   }, 60_000);
 
