@@ -76,19 +76,21 @@ describe("Code assets compiled and run", () => {
     }
   });
 
-  it("runs a class written with override and one in plain JavaScript without it alike, the keyword stripped", async () => {
+  it("strips override, and does not compile a class that replaces a parent's method without it", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "Marked", parent: "Actor", source: "export default class Marked extends Actor {\n  override beginPlay(): void { this.log(\"marked\"); }\n}\n" },
       { name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  beginPlay() { this.log(\"plain\"); }\n}\n" },
     ]);
-    // Only a warning for the unmarked one, which never stops it.
-    expect(diagnostics.map((entry) => [entry.assetGuid, entry.severity, entry.code])).toEqual([["assets/Plain.code.hasset", "warning", "code.override_keyword"]]);
-    expect(bundles.find((bundle) => bundle.classId === "Marked")!.source).not.toMatch(/\boverride\b/);
+    // The unmarked one is an error that names the fix, so it has no entry and stops Play.
+    expect(diagnostics.map((entry) => [entry.assetGuid, entry.severity, entry.code, entry.message])).toEqual([
+      ["assets/Plain.code.hasset", "error", "code.override_keyword", "Line 2: beginPlay overrides Actor's beginPlay; mark it override."],
+    ]);
+    expect(bundles.map((bundle) => bundle.classId)).toEqual(["Marked"]);
+    expect(bundles[0]!.source).not.toMatch(/\boverride\b/);
     const { runtime, logs } = await session(bundles);
     try {
       runtime.spawnScriptedActor({ classId: "Marked" });
-      runtime.spawnScriptedActor({ classId: "Plain" });
-      expect(logs()).toEqual(["marked", "plain"]);
+      expect(logs()).toEqual(["marked"]);
     } finally {
       runtime.stop();
     }
@@ -778,7 +780,7 @@ describe("a Debug Command's console command", () => {
     ]);
     // TypeScript reads the static as an override of Debug Command's (haptic.d.ts), so it is marked as one.
     expect(await problems(command('static debugCommand = { name: "x" };'))).toEqual([
-      ["warning", "code.override_keyword", "Line 2: debugCommand overrides Debug Command's debugCommand; mark it override.", 2, 10],
+      ["error", "code.override_keyword", "Line 2: debugCommand overrides Debug Command's debugCommand; mark it override.", 2, 10],
     ]);
     expect(await problems(command('static override debugCommand = { name: "x" };', ""))).toEqual([
       ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: this class has no run of its own, so it registers no command.", 2, 19],

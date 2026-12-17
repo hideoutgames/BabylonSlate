@@ -280,7 +280,7 @@ describe("override completion of engine members", () => {
     expect(labels).not.toContain("getActorLocation");
     expect(labels).not.toContain("setActorScale");
     expect(labels.filter((label) => label === "getActorName")).toHaveLength(1);
-    // Engine variables are not offered: a field of that name hides the engine's (code.engine_member_hidden).
+    // Engine variables are not offered: a field of that name would hide the engine's (code.member_hidden).
     const switcher = await complete(`export default class Made extends SceneLayerActorSwitcher {
   |
 }`, { members: codeBaseMembersFor("SceneLayerActorSwitcher").members, ancestors: [], engineBase: "SceneLayerActorSwitcher" }, true);

@@ -8,7 +8,7 @@
  * (`nodeApiModule`), never on a Code class, so a name used in any Code class reaches the objects of every class of
  * that base.
  */
-import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, engineClassAncestry, type EngineScriptPin } from "@haptic/object-model";
+import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, type EngineScriptPin } from "@haptic/object-model";
 import { camelCaseName, nodeApiCompiler, nodeApiParamsWithout, type NodeApiCompiledMember, type NodeApiFunction } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi, codeNodeApiSignature } from "./code-api";
@@ -41,12 +41,6 @@ export function codeBaseApiNames(base: string): ReadonlySet<string> {
     ...CODE_RESERVED_MEMBERS, "tickEnabled", "tickInterval", "constructor",
     ...codeBaseMembersFor(base).members.map((member) => member.name),
   ]);
-}
-
-/** The class of `member.ownerClasses` that base `base` is (or descends from), as messages name the member's owner. */
-export function codeApiMemberOwner(member: Pick<CodeApiMember, "ownerClasses">, base: string): string {
-  const ancestry = engineClassAncestry(base);
-  return member.ownerClasses.find((id) => ancestry.includes(id)) ?? member.ownerClasses[0]!;
 }
 
 function pinRow(pin: EngineScriptPin) {

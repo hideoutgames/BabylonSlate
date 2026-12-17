@@ -228,21 +228,26 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     }
   });
 
-  it("leave a class that names no member as it was, let the class's own member win, and warn at a field that hides one", async () => {
-    const plain = await compile([{ name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  beginPlay() { this.log(1); }\n}" }]);
+  it("leave a class that names no member as it was, let the class's own member win, and refuse a field that hides one", async () => {
+    const plain = await compile([{ name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  override beginPlay() { this.log(1); }\n}" }]);
     expect(plain.bundles[0]!.source.split("\n")[0]).toBe("export function __define(Actor) {");
-    const { bundles, diagnostics } = await compile([{ name: "Own", parent: "Actor", source: `export default class Own extends Actor {
+    // A field cannot replace an engine member, marked override or not: the class does not compile.
+    const hidden = await compile([{ name: "Hides", parent: "Actor", source: `export default class Hides extends Actor {
   override getActorName = "mine";
-  override getActorLocation() { return "own"; }
-  override beginPlay() { this.log(this.getActorLocation(), this.getActorName, this.getActorScale().x); }
 }` }]);
-    expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.message])).toEqual([
-      ["warning", "code.engine_member_hidden", 2, "Line 2: getActorName hides Actor's getActorName."],
+    expect(hidden.bundles).toEqual([]);
+    expect(hidden.diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.message])).toEqual([
+      ["error", "code.member_hidden", 2, "Line 2: getActorName hides Actor's getActorName; a field cannot replace it, so rename it."],
     ]);
+    const { bundles, diagnostics } = await compile([{ name: "Own", parent: "Actor", source: `export default class Own extends Actor {
+  override getActorLocation() { return "own"; }
+  override beginPlay() { this.log(this.getActorLocation(), this.getActorScale().x); }
+}` }]);
+    expect(diagnostics).toEqual([]);
     const { runtime, logs } = await session(bundles);
     try {
       runtime.spawnScriptedActor({ classId: "Own" });
-      expect(logs()).toEqual(["own mine 1"]);
+      expect(logs()).toEqual(["own 1"]);
     } finally {
       runtime.stop();
     }
