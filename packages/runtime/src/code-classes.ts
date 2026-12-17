@@ -153,6 +153,12 @@ export class CodeClassTable {
     bindInput: (call, listener) => {
       const self = call.ctx.self;
       if (!self || !this.host.bindInput) return null;
+      // Bindings run in their object's tick: an object with no tick hook (an actor whose class runs no script, which a
+      // Behaviour Tree node's `this.self` can be) would never run them.
+      if (!self.hasTickHook) {
+        const className = this.bindings.get(call.instance)?.className ?? "This class";
+        throw new Error(`${className} binds input on an object whose class (${self.classId}) runs no script, so it never ticks and the binding would never run. Bind input in a class of that object.`);
+      }
       return this.host.bindInput(self, (ctx) => this.run(ctx, call.instance, () => listener(ctx)));
     },
   });

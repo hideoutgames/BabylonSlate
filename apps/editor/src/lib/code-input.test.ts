@@ -127,6 +127,7 @@ type Session = {
   runtime: RuntimeDriver;
   logs: () => string[];
   errors: () => string[];
+  diagnostics: () => Array<Extract<CommandMessage, { type: "diagnostic" }>>;
   /** Pushes `events` for the next tick, then runs it. */
   step: (...events: Array<Omit<RawInputEvent, "tick">>) => void;
 };
@@ -145,6 +146,7 @@ async function session(scripts: readonly ScriptBundleEntry[], actors?: Serialize
     runtime,
     logs: () => commands.flatMap((command) => command.type === "log" && command.severity === "log" && (command.category === "Code" || command.category === "Script") ? [command.message] : []),
     errors: () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : command.type === "log" && command.severity === "error" ? [command.message] : []),
+    diagnostics: () => commands.flatMap((command) => command.type === "diagnostic" ? [command] : []),
     step: (...events) => {
       runtime.pushInput(events.map((event) => ({ ...event, tick }) as RawInputEvent));
       runtime.tick();
@@ -497,6 +499,64 @@ describe("the Classes in Code page's Input section", () => {
     const bundles = await codeBundles([{ name: "Runner", source: `export default class Runner extends Actor {\n${example}\n}\n` }]);
     const logs = await play(bundles, "Runner", [[key("Space", "down"), key("KeyD", "down")], [], [key("Space", "up")]]);
     expect(logs).toEqual(["jump", "move 1 0", "boost", "move 1 0", "boost", "landed after 0.25", "move 1 0"]);
+  });
+});
+
+describe("input bound from a Behaviour Tree node class", () => {
+  it("is refused with an error naming the class and line when the tree's actor runs no script, as it would never tick", async () => {
+    const code = await compileCode([{ name: "Watch", parent: "BTTask", source: `export default class Watch extends BTTask {
+  override activate(): "success" | "failure" | "running" {
+    Engine.Input.bindAction("${JUMP}", { started: () => this.log("jump seen by", this.self === this.ctx.self) });
+    return "running";
+  }
+}
+` }]);
+    expect(code.diagnostics).toEqual([]);
+    // A plain Actor placed in the scene: its class runs no script, so it has no tick of its own.
+    const run = await session(code.bundles, [createActor("ai", "AI", { classId: "Actor" })]);
+    try {
+      const ai = run.runtime.getWorld().getActors().find((actor) => actor.getVariable("name") === "AI")!;
+      const extras = { btFinish: () => {}, btEvaluate: () => {}, getBlackboard: () => undefined, setBlackboard: () => {} };
+      (run.runtime as unknown as { scriptHost: { invokeBtEvent(classId: string, event: string, self: unknown, dt: number, extras: unknown): boolean } })
+        .scriptHost.invokeBtEvent("Watch", "onActivate", ai, 0, extras);
+      run.step();
+      run.step(key("Space", "down"));
+      run.step(key("Space", "up"));
+      expect(run.diagnostics().map((entry) => [entry.message, entry.bodyLine])).toEqual([
+        ["Watch binds input on an object whose class (Actor) runs no script, so it never ticks and the binding would never run. Bind input in a class of that object.", 3],
+      ]);
+      expect(run.logs()).toEqual([]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
+  it("runs on the tree's actor in its input phase when the actor's class runs a script", async () => {
+    const code = await compileCode([
+      { name: "Watch", parent: "BTTask", source: `export default class Watch extends BTTask {
+  override activate(): "success" | "failure" | "running" {
+    Engine.Input.bindAction("${JUMP}", { started: () => this.log("jump seen by", this.self === this.ctx.self) });
+    return "running";
+  }
+}
+` },
+      { name: "Brain", parent: "Actor", source: "export default class Brain extends Actor {\n  override beginPlay() {}\n}\n" },
+    ]);
+    expect(code.diagnostics).toEqual([]);
+    const run = await session(code.bundles);
+    try {
+      const ai = run.runtime.spawnScriptedActor({ classId: "Brain" })!;
+      const extras = { btFinish: () => {}, btEvaluate: () => {}, getBlackboard: () => undefined, setBlackboard: () => {} };
+      (run.runtime as unknown as { scriptHost: { invokeBtEvent(classId: string, event: string, self: unknown, dt: number, extras: unknown): boolean } })
+        .scriptHost.invokeBtEvent("Watch", "onActivate", ai, 0, extras);
+      run.step();
+      run.step(key("Space", "down"));
+      run.step(key("Space", "up"));
+      expect(run.errors()).toEqual([]);
+      expect(run.logs()).toEqual(["jump seen by true"]);
+    } finally {
+      run.runtime.stop();
+    }
   });
 });
 
