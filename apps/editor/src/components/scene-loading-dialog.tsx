@@ -1,9 +1,9 @@
 import { useEffect, useState, type ComponentProps } from "react";
-import { Dialog } from "@haptic/ui/components/dialog";
 import { Button } from "@haptic/ui/components/button";
 import type { SceneViewportLoadPhase } from "../lib/scene-viewport-load";
 import type { SceneLoadCount, SceneLoadPhase } from "@haptic/render";
 import {
+  ProgressDialog,
   ProgressDialogContent,
   ProgressDialogFailure,
   ProgressDialogStatus,
@@ -63,7 +63,7 @@ export function SceneLoadingDialog({
   // interrupt the same capture over and over.
   useBlockingSceneLoad(open && !failed && !rendering);
   return (
-    <Dialog open={open} onOpenChange={() => {}}>
+    <ProgressDialog open={open} onClose={failed ? onDismiss : undefined}>
       <ProgressDialogContent
         failed={failed}
         overlayClassName="data-closed:pointer-events-none"
@@ -98,6 +98,6 @@ export function SceneLoadingDialog({
           />
         )}
       </ProgressDialogContent>
-    </Dialog>
+    </ProgressDialog>
   );
 }

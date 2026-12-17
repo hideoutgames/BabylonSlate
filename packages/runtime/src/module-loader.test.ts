@@ -57,6 +57,48 @@ describe("compiled module loading", () => {
       .rejects.toThrow("Script twice: export run must be declared once at the start of a line as an exported function (found 2).");
   });
 
+  it("finds an export declaration only where it starts a line after spaces or tabs", async () => {
+    const declares: Array<[string, string]> = [
+      ["at the start of the source", "export function run() { return 1; }"],
+      ["after spaces and tabs", "var a = 1;\n \t  export function run() { return 1; }"],
+      ["asynchronous", "var a = 1;\nexport async function run() { return 1; }"],
+      ["after a carriage return line feed", "var a = 1;\r\nexport function run() { return 1; }"],
+      ["after a lone carriage return", "var a = 1;\rexport function run() { return 1; }"],
+      ["after a line separator", "var a = 1; export function run() { return 1; }"],
+      ["after a paragraph separator", "var a = 1; export function run() { return 1; }"],
+    ];
+    for (const [label, source] of declares) {
+      const module = await loadCompiledModule({ source, entryPoints: entries("run") }, label);
+      expect(Object.keys(module), label).toEqual(["run"]);
+    }
+    const lookalikes: Array<[string, string]> = [
+      ["after other text on the line", "var a = 1; export function run() {}"],
+      ["after a non-breaking space", " export function run() {}"],
+      ["with two spaces before function", "export  function run() {}"],
+      ["with a tab before function", "export\tfunction run() {}"],
+      ["with two spaces before async function", "export  async function run() {}"],
+      ["with a space before the parameter list", "export function run () {}"],
+      ["as part of a longer word", "reexport function run() {}"],
+      ["without the function keyword", "export const run = () => 1;"],
+    ];
+    for (const [label, source] of lookalikes) {
+      await expect(loadCompiledModule({ source: `${source}\nfunction run() {}`, entryPoints: entries("run") }, "lookalike"), label)
+        .rejects.toThrow("Script lookalike: export run must be declared once at the start of a line as an exported function (found 0).");
+    }
+  });
+
+  it("scans a long run of spaces in authored text in linear time", async () => {
+    // A String pin default of a million spaces. A scan that re-reads the run from
+    // each position needs minutes here (80,000 spaces took 2.5 s and the cost grows
+    // with the square); a linear scan needs milliseconds, so the limit is not flaky.
+    const spaces = " ".repeat(1_000_000);
+    const source = `var authored = "${spaces}";\n${spaces}\nexport function run() { return authored.length; }`;
+    const started = performance.now();
+    const module = await loadCompiledModule({ source, entryPoints: entries("run") }, "long-text");
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(module.run?.()).toBe(1_000_000);
+  });
+
   it("exports a function once when it serves several entry points", async () => {
     // Compiled entry points carry more than the loader reads (the event each one serves).
     const entryPoints = [{ name: "probe", event: "onTick" }, { name: "probe", event: "probe" }];

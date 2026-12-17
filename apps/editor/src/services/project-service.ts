@@ -11,6 +11,7 @@ import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclu
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
 import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import { generateExtensionAssets } from "../lib/extension-generated-assets";
+import { classHeaderContextForSave } from "./class-header-latency";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -1231,11 +1232,12 @@ export class ProjectService {
       return { ...document, scenes, graphs };
     }
 
-    if (!scenes.length) {
+    // A file there that the scan could not read is reported, never scaffolded over.
+    if (!scenes.length && !(await this.storage.exists(MAIN_SCENE_FILE))) {
       await this.saveDocument("scene", MAIN_SCENE_FILE, createDefaultScene());
       scenes.push(MAIN_SCENE_FILE);
     }
-    if (!graphs.length) {
+    if (!graphs.length && !(await this.storage.exists(MAIN_CLASS_FILE))) {
       await this.saveDocument(
         "graph",
         MAIN_CLASS_FILE,
@@ -1312,8 +1314,9 @@ export class ProjectService {
     registry.setOwnWriteListener(this.reportOwnAssetWrite);
     registry.setOwnSetChangeListener(this.reportOwnAssetSetChange);
     registry.setCreatedTextureListener(({ header }) => this.textures.noteCreatedTexture(header));
-    // A remount reports only conflicts the previous catalog did not have.
+    // A remount reports only conflicts and unreadable files the previous catalog did not have.
     const reportedConflicts = new Set((this.assetRegistry?.listGuidConflicts() ?? []).map((conflict) => conflict.path));
+    const reportedUnreadable = new Set((this.assetRegistry?.listUnreadableAssets() ?? []).map((file) => `${file.path}\n${file.reason}`));
     await registry.mountRoot(projectContentRoot());
     if (session !== this.sourceSession) throw new DOMException("Project changed during catalog scan", "AbortError");
     this.assetRegistry = registry;
@@ -1321,6 +1324,10 @@ export class ProjectService {
     for (const conflict of registry.listGuidConflicts()) {
       if (reportedConflicts.has(conflict.path)) continue;
       this.pushDiagnostic(`${conflict.path} is hidden: it has the same asset id as ${conflict.indexedPath}. Remove the copy or import it again to give it its own id.`);
+    }
+    for (const file of registry.listUnreadableAssets()) {
+      if (reportedUnreadable.has(`${file.path}\n${file.reason}`)) continue;
+      this.pushDiagnostic(`${file.path} is hidden: it cannot be read (${file.reason}). Fix or replace the file; the editor leaves it as it is.`);
     }
     await this.syncPlugins();
     // A fresh registry starts without the gameplay extension roots the service last mounted.
@@ -2180,7 +2187,9 @@ export class ProjectService {
         // The references its source names: what stands in for the `.ts` while it is missing (`CODE_REFERENCES_META`).
         headerMeta: codeSave && code
           ? { ...codeSave.meta, [CODE_REFERENCES_META]: codeAssetReferences(code.source) }
-          : headerMetaForSave(type, content),
+          : headerMetaForSave(type, content, type === "Class"
+            ? classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, this.assetRegistry?.list())
+            : undefined),
         dependencyMetadata: {
           // A Code asset's stored dependencies leave out its source's references: the registry indexes those from
           // its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes the

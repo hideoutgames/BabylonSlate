@@ -1,0 +1,52 @@
+/**
+ * Which of a graph Class's functions wait, for the header a save writes (`ClassHeaderContext`): the latent analysis
+ * the graph compile and the Call node use (`editorLatentFunctions`: Delay and other latent nodes, async Execute Script,
+ * Calls of functions that wait, `async` Code methods), over the Class's own graph and the other Classes' saved headers.
+ * Code then declares and receives such a function as returning a Promise.
+ */
+import type { SerializedGraph } from "@haptic/core";
+import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
+import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
+import { editorLatentFunctions } from "./graph-class-symbols";
+import { defaultNodeRegistry } from "./graph-hydration";
+import type { ClassHeaderContext } from "./project-document-meta";
+
+interface ProjectClasses {
+  graphs: Readonly<Record<string, SerializedGraph>>;
+  parentOf: (id: string) => string | null;
+}
+
+// The registry keeps its list while its catalog is unchanged, so saves in a row read the headers once.
+const projects = new WeakMap<ReadonlyArray<ClassAssetRef>, ProjectClasses>();
+
+function projectClasses(assets: ReadonlyArray<ClassAssetRef>): ProjectClasses {
+  let project = projects.get(assets);
+  if (!project) {
+    const graphs: Record<string, SerializedGraph> = {};
+    for (const asset of assets) {
+      if (asset.header.type !== "Class" && asset.header.type !== "Code") continue;
+      const classId = classIdFromClassAsset(asset);
+      graphs[classId] ??= classGraphFromHeaderPayload(asset.header.payload);
+    }
+    project = { graphs, parentOf: classParentLookup(assets) };
+    projects.set(assets, project);
+  }
+  return project;
+}
+
+/**
+ * The header context of the graph Class `classId` saved with `graph` and parent `parentClass`, against `assets` (the
+ * registry's headers; the Class's own saved header is left out, as `graph` replaces it).
+ */
+export function classHeaderContextForSave(
+  classId: string,
+  graph: SerializedGraph,
+  parentClass: string | null | undefined,
+  assets: ReadonlyArray<ClassAssetRef> = [],
+): ClassHeaderContext {
+  const project = projectClasses(assets);
+  const { [classId]: _saved, ...otherClassGraphs } = project.graphs;
+  void _saved;
+  const parentOf = (id: string) => (id === classId ? parentClass ?? "Object" : project.parentOf(id));
+  return { classId, latentFunctions: editorLatentFunctions(defaultNodeRegistry(), { classId, graph, otherClassGraphs, parentOf }) };
+}

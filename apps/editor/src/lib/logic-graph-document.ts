@@ -18,13 +18,12 @@ import {
   type SerializedScene,
   isAnimGraphDocumentKind,
   isClassAssetType,
-  normalizeCodeAsset,
 } from "@haptic/core";
 import { diffGraphCommands, graphEditMergeKey } from "@haptic/edit";
 import { pruneEventMembersToNodes } from "./class-members";
 import { clearAutoDisabledOnWiredNodes } from "./graph-node-states";
-import { codeHeaderMeta } from "./code-compile";
-import { codeEngineBaseOf } from "./code-members";
+import type { ClassAssetRef } from "./class-asset-lookup";
+import { codeHeaderOfOpenDocument } from "./code-header";
 import { loadedCodeTools } from "./code-tools";
 import {
   animGraphMembersFromVariables,
@@ -203,30 +202,31 @@ type GraphDocument = {
 
 /**
  * An open Code document's members as its saved header would list them, so a graph child sees
- * unsaved edits as it does an open Class parent's. Null until the Code tools load (an open Code tab
- * loads them) or while the source does not parse, when the saved header stands.
+ * unsaved edits as it does an open Class parent's: the same header a save writes (`codeHeaderWith`), against the same
+ * asset headers, so its project names, interfaces and Code parent's engine root resolve as they will once saved. Null
+ * until the Code tools load (an open Code tab loads them) or while the source does not parse, when the saved header
+ * stands.
  */
-function openCodeHeaderGraph(content: unknown): SerializedGraph | null {
+function openCodeHeaderGraph(content: unknown, assets: ReadonlyArray<ClassAssetRef>, classId: string): SerializedGraph | null {
   const tools = loadedCodeTools();
   if (!tools) return null;
-  const payload = normalizeCodeAsset(content);
-  // The name only checks `extends`. An engine Parent decides which component event names are its members; a Code
-  // Parent is not known here, so its class's ones stay functions until it is saved.
-  const analysis = tools.analyze(payload.source, "");
-  if (!analysis.className) return null;
-  return classGraphFromHeaderPayload(codeHeaderMeta(analysis, payload, codeEngineBaseOf(analysis.extendsName || "Object")) as unknown as Record<string, unknown>);
+  const { meta } = codeHeaderOfOpenDocument(tools, content, assets, classId);
+  if (!meta.codeClassName) return null;
+  return classGraphFromHeaderPayload(meta as unknown as Record<string, unknown>);
 }
 
 /** Open Class and Code documents' graphs by class id, in tab order. */
 function openClassGraphs(
   openDocuments: ReadonlyArray<GraphDocument>,
   classIdForPath: (path: string) => string,
+  assets: ReadonlyArray<ClassAssetRef>,
 ): Map<string, SerializedGraph> {
   const byClassId = new Map<string, SerializedGraph>();
   for (const doc of openDocuments) {
     if (doc.ref.kind === "code") {
-      const graph = openCodeHeaderGraph(doc.content);
-      if (graph) byClassId.set(classIdForPath(doc.ref.path), graph);
+      const classId = classIdForPath(doc.ref.path);
+      const graph = openCodeHeaderGraph(doc.content, assets, classId);
+      if (graph) byClassId.set(classId, graph);
       continue;
     }
     if (doc.ref.kind !== "graph") continue;
@@ -279,9 +279,11 @@ export function withOpenFunctionLibraries(
     openDocuments: ReadonlyArray<GraphDocument>;
     parentOf: (id: string) => string | null | undefined;
     classIdForPath: (path: string) => string;
+    /** The registry's asset headers an open Code document's header resolves against (`codeHeaderWith`). */
+    assets: ReadonlyArray<ClassAssetRef>;
   },
 ): FunctionLibraryPaletteEntry[] {
-  const open = openClassGraphs(options.openDocuments, options.classIdForPath);
+  const open = openClassGraphs(options.openDocuments, options.classIdForPath, options.assets);
   const seen = new Set<string>();
   const libraries = headers.map((entry) => {
     seen.add(entry.classId);
@@ -379,7 +381,7 @@ export function classGraphFromHeaderPayload(
         fn.overridable = true;
       }
       if ((entry as { pure?: unknown }).pure === true) fn.pure = true;
-      // A Code class's `async` method: its Calls wait for it.
+      // A Code class's `async` method, or a graph Class's function that waits: its Calls wait for it.
       if ((entry as { async?: unknown }).async === true) fn.async = true;
       const implementsInterface = (entry as { implementsInterface?: unknown })
         .implementsInterface;
@@ -657,15 +659,17 @@ export function collectClassHeaderGraphs(options: {
 
 /**
  * Header graphs with the open Class documents' graphs over them, as a fresh
- * record the caller may extend; the header record is never changed.
+ * record the caller may extend; the header record is never changed. `assets` are
+ * the registry's headers an open Code document's header resolves against.
  */
 export function withOpenClassGraphs(
   headerGraphs: Readonly<Record<string, SerializedGraph>>,
   openDocuments: ReadonlyArray<GraphDocument>,
   classIdForPath: (path: string) => string,
+  assets: ReadonlyArray<ClassAssetRef>,
 ): Record<string, SerializedGraph> {
   const graphs = { ...headerGraphs };
-  for (const [classId, graph] of openClassGraphs(openDocuments, classIdForPath)) graphs[classId] = graph;
+  for (const [classId, graph] of openClassGraphs(openDocuments, classIdForPath, assets)) graphs[classId] = graph;
   return graphs;
 }
 
@@ -675,7 +679,7 @@ export function collectClassGraphsForPalette(options: {
   openDocuments: ReadonlyArray<GraphDocument>;
   classIdForPath: (path: string) => string;
 }): Record<string, SerializedGraph> {
-  return withOpenClassGraphs(collectClassHeaderGraphs(options), options.openDocuments, options.classIdForPath);
+  return withOpenClassGraphs(collectClassHeaderGraphs(options), options.openDocuments, options.classIdForPath, options.assets);
 }
 
 export type PaletteSceneDocument = {

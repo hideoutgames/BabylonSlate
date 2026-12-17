@@ -30,6 +30,16 @@ The backup includes every plugin and extension in the project, even disabled one
 **Export Project** makes an editable copy of the project. To make a playable game, use **Settings > Packaging** instead. See [Publishing](../publishing/index.md).
 :::
 
+## When an asset file can't be read
+
+A project still opens when some of its `.hasset` files are damaged. Haptic leaves each such file out of the Content Browser, never changes or deletes it, and lists it in the **Output Log** with its path and the reason, for example:
+
+- **The file is empty** or **ends inside its header**: the file was cut short, often by a crash or a full disk while it was being written. Restore it from a backup or from source control.
+- **This file is a Git LFS pointer; fetch LFS files**: the project was cloned or pulled without Git LFS, so the file holds only a small text pointer to the real data. Fetch the LFS files (for example `git lfs pull`), then reopen the project.
+- **Invalid .hasset header**: the file was edited outside Haptic or comes from another version of Haptic.
+
+Until the file is fixed or removed, its folder can't be deleted or moved to a plugin from the Content Browser, so the file isn't lost unseen. Once the file is readable again, Haptic picks it up the next time it checks the project folder or when you reopen the project.
+
 ## Saving exported files
 
 Project backups, game packages, themes, plugins, extensions, saves and profiler results all save the same way. Where the file goes depends on the device:

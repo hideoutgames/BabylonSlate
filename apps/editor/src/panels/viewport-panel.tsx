@@ -79,6 +79,7 @@ import { useNestedPreviewExpander } from "../lib/use-scene-layer-nested-preview"
 import { sceneWithNestedPreview } from "../lib/scene-layer-nested-preview";
 import { useLayerComponentPreviews } from "../lib/use-layer-component-previews";
 import { useOpenClassAsset } from "../lib/use-open-class-asset";
+import { useSceneActorCommands } from "../lib/use-scene-actor-commands";
 import {
   installViewportTestHost,
   publishViewportRenderDiagnostics,
@@ -198,6 +199,27 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   useKeybindCommand("viewport.frameSelection", frameSelection, {
     enabled: selectedActorIds.length > 0,
     scopeRef: panelRef,
+  });
+  // Copy, Paste, Duplicate and Delete act on the selection with focus in the viewport (a pick focuses its canvas), as
+  // in the Outliner, but not while a pointer is down: a gizmo, box or marquee drag is moving the actors they edit.
+  const pointerDownRef = useRef(false);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const down = () => { pointerDownRef.current = true; };
+    const up = () => { pointerDownRef.current = false; };
+    panel.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      panel.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+  const { deleteDialog: deleteActorsDialog } = useSceneActorCommands({
+    focusWithinRef: panelRef,
+    enabled: () => !pointerDownRef.current && !playing && !preparing,
   });
   // Filled in once the open scene is known below; extension entries read it when they run.
   const extensionContextRef = useRef<{ path: string | null; scene: SerializedScene | null; selected: readonly string[] }>({ path: null, scene: null, selected: [] });
@@ -792,6 +814,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
         }}
       />
       <ContextMenuOverlay menu={menu} onClose={closeMenu} />
+      {deleteActorsDialog}
       <SceneLoadingDialog
         open={sceneLoad.open}
         progress={sceneLoad.progress}

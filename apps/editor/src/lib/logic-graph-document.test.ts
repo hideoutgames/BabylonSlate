@@ -469,6 +469,7 @@ describe("collectClassGraphsForPalette", () => {
       headers,
       [{ ref: { kind: "graph", path: "assets/Hero.class.hasset" }, content: live }],
       () => "Hero",
+      [],
     );
     expect(graphs.Hero).toBe(live);
     expect(headers.Hero).toEqual({ nodes: [], edges: [], members: [] });

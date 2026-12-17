@@ -415,6 +415,46 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual([]);
   });
 
+  describe("Timeline keys", () => {
+    const key = (id: string, Value: unknown) => ({ id, Time: 1, Value, Interpolation: "constant", ArriveTangent: 0, LeaveTangent: 0 });
+    const tracks = [
+      { id: "skin", target: { kind: "component", componentId: "mesh", property: "materialGuid" }, valueType: "asset", keys: [key("k1", "red"), key("k2", null)] },
+      { id: "spare", target: { kind: "variable", property: "Spare" }, valueType: "asset", muted: true, keys: [key("k1", "muted")] },
+      // Authored text in another track type is never a reference.
+      { id: "label", target: { kind: "variable", property: "Label" }, valueType: "string", keys: [key("k1", "plain")] },
+    ];
+    const eventTracks = [{
+      id: "events", name: "On Swap",
+      inputs: [
+        { name: "Skin", typeId: "asset", typeClassId: "Material", direction: "in" },
+        { name: "Extras", typeId: "asset", typeClassId: "Texture", container: "array", direction: "in" },
+        { name: "Caption", typeId: "string", direction: "in" },
+      ],
+      keys: [{ id: "e1", time: 1, values: { Skin: "event-skin", Extras: ["event-extra"], Caption: "caption" } }],
+    }];
+    const clip = { id: "swap", name: "Swap", length: 2, frameRate: 30, playRate: 1, loopMode: "once", autoPlay: true, whenFinished: "keep" };
+
+    it.each(["Scene", "SceneLayer"])("loads the assets a %s's clip keys and event keys set with it", (type) => {
+      const metadata = collectAssetDependencyMetadata(type, {
+        actors: [], settings: {},
+        timelineClips: [{ ...clip, objects: [{ id: "door", actorId: "door", tracks }], eventTracks }],
+      });
+      expect(metadata.dependencies).toEqual(["event-extra", "event-skin", "muted", "red"]);
+      // A muted track sets nothing in the game, so its asset ships without loading.
+      expect(metadata.requiredDependencies).toEqual(["event-extra", "event-skin", "red"]);
+    });
+
+    it.each(["TimelineClip2D", "TimelineClip3D"])("loads the assets a %s asset's proxy keys and event keys set with it", (type) => {
+      const metadata = collectAssetDependencyMetadata(type, {
+        timelineAsset: "story", length: 2, frameRate: 30, playRate: 1, loopMode: "once", whenFinished: "keep",
+        proxies: [{ id: "door", name: "Door", represents: "actor", classId: "engine:Actor", tracks }],
+        eventTracks,
+      });
+      expect(metadata.dependencies).toEqual(["event-extra", "event-skin", "muted", "red", "story"]);
+      expect(metadata.requiredDependencies).toEqual(["event-extra", "event-skin", "red"]);
+    });
+  });
+
   it("loads the clip asset a Create <Name> Timeline Clip makes with its owner", () => {
     const metadata = collectAssetDependencyMetadata("Class", {
       nodes: [{ id: "create", type: "timeline.createClip", data: { timelineAssetGuid: "story", timelineClipDocument: "swing", timelineClipId: "clip" } }],

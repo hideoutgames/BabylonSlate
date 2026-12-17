@@ -1,7 +1,14 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { UNITS_PER_METRE, type LandscapeBrush } from "@haptic/core";
 import { SQUARE_METRE, type FoliageBrush } from "../lib/scene-brush-rows";
 import { TimelinePlayhead } from "../lib/timeline-playhead";
+import { useOptionalSceneEditing } from "./scene-editing-context";
+
+/**
+ * What Timeline mode's Inspector shows: the actor selection, or the clip's
+ * selected key, track or row (else the clip). The last selection wins.
+ */
+export type TimelineInspectorSubject = "timeline" | "actors";
 
 /**
  * The Timeline window while it shows a clip: the Outliner offers Add to
@@ -26,12 +33,34 @@ function useSceneToolsState() {
     radius: 4 * UNITS_PER_METRE, density: 0.25 / SQUARE_METRE, spacing: 0.5 * UNITS_PER_METRE, maxSlope: 60, alignToNormal: true, randomYaw: true,
   });
   const [groupId, setGroupId] = useState<string | null>(null);
+  // Which selection Timeline mode's Inspector shows. Every clip, key or row
+  // selection below takes it to the Timeline; an actor selection (Outliner,
+  // viewport, or the Timeline's Select in Viewport and Outliner) takes it to the
+  // actors. Pruning removed actors is not a selection, so Undo never flips it.
+  const [timelineInspectorSubject, setTimelineInspectorSubject] = useState<TimelineInspectorSubject>("timeline");
+  const actorSelectionVersion = useOptionalSceneEditing()?.actorSelectionVersion ?? 0;
+  const [actorSelectionSeen, setActorSelectionSeen] = useState(actorSelectionVersion);
+  if (actorSelectionSeen !== actorSelectionVersion) {
+    setActorSelectionSeen(actorSelectionVersion);
+    setTimelineInspectorSubject("actors");
+  }
   // The clip the Timeline mode's Clips, Timeline and Inspector windows show.
-  const [timelineClipId, setTimelineClipId] = useState<string | null>(null);
+  const [timelineClipId, setClipIdState] = useState<string | null>(null);
   const [timelinePlayhead] = useState(() => new TimelinePlayhead());
   // Selected keys (`keyRefId` of track id and key id) and the selected track list row.
-  const [timelineKeySelection, setTimelineKeySelection] = useState<ReadonlySet<string>>(NO_KEYS);
-  const [timelineRowId, setTimelineRowId] = useState<string | null>(null);
+  const [timelineKeySelection, setKeySelectionState] = useState<ReadonlySet<string>>(NO_KEYS);
+  const [timelineRowId, setRowIdState] = useState<string | null>(null);
+  const { setTimelineClipId, setTimelineKeySelection, setTimelineRowId } = useMemo(() => {
+    const showTimeline = <T,>(set: Dispatch<SetStateAction<T>>) => (value: SetStateAction<T>) => {
+      setTimelineInspectorSubject("timeline");
+      set(value);
+    };
+    return {
+      setTimelineClipId: showTimeline(setClipIdState),
+      setTimelineKeySelection: showTimeline(setKeySelectionState),
+      setTimelineRowId: showTimeline(setRowIdState),
+    };
+  }, []);
   const [timelineDropTarget, setTimelineDropTarget] = useState<TimelineDropTarget | null>(null);
   // Auto Key: a viewport edit of a tracked property keys it at the playhead.
   const [timelineAutoKey, setTimelineAutoKey] = useState(false);
@@ -42,7 +71,7 @@ function useSceneToolsState() {
   return { landscapeTool, setLandscapeTool, landscapeBrush, setLandscapeBrush, landscapeSelection, setLandscapeSelection,
     foliageTool, setFoliageTool, foliageBrush, setFoliageBrush, groupId, setGroupId, timelineClipId, setTimelineClipId,
     timelinePlayhead, timelineKeySelection, setTimelineKeySelection, timelineRowId, setTimelineRowId, timelineDropTarget, setTimelineDropTarget,
-    timelineAutoKey, setTimelineAutoKey, timelineUnkeyed, setTimelineUnkeyed };
+    timelineAutoKey, setTimelineAutoKey, timelineUnkeyed, setTimelineUnkeyed, timelineInspectorSubject, setTimelineInspectorSubject };
 }
 const SceneToolsContext = createContext<ReturnType<typeof useSceneToolsState> | null>(null);
 export function SceneToolsProvider({ children }: { children: ReactNode }) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createTimelineClip, type SerializedScene, type SerializedTimelineClip, type TimelineKey } from "@haptic/core";
-import { timelineTransformEdit } from "./timeline-transform-edit";
+import { applyTimelineClipToScene, createActor, createTimelineClip, type SerializedScene, type SerializedTimelineClip, type TimelineKey } from "@haptic/core";
+import { timelineInspectorEdit, timelineTransformEdit } from "./timeline-transform-edit";
 
 const key = (id: string, Time: number, Value: unknown): TimelineKey => ({ id, Time, Value, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 });
 const identity: [number, number, number, number] = [0, 0, 0, 1];
@@ -55,5 +55,46 @@ describe("timelineTransformEdit", () => {
     const live = { actorId: "door", position: [5, 0, 0] as [number, number, number], rotation: identity, scale: [1, 1, 1] as [number, number, number] };
     const edit = timelineTransformEdit(base, muted, 1, [live], { autoKey: true, unkeyed: new Map(), newId: ids() });
     expect(edit.scene.actors[0]!.transform.position).toEqual([5, 0, 0]);
+  });
+});
+
+describe("timelineInspectorEdit", () => {
+  const context = { graphs: {}, parentOf: () => null };
+  const withTracks = (): SerializedTimelineClip => ({
+    ...createTimelineClip("c", "Intro"),
+    length: 4,
+    objects: [{ id: "o", actorId: "door", tracks: [
+      { id: "vis", target: { kind: "visible", property: "visible" }, valueType: "bool", keys: [key("v0", 0, true)] },
+      { id: "range", target: { kind: "component", componentId: "light", property: "range" }, valueType: "float", keys: [key("g0", 0, 10)] },
+    ] }],
+  });
+  const lit = (value: SerializedTimelineClip): SerializedScene => ({
+    actors: [{ ...createActor("door", "Door"), components: [{ id: "light", classId: "LightComponent", properties: { range: 5, intensity: 1 } }] }],
+    settings: {}, timelineClips: [value],
+  }) as unknown as SerializedScene;
+
+  it("keys animated Visible and component properties at the playhead whatever Auto Key, and edits the rest of the actor", () => {
+    const authored = lit(withTracks());
+    // The Inspector shows the clip at 1 s: Visible on, Range 10.
+    const shown = { ...authored, actors: [{ ...authored.actors[0]!, components: [{ ...authored.actors[0]!.components[0]!, properties: { range: 10, intensity: 1 } }] }] };
+    const edited = { ...shown, actors: [{ ...shown.actors[0]!, visible: false, components: [{ ...shown.actors[0]!.components[0]!, properties: { range: 12, intensity: 3 } }] }] };
+    const edit = timelineInspectorEdit(authored, shown, edited, withTracks(), 1, { autoKey: false, unkeyed: new Map([["range", 11]]), newId: ids(), context });
+    const door = edit.scene.actors[0]!;
+    expect(door.visible).toBe(true);
+    expect(door.components[0]!.properties).toEqual({ range: 5, intensity: 3 });
+    const tracks = edit.scene.timelineClips![0]!.objects[0]!.tracks;
+    expect(tracks.map((track) => track.keys.map((entry) => [entry.Time, entry.Value]))).toEqual([[[0, true], [1, false]], [[0, 10], [1, 12]]]);
+    expect([...edit.keyed].sort()).toEqual(["range", "vis"]);
+    expect(edit.unkeyed.size).toBe(0);
+  });
+
+  it("returns the document itself when only an unkeyed value changed", () => {
+    const authored = scene(clip());
+    // At 1 s the clip shows x = 2 and a 170° yaw; the Inspector edit sets x = 3.
+    const shown = applyTimelineClipToScene(authored, clip(), 1);
+    const edited = { ...shown, actors: [{ ...shown.actors[0]!, transform: { ...shown.actors[0]!.transform, position: [3, 0, 0] as [number, number, number] } }] };
+    const edit = timelineInspectorEdit(authored, shown, edited, clip(), 1, { autoKey: false, unkeyed: new Map(), newId: ids(), context });
+    expect(edit.scene).toBe(authored);
+    expect([...edit.unkeyed]).toEqual([["loc", { x: 3, y: 0, z: 0 }]]);
   });
 });

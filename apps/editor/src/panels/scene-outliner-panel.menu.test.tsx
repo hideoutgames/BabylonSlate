@@ -744,11 +744,13 @@ describe("SceneOutlinerPanel menus", () => {
       createActor("untouched", "Untouched"),
     ];
     harness.scene = scene;
-    render(
-      <SceneEditingProvider>
+    // As the Scene workspace does: the selection follows the document's actors.
+    const panel = () => (
+      <SceneEditingProvider documentActors={harness.scene!.actors}>
         <SceneOutlinerPanel {...({} as IDockviewPanelProps)} />
-      </SceneEditingProvider>,
+      </SceneEditingProvider>
     );
+    const view = render(panel());
     for (const id of ["parent", "child", "other"]) {
       fireEvent.click(screen.getByTestId(`outliner-menu-${id}`));
       fireEvent.click(screen.getByRole("menuitem", { name: "Select" }));
@@ -773,12 +775,14 @@ describe("SceneOutlinerPanel menus", () => {
       expect(applySceneChange).toHaveBeenCalledTimes(1);
       expect(applySceneChange.mock.calls[0]?.[1].actors.map((actor) => actor.id))
         .toEqual(remaining);
+      harness.scene = applySceneChange.mock.calls[0]![1];
+      view.rerender(panel());
     } else {
       expect(applySceneChange).not.toHaveBeenCalled();
     }
     expect(screen.getAllByRole("treeitem").map((row) =>
       row.getAttribute("aria-selected"),
-    )).toEqual(scene.actors.map((actor) => String(selected.includes(actor.id))));
+    )).toEqual(harness.scene!.actors.map((actor) => String(selected.includes(actor.id))));
   });
 
   it("omits Open Actor for engine Actor classes", () => {

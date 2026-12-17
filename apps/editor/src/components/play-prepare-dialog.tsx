@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@haptic/ui/components/button";
-import { Dialog } from "@haptic/ui/components/dialog";
 import { SelectableText } from "@haptic/editor-kit";
 import { recordErrorScreen } from "../lib/page-error-trail";
-import { ProgressDialogContent, ProgressDialogFailure, ProgressDialogStatus } from "./progress-dialog-parts";
+import { ProgressDialog, ProgressDialogContent, ProgressDialogFailure, ProgressDialogStatus } from "./progress-dialog-parts";
 
 export type PlayPreparePhase = "saving" | "compiling" | "releasing";
 
@@ -37,7 +36,7 @@ export function PlayPrepareDialog({
       ? `Saving ${dirtyNames.length} ${dirtyNames.length === 1 ? "Document" : "Documents"}`
       : "Saving Documents";
   return (
-    <Dialog open={open} onOpenChange={() => {}}>
+    <ProgressDialog open={open}>
       <ProgressDialogContent data-testid="play-prepare-dialog">
         <ProgressDialogStatus
           title={title}
@@ -58,7 +57,7 @@ export function PlayPrepareDialog({
         </p>
         {onCancel ? <div className="flex justify-end"><Button size="sm" variant="outline" onClick={onCancel}>Cancel</Button></div> : null}
       </ProgressDialogContent>
-    </Dialog>
+    </ProgressDialog>
   );
 }
 
@@ -72,7 +71,7 @@ export type PlayFailedDialogProps = {
 export function PlayFailedDialog({ title, reason, onClose }: PlayFailedDialogProps) {
   useEffect(() => { recordErrorScreen(title, reason); }, [title, reason]);
   return (
-    <Dialog open onOpenChange={() => {}}>
+    <ProgressDialog onClose={onClose}>
       <ProgressDialogContent failed data-testid="play-failed-dialog">
         <ProgressDialogFailure
           title={title}
@@ -88,6 +87,6 @@ export function PlayFailedDialog({ title, reason, onClose }: PlayFailedDialogPro
           </SelectableText>
         </ProgressDialogFailure>
       </ProgressDialogContent>
-    </Dialog>
+    </ProgressDialog>
   );
 }

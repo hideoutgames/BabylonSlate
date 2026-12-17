@@ -10,7 +10,8 @@ import {
 import { FEATURE_TEST_DESCRIBE, featureTestDataObjectGraph, featureTestMathLibraryGraph, featureTestScoreSubsystemGraph } from "../lib/feature-test/scripting";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
-import { codeGraphCompileClasses, codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { codeGraphCompileClasses, codeHeaderForSave, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { codeParentCatalog } from "../lib/code-header";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry, validateSerializedGraph } from "./graph-validation";
 import { GraphScriptCompileCache, classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
 
@@ -1002,6 +1003,53 @@ describe("an open Code tab's members", () => {
     expect(members(open("export default class Door extends Actor {\n  speed = 2;\n  openBy(by: number) {}\n}\n"))).toEqual(["Open By", "Speed"]);
     // While the source does not parse, the saved members stand.
     expect(members(open("export default class Door extends Actor {"))).toEqual([]);
+  });
+
+  it("resolve the project's names, interfaces and Code parent as the saved header does", async () => {
+    await loadCodeTools();
+    const usable = { guid: "usable-guid", name: "Usable", methods: [{ name: "Use", pins: [{ name: "By", typeId: "object", typeClassId: "Actor", direction: "in" }] }] };
+    const parentSource = "export default class EnemyBase extends Actor {\n  died = new EventDispatcher<[killer: Actor, score: number]>();\n}\n";
+    const parentHeader = await codeHeaderForSave({ source: parentSource }, "Actor", [], "EnemyBase");
+    const assets = [
+      { path: "assets/EnemyBase.code.hasset", header: { type: "Code", name: "EnemyBase", parentClass: "Actor", payload: parentHeader.meta } },
+      { path: "assets/Boss.code.hasset", header: { type: "Code", name: "Boss", parentClass: "Actor", payload: { ...codeHeaderMeta({ methods: [], fields: [] }), codeClassName: "Boss" } } },
+      { path: "assets/Minion.code.hasset", header: { type: "Code", name: "Minion", parentClass: "Actor", payload: { codeClassName: "Minion" } } },
+      { path: "assets/Crate.class.hasset", header: { type: "Class", name: "Crate", parentClass: "Actor" } },
+      { path: "assets/Mode.enum.hasset", header: { type: "Enum", name: "Mode", guid: "mode-guid" } },
+      { path: "assets/Stats.structure.hasset", header: { type: "Structure", name: "Stats", guid: "stats-guid" } },
+      { path: "assets/Usable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Usable", guid: "usable-guid", payload: usable } },
+    ] as unknown as Parameters<typeof collectClassGraphsForPalette>[0]["assets"];
+    // Typed fields naming a Code class, a graph Class, an Enum and a Structure; an interface; a component event its
+    // Actor root receives; and the parent's Event Dispatcher fired.
+    const source = `export default class Boss extends EnemyBase implements Usable {
+  buddy: Minion | null = null;
+  crate: Crate | null = null;
+  mode: Mode | null = null;
+  stats: Stats | null = null;
+  override beginOverlap(instigator: Actor, component: ActorComponent) {}
+  use(by: Actor) { this.died.call(by, 1); }
+}
+`;
+    const openGraph = collectClassGraphsForPalette({
+      assets, openDocuments: [{ ref: { kind: "code", path: "assets/Boss.code.hasset" }, content: { source } }], classIdForPath: classIdForGraphPath,
+    }).Boss!;
+    const saved = await codeHeaderForSave({ source }, "Actor", assets, "Boss");
+    expect(saved.parentClass).toBe("EnemyBase");
+    const savedGraph = collectClassGraphsForPalette({
+      assets: assets.map((asset) => asset.path === "assets/Boss.code.hasset" ? { ...asset, header: { ...asset.header, parentClass: saved.parentClass, payload: saved.meta as unknown as Record<string, unknown> } } : asset),
+      openDocuments: [], classIdForPath: classIdForGraphPath,
+    }).Boss!;
+    expect(openGraph.members).toEqual(savedGraph.members);
+    expect(openGraph.members?.map((member) => [member.kind, member.name, "typeId" in member ? member.typeId : undefined, "typeClassId" in member ? member.typeClassId : undefined]))
+      .toEqual([
+        ["function", "Use", undefined, undefined],
+        ["variable", "Buddy", "object", "Minion"],
+        ["variable", "Crate", "object", "Crate"],
+        ["variable", "Mode", "enum", "mode-guid"],
+        ["variable", "Stats", "struct", "stats-guid"],
+        ["interface", "Usable", undefined, undefined],
+      ]);
+    expect(openGraph.members?.find((member) => member.name === "Use")).toMatchObject({ implementsInterface: { assetGuid: "usable-guid", methodName: "Use" } });
   });
 });
 
