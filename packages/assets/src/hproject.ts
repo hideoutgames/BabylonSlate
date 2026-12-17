@@ -29,12 +29,38 @@ export const PLUGINS_DIR = "plugins";
 /**
  * Directory backend: read/write project tree through ProjectStorage.
  */
+/**
+ * Refuses a tree holding two file or folder paths that differ only by case: the macOS and Windows disks keep
+ * one name for both, so writing them would silently leave one file with the other's bytes.
+ */
+function refuseCaseOnlyPairs(files: readonly ProjectTreeFile[]): void {
+  const seen = new Map<string, string>();
+  for (const { path } of files) {
+    const parts = path.split("/");
+    for (let depth = 1; depth <= parts.length; depth++) {
+      const prefix = parts.slice(0, depth).join("/");
+      const key = prefix.toLowerCase();
+      const other = seen.get(key);
+      if (other === undefined) seen.set(key, prefix);
+      else if (other !== prefix) {
+        const [first, second] = [other.split("/"), prefix.split("/")];
+        // Name the outermost segment that differs: the folder, when two folders collide.
+        const at = first.findIndex((part, index) => part !== second[index]);
+        const a = first.slice(0, at + 1).join("/");
+        const b = second.slice(0, at + 1).join("/");
+        throw new Error(`"${a}" and "${b}" differ only by case, so they would be one file on macOS and Windows. Rename one of them, then try again.`);
+      }
+    }
+  }
+}
+
 export async function writeProjectTree(
   storage: ProjectStorage,
   files: ProjectTreeFile[],
   /** Called after each file is written. */
   onFileWritten?: () => void,
 ): Promise<void> {
+  refuseCaseOnlyPairs(files);
   for (const file of files) {
     const dir = file.path.includes("/")
       ? file.path.slice(0, file.path.lastIndexOf("/"))

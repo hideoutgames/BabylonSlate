@@ -1,5 +1,6 @@
 import { checkStorageRevision, checkWriteRevision, StorageReadCounter, validateStorageRange } from "./storage-range";
 import { isStagedWrite } from "./staged-write";
+import { byName, projectRelativePath } from "./project-path";
 import { isStorageNotFound, StorageNotFoundError } from "@haptic/core";
 import type {
   DirEntry,
@@ -112,13 +113,8 @@ export class MemoryStorageAdapter implements ProjectStorage {
   }
 
   private split(path: string): string[] {
-    const parts = path
-      .replace(/^\.\/+/, "")
-      .replace(/^\/+/, "")
-      .split("/")
-      .filter((s) => s.length > 0 && s !== ".");
-    if (parts.includes("..")) throw new Error(`Path escapes project root: ${path}`);
-    return parts;
+    const clean = projectRelativePath(path, true);
+    return clean ? clean.split("/") : [];
   }
 
   private walk(
@@ -229,7 +225,7 @@ export class MemoryStorageAdapter implements ProjectStorage {
 
   /** Leaves out staged write files, as the disk adapters do (`listStagedWrites` lists them). */
   async readdir(path: string): Promise<DirEntry[]> {
-    return (await this.listAll(path)).filter((entry) => !isStagedWrite(entry.name));
+    return byName((await this.listAll(path)).filter((entry) => !isStagedWrite(entry.name)));
   }
 
   async listStagedWrites(path: string): Promise<DirEntry[]> {

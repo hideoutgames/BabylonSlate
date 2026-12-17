@@ -12,7 +12,7 @@ import type {
 } from "@haptic/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { getHostPlatform, type HostPlatform } from "./platform";
-import { projectFolderName, projectRelativePath } from "./project-path";
+import { byName, projectFolderMissingMessage, projectFolderName, projectRelativePath } from "./project-path";
 import { isAppOwnedFolder } from "./library-folders";
 import { ASIDE_TARGET_MAX_BYTES, asideWriteFits, asideWriteName, asideWriteTarget, isStagedWrite, stagedWriteName } from "./staged-write";
 import { nativeBinaryBridge, type NativeBinaryBridge, type NativeBinaryBridgePlugin, type NativeBinaryRange } from "./native-binary-bridge";
@@ -270,6 +270,21 @@ export class DocumentsStorageAdapter implements ProjectStorage {
     return cleaned ? `${base}/${cleaned}` : base;
   }
 
+  /**
+   * Rejects as not found when the project folder itself is gone (removed in the Files app, or by another
+   * app), so a save never creates a new, partial project in its place; the folders a write makes are below it.
+   */
+  private async requireRoot(path: string): Promise<void> {
+    const folder = this.assertFolder();
+    try {
+      const info = await this.fs.stat({ path: `${this.root}/${folder.name}`, directory: this.directory });
+      if (info.type === "directory") return;
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+    throw new StorageNotFoundError(path, { message: projectFolderMissingMessage(`${this.root}/${folder.name}`) });
+  }
+
   async readText(path: string): Promise<string> {
     const full = this.abs(path);
     try {
@@ -290,6 +305,7 @@ export class DocumentsStorageAdapter implements ProjectStorage {
     const full = this.abs(path);
     const bridge = await this.bridge;
     return checkThenWrite(this, path, options, async () => {
+      await this.requireRoot(path);
       if (bridge && await bridge.write({ directory: this.directory, path: full }, textEncoder.encode(data))) return;
       await this.stagedWrite(full, { data, encoding: "utf8" });
     });
@@ -382,6 +398,7 @@ export class DocumentsStorageAdapter implements ProjectStorage {
     const full = this.abs(path);
     const bridge = await this.bridge;
     return checkThenWrite(this, path, options, async () => {
+      await this.requireRoot(path);
       if (bridge && await bridge.write({ directory: this.directory, path: full }, data)) return;
       await this.stagedWrite(full, { data: encodeBase64(data) });
     });
@@ -462,13 +479,13 @@ export class DocumentsStorageAdapter implements ProjectStorage {
         path: full,
         directory: this.directory,
       });
-      return (await this.settleAsides(full, files))
+      return byName((await this.settleAsides(full, files))
         .map((f) => ({
           name: f.name,
           isDir: f.type === "directory",
           size: f.type === "file" ? f.size : null,
           mtime: f.mtime,
-        }));
+        })));
     } catch (error) {
       rethrowFilesystemError(error, path);
     }
@@ -487,7 +504,9 @@ export class DocumentsStorageAdapter implements ProjectStorage {
   }
 
   async mkdir(path: string, recursive = true): Promise<void> {
-    await this.ensureDirectory(this.abs(path), recursive);
+    const full = this.abs(path);
+    await this.requireRoot(path);
+    await this.ensureDirectory(full, recursive);
   }
 
   async remove(path: string): Promise<void> {

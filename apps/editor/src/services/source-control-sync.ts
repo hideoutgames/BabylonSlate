@@ -15,6 +15,7 @@ import {
   type SyncErrorCode,
   type SyncErrorKind,
   type SyncPort,
+  type SyncStatus,
 } from "@haptic/source-control";
 import { editorQuiet, subscribeEditorQuiet } from "../lib/editor-quiet";
 import { folderBoundStorage } from "../lib/folder-bound-storage";
@@ -112,6 +113,8 @@ export interface SyncSnapshot {
   readonly remoteHead: string | null;
   /** Changed assets and files, as the Changes window lists them; a status that finds the same rows keeps this array. */
   readonly rows: readonly ChangeRow[];
+  /** Committed symbolic links the working copy leaves out (never created or followed), sorted; one array until it changes. */
+  readonly skippedLinks: readonly string[];
   readonly statusReady: boolean;
   /**
    * Counts finished status reads. A reader that acts on every one follows it
@@ -204,6 +207,7 @@ const IDLE: SyncSnapshot = {
   head: null,
   remoteHead: null,
   rows: [],
+  skippedLinks: [],
   statusReady: false,
   statusReads: 0,
   ahead: 0,
@@ -462,7 +466,7 @@ export class SourceControlSyncService {
     this.dropHeldStatus();
     await this.run(null, "Could Not Read Changes", async ({ port, input, update }) => {
       const status = await port.status();
-      update({ branch: status.branch, head: status.head, rows: groupChanges(status.changes, input.lookup).rows, statusReady: true, statusReads: this.snapshot.statusReads + 1 });
+      update({ branch: status.branch, head: status.head, rows: groupChanges(status.changes, input.lookup).rows, skippedLinks: this.linksOf(status), statusReady: true, statusReads: this.snapshot.statusReads + 1 });
     });
   }
 
@@ -956,9 +960,16 @@ export class SourceControlSyncService {
       const status = await port.status();
       const remote = await port.remoteState();
       rows = groupChanges(status.changes, input.lookup).rows;
-      update({ branch: status.branch, head: status.head, remoteHead: remote.remote, rows, statusReady: true, statusReads: this.snapshot.statusReads + 1, ahead: remote.ahead, behind: remote.behind, incoming: remote.incoming });
+      update({ branch: status.branch, head: status.head, remoteHead: remote.remote, rows, skippedLinks: this.linksOf(status), statusReady: true, statusReads: this.snapshot.statusReads + 1, ahead: remote.ahead, behind: remote.behind, incoming: remote.incoming });
     }, revision);
     return rows;
+  }
+
+  /** The status's skipped links, keeping the snapshot's array while they are the same. */
+  private linksOf(status: SyncStatus): readonly string[] {
+    const links = status.skippedLinks ?? [];
+    const current = this.snapshot.skippedLinks;
+    return links.length === current.length && links.every((path, index) => path === current[index]) ? current : links;
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {

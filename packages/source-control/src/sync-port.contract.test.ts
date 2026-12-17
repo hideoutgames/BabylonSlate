@@ -329,6 +329,11 @@ describe.each([
     await storage.writeBinary("project.json", encode("{}"));
     await storage.writeBinary(blobPath(texture), texture);
     await storage.writeBinary("layout.json", encode("{}"));
+    // What Finder and Explorer leave in folders they show.
+    await storage.writeBinary(".DS_Store", encode("finder"));
+    await storage.writeBinary(".blobs/.DS_Store", encode("finder"));
+    await storage.writeBinary("assets/Thumbs.db", encode("explorer"));
+    await storage.writeBinary("assets/desktop.ini", encode("explorer"));
     const { changes } = await port.status();
     expect(changes.map((change) => change.path)).toEqual([".gitattributes", ".gitignore", blobPath(texture), "project.json"]);
     const { commit } = await port.commit({ paths: changes.map((change) => change.path), message: "Publish", author: AUTHOR });

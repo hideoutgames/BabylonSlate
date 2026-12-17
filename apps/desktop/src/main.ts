@@ -57,7 +57,7 @@ import {
 import { docsContentSecurityPolicy, editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
 import { automaticUpdatesEnabled, createDesktopUpdates, updatesSupported, type DesktopUpdateStatus } from "./desktop-updates";
 import { DesktopProjectWatcher } from "./desktop-project-watch";
-import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, STORAGE_OPERATIONS } from "./desktop-storage-ipc";
+import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, OPEN_IN_OTHER_WINDOW_MESSAGE, STORAGE_OPERATIONS, windowWithProject } from "./desktop-storage-ipc";
 import { editorMenuTemplate, hostIdentity } from "./desktop-shell";
 
 /** Staged beside the host bundle by `scripts/build-host.mjs`, for unpackaged runs. */
@@ -393,6 +393,16 @@ async function registerIpc(): Promise<void> {
     const error = await shell.openPath(absolute);
     if (error) throw new Error(error);
   });
+  /** A project another window has open is never opened twice: that window comes to the front, and this open fails. */
+  const focusWindowWith = async (event: IpcMainInvokeEvent, folder: string): Promise<void> => {
+    const other = await windowWithProject(projectStorage, event.sender.id, folder);
+    if (other === null) return;
+    const contents = webContents.fromId(other);
+    const window = contents ? BrowserWindow.fromWebContents(contents) : null;
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
+    throw new Error(OPEN_IN_OTHER_WINDOW_MESSAGE);
+  };
   handle("project:pickFolder", async event => {
     const storage = projects(event);
     const picked = await dialog.showOpenDialog({
@@ -402,6 +412,7 @@ async function registerIpc(): Promise<void> {
       throw new Error("Folder picker cancelled");
     }
     const selected = await realpath(picked.filePaths[0]);
+    await focusWindowWith(event, selected);
     await grantUpdates(async () => {
       const grants = new Set(await grantedFolders());
       grants.add(selected);
@@ -410,12 +421,14 @@ async function registerIpc(): Promise<void> {
     return watchOpened(event, await storage.openAbsoluteFolder(selected));
   });
   handle("project:openDocuments", async (event, name) => {
+    await focusWindowWith(event, join(projectsHome, String(name)));
     return watchOpened(event, await projects(event).openDocumentsProject(String(name)));
   });
   handle("project:openKnown", async (event, handle) => {
     const storage = projects(event);
     const folder = handle as ProjectFolderHandle;
     const target = await knownProjectFolder(folder.id, projectsHome, grantedFolders);
+    await focusWindowWith(event, target);
     return watchOpened(event, await storage.openAbsoluteFolder(target, folder.name, folder.tier));
   });
   handle("project:list", async event => projects(event).listProjects());

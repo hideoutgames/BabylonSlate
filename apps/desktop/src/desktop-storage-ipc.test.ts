@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeStorageAdapter } from "@haptic/vfs/node";
 import { LIBRARY_FOLDERS } from "@haptic/vfs/library-folders";
-import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers } from "./desktop-storage-ipc";
+import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, windowWithProject } from "./desktop-storage-ipc";
 import { knownProjectFolder, validateIpcArguments } from "./packaged-security";
 
 let userData: string;
@@ -134,5 +134,24 @@ describe("desktop project deletion", () => {
     await deleteDesktopProject(documents, 1, mine, game);
     expect(await readdir(projectsHome)).toEqual([]);
     expect(mine.getCurrentFolder()).toBeNull();
+  });
+});
+
+describe("a project open in another window", () => {
+  it("names the window that has the folder open, through any spelling of its path, and none once it is released", async () => {
+    const mine = new NodeStorageAdapter(projectsHome);
+    const other = new NodeStorageAdapter(projectsHome);
+    const documents = new Map([[1, mine], [2, other]]);
+    await other.openDocumentsProject("Game");
+    await mine.openDocumentsProject("Other");
+
+    expect(await windowWithProject(documents, 1, join(projectsHome, "Game"))).toBe(2);
+    expect(await windowWithProject(documents, 1, join(projectsHome, "Other", "..", "Game"))).toBe(2);
+    // A window's own project, and a folder no window has, are no other window's.
+    expect(await windowWithProject(documents, 2, join(projectsHome, "Game"))).toBeNull();
+    expect(await windowWithProject(documents, 1, join(projectsHome, "Missing"))).toBeNull();
+
+    await other.releaseFolder();
+    expect(await windowWithProject(documents, 1, join(projectsHome, "Game"))).toBeNull();
   });
 });

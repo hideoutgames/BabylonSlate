@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectStorage } from "@haptic/core";
 import * as git from "isomorphic-git";
@@ -567,6 +567,58 @@ describe("GitRepository", { timeout: 60_000 }, () => {
     expect(await fresh.status()).toEqual({ branch: "main", head: null, changes: [{ path: "project.json", kind: "added" }] });
     const { commit } = await fresh.commit({ paths: ["project.json"], message: "Publish project", author: AUTHOR });
     expect(await fresh.push()).toEqual({ head: commit, uploaded: 0 });
+  });
+
+  describe("committed symbolic links", () => {
+    it("clones without creating them, reports them, never writes through them, and keeps them in later commits", async () => {
+      const outside = join(server.root, "outside.txt");
+      writeFileSync(outside, "outside");
+      const mate = server.teammate();
+      mate.write({ "project.json": "{}", "assets/a.hasset": "A" });
+      symlinkSync(outside, join(mate.dir, "assets", "evil.hasset"));
+      symlinkSync("../../..", join(mate.dir, "assets", "up"));
+      mate.commitAndPush("Links");
+
+      const storage = await server.storage();
+      const repository = await clone(storage);
+      expect(await repository.status()).toEqual({
+        branch: "main",
+        head: expect.any(String),
+        changes: [],
+        skippedLinks: ["assets/evil.hasset", "assets/up"],
+      });
+      expect(readdirSync(join(folder(storage), "assets")).sort()).toEqual(["a.hasset"]);
+
+      await storage.writeBinary("assets/a.hasset", encode("A2"));
+      await repository.commit({ paths: ["assets/a.hasset"], message: "Edit", author: AUTHOR });
+      await repository.push();
+      expect(readFileSync(outside, "utf8")).toBe("outside");
+      // Every Git still sees both links, as links (mode 120000), after the device's commit.
+      const links = server.git(folder(storage), "ls-tree", "-r", "origin/main").split("\n").filter((line) => line.startsWith("120000"));
+      expect(links.map((line) => line.split("\t")[1])).toEqual(["assets/evil.hasset", "assets/up"]);
+      // A save at a link's path writes a plain file in the project, never the link's target.
+      await storage.writeBinary("assets/evil.hasset", encode("saved"));
+      expect(readFileSync(outside, "utf8")).toBe("outside");
+      expect((await repository.status()).changes).toEqual([{ path: "assets/evil.hasset", kind: "modified" }]);
+    });
+
+    it("pulls a teammate's link with the files beside it, leaving the link out of the working tree", async () => {
+      server.seed({ "project.json": "{}", "assets/a.hasset": "A" });
+      const storage = await server.storage();
+      const repository = await clone(storage);
+      const outside = join(server.root, "outside.txt");
+      writeFileSync(outside, "outside");
+      const mate = server.teammate();
+      symlinkSync(outside, join(mate.dir, "assets", "evil.hasset"));
+      mate.write({ "assets/b.hasset": "B" });
+      const remote = mate.commitAndPush("Link");
+
+      expect(await repository.pull({ author: AUTHOR })).toEqual({ kind: "fast-forward", head: remote, changedPaths: ["assets/b.hasset"] });
+      expect(text(await storage.readBinary("assets/b.hasset"))).toBe("B");
+      expect(await storage.exists("assets/evil.hasset")).toBe(false);
+      expect(await repository.status()).toEqual({ branch: "main", head: remote, changes: [], skippedLinks: ["assets/evil.hasset"] });
+      expect(readFileSync(outside, "utf8")).toBe("outside");
+    });
   });
 
   describe("adoption (Haptic runs Git in this working copy)", () => {

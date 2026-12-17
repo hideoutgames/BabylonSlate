@@ -1097,7 +1097,14 @@ export class ProjectService {
       await this.storage.releaseFolder();
       throw missing();
     }
-    return this.loadCurrentProject();
+    try {
+      return await this.loadCurrentProject();
+    } catch (error) {
+      // A project.json that cannot be read (damaged, or from a newer build) leaves nothing open: the folder, and on
+      // the web its one-tab session lock, go back, so another tab can open it.
+      await this.closeProject();
+      throw error;
+    }
   }
 
   async closeProject(): Promise<void> {
