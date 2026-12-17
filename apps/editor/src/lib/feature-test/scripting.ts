@@ -781,8 +781,9 @@ async function saveEasingCurve(ctx: FeatureTestContext): Promise<void> {
   await saveClass(ctx, FEATURE_TEST_EASING_CURVE_CLASS, CUSTOM_EASING_CURVE_CLASS_ID, graph);
 }
 
-async function saveMathLibrary(ctx: FeatureTestContext): Promise<void> {
-  const graph = classGraph({
+/** `FT_ScriptMathLib`'s graph: the Pure `Wave(Time, Amplitude)` = sin(Time) × Amplitude (Code calls it as `FT_ScriptMathLib.wave`). */
+export function featureTestMathLibraryGraph(): SerializedGraph {
+  return classGraph({
     members: [LIB_WAVE],
     functionGraphs: {
       [LIB_WAVE.id]: fnGraph(LIB_WAVE, {
@@ -796,8 +797,21 @@ async function saveMathLibrary(ctx: FeatureTestContext): Promise<void> {
       }, false),
     },
   });
-  await saveClass(ctx, CLASS.mathLib, "FunctionLibrary", graph);
 }
+
+async function saveMathLibrary(ctx: FeatureTestContext): Promise<void> {
+  await saveClass(ctx, CLASS.mathLib, "FunctionLibrary", featureTestMathLibraryGraph());
+}
+
+/** The Script Interface `FT_ScriptDescribable`'s guid: Code classes implement it too (`code.ts`). */
+export function featureTestDescribableInterface(ctx: FeatureTestContext): string {
+  const types = typesByContext.get(ctx);
+  if (!types) throw new Error("FeatureTest scripting types must be built before the Code showcase.");
+  return types.describable;
+}
+
+/** `FT_ScriptDescribable`'s one function, as Code implements it (`describe(): string`) and graphs call it. */
+export const FEATURE_TEST_DESCRIBE = { method: DESCRIBE_METHOD, pins: DESCRIBE_PINS } as const;
 
 /** Game Subsystem: Score plus `AddScore`, called through Get Subsystem by every Pulse. */
 async function saveScoreSubsystem(ctx: FeatureTestContext): Promise<void> {
