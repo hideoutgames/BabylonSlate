@@ -42,7 +42,7 @@ Agents steer around each other and face the direction they move. A scene holds u
 
 | Node | Use |
 | --- | --- |
-| [Move To](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once. |
+| [Move To](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once; **On Finished** runs when the move ends, with its **Result**: **Success**, **Failed** or **Aborted**. |
 | [Stop Movement](../scripting/class/stop-movement.md) | Stops the agent and clears its destination. |
 | [Find Path To](../scripting/class/find-path-to.md) | Returns the corner points of a route, or an empty array. |
 | [Is Path Valid](../scripting/class/is-path-valid.md) | Checks whether a route exists. |
@@ -72,8 +72,10 @@ Type these in the Play [console](../debugging/console.md):
 
 ## Gotchas
 
-- Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move To task fails. The **Output Log** warns once for each actor and reason during a Play session.
-- Points more than 400 units (4 m) from the NavMesh count as unreachable.
+- Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move To task fails.
+- Navigation queries reach 400 units (4 m) from the NavMesh along each axis. A Move To destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path To returns an empty path.
+- An actor that is not standing on the NavMesh does not move. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
+- Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**.
 - On a dynamic Rigid Body in 3D, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.
 - Do not combine a Nav Agent with a Movement component on the same actor.
 

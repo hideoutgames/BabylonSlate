@@ -9,6 +9,7 @@ import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-fil
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { lowerMaterialDocument } from "@haptic/shader-graph";
 import { ProjectService } from "./project-service";
+import { trackExternalChanges } from "../testing/external-change-tracker";
 import { defaultNodeRegistry } from "./graph-hydration";
 import { ensureEngineExtensionStorage } from "../lib/engine-extensions";
 import { DocumentService } from "./document-service";
@@ -327,6 +328,30 @@ describe("Extension classes and enums", () => {
 
     await save({});
     expect(service.registry?.getRoot("extension-generated:talk")).toBeUndefined();
+    await service.closeProject();
+  });
+
+  it("take enabling and disabling a gameplay extension, and its generated assets, as no change outside the editor", async () => {
+    const { service, storage } = await setup();
+    const classes = Array.from({ length: 8 }, (_, index) => ({ id: `Talker${index}`, displayName: `Talker ${index}` }));
+    await writeProjectExtension(storage, "talk", {
+      ...createExtensionSettings("Talk", "talk"), editorOnly: false, libraryName: "talk", contributes: normalizeExtensionContributions({ classes }),
+    }, "export function activate() {}");
+    await storage.writeText("extensions/talk/game.ts", GAME);
+    for (let index = 0; index < 8; index += 1) {
+      await storage.writeBinary(`extensions/talk/assets/Rain${index}.material.hasset`, await encodeAssetDocument({ type: "Material", name: `Rain${index}`, guid: `rain-${index}`, version: 1, payload: {} }));
+    }
+    const rescan = trackExternalChanges(service);
+
+    await service.extensions.refresh({ talk: { enabled: true } });
+    expect(service.registry!.list({ rootId: "extension-generated:talk" })).toHaveLength(8);
+    expect(service.registry!.list({ rootId: "extension:talk" })).toHaveLength(8);
+    expect(await rescan()).toBe("none");
+    // Each rescan generates the extension's Classes again.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await rescan()).toBe("none");
+    await service.extensions.refresh({ talk: { enabled: false } });
+    expect(await rescan()).toBe("none");
     await service.closeProject();
   });
 

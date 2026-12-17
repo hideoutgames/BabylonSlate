@@ -10,13 +10,13 @@ import {
 } from "react";
 import type { ProjectDocument } from "@haptic/core";
 import {
+  applyOwnAssetSetChange,
   applyOwnAssetWrite,
   classifyExternalChanges,
-  snapshotIndexedMtimes,
   type ExternalChangeClassification,
 } from "@haptic/assets";
 import { journalDiscardLine, type EditSession } from "@haptic/edit";
-import { readProjectJsonMtime } from "../lib/external-change";
+import { projectFolderAssetMtimes, readProjectJsonMtime } from "../lib/external-change";
 import type { JournalBuffer } from "../lib/journal-buffer";
 import type { ProjectSaveState } from "../lib/project-save-state";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
@@ -109,7 +109,7 @@ export function useExternalChanges({
     // Installed before the project.json read, so the editor's own writes that
     // land meanwhile fold into this snapshot, not the one it replaces.
     const snapshot = {
-      assets: snapshotIndexedMtimes(projectService.registry?.list() ?? []),
+      assets: projectFolderAssetMtimes(projectService.registry),
       projectJson: mtimeSnapshotRef.current?.projectJson ?? null,
     };
     mtimeSnapshotRef.current = snapshot;
@@ -123,6 +123,16 @@ export function useExternalChanges({
       projectService.onOwnAssetWrite((write) => {
         const snapshot = mtimeSnapshotRef.current;
         if (snapshot) applyOwnAssetWrite(snapshot.assets, write);
+      }),
+    [projectService],
+  );
+  // Nor are the plugin and extension contents it mounts or unmounts itself
+  // (enable, disable, import, delete) before the next save recaptures.
+  useEffect(
+    () =>
+      projectService.onOwnAssetSetChange((change) => {
+        const snapshot = mtimeSnapshotRef.current;
+        if (snapshot) applyOwnAssetSetChange(snapshot.assets, change);
       }),
     [projectService],
   );
@@ -226,9 +236,7 @@ export function useExternalChanges({
     // Another project, or a snapshot an own save took meanwhile, is newer
     // than this scan: classifying against it would report the wrong changes.
     if (projectService.guid !== guid || mtimeSnapshotRef.current !== previous) return;
-    const nextAssets = snapshotIndexedMtimes(
-      projectService.registry?.list() ?? [],
-    );
+    const nextAssets = projectFolderAssetMtimes(projectService.registry);
     // Installed before the project.json read, so the editor's own writes that
     // land meanwhile fold into it; the scan itself is what gets classified.
     const next = { assets: { ...nextAssets }, projectJson: previous?.projectJson ?? null };
@@ -332,7 +340,7 @@ export function useExternalChanges({
       // The pull already read the status after writing these files.
       noteRegistryReread();
       bump();
-      const nextAssets = snapshotIndexedMtimes(projectService.registry?.list() ?? []);
+      const nextAssets = projectFolderAssetMtimes(projectService.registry);
       const nextProject = await readProjectJsonMtime(projectService.storagePort);
       const openDocs = documentService
         .getOpenDocumentsOrdered()

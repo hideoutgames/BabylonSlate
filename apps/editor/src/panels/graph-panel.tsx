@@ -307,6 +307,7 @@ export function GraphPanel(
     functionId: activeFunctionId ?? undefined,
     scriptInterfaces,
     globalEvents,
+    saveGameDefinition,
   }), [
     activeFunctionId,
     classId,
@@ -316,6 +317,7 @@ export function GraphPanel(
     inputAssets,
     otherClassGraphs,
     parentOf,
+    saveGameDefinition,
     scriptInterfaces,
     typeSchemas,
   ]);
@@ -547,6 +549,7 @@ export function GraphPanel(
           otherClassGraphs,
           subsystemClasses,
           globalEvents,
+          saveGameDefinition,
           transformScriptBody,
           colorPalettes,
           assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
@@ -569,8 +572,13 @@ export function GraphPanel(
             modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
           },
         ),
-        // This document's rows only: Play and Compile rows for other assets stay.
-      ], { replaces: (d) => d.assetGuid === assetGuid || d.graphId === documentId });
+        // This document's rows only: Play and Compile rows for other assets stay. Play validates this
+        // graph with the same checks under the same asset and graph id, so a row of those it no longer
+        // reports is fixed and leaves other documents' Play results too.
+      ], {
+        replaces: (d) => d.assetGuid === assetGuid || d.graphId === documentId,
+        settles: (d) => d.assetGuid === assetGuid && d.graphId === documentId,
+      });
     }, VALIDATION_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
   }, [
@@ -604,6 +612,7 @@ export function GraphPanel(
     ownedTimelineClips,
     timelineAssets,
     globalEvents,
+    saveGameDefinition,
     colorPalettes,
   ]);
 

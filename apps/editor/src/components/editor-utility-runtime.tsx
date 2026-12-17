@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
-import { ClassRegistry } from "@haptic/object-model";
+import { ClassRegistry, type EngineObject } from "@haptic/object-model";
 import { applyClipboardWrite, applyOpenUrl } from "@haptic/render";
 import { deviceEnvironment } from "@haptic/vfs";
 import {
@@ -10,6 +10,7 @@ import {
 } from "../context/document-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
 import {
+  createEditorUtilityObjects,
   EDITOR_UTILITY_EVENTS,
   EDITOR_UTILITY_LIFECYCLE_EVENT,
   editorUtilityBootEvents,
@@ -28,9 +29,10 @@ export const UNTRUSTED_EDITOR_UTILITIES_MESSAGE =
 
 function editorHostServices(
   appendLog: (line: string) => void,
+  classRegistry: ClassRegistry,
 ): ScriptHostServices {
   return {
-    classRegistry: new ClassRegistry(),
+    classRegistry,
     log: (_severity, category, message) => {
       appendLog(`[${category}] ${message}`);
     },
@@ -77,6 +79,8 @@ export function EditorUtilityRuntime() {
     latestRef.current = latest;
   });
   const hostRef = useRef<ScriptHost | null>(null);
+  /** The objects the host's events run on (`createEditorUtilityObjects`), once its scripts loaded. */
+  const objectsRef = useRef<ReadonlyMap<string, EngineObject>>(new Map());
   const startedRef = useRef(false);
   const registeredKey = useRegisteredEditorUtilities().join("|");
   // Workspace Trust: Editor Utility graphs run project code in the editor, so they start only in a trusted project.
@@ -92,8 +96,9 @@ export function EditorUtilityRuntime() {
       return;
     }
     let cancelled = false;
+    const classes = new ClassRegistry();
     const host = new ScriptHost({
-      ...editorHostServices((line) => latestRef.current.appendLog(line)),
+      ...editorHostServices((line) => latestRef.current.appendLog(line), classes),
       data: createEditorDataReader(() => latestRef.current.documents, () => !cancelled),
       editorData: createEditorDataAuthoringApi(
         () => latestRef.current.documents,
@@ -115,11 +120,13 @@ export function EditorUtilityRuntime() {
         await host.load(script);
       }
       if (cancelled) return;
+      const objects = createEditorUtilityObjects(classes, scripts, registeredKey.split("|"));
+      objectsRef.current = objects;
       const hasOpenScene = latestRef.current.getOpenDocuments().some(
         (doc) => doc.ref.kind === "scene",
       );
       for (const event of editorUtilityBootEvents(hasOpenScene)) {
-        fireEditorUtilityEvent(host, event);
+        fireEditorUtilityEvent(host, objects, event);
       }
       startedRef.current = true;
     }).catch((error: unknown) => {
@@ -127,8 +134,9 @@ export function EditorUtilityRuntime() {
     });
     return () => {
       cancelled = true;
-      shutdownEditorUtilityHost(hostRef.current, startedRef.current);
+      shutdownEditorUtilityHost(hostRef.current, objectsRef.current, startedRef.current);
       hostRef.current = null;
+      objectsRef.current = new Map();
       startedRef.current = false;
     };
   }, [projectName, projectGuid, registeredKey, trustReady, trusted]);
@@ -139,7 +147,7 @@ export function EditorUtilityRuntime() {
       const name = detail?.event;
       const host = hostRef.current;
       if (!name || !host) return;
-      fireEditorUtilityEvent(host, name);
+      fireEditorUtilityEvent(host, objectsRef.current, name);
       if (name === EDITOR_UTILITY_EVENTS.shutdown) {
         startedRef.current = false;
       }

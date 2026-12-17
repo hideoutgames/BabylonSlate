@@ -162,6 +162,7 @@ function ClassMemberRows({
       id: asset.guid,
       name: asset.name,
       type: asset.type,
+      path: asset.path,
     }));
     const commitTypeFields = (next: VariableTypeFieldsValue) => {
       const nextContainer =

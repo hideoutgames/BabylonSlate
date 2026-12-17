@@ -48,7 +48,7 @@ export const SKYBOX_NET_PATH = "engine-content/skybox/cubemap_layout.png";
 export const PLATFORMER_TILESHEET_PATH = "engine-content/kenney-assets/Platformer/tiles.png";
 export const PLATFORMER_TILE_PX = 128;
 
-/** Kenney toon robot animation frames, 96 × 128 px each (CC0). */
+/** Kenney toon robot animation frames, 96 × 128 px each (CC0). The idle frame is also the Basic 2D starter's Sprite. */
 export const ROBOT_FRAMES = [
   "idle",
   "jump",

@@ -45,6 +45,12 @@ export type CodegenContext = {
    */
   runOutputIf?(expression: string, pinId: string): void;
   /**
+   * A latent node with an output that waits while its other outputs go on (Move To's On Finished): starts output
+   * `pinId`'s chain here as its own wait, which runs it once `expression` (it may `yield`) is true, and returns an
+   * expression to `yield` that waits for that chain to end. The entry must be latent (`requestAsync`).
+   */
+  forkOutputIf?(expression: string, pinId: string): string;
+  /**
    * Static type of the source pin wired into an input data pin (resolved in
    * compileGraph; declared in transition-rule graphs). Undefined when the
    * input is disconnected or its source is stripped from this build.
@@ -144,6 +150,16 @@ export type NodeDefinition = {
    * only when every dependency is also referentially transparent. */
   referentiallyTransparent?: boolean;
   latent?: boolean;
+  /**
+   * A latent node that waits only while this exec output is wired (Move To's On Finished): unwired, its entry
+   * compiles without waiting. A function holding one still counts as latent (its callers wait on it, inline).
+   */
+  latentOutput?: string;
+  /**
+   * Pins a Code function of the node leaves out (Move To's On Finished and Result): the function is the node's
+   * call without them, so it neither waits nor returns them.
+   */
+  nodeApiOmits?: readonly string[];
   /**
    * A latent node drawn as an ordinary function call: it still compiles with a
    * yield and is restricted like any latent node (Event Graph only), but it

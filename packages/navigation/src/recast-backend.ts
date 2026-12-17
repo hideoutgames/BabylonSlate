@@ -553,6 +553,11 @@ class RecastNavigationBackend implements NavigationBackend {
     };
   }
 
+  agentOnNavMesh(id: string): boolean {
+    const agent = this.agents.get(id);
+    return !!agent && agent.state() !== Detour.DT_CROWDAGENT_STATE_INVALID;
+  }
+
   syncAgentPosition(id: string, position: NavPoint): boolean {
     // As `closestPoint` would, so the revision below covers every pending change.
     this.flushPendingChanges();

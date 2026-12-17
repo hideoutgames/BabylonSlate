@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
-import { ENGINE_CODE_BASE_CLASSES, ENGINE_DEFAULT_ACTOR_CLASSES, EngineObject } from "@haptic/object-model";
+import { ClassRegistry, ENGINE_CODE_BASE_CLASSES, ENGINE_DEFAULT_ACTOR_CLASSES, EngineObject } from "@haptic/object-model";
 import { createInProcessRuntime, ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { codeTemplateMembers, codeTemplateSource } from "../lib/code-template";
 import { loadCodeTools } from "../lib/code-tools";
-import { EDITOR_UTILITY_EVENTS, fireEditorUtilityEvent } from "../lib/editor-utility-scripts";
+import { createEditorUtilityObjects, EDITOR_UTILITY_EVENTS, fireEditorUtilityEvent } from "../lib/editor-utility-scripts";
 import { compileCodeDocumentsWith } from "./code-compiler";
 
 /**
@@ -140,7 +140,9 @@ const runs: Record<string, { methods: string[]; run: Run; expected: string[]; re
     methods: ["editorBeginPlay", "editorStartup", "sceneOpen", "sceneSaved", "editorShutdown"],
     run: async ({ bundles }) => {
       const { host, logs } = await hostWith(bundles);
-      for (const event of EDITOR_UTILITY_EVENTS_IN_ORDER) fireEditorUtilityEvent(host, event);
+      // As the editor's utility host runs them: on one object of the registered class.
+      const objects = createEditorUtilityObjects(new ClassRegistry(), bundles, ["Made"]);
+      for (const event of EDITOR_UTILITY_EVENTS_IN_ORDER) fireEditorUtilityEvent(host, objects, event);
       return { logs };
     },
     expected: ["editorBeginPlay", "editorStartup", "sceneOpen", "sceneSaved", "editorShutdown"],

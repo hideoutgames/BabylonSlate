@@ -30,6 +30,27 @@ describe("PropertyGrid enum rows", () => {
     );
   });
 
+  // Layout itself needs a browser; this guards the structure that ellipsizes a label wider than its trigger.
+  it("puts the shown label in a truncating span that may shrink below its text", () => {
+    render(
+      <PropertyGrid
+        rows={[
+          {
+            id: "direction",
+            kind: "enum",
+            label: "Direction",
+            value: "x",
+            options: [{ value: "x", label: "X · Horizontal" }],
+            onChange: () => {},
+          },
+        ]}
+      />,
+    );
+    const label = screen.getByText("X · Horizontal");
+    expect(label.classList.contains("truncate")).toBe(true);
+    expect(label.closest("[data-slot=select-value]")!.classList.contains("min-w-0")).toBe(true);
+  });
+
   it("falls back to the raw value when no option matches", () => {
     render(
       <PropertyGrid

@@ -434,7 +434,7 @@ export {
   MultilineTextField,
   type MultilineTextFieldProps,
 } from "./multiline-text-field";
-export { commitOnFocusLeave, flushTextDrafts, useTextDraft } from "./text-draft";
+export { commitOnFocusLeave, flushTextDrafts, useDraftFlush, useTextDraft } from "./text-draft";
 export {
   NamePromptDialog,
   type NamePromptDialogProps,

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -19,6 +20,11 @@ import type { SaveAllOutcome } from "../context/document-context-types";
 import type { UnsavedAsset } from "../lib/dirty-document-prompts";
 import type { OpenDocument } from "../services/document-service";
 import EditorRoute from "./editor-route";
+import { webcrypto } from "node:crypto";
+import { askProjectHolderToClose, OpfsStorageAdapter, takeProjectFromSilentHolder } from "@haptic/vfs";
+import { createFakeWebLocks } from "@haptic/vfs/test-support/fake-web-locks";
+import { createFakeBroadcastChannels } from "@haptic/vfs/test-support/fake-broadcast-channel";
+import { installMemoryOpfs } from "../testing/real-document-provider";
 
 const state = vi.hoisted(() => ({
   documents: [] as OpenDocument[],
@@ -512,5 +518,85 @@ describe("exclusive Scene open", () => {
     rerender(<EditorRoute />);
     await waitFor(() => expect(screen.queryByTestId("dirty-close-dialog")).toBeNull());
     expect(state.setAutoSavePaused).toHaveBeenLastCalledWith(false);
+  });
+});
+
+/** This editor is the tab that holds "Shared"; the test asks it to close the project, as another tab's Homepage does. */
+describe("a close asked for by another tab", () => {
+  let holder: OpfsStorageAdapter;
+  beforeEach(async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    vi.stubGlobal("BroadcastChannel", createFakeBroadcastChannels());
+    Object.defineProperty(navigator, "locks", { configurable: true, value: createFakeWebLocks() });
+    installMemoryOpfs();
+    vi.spyOn(window, "focus").mockImplementation(() => {});
+    holder = new OpfsStorageAdapter();
+    await holder.openDocumentsProject("Shared");
+    // The real close releases the project's folder, and so its lock.
+    state.closeProject.mockImplementation(async () => {
+      if (state.projectDirty) return { outcome: "unsaved", projectDirty: true, dirty: [], unsavedAssets: [] };
+      await holder.releaseFolder();
+      return { outcome: "closed" };
+    });
+    state.forceCloseProject.mockImplementation(async () => {
+      await holder.releaseFolder();
+      return true;
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.mocked(window.focus).mockRestore();
+    delete (navigator as { locks?: unknown }).locks;
+    delete (navigator as { storage?: unknown }).storage;
+    localStorage.clear();
+  });
+
+  it("closes a project with nothing unsaved through Close Project, which frees it for the other tab", async () => {
+    render(<EditorRoute />);
+    expect(await act(() => askProjectHolderToClose("opfs:Shared"))).toBe("released");
+    expect(state.closeProject).toHaveBeenCalledOnce();
+    expect(holder.getCurrentFolder()).toBeNull();
+  });
+
+  it("asks about unsaved work first: Cancel keeps the project open and tells the other tab", async () => {
+    state.projectDirty = true;
+    render(<EditorRoute />);
+    const asked = askProjectHolderToClose("opfs:Shared");
+    const dialog = await screen.findByTestId("dirty-close-dialog");
+    expect(dialog.textContent).toContain("Another tab asked to open this project.");
+    // The tab brings itself forward where the browser lets it.
+    expect(window.focus).toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("dirty-cancel"));
+    expect(await act(() => asked)).toBe("kept");
+    expect(holder.getCurrentFolder()?.id).toBe("opfs:Shared");
+    expect(state.forceCloseProject).not.toHaveBeenCalled();
+  });
+
+  it("frees the project once the unsaved work is discarded there", async () => {
+    state.projectDirty = true;
+    render(<EditorRoute />);
+    const asked = askProjectHolderToClose("opfs:Shared");
+    await screen.findByTestId("dirty-close-dialog");
+    fireEvent.click(screen.getByTestId("dirty-discard"));
+    expect(await act(() => asked)).toBe("released");
+    expect(state.forceCloseProject).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the project open, as Close Project does, when a running session refuses to stop", async () => {
+    state.closeProject.mockResolvedValueOnce({ outcome: "refused" });
+    render(<EditorRoute />);
+    expect(await act(() => askProjectHolderToClose("opfs:Shared"))).toBe("kept");
+    expect(await screen.findByTestId("close-error-dialog")).toBeTruthy();
+    expect(holder.getCurrentFolder()?.id).toBe("opfs:Shared");
+  });
+
+  it("says the project was opened in another tab once that tab takes it, and offers Close Project", async () => {
+    render(<EditorRoute />);
+    expect(screen.queryByTestId("project-taken-notice")).toBeNull();
+    await act(() => takeProjectFromSilentHolder("opfs:Shared"));
+    const notice = await screen.findByTestId("project-taken-notice");
+    expect(notice.textContent).toContain("This project was opened in another tab. This tab is read-only.");
+    fireEvent.click(within(notice).getByRole("button", { name: "Close Project" }));
+    await waitFor(() => expect(state.closeProject).toHaveBeenCalledOnce());
   });
 });

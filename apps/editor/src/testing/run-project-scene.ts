@@ -1,6 +1,7 @@
 import { resolvePixelsPerUnit } from "@haptic/core";
 import { buildParticleParameterCatalog } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
+import type { RawInputEvent } from "@haptic/input";
 import { createSessionSaveStorage, type ExtensionGameLibrary, type ProjectDocument, type SaveGameStorage } from "@haptic/core";
 import { applyRuntimeSourceControl, createPlayBootCoordinator, createRuntimeFromLoad, type RuntimeDriver } from "@haptic/runtime";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
@@ -49,6 +50,8 @@ export async function runProjectScene(options: {
   ticks: number;
   /** Link the enabled gameplay extensions, and check Workspace Trust, through the project's extension service. */
   extensions?: boolean;
+  /** Input events pushed before a tick (0-based), as Play's frame signal carries what capture saw since the last frame. */
+  input?: (tick: number) => readonly RawInputEvent[];
 }): Promise<ProjectSceneRun> {
   const { project, document } = options;
   const registry = project.registry!;
@@ -173,6 +176,8 @@ export async function runProjectScene(options: {
     });
     if (!problems.length) {
       for (let tick = 0; tick < options.ticks; tick++) {
+        const events = options.input?.(tick) ?? [];
+        if (events.length) runtime.pushInput(events);
         runtime.tick();
         // A frame boundary: latent work that waits on storage, console commands or sources settles between ticks, as between Play frames.
         await new Promise((resolve) => setTimeout(resolve, 0));

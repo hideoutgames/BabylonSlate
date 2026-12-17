@@ -126,6 +126,16 @@ export interface SaveFailed {
  * `useOpenDocumentsOfKinds`, `useOpenDocumentTabs`, `useTabOrder`) or
  * `getOpenDocuments()`.
  */
+/** An Enum member that its open tab removed or renamed, whose stored values follow (`rewriteEnumMemberValues`). */
+export interface EnumMemberValuesRewrite {
+  enumDocumentId: string;
+  enumGuid: string;
+  /** The member's name before the change. */
+  memberName: string;
+  /** Removed: values become `replacement` (the first member left). Renamed: values follow to the new name. */
+  change: { kind: "remove"; replacement: string } | { kind: "rename"; name: string };
+}
+
 export interface DocumentContextValue {
   registerBeforeTransition: DocumentTransitionGate["register"];
   /** Protect in-memory authoring; the owner must release its lease on every exit. */
@@ -390,6 +400,17 @@ export interface DocumentContextValue {
   openTransientDocument: (ref: DocumentRef, setActive?: boolean) => string;
   closeDocument: (id: string) => void;
   closeDocumentsForPaths: (paths: Iterable<string>) => void;
+  /**
+   * After an Enum tab removes or renames a member: sets every stored value that
+   * held it (in assets that use the Enum, open or not) to its replacement, and
+   * writes the change into the Enum's file too, as one file operation like an
+   * asset rename. It cannot be undone; open tabs follow in place, keeping
+   * their unsaved edits, and lose their Undo history, as does the Enum tab
+   * after a rename. Resolves with how many assets changed (0: nothing was
+   * written) and how many Map entries kept the member as their key because
+   * their Map already had the replacement.
+   */
+  rewriteEnumMemberValues: (request: EnumMemberValuesRewrite) => Promise<{ assets: number; keptMapKeys: number }>;
   replaceClassReferencesBeforeDelete: (
     replacements: readonly ClassAssetReplacement[],
     deletingGuids: ReadonlySet<string>,
@@ -537,6 +558,8 @@ export interface DocumentContextValue {
   setSceneMode: (id: string, mode: SceneMode) => void;
   activateDockPanel: (panelId: string) => void;
   toggleDockWindow: (panelId: string) => void;
+  /** Lays the active document's dock (its Scene mode's, for a Scene) out as a new document's, ending Focus. */
+  resetDockLayout: () => void;
   isDockWindowOpen: (panelId: string) => boolean;
   getOpenDockWindowCount: () => number;
   isLayoutFocused: boolean;

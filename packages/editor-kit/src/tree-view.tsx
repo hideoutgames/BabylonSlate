@@ -149,6 +149,8 @@ export interface TreeViewProps {
   onRenameRequest?: (id: string) => void;
   /** Rename finished; `name` is null when cancelled, empty, or unchanged. */
   onRenameDone?: (id: string, name: string | null) => void;
+  /** Why a row's new name is refused; the rename stays open showing it (`InlineRenameInput.validate`). */
+  validateRename?: (id: string, name: string) => string | null;
   rowHeight?: number;
   emptyLabel?: string;
   "data-testid"?: string;
@@ -213,6 +215,7 @@ export function TreeView({
   renamingId = null,
   onRenameRequest,
   onRenameDone,
+  validateRename,
   rowHeight = TREE_ROW_HEIGHT,
   emptyLabel = "Nothing here yet",
   "data-testid": testId,
@@ -971,6 +974,7 @@ export function TreeView({
                       aria-label={`Rename ${node.label}`}
                       data-testid={`tree-rename-${node.id}`}
                       className="relative"
+                      validate={validateRename ? (name) => validateRename(node.id, name) : undefined}
                       onDone={(name, reason) => {
                         onRenameDone(node.id, name);
                         if (reason !== "blur") containerRef.current?.focus({ preventScroll: true });

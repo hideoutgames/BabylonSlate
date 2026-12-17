@@ -295,7 +295,7 @@ function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string
     runOutputIf: () => { runsOutputs = true; },
     isWired: () => true,
     isOutputWired: () => true,
-    hasOutputConsumer: () => true,
+    hasOutputConsumer: (pinId) => !def.nodeApiOmits?.includes(pinId),
     output: (name) => `_probe_${name}`,
     emit: () => undefined,
     hoist: () => undefined,
@@ -310,11 +310,17 @@ function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string
   return { reads, runsOutputs };
 }
 
+/** The pins a node's function has: all but those it leaves out (`nodeApiOmits`). */
+function apiPins(def: NodeDefinition, pins: readonly GraphPin[]): GraphPin[] {
+  const omits = def.nodeApiOmits;
+  return omits ? pins.filter((pin) => !omits.includes(pin.id)) : [...pins];
+}
+
 /** The graph of one node function: entry → node → a return on each exec output. */
 function functionGraph(def: NodeDefinition, properties: Record<string, unknown>, pins: GraphPin[]): LogicGraph {
   const node: GraphNode = { id: NODE_ID, typeId: def.id, position: { x: 0, y: 0 }, pins, properties };
   const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
-  const outputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "out");
+  const outputs = apiPins(def, pins).filter((pin) => pin.kind === "data" && pin.direction === "out");
   const nodes: GraphNode[] = [
     { id: "entry", typeId: ENTRY_TYPE, position: { x: 0, y: 0 }, pins: API_NODES[0]!.pins({}), properties: {} },
     node,
@@ -349,7 +355,7 @@ function functionGraph(def: NodeDefinition, properties: Record<string, unknown>,
     properties: {},
   });
   const execIn = pins.find((pin) => pin.kind === "exec" && pin.direction === "in");
-  const execOuts = pins.filter((pin) => pin.kind === "exec" && pin.direction === "out");
+  const execOuts = apiPins(def, pins).filter((pin) => pin.kind === "exec" && pin.direction === "out");
   // A pure node returns from the entry; a node that runs returns from each exec output (none: it returns nothing).
   const returns: Array<{ pin: GraphPin | null; node: GraphNode }> = execIn && execOuts.length > 0
     ? execOuts.map((pin) => ({ pin, node: returnNode(`return_${pin.id}`) }))
@@ -485,7 +491,7 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
       exclude(def, "Its pins come from node properties.");
       continue;
     }
-    const rule = ruleExclusion(def, pins);
+    const rule = ruleExclusion(def, apiPins(def, pins));
     if (rule) {
       exclude(def, rule);
       continue;
@@ -523,7 +529,7 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
       exclude(def, "Only builds or reads an object from its inputs: use an object literal or property access.");
       continue;
     }
-    functions.push({ ...describe(def, pins, namespace, name, compiled), ...(def.id.startsWith("tags.") ? { projectTags: true as const } : {}) });
+    functions.push({ ...describe(def, apiPins(def, pins), namespace, name, compiled), ...(def.id.startsWith("tags.") ? { projectTags: true as const } : {}) });
   }
   // Written by hand, so a session-wide build lists them after the nodes' functions.
   if (!options.only) functions.push(...NODE_API_HANDWRITTEN);

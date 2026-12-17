@@ -4,7 +4,7 @@ Haptic builds 2D games with the same scenes, actors, scripts and physics as 3D g
 
 ## Start a 2D game
 
-- On the Homepage, create a project from the **Basic 2D** starter. Its scene is 2D, uses 2D physics and has an orthographic camera, and **Pixel-Perfect Mode** is on.
+- On the Homepage, create a project from the **Basic 2D** starter. Its scene is 2D, uses 2D physics and has an orthographic camera, and **Pixel-Perfect Mode** is on. It comes with a robot Sprite on its starter Class, placed in the scene, so you can press Play or try Sprite settings before importing art of your own.
 - Or open any scene and press the **3D** / **2D** button in the viewport toolbar (<kbd>Alt</kbd>+<kbd>V</kbd>). The scene remembers the mode and opens in it next time. For 2D physics, also set **Physics World** to **2D (Rapier)** in **Scene Settings**.
 
 See [Your First Project](../start/first-project.md) and [Scenes](../scenes/index.md).

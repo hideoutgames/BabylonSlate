@@ -3,7 +3,8 @@ import { codeSourcePathFor, ENGINE_VERSION, isCodeAssetPath, SourceRevisionChang
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
-import { contentRootBlobFolder, type ContentRoot } from "./content-root";
+import { contentRootBlobFolder, isProjectFolderRoot, type ContentRoot } from "./content-root";
+import type { OwnAssetSetChange } from "./mtime-diff";
 import { BLOBS_DIR } from "./hproject";
 import type { EncodeJobGuard, EncodeJobResult, EncodeQueue } from "./encode-queue";
 import type { HdrEnvironmentConverter } from "./hdr-environment";
@@ -119,6 +120,7 @@ export class AssetRegistry {
   /** Textures the indexed atlas referrers (Tileset, Sprite, Sprite Animation) sample. */
   private readonly atlas = new AtlasReferrerIndex(() => this.changed());
   private ownWriteListener: ((write: OwnAssetWrite) => void) | null = null;
+  private ownSetChangeListener: ((change: OwnAssetSetChange) => void) | null = null;
   private createdTextureListener: ((asset: IndexedAsset) => void) | null = null;
   /**
    * Textures an alignment check is requeuing right now. Imports and
@@ -173,6 +175,7 @@ export class AssetRegistry {
       thumbnailWriter: () => this.thumbnailWriter,
       writeThumbnail: (assetGuid, bytes) => this.thumbnailWriter!(assetGuid, bytes),
       reportOwnWrite: (write) => this.ownWriteListener?.(write),
+      reportOwnSetChange: (removed, added) => this.reportOwnSetChange(removed, added),
       runImport: (...args) => this.runImport(...args),
       list: (...args) => this.list(...args),
       readChunk: (...args) => this.readChunk(...args),
@@ -195,6 +198,7 @@ export class AssetRegistry {
       withCreationWrite: (work) => this.withCreationWrite(work),
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
+      indexScannedHeader: (rootId, path, header, mtime, locator) => this.indexHeader(rootId, path, header, false, mtime, locator, false),
       repathGuidConflicts: (map) => this.repathGuidConflicts(map),
       deleteAssetUnlocked: (guid) => this.deleteAssetUnlocked(guid),
       getRootOrThrow: (rootId) => this.getRootOrThrow(rootId),
@@ -283,6 +287,30 @@ export class AssetRegistry {
   ): void {
     this.encodeQueue = queue;
     this.encodeSettings = { ...DEFAULT_TEXTURE_ENCODE_SETTINGS, ...settings };
+  }
+
+  /**
+   * Report the paths the registry's own operations add to or remove from the
+   * index (create, import, duplicate, copy, move, delete, of an asset or a
+   * folder), with their mtimes, so they are not mistaken for external changes.
+   * Only roots in the project folder (`isProjectFolderRoot`); never a root
+   * scan, mount or unmount.
+   */
+  setOwnSetChangeListener(listener: ((change: OwnAssetSetChange) => void) | null): void {
+    this.ownSetChangeListener = listener;
+  }
+
+  private reportOwnSetChange(removed: readonly IndexedAsset[], added: readonly IndexedAsset[]): void {
+    const listener = this.ownSetChangeListener;
+    if (!listener) return;
+    const reported = (asset: IndexedAsset) => {
+      const root = this.roots.get(asset.rootId);
+      return !asset.placeholder && root !== undefined && isProjectFolderRoot(root);
+    };
+    const change: OwnAssetSetChange = { added: {}, removed: {} };
+    for (const asset of removed) if (reported(asset)) change.removed[asset.path] = asset.mtime ?? null;
+    for (const asset of added) if (reported(asset)) change.added[asset.path] = asset.mtime ?? null;
+    if (Object.keys(change.added).length > 0 || Object.keys(change.removed).length > 0) listener(change);
   }
 
   /** Report the registry's own file rewrites, so they are not mistaken for external changes. */
@@ -627,6 +655,7 @@ export class AssetRegistry {
     const asset = this.byGuid.get(guid);
     if (!asset || this.pendingWrites?.isPending(asset.path)) return;
     this.removeFromIndex(asset);
+    this.reportOwnSetChange([asset], []);
   }
 
   /** True while `path` is a new asset held in memory, never saved (`createAsset`'s `pending`). */
@@ -668,6 +697,7 @@ export class AssetRegistry {
     const storage = this.storageForAsset(asset);
     await storage.remove(asset.path);
     this.removeFromIndex(asset);
+    this.reportOwnSetChange([asset], []);
     // After the asset file: an interrupted delete leaves a stray `.ts`, never an asset without its source.
     await removeCompanion(this.host, storage, asset.path);
   }
@@ -1030,6 +1060,8 @@ export class AssetRegistry {
     placeholder = false,
     mtime: number | null = null,
     locator?: AssetSourceLocator,
+    /** False for a root scan: what it indexes is on disk already, not the registry's own change. */
+    own = true,
   ): IndexedAsset {
     const indexed: IndexedAsset = { rootId, path, header, placeholder, mtime, locator };
     // A write that finishes after its root was unmounted leaves the index alone.
@@ -1049,6 +1081,10 @@ export class AssetRegistry {
     if (existingAtPath) this.removeFromIndex(existingAtPath, existingAtPath.header.guid === header.guid);
     const existingByGuid = this.byGuid.get(header.guid);
     if (existingByGuid) this.removeFromIndex(existingByGuid, true);
+    // A new path joins the index, and the same asset at another path (a move) leaves it; re-indexing a path in place
+    // changes no path, and its rewrite reports itself (`reportOwnWrite`) or is a save.
+    const left = existingByGuid && existingByGuid.path !== path && !this.byPath.has(existingByGuid.path) ? [existingByGuid] : [];
+    if (own) this.reportOwnSetChange(left, existingAtPath ? [] : [indexed]);
 
     this.byGuid.set(header.guid, indexed);
     this.byPath.set(path, indexed);

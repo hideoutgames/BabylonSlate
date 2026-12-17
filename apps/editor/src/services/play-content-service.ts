@@ -72,6 +72,7 @@ import { collectDataGraphAssets } from "../lib/data-graph";
 import { selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
+import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
   collectClassGraphsForPalette,
   collectGraphTypeAssets,
@@ -283,15 +284,39 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    */
   const graphSignatureOf = (tags: ProjectDocument["settings"]["tags"] | undefined, openDocuments: readonly OpenDocument[]) => {
     const assets = projectService.registry?.list() ?? [];
+    const typeSchemas = collectGraphTypeSchemas(assets, openDocuments);
     return graphCompileSignature(
       [...openGraphCompileDocuments(openDocuments, assets), ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssetCatalog(assets, openDocuments),
       tags,
       collectDataGraphAssets(assets, openDocuments),
-      collectGraphTypeSchemas(assets, openDocuments),
+      typeSchemas,
       collectGlobalEventCatalog(assets, openDocuments),
+      signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
     );
   };
+
+  /**
+   * The default Save Game as compile signatures see it: its open tab, else the definition its catalog header carries.
+   * A closed one changes only by opening it, which then changes the signature.
+   */
+  const signatureSaveGameDefinition = (
+    assets: Parameters<typeof defaultSaveGameDefinition>[1],
+    openDocuments: readonly OpenDocument[],
+    typeSchemas: ReturnType<typeof collectGraphTypeSchemas>,
+  ) => projectSaveGameDefinitionFrom(
+    defaultSaveGameDefinition(options.projectDocument()?.settings.saveGame?.definitionGuid, assets, openDocuments),
+    typeSchemas,
+  );
+
+  /** The default Save Game Get and Set Save nodes compile and check against (`loadProjectSaveGameDefinition`). */
+  const loadGraphSaveGameDefinition = (
+    project: ProjectDocument | null | undefined,
+    assets: Parameters<typeof defaultSaveGameDefinition>[1],
+    openDocuments: readonly OpenDocument[],
+    typeSchemas: ReturnType<typeof collectGraphTypeSchemas>,
+  ) => loadProjectSaveGameDefinition(project?.settings.saveGame?.definitionGuid, assets, openDocuments, typeSchemas,
+    (kind, path) => projectService.loadDocument(kind, path));
 
   /** The signature of the open documents as they are now. */
   const graphSignature = (tags: ProjectDocument["settings"]["tags"] | undefined) =>
@@ -327,6 +352,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const inputAssets = inputAssetCatalog(assets, [...documentService.getState().openDocuments.values()]);
     const dataAssets = collectDataGraphAssets(assets, [...documentService.getState().openDocuments.values()]);
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
+    const saveGameDefinition = await loadGraphSaveGameDefinition(options.projectDocument(), assets, openDocuments, typeSchemas);
     const transformScriptBody = await typeScriptStripperFor([graphs.map((graph) => graph.content), animGraphs.map((graph) => graph.document)]);
     // Open Code assets are read and checked too, so Play reuses their analysis; graphs wait for their `async` methods.
     const codeAssets = new Map(assets.filter((asset) => asset.header.type === CODE_ASSET_TYPE).map((asset) => [asset.path, asset]));
@@ -340,6 +366,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       spawnClassGraphs: collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }),
       inputAssets,
       globalEvents,
+      saveGameDefinition,
       dataAssets,
       cache: compileCache,
       enums: typeSchemas.enums,
@@ -348,7 +375,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       tagRegistry: tags,
       transformScriptBody,
     });
-    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, globalEvents, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
+    compileAnimGraphScripts(animGraphs, { ...EDITOR_PLAY_COMPILE, cache: compileCache, inputAssets, globalEvents, saveGameDefinition, dataAssets, ...typeSchemas, tagRegistry: tags, transformScriptBody });
     return graphCompileSignature(
       [...graphs, ...openAnimGraphSignatureSlices(openDocuments), ...openCodeSignatureSlices(openDocuments)],
       inputAssets,
@@ -356,6 +383,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       dataAssets,
       typeSchemas,
       globalEvents,
+      signatureSaveGameDefinition(assets, openDocuments, typeSchemas),
     );
   };
 
@@ -640,6 +668,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       classGraphs[doc.classId ?? classIdForGraphPath(doc.path)] = doc.content;
     }
     const typeSchemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
+    const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas);
     const sceneClassIds = collectSceneDocumentsForPalette({
       assets,
       openDocuments,
@@ -675,6 +704,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       knownClassIds: [...knownClassIds].sort(),
       inputAssets,
       globalEvents,
+      saveGameDefinition,
       dataAssets,
       colorPalettes,
       // The folders and paths the Asset Registry checks read; a save that moves none keeps the cache.
@@ -705,6 +735,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         knownClassIds,
         inputAssets,
         globalEvents,
+        saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
         structs: typeSchemas.structs,
@@ -741,6 +772,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         spawnClassGraphs: classGraphs,
         inputAssets,
         globalEvents,
+        saveGameDefinition,
         dataAssets,
         enums: typeSchemas.enums,
         structs: typeSchemas.structs,
@@ -755,6 +787,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         instrumentExecutionTrace: compileOptions?.traceExecution,
         inputAssets,
         globalEvents,
+        saveGameDefinition,
         dataAssets,
         ...typeSchemas,
         tagRegistry: (sourceProject ?? options.projectDocument())?.settings.tags,

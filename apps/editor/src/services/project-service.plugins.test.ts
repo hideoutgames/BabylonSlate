@@ -21,6 +21,7 @@ import { unpackEnginePluginZip } from "@haptic/assets/test-support/engine-plugin
 import { createEmptyProjectFiles } from "@haptic/assets/test-support/project-files";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
+import { trackExternalChanges } from "../testing/external-change-tracker";
 import { EnginePluginLibrary } from "../lib/engine-plugin-library";
 import { bundledPluginsUnavailableMessage, ensureEnginePluginStorage } from "../lib/engine-plugins";
 
@@ -701,5 +702,63 @@ describe("ProjectService built-in Engine Content", () => {
     healthy.service.setEnginePluginStorage(await engineContentStorage());
     await healthy.service.loadCurrentProject();
     expect(healthy.service.sessionDiagnostics.filter((line) => line.startsWith("Engine Content"))).toEqual([]);
+  });
+});
+
+describe("ProjectService plugin operations and the external change snapshot", () => {
+  const PACK = "pack-guid";
+  const OTHER = "other-guid";
+  const packPaths = Array.from({ length: 8 }, (_, index) => `plugins/pack/assets/Pack${index}.class.hasset`);
+  const nextMillisecond = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  /** A project plugin with eight assets, disabled by default, and a second enabled one with one asset. */
+  async function withPlugins() {
+    const { storage, service } = await scaffolded();
+    await writeProjectPlugin(storage, "pack", createDefaultPluginSettings({ pluginGuid: PACK, displayName: "Pack" }));
+    for (const [index, path] of packPaths.entries()) await writeClassAsset(storage, path, { guid: `pack-${index}`, name: `Pack${index}` });
+    const other = createDefaultPluginSettings({ pluginGuid: OTHER, displayName: "Other" });
+    other.enabledByDefault = true;
+    await writeProjectPlugin(storage, "other", other);
+    await writeClassAsset(storage, "plugins/other/assets/Other.class.hasset", { guid: "other-0", name: "Other" });
+    await service.remountRegistry();
+    return { storage, service };
+  }
+
+  it("reports no external change after enabling and disabling a plugin as the settings do, or importing and deleting one", async () => {
+    const { service } = await withPlugins();
+    const zip = await service.exportPlugin(PACK);
+    const rescan = trackExternalChanges(service);
+
+    // Project Settings > Plugins, and Engine Settings > Engine Plugins' Project Only for a plugin the project has.
+    await service.applyPluginOverrides({ [PACK]: { enabled: true } });
+    expect(service.registry!.list({ rootId: `plugin:${PACK}` })).toHaveLength(8);
+    expect(await rescan()).toBe("none");
+    await service.applyPluginOverrides({ [PACK]: { enabled: false } });
+    expect(await rescan()).toBe("none");
+
+    await service.deleteProjectPlugin(PACK);
+    expect(await rescan()).toBe("none");
+    // Engine Plugins' Project Only for a plugin the project does not have yet: copy it in, then enable it.
+    const imported = await service.importPlugin(zip);
+    expect(imported.status).toBe("imported");
+    await service.applyPluginOverrides({ [PACK]: { enabled: true } });
+    expect(await rescan()).toBe("none");
+    expect((await service.importPlugin(zip, "replace")).status).toBe("imported");
+    expect(await rescan()).toBe("none");
+    await service.deleteProjectPlugin(PACK);
+    expect(await rescan()).toBe("none");
+  });
+
+  it("still reports files changed outside the editor in another plugin folder that an operation rescans", async () => {
+    const { storage, service } = await withPlugins();
+    const rescan = trackExternalChanges(service);
+    await nextMillisecond();
+    for (let index = 0; index < 8; index += 1) {
+      await writeClassAsset(storage, `plugins/other/assets/Added${index}.class.hasset`, { guid: `added-${index}`, name: `Added${index}` });
+    }
+
+    await service.applyPluginOverrides({ [PACK]: { enabled: true } });
+    expect(service.registry!.getByGuid("added-0")?.rootId).toBe(`plugin:${OTHER}`);
+    expect(await rescan()).toBe("reload-project");
   });
 });

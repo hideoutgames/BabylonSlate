@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
 import { Badge } from "@haptic/ui/components/badge";
-import type { MemberReferenceResult } from "../lib/member-references";
+import type { MemberReferenceScanResult } from "../services/member-reference-scan";
 
 export type DeleteReferencesRequest = {
   /** What is deleted, as the title names it: a member's name, or `3 Members`. */
@@ -21,8 +21,10 @@ export type DeleteReferencesRequest = {
   plural?: boolean;
   /** The delete also removes the nodes in this asset that use it, as Class members do. */
   removesOwnReferences?: boolean;
+  /** An Enum member's delete: the member the values holding it are set to, which cannot be undone. */
+  resetsValuesTo?: string;
   /** What the scan found; null when it could not finish, so the targets may be referenced. */
-  result: MemberReferenceResult | null;
+  result: MemberReferenceScanResult | null;
 };
 
 function count(value: number, one: string, many: string): string {
@@ -31,9 +33,15 @@ function count(value: number, one: string, many: string): string {
 
 /** What the delete does to the references it found. */
 function deleteReferencesDescription(request: DeleteReferencesRequest): string {
-  const { result, label, plural, removesOwnReferences } = request;
+  const { result, label, plural, removesOwnReferences, resetsValuesTo } = request;
   const it = plural ? "them" : "it";
   const name = plural ? "these members" : label;
+  if (resetsValuesTo !== undefined) {
+    const reset = `Values using ${label} are set to ${resetsValuesTo}. It cannot be undone.`;
+    if (!result) return `References to ${label} could not be checked. ${reset}`;
+    if (result.total === 0) return `Some assets could not be checked, so ${label} may still be used. ${reset}`;
+    return `${label} is used ${count(result.total, "time", "times")} in ${count(result.byAsset.length, "asset", "assets")}. ${reset}`;
+  }
   if (!result) {
     return `References to ${name} could not be checked. Deleting ${it} may leave references broken.`;
   }
@@ -52,7 +60,7 @@ function deleteReferencesDescription(request: DeleteReferencesRequest): string {
 }
 
 /**
- * Confirms an undoable delete of something other things reference: the count,
+ * Confirms a delete of something other things reference (undoable, unless it resets an Enum member's values): the count,
  * the referencing assets, **Cancel** (focused) and **Delete**. When the scan
  * failed, or found nothing but could not read every asset, it says references
  * could not be checked and lists nothing. Open while `request` is set; Escape
@@ -105,6 +113,13 @@ export function DeleteReferencesDialog({
               </li>
             ))}
           </ul> : null}
+          {request.resetsValuesTo !== undefined && request.result?.keptMapKeys ? (
+            <p className="text-xs text-muted-foreground" data-testid="delete-references-kept-keys">
+              {request.result.keptMapKeys === 1
+                ? `1 Map entry keeps ${request.label} as its key, because its Map already has ${request.resetsValuesTo}.`
+                : `${request.result.keptMapKeys} Map entries keep ${request.label} as their key, because their Map already has ${request.resetsValuesTo}.`}
+            </p>
+          ) : null}
           {request.result && request.result.total > 0 && request.result.unchecked > 0 ? (
             <p className="text-xs text-muted-foreground" data-testid="delete-references-unchecked">
               Some assets could not be checked.

@@ -633,6 +633,49 @@ describe("Graph panel", () => {
     expect(change).toHaveBeenCalledTimes(1);
   });
 
+  it("retitles a Set Save node when its field is renamed in the open Save Game tab", async () => {
+    render(
+      <DocumentProvider>
+        <MainClassGraph />
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Save Fields", { kind: "2d" }));
+    const progress = await act(() => createProjectAsset({
+      registry: seen.documents!.assetRegistry!, rootId: "project", folderRelative: "", type: "SaveGame", name: "Progress",
+    }));
+    act(() => actions.noteAssetsCreated());
+    act(() => actions.updateProjectSettings({ saveGame: { definitionGuid: progress.header.guid, defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false } }));
+    const progressId = documentId({ kind: "save-game", path: progress.path });
+    await act(() => actions.openDocument({ kind: "save-game", path: progress.path, label: "Progress" }));
+    const field = (name: string) => ({ id: "coins", name, type: "int", defaultValue: 0 });
+    await act(() => actions.applyAssetDocumentChange(progressId, { ...openContent<Record<string, unknown>>(progressId), fields: [field("Coins")] }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [{ id: "set-coins", type: "saveGame.setField", position: { x: 0, y: 0 },
+        data: { fieldId: "coins", fieldName: "Coins", typeId: "int", title: "Set Save Coins", "default:value": 0 } }],
+      edges: [],
+    }));
+    const node = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="set-coins"]');
+    await waitFor(() => expect(node()?.textContent).toContain("Set Save Coins"));
+
+    // Renamed in the Save Game tab, unsaved: the open graph follows at once.
+    await act(() => actions.applyAssetDocumentChange(progressId, { ...openContent<Record<string, unknown>>(progressId), fields: [field("Gold")] }));
+    await waitFor(() => expect(node()?.textContent).toContain("Set Save Gold"));
+    expect(node()!.textContent).not.toContain("Coins");
+    const missing = () => seen.validation!.diagnostics.filter((entry) => entry.code === "saveGame.missing_field").map((entry) => [entry.nodeId, entry.message]);
+    expect(missing()).toEqual([]);
+
+    // Deleted: the graph reports the node by the name it was saved with, which the canvas shows again.
+    await act(() => actions.applyAssetDocumentChange(progressId, { ...openContent<Record<string, unknown>>(progressId), fields: [] }));
+    await waitFor(() => expect(missing()).toEqual([
+      ["set-coins", "The Save Game field 'Coins' no longer exists. Delete the node or replace it with another field's"],
+    ]));
+    expect(node()!.textContent).toContain("Set Save Coins");
+  });
+
   it("rebuilds a node's stale saved pins from Refresh Node as one graph change, and commits nothing for a healthy one", async () => {
     render(
       <DocumentProvider>
@@ -1273,5 +1316,168 @@ describe("Graph panel Make Array value from the Inspector", () => {
     act(() => actions.undoActiveDocument());
     await waitFor(() => expect(edges()).toEqual(["make.out->join.array"]));
     expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
+  });
+});
+
+describe("Graph panel Add Node from a dragged Integer input", () => {
+  /** jsdom lays nothing out: nodes measure 180 × 80 at once, and nothing is under any point. */
+  function stubLayout(): () => void {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 180 });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 80 });
+    const observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        this.callback([{ target, contentRect: { width: 180, height: 80 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    const fromPoint = Document.prototype.elementFromPoint;
+    Document.prototype.elementFromPoint = () => null;
+    return () => {
+      if (width) Object.defineProperty(HTMLElement.prototype, "offsetWidth", width);
+      if (height) Object.defineProperty(HTMLElement.prototype, "offsetHeight", height);
+      globalThis.ResizeObserver = observer;
+      Document.prototype.elementFromPoint = fromPoint;
+    };
+  }
+  const rect = (element: Element, left: number, top: number, width: number, height: number) =>
+    Object.defineProperty(element, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ x: left, y: top, left, top, right: left + width, bottom: top + height, width, height, toJSON: () => ({}) }),
+    });
+
+  it("offers Add under Context Sensitive and adds an Integer Add wired into the pin", async () => {
+    const restore = stubLayout();
+    try {
+      render(<DocumentProvider><MainClassGraph /></DocumentProvider>);
+      await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+      const actions = seen.actions!;
+      await act(() => actions.createEmptyProject("Int Drag", { kind: "2d" }));
+      await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+      await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+        ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+        nodes: [{ id: "get", type: "array.get", position: { x: 0, y: 0 }, data: {} }],
+        edges: [],
+      }));
+      const handle = () => document.querySelector('.react-flow__node[data-id="get"] .react-flow__handle[data-handleid="index"]');
+      await waitFor(() => expect(handle()).toBeTruthy());
+      rect(document.querySelector(".react-flow")!, 0, 0, 800, 600);
+      rect(document.querySelector('.react-flow__node[data-id="get"]')!, 0, 0, 180, 80);
+      for (const entry of document.querySelectorAll(".react-flow__handle")) rect(entry, 2000, 2000, 44, 44);
+      rect(handle()!, 0, 0, 44, 44);
+
+      // Drag the Integer Index input out into empty canvas and release.
+      fireEvent.mouseDown(handle()!, { clientX: 22, clientY: 22, button: 0 });
+      fireEvent.mouseMove(document, { clientX: 500, clientY: 22 });
+      fireEvent.mouseUp(document, { clientX: 500, clientY: 22 });
+      const palette = await screen.findByTestId("node-palette");
+      fireEvent.change(within(palette).getByTestId("node-palette-search"), { target: { value: "add" } });
+      fireEvent.click(await within(palette).findByTestId("node-palette-item-math.add"));
+
+      await waitFor(() => expect(openContent<SerializedGraph>(MAIN_CLASS_ID).nodes).toHaveLength(2));
+      const graph = openContent<SerializedGraph>(MAIN_CLASS_ID);
+      const add = graph.nodes.find((node) => node.type === "math.add")!;
+      expect(graph.edges.map((edge) => `${edge.source === add.id ? "add" : edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`))
+        .toEqual(["add.out->get.index"]);
+      // The canvas shows it on two Integers.
+      const pinType = (pinId: string) =>
+        document.querySelector(`.react-flow__node[data-id="${add.id}"] .react-flow__handle[data-handleid="${pinId}"]`)?.getAttribute("data-pin-type");
+      await waitFor(() => expect([pinType("a"), pinType("b"), pinType("out")]).toEqual(["int", "int", "int"]));
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("Graph panel live checks settle other documents' Play results", () => {
+  /** The Main graph and its Inspector, under Compiler Results kept per active document as the editor keeps them. */
+  function ScopedClassGraph() {
+    seen.actions = useDocumentActions();
+    seen.documents = useDocumentStateProbe();
+    if (!seen.documents.openDocuments.some((doc) => doc.id === MAIN_CLASS_ID)) return null;
+    return (
+      <KeybindProvider>
+      <ValidationProvider
+        scopeKey={seen.documents.activeDocumentId ?? undefined}
+        retainScopeKeys={seen.documents.openDocuments.map((doc) => doc.id)}
+      >
+        <ValidationProbe />
+        <DocumentWorkspaceProvider documentId={MAIN_CLASS_ID}>
+          <PrefabEditingProvider initialSelectedId={null}>
+            <GraphEditingProvider>
+              <GraphPanel {...seen.panelProps} />
+              <InspectorPanel {...seen.panelProps} />
+            </GraphEditingProvider>
+          </PrefabEditingProvider>
+        </DocumentWorkspaceProvider>
+      </ValidationProvider>
+      </KeybindProvider>
+    );
+  }
+  const rows = () => seen.validation!.diagnostics.map((entry) => `${entry.assetGuid} ${entry.code} ${entry.nodeId}.${entry.pinId}`);
+
+  it("clears a fixed Required input row from the Scene Layer's Play results, keeping its other rows", async () => {
+    render(<DocumentProvider><ScopedClassGraph /></DocumentProvider>);
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Settle", { kind: "2d" }));
+    const hud = await act(() => createProjectAsset({
+      registry: seen.documents!.assetRegistry!, rootId: "project", folderRelative: "", type: "SceneLayer", name: "Hud",
+    }));
+    act(() => actions.noteAssetsCreated());
+    const hudGuid = seen.documents!.assetRegistry!.getByPath(hud.path)!.header.guid;
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
+      ...openContent<SerializedGraph>(MAIN_CLASS_ID),
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "create", type: "scene-layer.create", position: { x: 300, y: 0 }, data: {} },
+        { id: "again", type: "scene-layer.create", position: { x: 700, y: 0 }, data: {} },
+      ],
+      edges: [
+        { id: "w1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" },
+        { id: "w2", source: "create", sourceHandle: "execOut", target: "again", targetHandle: "execIn" },
+      ],
+    }));
+
+    // Play from the Scene Layer reports the Class's rows into the Scene Layer's list, beside another asset's.
+    await act(() => actions.openDocument({ kind: "scene-layer", path: hud.path, label: "Hud" }));
+    const play = await act(() => actions.collectPlayPreviewScripts());
+    const unrelated = { severity: "warning" as const, code: "pin.missing_input", message: "Required input \"Asset\" is not connected", assetGuid: "assets/other.class.hasset", graphId: "graph:assets/other.class.hasset", nodeId: "create", pinId: "asset" };
+    act(() => seen.validation!.setDiagnostics([...play.diagnostics, unrelated]));
+    expect(rows()).toEqual(expect.arrayContaining([
+      `${MAIN_CLASS_FILE} pin.missing_input create.asset`,
+      `${MAIN_CLASS_FILE} pin.missing_input again.asset`,
+    ]));
+
+    // Open the Class and set Create Scene Layer's Asset from the Inspector.
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const createNode = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="create"]')!;
+    await waitFor(() => expect(createNode()).toBeTruthy());
+    // The Class's own live check runs first and still reports both.
+    await waitFor(() => expect(rows()).toEqual(expect.arrayContaining([
+      `${MAIN_CLASS_FILE} pin.missing_input create.asset`,
+      `${MAIN_CLASS_FILE} pin.missing_input again.asset`,
+    ])));
+    fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+    fireEvent.click(createNode());
+    fireEvent.click(await screen.findByTestId("property-asset"));
+    fireEvent.click(await screen.findByTestId(`search-item-${hudGuid}`));
+    await waitFor(() => expect(openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((node) => node.id === "create")!.data["default:asset"]).toBe(hudGuid));
+    await waitFor(() => expect(rows()).not.toContain(`${MAIN_CLASS_FILE} pin.missing_input create.asset`));
+    expect(rows()).toContain(`${MAIN_CLASS_FILE} pin.missing_input again.asset`);
+
+    // Back in the Scene Layer: the fixed row is gone, the unfixed one and the other asset's stay.
+    await act(() => actions.openDocument({ kind: "scene-layer", path: hud.path, label: "Hud" }));
+    await waitFor(() => expect(rows()).toContain(`${MAIN_CLASS_FILE} pin.missing_input again.asset`));
+    expect(rows()).not.toContain(`${MAIN_CLASS_FILE} pin.missing_input create.asset`);
+    expect(rows()).toContain("assets/other.class.hasset pin.missing_input create.asset");
   });
 });

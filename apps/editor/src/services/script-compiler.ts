@@ -147,6 +147,8 @@ export function compileGraphDocument(
     inputAssets?: HydrateGraphOptions["inputAssets"];
     /** The project's Global Events: their nodes compile with the asset's current fields. */
     globalEvents?: HydrateGraphOptions["globalEvents"];
+    /** The default Save Game, resolved: Get and Set Save nodes compile with their field's current type. */
+    saveGameDefinition?: HydrateGraphOptions["saveGameDefinition"];
     dataAssets?: HydrateGraphOptions["dataAssets"];
     enums?: HydrateGraphOptions["enums"];
     structs?: HydrateGraphOptions["structs"];
@@ -166,6 +168,7 @@ export function compileGraphDocument(
   const typeOptions: HydrateGraphOptions = {
     inputAssets: options.inputAssets,
     globalEvents: options.globalEvents,
+    saveGameDefinition: options.saveGameDefinition,
     dataAssets: options.dataAssets,
     enums: options.enums,
     structs: options.structs,
@@ -548,6 +551,8 @@ export function graphCompileSignature(
   typeSchemas?: Pick<HydrateGraphOptions, "enums" | "structs" | "dataDefinitions">,
   /** The project's Global Events: a graph using one compiles differently once its fields change. */
   globalEvents?: HydrateGraphOptions["globalEvents"],
+  /** The default Save Game: a Get or Set Save node compiles differently once its field's type changes. */
+  saveGameDefinition?: HydrateGraphOptions["saveGameDefinition"],
 ): string {
   const payload = [...documents]
     .map((doc) => ({
@@ -560,9 +565,9 @@ export function graphCompileSignature(
   const nodes = extensionNodesFingerprint();
   const extensionNodes = nodes === "[]" ? {} : { extensionNodes: fnv1a(nodes) };
   return JSON.stringify(
-    inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined && globalEvents === undefined
+    inputAssets === undefined && tagRegistry === undefined && dataAssets === undefined && typeSchemas === undefined && globalEvents === undefined && saveGameDefinition === undefined
       ? (nodes === "[]" ? payload : { graphs: payload, ...extensionNodes })
-      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, ...extensionNodes },
+      : { graphs: payload, inputAssets, tags: tagRegistryCompileFingerprint(tagRegistry), dataAssets, typeSchemas, globalEvents, saveGame: saveGameFingerprint(saveGameDefinition), ...extensionNodes },
   );
 }
 
@@ -586,6 +591,8 @@ export type GraphCompileCacheOptions = {
   instrumentExecutionTrace?: boolean;
   inputAssets?: HydrateGraphOptions["inputAssets"];
   globalEvents?: HydrateGraphOptions["globalEvents"];
+  /** The default Save Game, resolved; part of the cache key by its fields' shapes (`saveGameFingerprint`). */
+  saveGameDefinition?: HydrateGraphOptions["saveGameDefinition"];
   dataAssets?: HydrateGraphOptions["dataAssets"];
   enums?: HydrateGraphOptions["enums"];
   structs?: HydrateGraphOptions["structs"];
@@ -620,6 +627,15 @@ function typeSchemasFingerprint(
 /** A project without Global Events adds nothing to a cache key; otherwise their catalog as a fingerprint, never embedded. */
 function globalEventsFingerprint(globalEvents: GraphCompileCacheOptions["globalEvents"]): string | undefined {
   return globalEvents && globalEvents.length > 0 ? fnv1a(JSON.stringify(globalEvents)) : undefined;
+}
+
+/**
+ * What Save field nodes compile from: each field's id, name and type, never its default value, so editing a default
+ * keeps every compiled graph. Undefined without a definition.
+ */
+function saveGameFingerprint(definition: HydrateGraphOptions["saveGameDefinition"]): string | undefined {
+  if (!definition) return undefined;
+  return fnv1a(JSON.stringify(definition.fields, (key, value) => key === "defaultValue" ? undefined : value));
 }
 
 /** The Expose On Spawn lookup a Class's compile uses: its own members, the other Classes' graphs, the hierarchy. */
@@ -717,6 +733,7 @@ function graphDocumentCompileCacheKey(
     latent: latentCallFingerprint(doc.content, options.latentFunctions, options.parentOf),
     inputAssets: options.inputAssets ?? [],
     globalEvents: globalEventsFingerprint(options.globalEvents),
+    saveGame: saveGameFingerprint(options.saveGameDefinition),
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
     stripsTypeScript: options.transformScriptBody !== undefined,
@@ -872,6 +889,7 @@ function compileGraphDocumentCached(
       instrumentExecutionTrace: options.instrumentExecutionTrace,
       inputAssets: options.inputAssets,
       globalEvents: options.globalEvents,
+      saveGameDefinition: options.saveGameDefinition,
       dataAssets: options.dataAssets,
       enums: options.enums,
       structs: options.structs,
@@ -1102,6 +1120,7 @@ function animGraphCompileCacheKey(
     dataAssets: options.dataFingerprint,
     inputAssets: options.inputAssets,
     globalEvents: globalEventsFingerprint(options.globalEvents),
+    saveGame: saveGameFingerprint(options.saveGameDefinition),
     stripsTypeScript: options.transformScriptBody !== undefined,
     document,
   });

@@ -27,7 +27,7 @@ Runs when a chosen Input Axis moves away from zero, stays active or returns to z
 
 | Setting | Description |
 | --- | --- |
-| Input Axis | The Input Axis asset to listen to, the same choice as the **Input Binding** pin's dropdown. Lists only Input Axis assets. Hidden while **Input Binding** is wired. |
+| Input Axis | The Input Axis asset to listen to, the same choice as the **Input Binding** pin's dropdown. Lists only Input Axis assets; ones that share a name show their folder. Hidden while **Input Binding** is wired. |
 | Axis Dimensions | Sets whether **Value** is a single number (1D) or an X and Y pair (2D) when the axis is not chosen on the node. |
 
 ## Notes

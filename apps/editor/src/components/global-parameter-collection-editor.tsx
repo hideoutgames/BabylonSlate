@@ -1,10 +1,12 @@
+import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { memberNameError } from "@haptic/assets";
 import {
+  GLOBAL_PARAMETER_NAME_MAX,
   GLOBAL_PARAMETER_TYPES,
   GLOBAL_PARAMETER_TYPE_LABELS,
   globalParameterStartValue,
   normalizeGlobalParameterCollection,
-  normalizeGlobalParameterName,
   resizeGlobalParameterValue,
   uniqueGlobalParameterName,
   type GlobalParameter,
@@ -17,7 +19,8 @@ import { newParticleParameterId, particleParameterValueRow } from "../lib/partic
 
 /**
  * A Global Parameter Collection's parameters: add, rename, retype, reorder and delete them and
- * edit their defaults. A taken name gets the first free `_N` suffix; retyping resizes the
+ * edit their defaults. Script nodes find a parameter by its exact name, so an empty, too long or
+ * taken name is refused with its reason under the field; retyping resizes the
  * default, and a new Color starts opaque. Every Material, Particle Graph and Class graph that reads a parameter follows it.
  */
 export function GlobalParameterListEditor({
@@ -28,17 +31,31 @@ export function GlobalParameterListEditor({
   /** `mergeKey` groups one gesture's edits into one undo entry. */
   onChange: (next: GlobalParameter[], mergeKey?: string) => void;
 }) {
+  /** Why the name last typed for a parameter (by id) was refused. */
+  const [nameErrors, setNameErrors] = useState<Record<string, string>>({});
+  const setNameError = (id: string, error: string | null) => setNameErrors((current) => {
+    if ((current[id] ?? null) === error) return current;
+    const next = { ...current };
+    if (error) next[id] = error;
+    else delete next[id];
+    return next;
+  });
   const rows = (parameter: GlobalParameter, update: (value: GlobalParameter, mergeKey?: string) => void): PropertyRow[] => [
     {
       id: `global-parameter-${parameter.id}-name`,
       kind: "text",
       label: "Name",
       value: parameter.name,
-      onChange: () => undefined,
+      onChange: () => setNameError(parameter.id, null),
       onCommit: (text) => {
-        const name = normalizeGlobalParameterName(text);
-        if (name && name !== parameter.name) update({ ...parameter, name: uniqueGlobalParameterName(parameters, name, parameter.id) });
+        const name = text.trim();
+        const refused = name.length > GLOBAL_PARAMETER_NAME_MAX
+          ? `Use ${GLOBAL_PARAMETER_NAME_MAX} characters or fewer.`
+          : memberNameError(name, parameters.filter((entry) => entry.id !== parameter.id).map((entry) => entry.name), { noun: "parameter" });
+        setNameError(parameter.id, refused);
+        if (!refused && name !== parameter.name) update({ ...parameter, name });
       },
+      ...(nameErrors[parameter.id] ? { error: nameErrors[parameter.id] } : {}),
     },
     {
       id: `global-parameter-${parameter.id}-type`,

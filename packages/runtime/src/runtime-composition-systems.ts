@@ -75,7 +75,13 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     isStreamActor: (actor) => rt.streams.isStreamActor(actor),
     actorName: (actor) => debugActorName(actor),
     emit: (command) => rt.emit(command),
-    warn: (message) => rt.reportLog(message, "warning", "Navigation"),
+    warnActor: (actor, code, message) => {
+      const frameId = rt.frameId;
+      const assetGuid = actorSourceAsset(rt, actor);
+      recordDiagnostic(rt, { code, message, severity: "warning", assetGuid, frameId, tickIndex: rt.world.clock.tickIndex });
+      rt.emit({ type: "diagnostic", code, message, assetGuid, frameId, severity: "warning" });
+    },
+    tickIndex: () => rt.world.clock.tickIndex,
   }, nowMs);
 }
 

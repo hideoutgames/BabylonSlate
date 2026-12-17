@@ -17,7 +17,7 @@ export const GLOBAL_PARAMETER_TYPE_LABELS: Readonly<Record<GlobalParameterType, 
 };
 
 /** Longest parameter name, after trimming. */
-const GLOBAL_PARAMETER_NAME_MAX = 64;
+export const GLOBAL_PARAMETER_NAME_MAX = 64;
 
 /**
  * One named value of a collection. Graphs reference it by the collection guid and the stable

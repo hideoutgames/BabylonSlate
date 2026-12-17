@@ -250,4 +250,24 @@ describe("project-backed inline pin defaults", () => {
     expect((await optionsFor("input.resetInput", { Name: "Gone", Asset: "gone" })).labels)
       .toEqual(["None", "Jump Action", "Move Axis", "Missing Input Asset"]);
   });
+
+  it("tells same-named Input assets apart by their folder, as typed, and picks the one chosen", async () => {
+    const inputCatalogs: GraphPinDefaultCatalogs = { ...catalogs, assetEntries: [
+      { id: "player-jump", name: "Jump", type: "InputAction", path: "assets/player/Jump.hasset" },
+      { id: "vehicle-jump", name: "Jump", type: "InputAction", path: "assets/vehicle/Jump.hasset" },
+      { id: "jump-axis", name: "Jump", type: "InputAxis", path: "assets/player/JumpAxis.hasset" },
+    ] };
+    const type: PinType = { kind: "structRef", guid: "engine:InputType" };
+    const input = request(type, {}, { nodeType: "input.resetInput", pin: { id: "input", name: "Input", direction: "in", kind: "data", type } });
+    render(<GraphPinDefaultEditor request={input} catalogs={inputCatalogs} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Input" }));
+    const listbox = await screen.findByRole("listbox");
+    // The Axis's name is unique among Axes, so it keeps its plain label.
+    expect(within(listbox).getAllByRole("option").map((option) => option.textContent))
+      .toEqual(["None", "Jump Action · assets/player", "Jump Action · assets/vehicle", "Jump Axis"]);
+    const option = within(listbox).getByRole("option", { name: "Jump Action · assets/vehicle" });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    expect(input.onChange).toHaveBeenCalledWith({ Name: "Jump", Asset: "vehicle-jump" });
+  });
 });

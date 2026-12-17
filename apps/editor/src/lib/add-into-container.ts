@@ -67,10 +67,50 @@ export function selectedPlaceContainer(
   return actor && (rootContainer(actor.components) || isPlaceOnlyContainer(actor, actors)) ? actor : null;
 }
 
+const SCROLL_BOX_CLASS_ID = "2DScrollBoxComponent";
+/** Boxes that stack or wrap their children, so they can grow with them along a Scroll Box's scroll direction. */
+const SCROLL_CONTENT_BOX_CLASS_IDS: ReadonlySet<string> = new Set(["2DVerticalBoxComponent", "2DHorizontalBoxComponent", "2DWrapBoxComponent"]);
+
+type SizeAxes = { width: boolean; height: boolean };
+type ParentComponent = { classId: string; properties?: Readonly<Record<string, unknown>> };
+
+/** The axes a 2D Scroll Box scrolls along, by its Scroll Axis (Vertical when unset; Both is both). */
+export function scrollBoxScrollAxes(properties: Readonly<Record<string, unknown>> | undefined): SizeAxes {
+  const axis = properties?.scrollAxis;
+  return { width: axis === "horizontal" || axis === "both", height: axis !== "horizontal" };
+}
+
+/** `properties` with Width Mode and Height Mode Content on `axes`, where the box has those modes. */
+export function withContentSize(properties: Record<string, unknown>, axes: SizeAxes): Record<string, unknown> {
+  const sized = { ...properties };
+  if (axes.width && "widthMode" in sized) sized.widthMode = "content";
+  if (axes.height && "heightMode" in sized) sized.heightMode = "content";
+  return sized;
+}
+
+/**
+ * The properties of a new component of `classId` joining `parent`: as given, except that a Vertical, Horizontal or
+ * Wrap Box joining a 2D Scroll Box is sized by its content along the scroll direction, so it grows with its children
+ * and scrolls (a Fixed size there would give the Scroll Box no scroll range). Its other axis keeps its size.
+ */
+export function componentPropertiesUnder(classId: string, properties: Record<string, unknown>, parent: ParentComponent | undefined): Record<string, unknown> {
+  if (parent?.classId !== SCROLL_BOX_CLASS_ID || !SCROLL_CONTENT_BOX_CLASS_IDS.has(classId)) return properties;
+  return withContentSize(properties, scrollBoxScrollAxes(parent.properties));
+}
+
+/** `actor` joining `box`, its root box component's properties as `componentPropertiesUnder` gives them. */
+function sizedForParentBox(actor: SerializedActor, box: ParentComponent | undefined): SerializedActor {
+  const own = overlayActorRootBox(actor);
+  if (!own) return actor;
+  const properties = componentPropertiesUnder(own.classId, own.properties, box);
+  return properties === own.properties ? actor
+    : { ...actor, components: actor.components.map((component) => component === own ? { ...component, properties } : component) };
+}
+
 /**
  * New actors placed into `container`: its children, at its origin for it to lay them out, each with the container's
  * default slot (none stored: a button centres it, a panel-like frame fills) or, in a Uniform Grid or Grid Panel, the next free cell after its children and the actors placed
- * before it.
+ * before it. A box placed into a 2D Scroll Box grows with its content along the scroll direction (`componentPropertiesUnder`).
  */
 export function placeIntoContainer(
   actors: readonly SerializedActor[],
@@ -83,7 +123,7 @@ export function placeIntoContainer(
     const slot = overlaySlotInNextGridCell(undefined, box, siblings);
     siblings.push(slot);
     const child: SerializedActor = {
-      ...actor,
+      ...sizedForParentBox(actor, box),
       parentId: container.id,
       transform: { ...actor.transform, position: [0, 0, actor.transform.position[2]] },
     };

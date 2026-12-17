@@ -16,7 +16,7 @@ Double-tap a collection to open it. The **Parameters** window lists its paramete
 
 | Setting | Description |
 | --- | --- |
-| Name | The name Class graphs set and read it by, up to 64 characters. Names are unique in the collection: a name that is already taken gets **_1**, **_2** and so on. |
+| Name | The name Class graphs set and read it by, up to 64 characters. It cannot be empty or the same as another parameter's name (capitals count); a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
 | Type | **Float**, **Vector2**, **Vector3**, **Vector4** or **Color**. Changing it resizes the default: a Float fills every component, and a shorter value fills a missing X, Y or Z with 0 and a missing W or alpha with 1. A Color is converted from display colour to linear where a Material reads it; a Vector4 is four numbers passed as they are. |
 | Default | The value the parameter has when Play starts. |
 
