@@ -185,8 +185,7 @@ export function codePinValueType(annotation: string, names?: CodeTypeNames): Cod
   const type = codeAnnotationValueType(annotation, names);
   if (type.container !== "map") return type;
   if (type.keyTypeId !== "string" || type.keyTypeClassId) return WILDCARD;
-  const { keyTypeId: _key, keyTypeClassId: _keyClass, ...pin } = type;
-  return pin;
+  return { typeId: type.typeId, ...(type.typeClassId ? { typeClassId: type.typeClassId } : {}), container: "map" };
 }
 
 /** A field literal as a class default: a Map as the `{ key, value }` entries a graph Map variable's default is. */

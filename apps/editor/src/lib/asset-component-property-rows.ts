@@ -171,7 +171,7 @@ export function codeComponentPropertyRows(
     const options = {
       label: name, pinId: name,
       ...(typeof variable.typeClassId === "string" ? { typeClassId: variable.typeClassId } : {}),
-      ...(variable.container === "array" || variable.container === "map" ? { container: variable.container } : {}),
+      ...(variable.container === "array" || variable.container === "map" ? { container: variable.container as "array" | "map" } : {}),
     };
     const built = variableDefaultPropertyRows(variable.typeId, current, (next) => update(name, next), options);
     const resets = variableDefaultPropertyRows(variable.typeId, initial, () => undefined, options);

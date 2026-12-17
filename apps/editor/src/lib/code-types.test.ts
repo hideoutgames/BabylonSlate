@@ -100,7 +100,11 @@ async function codeCompileHeaderMeta(source: string, assets = ASSETS) {
 
 /** Header members without their ids, which differ by design (`code:<field>`). */
 function withoutIds<T extends { id: string }>(entries: readonly T[]): Array<Omit<T, "id">> {
-  return entries.map(({ id: _id, ...rest }) => rest);
+  return entries.map((entry) => {
+    const rest: Partial<T> = { ...entry };
+    delete rest.id;
+    return rest as Omit<T, "id">;
+  });
 }
 
 describe("Code member types, as a graph Class's", () => {
