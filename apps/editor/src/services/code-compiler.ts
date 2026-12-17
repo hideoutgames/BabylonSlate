@@ -5,27 +5,24 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import { codeSourceFileName, documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
+import { codeSourceFileName, documentId, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import { camelCaseName, type Diagnostic } from "@haptic/scripting";
+import type { Diagnostic } from "@haptic/scripting";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
-import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
 import { applyCodeClassValues, codeClassValues } from "../lib/code-class-values";
 import { codeApiMembersOf } from "../lib/code-api-members";
 import {
   CODE_SOURCE_NODE_ID,
-  codeConsoleCommand,
-  codeHeaderMeta,
   compileCodeAsset,
   type CodeAncestor,
-  type CodeHeaderMeta,
 } from "../lib/code-compile";
+import { codeHeaderWith, isEngineClassName, resolveCodeParent, type CodeHeader, type CodeParentCatalog } from "../lib/code-header";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
-import type { CodeTypeNames } from "../lib/code-types";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
-import { codeInterfaceCatalog, codeInterfaceDiagnostics, resolveCodeInterface, type CodeInterfaceAsset } from "../lib/code-interfaces";
+import { codeInterfaceDiagnostics, resolveCodeInterface, type CodeInterfaceAsset } from "../lib/code-interfaces";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { classDisplayNameForGraphPath, classIdForGraphPath, type CodeGraphCompileClass } from "./script-compiler";
 
@@ -56,71 +53,6 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
    * compiled documents' own class names (from their sources) replace their saved ones.
    */
   parentCatalog?: CodeParentCatalog;
-}
-
-/**
- * What an `extends` name can resolve to: the project's Code classes by class name, and its graph Classes; and with
- * its Enums and Structures, what a field or parameter annotation can name (`CodeTypeNames`).
- */
-export interface CodeParentCatalog extends CodeTypeNames {
-  /** Code classes by the name their source declares (their saved `codeClassName`), each asset's class id and path. */
-  codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string; path: string }>>;
-  /** Class ids of graph Classes, which a Code class cannot extend. */
-  graphClasses: ReadonlySet<string>;
-  /** The Script Interfaces `implements` may name, with their functions (`codeInterfaceCatalog`). */
-  interfaces?: readonly CodeInterfaceAsset[];
-  /** Each class's own functions by the names Code calls them (camelCase; a Code class's method names), from its header. */
-  classFunctions?: ReadonlyMap<string, readonly string[]>;
-}
-
-/** The catalog of `assets` (the project's and its enabled plugins'), from their headers alone. */
-export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodeParentCatalog {
-  const codeClasses = new Map<string, Array<{ classId: string; path: string }>>();
-  const graphClasses = new Set<string>();
-  const enums = new Map<string, string[]>();
-  const structures = new Map<string, string[]>();
-  for (const asset of assets) {
-    if (asset.header.type === "Class") graphClasses.add(classIdFromClassAsset(asset));
-    const named = asset.header.type === "Enum" ? enums : asset.header.type === "Structure" ? structures : null;
-    if (named && asset.header.guid) named.set(asset.header.name, [...named.get(asset.header.name) ?? [], asset.header.guid]);
-    if (asset.header.type !== "Code") continue;
-    const classId = classIdFromClassAsset(asset);
-    const saved = asset.header.payload?.codeClassName;
-    const name = typeof saved === "string" && saved ? saved : classId;
-    const list = codeClasses.get(name) ?? [];
-    list.push({ classId, path: asset.path ?? classId });
-    codeClasses.set(name, list);
-  }
-  const classFunctions = new Map<string, string[]>();
-  for (const asset of assets) {
-    const payload = asset.header.payload;
-    if (asset.header.type === "Class" && Array.isArray(payload?.functions)) {
-      classFunctions.set(classIdFromClassAsset(asset), payload.functions.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [camelCaseName((fn as { name: string }).name)] : []));
-    } else if (asset.header.type === "Code" && Array.isArray(payload?.codeMethods)) {
-      classFunctions.set(classIdFromClassAsset(asset), payload.codeMethods.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [(fn as { name: string }).name] : []));
-    }
-  }
-  return { codeClasses, graphClasses, enums, structures, interfaces: codeInterfaceCatalog(assets), classFunctions };
-}
-
-/** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
-function isEngineClassName(name: string): boolean {
-  return ENGINE_CODE_BASE_CLASSES.includes(name) || engineParentOf(name) !== undefined || name === "Object";
-}
-
-/**
- * The parent class id `extends <name>` resolves to for the Code class `self`: an engine base by its id, or the one
- * Code class whose source declares `name`. An unknown, ambiguous or graph Class name is an error.
- */
-export function resolveCodeParent(name: string, catalog: CodeParentCatalog, self: string): { parentClassId: string } | { error: string } {
-  if (isEngineClassName(name)) return { parentClassId: name };
-  const matches = (catalog.codeClasses.get(name) ?? []).filter((entry) => entry.classId !== self);
-  if (matches.length === 1) return { parentClassId: matches[0]!.classId };
-  if (matches.length > 1) {
-    return { error: `${name} is ambiguous: ${matches.map((entry) => entry.path).sort().join(" and ")} both declare it. Rename one of the classes.` };
-  }
-  if (catalog.graphClasses.has(name)) return { error: `A Code class cannot extend the graph Class ${name}.` };
-  return { error: `Unknown parent ${name}.` };
 }
 
 /** The 1-based line and column of `offset` in `source`. */
@@ -341,49 +273,14 @@ export async function compileCodeDocuments(
   return compileCodeDocumentsWith(await loadCodeTools(), documents, options);
 }
 
-/** The engine base at the root of `parentClassId`'s ancestry. */
-export function codeRootClass(parentClassId: string, parentOf?: (classId: string) => string | null | undefined): string {
-  const ancestry = walkAncestry(parentClassId, (id) => parentOf?.(id) ?? engineParentOf(id) ?? null);
-  return ancestry.find((id) => engineParentOf(id) !== undefined) ?? "Object";
-}
-
-/**
- * What a saved Code asset's header holds, reading its source with the tools (loaded on first use): its parent
- * (`extends` resolved against `assets`: the engine base or Code class it names; the name itself when it resolves
- * to nothing, `previousParent` without one), its `codeHeaderMeta` with the class name its source declares
- * (`codeClassName`, by which other Code classes extend it), and for a Debug Command that defines `run` the console
- * command it registers (`codeConsoleCommand`: its `static debugCommand` and `run`'s parameters).
- */
+/** A saved Code asset's header (`codeHeaderWith`), loading the Code tools on first use. */
 export async function codeHeaderForSave(
   payload: unknown,
   previousParent: string | null | undefined,
   assets: readonly ClassAssetRef[] = [],
   classId = "",
-): Promise<{ parentClass: string; meta: CodeHeaderMeta & { codeClassName?: string }; consoleCommand?: ConsoleCommandMetadata }> {
-  const tools = await loadCodeTools();
-  const fallback = previousParent?.trim() || "Object";
-  const analysis = tools.analyze(normalizeCodeAsset(payload).source, fallback);
-  const named = analysis.extendsName ? resolveCodeParent(analysis.extendsName, codeParentCatalog(assets), classId) : null;
-  const parent = !named ? fallback : "parentClassId" in named ? named.parentClassId : analysis.extendsName;
-  const parentOf = classParentLookup(assets);
-  // Its interfaces, and those its Code parents' saved headers list, whose functions its methods implement.
-  const interfaceCatalog = codeInterfaceCatalog(assets);
-  const declared = analysis.implementsNames.flatMap((written) => {
-    const resolved = resolveCodeInterface(written.name, interfaceCatalog);
-    return "iface" in resolved ? [resolved.iface] : [];
-  });
-  const headers = new Map(assets.filter((asset) => asset.header.type === "Code").map((asset) => [classIdFromClassAsset(asset), asset.header.payload]));
-  const inherited = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).flatMap((id) => {
-    const listed = headers.get(id)?.interfaces;
-    return Array.isArray(listed) ? listed.flatMap((entry) => interfaceCatalog.filter((iface) => iface.guid === (entry as { assetGuid?: unknown }).assetGuid)) : [];
-  });
-  const meta = {
-    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf), codeParentCatalog(assets), { declared, inherited }),
-    ...(analysis.className ? { codeClassName: analysis.className } : {}),
-  };
-  const isCommand = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).includes("DebugCommand");
-  const consoleCommand = isCommand && classId ? codeConsoleCommand(classId, analysis) : undefined;
-  return consoleCommand ? { parentClass: parent, meta, consoleCommand } : { parentClass: parent, meta };
+): Promise<CodeHeader> {
+  return codeHeaderWith(await loadCodeTools(), payload, previousParent, assets, classId);
 }
 
 /**

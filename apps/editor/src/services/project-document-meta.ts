@@ -47,6 +47,26 @@ import { isCarriedChunk } from "@haptic/assets/hasset";
 import { materialHeaderMeta } from "../lib/material-asset-filters";
 import { EMBEDDED_SCRIPT_HEADER_META, embeddedScriptHeaderMeta } from "../lib/embedded-script-header";
 import { asEnumAsset, asStructureAsset } from "../lib/type-asset-payload";
+import { latentFunctionKey } from "@haptic/scripting";
+
+/** What a graph Class's header reads beyond its own graph (`classHeaderContextForSave`). */
+export interface ClassHeaderContext {
+  /** The Class's class id. */
+  classId: string;
+  /** The latent functions of the project (`latentFunctionKey`), the Class's own included. */
+  latentFunctions: ReadonlySet<string>;
+}
+
+/** `graph` with each of its own functions that waits marked `async`, as a Code class's `async` method is. */
+function withLatentFunctionsMarked(graph: SerializedGraph, context: ClassHeaderContext): SerializedGraph {
+  if (!graph.members?.some((member) => member.kind === "function" && context.latentFunctions.has(latentFunctionKey(context.classId, member.name)))) return graph;
+  return {
+    ...graph,
+    members: graph.members.map((member) => member.kind === "function" && context.latentFunctions.has(latentFunctionKey(context.classId, member.name))
+      ? { ...member, async: true }
+      : member),
+  };
+}
 
 export function headerMetaForSave(
   type: string,
@@ -55,6 +75,7 @@ export function headerMetaForSave(
     | SerializedSceneLayer
     | SerializedGraph
     | Record<string, unknown>,
+  classContext?: ClassHeaderContext,
 ): Record<string, unknown> | undefined {
   // Sheets render indexed values without loading one document per visible row.
   // This header snapshot is always derived from the body being saved.
@@ -96,8 +117,10 @@ export function headerMetaForSave(
   // Closed Prefabs sync placed instances and place new ones from the header alone.
   if (type === "Prefab") return { ...normalizePrefab(content) };
   if (type === "Class") {
+    // A function that waits returns a Promise to Code, which `async` tells it (`codeIdeGraphClasses`).
+    const graph = classContext ? withLatentFunctionsMarked(content as SerializedGraph, classContext) : content;
     return classHeaderMeta(
-      content as {
+      graph as {
         members?: Array<{
           id?: string;
           kind: string;

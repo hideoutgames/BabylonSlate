@@ -125,10 +125,12 @@ export function useGraphPanelCatalogs() {
   );
   const materialDocuments = useOpenDocumentsOfKinds(MATERIAL_DOCUMENT_KINDS);
 
-  const parentOf = useMemo(() => {
+  // The registry keeps its list while the catalog is unchanged, so derivations keyed on it (an open Code tab's header) hold.
+  const assets = useMemo(() => {
     void registryEpoch;
-    return classParentLookup(assetRegistry?.list() ?? []);
+    return assetRegistry?.list() ?? [];
   }, [assetRegistry, registryEpoch]);
+  const parentOf = useMemo(() => classParentLookup(assets), [assets]);
   // Header-derived parts follow the registry; an edit lays the open tabs over them.
   const classGraphs = useClassGraphsWithEngineBases();
   // Scene Layer Scripts join as `SceneLayer:<guid>` classes: a reference to the layer reaches their members.
@@ -150,8 +152,9 @@ export function useGraphPanelCatalogs() {
       openDocuments: classDocuments,
       parentOf,
       classIdForPath: classIdForGraphPath,
+      assets,
     }),
-    [classDocuments, functionLibraryHeaders, parentOf],
+    [assets, classDocuments, functionLibraryHeaders, parentOf],
   );
   // Subsystems read only which Classes are open, never their content.
   const openGraphPaths = classDocuments

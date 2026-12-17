@@ -19,6 +19,8 @@ import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
 import { codeNodeApi } from "./code-api";
 import { CODE_API_CLASS_GENERICS } from "./code-api-class-generics";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { classHeaderContextForSave } from "../services/class-header-latency";
+import { headerMetaForSave } from "../services/project-document-meta";
 import { compileGraphDocument } from "../services/script-compiler";
 import { docsCodeBlock } from "../testing/code-docs-examples";
 
@@ -487,16 +489,16 @@ describe("the engine object stays the engine's", () => {
  * Type-checks Code sources (`assets/<Name>.ts`) against the `haptic.d.ts` an IDE gets for them and the graph Class
  * `Door` (its saved header), with the `tsconfig.json` Haptic writes; the problems' messages.
  */
+/** The graph Class Door's saved header (`headerMetaForSave`). */
+function doorHeader(): Record<string, unknown> {
+  return headerMetaForSave("Class", DOOR, classHeaderContextForSave("Door", DOOR, "Actor"))!;
+}
+
 function typeCheck(sources: Record<string, string>): string[] {
   const dir = mkdtempSync(path.join(tmpdir(), "haptic-other-objects-"));
   mkdirSync(path.join(dir, "assets"));
-  const door = { path: "assets/Door.class.hasset", header: { type: "Class", name: "Door", parentClass: "Actor", payload: {
-    functions: [
-      { id: "fn-open", name: "Open By", pins: OPEN_PINS },
-      { id: "fn-slow", name: "Open Slowly", pins: SLOW_PINS },
-    ],
-    variables: [{ id: "v-open", name: "Is Open", typeId: "bool" }],
-  } } };
+  // Door's header as a save writes it.
+  const door = { path: "assets/Door.class.hasset", header: { type: "Class", name: "Door", parentClass: "Actor", payload: doorHeader() } };
   const code = Object.keys(sources).map((name) => ({ path: `assets/${name}.code.hasset`, header: { type: "Code", name, parentClass: "Actor" } }));
   writeFileSync(path.join(dir, "haptic.d.ts"), hapticDts(codeIdeTypesInput([...code, door], scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
   for (const [name, text] of Object.entries(sources)) writeFileSync(path.join(dir, "assets", `${name}.ts`), text);
@@ -527,6 +529,23 @@ describe("other objects in Code's IDE types", () => {
     expect(typeCheck({ Minion: MINION.source, Spawner: spawner.replace("m.hurt(1)", "m.heal(1)").replace("door.isOpen", "door.isShut") })).toEqual([
       "Property 'heal' does not exist on type 'Minion'.",
       "Property 'isShut' does not exist on type 'Door'.",
+    ]);
+  }, 60_000);
+
+  it("declares a graph function that waits as returning a Promise, as calling it from Code does", () => {
+    // The saved header marks the function with a Delay as waiting, and only that one.
+    expect((doorHeader().functions as Array<{ name: string; async?: boolean }>).map((fn) => [fn.name, fn.async === true]))
+      .toEqual([["Open By", false], ["Open Slowly", true]]);
+    const opener = (body: string) => `export default class Opener extends Actor {
+  override async beginPlay() {
+    const door = Engine.Casting.castToObject(Engine.Actor.getActorOfClass(Door), Door);
+    ${body}
+  }
+}
+`;
+    expect(typeCheck({ Opener: opener("const total: number = door.openBy(90);\n    const done: string = await door.openSlowly(1);\n    void total; void done;") })).toEqual([]);
+    expect(typeCheck({ Opener: opener("const done: string = door.openSlowly(1);\n    void done;") })).toEqual([
+      "Type 'Promise<string>' is not assignable to type 'string'.",
     ]);
   }, 60_000);
 });

@@ -29,7 +29,8 @@ import { codeNodeApi } from "./code-api";
 import { engineClassDisplayName } from "./code-members";
 import type { GlobalEventCatalogEntry } from "./global-event-catalog";
 import { typeScriptStripperFor } from "./typescript-strip";
-import { codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeParentCatalog } from "./code-header";
 import { compileGraphDocument } from "../services/script-compiler";
 
 type CodeDoc = { name: string; parent: string; source: string };

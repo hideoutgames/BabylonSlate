@@ -11,6 +11,7 @@ import { admitOwnerWrites, guardProjectStorage, ProjectWriteAdmission, withExclu
 import { guardProjectAssetRegistry } from "./project-authoring-ports";
 import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import { generateExtensionAssets } from "../lib/extension-generated-assets";
+import { classHeaderContextForSave } from "./class-header-latency";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -2180,7 +2181,9 @@ export class ProjectService {
         // The references its source names: what stands in for the `.ts` while it is missing (`CODE_REFERENCES_META`).
         headerMeta: codeSave && code
           ? { ...codeSave.meta, [CODE_REFERENCES_META]: codeAssetReferences(code.source) }
-          : headerMetaForSave(type, content),
+          : headerMetaForSave(type, content, type === "Class"
+            ? classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, this.assetRegistry?.list())
+            : undefined),
         dependencyMetadata: {
           // A Code asset's stored dependencies leave out its source's references: the registry indexes those from
           // its `.ts` (`codeHeaderWithSourceReferences`), so a reference dropped outside the editor never takes the
