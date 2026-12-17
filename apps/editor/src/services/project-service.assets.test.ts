@@ -11,6 +11,8 @@ import {
   SCENE_SCHEMA_VERSION,
   TIMELINE_CLIPS_META,
   createTimelineClip,
+  createDefaultSceneLayer,
+  createDefaultTimelineClipAsset,
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
@@ -36,7 +38,7 @@ import {
   AssetRegistry,
 } from "@haptic/assets";
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
-import { collectHeaderReachability } from "@haptic/exporter";
+import { collectExportReachability, collectHeaderReachability } from "@haptic/exporter";
 import { assetsFromIndexed } from "./export-game";
 import { buildFloatDdsCubeFixture, buildRadianceHdrFixture } from "@haptic/test-kit/environment-fixtures";
 import {
@@ -62,6 +64,8 @@ import { runProjectScene } from "../testing/run-project-scene";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { collectAudioReverbFlushScenes, createAudioReverbBakeController } from "../lib/audio-reverb-bake";
 import { loadExportDocuments } from "./export-game-inputs";
+import { buildAssetReferenceGraph } from "../lib/asset-reference-graph";
+import { assetDependenciesIncludingOpenDocuments } from "../lib/asset-header-dependencies";
 import { pauseTextureEncodes, textureEncodeQueue } from "../testing/texture-encode-queue";
 
 const DEFAULT_3D_CLASS_FILE = `assets/${MANNEQUIN_CLASS_FILE}`;
@@ -1662,6 +1666,82 @@ describe("project documents as .hasset", () => {
     expect(service.sessionDiagnostics.filter((line) => line.includes("assets/Copies/main.scene.hasset"))).toEqual([
       `assets/Copies/main.scene.hasset is hidden: it has the same asset id as ${MAIN_SCENE_FILE}. Remove the copy or import it again to give it its own id.`,
     ]);
+  });
+
+  it("tracks an asset set only by a Timeline key: Show References, the delete warning and the export closure", async () => {
+    const { service } = await scaffolded();
+    const registry = service.registry!;
+    const keys = { scene: "scene-key", layer: "layer-key", clipAsset: "clip-asset-key", event: "event-key" };
+    for (const guid of Object.values(keys)) {
+      await registry.createAsset("project", `${guid}.material.hasset`, { type: "Material", name: guid, guid, version: 1, dependencies: [], chunks: [], payload: {} });
+    }
+    const track = (guid: string) => ({
+      id: "skin", target: { kind: "component" as const, componentId: "mesh", property: "materialGuid" }, valueType: "asset" as const,
+      keys: [{ id: "k1", Time: 1, Value: guid, Interpolation: "constant" as const, ArriveTangent: 0, LeaveTangent: 0 }],
+    });
+    const eventTracks = [{
+      id: "events", name: "On Swap", inputs: [{ name: "Skin", typeId: "asset", typeClassId: "Material", direction: "in" as const }],
+      keys: [{ id: "e1", time: 1, values: { Skin: keys.event } }],
+    }];
+    const clip = (guid: string, events = false) => ({
+      ...createTimelineClip("swap", "Swap"), objects: [{ id: "door", actorId: "door", tracks: [track(guid)] }], eventTracks: events ? eventTracks : [],
+    });
+    await service.saveDocument("scene-layer", "assets/Hud.scenelayer.hasset", { ...createDefaultSceneLayer(), timelineClips: [clip(keys.layer)] });
+    await service.saveDocument("timeline-clip-3d", "assets/Swing.timelineclip3d.hasset", {
+      ...createDefaultTimelineClipAsset("story"), proxies: [{ id: "door", name: "Door", represents: "actor", classId: "engine:Actor", tracks: [track(keys.clipAsset)] }],
+    });
+    const layerGuid = service.guidForPath("assets/Hud.scenelayer.hasset")!;
+    const clipAssetGuid = service.guidForPath("assets/Swing.timelineclip3d.hasset")!;
+    const scene = (await service.loadDocument("scene", MAIN_SCENE_FILE)) as SerializedScene;
+    await service.saveDocument("scene", MAIN_SCENE_FILE, {
+      ...scene, settings: { ...scene.settings, sceneLayers: [{ assetGuid: layerGuid, enabled: true }] }, timelineClips: [clip(keys.scene, true)],
+    });
+    const sceneGuid = service.guidForPath(MAIN_SCENE_FILE)!;
+    const owners = { [keys.scene]: sceneGuid, [keys.event]: sceneGuid, [keys.layer]: layerGuid, [keys.clipAsset]: clipAssetGuid };
+    const assets = registry.list();
+
+    // Show References.
+    for (const [key, owner] of Object.entries(owners)) {
+      expect(buildAssetReferenceGraph(key, assets, []).edges.map(({ source, target }) => [source, target]), key).toContainEqual([owner, key]);
+    }
+    // The delete warning lists the assets whose dependencies include the deleted one.
+    const dependencies = assetDependenciesIncludingOpenDocuments(assets, []);
+    for (const [key, owner] of Object.entries(owners)) expect(dependencies.get(owner), key).toContain(key);
+    // The exported game ships each; the clip asset is reached as a Create Timeline Clip node reaches it.
+    const exported = collectExportReachability({
+      startupSceneGuid: sceneGuid, pluginEnabledGuids: new Set(), parentOf: () => "Actor",
+      assets: assetsFromIndexed(assets).map((entry) => entry.guid === sceneGuid ? { ...entry, dependencies: [...entry.dependencies, clipAssetGuid] } : entry),
+      sceneByGuid: () => null, graphByGuid: () => null,
+    });
+    expect(exported.ok && exported.value.guids).toEqual(expect.arrayContaining(Object.values(keys)));
+  });
+
+  it("opens a project holding unreadable asset files, reports each by path and reason, and leaves them as they are", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("Assets.hproject");
+    await installMinimalProject(storage);
+    const pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a\nsize 12345\n";
+    await storage.writeBinary("assets/Broken.material.hasset", new TextEncoder().encode(pointer));
+    // The only scene, emptied by a crash, and not in the manifest's list: opening must not scaffold a new scene over it.
+    await storage.writeBinary(MAIN_SCENE_FILE, new Uint8Array());
+    const manifest = JSON.parse(await storage.readText("project.json")) as Record<string, unknown>;
+    await storage.writeText("project.json", JSON.stringify({ ...manifest, scenes: [] }));
+    const service = new ProjectService(storage);
+
+    const loaded = await service.loadCurrentProject();
+    await service.saveUnsavedAssets();
+    await service.saveProject(loaded.document, new DocumentService().buildLayouts());
+    await service.remountRegistry();
+
+    expect(service.registry!.getByPath(MAIN_CLASS_FILE)).toBeDefined();
+    expect(service.registry!.getByPath("assets/Broken.material.hasset")).toBeUndefined();
+    // Each once, though the catalog was scanned again.
+    expect(service.sessionDiagnostics.filter((line) => line.includes("cannot be read")).sort()).toEqual([
+      "assets/Broken.material.hasset is hidden: it cannot be read (this file is a Git LFS pointer; fetch LFS files). Fix or replace the file; the editor leaves it as it is.",
+      `${MAIN_SCENE_FILE} is hidden: it cannot be read (the file is empty). Fix or replace the file; the editor leaves it as it is.`,
+    ]);
+    expect(await storage.readText("assets/Broken.material.hasset")).toBe(pointer);
+    expect((await storage.readBinary(MAIN_SCENE_FILE)).byteLength).toBe(0);
   });
 
   it("writes a Scene navmesh extra chunk without regenerating at Play", async () => {
