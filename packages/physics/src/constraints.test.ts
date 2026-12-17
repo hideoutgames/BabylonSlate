@@ -5,30 +5,39 @@ import { SoftwarePhysicsBackend } from "./software-backend";
 import { parseConstraintProperties } from "./component-props";
 import type { PhysicsBackend } from "./backend";
 import type { ConstraintDesc, PhysicsTransform } from "./types";
+import { UNITS_PER_METRE } from "@haptic/core";
+
+/** Lengths below are written in metres and scaled to world units (centimetres). */
+const M = UNITS_PER_METRE;
 
 const pose = (x = 0, y = 0, angle = 0): PhysicsTransform => ({
-  position: { x, y, z: 0 }, rotation: { x: 0, y: 0, z: Math.sin(angle / 2), w: Math.cos(angle / 2) },
+  position: { x: x * M, y: y * M, z: 0 }, rotation: { x: 0, y: 0, z: Math.sin(angle / 2), w: Math.cos(angle / 2) },
 });
 const angleOf = (backend: PhysicsBackend, id = "arm") => {
   const q = backend.getBodyTransform(id)!.rotation;
   return 2 * Math.atan2(q.z, q.w);
 };
-const base = { id: "joint", bodyAId: "anchor", bodyBId: "arm", anchorA: { x: 0, y: 0, z: 0 }, anchorB: { x: -1, y: 0, z: 0 } };
+const base = { id: "joint", bodyAId: "anchor", bodyBId: "arm", anchorA: { x: 0, y: 0, z: 0 }, anchorB: { x: -M, y: 0, z: 0 } };
+/** The body's position in metres. */
+const at = (backend: PhysicsBackend, id = "arm") => {
+  const p = backend.getBodyTransform(id)!.position;
+  return { x: p.x / M, y: p.y / M, z: p.z / M };
+};
 function body(backend: PhysicsBackend, id: string, motionType: "static" | "dynamic", transform = pose()) {
   backend.createBody({ id, actorId: id, motionType, transform, mass: 1, linearDamping: 0.1, angularDamping: 0.3, gravityScale: 1 });
   backend.createCollider({ id: `${id}:shape`, bodyId: id,
     // A two-metre rod gives the one-metre hinge lever physically representative inertia.
     shape: id === "arm"
-      ? backend.kind === "3d" ? { kind: "capsule", radius: 0.15, halfHeight: 0.85 } : { kind: "capsule2d", radius: 0.15, halfHeight: 0.85 }
-      : backend.kind === "3d" ? { kind: "sphere", radius: 0.1 } : { kind: "circle", radius: 0.1 },
+      ? backend.kind === "3d" ? { kind: "capsule", radius: 0.15 * M, halfHeight: 0.85 * M } : { kind: "capsule2d", radius: 0.15 * M, halfHeight: 0.85 * M }
+      : backend.kind === "3d" ? { kind: "sphere", radius: 0.1 * M } : { kind: "circle", radius: 0.1 * M },
     rotation: pose(0, 0, -Math.PI / 2).rotation,
     friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
 }
 function step(backend: PhysicsBackend, count = 120) { for (let i = 0; i < count; i++) backend.step(1 / 60); }
 
 describe.each([
-  { name: "Havok", create: () => HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } }) },
-  { name: "Rapier", create: () => Rapier2DPhysicsBackend.create({ kind: "2d", gravity: { x: 0, y: -9.81, z: 0 } }) },
+  { name: "Havok", create: () => HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } }) },
+  { name: "Rapier", create: () => Rapier2DPhysicsBackend.create({ kind: "2d", gravity: { x: 0, y: -9.81 * M, z: 0 } }) },
 ])("$name native constraints", ({ create }) => {
   it("holds a rotated fixed joint, survives edits and teleport, and releases when destroyed", async () => {
     const backend = await create();
@@ -36,21 +45,21 @@ describe.each([
       body(backend, "anchor", "static");
       body(backend, "arm", "dynamic", pose(0, 1, Math.PI / 2));
       backend.createConstraint({ ...base, kind: "fixed", frameA: pose(0, 0, Math.PI / 2).rotation });
-      backend.addImpulse("arm", { x: 6, y: 3, z: 0 });
+      backend.addImpulse("arm", { x: 6 * M, y: 3 * M, z: 0 });
       step(backend);
-      expect(backend.getBodyTransform("arm")!.position.x).toBeCloseTo(0, 1);
-      expect(backend.getBodyTransform("arm")!.position.y).toBeCloseTo(1, 1);
+      expect(at(backend).x).toBeCloseTo(0, 1);
+      expect(at(backend).y).toBeCloseTo(1, 1);
       expect(angleOf(backend)).toBeCloseTo(Math.PI / 2, 1);
       backend.createCollider({ id: "arm:shape", bodyId: "arm",
-        shape: backend.kind === "3d" ? { kind: "sphere", radius: 0.2 } : { kind: "circle", radius: 0.2 },
+        shape: backend.kind === "3d" ? { kind: "sphere", radius: 0.2 * M } : { kind: "circle", radius: 0.2 * M },
         friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
       backend.teleportBody("arm", pose(5, 4, Math.PI / 2), { velocity: "reset" });
       step(backend);
-      expect(backend.getBodyTransform("arm")!.position.y).toBeCloseTo(1, 1);
+      expect(at(backend).y).toBeCloseTo(1, 1);
       backend.destroyConstraint("joint");
       step(backend, 30);
       // The released replacement sphere can settle on the static anchor at y=0.3.
-      expect(backend.getBodyTransform("arm")!.position.y).toBeLessThan(0.5);
+      expect(at(backend).y).toBeLessThan(0.5);
     } finally { backend.dispose(); }
   });
 
@@ -65,7 +74,7 @@ describe.each([
       expect(Math.abs(angleOf(backend))).toBeGreaterThan(0.2);
       backend.createConstraint({ ...base, kind: "ballSocket" });
       step(backend, 45);
-      expect(backend.getBodyTransform("arm")!.position.y).toBeLessThan(-0.65);
+      expect(at(backend).y).toBeLessThan(-0.65);
     } finally { backend.dispose(); }
   });
 
@@ -77,13 +86,13 @@ describe.each([
       backend.createConstraint({ ...base, kind: "fixed" });
       expect(() => backend.createConstraint({ ...base, kind: "fixed", bodyBId: "missing" })).toThrow();
       expect(() => backend.createConstraint({ ...base, kind: "hinge", axisA: { x: 0, y: 0, z: 0 }, axisB: { x: 0, y: 0, z: 1 } })).toThrow();
-      backend.addImpulse("arm", { x: 0, y: 8, z: 0 });
+      backend.addImpulse("arm", { x: 0, y: 8 * M, z: 0 });
       step(backend);
-      expect(backend.getBodyTransform("arm")!.position.y).toBeCloseTo(0, 1);
+      expect(at(backend).y).toBeCloseTo(0, 1);
       backend.destroyBody("anchor");
       body(backend, "anchor", "static", pose(10));
       step(backend, 30);
-      expect(backend.getBodyTransform("arm")!.position.y).toBeLessThan(-1);
+      expect(at(backend).y).toBeLessThan(-1);
       backend.destroyConstraint("joint");
     } finally { backend.dispose(); }
   });
@@ -106,7 +115,7 @@ describe.each([
 });
 
 it("Havok bounds a ball joint and enforces exact anchor distance after transactional allocation failure", async () => {
-  const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } });
+  const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
   try {
     body(backend, "anchor", "static");
     body(backend, "arm", "dynamic", pose(1));
@@ -121,14 +130,14 @@ it("Havok bounds a ball joint and enforces exact anchor distance after transacti
       original(...args);
       throw new Error("injected native setup failure");
     });
-    expect(() => backend.createConstraint({ ...base, kind: "distance", distance: 3 })).toThrow("injected");
+    expect(() => backend.createConstraint({ ...base, kind: "distance", distance: 3 * M })).toThrow("injected");
     fail.mockRestore();
     step(backend);
     expect(Math.abs(angleOf(backend))).toBeLessThan(0.32);
-    backend.createConstraint({ ...base, kind: "distance", anchorB: { x: 0, y: 0, z: 0 }, distance: 2 });
+    backend.createConstraint({ ...base, kind: "distance", anchorB: { x: 0, y: 0, z: 0 }, distance: 2 * M });
     backend.teleportBody("arm", pose(6), { velocity: "reset" });
     step(backend);
-    const p = backend.getBodyTransform("arm")!.position;
+    const p = at(backend);
     expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(2, 1);
   } finally { backend.dispose(); }
 });

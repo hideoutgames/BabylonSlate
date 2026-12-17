@@ -1,5 +1,6 @@
 import type {
   HavokPhysicsWithBindings,
+  HP_BodyId,
   HP_ConstraintId,
   HP_ShapeId,
   HP_WorldId,
@@ -29,6 +30,7 @@ import type {
   TeleportOptions,
   Vec3,
 } from "./types";
+import { NO_AXIS_LOCKS, sameAxisLocks } from "./types";
 import {
   copyColliderDesc,
   identityColliderPose,
@@ -41,7 +43,7 @@ import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { loadHavokModule } from "./havok-loader";
 import { multiplyQuat, rotateQuatVec } from "./collider-bake";
 import { copyConstraintDesc } from "./constraint-validation";
-import { createHavokConstraint, disposeHavokConstraint } from "./havok-constraints";
+import { createHavokAxisLock, createHavokConstraint, disposeHavokConstraint } from "./havok-constraints";
 import {
   colliderShapes,
   createHavokShape,
@@ -59,6 +61,10 @@ import {
   conjugateQuat,
   NULL_SHAPE_ID,
   readBodyBufferTransform,
+  fromHavokLength,
+  fromHavokPoint,
+  toHavokLength,
+  toHavokPoint,
   toHavokQuat,
   toHavokVec3,
   vec3Cross,
@@ -116,6 +122,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   private readonly colliders = new Map<string, ColliderRecord>();
   private readonly collidersByOwner = new Map<string, Set<ColliderRecord>>();
   private readonly triggerColliders = new Set<ColliderRecord>();
+  /** Colliders that block nothing (collide mask 0), opened to every query by `HavokQueries`. */
+  private readonly queryHiddenColliders = new Set<ColliderRecord>();
   private readonly constraints = new Map<string, { desc: ConstraintDesc; jointId: HP_ConstraintId }>();
   private readonly bodyIdByHpId = new Map<number, string>();
   /** A kinematic target normalized in place before writing to Havok. */
@@ -148,6 +156,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       bodyIdByHpId: this.bodyIdByHpId,
       collidersByOwner: this.collidersByOwner,
       triggerColliders: this.triggerColliders,
+      queryHiddenColliders: this.queryHiddenColliders,
       isDisposed: () => this.disposed,
       assertUsable: () => this.assertUsable(),
     });
@@ -182,11 +191,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const havok = await loadHavokModule(options.havokWasmUrl);
     const worldId = checkedValue(havok, havok.HP_World_Create(), "world creation");
     try {
-      checked(havok, havok.HP_World_SetGravity(worldId, toHavokVec3(options.gravity)), "world gravity");
+      checked(havok, havok.HP_World_SetGravity(worldId, toHavokPoint(options.gravity)), "world gravity");
       const fixedStep = options.fixedStepSeconds !== undefined && options.fixedStepSeconds > 0
         ? Math.min(options.fixedStepSeconds, MAX_STEP_SECONDS) : DEFAULT_FIXED_STEP_SECONDS;
       checked(havok, havok.HP_World_SetIdealStepTime(worldId, fixedStep), "world ideal step time");
-      checked(havok, havok.HP_World_SetSpeedLimit(worldId, HAVOK_MAX_LINEAR_SPEED, HAVOK_MAX_ANGULAR_SPEED), "world speed limit");
+      checked(havok, havok.HP_World_SetSpeedLimit(worldId, toHavokLength(HAVOK_MAX_LINEAR_SPEED), HAVOK_MAX_ANGULAR_SPEED), "world speed limit");
       return new HavokPhysicsBackend(havok, worldId, fixedStep);
     } catch (error) {
       havok.HP_World_Release(worldId);
@@ -215,6 +224,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.disposed = true;
     this.queries.dispose();
     this.characterControllers.dispose();
+    for (const record of this.bodies.values()) this.releaseAxisLock(record);
     for (const record of this.constraints.values()) {
       disposeHavokConstraint(this.havok, record.jointId);
     }
@@ -228,6 +238,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.bodiesByActor.clear();
     this.collidersByOwner.clear();
     this.triggerColliders.clear();
+    this.queryHiddenColliders.clear();
     this.failedBodies.clear();
     this.bodyIdByHpId.clear();
     this.contacts.clear();
@@ -236,7 +247,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
 
   setGravity(gravity: Vec3): void {
     if (this.disposed) return;
-    checked(this.havok, this.havok.HP_World_SetGravity(this.worldId, toHavokVec3(gravity)), "world gravity");
+    checked(this.havok, this.havok.HP_World_SetGravity(this.worldId, toHavokPoint(gravity)), "world gravity");
   }
 
   createBody(desc: RigidBodyDesc): void {
@@ -256,7 +267,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       checked(
         this.havok,
         this.havok.HP_Body_SetQTransform(hpBodyId, [
-          toHavokVec3(transform.position),
+          toHavokPoint(transform.position),
           toHavokQuat(transform.rotation),
         ]),
         "body initial transform",
@@ -299,6 +310,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       let owned = this.bodiesByActor.get(desc.actorId);
       if (!owned) this.bodiesByActor.set(desc.actorId, (owned = new Set()));
       owned.add(record);
+      this.applyAxisLocks(record);
     } catch (error) {
       if (addedToWorld) this.havok.HP_World_RemoveBody(this.worldId, hpBodyId);
       this.havok.HP_Body_Release(hpBodyId);
@@ -318,6 +330,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.contacts.retireTriggerPairs(record);
     for (const id of record.colliders.keys()) this.colliders.delete(id);
     this.characterControllers.destroyForBody(bodyId);
+    this.releaseAxisLock(record);
     this.disposeBodyRecord(record);
     this.bodies.delete(bodyId);
     this.activeMotionBodies.delete(record);
@@ -430,6 +443,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       throw error;
     }
     record.desc.transform = pose;
+    // A locked axis holds the teleported pose from now on.
+    if (record.axisLock) this.applyAxisLocks(record);
     this.markBodyAwake(record);
     // World membership refresh drops native pairs without emitting exits.
     this.contacts.refreshTriggerPairs(record);
@@ -446,9 +461,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     }
     const targetPos = this.targetQTransform[0];
     const targetRot = this.targetQTransform[1];
-    targetPos[0] = position.x;
-    targetPos[1] = position.y;
-    targetPos[2] = position.z;
+    targetPos[0] = toHavokLength(position.x);
+    targetPos[1] = toHavokLength(position.y);
+    targetPos[2] = toHavokLength(position.z);
     targetRot[0] = rotation.x;
     targetRot[1] = rotation.y;
     targetRot[2] = rotation.z;
@@ -488,9 +503,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const record = this.bodies.get(bodyId);
     if (!record) return false;
     const linear = checkedValue(this.havok, this.havok.HP_Body_GetLinearVelocity(record.hpBodyId), "read linear velocity");
-    out.x = linear[0];
-    out.y = linear[1];
-    out.z = linear[2];
+    out.x = fromHavokLength(linear[0]);
+    out.y = fromHavokLength(linear[1]);
+    out.z = fromHavokLength(linear[2]);
     return true;
   }
 
@@ -501,10 +516,10 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const linear = checkedValue(this.havok, this.havok.HP_Body_GetLinearVelocity(record.hpBodyId), "read linear velocity");
     const angular = checkedValue(this.havok, this.havok.HP_Body_GetAngularVelocity(record.hpBodyId), "read angular velocity");
     const massProps = checkedValue(this.havok, this.havok.HP_Body_GetMassProperties(record.hpBodyId), "read mass properties");
-    const com = massProps[0];
-    const offset = rotateQuatVec(transform.rotation, { x: com[0], y: com[1], z: com[2] });
+    const com = fromHavokPoint(massProps[0]);
+    const offset = rotateQuatVec(transform.rotation, com);
     return {
-      linear: { x: linear[0], y: linear[1], z: linear[2] },
+      linear: fromHavokPoint(linear),
       angular: { x: angular[0], y: angular[1], z: angular[2] },
       centerOfMass: {
         x: transform.position.x + offset.x,
@@ -534,9 +549,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (!record || record.desc.motionType !== "dynamic") return;
     const current = checkedValue(this.havok, this.havok.HP_Body_GetLinearVelocity(record.hpBodyId), "read linear velocity");
     const next: HavokVec3 = [current[0], current[1], current[2]];
-    if (typeof velocity.x === "number" && Number.isFinite(velocity.x)) next[0] = velocity.x;
-    if (typeof velocity.y === "number" && Number.isFinite(velocity.y)) next[1] = velocity.y;
-    if (typeof velocity.z === "number" && Number.isFinite(velocity.z)) next[2] = velocity.z;
+    if (typeof velocity.x === "number" && Number.isFinite(velocity.x)) next[0] = toHavokLength(velocity.x);
+    if (typeof velocity.y === "number" && Number.isFinite(velocity.y)) next[1] = toHavokLength(velocity.y);
+    if (typeof velocity.z === "number" && Number.isFinite(velocity.z)) next[2] = toHavokLength(velocity.z);
     checked(this.havok, this.havok.HP_Body_SetLinearVelocity(record.hpBodyId, next), "set linear velocity");
     this.markBodyAwake(record);
   }
@@ -545,20 +560,19 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const record = this.bodies.get(bodyId);
     if (!record || record.desc.motionType !== "dynamic") return;
     const massProps = checkedValue(this.havok, this.havok.HP_Body_GetMassProperties(record.hpBodyId), "read mass properties");
-    const com = massProps[0];
-    const offset = rotateQuatVec(record.pose.rotation, { x: com[0], y: com[1], z: com[2] });
-    const location: HavokVec3 = [
-      record.pose.position.x + offset.x,
-      record.pose.position.y + offset.y,
-      record.pose.position.z + offset.z,
-    ];
+    const offset = rotateQuatVec(record.pose.rotation, fromHavokPoint(massProps[0]));
+    const location: HavokVec3 = toHavokPoint({
+      x: record.pose.position.x + offset.x,
+      y: record.pose.position.y + offset.y,
+      z: record.pose.position.z + offset.z,
+    });
     checked(
       this.havok,
-      this.havok.HP_Body_ApplyImpulse(record.hpBodyId, location, [
-        impulse.x * strength,
-        impulse.y * strength,
-        impulse.z * strength,
-      ]),
+      this.havok.HP_Body_ApplyImpulse(record.hpBodyId, location, toHavokPoint({
+        x: impulse.x * strength,
+        y: impulse.y * strength,
+        z: impulse.z * strength,
+      })),
       "apply impulse",
     );
     this.markBodyAwake(record);
@@ -570,7 +584,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (![impulse.x, impulse.y, impulse.z, point.x, point.y, point.z].every(Number.isFinite)) return;
     checked(
       this.havok,
-      this.havok.HP_Body_ApplyImpulse(record.hpBodyId, toHavokVec3(point), toHavokVec3(impulse)),
+      this.havok.HP_Body_ApplyImpulse(record.hpBodyId, toHavokPoint(point), toHavokPoint(impulse)),
       "apply impulse at point",
     );
     this.markBodyAwake(record);
@@ -587,7 +601,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const mass = rawMass ?? record.desc.mass;
     if (mass <= 0) return null;
     const rotation = record.pose.rotation;
-    const centerOffset = rotateQuatVec(rotation, { x: com[0], y: com[1], z: com[2] });
+    const centerOffset = rotateQuatVec(rotation, fromHavokPoint(com));
     const center: Vec3 = {
       x: record.pose.position.x + centerOffset.x,
       y: record.pose.position.y + centerOffset.y,
@@ -602,11 +616,12 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const arm: Vec3 = { x: point.x - center.x, y: point.y - center.y, z: point.z - center.z };
     const worldTorque = vec3Cross(arm, impulse);
     const localTorque = rotateQuatVec(conjugateQuat(orientation), worldTorque);
-    // Havok reports principal inertia per unit mass; zero means a locked axis.
+    // Havok reports principal inertia per unit mass, in square metres; zero means a locked axis.
+    const unitInertia = (value: number) => fromHavokLength(fromHavokLength(value));
     const scaledLocal: Vec3 = {
-      x: inertia[0] > 0 ? localTorque.x / (mass * inertia[0]) : 0,
-      y: inertia[1] > 0 ? localTorque.y / (mass * inertia[1]) : 0,
-      z: inertia[2] > 0 ? localTorque.z / (mass * inertia[2]) : 0,
+      x: inertia[0] > 0 ? localTorque.x / (mass * unitInertia(inertia[0])) : 0,
+      y: inertia[1] > 0 ? localTorque.y / (mass * unitInertia(inertia[1])) : 0,
+      z: inertia[2] > 0 ? localTorque.z / (mass * unitInertia(inertia[2])) : 0,
     };
     const angular = rotateQuatVec(orientation, scaledLocal);
     return {
@@ -639,9 +654,50 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (typeof tuning.lockRotation === "boolean") {
       record.desc.lockRotation = tuning.lockRotation;
     }
+    const locksChanged = tuning.axisLocks !== undefined && !sameAxisLocks(tuning.axisLocks, record.desc.axisLocks);
+    if (tuning.axisLocks) record.desc.axisLocks = tuning.axisLocks;
     if (tuning.motionType) this.applyMotionType(record);
     this.applyBodyTuning(record);
+    if (locksChanged || tuning.motionType) this.applyAxisLocks(record);
     this.markBodyAwake(record);
+  }
+
+  /** A static body at the origin with no shape: the world end of every axis lock, while any body has one. */
+  private lockAnchor: HP_BodyId | null = null;
+  private lockedBodies = 0;
+
+  /** Rebuild the body's axis lock at its current pose: none unless it is dynamic and locks an axis. */
+  private applyAxisLocks(record: BodyRecord): void {
+    this.releaseAxisLock(record);
+    const locks = record.desc.axisLocks;
+    if (record.desc.motionType !== "dynamic" || !locks || sameAxisLocks(locks, NO_AXIS_LOCKS)) return;
+    const anchor = this.lockAnchor ?? this.createLockAnchor();
+    record.axisLock = createHavokAxisLock(this.havok, anchor, record.hpBodyId, record.pose, locks);
+    this.lockedBodies++;
+  }
+
+  private releaseAxisLock(record: BodyRecord): void {
+    if (!record.axisLock) return;
+    disposeHavokConstraint(this.havok, record.axisLock);
+    record.axisLock = null;
+    if (--this.lockedBodies > 0 || !this.lockAnchor) return;
+    this.havok.HP_World_RemoveBody(this.worldId, this.lockAnchor);
+    this.havok.HP_Body_Release(this.lockAnchor);
+    this.lockAnchor = null;
+  }
+
+  private createLockAnchor(): HP_BodyId {
+    const anchor = checkedValue(this.havok, this.havok.HP_Body_Create(), "axis lock anchor creation");
+    try {
+      checked(this.havok, this.havok.HP_Body_SetMotionType(anchor, havokMotionType(this.havok, "static")), "axis lock anchor motion type");
+      checked(this.havok, this.havok.HP_Body_SetQTransform(anchor, [[0, 0, 0], [0, 0, 0, 1]]), "axis lock anchor transform");
+      checked(this.havok, this.havok.HP_World_AddBody(this.worldId, anchor, false), "axis lock anchor world add");
+    } catch (error) {
+      this.havok.HP_Body_Release(anchor);
+      throw error;
+    }
+    this.lockAnchor = anchor;
+    return anchor;
   }
 
   createCollider(desc: ColliderDesc): void {
@@ -709,7 +765,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
             checked(
               this.havok,
               this.havok.HP_Shape_AddChild(container, shape, [
-                toHavokVec3(child.desc.translation!),
+                toHavokPoint(child.desc.translation!),
                 toHavokQuat(child.desc.rotation!),
                 [1, 1, 1],
               ]),
@@ -824,6 +880,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     collider.membershipMask = membershipMask;
     collider.collideMask = collideMask;
     collider.proxyCollideMask = proxyCollideMask;
+    if (collideMask === 0) this.queryHiddenColliders.add(collider);
+    else this.queryHiddenColliders.delete(collider);
     checked(havok, havok.HP_Shape_SetFilterInfo(shape, [membershipMask, collideMask]), "shape filter");
     if (!proxy) return;
     checked(havok, havok.HP_Shape_SetTrigger(proxy, true), "proxy trigger flag");
@@ -862,6 +920,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       checked(this.havok, this.havok.HP_World_Step(this.worldId, stepTime), "world step");
       this.syncSteppedBodyTransforms();
       this.contacts.drainNativeEvents();
+      for (const record of this.activeMotionBodies) {
+        if (record.desc.motionType !== "kinematic") continue;
+        this.touchingHpBodyId = Number(record.hpBodyId[0]);
+        this.queries.kinematicTouches(record, this.recordTouch);
+      }
     } finally {
       this.contacts.nativeStepEnded();
     }
@@ -907,6 +970,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   ): CharacterMovementResult | null {
     return this.characterControllers.moveCharacter(id, translation, dt, startPose);
   }
+
+  /** The kinematic body `kinematicTouches` is reporting for, and its callback (one per backend, no allocation). */
+  private touchingHpBodyId = 0;
+  private readonly recordTouch = (other: number, point: Vec3, normal: Vec3): void =>
+    this.contacts.recordTouch(other, this.touchingHpBodyId, point, normal);
 
   private markBodyAwake(record: BodyRecord): void {
     record.lastBufferMatrix = null;
@@ -966,10 +1034,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         if (qRes === this.havok.Result.RESULT_OK) {
           const p = record.pose.position;
           const r = record.pose.rotation;
+          const x = fromHavokLength(pos[0]), y = fromHavokLength(pos[1]), z = fromHavokLength(pos[2]);
           const changed =
-            p.x !== pos[0] || p.y !== pos[1] || p.z !== pos[2] ||
+            p.x !== x || p.y !== y || p.z !== z ||
             r.x !== rot[0] || r.y !== rot[1] || r.z !== rot[2] || r.w !== rot[3];
-          p.x = pos[0]; p.y = pos[1]; p.z = pos[2];
+          p.x = x; p.y = y; p.z = z;
           r.x = rot[0]; r.y = rot[1]; r.z = rot[2]; r.w = rot[3];
           record.movedLastStep = changed || record.movedLastStep;
         }
@@ -1015,7 +1084,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     checked(
       this.havok,
       this.havok.HP_Body_SetQTransform(record.hpBodyId, [
-        toHavokVec3(record.pose.position),
+        toHavokPoint(record.pose.position),
         toHavokQuat(record.pose.rotation),
       ]),
       "native body teleport",
@@ -1043,6 +1112,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const owned = this.collidersByOwner.get(owner);
     if (owned?.delete(collider) && !owned.size) this.collidersByOwner.delete(owner);
     this.triggerColliders.delete(collider);
+    this.queryHiddenColliders.delete(collider);
   }
 
   private applyMotionType(record: BodyRecord): void {

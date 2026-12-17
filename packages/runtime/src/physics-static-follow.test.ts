@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { identityTransform, type Transform } from "@haptic/core";
+import { identityTransform, UNITS_PER_METRE, type Transform } from "@haptic/core";
 import { ClassRegistry, World } from "@haptic/object-model";
 import {
   createPhysicsBackend,
@@ -173,13 +173,15 @@ describe("static bodies follow their actor", () => {
     { backend: "software", kind: "3d" as const },
   ])("$backend keeps one overlap while a static trigger rides a moving parent", async ({ backend: name, kind }) => {
     const { world, spawn } = createWorld();
+    // Sizes and speeds in metres, scaled to world units.
+    const M = UNITS_PER_METRE;
     // The carrier's own collider is filtered away from both the rider and the trigger.
-    const carrier = spawn("carrier", {}, [coastingBody, box(kind, 0.25, { layer: 2, mask: 2 })]);
-    const sensor = spawn("sensor", { position: { x: 2, y: 0, z: 0 } }, [
+    const carrier = spawn("carrier", {}, [coastingBody, box(kind, 0.25 * M, { layer: 2, mask: 2 })]);
+    const sensor = spawn("sensor", { position: { x: 2 * M, y: 0, z: 0 } }, [
       staticBody,
-      box(kind, 1, { isTrigger: true }),
+      box(kind, 1 * M, { isTrigger: true }),
     ], carrier.guid);
-    spawn("rider", { position: { x: 2, y: 0, z: 0 } }, [coastingBody, box(kind, 0.25)]);
+    spawn("rider", { position: { x: 2 * M, y: 0, z: 0 } }, [coastingBody, box(kind, 0.25 * M)]);
     const backend: PhysicsBackend = name === "software"
       ? createSoftwarePhysicsBackend(kind, { x: 0, y: 0, z: 0 })
       : await nativeBackend(kind);
@@ -190,16 +192,17 @@ describe("static bodies follow their actor", () => {
     try {
       sync.syncFromWorld(world);
       // Equal bodies receive equal impulses, so the rider stays inside the trigger.
-      sync.addImpulse("carrier", { x: 3, y: 0, z: 0 });
-      sync.addImpulse("rider", { x: 3, y: 0, z: 0 });
+      // 3 m/s, well above the speed at which Havok lets a body sleep.
+      sync.addImpulse("carrier", { x: 3 * UNITS_PER_METRE, y: 0, z: 0 });
+      sync.addImpulse("rider", { x: 3 * UNITS_PER_METRE, y: 0, z: 0 });
       for (let tick = 0; tick < 30; tick++) {
         teleports.mockClear();
         sync.step(1 / 60, world);
         sensorTeleports.push(teleports.mock.calls.filter(([bodyId]) => bodyId === "body:sensor").length);
         events.push(...backend.pollContacts().filter((event) => event.kind !== "hit").map((event) => event.kind));
       }
-      expect(carrier.transform.position.x).toBeGreaterThan(1);
-      expect(sensor.transform.position).toEqual({ x: 2, y: 0, z: 0 });
+      expect(carrier.transform.position.x).toBeGreaterThan(1 * M);
+      expect(sensor.transform.position).toEqual({ x: 2 * M, y: 0, z: 0 });
       // The parent first moves during the first step; each later tick follows it once.
       expect(sensorTeleports).toEqual([0, ...Array(29).fill(1)]);
       expect(events).toEqual(["overlapBegin"]);

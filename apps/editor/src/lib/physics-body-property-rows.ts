@@ -258,10 +258,61 @@ export function ragdollPropertyRows(
   ];
 }
 
+/** Lock Position and Lock Rotation, X/Y/Z toggles each; in 2D, Lock Position X/Y and one Lock Rotation (about Z). */
+function axisLockRows(
+  actorId: string,
+  component: SerializedComponent,
+  update: ComponentPropertyUpdate,
+  physicsWorld: "3d" | "2d",
+): PropertyRow[] {
+  const flag = (key: string) => component.properties[key] === true;
+  const mask = (prefix: string, axes: readonly string[]) =>
+    axes.reduce((value, axis, bit) => (flag(`${prefix}${axis}`) ? value | (1 << bit) : value), 0);
+  const write = (prefix: string, axes: readonly string[], value: number) =>
+    axes.forEach((axis, bit) => {
+      const on = (value & (1 << bit)) !== 0;
+      if (on !== flag(`${prefix}${axis}`)) update(`${prefix}${axis}`, on);
+    });
+  const positionAxes = physicsWorld === "2d" ? ["X", "Y"] : ["X", "Y", "Z"];
+  const rows: PropertyRow[] = [{
+    kind: "flags",
+    id: rowId(actorId, component.id, "lockPosition"),
+    label: "Lock Position",
+    value: mask("lockPosition", positionAxes),
+    defaultValue: 0,
+    bitCount: positionAxes.length,
+    labels: positionAxes,
+    onChange: (value) => write("lockPosition", positionAxes, value),
+  }];
+  rows.push(physicsWorld === "2d"
+    ? {
+      kind: "boolean",
+      id: rowId(actorId, component.id, "lockRotationZ"),
+      label: "Lock Rotation",
+      value: flag("lockRotationZ"),
+      defaultValue: false,
+      onChange: (value) => update("lockRotationZ", value),
+    }
+    : {
+      kind: "flags",
+      id: rowId(actorId, component.id, "lockRotation"),
+      label: "Lock Rotation",
+      value: mask("lockRotation", ["X", "Y", "Z"]),
+      defaultValue: 0,
+      bitCount: 3,
+      labels: ["X", "Y", "Z"],
+      onChange: (value) => write("lockRotation", ["X", "Y", "Z"], value),
+    });
+  return rows;
+}
+
+const AXIS_LOCK_PROPERTIES = ["lockPositionX", "lockPositionY", "lockPositionZ", "lockRotationX", "lockRotationY", "lockRotationZ"];
+
 export function rigidBodyPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
 ): PropertyRow[] {
   const motionType =
     component.properties.motionType === "static" ||
@@ -283,8 +334,9 @@ export function rigidBodyPropertyRows(
     "gravityScale",
     "linearDamping",
     "angularDamping",
+    ...AXIS_LOCK_PROPERTIES,
   ]);
-  // A static body never moves, so mass, gravity and damping do nothing.
+  // A static body never moves, so mass, gravity, damping and locks do nothing.
   if (motionType === "static") {
     return [motionRow, ...genericRows(actorId, component, update, skip)];
   }
@@ -329,6 +381,8 @@ export function rigidBodyPropertyRows(
       10,
       update,
     ),
+    // Only a Dynamic body moves under forces, so a Kinematic one hides the locks.
+    ...(motionType === "dynamic" ? axisLockRows(actorId, component, update, context.physicsWorld) : []),
     ...genericRows(actorId, component, update, skip),
   ];
 }

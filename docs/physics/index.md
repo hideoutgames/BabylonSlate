@@ -30,6 +30,7 @@ Set both in **Project Settings > Physics > Simulation**. They apply to every sce
 - Scripts read the pose that is shown: [Get Actor Location](../scripting/class/get-actor-location.md) on a falling body, or a camera that follows it, moves as smoothly as the body is drawn. Traces and overlaps see the last step instead (see [Traces and queries](collision.md#traces-and-queries)).
 - Moving a body from a script, with **Set Actor Location**, **Teleport** or **Move Character**, places it there at once; it is blended again from that place once physics moves it.
 - **Save Game** stores where the last physics step left a body, not the blended pose.
+- A small, fast body, such as a thrown ball, stops at a thin wall rather than passing through it between two steps: both physics worlds look ahead along a body's motion. No setting is needed.
 - [Event On Hit](../scripting/class/event-on-hit.md) and the overlap events run after each step, so a frame can deliver several or none.
 - [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before each step, so it too runs several times in some frames and not at all in others. It reads where the last step left each body, not the blended pose.
 - Movement keeps the input your scripts give in a frame for every step of that frame. See [Movement](movement.md).
@@ -87,6 +88,7 @@ A Ground shape placed from **Place Actors** does not stop anything until you giv
 - [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before every physics step with the step's length. Put forces that depend on a body's position or speed there (springs, hover, drag, vehicles), so they act once per step on the body where the step starts and behave the same at any frame rate. Keep input, cameras, materials and the user interface in **Event Tick**.
 - [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md) and [Set Physics Angular Velocity In Degrees](../scripting/class/set-physics-angular-velocity-in-degrees.md) set how fast a body moves and spins; their **Get** nodes read it.
 - [Set Motion Type](../scripting/class/set-motion-type.md) switches a body between Dynamic, Kinematic and Static, for example to start or stop simulating it.
+- [Set Lock Position](../scripting/class/set-lock-position.md) and [Set Lock Rotation](../scripting/class/set-lock-rotation.md) stop a Dynamic body moving along, or turning about, chosen world axes, as the Rigid Body's **Lock Position** and **Lock Rotation** do.
 - These nodes act from [Event Begin Play](../scripting/class/event-begin-play.md) on: an actor's body exists before its Begin Play runs, including an actor spawned while the game runs.
 - Velocity, impulse, force and torque move only a Dynamic body. On a Static or Kinematic Rigid Body they do nothing, and Play warns once per actor and node in the **Output Log** and the **Preview Session Report**.
 - Setting a Rigid Body or Collider variable from a graph, such as **Mass** or **Is Trigger**, applies during Play.
