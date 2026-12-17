@@ -593,6 +593,11 @@ const COLOR_BY_FAMILY: Record<AssetVisualFamily, string> = {
   unknown: assetColorVar("unknown"),
 };
 
+/** Every engine class id `engineParentOf` knows. */
+export function engineClassIds(): readonly string[] {
+  return Object.keys(ENGINE_PARENT);
+}
+
 export function engineParentOf(classId: string): string | null | undefined {
   if (classId in ENGINE_PARENT) return ENGINE_PARENT[classId];
   return undefined;

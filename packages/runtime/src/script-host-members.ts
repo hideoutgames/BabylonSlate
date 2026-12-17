@@ -320,6 +320,10 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         } else services.log("error", "Save Game", message);
       }
     },
+    saveGameFieldNamed: (name) => {
+      const field = typeof name === "string" ? requireSaveGameService(services).definition.fields.find((entry) => entry.name === name) : undefined;
+      return field ? { id: field.id, type: field.type, container: field.container ?? "single" } : null;
+    },
     registerSaveActor: (actor, persistentId) => {
       if (!(actor instanceof Actor) || actor.destroyed) throw new SaveGameError("invalid", "Register Save Actor requires a live actor.");
       if (!services.registerSaveActor) throw new SaveGameError("unavailable", "Actor persistence is not available in this host.");

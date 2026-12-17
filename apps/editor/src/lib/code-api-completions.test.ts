@@ -33,7 +33,8 @@ describe("node API completions in a Code tab", () => {
     expect(result?.from).toBe("Engine.Transform.".length);
     expect(option(result, "setActorLocation")).toMatchObject({
       type: "function",
-      detail: "(target?: Actor, location: Vector3) => void",
+      // A required Location follows, so the Target is written: undefined for Self.
+      detail: "(target: Actor | undefined, location: Vector3) => void",
     });
     expect(option(result, "getActorLocation").detail).toBe("(target?: Actor) => Vector3");
     expect(typeof option(result, "getActorLocation").info).toBe("function");
@@ -65,6 +66,17 @@ describe("node API completions in a Code tab", () => {
     const types = await complete("const rock = Engine.Assets.loadAsset<Te");
     expect(types?.from).toBe("const rock = Engine.Assets.loadAsset<".length);
     expect(types?.options.map((entry) => entry.label)).toEqual(expect.arrayContaining(["Class", "Texture", "Audio", "Material"]));
+  });
+
+  it("list Engine.Input's bindings and reads beside its node functions", async () => {
+    const result = await complete("Engine.Input.");
+    const labels = result?.options.map((entry) => entry.label) ?? [];
+    expect(labels).toEqual(expect.arrayContaining([
+      "bindAction", "bindAxis", "bindAnyKey", "bindGamepadConnected", "bindGamepadDisconnected", "bindTouch",
+      "getActionValue", "getAxisValue", "isKeyDown", "getPressedKeys", "getCursorPosition",
+    ]));
+    expect(option(result, "bindAction").detail).toBe("(action: String | InputType, handlers: any) => () => void");
+    expect(option(result, "isKeyDown").detail).toBe("(key: Key) => Bool");
   });
 
   it("leave other members to the rest of the source", async () => {

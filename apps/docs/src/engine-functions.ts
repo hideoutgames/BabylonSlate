@@ -6,13 +6,16 @@ import { fileURLToPath } from "node:url";
 export type EngineFunction = {
   id: string;
   call: string;
-  params: Array<{ name: string; type: string; optional: boolean }>;
+  /** `optional`: a call can leave it out; `undefinedForDefault`: a call passes `undefined` for its default. */
+  params: Array<{ name: string; type: string; optional: boolean; undefinedForDefault?: boolean }>;
   returns: string;
   async: boolean;
   trust?: string;
   description: string;
-  /** Written for code: no node has it. */
+  /** Written for code rather than generated from a node. */
   handWritten?: boolean;
+  /** For a hand-written function, the nodes whose work it does, by id; absent when no node does. */
+  graphNodes?: string[];
   /** The engine bases a Code asset can extend whose Code classes also have it on `this`; absent when none. */
   memberOf?: string[];
 };
@@ -29,8 +32,8 @@ export function readEngineFunctions(): EngineFunctionManifest {
   return JSON.parse(readFileSync(path.join(repoRoot, "packages/scripting-nodes/src/node-api-manifest.json"), "utf8")) as EngineFunctionManifest;
 }
 
-/** A node page: its path relative to `scripting/`, and its summary (the paragraph under its title) without links. */
-export type NodePage = { path: string; summary: string };
+/** A node page: its path relative to `scripting/`, its title, and its summary (the paragraph under its title) without links. */
+export type NodePage = { path: string; title: string; summary: string };
 
 /** Each node page under `scripting/` by its `node:` id. */
 export function nodePagesById(docsRoot: string): Map<string, NodePage> {
@@ -43,11 +46,12 @@ export function nodePagesById(docsRoot: string): Map<string, NodePage> {
       const text = readFileSync(path.join(scripting, entry.name, file), "utf8");
       const node = /^---\n(?:.*\n)*?node: "?([^"\n]+)"?\n/.exec(text)?.[1];
       if (!node) continue;
+      const title = /^# (.+)$/m.exec(text)?.[1]?.trim() ?? "";
       const summary = /^# .+\n\n([^\n#|<][^\n]*)/m.exec(text)?.[1] ?? "";
       // Engine functions are Script nodes: where another graph has a node of the same id, the Class page wins.
       if (pages.has(node) && entry.name !== "class") continue;
       // Its links are relative to the node's folder; the text alone reads the same here.
-      pages.set(node, { path: `${entry.name}/${file}`, summary: summary.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim() });
+      pages.set(node, { path: `${entry.name}/${file}`, title, summary: summary.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim() });
     }
   }
   return pages;
@@ -63,9 +67,9 @@ function textCell(text: string): string {
   return codeCell(text).replace(/</g, "&lt;");
 }
 
-/** `(target?: Actor, location: Vector3)`. */
+/** `(target: Actor | undefined, location: Vector3, strength?: Float)`. */
 export function parameterList(fn: Pick<EngineFunction, "params">): string {
-  return `(${fn.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.type}`).join(", ")})`;
+  return `(${fn.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.type}${param.undefinedForDefault ? " | undefined" : ""}`).join(", ")})`;
 }
 
 function returns(fn: EngineFunction): string {
@@ -88,11 +92,13 @@ export function engineFunctionsPage(manifest: EngineFunctionManifest, pages: Rea
   const lines = [
     "# Engine Functions",
     "",
-    "Every engine function a [Code](code.md) class can call, by namespace: `Engine.<Namespace>.<function>`. Each one does what its node does in a graph; [Calling engine functions](code.md#calling-engine-functions) explains the names, the parameters and what each returns. A parameter marked `?` can be left out, and then has the value its pin has when nothing is connected to it.",
+    "Every engine function a [Code](code.md) class can call, by namespace: `Engine.<Namespace>.<function>`. Each one does what its node does in a graph; [Calling engine functions](code.md#calling-engine-functions) explains the names, the parameters and what each returns. Arguments go by position, so only the last parameters can be left out: those marked `?`. One left out has the value its pin has when nothing is connected to it, its default, or for a Target the object running the code. A parameter typed `| undefined` has a default too, but a required parameter follows it, so you write it: pass `undefined` for the default, as in `Engine.Transform.setActorLocation(undefined, location)`. Where a function is also a member of your class, `this.setActorLocation(location)` takes no object: it acts on the object running the code.",
     "",
     "The functions of **Math**, **Vector**, **Rotator** and **Quaternion** are also members of `Math` in Code, except where JavaScript's `Math` already has a member of that name.",
     "",
-    "This page lists the engine's built-in nodes. It is generated from them, so it always matches the engine.",
+    "A few functions are written for code rather than made from one node: `Engine.Assets.loadAsset`, the Save Game field functions, `Engine.GlobalEvents`, `Engine.Input`, `Engine.Interfaces` and `Engine.Subsystems.get`. Each names the nodes whose work it does in graphs, or says **Code only: no node.**",
+    "",
+    "This page is generated from the engine's nodes, so it always matches the engine. Nodes with no function, and what to write instead, are in [What is not a function](code.md#what-is-not-a-function).",
   ];
   for (const [namespace, fns] of [...namespaces].sort(([a], [b]) => a.localeCompare(b))) {
     lines.push("", `## ${namespace}`, "", "| Function | Returns | Description |", "| --- | --- | --- |");
@@ -102,11 +108,22 @@ export function engineFunctionsPage(manifest: EngineFunctionManifest, pages: Rea
       const signature = codeCell(parameterList(fn));
       const label = page ? `[\`${name}\`](${page.path})\`${signature}\`` : `\`${name}${signature}\``;
       // The node's tooltip, else the summary of its page.
-      const notes = [textCell(fn.description || page?.summary || ""), fn.async ? "Waits: use `await`." : "", fn.trust ? "Needs a trusted project." : "", fn.handWritten ? "Code only: no node." : "", thisNote(fn)].filter(Boolean).join(" ");
+      const notes = [textCell(fn.description || page?.summary || ""), fn.async ? "Waits: use `await`." : "", fn.trust ? "Needs a trusted project." : "", handWrittenNote(fn, pages), thisNote(fn)].filter(Boolean).join(" ");
       lines.push(`| ${label} | \`${codeCell(returns(fn))}\` | ${notes} |`.replace(/ {2,}\|$/, " |"));
     }
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** A hand-written function's nodes, linked to their pages ("In graphs: …"), or that it has none. */
+function handWrittenNote(fn: EngineFunction, pages: ReadonlyMap<string, NodePage>): string {
+  if (!fn.handWritten) return "";
+  const nodes = (fn.graphNodes ?? []).flatMap((id) => {
+    const page = pages.get(id);
+    return page ? [`[${page.title}](${page.path})`] : [];
+  });
+  if (nodes.length === 0) return "Code only: no node.";
+  return `In graphs: ${nodes.length === 1 ? nodes[0]! : `${nodes.slice(0, -1).join(", ")} and ${nodes.at(-1)!}`}.`;
 }
 
 /** Which Code classes also have the function on `this`: the bases the manifest lists, nothing when it lists none. */

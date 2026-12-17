@@ -63,6 +63,7 @@ export type WorldInputProvider = Pick<
   | "wasActionPressed"
   | "wasActionReleased"
   | "getPressedKeys"
+  | "isKeyDown"
   | "getAxis"
   | "getAxis2D"
   | "getCursorPosition"

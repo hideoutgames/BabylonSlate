@@ -228,21 +228,26 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     }
   });
 
-  it("leave a class that names no member as it was, let the class's own member win, and warn at a field that hides one", async () => {
-    const plain = await compile([{ name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  beginPlay() { this.log(1); }\n}" }]);
+  it("leave a class that names no member as it was, let the class's own member win, and refuse a field that hides one", async () => {
+    const plain = await compile([{ name: "Plain", parent: "Actor", source: "export default class Plain extends Actor {\n  override beginPlay() { this.log(1); }\n}" }]);
     expect(plain.bundles[0]!.source.split("\n")[0]).toBe("export function __define(Actor) {");
-    const { bundles, diagnostics } = await compile([{ name: "Own", parent: "Actor", source: `export default class Own extends Actor {
+    // A field cannot replace an engine member, marked override or not: the class does not compile.
+    const hidden = await compile([{ name: "Hides", parent: "Actor", source: `export default class Hides extends Actor {
   override getActorName = "mine";
-  override getActorLocation() { return "own"; }
-  override beginPlay() { this.log(this.getActorLocation(), this.getActorName, this.getActorScale().x); }
 }` }]);
-    expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.message])).toEqual([
-      ["warning", "code.engine_member_hidden", 2, "Line 2: getActorName hides Actor's getActorName."],
+    expect(hidden.bundles).toEqual([]);
+    expect(hidden.diagnostics.map((entry) => [entry.severity, entry.code, entry.bodyLine, entry.message])).toEqual([
+      ["error", "code.member_hidden", 2, "Line 2: getActorName hides Actor's getActorName; a field cannot replace it, so rename it."],
     ]);
+    const { bundles, diagnostics } = await compile([{ name: "Own", parent: "Actor", source: `export default class Own extends Actor {
+  override getActorLocation() { return "own"; }
+  override beginPlay() { this.log(this.getActorLocation(), this.getActorScale().x); }
+}` }]);
+    expect(diagnostics).toEqual([]);
     const { runtime, logs } = await session(bundles);
     try {
       runtime.spawnScriptedActor({ classId: "Own" });
-      expect(logs()).toEqual(["own mine 1"]);
+      expect(logs()).toEqual(["own 1"]);
     } finally {
       runtime.stop();
     }
@@ -301,6 +306,26 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
       await ticks(runtime, 5);
       expect(errors()).toEqual([]);
       expect(logs()).toEqual(['{"x":101,"y":2,"z":3} {"x":1,"y":2,"z":3}', "tween 0.02", "moved 5"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("take a rotator missing axes, as plain JavaScript can pass one: those axes are 0, never NaN", async () => {
+    const { bundles, diagnostics } = await compile([{ name: "Turner", parent: "Actor", source: `export default class Turner extends Actor {
+  override beginPlay() {
+    this.addActorLocalRotation({ yaw: 30 });
+    this.ctx.addActorLocalRotation(this.self, { yaw: 15 });
+    const turned = this.getActorRotation();
+    this.log(turned.pitch, turned.yaw.toFixed(6), turned.roll);
+  }
+}` }]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs, errors } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Turner" });
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["0 45.000000 0"]);
     } finally {
       runtime.stop();
     }
@@ -398,6 +423,9 @@ describe("this. completion", () => {
     const result = await source(new CompletionContext(state, state.doc.length, false));
     const location = result?.options.find((option) => option.label === "getActorLocation");
     expect(location).toMatchObject({ type: "method", detail: "() => Vector3" });
+    const setLocation = (await source(new CompletionContext(EditorState.create({ doc: "this.setActorL" }), 14, false)))
+      ?.options.find((option) => option.label === "setActorLocation");
+    expect(setLocation?.detail).toBe("(location: Vector3) => void");
     expect(typeof location?.info).toBe("function");
     // After the class's own members (boost 10) and the base API.
     expect(location?.boost).toBe(-1);

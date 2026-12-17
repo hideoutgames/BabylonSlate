@@ -103,6 +103,8 @@ export interface AssetDependencyContext {
   dependencies?: readonly string[];
   parentClass?: string | null;
   classes?: readonly AssetDependencyClass[];
+  /** The project's Script Interfaces, which a Code class names by their names (`implements Interactable`). */
+  scriptInterfaces?: ReadonlyArray<{ guid: string; name: string }>;
   definitionFields?: DataDefinitionFieldsResolver;
   /** Authoring hosts supply their node catalog; no scripting dependency enters assets. */
   graphPins?: (type: string, properties: Record<string, unknown>) => readonly AssetDependencyPin[] | undefined;
@@ -642,10 +644,19 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
       // The class the source declares names itself, not a dependency.
       const own = new Set([...payload.source.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)].map((match) => match[1]!));
+      // A Script Interface it names (`implements Interactable`, `Engine.Interfaces.call(other, Interactable, …)`), by its
+      // name with underscores for other characters, as a graph Class lists the interfaces it implements.
+      const interfaces = new Map<string, string[]>();
+      for (const iface of context.scriptInterfaces ?? []) {
+        const name = iface.name.replace(/[^A-Za-z0-9_$]+/g, "_");
+        interfaces.set(name, [...interfaces.get(name) ?? [], iface.guid]);
+      }
       for (const name of findCodeNames(payload.source)) {
         if (own.has(name)) continue;
         const ids = byName.get(name);
         if (ids?.length === 1) addClass(ids[0]);
+        const guids = interfaces.get(name);
+        if (guids?.length === 1 && !ids) add(guids[0], false);
       }
     }
   } else if (assetType === "Prefab") {

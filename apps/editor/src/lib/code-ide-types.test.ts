@@ -18,6 +18,7 @@ import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeEngineMemberStub, codeEngineMemberStubs } from "./code-override-completions";
 import { codeTemplateSource } from "./code-template";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
+import type { ClassAssetRef } from "./class-asset-lookup";
 
 const FIXTURE: CodeIdeTypesInput = {
   engineVersion: "1.2.3",
@@ -65,7 +66,7 @@ const FIXTURE: CodeIdeTypesInput = {
 const COMMON = [
   "  /** The engine object this class runs on. */",
   "  self: any;",
-  "  /** A component's actor (the object itself for an actor). */",
+  "  /** A component's actor; null for any other object. */",
   "  owner: any;",
   "  /** The script API of the call that is running. */",
   "  ctx: ScriptContext;",
@@ -96,6 +97,19 @@ describe("haptic.d.ts", () => {
       "/** A swatch of a Project Settings color palette, by id; Engine.ColorPalettes reads its color. */",
       "interface PaletteColor { paletteId: string; swatchId: string }",
       "interface Transform { location: Vector3; rotation: Rotator; scale: Vector3 }",
+      "",
+      "// Event Dispatchers",
+      "/** An Event Dispatcher: declare one as a field, name = new EventDispatcher<[name: Type, …]>(); its values are the tuple. */",
+      "declare class EventDispatcher<T extends unknown[] = []> {",
+      "  /** Runs every event bound to it, graph and Code, in the order they were bound, with these values. */",
+      "  call(...values: T): void;",
+      "  /** Runs the function with the values on every call, as a call on the object whose method binds it; a function binds once. */",
+      "  bind(handler: (...values: T) => unknown): void;",
+      "  /** Unbinds a function this object bound. */",
+      "  unbind(handler: (...values: T) => unknown): void;",
+      "  /** Unbinds every event, graph and Code. */",
+      "  unbindAll(): void;",
+      "}",
       "",
       "// Script context",
       "/** `this.ctx`: the script API of the running call. */",
@@ -155,13 +169,19 @@ describe("haptic.d.ts", () => {
       "  isOpen: boolean;",
       "}",
       "",
+      "// Project Script Interfaces",
+      "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
+      "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
+      "",
+      "// Project Enums and Structures",
+      "",
     ].join("\n"));
   });
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
-      "Value types", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
-      "Project graph Classes",
+      "Value types", "Event Dispatchers", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
+      "Project graph Classes", "Project Script Interfaces", "Project Enums and Structures",
     ]);
   });
 
@@ -205,7 +225,7 @@ describe("haptic.d.ts", () => {
 });
 
 /** Writes `sources` with haptic.d.ts (the Engine API included) and tsconfig.json into a fresh folder; what tsc prints. */
-async function typeCheck(sources: Record<string, string>): Promise<string> {
+async function typeCheck(sources: Record<string, string>, others: ReadonlyArray<ClassAssetRef & { path: string }> = []): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "haptic-ide-"));
   try {
     for (const [path, text] of Object.entries(sources)) {
@@ -216,7 +236,7 @@ async function typeCheck(sources: Record<string, string>): Promise<string> {
       path: path.replace(/\.ts$/, ".code.hasset"),
       header: { type: "Code", name: path.slice(path.lastIndexOf("/") + 1, -3), parentClass: null },
     }));
-    await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput(assets, scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
+    await writeFile(join(folder, "haptic.d.ts"), hapticDts(codeIdeTypesInput([...assets, ...others], scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
     await writeFile(join(folder, "tsconfig.json"), ideTsconfig());
     const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
     try {
@@ -319,6 +339,93 @@ describe("an IDE reads Code assets without errors", () => {
     // The Scene Layer element's members are not a Game Instance's.
     expect(output).toMatch(/Instance\.ts\(3,10\): error TS2339: Property 'setRenderTransformTranslation' does not exist/);
     expect(output.split("\n").filter((line) => line.includes("error")).length).toBe(1);
+  }, 60_000);
+
+  it("types a function passed for an Event, the TimerHandle it returns, the Save Game field functions and saveMigration", async () => {
+    codeNodeApi();
+    const output = await typeCheck({
+      "assets/Code/Clock.ts": [
+        "export default class Clock extends Actor {",
+        "  timer: TimerHandle = { Id: 0 };",
+        "  override beginPlay() {",
+        "    this.timer = Engine.Timers.setTimerByEvent(() => this.tick2(), 0.5, true);",
+        "    const again: TimerHandle = Engine.Timers.setTimerByEvent(this.tick2, 1);",
+        "    const left: number = Engine.Timers.getTimerRemainingTimeByHandle(again);",
+        "    Engine.Timers.clearTimerByHandle(this.timer);",
+        "    Engine.SaveGame.setSaveField(\"Coins\", Engine.SaveGame.getSaveField<number>(\"Coins\") + left);",
+        "  }",
+        "  tick2() {}",
+        "  override saveMigration(fromVersion: number) {",
+        "    Engine.SaveGame.setMigrationField(\"Coins\", Engine.SaveGame.getMigrationField<number>(\"Coins\") * fromVersion);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+      "assets/Bad/NotAFunction.ts": "export default class NotAFunction extends Actor {\n  override beginPlay() {\n    Engine.Timers.setTimerByEvent(\"tick2\", 1);\n  }\n}\n",
+    });
+    expect(output).toMatch(/NotAFunction\.ts\(3,35\): error TS2345:/);
+    expect(output.split("\n").filter((line) => line.includes("error"))).toHaveLength(1);
+  }, 60_000);
+
+  it("types getComponent and addComponent by the class passed, as a function and as a member on this", async () => {
+    codeNodeApi();
+    const output = await typeCheck({
+      "assets/Code/Gauge.ts": "export default class Gauge extends ActorComponent {\n  level: number = 1;\n}\n",
+      "assets/Code/Holder.ts": [
+        "export default class Holder extends Actor {",
+        "  override beginPlay() {",
+        "    const a: number = Engine.Component.getComponent(this.self, Gauge).level;",
+        "    const b: number = this.getComponent(Gauge).level;",
+        "    const c: number = this.addComponent(Gauge).level;",
+        "    const d: number = Engine.Component.addComponent(undefined, Gauge).level;",
+        "    this.log(a + b + c + d, this.getComponent(Gauge).missing);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    expect(output.split("\n").filter((line) => line.includes("error"))).toEqual([
+      expect.stringMatching(/Holder\.ts\(7,54\): error TS2339: Property 'missing' does not exist on type 'Gauge'\./),
+    ]);
+  }, 60_000);
+
+  it("accepts every engine class as an annotation, as the compiler types a field of one, loosely where it declares no members", async () => {
+    const output = await typeCheck({
+      "assets/Code/Holder2.ts": "export default class Holder2 extends Actor {\n  mesh: MeshComponent | null = null;\n  material: MaterialObject | null = null;\n  wait: BTTask_Wait | null = null;\n}\n",
+    });
+    expect(output.split("\n").filter((line) => line.includes("error"))).toEqual([]);
+  }, 60_000);
+
+  it("declares the project's Enums as their member names and Structures as their fields, as Code holds their values", async () => {
+    const team = { path: "assets/Team.enum.hasset", header: { type: "Enum", name: "Team", guid: "team", payload: {
+      kind: "enum", guid: "team", name: "Team", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] } } };
+    const loadout = { path: "assets/Loadout.struct.hasset", header: { type: "Structure", name: "Loadout", guid: "loadout", payload: {
+      kind: "structure", guid: "loadout", name: "Loadout", fields: [
+        { id: "f1", name: "Max Health", typeId: "float" },
+        { id: "f2", name: "Side", typeId: "enum", typeClassId: "team" },
+        { id: "f3", name: "Tags", typeId: "string", container: "array" },
+      ] } } };
+    const output = await typeCheck({
+      "assets/Code/Squad.ts": [
+        "export default class Squad extends Actor {",
+        "  team: Team = \"Red\";",
+        "  loadout: Loadout | null = null;",
+        "  pick(other: Team): number {",
+        "    const max: number = this.loadout[\"Max Health\"];",
+        "    const side: Team = this.loadout.Side;",
+        "    const tags: string[] = this.loadout.Tags;",
+        "    return other === \"Blue\" && side === this.team ? max : tags.length;",
+        "  }",
+        "  wrong(): Team {",
+        "    return \"Green\";",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    }, [team, loadout]);
+    expect(output.split("\n").filter((line) => line.includes("error"))).toEqual([
+      expect.stringMatching(/Squad\.ts\(11,5\): error TS2322: Type '"Green"' is not assignable to type 'Team'\./),
+    ]);
   }, 60_000);
 
   it("reports a missing override and an override of nothing, as noImplicitOverride does, engine members on this included", async () => {

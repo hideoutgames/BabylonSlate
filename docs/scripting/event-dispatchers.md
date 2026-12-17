@@ -69,6 +69,10 @@ A delegate pin is a square. While it is unconnected it is dark red inside a ligh
 - An empty **Target** or **Event** does nothing and reports an error such as `Health Bar: Bind Event To On Damaged (Target) tried to access null.`.
 - Bindings last until the object is destroyed or Play stops. They are not saved in [Save Games](save-games.md). The Game Instance and subsystems keep theirs across scene changes.
 
+## In Code
+
+A [Code](code.md#event-dispatchers) class declares an Event Dispatcher as a field, `died = new EventDispatcher<[killer: Actor, score: number]>()`, which graphs see as one of the class's Event Dispatchers, named **Died**. Code calls, binds and unbinds it, and any graph Class's or engine object's dispatcher, with `call`, `bind`, `unbind` and `unbindAll`; graph and Code listeners run together, in the order they were bound.
+
 ## Global Events, Event Dispatchers and Script Interfaces
 
 All three let one graph run logic in another. They differ in who decides which objects take part.

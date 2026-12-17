@@ -7,7 +7,7 @@
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { codeSourceFileName, documentId, normalizeCodeAsset, type ConsoleCommandMetadata } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
-import type { Diagnostic } from "@haptic/scripting";
+import { camelCaseName, type Diagnostic } from "@haptic/scripting";
 import { ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import { classIdFromClassAsset, classParentLookup, type ClassAssetRef } from "../lib/class-asset-lookup";
 import { applyCodeApi, type CodeApiCompileOptions } from "../lib/code-api-compile";
@@ -25,6 +25,7 @@ import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-sourc
 import type { CodeTypeNames } from "../lib/code-types";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
+import { codeInterfaceCatalog, codeInterfaceDiagnostics, resolveCodeInterface, type CodeInterfaceAsset } from "../lib/code-interfaces";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { classDisplayNameForGraphPath, classIdForGraphPath, type CodeGraphCompileClass } from "./script-compiler";
 
@@ -48,6 +49,8 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
    * among the compiled documents: a Code tab checks its `super` calls against them.
    */
   headerMethods?: (classId: string) => readonly string[] | undefined;
+  /** A Code class's Event Dispatchers from its saved header (their names as graphs show them), as `headerMethods`. */
+  headerDispatchers?: (classId: string) => readonly string[] | undefined;
   /**
    * The classes `extends` may name (`codeParentCatalog`); without it a Code parent is named by its class id. The
    * compiled documents' own class names (from their sources) replace their saved ones.
@@ -64,6 +67,10 @@ export interface CodeParentCatalog extends CodeTypeNames {
   codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string; path: string }>>;
   /** Class ids of graph Classes, which a Code class cannot extend. */
   graphClasses: ReadonlySet<string>;
+  /** The Script Interfaces `implements` may name, with their functions (`codeInterfaceCatalog`). */
+  interfaces?: readonly CodeInterfaceAsset[];
+  /** Each class's own functions by the names Code calls them (camelCase; a Code class's method names), from its header. */
+  classFunctions?: ReadonlyMap<string, readonly string[]>;
 }
 
 /** The catalog of `assets` (the project's and its enabled plugins'), from their headers alone. */
@@ -84,7 +91,16 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
     list.push({ classId, path: asset.path ?? classId });
     codeClasses.set(name, list);
   }
-  return { codeClasses, graphClasses, enums, structures };
+  const classFunctions = new Map<string, string[]>();
+  for (const asset of assets) {
+    const payload = asset.header.payload;
+    if (asset.header.type === "Class" && Array.isArray(payload?.functions)) {
+      classFunctions.set(classIdFromClassAsset(asset), payload.functions.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [camelCaseName((fn as { name: string }).name)] : []));
+    } else if (asset.header.type === "Code" && Array.isArray(payload?.codeMethods)) {
+      classFunctions.set(classIdFromClassAsset(asset), payload.codeMethods.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [(fn as { name: string }).name] : []));
+    }
+  }
+  return { codeClasses, graphClasses, enums, structures, interfaces: codeInterfaceCatalog(assets), classFunctions };
 }
 
 /** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
@@ -188,9 +204,8 @@ export function compileCodeDocumentsWith(
     const name = ownNames.get(classId);
     if (name) codeClasses.set(name, [...codeClasses.get(name) ?? [], { classId, path: doc.path }]);
   }
-  const catalog: CodeParentCatalog = { ...baseCatalog, codeClasses };
-  // A project class's name as a value (`Engine.Actor.spawnActor(Minion)`): its class id.
-  const classValues = codeClassValues(codeClasses, baseCatalog.graphClasses);
+  const interfaceCatalog = baseCatalog.interfaces ?? [];
+  const catalog: CodeParentCatalog = { ...baseCatalog, codeClasses, interfaces: interfaceCatalog };
   const resolved = new Map<string, { parentClassId: string } | { error: string }>();
   for (const doc of documents) {
     const classId = classIdForGraphPath(doc.path);
@@ -203,6 +218,31 @@ export function compileCodeDocumentsWith(
     return own && "parentClassId" in own ? own.parentClassId : savedParentOf(id);
   };
   options = { ...options, parentOf, codeClassIds: new Set([...options.codeClassIds, ...ownNames.keys()]) };
+  // A project class's name as a value (`Engine.Actor.spawnActor(Minion)`): its class id; a Function Library's, the
+  // library; an Interface's, what `Engine.Interfaces` takes.
+  const ancestryOf = (id: string) => walkAncestry(id, (ancestor) => parentOf(ancestor) ?? engineParentOf(ancestor) ?? null);
+  // A library's functions: a compiled source's methods, else its saved header's, its parents' included.
+  const ownFunctions = (id: string): readonly string[] | undefined => {
+    const analysis = byClassId.has(id) ? analysisOf(id) : null;
+    return analysis ? analysis.methods.map((method) => method.name) : baseCatalog.classFunctions?.get(id);
+  };
+  const classValues = codeClassValues(codeClasses, baseCatalog.graphClasses, {
+    interfaces: interfaceCatalog,
+    libraryFunctions: (id) => {
+      const lineage = ancestryOf(id).filter((ancestor) => engineParentOf(ancestor) === undefined);
+      const lists = lineage.map(ownFunctions);
+      return lists.every((list) => list !== undefined) ? lists.flat() as string[] : undefined;
+    },
+    libraryOf: (id) => {
+      const ancestry = ancestryOf(id);
+      return ancestry.includes("EditorFunctionLibrary") ? "editor" : ancestry.includes("FunctionLibrary") ? "game" : null;
+    },
+  });
+  // The interfaces each compiled class's `implements` names, resolved (unknown names are reported with the class).
+  const declaredInterfaces = (id: string): CodeInterfaceAsset[] => (analysisOf(id)?.implementsNames ?? []).flatMap((written) => {
+    const resolved = resolveCodeInterface(written.name, interfaceCatalog);
+    return "iface" in resolved ? [resolved.iface] : [];
+  });
   for (const doc of documents) {
     const classId = classIdForGraphPath(doc.path);
     // A Code asset whose `.ts` file is missing is broken: it compiles to nothing and says why.
@@ -238,13 +278,28 @@ export function compileCodeDocumentsWith(
     }
     const ancestors: CodeAncestor[] = [];
     const ancestorMethods: string[] = [];
+    const ancestorDispatchers: string[] = [];
+    const inheritedInterfaces: CodeInterfaceAsset[] = [];
     for (const id of walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null)) {
       if (!options.codeClassIds.has(id)) break;
       const analysis = analysisOf(id);
       if (analysis) {
         ancestors.push({ classId: id, analysis });
         ancestorMethods.push(...analysis.methods.map((method) => method.name));
-      } else ancestorMethods.push(...options.headerMethods?.(id) ?? []);
+        ancestorDispatchers.push(...analysis.dispatchers.map((dispatcher) => dispatcher.dispatcherName));
+        inheritedInterfaces.push(...declaredInterfaces(id));
+      } else {
+        ancestorMethods.push(...options.headerMethods?.(id) ?? []);
+        ancestorDispatchers.push(...options.headerDispatchers?.(id) ?? []);
+      }
+    }
+    const interfaces = codeInterfaceDiagnostics(analysis, source, interfaceCatalog, ancestorMethods, {
+      members: codeEngineMembersFor(parentClassId, options.parentOf),
+      baseName: engineClassDisplayName(codeEngineBaseOf(parentClassId, options.parentOf)),
+    });
+    if (interfaces.diagnostics.some((entry) => entry.severity !== "warning")) {
+      diagnostics.push(...interfaces.diagnostics.map((entry) => diagnosticOf(doc.path, entry)));
+      continue;
     }
     const ancestry = walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null);
     const result = applyCodeApi(compileCodeAsset({
@@ -262,11 +317,16 @@ export function compileCodeDocumentsWith(
       ancestorMethods,
       inheritedMembers: new Set(codeApiMembersOf(codeEngineBaseOf(parentClassId, options.parentOf)).map((member) => member.name)),
       graphId: codeGraphId(doc.path),
+      interfaces: interfaces.interfaces,
+      inheritedInterfaces,
       types: catalog,
+      engineBase: codeEngineBaseOf(parentClassId, options.parentOf),
+      ancestorDispatchers,
     }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
-    const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues);
+    const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
+    const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues, editorCode);
     const engineBase = codeEngineBaseOf(parentClassId, options.parentOf);
-    diagnostics.push(...[...valued.diagnostics, ...codeUnreachableMemberDiagnostics(analysis, engineBase)].map((entry) => diagnosticOf(doc.path, entry)));
+    diagnostics.push(...[...interfaces.diagnostics, ...valued.diagnostics, ...codeUnreachableMemberDiagnostics(analysis, engineBase)].map((entry) => diagnosticOf(doc.path, entry)));
     if (valued.entry) bundles.push(valued.entry);
   }
   return { bundles, diagnostics };
@@ -306,8 +366,19 @@ export async function codeHeaderForSave(
   const named = analysis.extendsName ? resolveCodeParent(analysis.extendsName, codeParentCatalog(assets), classId) : null;
   const parent = !named ? fallback : "parentClassId" in named ? named.parentClassId : analysis.extendsName;
   const parentOf = classParentLookup(assets);
+  // Its interfaces, and those its Code parents' saved headers list, whose functions its methods implement.
+  const interfaceCatalog = codeInterfaceCatalog(assets);
+  const declared = analysis.implementsNames.flatMap((written) => {
+    const resolved = resolveCodeInterface(written.name, interfaceCatalog);
+    return "iface" in resolved ? [resolved.iface] : [];
+  });
+  const headers = new Map(assets.filter((asset) => asset.header.type === "Code").map((asset) => [classIdFromClassAsset(asset), asset.header.payload]));
+  const inherited = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).flatMap((id) => {
+    const listed = headers.get(id)?.interfaces;
+    return Array.isArray(listed) ? listed.flatMap((entry) => interfaceCatalog.filter((iface) => iface.guid === (entry as { assetGuid?: unknown }).assetGuid)) : [];
+  });
   const meta = {
-    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf), codeParentCatalog(assets)),
+    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf), codeParentCatalog(assets), { declared, inherited }),
     ...(analysis.className ? { codeClassName: analysis.className } : {}),
   };
   const isCommand = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).includes("DebugCommand");

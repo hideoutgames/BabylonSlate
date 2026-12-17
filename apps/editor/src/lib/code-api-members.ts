@@ -8,8 +8,8 @@
  * (`nodeApiModule`), never on a Code class, so a name used in any Code class reaches the objects of every class of
  * that base.
  */
-import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, engineClassAncestry, type EngineScriptPin } from "@haptic/object-model";
-import { camelCaseName, nodeApiCompiler, type NodeApiCompiledMember, type NodeApiFunction } from "@haptic/scripting";
+import { ENGINE_CLASS_SCRIPT_APIS, codeBaseMembersFor, codeMemberBasesOf, type EngineScriptPin } from "@haptic/object-model";
+import { camelCaseName, nodeApiCompiler, nodeApiParamsWithout, type NodeApiCompiledMember, type NodeApiFunction } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeNodeApi, codeNodeApiSignature } from "./code-api";
 import { CODE_API_MEMBER_COLLISIONS } from "./code-api-member-collisions";
@@ -41,12 +41,6 @@ export function codeBaseApiNames(base: string): ReadonlySet<string> {
     ...CODE_RESERVED_MEMBERS, "tickEnabled", "tickInterval", "constructor",
     ...codeBaseMembersFor(base).members.map((member) => member.name),
   ]);
-}
-
-/** The class of `member.ownerClasses` that base `base` is (or descends from), as messages name the member's owner. */
-export function codeApiMemberOwner(member: Pick<CodeApiMember, "ownerClasses">, base: string): string {
-  const ancestry = engineClassAncestry(base);
-  return member.ownerClasses.find((id) => ancestry.includes(id)) ?? member.ownerClasses[0]!;
 }
 
 function pinRow(pin: EngineScriptPin) {
@@ -89,7 +83,7 @@ export function codeApiMembers(): { all: readonly CodeApiMember[]; collisions: R
     if (!fn.selfParam) continue;
     add({
       name: fn.name, ownerClasses: fn.selfParam.classIds, bases: codeMemberBasesOf(fn.selfParam.classIds), kind: "method",
-      detail: codeNodeApiSignature({ ...fn, params: fn.params.filter((_, index) => index !== fn.selfParam!.index) }),
+      detail: codeNodeApiSignature({ ...fn, params: nodeApiParamsWithout(fn.params, fn.selfParam.index) }),
       description: fn.description || fn.title, async: fn.async, fn,
     });
   }

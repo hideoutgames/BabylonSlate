@@ -1,7 +1,14 @@
 import { EVENT_DELEGATE_BRAND } from "@haptic/core";
 import { EngineObject } from "@haptic/object-model";
+import type { ScriptContext } from "./script-context-types";
 
 const NO_ARGS: Record<string, unknown> = Object.freeze({});
+
+/** What a Code function delegate runs: the function, as a call on its object with `ctx` (`CodeClassTable`), and its liveness. */
+export interface CodeDelegateTarget {
+  run(values: readonly unknown[], ctx: ScriptContext): unknown;
+  live(): boolean;
+}
 
 /**
  * A delegate value: runs the custom event or function export `name` on
@@ -14,15 +21,26 @@ export class EventDelegate {
   readonly [EVENT_DELEGATE_BRAND] = true;
   readonly object: EngineObject;
   readonly name: string;
-  readonly kind: "event" | "function";
+  readonly kind: "event" | "function" | "code";
   readonly params: readonly string[];
+  /**
+   * A `code` delegate: a function Code passed for an Event (`CodeDelegates`), run with the event's values as a call on
+   * `object`, and whether it may still run (false once the scripts it came from were replaced).
+   */
+  readonly code?: CodeDelegateTarget;
 
-  constructor(object: EngineObject, name: string, kind: "event" | "function", params: readonly string[]) {
+  constructor(object: EngineObject, name: string, kind: "event" | "function" | "code", params: readonly string[], code?: CodeDelegateTarget) {
     this.object = object;
     this.name = name;
     this.kind = kind;
     this.params = params;
+    if (code) this.code = code;
     Object.freeze(this);
+  }
+
+  /** Whether it can still run: its object is alive and, for a Code function, its scripts were not replaced. */
+  get live(): boolean {
+    return !this.object.destroyed && this.code?.live() !== false;
   }
 
   /** Named arguments for one dispatcher Call. */
@@ -91,7 +109,8 @@ export class DispatcherBindings {
   /** Adds `delegate` to `owner`'s dispatcher `name`; binding the same target twice keeps one binding. */
   bind(owner: unknown, name: string, delegate: unknown): void {
     if (!(owner instanceof EngineObject) || owner.destroyed || !isEventDelegate(delegate)) return;
-    if (delegate.object.destroyed) return;
+    // A destroyed listener, or a Code function whose scripts were replaced, would never run.
+    if (!delegate.live) return;
     const list = this.listFor(owner, name, true)!;
     if (list.bindings.some((binding) => !binding.removed && sameTarget(binding.delegate, delegate))) return;
     const added: Binding = { delegate, removed: false };
@@ -126,23 +145,24 @@ export class DispatcherBindings {
     return this.lists.has(owner);
   }
 
-  /** Live bindings of `owner`'s dispatcher `name`, in bind order. */
+  /** Live bindings of `owner`'s dispatcher `name`, in bind order: not a destroyed listener's, nor a reloaded Code function's. */
   bound(owner: EngineObject, name: string): EventDelegate[] {
     return (this.listFor(owner, name, false)?.bindings ?? [])
-      .filter((binding) => !binding.removed && !binding.delegate.object.destroyed)
+      .filter((binding) => !binding.removed && binding.delegate.live)
       .map((binding) => binding.delegate);
   }
 
   /**
    * Runs every binding of `owner`'s dispatcher `name` in bind order. The Call
    * iterates a snapshot: a binding added meanwhile runs on the next Call, one
-   * removed meanwhile is skipped. A destroyed listener is skipped and removed.
+   * removed meanwhile is skipped. A destroyed listener, or a Code function whose scripts were replaced since it bound,
+   * is skipped and removed. `invoke` gets the values keyed by the delegate's parameter names, and as passed.
    */
   call(
     owner: unknown,
     name: string,
     values: readonly unknown[],
-    invoke: (delegate: EventDelegate, args: Record<string, unknown>) => void,
+    invoke: (delegate: EventDelegate, args: Record<string, unknown>, values: readonly unknown[]) => void,
     tooDeep: () => void,
   ): void {
     if (!(owner instanceof EngineObject)) return;
@@ -160,12 +180,12 @@ export class DispatcherBindings {
       for (let i = 0; i < snapshot.length; i++) {
         const binding = snapshot[i]!;
         if (binding.removed) continue;
-        if (binding.delegate.object.destroyed) {
+        if (!binding.delegate.live) {
           binding.removed = true;
           list.bindings = list.bindings.filter((entry) => entry !== binding);
           continue;
         }
-        invoke(binding.delegate, binding.delegate.argumentsFor(values));
+        invoke(binding.delegate, binding.delegate.argumentsFor(values), values);
       }
     } finally {
       list.depth -= 1;

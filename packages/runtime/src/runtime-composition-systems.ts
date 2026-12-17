@@ -547,6 +547,7 @@ export function createRuntimeInput(rt: RuntimeComposition): WorldInputProvider {
     emit: (command) => rt.emit(command),
     requestDeviceMotion: () => requestDeviceMotion(rt),
     calibrateTilt: () => rt.resolver.calibrateTilt(),
+    isKeyDown: (key) => rt.resolver.isKeyDown(key),
   });
 }
 

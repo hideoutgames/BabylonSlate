@@ -82,6 +82,31 @@ export interface CodeField {
   column: number;
 }
 
+/** One value of an Event Dispatcher: its name as written (a tuple element's label) and its type. */
+export interface CodeDispatcherValue {
+  /** The tuple element's label, or empty for an unlabelled element. */
+  label: string;
+  annotation: string;
+}
+
+/**
+ * An Event Dispatcher the class declares: a public instance field `name = new EventDispatcher<[label: Type, …]>()`,
+ * the dispatcher a graph Class declares as a member (never a variable).
+ */
+export interface CodeDispatcher {
+  /** The field's name (`died`). */
+  name: string;
+  /** The dispatcher's name as graphs show it (Title Case: `Died`). */
+  dispatcherName: string;
+  /** Its values in order, from the type argument as written. */
+  values: CodeDispatcherValue[];
+  line: number;
+  column: number;
+}
+
+/** The value Code declares a dispatcher with: `new EventDispatcher<[…]>()`. */
+export const CODE_EVENT_DISPATCHER = "EventDispatcher";
+
 /**
  * A Debug Command's console command as its class declares it: `static override debugCommand = { name, description,
  * category }`, string literals read from the source (never run). Each is optional, as on the Event On Command Run node.
@@ -124,6 +149,8 @@ export interface CodeSourceAnalysis {
   /** The `extends` identifier and where it is written in the authored source. */
   extendsName: string;
   extendsRange: CodeSourceRange | null;
+  /** The names after `implements` (TypeScript, which the strip removes), each with where it is written. */
+  implementsNames: Array<{ name: string; range: CodeSourceRange }>;
   /** Lines (1-based) of `export default` and of the class's closing brace in the stripped code. */
   exportLine: number;
   classEndLine: number;
@@ -131,8 +158,10 @@ export interface CodeSourceAnalysis {
   exportOffset: number;
   /** Public methods, lifecycle methods included; static, getter, setter and private members excluded. */
   methods: CodeMethod[];
-  /** Instance fields with an initialiser and a public name. */
+  /** Instance fields with an initialiser and a public name, its Event Dispatchers aside. */
   fields: CodeField[];
+  /** Its Event Dispatcher fields (`died = new EventDispatcher<[…]>()`), which are no variables. */
+  dispatchers: CodeDispatcher[];
   /** Every `super.<name>(…)` call in the class's methods. */
   superCalls: CodeSuperCall[];
   /** Every member with a written name, constructor and private ones included, in source order. */
@@ -152,8 +181,8 @@ type Node = { type: string; start: number; end: number; loc?: { start: { line: n
 
 function emptyAnalysis(stripped: string, diagnostics: CodeSourceDiagnostic[]): CodeSourceAnalysis {
   return {
-    stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null,
-    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], members: [], debugCommand: null, diagnostics,
+    stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null, implementsNames: [],
+    exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], dispatchers: [], superCalls: [], members: [], debugCommand: null, diagnostics,
   };
 }
 
@@ -463,8 +492,12 @@ export function analyzeCodeSource(
     const offset = findOnLine(source, sourceStarts, at(superClass).line, extendsName);
     if (offset >= 0) extendsRange = { start: offset, end: offset + extendsName.length };
   }
+  const implementsNames = extendsRange ? readImplements(source, extendsRange.end) : [];
   const methods: CodeMethod[] = [];
   const fields: CodeField[] = [];
+  const dispatchers: CodeDispatcher[] = [];
+  /** The `new EventDispatcher` expressions that are a field's value; any other is an error. */
+  const declaredDispatchers = new Set<Node>();
   const superCalls: CodeSuperCall[] = [];
   const members: CodeMember[] = [];
   const memberNames: CodeMemberName[] = [];
@@ -529,6 +562,53 @@ export function analyzeCodeSource(
       debugCommand = readDebugCommand(member, position, (code, message, node) => report(code, message, node));
       continue;
     }
+    // An Event Dispatcher: a public instance field whose value is `new EventDispatcher<[…]>()`.
+    const value = member.value as Node | null;
+    const isDispatcher = value?.type === "NewExpression" && (value.callee as Node).type === "Identifier" && (value.callee as Node).name === CODE_EVENT_DISPATCHER;
+    if (isDispatcher) declaredDispatchers.add(value!);
+    const fieldOffset = findOnLine(source, sourceStarts, position.line, key.name);
+    if (isDispatcher && (member.static === true || key.private)) {
+      report("code.dispatcher_field", `${key.name} is ${member.static === true ? "static" : "private"}: an Event Dispatcher is a public field of each object, name = new EventDispatcher<[…]>().`, member.key as Node);
+      continue;
+    }
+    if (!isDispatcher && member.static !== true && !key.private && fieldOffset >= 0 && /^EventDispatcher\b/.test(authoredFieldAnnotation(source, fieldOffset, key.name))) {
+      report("code.dispatcher_field", `${key.name} is an EventDispatcher: declare it with its starting value, ${key.name} = new EventDispatcher<[…]>().`, member.key as Node);
+      continue;
+    }
+    if (isDispatcher) {
+      const dispatcherName = humanizePropertyLabel(key.name);
+      const clash = variables.get(dispatcherName);
+      if (clash !== undefined) {
+        report("code.variable_name", `${key.name} and ${clash} are both shown as ${dispatcherName}; rename one of them.`, member.key as Node);
+        continue;
+      }
+      variables.set(dispatcherName, key.name);
+      if ((value!.arguments as Node[]).length > 0) {
+        report("code.dispatcher_args", "new EventDispatcher takes no arguments: write its values as the type, new EventDispatcher<[name: Type, …]>().", member.key as Node);
+        continue;
+      }
+      const values = fieldOffset >= 0 ? authoredDispatcherValues(source, fieldOffset, key.name) : { values: [] };
+      if ("error" in values) {
+        report("code.dispatcher_type", values.error, member.key as Node);
+        continue;
+      }
+      const pinNames = new Map<string, string>();
+      let pinClash = false;
+      for (const entry of values.values) {
+        if (!entry.label) continue;
+        const shown = humanizePropertyLabel(entry.label);
+        const other = pinNames.get(shown);
+        if (other !== undefined) {
+          report("code.dispatcher_pin", `${key.name}'s values ${other} and ${entry.label} are both shown as ${shown}; rename one of them.`, member.key as Node);
+          pinClash = true;
+          break;
+        }
+        pinNames.set(shown, entry.label);
+      }
+      if (pinClash) continue;
+      dispatchers.push({ name: key.name, dispatcherName, values: values.values, ...position });
+      continue;
+    }
     // A field: a variable only when it is a public instance field with an initialiser.
     if (member.static === true || key.private || !member.value) continue;
     const variable = humanizePropertyLabel(key.name);
@@ -557,6 +637,11 @@ export function analyzeCodeSource(
     const member = members[index]!;
     Object.assign(member, { override: found.modifiers.includes("override"), line: found.line, column: found.column });
   });
+  // `new EventDispatcher` anywhere but a field's value would make a placeholder no object owns.
+  for (const made of newExpressionsOf(program, CODE_EVENT_DISPATCHER)) {
+    if (declaredDispatchers.has(made)) continue;
+    report("code.dispatcher_new", "An Event Dispatcher is declared as a field of the class, name = new EventDispatcher<[…]>(); it cannot be made here.", made);
+  }
   const methodNames = new Map<string, string>();
   for (const method of methods) {
     const label = humanizePropertyLabel(method.name);
@@ -575,16 +660,80 @@ export function analyzeCodeSource(
     classNameRange: classNameOffset >= 0 ? { start: classNameOffset, end: classNameOffset + className.length } : null,
     extendsName,
     extendsRange,
+    implementsNames,
     exportLine: at(exportNode).line,
     classEndLine: lineOfOffset(strippedStarts, declaration.end - 1),
     exportOffset,
     methods,
     fields,
+    dispatchers,
     superCalls,
     members,
     debugCommand,
     diagnostics,
   };
+}
+
+/** Every `new <name>(…)` in `program`. */
+function newExpressionsOf(program: Node, name: string): Node[] {
+  const found: Node[] = [];
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const item of node) visit(item); return; }
+    const current = node as Node;
+    if (typeof current.type !== "string") return;
+    if (current.type === "NewExpression" && (current.callee as Node).type === "Identifier" && (current.callee as Node).name === name) found.push(current);
+    for (const [key, value] of Object.entries(current)) {
+      if (key === "loc" || key === "start" || key === "end" || key === "type") continue;
+      visit(value);
+    }
+  };
+  visit(program);
+  return found;
+}
+
+/**
+ * The values of the dispatcher field `name` written at `offset`, from its `new EventDispatcher<[…]>()` as written (the
+ * strip removes the type): none without a type argument; else each tuple element's label and type. A type that is not
+ * a tuple written there, an optional element and a rest element are errors.
+ */
+function authoredDispatcherValues(source: string, offset: number, name: string): { values: CodeDispatcherValue[] } | { error: string } {
+  const rest = source.slice(offset + name.length);
+  const match = /^[^=;\n]*=\s*new\s+EventDispatcher\s*/.exec(rest);
+  if (!match || rest[match[0].length] !== "<") return { values: [] };
+  const typeArgument = balanced(rest, match[0].length);
+  const written = typeArgument?.inner.trim() ?? "";
+  const tuple = written.startsWith("[") ? balanced(written, 0) : null;
+  if (!tuple || tuple.end !== written.length) {
+    return { error: `Write ${name}'s values as a tuple in the code, new EventDispatcher<[name: Type, …]>(); Haptic cannot read ${written || "its type"}.` };
+  }
+  const values: CodeDispatcherValue[] = [];
+  for (const element of splitTopLevel(tuple.inner).map((part) => part.trim()).filter(Boolean)) {
+    const spread = /^\.\.\.\s*([A-Za-z_$][\w$]*)?/.exec(element);
+    if (spread) return { error: `${name}'s value ${spread[1] ?? element} is a rest element; an Event Dispatcher has a fixed list of values.` };
+    const labelled = /^([A-Za-z_$][\w$]*)\s*(\?)?\s*:(?!:)\s*([\s\S]+)$/.exec(element);
+    if (labelled?.[2] || (!labelled && element.endsWith("?"))) {
+      return { error: `${name}'s value ${labelled?.[1] ?? element} is optional; every value of an Event Dispatcher is passed.` };
+    }
+    values.push(labelled ? { label: labelled[1]!, annotation: labelled[3]!.trim() } : { label: "", annotation: element });
+  }
+  return { values };
+}
+
+/**
+ * The `implements A, B` clause written from `offset` (after the `extends` name) up to the class body: each name and
+ * where it is. A name with type arguments or a dot is kept as written, which no interface matches.
+ */
+function readImplements(source: string, offset: number): Array<{ name: string; range: CodeSourceRange }> {
+  const clause = /^\s*implements\b([^{]*)\{/.exec(source.slice(offset));
+  if (!clause) return [];
+  const start = offset + clause[0].indexOf(clause[1]!);
+  const names: Array<{ name: string; range: CodeSourceRange }> = [];
+  for (const match of clause[1]!.matchAll(/[^,\s][^,]*/g)) {
+    const name = match[0].trim();
+    names.push({ name, range: { start: start + match.index!, end: start + match.index! + name.length } });
+  }
+  return names;
 }
 
 /**

@@ -34,6 +34,8 @@ export type TickContext = {
   wasActionPressed?: (action: string) => boolean;
   wasActionReleased?: (action: string) => boolean;
   getPressedKeys?: () => readonly InputKey[];
+  /** Whether a key, mouse button, gamepad button or stick direction is held this tick, as an action bound to it alone. */
+  isKeyDown?: (key: InputKey) => boolean;
   getAxis?: (axis: string) => number;
   getAxis2D?: (axis: string) => { x: number; y: number };
   getCursorPosition?: () => { x: number; y: number; pressed: boolean };

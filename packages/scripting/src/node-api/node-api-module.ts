@@ -80,6 +80,20 @@ export interface NodeApiMemberUse {
   call?: NodeApiCompiledMember;
 }
 
+/** Whether a parameter takes an Event: code passes a function (`Event`, or `Event<Float, …>` with the event's inputs). */
+export function isNodeApiEventType(type: string): boolean {
+  return type === "Event" || type.startsWith("Event<");
+}
+
+/**
+ * The value a function passes on for its `index`th parameter `name`: a function passed for an Event becomes the
+ * runtime's delegate for it (`CodeApiScope.delegate`), owned by the object of the call in progress.
+ */
+function passedArgument(fn: NodeApiFunction, index: number, name: string): string {
+  const param = fn.params[index];
+  return param && isNodeApiEventType(param.type) ? `scope.delegate(${name}, ${JSON.stringify(`Engine.${fn.namespace}.${fn.name}`)})` : name;
+}
+
 /** The functions of `use` (null when it names none), Engine's in API order, then Math's own. */
 export function nodeApiModule(
   api: NodeApi,
@@ -100,9 +114,11 @@ export function nodeApiModule(
   const constant = new Map(functions.map((fn, index) => [fn, `__hapticFn${index}`]));
   const call = (fn: NodeApiFunction) => {
     const names = Array.from({ length: fn.params.length + (fn.hiddenParams ?? 0) }, (_, index) => `a${index}`);
+    // A function with a rest parameter takes every argument code passes after its listed ones.
+    if (fn.rest) names[names.length - 1] = `...${names[names.length - 1]}`;
     const params = names.join(", ");
     // A function that never reads the context (pure math) works outside a call too.
-    const args = [fn.usesContext ? "scope.ctx()" : "null", ...names, ...(fn.passesScope ? ["scope"] : [])].join(", ");
+    const args = [fn.usesContext ? "scope.ctx()" : "null", ...names.map((name, index) => passedArgument(fn, index, name)), ...(fn.passesScope ? ["scope"] : [])].join(", ");
     const body = `${constant.get(fn)}(${args})`;
     return `(${params}) => ${fn.async ? `scope.wait(${body})` : body}`;
   };
@@ -172,7 +188,7 @@ function memberLines(members: readonly NodeApiMemberUse[], constant: ReadonlyMap
       const fn = member.fn;
       const self = fn.selfParam!.index;
       const names = Array.from({ length: fn.params.length - 1 + (fn.hiddenParams ?? 0) }, (_, index) => `a${index}`);
-      const args = [...names.slice(0, self), "this.self", ...names.slice(self)];
+      const args = [...names.slice(0, self), "this.self", ...names.slice(self)].map((name, index) => index === self ? name : passedArgument(fn, index, name));
       descriptor = `{ value: function (${names.join(", ")}) { return ${invoke(constant.get(fn)!, fn.usesContext, args, fn.async)}; }, writable: true }`;
     } else if (member.call) {
       const names = Array.from({ length: member.call.params - 1 }, (_, index) => `a${index}`);

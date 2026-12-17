@@ -4,7 +4,6 @@
  * plays the Code class and the equivalent graph Class (the component-bound event node wired to a Log) in the same
  * setup, and compares what both observe.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import {
@@ -18,6 +17,7 @@ import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { codeHeaderMeta } from "./code-compile";
 import { loadCodeTools } from "./code-tools";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { docsCodeBlock } from "../testing/code-docs-examples";
 
 type CodeDoc = { name: string; parent: string; source: string };
 
@@ -179,13 +179,13 @@ describe("component events in Code: compile", () => {
     expect(codeHeaderMeta((await loadCodeTools()).analyze(SENSOR, "Actor"), undefined, "Actor").functions).toEqual([]);
   });
 
-  it("warns about an event method without override on an Actor Component, as about any other override", async () => {
+  it("refuses an event method without override on an Actor Component, as any other override", async () => {
     const { diagnostics } = await compile([{ name: "Watcher", parent: "ActorComponent", source: `export default class Watcher extends ActorComponent {
   click(component: ActorComponent) {}
 }
 ` }]);
     expect(diagnostics.map((entry) => [entry.severity, entry.message])).toEqual([
-      ["warning", "Line 2: click overrides Actor Component's click; mark it override."],
+      ["error", "Line 2: click overrides Actor Component's click; mark it override."],
     ]);
   });
 
@@ -196,7 +196,7 @@ describe("component events in Code: compile", () => {
 `;
     const { bundles, diagnostics } = await compile([{ name: "Game", parent: "GameInstance", source }]);
     expect(diagnostics).toEqual([]);
-    expect(bundles[0]!.entryPoints.filter((point) => point.name === "Click")).toEqual([{ name: "Click", isAsync: false, title: "Click" }]);
+    expect(bundles[0]!.entryPoints.filter((point) => point.name === "Click")).toEqual([{ name: "Click", isAsync: false, title: "Click", inputs: ["Times"], outputs: ["Return Value"] }]);
     expect(codeHeaderMeta((await loadCodeTools()).analyze(source, "GameInstance"), undefined, "GameInstance").functions.map((fn) => fn.name)).toEqual(["Click"]);
 
     const refused = await compile([{ name: "Game", parent: "GameInstance", source: `export default class Game extends GameInstance {
@@ -276,8 +276,7 @@ describe("component events in Code: collider events at run time, beside a graph 
   });
 
   it("runs the Classes in Code page's example as it says", async () => {
-    const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
-    const example = /## Component events[\s\S]*?```ts\n([\s\S]*?)```/.exec(page)![1]!;
+    const example = docsCodeBlock("scripting/code.md › Component events › 1");
     const { values } = await sensorPair(await compiled([{ name: "Sensor", parent: "Actor", source: example }]));
     // The colliders have no names, so each shows its class.
     expect(values).toEqual(["B entered ColliderComponent", "A entered ColliderComponent"]);

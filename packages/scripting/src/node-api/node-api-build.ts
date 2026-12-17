@@ -18,15 +18,46 @@ import { NodeRegistry, trustGateOf, type CodegenContext, type NodeDefinition } f
 import type { PinType } from "../types";
 import { camelCaseName, NODE_API_EXCLUDED_CATEGORIES, NODE_API_NAMESPACES, pinFieldName } from "./node-api-names";
 import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./node-api-variants";
-import { NODE_API_HANDWRITTEN } from "./node-api-handwritten";
+import { NODE_API_HANDWRITTEN, NODE_API_HANDWRITTEN_FOR } from "./node-api-handwritten";
+import { INPUT_EVENT_BINDINGS } from "./node-api-input";
 
-/** A parameter of a node function: a data input of its node, in pin order. */
+/**
+ * A parameter of a node function: a data input of its node, in pin order. Arguments are positional, so only a trailing
+ * run of parameters with defaults can be left out; one with a default that a required parameter follows is written,
+ * `undefined` standing for its default. `nodeApiParams` decides both from whether each has a default.
+ */
 export interface NodeApiParam {
   name: string;
-  /** Whether a call may leave it out: it then has the value the pin has unwired (its default, or Self). */
+  /**
+   * Whether a call may leave it out: it has a default and so does every parameter after it. Left out (or `undefined`),
+   * it has the value the pin has unwired: its default, or Self.
+   */
   optional: boolean;
+  /** It has a default, but a required parameter follows: a call passes `undefined` for that default. */
+  undefinedForDefault?: true;
   /** The pin's type as code reads it: `Float`, `Vector3`, `Actor`, `String[]`, `any`. */
   type: string;
+}
+
+/**
+ * The parameters as a call writes them, from whether each has a default (`undefined` gives it, as the pin unwired):
+ * those with a default after the last required one are optional, the others with one take `undefined`.
+ */
+export function nodeApiParams(params: ReadonlyArray<{ name: string; type: string; hasDefault: boolean }>): NodeApiParam[] {
+  let lastRequired = -1;
+  params.forEach((param, index) => { if (!param.hasDefault) lastRequired = index; });
+  return params.map(({ name, type, hasDefault }, index) => ({
+    name,
+    type,
+    optional: hasDefault && index > lastRequired,
+    ...(hasDefault && index < lastRequired ? { undefinedForDefault: true as const } : {}),
+  }));
+}
+
+/** `params` without the one at `index` (the object a member call binds), the rest decided again as a call writes them. */
+export function nodeApiParamsWithout(params: readonly NodeApiParam[], index: number): NodeApiParam[] {
+  return nodeApiParams(params.filter((_, at) => at !== index)
+    .map((param) => ({ name: param.name, type: param.type, hasDefault: param.optional || param.undefinedForDefault === true })));
 }
 
 /** One function of the node API, and the metadata completions and the reference page read. */
@@ -63,10 +94,14 @@ export interface NodeApiFunction {
   strippedSource?: string;
   /** Written by hand (`node-api-handwritten.ts`) rather than compiled from a node; its `id` is no node's. */
   handWritten?: true;
+  /** For a hand-written function, the ids of the nodes whose work it does in code (none: code only). */
+  graphNodes?: readonly string[];
   /** Arguments the compiler passes after the listed parameters (where the call is), never written by code. */
   hiddenParams?: number;
   /** Takes the runtime's `CodeApiScope` as its last argument (a binding needs the call in progress, not just its context). */
   passesScope?: true;
+  /** Takes any number of arguments after its listed parameters (its last listed one is `...name`), passed on as they are. */
+  rest?: true;
   /** Its TypeScript declaration as written, for a hand-written generic the signature types cannot say. */
   declaration?: string;
   /**
@@ -177,7 +212,8 @@ export function nodeApiTypeName(type: PinType): string {
     case "enumRef": return type.guid.replace(/^engine:/, "") || "Enum";
     case "array": return `${nodeApiTypeName(type.element)}[]`;
     case "map": return `Map<${nodeApiTypeName(type.key)}, ${nodeApiTypeName(type.value)}>`;
-    case "delegate": return "Event";
+    // A function code passes for an Event: `Event`, or `Event<Float, Actor>` with the event's inputs.
+    case "delegate": return type.inputs.length === 0 ? "Event" : `Event<${type.inputs.map(nodeApiTypeName).join(", ")}>`;
     default: return "any";
   }
 }
@@ -225,6 +261,8 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
   if (def.structuredFlow) return "Flow control: use if, switch, loops and await.";
   const execIn = pins.filter((pin) => pin.kind === "exec" && pin.direction === "in");
   const execOut = pins.filter((pin) => pin.kind === "exec" && pin.direction === "out");
+  const inputBinding = INPUT_EVENT_BINDINGS[def.id];
+  if (inputBinding) return `An input event: a Code class binds it with ${inputBinding}.`;
   if (execIn.length === 0 && execOut.length > 0) return "An event: a Code class reacts to it with a method.";
   if (execIn.length > 1) return "Several exec inputs: each starts something different.";
   const outs = execOut.map((pin) => pin.id).sort().join(",");
@@ -235,9 +273,6 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
   const data = pins.filter((pin) => pin.kind === "data");
   if (data.some((pin) => pin.direction === "in" && pin.reference === "required")) {
     return "Writes a variable passed by reference.";
-  }
-  if (data.some((pin) => pin.direction === "in" && pin.type.kind === "delegate")) {
-    return "Takes an Event (a graph delegate), which code cannot pass.";
   }
   if (data.some((pin) => pin.type.kind === "pose" || pin.type.kind === "frame")) {
     return "An Animation Graph pose node: poses are not values.";
@@ -442,6 +477,11 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
   for (const def of source.list()) {
     if (options.only && !options.only(def)) continue;
     yield;
+    const replacement = NODE_API_HANDWRITTEN_FOR[def.id];
+    if (replacement) {
+      exclude(def, `Its field is set up in the node: use ${replacement} (hand-written), which takes the field's name.`);
+      continue;
+    }
     const namespace = NODE_API_NAMESPACES[def.category];
     let pins: GraphPin[];
     const pinReads = new Set<string>();
@@ -497,12 +537,12 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
 }
 
 function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: string, name: string, compiled: Compiled): NodeApiFunction {
-  const params = pins.filter((pin) => pin.kind === "data" && pin.direction === "in")
+  const params = nodeApiParams(pins.filter((pin) => pin.kind === "data" && pin.direction === "in")
     .map((pin) => ({
       name: pinFieldName(pin.name),
       type: nodeApiTypeName(pin.type),
-      optional: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
-    }));
+      hasDefault: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
+    })));
   const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
   // The object a node acts on: its pin that reads Self when unwired, else its first input when that is the object it
   // reads, writes, calls or moves (a subject object reference, such as a component node's Target).
@@ -595,7 +635,7 @@ function variantFunction(
     ...described,
     // The dispatcher picks a form by every argument's kind, so none can be left out, even where one form has a
     // catalog default (Add's Float B is 1).
-    params: described.params.map((param) => ({ ...param, type: variant.paramType, optional: false })),
+    params: described.params.map((param) => ({ name: param.name, type: variant.paramType, optional: false })),
     returns: variant.returnType,
     overloads,
     source,
@@ -614,6 +654,8 @@ export interface NodeApiManifestFunction {
   description: string;
   /** Written by hand rather than generated from a node. */
   handWritten?: true;
+  /** The nodes a hand-written function stands in for, by id; absent when no node does its work. */
+  graphNodes?: readonly string[];
   /**
    * The engine bases a Code asset can extend whose Code classes also have it on `this`, the object bound: those whose
    * objects are what it acts on (`selfParam.classIds`, resolved by `NodeApiMemberBases`). Absent when there are none,
@@ -647,6 +689,7 @@ export function nodeApiManifest(api: NodeApi, memberBases: NodeApiMemberBases): 
         ...(fn.trust ? { trust: fn.trust } : {}),
         description: fn.description,
         ...(fn.handWritten ? { handWritten: true as const } : {}),
+        ...(fn.graphNodes?.length ? { graphNodes: fn.graphNodes } : {}),
         ...(memberOf.length > 0 ? { memberOf } : {}),
       };
     }),

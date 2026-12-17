@@ -1,18 +1,34 @@
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { Actor, ActorComponent, codeBaseMembersFor, hydrateClassVariableValue, type EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseMembersFor, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, type EngineObject } from "@haptic/object-model";
+import { camelCaseName } from "@haptic/scripting";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
 import { advanceTickInterval, clearTickInterval, tickIntervalPhase, type TickIntervalSchedule } from "./tick-interval";
 import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { createCodeApiScope, type CodeApiCall, type CodeApiScope } from "./code-api";
+import { EventDelegate } from "./script-dispatchers";
 import { NOT_A_MEMBER } from "./code-object-members";
+import { CodeDispatchers, type CodeDispatcherSpec, type CodeEventDispatcher } from "./code-dispatchers";
 
 /**
  * The export of a compiled Code asset that defines its class: `__define(Parent)` returns the
  * class the asset's source declares, extending `Parent`.
  */
 export const CODE_DEFINE_EXPORT = "__define";
+
+/** An engine-declared dispatcher as Code reaches it: only the engine calls it. */
+export function engineDispatcherSpec(declared: { name: string; pins: ReadonlyArray<{ name: string; typeId: string; typeClassId?: string; container?: string }> }): CodeDispatcherSpec {
+  return {
+    name: declared.name,
+    engine: true,
+    pins: declared.pins.map((pin) => ({
+      name: pin.name, typeId: pin.typeId,
+      ...(pin.typeClassId ? { typeClassId: pin.typeClassId } : {}),
+      ...(pin.container === "array" || pin.container === "map" ? { container: pin.container } : {}),
+    })),
+  };
+}
 
 /** The engine event a ticking base's `tick` runs on. */
 const CODE_TICK_EVENT_TYPE = "flow.event.tick";
@@ -55,6 +71,8 @@ type CodeEntry = {
   methods: ReadonlySet<string>;
   /** Each field's class default (the asset's, else a literal initialiser), for instances with no variable store. */
   defaults: ReadonlyMap<string, unknown>;
+  /** Its Event Dispatcher fields, each the object's dispatcher of that spec. */
+  dispatchers: ReadonlyArray<{ field: string; spec: CodeDispatcherSpec }>;
 };
 
 /** What the table reads from its `ScriptHost`. */
@@ -63,8 +81,12 @@ export interface CodeClassHost {
   ancestry(classId: string): readonly string[];
   /** Registers a Code Global Event binding for `self` (`ScriptHost`); returns its unbind. */
   bindGlobalEvent?(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void;
+  /** Registers a Code input binding for `self` (`ScriptHost`): `run` each tick in its input phase; returns its unbind. */
+  bindInput?(self: EngineObject, run: (ctx: ScriptContext) => unknown): () => void;
   /** Reports a Code method's failure as a script error (its stack names the Code asset and line). */
   reportError?(error: unknown, owner: EngineObject | null): void;
+  /** Function Library `classId` as a value in Code (`CodeApiScope.library`). */
+  library?(classId: string): unknown;
 }
 
 /** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
@@ -106,6 +128,13 @@ export class CodeClassTable {
   private asyncContexts = new WeakMap<object, ScriptContext[]>();
   /** The object an instance is being constructed for, which the base constructor binds. */
   private constructing: Constructing | null = null;
+  /** What each instance's base constructor bound: its object (`this.self`) and its class's name. */
+  private readonly bindings = new WeakMap<object, Constructing>();
+  /** The delegate of each function code passed for an Event, per instance (`delegate`); dropped by a reload. */
+  private delegates = new WeakMap<object, WeakMap<object, EventDelegate>>();
+  /** Counts reloads: a delegate made before the last one no longer runs (`CodeDelegateTarget.live`). */
+  private generation = 0;
+  private nextDelegate = 1;
   private readonly host: CodeClassHost;
   /** The node API's view of the calls in progress (`code-api.ts`), passed to every `__define`. */
   private readonly api = createCodeApiScope({
@@ -113,16 +142,37 @@ export class CodeClassTable {
     running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
     engineBase: (classId) => this.engineBase(classId),
     constructing: () => this.constructing !== null,
+    library: (classId) => this.host.library?.(classId),
     // A handler bound by a call runs on that call's instance, as a call of its own.
     bindGlobalEvent: (call, guid, handler) => {
       const self = call.ctx.self;
       if (!self || !this.host.bindGlobalEvent) return null;
       return this.host.bindGlobalEvent(self, guid, (args, ctx) => this.run(ctx, call.instance, () => handler(args)));
     },
+    delegate: (call, fn, label) => this.delegate(call, fn, label),
+    bindInput: (call, listener) => {
+      const self = call.ctx.self;
+      if (!self || !this.host.bindInput) return null;
+      // Bindings run in their object's tick: an object with no tick hook (an actor whose class runs no script, which a
+      // Behaviour Tree node's `this.self` can be) would never run them.
+      if (!self.hasTickHook) {
+        const className = this.bindings.get(call.instance)?.className ?? "This class";
+        throw new Error(`${className} binds input on an object whose class (${self.classId}) runs no script, so it never ticks and the binding would never run. Bind input in a class of that object.`);
+      }
+      return this.host.bindInput(self, (ctx) => this.run(ctx, call.instance, () => listener(ctx)));
+    },
   });
+
+  /** Each object's Event Dispatcher handles (`this.died`, `other.died`). */
+  private readonly dispatchers = new CodeDispatchers(this.api);
 
   constructor(host: CodeClassHost) {
     this.host = host;
+  }
+
+  /** `owner`'s handle of dispatcher `spec`, the same one its class's code reaches as `this.<field>`. */
+  dispatcherHandle(owner: EngineObject, spec: CodeDispatcherSpec): CodeEventDispatcher {
+    return this.dispatchers.handle(owner, spec);
   }
 
   /**
@@ -143,6 +193,10 @@ export class CodeClassTable {
         define: define as CodeDefine,
         fields: script.code.fields,
         methods: new Set(script.code.methods ?? []),
+        dispatchers: (script.code.dispatchers ?? []).flatMap(({ field, name }) => {
+          const spec = script.dispatchers?.find((entry) => entry.name === name);
+          return spec ? [{ field, spec }] : [];
+        }),
         defaults: new Map(script.code.fields.flatMap(({ field, variable }) => {
           const declared = script.variables?.find((entry) => entry.name === variable);
           // As the object's variable starts: a Map variable's default entries make a Map.
@@ -151,6 +205,10 @@ export class CodeClassTable {
       });
     }
     this.entries = entries;
+    // Functions passed as events belong to the classes this replaces: their timers end (`EventDelegate.live`).
+    this.generation++;
+    this.delegates = new WeakMap();
+    this.dispatchers.clear();
     this.engineMemberNames = new Set(list.flatMap(({ script }) => script.code?.engineMembers ?? []));
     this.classes = new Map();
     this.instances = new WeakMap();
@@ -213,12 +271,14 @@ export class CodeClassTable {
    * Public member `name` of Code class `classId` or a Code ancestor, as other code reaches it on an object of the
    * class: a field (by the variable it is stored as) or a method; null for none (a private, static or engine member).
    */
-  codeMember(classId: string, name: string): { kind: "field"; variable: string } | { kind: "method" } | null {
+  codeMember(classId: string, name: string): { kind: "field"; variable: string } | { kind: "method" } | { kind: "dispatcher"; spec: CodeDispatcherSpec } | null {
     for (let current: string | undefined = classId; current !== undefined;) {
       const entry = this.entries.get(current);
       if (!entry) break;
       const field = entry.fields.find((candidate) => candidate.field === name);
       if (field) return { kind: "field", variable: field.variable };
+      const dispatcher = entry.dispatchers.find((candidate) => candidate.field === name);
+      if (dispatcher) return { kind: "dispatcher", spec: dispatcher.spec };
       if (entry.methods.has(name)) return { kind: "method" };
       current = entry.parentClassId;
     }
@@ -311,6 +371,32 @@ export class CodeClassTable {
     return this.run(ctx, instance, () => (fn as (delta: number) => unknown).call(instance, deltaSeconds));
   }
 
+  /**
+   * `CodeApiScope.delegate`: the delegate running `fn` later on `call`'s object, as a call on its instance (`this` that
+   * instance, so a method passed as `this.fire` keeps it). One per function and instance, so the same function is the
+   * same event (a timer set again for it restarts). A call with no object (a Debug Command, a Function Library) cannot
+   * pass one.
+   */
+  private delegate(call: CodeApiCall, fn: (...values: unknown[]) => unknown, label: string): EventDelegate {
+    const self = call.ctx.self;
+    if (!self) {
+      const className = this.bindings.get(call.instance)?.className ?? "this class";
+      throw new Error(`${label}: only a class with an object can pass a function as an Event, and ${className} has none.`);
+    }
+    const instance = call.instance;
+    let byFunction = this.delegates.get(instance);
+    if (!byFunction) this.delegates.set(instance, byFunction = new WeakMap());
+    const existing = byFunction.get(fn);
+    if (existing && existing.object === self) return existing;
+    const generation = this.generation;
+    const created = new EventDelegate(self, `code:${this.nextDelegate++}`, "code", [], {
+      run: (values, ctx) => this.run(ctx, instance, () => fn.apply(instance, [...values])),
+      live: () => this.generation === generation,
+    });
+    byFunction.set(fn, created);
+    return created;
+  }
+
   private run(ctx: ScriptContext, instance: object, call: () => unknown): unknown {
     this.stack.push({ ctx, instance });
     let result: unknown;
@@ -392,6 +478,7 @@ export class CodeClassTable {
       }
       current = entry.parentClassId;
     }
+    if (self) this.installDispatchers(instance, self, classId);
     return codeInstance(instance, className);
   }
 
@@ -422,6 +509,7 @@ export class CodeClassTable {
       this.constructing = previous;
     }
     this.backFields(instance, self, classId);
+    this.installDispatchers(instance, self, classId);
     const state = codeInstance(instance, this.entries.get(classId)!.className);
     this.instances.set(self, state);
     return state;
@@ -447,6 +535,28 @@ export class CodeClassTable {
           enumerable: true,
           get: () => self.getVariable(variable),
           set: (next: unknown) => self.setVariable(variable, next),
+        });
+      }
+      current = entry.parentClassId;
+    }
+  }
+
+  /**
+   * Replaces each Event Dispatcher field of the class and its Code ancestors (`new EventDispatcher<[…]>()`, which made a
+   * placeholder) with `self`'s handle of that dispatcher, read-only: a dispatcher is the object's, never a value to set.
+   */
+  private installDispatchers(instance: Record<string, unknown>, self: EngineObject, classId: string): void {
+    for (let current: string | undefined = classId; current !== undefined;) {
+      const entry = this.entries.get(current);
+      if (!entry) break;
+      for (const { field, spec } of entry.dispatchers) {
+        if (Object.getOwnPropertyDescriptor(instance, field)?.get) continue;
+        const handle = this.dispatchers.handle(self, spec);
+        Object.defineProperty(instance, field, {
+          configurable: true,
+          enumerable: true,
+          get: () => handle,
+          set: () => { throw new TypeError(`${field} is an Event Dispatcher; it cannot be assigned.`); },
         });
       }
       current = entry.parentClassId;
@@ -495,6 +605,19 @@ export class CodeClassTable {
       Object.defineProperty(method, "name", { value: member.name });
       Object.defineProperty(base.prototype, member.name, { value: method, writable: true, configurable: true });
     }
+    // The dispatchers the engine declares on the base (a default actor's forwarded component events): `this.<name>`.
+    const dispatchers = this.dispatchers;
+    for (const classId of engineClassAncestry(engineClassId)) {
+      for (const declared of engineScriptApiFor(classId)?.dispatchers ?? []) {
+        const name = camelCaseName(declared.name);
+        if (name in base.prototype) continue;
+        const spec = engineDispatcherSpec(declared);
+        Object.defineProperty(base.prototype, name, {
+          configurable: true,
+          get(this: { self: EngineObject | null }) { return this.self ? dispatchers.handle(this.self, spec) : undefined; },
+        });
+      }
+    }
     this.bases.set(engineClassId, base);
     return base;
   }
@@ -508,7 +631,7 @@ export class CodeClassTable {
       constructing: () => this.constructing,
       contextFor: (instance: object, className: string) => this.contextFor(instance, className),
     };
-    const instances = new WeakMap<object, Constructing>();
+    const instances = this.bindings;
     class HapticCodeObject {
       constructor() {
         const binding = table.constructing();
