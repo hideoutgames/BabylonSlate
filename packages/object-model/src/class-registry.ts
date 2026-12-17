@@ -24,6 +24,11 @@ export type VariableDef = {
   container?: "single" | "array" | "map";
   keyTypeId?: string;
   keyTypeClassId?: string;
+  /**
+   * A Code field whose initialiser is computed: the class has no default, and the object takes the value its instance's
+   * initialiser computes, so a spawn leaves it unset rather than starting an empty Array or Map.
+   */
+  instanceDefault?: true;
 };
 
 /**
@@ -31,6 +36,7 @@ export type VariableDef = {
  * call returns its own deep copy, so no spawn shares (or edits) the default.
  */
 export function hydrateClassVariableValue(variable: VariableDef): unknown {
+  if (variable.instanceDefault && variable.defaultValue === undefined) return undefined;
   const value = variable.defaultValue !== null && typeof variable.defaultValue === "object"
     ? structuredClone(variable.defaultValue)
     : variable.defaultValue;
