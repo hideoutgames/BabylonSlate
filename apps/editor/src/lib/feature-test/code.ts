@@ -1,5 +1,5 @@
 import { defaultPropertiesForClassId, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
-import { createDefaultCodeAsset, formatAssetReference, type SerializedGraph } from "@haptic/core";
+import { createDefaultCodeAsset, formatAssetReference, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { comp, meshComp, requireRef, tfm, type FeatureTestContext } from "./context";
 import { classGraph, gExec, gNode, gWire } from "./graph";
 import { m, zonePoint } from "./layout";
@@ -37,7 +37,23 @@ export const FEATURE_TEST_CODE_CLASSES = {
   described: "FT_CodeDescribed",
   /** Code asset, Actor: calls the graph Function Library `FT_ScriptMathLib`'s Pure Wave on Begin Play and logs it. */
   wave: "FT_CodeWave",
+  /**
+   * Code asset, Actor: declares the Event Dispatcher Rang (Times) and binds its own method to it, and binds another
+   * method to `FT_CodeHost`'s graph dispatcher Pinged; `ft_code` calls both from its graph.
+   */
+  alarm: "FT_CodeAlarm",
 } as const;
+
+/** `FT_CodeHost`'s Event Dispatcher, which `FT_CodeAlarm` binds from Code and `ft_code` calls. */
+export const FEATURE_TEST_CODE_HOST_PINGED: GraphClassMember = {
+  id: "ft-code-host-dispatcher-pinged",
+  kind: "dispatcher",
+  name: "Pinged",
+  pins: [{ name: "Times", typeId: "float", direction: "in" }],
+};
+
+/** `FT_CodeAlarm`'s Event Dispatcher as graphs see it. */
+const ALARM_RANG = { name: "Rang", pins: [{ name: "Times", typeId: "float", direction: "in" as const }] };
 
 const SPINNER_SOURCE = `/** A Code asset: an Actor class written in TypeScript. */
 export default class FT_CodeSpinner extends Actor {
@@ -184,6 +200,28 @@ export default class FT_CodeWave extends Actor {
 }
 `;
 
+const ALARM_SOURCE = `/** A Code asset with an Event Dispatcher, which graphs call and bind as a graph Class's. */
+export default class FT_CodeAlarm extends Actor {
+  rang = new EventDispatcher<[times: number]>();
+
+  override beginPlay() {
+    super.beginPlay();
+    // Its own dispatcher, bound to a method: a graph's Call Rang runs it.
+    this.rang.bind(this.heard);
+    // A graph Class's dispatcher, bound from Code on another object.
+    Engine.Actor.getActorOfClass(FT_CodeHost)?.pinged.bind(this.hostPinged);
+  }
+
+  heard(times: number) {
+    this.log("FT_CodeAlarm rang", times);
+  }
+
+  hostPinged(times: number) {
+    this.log("FT_CodeAlarm heard FT_CodeHost pinged", times);
+  }
+}
+`;
+
 /**
  * `FT_CodeInput`'s source for the project's `FT_ScriptPulse` Input Action and `FT_ScriptNudge` Input Axis, by their
  * Asset References: input in Code, which does nothing until one of them is pressed.
@@ -237,7 +275,27 @@ export const FEATURE_TEST_CODE_SOURCES = {
   [FEATURE_TEST_CODE_CLASSES.echo]: ECHO_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.described]: DESCRIBED_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.wave]: WAVE_SOURCE,
+  [FEATURE_TEST_CODE_CLASSES.alarm]: ALARM_SOURCE,
 } as const;
+
+/**
+ * `FT_CodeHost`: a box, a Text 3D named Label, a Code Component bound to `FT_CodeSpin` (`spinGuid`) whose own Speed
+ * replaces the class's 45, one bound to `FT_CodeInput` (`inputGuid`), and the Event Dispatcher Pinged.
+ */
+export function featureTestCodeHostGraph(spinGuid: string, inputGuid: string): SerializedGraph {
+  return {
+    ...classGraph({ nodes: [], edges: [], members: [FEATURE_TEST_CODE_HOST_PINGED] }),
+    components: [
+      meshComp("ft-code-host-box", "box"),
+      // The Spin component writes its speed here and hears the Text Changed.
+      comp("ft-code-host-label", "Text3DComponent", { text: "", size: m(0.3), alignment: "center" }, tfm([0, 1.2, 0]), { name: "Label" }),
+      // The component's own Speed replaces the class's 45.
+      comp("ft-code-host-spin", "CodeComponent", { codeGuid: spinGuid, Speed: 120 }, undefined, { name: "Spin" }),
+      // Input in Code: nothing moves until FT_ScriptNudge or FT_ScriptPulse is pressed.
+      comp("ft-code-host-input", "CodeComponent", { codeGuid: inputGuid }, undefined, { name: "Input" }),
+    ],
+  };
+}
 
 /** The Hopper's tree: the Code task, then a Wait, in a sequence the tree repeats. */
 export function featureTestCodeHopTree(): BehaviourTreeDocument {
@@ -269,6 +327,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
   const hopperAt = zonePoint("scripting", [-2, 1, -4]);
   const describedAt = zonePoint("scripting", [0, 1, -4]);
   const waveAt = zonePoint("scripting", [2, 1, -4]);
+  const alarmAt = zonePoint("scripting", [4, 1, -4]);
   const transform = (position: readonly number[]) => ({
     position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
   });
@@ -286,20 +345,33 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       }),
       gNode("described", "actor.spawn", 1200, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.described, "default:transform": transform(describedAt) }),
       gNode("wave", "actor.spawn", 1440, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.wave, "default:transform": transform(waveAt) }),
+      // A Code class's Event Dispatcher, called from a graph: the method the Alarm bound runs.
+      gNode("alarm", "actor.spawn", 1680, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.alarm, "default:transform": transform(alarmAt) }),
+      gNode("rang", "flow.dispatcher.call", 1920, 0, {
+        title: "Call Rang", name: ALARM_RANG.name, classId: FEATURE_TEST_CODE_CLASSES.alarm, implicitSelf: false, pins: ALARM_RANG.pins, "default:Times": 3,
+      }),
+      // A graph Class's dispatcher, which the Alarm bound from Code.
+      gNode("pinged", "flow.dispatcher.call", 2160, 0, {
+        title: `Call ${FEATURE_TEST_CODE_HOST_PINGED.name}`, name: FEATURE_TEST_CODE_HOST_PINGED.name, classId: FEATURE_TEST_CODE_CLASSES.host,
+        implicitSelf: false, pins: FEATURE_TEST_CODE_HOST_PINGED.pins, "default:Times": 2,
+      }),
       // Call Interface on a Code object: its describe method answers, as a graph implementation would.
-      gNode("describe", "interface.call", 1680, 0, {
+      gNode("describe", "interface.call", 2400, 0, {
         title: `Call Interface ${FEATURE_TEST_DESCRIBE.method}`, interfaceGuid: describableGuid, method: FEATURE_TEST_DESCRIBE.method,
         implicitSelf: false, pins: FEATURE_TEST_DESCRIBE.pins,
       }),
-      gNode("report-text", "string.format", 1680, 200, {
-        "default:format": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; FT_CodeDescribed is {label}",
+      gNode("report-text", "string.format", 2400, 400, {
+        "default:format": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; rang FT_CodeAlarm; FT_CodeDescribed is {label}",
       }),
-      gNode("report", "debug.reportCommand", 1920, 0, { "default:success": true }),
+      gNode("report", "debug.reportCommand", 2640, 0, { "default:success": true }),
     ],
     edges: [
       gExec("run", "spinner"), gExec("spinner", "host"), gExec("host", "hopper"), gExec("hopper", "boost"), gExec("boost", "described"),
-      gExec("described", "wave"), gExec("wave", "describe"), gExec("describe", "report"),
+      gExec("described", "wave"), gExec("wave", "alarm"), gExec("alarm", "rang"), gExec("rang", "pinged"), gExec("pinged", "describe"),
+      gExec("describe", "report"),
       gWire("spinner", "out", "boost", "target"),
+      gWire("alarm", "out", "rang", "target"),
+      gWire("host", "out", "pinged", "target"),
       gWire("described", "out", "describe", "target"),
       gWire("describe", "Label", "report-text", "arg:label"),
       gWire("report-text", "out", "report", "output"),
@@ -311,8 +383,9 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
  * The Code showcase: an Actor Code asset, two Actor Component Code assets run by Code Components on a
  * Class (one of them handling input through `Engine.Input`), a Behaviour Tree task Code asset in the tree of a third
  * Class, a Code Actor implementing the Script Interface
- * `FT_ScriptDescribable` and one calling the graph Function Library `FT_ScriptMathLib`, the `ft_code` command that
- * spawns them in the Scripting zone, waits for the Spinner's async Boost and Calls Interface Describe on the Code one,
+ * `FT_ScriptDescribable`, one calling the graph Function Library `FT_ScriptMathLib` and one with an Event Dispatcher
+ * that also binds the Host's, the `ft_code` command that spawns them in the Scripting zone, waits for the Spinner's async
+ * Boost, calls both dispatchers and Calls Interface Describe on the Code one,
  * and the Code Debug Command `ft_code_echo`. Code runs only in a
  * trusted project (the starter is), and the headless scene gate makes no Workspace Trust decision,
  * so nothing a gated scene loads holds Code: the command Class loads only when the command runs
@@ -330,19 +403,7 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
   const input = await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.input}.code.hasset`,
     { ...createDefaultCodeAsset(featureTestCodeInputSource(inputAsset("InputAction", "FT_ScriptPulse"), inputAsset("InputAxis", "FT_ScriptNudge"))) },
     { parentClass: "ActorComponent" });
-  const hostGraph: SerializedGraph = {
-    ...classGraph({ nodes: [], edges: [] }),
-    components: [
-      meshComp("ft-code-host-box", "box"),
-      // The Spin component writes its speed here and hears the Text Changed.
-      comp("ft-code-host-label", "Text3DComponent", { text: "", size: m(0.3), alignment: "center" }, tfm([0, 1.2, 0]), { name: "Label" }),
-      // The component's own Speed replaces the class's 45.
-      comp("ft-code-host-spin", "CodeComponent", { codeGuid: spin.guid, Speed: 120 }, undefined, { name: "Spin" }),
-      // Input in Code: nothing moves until FT_ScriptNudge or FT_ScriptPulse is pressed.
-      comp("ft-code-host-input", "CodeComponent", { codeGuid: input.guid }, undefined, { name: "Input" }),
-    ],
-  };
-  await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.host, parentClass: "Actor", graph: hostGraph });
+  await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.host, parentClass: "Actor", graph: featureTestCodeHostGraph(spin.guid, input.guid) });
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.hop}.code.hasset`,
     { ...createDefaultCodeAsset(HOP_SOURCE) }, { parentClass: "BTTask" });
   const hopTree = await ctx.createAsset("BehaviourTree", CODE_FOLDER, FEATURE_TEST_CODE_CLASSES.hopTree,
@@ -361,6 +422,8 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
     { ...createDefaultCodeAsset(DESCRIBED_SOURCE) }, { parentClass: "Actor" });
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.wave}.code.hasset`,
     { ...createDefaultCodeAsset(WAVE_SOURCE) }, { parentClass: "Actor" });
+  await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.alarm}.code.hasset`,
+    { ...createDefaultCodeAsset(ALARM_SOURCE) }, { parentClass: "Actor" });
   const commandGraph = featureTestCodeCommandGraph(featureTestDescribableInterface(ctx));
   await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.command, parentClass: "DebugCommand", graph: commandGraph });
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.echo}.code.hasset`,
