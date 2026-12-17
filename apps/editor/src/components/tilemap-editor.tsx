@@ -442,7 +442,9 @@ export function TilemapDetails({
         kind: "text",
         label: "Layer Name",
         value: layer.name,
-        onChange: (name) => patchLayer({ name }),
+        // One edit when the name is committed (Enter, leaving the field, or Save All's draft flush).
+        onChange: () => {},
+        onCommit: (name) => patchLayer({ name }),
       },
       {
         id: "layer-visible",

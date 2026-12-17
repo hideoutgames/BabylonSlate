@@ -620,7 +620,7 @@ describe("FeatureTest starter", () => {
         null,
         true,
       );
-      await editing.syncPrefabInstances({ quiet: true, documentIds: [id] });
+      await editing.syncPrefabInstances({ documentIds: [id] });
       if (documents.getDocument(id)!.dirty) dirtyOnOpen.push(asset.path);
     }
     expect(dirtyOnOpen).toEqual([]);

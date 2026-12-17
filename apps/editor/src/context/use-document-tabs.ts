@@ -255,7 +255,7 @@ export function useDocumentTabs({
       sourceControlRef.current.onOpenDocument(ref.path);
       bump();
       if (isSceneWorkspaceKind(ref.kind)) {
-        await editing.syncPrefabInstances({ quiet: true, documentIds: [documentId(ref)] });
+        await editing.syncPrefabInstances({ documentIds: [documentId(ref)] });
       }
     },
     [bump, captureLayoutForId, checkSceneReplacement, editing, performCloseDocument, documentService, projectService, cancelSceneDocumentLoad, setPendingExclusiveScene, sceneDocumentLoadRef, setSceneDocumentLoad, sourceControlRef],

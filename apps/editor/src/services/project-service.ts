@@ -611,11 +611,10 @@ export class ProjectService {
   }
 
   /**
-   * Asset files the editor rewrote outside a save (Texture encode states and
+   * Asset files the editor rewrote (document saves, Texture encode states and
    * committed encodes, a Scene's navmesh and audio reverb bakes, Audio clip
    * writes), with their mtimes before and after, so the editor does not
-   * report its own writes as external changes. Saves recapture the snapshot
-   * instead and are not reported.
+   * report its own writes as external changes.
    */
   onOwnAssetWrite(listener: (write: OwnAssetWrite) => void): () => void {
     this.ownWriteListeners.add(listener);
@@ -2200,7 +2199,8 @@ export class ProjectService {
         },
       },
     );
-    const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks));
+    // Reported as the editor's own write: a save outside Save All (a Class reparent) recaptures no snapshot.
+    const writeAsset = () => storeDocumentBytes(this.files, path, stored, bytes, this.assetRegistry, suppliedChunkIds(extraChunks), this.reportOwnAssetWrite);
     if (code) await this.writeCodeDocument(path, storage, code, writeAsset);
     else await writeAsset();
     if (pluginContentChanged && ownerPlugin) {

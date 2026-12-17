@@ -445,7 +445,7 @@ export interface DocumentContextValue {
   applySceneChange: (
     id: string,
     next: SerializedScene,
-    options?: { prefabSync?: boolean; mergeKey?: string },
+    options?: { mergeKey?: string },
   ) => Promise<boolean>;
   applyAssetDocumentChange: (
     id: string,

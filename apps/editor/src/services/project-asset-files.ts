@@ -125,13 +125,12 @@ export async function keptChunksFor(
  * repair, or a blob the container names that has gone missing, refuses the
  * save as an unreadable asset always has, so the caller's copy stays dirty.
  *
- * `reportOwnWrite`, for writes that are not saves (a bake's derived chunk, an
- * Audio clip): a write that happened is reported with the file's mtime just
- * before it and its re-indexed mtime after, so the editor's change snapshot
- * folds it in (`applyOwnAssetWrite`). The mtime before is a fresh stat, not
- * the indexed one: an outside change since the snapshot already moved it, so
- * the fold's guard leaves that change visible. Saves recapture the snapshot
- * instead and pass none.
+ * `reportOwnWrite` (a document save, a bake's derived chunk, an Audio clip): a
+ * write that happened is reported with the file's mtime just before it and its
+ * re-indexed mtime after, so the editor's change snapshot folds it in
+ * (`applyOwnAssetWrite`). The mtime before is a fresh stat, not the indexed
+ * one: an outside change since the snapshot already moved it, so the fold's
+ * guard leaves that change visible.
  */
 export async function storeDocumentBytes(
   files: AssetFileAccess,

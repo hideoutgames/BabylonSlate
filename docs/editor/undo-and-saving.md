@@ -15,6 +15,9 @@ Each document keeps its own Undo history. Save All writes every change, new asse
 - On a focused slider, each arrow key press is one Undo step, and holding a key down is one step.
 - Undo history is not saved with the project.
 - Edits brought back by [recovery](#recovery-after-a-crash) cannot be undone.
+- A document is unsaved only while it differs from its saved file: undoing back to where you saved, or typing the saved value back in, clears its asterisk. The same goes for **Project Settings**.
+- Placed instances of a Class or Prefab follow it in every open Scene and Scene Layer. Editing the Class, or undoing that edit, updates them without adding an Undo step to the Scene or marking it unsaved; Undo in the Scene leaves them in step with the Class. The Scene's file keeps the copies it was last saved with until you next save an edit of that Scene, and opening it, **Play** and export always use the Class as it is now.
+- In a **Tilemap**, each brush stroke is one Undo step, and a layer's **Layer Name** changes once, when you press <kbd>Enter</kbd> or leave the field.
 
 Set limits in **Engine Settings > Undo And Saving**:
 
@@ -29,7 +32,7 @@ An edit larger than the memory limit still applies, but a **Can't Be Undone** no
 
 These actions change files or settings directly and cannot be undone:
 
-- Content Browser operations: new assets, new folders, imports, rename, move, copy and delete. Delete asks you to confirm first.
+- Content Browser operations: new assets, new folders, imports, rename, move, copy and delete. Delete asks you to confirm first. When a rename or a delete changes an open document, such as clearing its reference to a deleted asset, that document's earlier Undo history is cleared, so Undo can't bring the old reference back.
 - Changes in **Project Settings** and **Engine Settings**.
 - Deleting a plugin, an extension or a preview save.
 
@@ -85,7 +88,7 @@ Haptic records your edits as you work. If the app closes before you save, you ca
 - On the Homepage, **Recover Previous Session?** offers **Recover** and **Dismiss**.
 - In the editor, **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
 
-Recovered edits are replayed onto your saved files. If a document changed after the project opened (for example, Haptic updated it to match a Class), **Replace Changes Since Opening?** lists it: **Recover Edits** replaces those changes with the recovered edits, and **Cancel** goes back to the choice. A document saved since the project opened can't be recovered, and its edits from the last session are discarded.
+Recovered edits are replayed onto your saved files. If a document changed after the project opened (for example, you edited it before choosing), **Replace Changes Since Opening?** lists it: **Recover Edits** replaces those changes with the recovered edits, and **Cancel** goes back to the choice. A document saved since the project opened can't be recovered, and its edits from the last session are discarded. Edits to a document whose file was deleted since, for example by a pull or another app, can't be recovered either: **Recover Edits** discards them, and you are not asked about them again.
 
 If the edits the last session recorded can't be read, the project still opens and **Unsaved Edits Could Not Be Read** tells you they were discarded. Your saved files are unchanged.
 
@@ -103,4 +106,4 @@ When you return to Haptic after another app changed the project's files, for exa
 | File Changed On Disk | A document with unsaved edits changed | **Reload From Disk** (loses your edits) or **Keep Edits** |
 | Reload From Disk | Open documents without unsaved edits changed | **Reload From Disk** or **Keep Open** |
 
-Changes Haptic makes itself never prompt: saving, creating, importing, copying, moving or deleting assets and folders in the Content Browser, and enabling, disabling, importing or deleting a plugin or extension. Plugins and extensions Haptic loads from outside your project folder, such as the ones that come with Haptic, are not part of this check.
+Changes Haptic makes itself never prompt: saving, reparenting a Class, creating, importing (any number of files), duplicating, copying, moving or deleting assets and folders in the Content Browser, baking a Scene, and enabling, disabling, importing or deleting a plugin or extension. Plugins and extensions Haptic loads from outside your project folder, such as the ones that come with Haptic, are not part of this check.
