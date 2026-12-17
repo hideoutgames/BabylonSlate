@@ -65,7 +65,7 @@ const FIXTURE: CodeIdeTypesInput = {
 const COMMON = [
   "  /** The engine object this class runs on. */",
   "  self: any;",
-  "  /** A component's actor (the object itself for an actor). */",
+  "  /** A component's actor; null for any other object. */",
   "  owner: any;",
   "  /** The script API of the call that is running. */",
   "  ctx: ScriptContext;",
