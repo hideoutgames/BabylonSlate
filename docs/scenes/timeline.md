@@ -12,7 +12,7 @@ With a Scene or Scene Layer open, pick **Timeline** in the **Scene Mode** picker
 | **Outliner** | The document's actors, as in Design mode. |
 | **Clips** | The document's Timeline Clips. |
 | **Timeline** | The clip selected in **Clips**: its actors, their tracks and keys. |
-| **Inspector** | The selection, as in Design mode. |
+| **Inspector** | Your most recent selection: the selected actors, or the clip's selected key, track or row (see [Inspector](#inspector)). |
 
 **Output Log** and **Compiler Results** open from **Windows**, tabbed with the Timeline.
 
@@ -100,7 +100,11 @@ Two event tracks of one clip cannot share a name, and **On Finished** and **On L
 
 ## Inspector
 
-While a clip is selected, the **Inspector** edits it instead of the actor selection:
+While a clip is selected, the **Inspector** shows whatever you selected last. Selecting an actor in the **Outliner** or the viewport, or with **Select in Viewport and Outliner** in the Timeline, shows the actor. Selecting a key, a track, an actor's row or a clip in the Timeline or **Clips** shows that again. With no actor selected, the Inspector shows the clip.
+
+For a selected actor, the Inspector shows its values as the viewport does, at the playhead. Editing a property the clip animates works as moving it in the viewport does: **Location**, **Rotation** and **Scale** set a key at the playhead with **Auto Key** on and otherwise change only what the viewport shows until you key it; any other animated property, such as **Visible**, a Class variable or a component property, sets a key at the playhead. Properties the clip does not animate change the actor itself, as in Design mode.
+
+For the clip's selection, the Inspector shows:
 
 - **Key**: the selected key's track, **Time** (with its frame; a new time lands on the nearest frame), **Value** and **Interpolation**. With several keys selected, **Interpolation** sets theirs together.
 - **Event Key**: the selected event key's track, **Time**, and a value for each of the track's inputs.

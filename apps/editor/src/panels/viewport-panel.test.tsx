@@ -203,6 +203,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 
 vi.mock("../context/scene-editing-context", () => ({
   FALLBACK_PLACE_POSITION: [0, 0, 0],
+  useOptionalSceneEditing: () => null,
   useSceneEditing: () => ({
     selectedActorIds: selection.actorIds,
     shapeEditTarget: selection.shapeEditTarget,

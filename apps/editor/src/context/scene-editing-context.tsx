@@ -54,6 +54,13 @@ export interface SceneEditingContextValue {
   selectedActorIds: string[];
   selectActor: (actorId: string | null, additive?: boolean) => void;
   setSelectedActorIds: (actorIds: string[]) => void;
+  /**
+   * Counts actor selections made through `selectActor` and
+   * `setSelectedActorIds`, a repeat of the current selection included; the
+   * pruning of removed actors does not count. Timeline mode's Inspector reads it
+   * to tell which surface was selected last (`SceneTools.timelineInspectorSubject`).
+   */
+  actorSelectionVersion: number;
   /** Session-only component whose shape handles override the selected actor's default. */
   shapeEditTarget: SceneShapeEditTarget | null;
   setShapeEditTarget: (target: SceneShapeEditTarget | null) => void;
@@ -193,7 +200,8 @@ export function SceneEditingProvider({
   /** When the scene document's showNavmesh changes, sync the toolbar toggle. */
   documentNavmeshVisible?: boolean;
 }) {
-  const [selectedActorIds, setSelectedActorIds] = useState<string[]>([]);
+  const [selectedActorIds, setSelectionState] = useState<string[]>([]);
+  const [actorSelectionVersion, setActorSelectionVersion] = useState(0);
   // Pruned while rendering the new document version, so no panel ever sees a
   // removed actor as selected (the Inspector shows the first id).
   const [actorsSeen, setActorsSeen] = useState(documentActors);
@@ -201,7 +209,7 @@ export function SceneEditingProvider({
     setActorsSeen(documentActors);
     if (actorsSeen && documentActors) {
       const pruned = selectionAfterActorsChange(selectedActorIds, actorsSeen, documentActors);
-      if (pruned !== selectedActorIds) setSelectedActorIds([...pruned]);
+      if (pruned !== selectedActorIds) setSelectionState([...pruned]);
     }
   }
   const [shapeEditTarget, setShapeEditTarget] = useState<SceneShapeEditTarget | null>(null);
@@ -254,9 +262,14 @@ export function SceneEditingProvider({
     setNavmeshVisible(documentNavmeshVisible);
   }, [documentNavmeshVisible]);
 
+  const setSelectedActorIds = useCallback((actorIds: string[]) => {
+    setSelectionState(actorIds);
+    setActorSelectionVersion((version) => version + 1);
+  }, []);
   const selectActor = useCallback(
     (actorId: string | null, additive = false) => {
-      setSelectedActorIds((current) => {
+      setActorSelectionVersion((version) => version + 1);
+      setSelectionState((current) => {
         if (actorId === null) return [];
         if (!additive) return [actorId];
         return current.includes(actorId)
@@ -340,6 +353,7 @@ export function SceneEditingProvider({
       selectedActorIds,
       selectActor,
       setSelectedActorIds,
+      actorSelectionVersion,
       shapeEditTarget,
       setShapeEditTarget,
       gizmoTool,
@@ -391,6 +405,8 @@ export function SceneEditingProvider({
       saveEditorCameraPose,
       selectActor,
       selectedActorIds,
+      actorSelectionVersion,
+      setSelectedActorIds,
       shapeEditTarget,
       setFrameActorHandler,
       setViewportDropApi,

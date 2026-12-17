@@ -95,6 +95,7 @@ vi.mock("../lib/viewport-engine-prefs", async (importOriginal) => ({
 }));
 
 vi.mock("../context/scene-editing-context", () => ({
+  useOptionalSceneEditing: () => null,
   useSceneEditing: () => ({
     gizmoTool: harness.gizmoTool,
     setGizmoTool: harness.setGizmoTool,
