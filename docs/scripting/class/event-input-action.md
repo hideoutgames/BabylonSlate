@@ -34,3 +34,4 @@ Runs when a chosen Input Action starts, stays held or is released.
 - Choosing the Input Action renames the node to **Event** and the asset's name.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
 - A tap that starts and ends between two ticks runs both **Started** and **Released**.
+- In a [Code](../code.md) class, `Engine.Input.bindAction` runs handlers at the same moments ([Input in code](../code.md#input-in-code)).

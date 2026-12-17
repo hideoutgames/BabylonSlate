@@ -35,3 +35,4 @@ Runs when a chosen Input Axis moves away from zero, stays active or returns to z
 - Choosing the Input Axis renames the node to **Event** and the asset's name, and sets **Value** to the axis's dimensions.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
 - **Value** is a Vector2 for a 2D axis, and a number from -1 to 1 for a 1D axis.
+- In a [Code](../code.md) class, `Engine.Input.bindAxis` runs handlers at the same moments ([Input in code](../code.md#input-in-code)).

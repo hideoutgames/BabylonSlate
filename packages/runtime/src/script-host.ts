@@ -256,6 +256,7 @@ export class ScriptHost {
     this.code = new CodeClassTable({
       ancestry: (classId) => this.services.classRegistry?.ancestry(classId) ?? [classId],
       bindGlobalEvent: (self, guid, run) => this.bindGlobalEvent(self, guid, run),
+      bindInput: (self, run) => this.bindCodeInput(self, run),
       reportError: (error, owner) => this.reportLatentError(error, owner),
     });
     this.hostMembers = createHostMembers({
@@ -420,6 +421,7 @@ export class ScriptHost {
     // A reload drops Code bindings: their handlers belong to the classes it replaced.
     for (const key of this.codeGlobalEventBindings) this.globalEvents.forget(key);
     this.codeGlobalEventBindings.clear();
+    this.dropCodeInputBindings();
     this.clearLineageCaches();
     const retained = new Set(scripts.map((script) => script.assetGuid));
     for (const key of this.orphanFlowStates.keys()) if (!retained.has(key.split("\0", 1)[0]!)) this.orphanFlowStates.delete(key);
@@ -433,6 +435,7 @@ export class ScriptHost {
     this.extensions = null;
     this.byClassId.clear();
     this.code.clear();
+    this.dropCodeInputBindings();
     setCodeMemberNames(this.memberResolver, []);
     this.clearLineageCaches();
     this.orphanFlowStates.clear();
@@ -580,6 +583,14 @@ export class ScriptHost {
   }
 
   /**
+   * Whether `self`'s tick has anything to run: its class ticks (`classTicks`), or its Code bound input
+   * (`Engine.Input`), which runs in the tick's input phase.
+   */
+  objectTicks(self: EngineObject, classId: string): boolean {
+    return this.classTicks(classId) || this.codeInputBindings.has(self);
+  }
+
+  /**
    * Whether a tick has anything to run for `classId`: an Event Tick or an input event somewhere in
    * its lineage. Objects of a Class without either skip tick admission (`LifecycleHooks.ticks`).
    */
@@ -620,6 +631,11 @@ export class ScriptHost {
           this.dispatchEvent(loaded, INPUT_EVENT, self, ctx.dt, ctx.tickIndex);
           if (self.destroyed) return;
         }
+        // Then the input Code bound on this object, in the order it bound it.
+        if (this.codeInputBindings.has(self)) {
+          this.dispatchCodeInput(self, ctx);
+          if (self.destroyed) return;
+        }
         const loaded = this.lifecycleScriptsFor(classId, "onTick");
         if (!loaded) return;
         if (self instanceof Actor) {
@@ -640,6 +656,7 @@ export class ScriptHost {
         // After its last event, which may still Call its dispatchers and Global Events.
         this.dispatchers.forget(self);
         this.globalEvents.forget(self);
+        this.codeInputBindings.delete(self);
       },
     };
     this.hooksByClassId.set(classId, hooks);
@@ -688,6 +705,7 @@ export class ScriptHost {
     this.clearFlowState(self);
     this.dispatchers.forget(self);
     this.globalEvents.forget(self);
+    this.codeInputBindings.delete(self);
     this.physicsTickOwners.remove(self);
   }
 
@@ -774,6 +792,62 @@ export class ScriptHost {
   /** The live Global Event registrations, in delivery order. */
   globalEventReceivers(): readonly GlobalEventReceiverSpec[] {
     return this.globalEvents.registered();
+  }
+
+  /**
+   * Code input bindings (`Engine.Input.bind…`) by object, in the order they bound: each runs every tick in its object's
+   * input phase. A reload replaces the map, which drops them all, and a binding whose object ends goes with it.
+   */
+  private codeInputBindings = new Map<EngineObject, Array<{ run: (ctx: ScriptContext) => unknown; live: boolean }>>();
+
+  private dropCodeInputBindings(): void {
+    for (const bindings of this.codeInputBindings.values()) for (const binding of bindings) binding.live = false;
+    this.codeInputBindings = new Map();
+  }
+
+  /** `Engine.Input.bind…`: `run` runs every tick in `self`'s input phase until the returned function unbinds it. */
+  private bindCodeInput(self: EngineObject, run: (ctx: ScriptContext) => unknown): () => void {
+    const bindings = this.codeInputBindings;
+    let list = bindings.get(self);
+    if (!list) bindings.set(self, list = []);
+    const binding = { run, live: true };
+    list.push(binding);
+    return () => {
+      if (!binding.live) return;
+      binding.live = false;
+      const current = bindings.get(self);
+      const index = current?.indexOf(binding) ?? -1;
+      if (index >= 0) current!.splice(index, 1);
+      if (current && current.length === 0) bindings.delete(self);
+    };
+  }
+
+  /**
+   * Runs `self`'s Code input bindings for this tick, after its Class's input events: each as a call on its object, with
+   * the tick's delta and index, as those events run. One bound or unbound by a handler counts from the next tick; an
+   * `async` handler keeps its context until it settles.
+   */
+  private dispatchCodeInput(self: EngineObject, tick: TickContext): void {
+    const bindings = this.codeInputBindings.get(self);
+    if (!bindings) return;
+    for (const binding of bindings.slice()) {
+      if (!binding.live) continue;
+      if (self.destroyed) return;
+      const ctx = this.acquireContext(self, tick.dt, tick.tickIndex);
+      let keepContext = false;
+      try {
+        const result = binding.run(ctx);
+        if (isThenable(result)) {
+          keepContext = true;
+          result.then(undefined, (error) => this.reportLatentError(error, self));
+        }
+      } catch (error) {
+        this.services.reportError(error);
+        if (isInfiniteLoopError(error)) throw error;
+      } finally {
+        if (!keepContext) this.releaseContext(ctx);
+      }
+    }
   }
 
   /** Code bindings of this session (`Engine.GlobalEvents.bind`), dropped by a script reload. */

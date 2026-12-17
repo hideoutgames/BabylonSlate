@@ -305,6 +305,54 @@ addPoints(points: number) {
 - The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the Code tab already. A handler's own parameter types cannot be checked.
 - A reference written in the call is part of the class, as for `loadAsset`; one built while the code runs is a warning.
 
+### Input in code
+
+Code reacts to [Input Actions and Input Axes](../input/index.md) by binding them, and reads them at any time, by their reference (**Copy Asset Reference** on the asset in the **Content Browser**):
+
+```ts
+override beginPlay() {
+  Engine.Input.bindAction("assets/Jump.input.hasset#4b1e…", {
+    started: () => this.log("jump"),
+    released: (input) => this.log("landed after", input.lastHeldSeconds),
+  });
+}
+
+override tick(deltaSeconds: number) {
+  const move = Engine.Input.getAxisValue<HapticVector2>("assets/Move.input.hasset#77aa…");
+  this.log("move", move.value.x, move.value.y);
+  if (Engine.Input.isKeyDown("Space")) this.log("boost");
+}
+```
+
+`bindAction` and `bindAxis` run the handlers you give for `started`, `held` and `released` exactly when [Event Input Action](class/event-input-action.md) and [Event Input Axis](class/event-input-axis.md) run those pins on a graph Class of the same object: **Started** once when the input becomes active, **Held** every tick while it is, including the first, **Released** once when it stops. Each handler receives one object:
+
+| Field | Value |
+| --- | --- |
+| `value` | `true` or `false` for an action; a number, or `{ x, y }`, for an axis. |
+| `heldSeconds` | How long the current press has lasted; 0 once it is released. |
+| `lastHeldSeconds` | How long the last press lasted, so `released` reads it here. |
+
+The other input events bind the same way, each handler receiving the event's values as one object:
+
+| Function | Runs like | Handler receives |
+| --- | --- | --- |
+| `bindAnyKey(handler)` | [Event On Any Key Pressed](class/event-on-any-key-pressed.md) | `{ key }` |
+| `bindGamepadConnected(handler)`, `bindGamepadDisconnected(handler)` | [Event On Gamepad Connected](class/event-on-gamepad-connected.md), [Disconnected](class/event-on-gamepad-disconnected.md) | `{ index }` |
+| `bindTouch({ began, moved, ended })` | [Event On Touch Began](class/event-on-touch-began.md), [Moved](class/event-on-touch-moved.md), [Ended](class/event-on-touch-ended.md) | `{ touch, finger, position }`, plus `delta` when moved and `cancelled` when ended |
+
+- **When**: a binding runs in its object's tick, before `tick`, where a graph Class's input events run, so it follows the same rules: nothing while the actor's tick is off or the game is paused (unless it has **Tick On Pause**), and nothing for an object that is still loading or in a paused Scene Layer. Bindings run after the input events of the object's graph Class, in the order the code bound them. Within one tick a binding runs `released`, `started`, then `held` when the input is held again, and `started` then `released` for a quick tap, as the event node does.
+- **On the object**: a handler runs as a call on the object whose method bound it, so `this.ctx`, the engine functions and `await` work in it.
+- **Lifetime**: each function returns a function that unbinds. Binding the same handlers object again does nothing, and a binding ends when its object is destroyed or the code is reloaded. A class with no object, such as a Function Library or a Debug Command, cannot bind, and binding in a constructor is not possible: there is no call in progress yet.
+- **References**: the first argument of `bindAction`, `bindAxis`, `getActionValue` and `getAxisValue` is the Asset Reference, or what an Input pin or `loadAsset` gives for the asset. A reference written in the call is part of the class, as for `loadAsset`. One that does not exist, or names an asset that is not an Input Action (or Input Axis), is a warning; so is one built while the code runs. When the call runs, an asset that is not in the game, or of the other kind, stops it with an error naming the class and the line.
+
+Reading input works in any method, also in a class with no object, and sees this tick's input, whichever object reads it:
+
+| Function | Returns |
+| --- | --- |
+| `getActionValue(action)`, `getAxisValue(axis)` | `{ value, started, held, released, heldSeconds, lastHeldSeconds }`: the input's value and whether it started, is held or was released this tick. In `<…>`, write the axis value's type (`number` or `HapticVector2`). |
+| `isKeyDown(key)` | Whether a key, mouse button, gamepad button or stick direction is held now, as an Input Action bound to it alone would be. Keys are named as the **Key** pins name them, such as `"Space"`, `"KeyW"`, `"MouseLeft"` or `"Gamepad1Button0"`. |
+| `getPressedKeys()` | The keys newly pressed this tick, in the order they were pressed, as **Event On Any Key Pressed** sees them. |
+
 ### Math
 
 In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.
@@ -313,10 +361,10 @@ In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the f
 
 Some nodes have no function, because code already has a way to do it or because they only make sense in a graph:
 
-- Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods.
+- Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods; for the input events, `Engine.Input`'s bindings.
 - Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
 - Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes, **Math Expression** and the Save Game field nodes, and nodes that write a variable passed by reference, such as the seeded **Random** nodes.
-- Global Event nodes (use `Engine.GlobalEvents`, above), Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), Animation Graph nodes, editor-only nodes and nodes that extensions add.
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
 

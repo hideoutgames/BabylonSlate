@@ -1,5 +1,6 @@
 import type { CommandMessage } from "@haptic/bridge";
 import type { ResolvedInputTick } from "@haptic/input";
+import type { InputKey } from "@haptic/core";
 import type { WorldInputProvider } from "@haptic/object-model";
 
 interface WorldInputDeps {
@@ -12,6 +13,8 @@ interface WorldInputDeps {
   /** Ask the host, once, to start device motion input. */
   requestDeviceMotion(): void;
   calibrateTilt(): void;
+  /** Whether a key is held as of the last resolved tick (`InputResolver.isKeyDown`). */
+  isKeyDown(key: InputKey): boolean;
 }
 
 const MAX_VIBRATION_MS = 10_000;
@@ -26,6 +29,7 @@ export function createWorldInputProvider(deps: WorldInputDeps): WorldInputProvid
     wasActionReleased: (action) =>
       resolved().actions[action]?.released ?? false,
     getPressedKeys: () => resolved().pressedKeys,
+    isKeyDown: (key) => deps.isKeyDown(key),
     getAxis: (axis) => resolved().axes[axis] ?? 0,
     getAxis2D: (axis) => resolved().axes2D[axis] ?? { x: 0, y: 0 },
     getCursorPosition: () => resolved().cursor,

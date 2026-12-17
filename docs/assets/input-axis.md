@@ -32,7 +32,7 @@ Double-tap the asset to open it. The window has **Bindings** and an **Inspector*
 
 ## Use it
 
-In a graph, add the axis's **Event** node from the **Input** category of **Add Node**. Its **Value** pin returns a number, or a Vector2 for a 2D axis. See [Input](../input/index.md). A 2D Joystick's **Movement Vector 2D** has the same directions, so you can [add it to a WASD axis](../components/2d-joystick.md#combine-touch-and-keyboard).
+In a graph, add the axis's **Event** node from the **Input** category of **Add Node**. Its **Value** pin returns a number, or a Vector2 for a 2D axis. See [Input](../input/index.md). In a Code class, use `Engine.Input.bindAxis` or `Engine.Input.getAxisValue` ([Input in code](../scripting/code.md#input-in-code)). A 2D Joystick's **Movement Vector 2D** has the same directions, so you can [add it to a WASD axis](../components/2d-joystick.md#combine-touch-and-keyboard).
 
 ## Related
 

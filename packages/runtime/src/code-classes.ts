@@ -63,6 +63,8 @@ export interface CodeClassHost {
   ancestry(classId: string): readonly string[];
   /** Registers a Code Global Event binding for `self` (`ScriptHost`); returns its unbind. */
   bindGlobalEvent?(self: EngineObject, guid: string, run: (args: Record<string, unknown>, ctx: ScriptContext) => unknown): () => void;
+  /** Registers a Code input binding for `self` (`ScriptHost`): `run` each tick in its input phase; returns its unbind. */
+  bindInput?(self: EngineObject, run: (ctx: ScriptContext) => unknown): () => void;
   /** Reports a Code method's failure as a script error (its stack names the Code asset and line). */
   reportError?(error: unknown, owner: EngineObject | null): void;
 }
@@ -118,6 +120,11 @@ export class CodeClassTable {
       const self = call.ctx.self;
       if (!self || !this.host.bindGlobalEvent) return null;
       return this.host.bindGlobalEvent(self, guid, (args, ctx) => this.run(ctx, call.instance, () => handler(args)));
+    },
+    bindInput: (call, listener) => {
+      const self = call.ctx.self;
+      if (!self || !this.host.bindInput) return null;
+      return this.host.bindInput(self, (ctx) => this.run(ctx, call.instance, () => listener(ctx)));
     },
   });
 

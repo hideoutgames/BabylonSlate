@@ -56,6 +56,10 @@ When the game's window loses focus or goes to the background, every held key, bu
 
 Input events work in the event graphs of classes that tick, such as Actors. They do not work in functions or Animation Graphs.
 
+## Respond to input in code
+
+A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `Engine.Input.bindAction` or `bindAxis`, whose `started`, `held` and `released` handlers run exactly when the event's pins would, and reads any input with `Engine.Input.getActionValue`, `getAxisValue` and `isKeyDown`. Any key, gamepad and touch events bind the same way. See [Input in code](../scripting/code.md#input-in-code).
+
 ## More input nodes
 
 | Node | Use |
