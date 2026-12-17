@@ -495,6 +495,8 @@ export class ScriptRuntime {
         ...(variable.keyTypeClassId
           ? { keyTypeClassId: variable.keyTypeClassId }
           : {}),
+        // A Code field without a default is computed by its initialiser when its instance is made.
+        ...(script.code && !Object.hasOwn(variable, "defaultValue") ? { instanceDefault: true as const } : {}),
       })),
       ],
       implementedInterfaces: [...(script.implementedInterfaces ?? [])],

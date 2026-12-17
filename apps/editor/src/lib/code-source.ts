@@ -69,8 +69,13 @@ export interface CodeField {
   variable: string;
   /** The field's annotation as written, or empty. */
   annotation: string;
-  /** The initialiser's value when it is a literal (numbers, strings, booleans, null, arrays and objects of them). */
+  /**
+   * The initialiser's value when it is a literal (numbers, strings, booleans, null, arrays and objects of them), or a
+   * `new Map()` / `new Map([[key, value], …])` of literals (a `Map`).
+   */
   literal?: unknown;
+  /** The type a `new Map<K, V>(…)` or `new Array<T>(…)` initialiser names (`Map<string, number>`), when it names one. */
+  initialiserType?: string;
   /** True when the initialiser is not a literal, so the object takes its value when its instance is made. */
   computed: boolean;
   line: number;
@@ -271,7 +276,26 @@ function authoredFieldAnnotation(source: string, offset: number, name: string): 
   return match ? match[1]!.trim() : "";
 }
 
+/** The type arguments of a `new Map<K, V>(…)` or `new Array<T>(…)` initialiser in the authored source, as `Map<K, V>`. */
+function authoredInitialiserType(source: string, offset: number, name: string): string | undefined {
+  const rest = source.slice(offset + name.length);
+  const match = /^[^=;\n]*=\s*new\s+(Map|Array)\s*(?=<)/.exec(rest);
+  if (!match) return undefined;
+  const args = balanced(rest, match[0].length);
+  return args ? `${match[1]}<${args.inner.trim()}>` : undefined;
+}
+
 const NOT_LITERAL = Symbol("not a literal");
+
+/** A field initialiser's literal value (`literalValue`), or a `Map` for `new Map()` and `new Map([[key, value], …])` of literals. */
+function fieldLiteral(node: Node | null | undefined): unknown {
+  if (node?.type !== "NewExpression" || (node.callee as Node).type !== "Identifier" || (node.callee as Node).name !== "Map") return literalValue(node);
+  const args = node.arguments as Node[];
+  if (args.length === 0) return new Map();
+  const entries = args.length === 1 ? literalValue(args[0]) : NOT_LITERAL;
+  if (!Array.isArray(entries) || !entries.every((entry) => Array.isArray(entry) && entry.length === 2)) return NOT_LITERAL;
+  return new Map(entries as Array<[unknown, unknown]>);
+}
 
 /** The value of a literal initialiser, or `NOT_LITERAL`. */
 function literalValue(node: Node | null | undefined): unknown {
@@ -518,12 +542,14 @@ export function analyzeCodeSource(
     }
     variables.set(variable, key.name);
     const offset = findOnLine(source, sourceStarts, position.line, key.name);
-    const literal = literalValue(member.value as Node);
+    const literal = fieldLiteral(member.value as Node);
+    const initialiserType = offset >= 0 ? authoredInitialiserType(source, offset, key.name) : undefined;
     fields.push({
       name: key.name,
       variable,
       annotation: offset >= 0 ? authoredFieldAnnotation(source, offset, key.name) : "",
       ...(literal === NOT_LITERAL ? {} : { literal }),
+      ...(initialiserType ? { initialiserType } : {}),
       computed: literal === NOT_LITERAL,
       ...position,
     });

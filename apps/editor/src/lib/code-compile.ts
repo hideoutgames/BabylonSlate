@@ -27,6 +27,7 @@ import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, 
 import { codeMemberDiagnostics } from "./code-validation";
 import { camelCaseName } from "@haptic/scripting";
 import { codeInterfaceExportName, codeInterfaceFunctions, type CodeInterfaceAsset, type CodeInterfaceFunction } from "./code-interfaces";
+import { codeDefaultValue, codeFieldValueType, codePinValueType, type CodeTypeNames } from "./code-types";
 
 /** The export that defines a Code asset's class (`CODE_DEFINE_EXPORT` in the runtime). */
 export const CODE_DEFINE_EXPORT = "__define";
@@ -73,6 +74,8 @@ export interface CodeCompileInput {
   /** The Script Interfaces its `implements` names (`codeInterfaceDiagnostics`), and those its Code ancestors name. */
   interfaces?: readonly CodeInterfaceAsset[];
   inheritedInterfaces?: readonly CodeInterfaceAsset[];
+  /** The project's class, Enum and Structure names field annotations may use (`codeFieldValueType`). */
+  types?: CodeTypeNames;
 }
 
 /**
@@ -94,35 +97,6 @@ export interface CodeCompileResult {
   diagnostics: CodeSourceDiagnostic[];
 }
 
-/** A Code variable's engine type from its annotation, else its literal initialiser; Wildcard otherwise. */
-export function codeFieldType(field: Pick<CodeField, "annotation" | "literal">): string {
-  const annotation = field.annotation.replace(/\s+/g, "");
-  const byAnnotation: Record<string, string> = {
-    number: "float", boolean: "bool", string: "string",
-    Vector2: "vec2", Vector3: "vec3", Vector4: "vec4", Rotator: "rotator", Color: "color", Transform: "transform",
-  };
-  if (byAnnotation[annotation]) return byAnnotation[annotation]!;
-  if (annotation) return "wildcard";
-  const value = field.literal;
-  if (typeof value === "number") return "float";
-  if (typeof value === "boolean") return "bool";
-  if (typeof value === "string") return "string";
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const keys = Object.keys(value).sort().join(",");
-    const numeric = Object.values(value).every((entry) => typeof entry === "number");
-    if (numeric && keys === "x,y") return "vec2";
-    if (numeric && keys === "x,y,z") return "vec3";
-    if (numeric && keys === "w,x,y,z") return "vec4";
-    if (numeric && keys === "pitch,roll,yaw") return "rotator";
-  }
-  return "wildcard";
-}
-
-/** A Code method's pin type from an annotation; Wildcard for none or anything else. */
-export function codeAnnotationType(annotation: string): string {
-  return codeFieldType({ annotation: annotation.replace(/^Promise<(.*)>$/, "$1") || "", literal: undefined });
-}
-
 /** The export name a graph's Call reaches a Code method by: its Title Case name as an identifier. */
 export function codeFunctionExportName(method: string): string {
   return jsIdent(humanizePropertyLabel(method));
@@ -137,6 +111,23 @@ export function codeMethodReturns(method: Pick<CodeMethod, "returnAnnotation" | 
   const annotation = method.returnAnnotation.replace(/\s+/g, "");
   if (annotation) return !/^(?:void|undefined|never|Promise<(?:void|undefined|never)>)$/.test(annotation);
   return method.returnsValue;
+}
+
+/**
+ * The authored column of each column of a compiled line (`map[column - 1]`, 1-based), empty when none moved. The strip
+ * only removes text (a type, `!`, `as T`), so each compiled character is matched to the next equal character as
+ * written.
+ */
+export function codeColumnMap(compiled: string, authored: string): number[] {
+  if (compiled === authored) return [];
+  const map: number[] = [];
+  let at = 0;
+  for (let index = 0; index < compiled.length; index++) {
+    while (at < authored.length && authored[at] !== compiled[index]) at++;
+    map.push(at < authored.length ? at + 1 : index + 1);
+    at++;
+  }
+  return map;
 }
 
 /** `this.tickEnabled` or `this.tickInterval` set in a class whose base never ticks: it does nothing. */
@@ -359,20 +350,30 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     ...exportsText,
     "",
   ].join("\n");
-  const anchors = analysis.stripped.split("\n").map((_, index) => ({
+  // Each line maps a stack frame's column to the authored one: the module's line is the stripped line.
+  const authored = payload.source.split("\n");
+  // Blanked as the module's line is, so the class keeps its columns there too.
+  authored[exportLine] = (authored[exportLine] ?? "").replace(/export(\s+)default/, (match) => " ".repeat(match.length));
+  const anchors = lines.map((text, index) => ({
     line: index + 1 + CODE_MODULE_LINE_OFFSET,
     column: 0,
     assetGuid: input.path,
     graphId: input.graphId,
     nodeId: CODE_SOURCE_NODE_ID,
     bodyLine: index + 1,
+    bodyColumnMap: codeColumnMap(text, authored[index] ?? text),
   }));
   // A field's initialiser is its default; a placed object or component overrides it for itself.
-  const variables = analysis.fields.map((field) => ({
-    name: field.variable,
-    type: codeFieldType(field),
-    ...(!field.computed ? { defaultValue: structuredClone(field.literal) } : {}),
-  }));
+  // Typed as a graph Class's variable of the same type (`classMetadataFromGraph`); a Map's default is its entries.
+  const variables = analysis.fields.map((field) => {
+    const { typeId, ...type } = codeFieldValueType(field, input.types);
+    return {
+      name: field.variable,
+      type: typeId,
+      ...type,
+      ...(!field.computed ? { defaultValue: codeDefaultValue(field.literal) } : {}),
+    };
+  });
   const command = codeBaseRunsCommands(input.members) ? codeConsoleCommand(input.classId, analysis) : undefined;
   const entry: ScriptBundleEntry = {
     assetGuid: input.path,
@@ -423,6 +424,7 @@ export function codeHeaderMeta(
   analysis: Pick<CodeSourceAnalysis, "methods" | "fields">,
   payload?: unknown,
   rootClass = "Object",
+  types?: CodeTypeNames,
   interfaces: { declared?: readonly CodeInterfaceAsset[]; inherited?: readonly CodeInterfaceAsset[] } = {},
 ): CodeHeaderMeta {
   void payload;
@@ -432,7 +434,7 @@ export function codeHeaderMeta(
   const implementing = codeInterfaceFunctions([...interfaces.declared ?? [], ...interfaces.inherited ?? []]);
   const variableDefaults: Record<string, unknown> = {};
   for (const field of analysis.fields) {
-    if (!field.computed) variableDefaults[field.variable] = field.literal;
+    if (!field.computed) variableDefaults[field.variable] = codeDefaultValue(field.literal);
   }
   return {
     ...classHeaderMeta({
@@ -443,7 +445,7 @@ export function codeHeaderMeta(
           id: `code:${field.name}`,
           kind: "variable",
           name: field.variable,
-          typeId: codeFieldType(field),
+          ...codeFieldValueType(field, types),
         })),
         ...methods.map((method) => {
           const fn = implementing.get(method.name);
@@ -468,11 +470,11 @@ export function codeHeaderMeta(
             pins: [
               ...method.params.map((param) => ({
                 name: humanizePropertyLabel(param.name),
-                typeId: codeAnnotationType(param.annotation),
+                ...codePinValueType(param.annotation, types),
                 direction: "in" as const,
               })),
               ...(codeMethodReturns(method)
-                ? [{ name: CODE_RETURN_VALUE, typeId: codeAnnotationType(method.returnAnnotation), direction: "out" as const }]
+                ? [{ name: CODE_RETURN_VALUE, ...codePinValueType(method.returnAnnotation, types), direction: "out" as const }]
                 : []),
             ],
           };

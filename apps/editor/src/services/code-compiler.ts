@@ -22,6 +22,7 @@ import {
   type CodeHeaderMeta,
 } from "../lib/code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
+import type { CodeTypeNames } from "../lib/code-types";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
 import { codeInterfaceCatalog, codeInterfaceDiagnostics, resolveCodeInterface, type CodeInterfaceAsset } from "../lib/code-interfaces";
@@ -55,8 +56,11 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
   parentCatalog?: CodeParentCatalog;
 }
 
-/** What an `extends` name can resolve to: the project's Code classes by class name, and its graph Classes. */
-export interface CodeParentCatalog {
+/**
+ * What an `extends` name can resolve to: the project's Code classes by class name, and its graph Classes; and with
+ * its Enums and Structures, what a field or parameter annotation can name (`CodeTypeNames`).
+ */
+export interface CodeParentCatalog extends CodeTypeNames {
   /** Code classes by the name their source declares (their saved `codeClassName`), each asset's class id and path. */
   codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string; path: string }>>;
   /** Class ids of graph Classes, which a Code class cannot extend. */
@@ -71,8 +75,12 @@ export interface CodeParentCatalog {
 export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodeParentCatalog {
   const codeClasses = new Map<string, Array<{ classId: string; path: string }>>();
   const graphClasses = new Set<string>();
+  const enums = new Map<string, string[]>();
+  const structures = new Map<string, string[]>();
   for (const asset of assets) {
     if (asset.header.type === "Class") graphClasses.add(classIdFromClassAsset(asset));
+    const named = asset.header.type === "Enum" ? enums : asset.header.type === "Structure" ? structures : null;
+    if (named && asset.header.guid) named.set(asset.header.name, [...named.get(asset.header.name) ?? [], asset.header.guid]);
     if (asset.header.type !== "Code") continue;
     const classId = classIdFromClassAsset(asset);
     const saved = asset.header.payload?.codeClassName;
@@ -90,7 +98,7 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
       classFunctions.set(classIdFromClassAsset(asset), payload.codeMethods.flatMap((fn) => typeof (fn as { name?: unknown }).name === "string" ? [(fn as { name: string }).name] : []));
     }
   }
-  return { codeClasses, graphClasses, interfaces: codeInterfaceCatalog(assets), classFunctions };
+  return { codeClasses, graphClasses, enums, structures, interfaces: codeInterfaceCatalog(assets), classFunctions };
 }
 
 /** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
@@ -195,7 +203,7 @@ export function compileCodeDocumentsWith(
     if (name) codeClasses.set(name, [...codeClasses.get(name) ?? [], { classId, path: doc.path }]);
   }
   const interfaceCatalog = baseCatalog.interfaces ?? [];
-  const catalog: CodeParentCatalog = { codeClasses, graphClasses: baseCatalog.graphClasses, interfaces: interfaceCatalog };
+  const catalog: CodeParentCatalog = { ...baseCatalog, codeClasses, interfaces: interfaceCatalog };
   const resolved = new Map<string, { parentClassId: string } | { error: string }>();
   for (const doc of documents) {
     const classId = classIdForGraphPath(doc.path);
@@ -301,6 +309,7 @@ export function compileCodeDocumentsWith(
       graphId: codeGraphId(doc.path),
       interfaces: interfaces.interfaces,
       inheritedInterfaces,
+      types: catalog,
     }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
     const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
     const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues, editorCode);
@@ -357,7 +366,7 @@ export async function codeHeaderForSave(
     return Array.isArray(listed) ? listed.flatMap((entry) => interfaceCatalog.filter((iface) => iface.guid === (entry as { assetGuid?: unknown }).assetGuid)) : [];
   });
   const meta = {
-    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf), { declared, inherited }),
+    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf), codeParentCatalog(assets), { declared, inherited }),
     ...(analysis.className ? { codeClassName: analysis.className } : {}),
   };
   const isCommand = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).includes("DebugCommand");

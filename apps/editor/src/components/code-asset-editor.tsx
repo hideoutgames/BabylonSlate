@@ -106,7 +106,7 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
   const onCommit = useCallback((source: string) => commit({ ...latest.current, source }, "source"), [commit]);
   const { draft, setDraft, commit: flush } = useTextDraft(code.source, onCommit);
   const { analysis, diagnostics, liveParent } = useCodeDiagnostics(draft, path, parentClass, code, assets);
-  const [jumpLine, setJumpLine] = useState<number | undefined>(undefined);
+  const [jump, setJump] = useState<{ line: number; column?: number } | undefined>(undefined);
   const validation = useOptionalValidation();
   const setDiagnostics = validation?.setDiagnostics;
   // The engine functions Code calls are built in idle time once a Code tab shows, before the first completion.
@@ -130,11 +130,12 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
   const marks = useMemo(() => diagnostics.flatMap((entry) => entry.bodyLine && entry.bodyColumn && entry.bodyLength
     ? [{ line: entry.bodyLine, column: entry.bodyColumn, length: entry.bodyLength, severity: entry.severity === "warning" ? "warning" as const : "error" as const }]
     : []), [diagnostics]);
-  // A Session Report or Compiler Results row for this asset opens it at the row's line.
+  // A Session Report or Compiler Results row for this asset opens it at the row's line, and column when it names one.
   const focusLine = validation?.focusDiagnostic?.bodyLine;
+  const focusColumn = validation?.focusDiagnostic?.bodyColumn;
   useEffect(() => {
-    if (focusLine) setJumpLine(focusLine);
-  }, [focusLine]);
+    if (focusLine) setJump({ line: focusLine, column: focusColumn });
+  }, [focusLine, focusColumn]);
   // A hidden tab may not fire blur, so leaving the tab commits; coming back focuses the editor.
   const areaRef = useRef<HTMLDivElement>(null);
   const wasActive = useRef(active);
@@ -162,7 +163,8 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
           ariaLabel="Code"
           value={draft}
           onChange={setDraft}
-          bodyLine={jumpLine}
+          bodyLine={jump?.line}
+          bodyColumn={jump?.column}
           completionSource={completions}
           marks={marks}
           engineApi
@@ -177,7 +179,7 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
                   <button
                     type="button"
                     className={cn("flex min-w-0 flex-1 items-center gap-2 self-stretch px-2 text-left text-xs", warning ? "text-(--warning)" : "text-destructive")}
-                    onClick={() => setJumpLine(entry.bodyLine)}
+                    onClick={() => entry.bodyLine && setJump({ line: entry.bodyLine, column: entry.bodyColumn })}
                   >
                     {warning ? <TriangleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" /> : <CircleXIcon className="size-3.5 shrink-0" aria-hidden="true" />}
                     <span className="shrink-0 font-mono">{entry.bodyLine}:{entry.bodyColumn}</span>

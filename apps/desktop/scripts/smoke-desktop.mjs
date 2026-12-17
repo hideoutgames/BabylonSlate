@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { access, chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,6 +93,30 @@ try {
     executable = join(sandbox, "squashfs-root/haptic");
     archive = join(sandbox, "squashfs-root/resources/app.asar");
   }
+  // The installed app is named Haptic and carries its own icon, not Electron's (the stock binary this package depends on).
+  const stockElectron = createRequire(join(desktop, "package.json"))("electron");
+  if (platform === "windows") {
+    const script = [
+      "Add-Type -AssemblyName System.Drawing",
+      "function IconPng($path) { $stream = New-Object System.IO.MemoryStream; [System.Drawing.Icon]::ExtractAssociatedIcon($path).ToBitmap().Save($stream, [System.Drawing.Imaging.ImageFormat]::Png); [Convert]::ToBase64String($stream.ToArray()) }",
+      "$info = (Get-Item -LiteralPath $env:HAPTIC_SMOKE_EXE).VersionInfo",
+      "ConvertTo-Json @{ productName = $info.ProductName; fileDescription = $info.FileDescription; icon = (IconPng $env:HAPTIC_SMOKE_EXE); electronIcon = (IconPng $env:HAPTIC_SMOKE_ELECTRON) }",
+    ].join("; ");
+    const identity = JSON.parse(execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      encoding: "utf8", env: { ...process.env, HAPTIC_SMOKE_EXE: executable, HAPTIC_SMOKE_ELECTRON: stockElectron },
+    }));
+    assert.equal(identity.productName, "Haptic");
+    assert.equal(identity.fileDescription, "Haptic");
+    assert.ok(identity.icon && identity.icon !== identity.electronIcon, "Haptic.exe must carry the Haptic icon, not Electron's");
+  } else if (platform === "macos") {
+    const contents = join(installDir, "Haptic.app/Contents");
+    const plist = key => execFileSync("plutil", ["-extract", key, "raw", "-o", "-", join(contents, "Info.plist")], { encoding: "utf8" }).trim();
+    assert.equal(plist("CFBundleName"), "Haptic");
+    const iconFile = plist("CFBundleIconFile");
+    const icon = await readFile(join(contents, "Resources", iconFile.endsWith(".icns") ? iconFile : `${iconFile}.icns`));
+    const electronIcon = await readFile(join(dirname(dirname(stockElectron)), "Resources/electron.icns"));
+    assert.ok(!icon.equals(electronIcon), "Haptic.app must carry the Haptic icon, not Electron's");
+  }
   await mkdir(userData);
   // An earlier seen version makes this launch an update, which shows What's New; a first install records its version silently.
   await writeFile(join(userData, "engine-settings.json"), JSON.stringify({ automaticUpdatesEnabled: false, seenReleaseVersions: ["0.0.0"] }));
@@ -165,12 +190,12 @@ try {
   await page.getByTestId("content-browser-search").fill("main");
   await page.locator('[data-asset-path="assets/main.scene.hasset"]').dblclick();
   await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true");
-  const workers = [];
-  page.on("worker", worker => workers.push(worker.url()));
   await page.getByTestId("play-preview").click();
   await expect(page.getByTestId("play-overlay")).toBeVisible();
   await expect(page.getByTestId("play-canvas")).toBeVisible();
-  await expect.poll(() => workers.length).toBeGreaterThan(0);
+  // Play takes the game worker the editor started on idle time once the project opened, so it is counted among the
+  // page's live workers rather than awaited as a new one.
+  await expect.poll(() => page.workers().some(worker => /^app:\/\/babylonslate\/assets\/worker-entry-[^/]+\.js$/.test(worker.url()))).toBe(true);
   await page.getByTestId("play-overlay-close").click();
   const wasmFiles = names.filter(name => name.startsWith("renderer/") && name.endsWith(".wasm"));
   assert.ok(wasmFiles.length > 0, "WebAssembly assets must be packaged");

@@ -37,7 +37,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
       frameId: deps.frameId(),
     });
     const stack = new Error().stack ?? "";
-    const anchor: Pick<AnchorEntry, "assetGuid" | "graphId" | "nodeId" | "bodyLine"> | null = location ?? mapStackToAnchor(stack, deps.anchors);
+    const anchor: Pick<AnchorEntry, "assetGuid" | "graphId" | "nodeId" | "bodyLine" | "bodyColumn"> | null = location ?? mapStackToAnchor(stack, deps.anchors);
     const diag: RuntimeDiagnostic = {
       code,
       message,
@@ -46,6 +46,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
       graphId: anchor?.graphId,
       nodeId: anchor?.nodeId,
       bodyLine: anchor?.bodyLine,
+      ...(anchor?.bodyColumn !== undefined ? { bodyColumn: anchor.bodyColumn } : {}),
       stack,
       frameId: deps.frameId(),
       tickIndex: deps.tickIndex(),
@@ -59,6 +60,7 @@ export function createOutputHostBindings(deps: OutputHostDeps): Pick<ScriptHostS
       graphId: diag.graphId,
       nodeId: diag.nodeId,
       bodyLine: diag.bodyLine,
+      ...(diag.bodyColumn !== undefined ? { bodyColumn: diag.bodyColumn } : {}),
       stack: diag.stack,
       frameId: deps.frameId(),
       severity,

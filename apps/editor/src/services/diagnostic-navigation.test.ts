@@ -166,6 +166,14 @@ describe("navigateToSessionReportEntry", () => {
     ]);
   });
 
+  it("focuses a runtime error's line and column, where the Code tab puts the caret", async () => {
+    const { host } = fakeHost();
+    let focus: Diagnostic | null = null;
+    host.setFocusDiagnostic = (next) => { focus = next; };
+    await navigateToSessionReportEntry(entry({ assetGuid: "assets/Hero.class.hasset", nodeId: "source", bodyLine: 4, bodyColumn: 37 }), host);
+    expect(focus).toMatchObject({ bodyLine: 4, bodyColumn: 37 });
+  });
+
   it("opens the Class a destroyed-object access came from and focuses the node that made it", async () => {
     const { host, calls, focusedNodes } = fakeHost();
     const result = await navigateToSessionReportEntry(entry({

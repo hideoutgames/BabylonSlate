@@ -72,6 +72,11 @@ export interface NodeApiFunction {
   /** Its TypeScript declaration as written, for a hand-written generic the signature types cannot say. */
   declaration?: string;
   /**
+   * A node whose operand types are node properties (`NODE_API_VARIANTS`): each form's parameter types and the type it
+   * returns, as signatures show them, so declarations can say that two numbers give a number and a Vector3 a Vector3.
+   */
+  overloads?: ReadonlyArray<{ params: readonly string[]; returns: string }>;
+  /**
    * The parameter of the object the node acts on (its pin that reads Self when unwired, else a first input that is the
    * node's subject object), and the classes it works on: the node's `targetClasses`, else the pin's class. A Code
    * class of one of them (or of a subclass) gets the function as a method on `this`, that parameter bound to its object.
@@ -577,12 +582,18 @@ function variantFunction(
     kinds: pins.filter((pin) => pin.kind === "data" && pin.direction === "in").map((pin) => pin.type.kind),
     source: entry.source,
   })));
+  // Each form's own types: what its inputs take and its one output gives.
+  const overloads = compiled.map(({ pins }) => ({
+    params: pins.filter((pin) => pin.kind === "data" && pin.direction === "in").map((pin) => nodeApiTypeName(pin.type)),
+    returns: nodeApiTypeName(pins.find((pin) => pin.kind === "data" && pin.direction === "out")!.type),
+  }));
   return {
     ...described,
     // The dispatcher picks a form by every argument's kind, so none can be left out, even where one form has a
     // catalog default (Add's Float B is 1).
     params: described.params.map((param) => ({ ...param, type: variant.paramType, optional: false })),
     returns: variant.returnType,
+    overloads,
     source,
     usesContext: readsContext(source),
   };

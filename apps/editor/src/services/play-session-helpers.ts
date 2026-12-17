@@ -41,6 +41,7 @@ export function diagnosticFromCommand(
     nodeId: command.nodeId,
     btNodeId: command.btNodeId,
     bodyLine: command.bodyLine,
+    ...(command.bodyColumn !== undefined ? { bodyColumn: command.bodyColumn } : {}),
     stack: command.stack,
     frameId: command.frameId,
   };

@@ -5,7 +5,7 @@
  * its result is accepted where a node function takes a Texture. Generated from the API, so it never
  * drifts; nothing reads it at runtime.
  */
-import type { NodeApi, NodeApiFunction } from "@haptic/scripting";
+import { pinFieldName, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 
 const PRIMITIVES: Readonly<Record<string, string>> = {
   Float: "number",
@@ -112,18 +112,53 @@ function parameterDeclarations(params: NodeApiFunction["params"], assetTypes: Re
   });
 }
 
-function signature(fn: NodeApiFunction, assetTypes: ReadonlySet<string>): string {
-  if (fn.declaration) return fn.declaration;
-  const generic = fn.returns === "T" ? "<T = unknown>" : "";
-  const result = translate(fn.returns, assetTypes);
-  return `${fn.name}${generic}(${parameterDeclarations(fn.params, assetTypes).join(", ")}): ${fn.async ? `Promise<${result}>` : result};`;
+/**
+ * The function's declarations: one, or one per form of a function whose operand types vary (`overloads`), so
+ * `Engine.Math.add(1, 2)` is a number and `add(vector, 2)` that vector's type.
+ */
+function signatures(fn: NodeApiFunction, assetTypes: ReadonlySet<string>): string[] {
+  if (fn.declaration) return [fn.declaration];
+  const forms = fn.overloads ?? [{ params: fn.params.map((param) => param.type), returns: fn.returns }];
+  return forms.map((form) => {
+    const params = fn.params.map((param, index) => ({ ...param, type: form.params[index] ?? param.type }));
+    const generic = form.returns === "T" ? "<T = unknown>" : "";
+    const result = translate(form.returns, assetTypes);
+    return `${fn.name}${generic}(${parameterDeclarations(params, assetTypes).join(", ")}): ${fn.async ? `Promise<${result}>` : result};`;
+  });
+}
+
+/** What a function's node page says (`DocsNodeEntry`): its summary and its pins' descriptions, keyed `in:<Pin>`. */
+export interface EngineFunctionDocs {
+  summary: string;
+  pins: Readonly<Record<string, string>>;
+}
+
+/**
+ * A function's JSDoc lines: its node page's summary (else a hand-written function's description, else its title), then
+ * an `@param` for each parameter whose input pin the page describes.
+ */
+function jsDoc(fn: NodeApiFunction, docs: EngineFunctionDocs | undefined, indent: string): string[] {
+  const text = (value: string) => value.replace(/\*\//g, "* /").replace(/\s*\n\s*/g, " ");
+  const params = fn.params.flatMap((param) => {
+    const described = Object.entries(docs?.pins ?? {}).find(([key]) => key.startsWith("in:") && pinFieldName(key.slice(3)) === param.name);
+    return described ? [`@param ${param.name} ${text(described[1])}`] : [];
+  });
+  const summary = text(docs?.summary || fn.description || fn.title);
+  if (params.length === 0) return [`${indent}/** ${summary} */`];
+  return [`${indent}/**`, ...[summary, ...params].map((line) => `${indent} * ${line}`), `${indent} */`];
 }
 
 /**
  * The declarations, as a script file (no imports or exports): they add the global `Engine`, merge the engine
- * additions into the global `Math`, and declare the asset types. `mathFunctions` are those `Math` gains.
+ * additions into the global `Math`, and declare the asset types. `mathFunctions` are those `Math` gains; `docs` gives
+ * each function's node page, which its JSDoc is written from.
  */
-export function engineApiDeclarations(api: NodeApi, mathFunctions: ReadonlyMap<string, NodeApiFunction>, assetTypes: readonly string[]): string {
+export function engineApiDeclarations(
+  api: NodeApi,
+  mathFunctions: ReadonlyMap<string, NodeApiFunction>,
+  assetTypes: readonly string[],
+  docs?: (fn: NodeApiFunction) => EngineFunctionDocs | undefined,
+): string {
   const types = new Set([...assetTypes, "Class"]);
   const lines = [
     "/** The engine's values: vectors are plain objects. */",
@@ -146,11 +181,15 @@ export function engineApiDeclarations(api: NodeApi, mathFunctions: ReadonlyMap<s
   for (const fn of api.functions) namespaces.set(fn.namespace, [...(namespaces.get(fn.namespace) ?? []), fn]);
   for (const [namespace, fns] of namespaces) {
     lines.push(`  readonly ${namespace}: {`);
-    for (const fn of fns) lines.push(`    /** ${(fn.description || fn.title).replace(/\*\//g, "* /")} */`, `    ${signature(fn, types)}`);
+    for (const fn of fns) {
+      for (const line of signatures(fn, types)) lines.push(...jsDoc(fn, docs?.(fn), "    "), `    ${line}`);
+    }
     lines.push("  };");
   }
   lines.push("};", "/** The engine's math functions, beside JavaScript's own. */", "interface Math {");
-  for (const [name, fn] of mathFunctions) lines.push(`  ${signature({ ...fn, name }, types)}`);
+  for (const [name, fn] of mathFunctions) {
+    for (const line of signatures({ ...fn, name }, types)) lines.push(...jsDoc(fn, docs?.(fn), "  "), `  ${line}`);
+  }
   lines.push("}");
   return `${lines.join("\n")}\n`;
 }
@@ -222,7 +261,7 @@ export function engineMemberDeclarations(
       if (member.fn) {
         const fn = member.fn;
         const params = fn.params.filter((_, index) => index !== fn.selfParam?.index);
-        lines.push(`  ${signature({ ...fn, params }, types)}`);
+        lines.push(...signatures({ ...fn, params }, types).map((line) => `  ${line}`));
       } else if (member.kind === "property") {
         const single = translate(CATALOG_TYPES[member.typeId ?? ""] ?? "any", types);
         const type = member.container === "array" ? `Array<${single}>` : member.container === "map" ? `Map<any, ${single}>` : single;

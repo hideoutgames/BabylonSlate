@@ -24,6 +24,8 @@ export type JsBodyEditorProps = {
   value: string;
   onChange: (value: string) => void;
   bodyLine?: number;
+  /** With `bodyLine`, the column (1-based) the caret goes to; the line's start without one. */
+  bodyColumn?: number;
   names?: readonly string[];
   ariaLabel?: string;
   readOnly?: boolean;
@@ -125,7 +127,7 @@ const DEFAULT_LABEL: Record<CodeBodyLanguage, string> = {
  * Touch-friendly code body editor (CodeMirror 6). Screens render it through
  * `LazyCodeBodyEditor`, so CodeMirror loads only when a code body is shown.
  */
-export function CodeBodyEditor({ value, onChange, bodyLine, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource, marks, engineApi = false, "data-testid": testId }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
+export function CodeBodyEditor({ value, onChange, bodyLine, bodyColumn, language, names = [], ariaLabel, readOnly: readOnlyProp = false, compact = false, autoFocus = false, completionSource, marks, engineApi = false, "data-testid": testId }: JsBodyEditorProps & { language: CodeBodyLanguage }) {
   const inheritedReadOnly = useEditorReadOnly();
   const readOnly = readOnlyProp || inheritedReadOnly;
   const readOnlyRef = useRef(readOnly);
@@ -268,11 +270,12 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
     const view = viewRef.current;
     if (!view || bodyLine == null || bodyLine < 1) return;
     const line = view.state.doc.line(Math.min(bodyLine, view.state.doc.lines));
+    const at = line.from + Math.min(Math.max(0, (bodyColumn ?? 1) - 1), line.length);
     view.dispatch({
-      selection: { anchor: line.from },
-      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      selection: { anchor: at },
+      effects: EditorView.scrollIntoView(at, { y: "center" }),
     });
-  }, [bodyLine]);
+  }, [bodyLine, bodyColumn]);
 
   // A key acts on the editor without taking focus from it, so the on-screen keyboard stays up.
   // Only when the editor was not focused (the keyboard closed) does a key focus it.

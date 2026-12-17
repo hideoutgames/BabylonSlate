@@ -296,7 +296,7 @@ export default class Pulse extends Actor {
     expect(bundles[0]!.variables).toEqual([
       { name: "Brightness", type: "float", defaultValue: 2 },
       { name: "Label", type: "string", defaultValue: "lamp" },
-      { name: "Items", type: "wildcard" },
+      { name: "Items", type: "string", container: "array" },
     ]);
     const { runtime, logs } = await session(bundles);
     try {
@@ -372,6 +372,32 @@ export default class Pulse extends Actor {
         await settle();
       }
       expect(logs()).toEqual(["start", "after Waiter"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("reports a runtime error at the Code asset's source line and column, where a stripped type stood before it too", async () => {
+    const { bundles } = await compile([{
+      name: "Thrower", parent: "Actor", source: `export default class Thrower extends Actor {
+  override beginPlay(): void {
+    const target: any = null;
+    const count: number = 2; target.boom(count as number);
+  }
+}`,
+    }]);
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
+    // Play keys each script by its asset's guid; its anchors keep the path the editor opens.
+    await runtime.loadScripts(bundles.map((bundle) => ({ ...bundle, assetGuid: "thrower-guid" })));
+    runtime.start();
+    try {
+      runtime.spawnScriptedActor({ classId: "Thrower" });
+      const diagnostic = commands.find((command): command is Extract<CommandMessage, { type: "diagnostic" }> => command.type === "diagnostic");
+      // \`boom\` of \`target.boom(…)\` on line 4, column 37 as written (the strip removed \`: number\` before it).
+      expect(diagnostic).toMatchObject({ assetGuid: "assets/Thrower.code.hasset", bodyLine: 4, bodyColumn: 37 });
+      // The Session Report's entry carries it too.
+      expect(runtime.getDiagnostics().entries()[0]).toMatchObject({ bodyLine: 4, bodyColumn: 37 });
     } finally {
       runtime.stop();
     }

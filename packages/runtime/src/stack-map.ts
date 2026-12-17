@@ -13,6 +13,10 @@ export interface AnchorEntry {
   nodeId: string;
   bodyLine?: number;
   btNodeId?: string;
+  /** `ScriptAnchorPayload.bodyColumnMap`: present on a Code asset's line, whose frame columns map to authored ones. */
+  bodyColumnMap?: readonly number[];
+  /** Set by `mapStackToAnchor` on a line with a column map: the authored column of the frame that hit it. */
+  bodyColumn?: number;
 }
 
 // Any URL scheme: `haptic:` sources, and the page or worker's own code over `https:`, `blob:`, `file:`, `app:` (desktop)
@@ -87,7 +91,9 @@ export function mapStackToAnchor(
     const table = tables.get(guid);
     if (!table) continue;
     const hit = lookupAnchor(table, frame.line, frame.column);
-    if (hit) return hit;
+    if (!hit) continue;
+    if (!hit.bodyColumnMap) return hit;
+    return { ...hit, bodyColumn: hit.bodyColumnMap[frame.column - 1] ?? frame.column };
   }
   return null;
 }
