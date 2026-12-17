@@ -443,7 +443,7 @@ export default class Leaky extends Actor {
 });
 
 describe("the Feature Test's Code showcase", () => {
-  it("logs, turns its actor and runs its component, Physics Tick and its owner's Text Changed included, with the Code Component's Speed", async () => {
+  it("logs, turns its actor, blinks on a timer and runs its component, Physics Tick and its owner's Text Changed included, with the Code Component's Speed", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "FT_CodeSpinner", parent: "Actor", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpinner },
       { name: "FT_CodeSpin", parent: "ActorComponent", source: FEATURE_TEST_CODE_SOURCES.FT_CodeSpin },
@@ -462,6 +462,8 @@ describe("the Feature Test's Code showcase", () => {
       // The component's Set Text on its owner's label runs the Text Changed it hears (a component event in Code).
       expect(logs()).toEqual([
         "FT_CodeSpin turns Host at 120", "FT_CodeSpin heard Text3DComponent say 120 degrees per second", "FT_CodeSpinner began at 90 degrees per second",
+        // Its looping timer, a method passed as the event, cleared by its handle after the third.
+        "FT_CodeSpinner blink 1", "FT_CodeSpinner blink 2", "FT_CodeSpinner blink 3", "FT_CodeSpinner stopped blinking: cleared",
       ]);
       const host = runtime.getWorld().getActors().find((entry) => entry.getVariable("name") === "Host")!;
       expect(host.components[0]!.getVariable("text")).toBe("120 degrees per second");

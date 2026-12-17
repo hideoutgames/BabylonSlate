@@ -8,7 +8,7 @@ const CODE_FOLDER = "Code";
 
 /** Class ids of the Code showcase (`ft_code`). */
 export const FEATURE_TEST_CODE_CLASSES = {
-  /** Code asset, Actor: rotates its actor each tick at its Degrees Per Second, and logs on Begin Play. */
+  /** Code asset, Actor: rotates its actor each tick at its Degrees Per Second, logs on Begin Play and blinks three times on a timer. */
   spinner: "FT_CodeSpinner",
   /**
    * Code asset, Actor Component: turns its owner, counts the seconds it turned and, in Physics Tick, the seconds physics
@@ -32,6 +32,8 @@ export const FEATURE_TEST_CODE_CLASSES = {
 const SPINNER_SOURCE = `/** A Code asset: an Actor class written in TypeScript. */
 export default class FT_CodeSpinner extends Actor {
   degreesPerSecond: number = 90;
+  blinks = 0;
+  blinkTimer: TimerHandle = { Id: 0 };
 
   constructor() {
     super();
@@ -41,6 +43,16 @@ export default class FT_CodeSpinner extends Actor {
   override beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpinner began at", this.degreesPerSecond, "degrees per second");
+    // A looping timer whose event is a method: blink runs every quarter second until it clears the timer by its handle.
+    this.blinkTimer = Engine.Timers.setTimerByEvent(this.blink, 0.25, true);
+  }
+
+  blink() {
+    this.blinks += 1;
+    this.log("FT_CodeSpinner blink", this.blinks);
+    if (this.blinks < 3) return;
+    Engine.Timers.clearTimerByHandle(this.blinkTimer);
+    this.log("FT_CodeSpinner stopped blinking:", Engine.Timers.doesTimerExistByHandle(this.blinkTimer) ? "still set" : "cleared");
   }
 
   override tick(deltaSeconds: number) {
