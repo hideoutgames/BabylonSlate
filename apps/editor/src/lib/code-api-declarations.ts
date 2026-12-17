@@ -5,7 +5,7 @@
  * its result is accepted where a node function takes a Texture. Generated from the API, so it never
  * drifts; nothing reads it at runtime.
  */
-import { pinFieldName, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
+import { nodeApiParamsWithout, pinFieldName, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 
 const PRIMITIVES: Readonly<Record<string, string>> = {
   Float: "number",
@@ -103,12 +103,12 @@ function translate(type: string, assetTypes: ReadonlySet<string>): string {
   return result;
 }
 
-/** The parameters as declared: an optional parameter before a required one (Self Target, then the value) takes `undefined` instead. */
+/** The parameters as declared: `?` where a call can leave one out, `| undefined` where it passes `undefined` for the default. */
 function parameterDeclarations(params: NodeApiFunction["params"], assetTypes: ReadonlySet<string>): string[] {
-  return params.map((param, index) => {
+  return params.map((param) => {
     const type = translate(param.type, assetTypes);
-    if (!param.optional) return `${param.name}: ${type}`;
-    return params.slice(index + 1).every((next) => next.optional) ? `${param.name}?: ${type}` : `${param.name}: ${type} | undefined`;
+    if (param.optional) return `${param.name}?: ${type}`;
+    return param.undefinedForDefault ? `${param.name}: ${type} | undefined` : `${param.name}: ${type}`;
   });
 }
 
@@ -233,7 +233,7 @@ export function engineMemberMethod(member: Pick<EngineMemberDeclaration, "kind" 
   const fn = member.fn;
   if (!fn) return { params: ["...args: any[]"], args: ["...args"], returns: member.async ? "Promise<any>" : "any", async: member.async };
   if (fn.declaration || fn.returns === "T") return undefined;
-  const params = fn.params.filter((_, index) => index !== fn.selfParam?.index);
+  const params = fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params;
   const result = translate(fn.returns, assetTypes);
   return {
     params: parameterDeclarations(params, assetTypes),
@@ -258,7 +258,7 @@ export function engineMemberDeclarations(
     for (const member of members) {
       if (member.fn) {
         const fn = member.fn;
-        const params = fn.params.filter((_, index) => index !== fn.selfParam?.index);
+        const params = fn.selfParam ? nodeApiParamsWithout(fn.params, fn.selfParam.index) : fn.params;
         lines.push(...signatures({ ...fn, params }, types).map((line) => `  ${line}`));
       } else if (member.kind === "property") {
         const single = translate(CATALOG_TYPES[member.typeId ?? ""] ?? "any", types);

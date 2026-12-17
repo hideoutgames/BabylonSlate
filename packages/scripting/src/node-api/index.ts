@@ -3,6 +3,8 @@ export {
   nodeApiBuilder,
   nodeApiCompiler,
   nodeApiManifest,
+  nodeApiParams,
+  nodeApiParamsWithout,
   nodeApiTypeName,
   type NodeApi,
   type NodeApiExclusion,

@@ -108,9 +108,13 @@ export function codeNodeApiTagSources(tagRegistry: TagRegistry | undefined): Rea
   return sources;
 }
 
-/** `(a: Float, b: Float) => Float`; an async function's result is a `Promise`. */
+/**
+ * `(a: Float, b: Float) => Float`, as `haptic.d.ts` declares it: `?` where a call can leave a parameter out, `| undefined`
+ * where it passes `undefined` for the default. An async function's result is a `Promise`.
+ */
 export function codeNodeApiSignature(fn: Pick<NodeApiFunction, "params" | "returns" | "async">): string {
-  const params = fn.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.type}`).join(", ");
+  const params = fn.params.map((param) =>
+    `${param.name}${param.optional ? "?" : ""}: ${param.type}${param.undefinedForDefault ? " | undefined" : ""}`).join(", ");
   return `(${params}) => ${fn.async ? `Promise<${fn.returns}>` : fn.returns}`;
 }
 

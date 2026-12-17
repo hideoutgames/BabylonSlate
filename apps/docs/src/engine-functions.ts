@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 export type EngineFunction = {
   id: string;
   call: string;
-  params: Array<{ name: string; type: string; optional: boolean }>;
+  /** `optional`: a call can leave it out; `undefinedForDefault`: a call passes `undefined` for its default. */
+  params: Array<{ name: string; type: string; optional: boolean; undefinedForDefault?: boolean }>;
   returns: string;
   async: boolean;
   trust?: string;
@@ -63,9 +64,9 @@ function textCell(text: string): string {
   return codeCell(text).replace(/</g, "&lt;");
 }
 
-/** `(target?: Actor, location: Vector3)`. */
+/** `(target: Actor | undefined, location: Vector3, strength?: Float)`. */
 export function parameterList(fn: Pick<EngineFunction, "params">): string {
-  return `(${fn.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.type}`).join(", ")})`;
+  return `(${fn.params.map((param) => `${param.name}${param.optional ? "?" : ""}: ${param.type}${param.undefinedForDefault ? " | undefined" : ""}`).join(", ")})`;
 }
 
 function returns(fn: EngineFunction): string {
@@ -88,7 +89,7 @@ export function engineFunctionsPage(manifest: EngineFunctionManifest, pages: Rea
   const lines = [
     "# Engine Functions",
     "",
-    "Every engine function a [Code](code.md) class can call, by namespace: `Engine.<Namespace>.<function>`. Each one does what its node does in a graph; [Calling engine functions](code.md#calling-engine-functions) explains the names, the parameters and what each returns. A parameter marked `?` can be left out, and then has the value its pin has when nothing is connected to it.",
+    "Every engine function a [Code](code.md) class can call, by namespace: `Engine.<Namespace>.<function>`. Each one does what its node does in a graph; [Calling engine functions](code.md#calling-engine-functions) explains the names, the parameters and what each returns. Arguments go by position, so only the last parameters can be left out: those marked `?`. One left out has the value its pin has when nothing is connected to it, its default, or for a Target the object running the code. A parameter typed `| undefined` has a default too, but a required parameter follows it, so you write it: pass `undefined` for the default, as in `Engine.Transform.setActorLocation(undefined, location)`. Where a function is also a member of your class, `this.setActorLocation(location)` takes no object: it acts on the object running the code.",
     "",
     "The functions of **Math**, **Vector**, **Rotator** and **Quaternion** are also members of `Math` in Code, except where JavaScript's `Math` already has a member of that name.",
     "",

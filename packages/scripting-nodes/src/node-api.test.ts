@@ -82,6 +82,21 @@ describe("the node API", () => {
     expect(api.functions.filter((fn) => fn.selfParam && fn.selfParam.index !== 0).map((fn) => fn.id)).toEqual([]);
   });
 
+  it("lets a call leave out only trailing parameters: a defaulted one before a required one takes undefined", () => {
+    // Arguments are positional: leaving out a parameter a required one follows would shift the rest.
+    const leading = api.functions.filter((fn) => fn.params.some((param, index) =>
+      param.optional && fn.params.slice(index + 1).some((next) => !next.optional)));
+    expect(leading.map((fn) => fn.id)).toEqual([]);
+    const passUndefined = api.functions.filter((fn) => fn.params.some((param) => param.undefinedForDefault));
+    expect(passUndefined).toHaveLength(47);
+    const shape = (id: string) => api.functions.find((fn) => fn.id === id)!.params
+      .map((param) => `${param.name}${param.optional ? "?" : param.undefinedForDefault ? " | undefined" : ""}`);
+    expect(shape("transform.setLocation")).toEqual(["target | undefined", "location"]);
+    expect(shape("material.setFloatParameter")).toEqual(["material", "name | undefined", "value"]);
+    // Trailing parameters with defaults can still be left out.
+    expect(shape("physics.addImpulse")).toEqual(["target | undefined", "impulse", "strength?"]);
+  });
+
   it("names every category: a namespace, or the reason it has none", () => {
     const categories = [...new Set(registry.list().map((def) => def.category))];
     expect(categories.filter((category) => !(category in NODE_API_NAMESPACES) && !(category in NODE_API_EXCLUDED_CATEGORIES))).toEqual([]);

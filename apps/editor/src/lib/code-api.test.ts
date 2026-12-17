@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneSettings, createMeshComponent } from "@haptic/core";
 import { EngineObject } from "@haptic/object-model";
 import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, ScriptHost, type RuntimeDriver, type ScriptHostServices } from "@haptic/runtime";
 import { compileGraph, NodeRegistry, pinFieldName, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
@@ -343,6 +343,9 @@ const PARITY: readonly ParityCase[] = [
   { id: "actor.destroy", args: [{ ref: 32 }] },
   { id: "actor.getAllOfClass", args: ["Spawnable"] },
   { id: "physics.lineTrace", args: [{ x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: -10 }, undefined, false] },
+  // A Target a required Location follows: Code passes undefined, the graph leaves the pin unwired; both move Self.
+  { id: "transform.setLocation", args: [undefined, { x: 4, y: 5, z: 6 }] },
+  { id: "transform.getLocation", args: [SELF] },
 ];
 
 /** Values as both sides can compare them: an object of the world by its Class (`Parity` for either side's own). */
@@ -462,7 +465,77 @@ describe("node functions and graph nodes", () => {
     expect(fromCode[22]).toEqual({ out: null, success: false });
     // Spawn Actor made one Actor, which Destroy Actor removed again.
     expect(fromCode.slice(32, 36)).toEqual(["<Spawnable>", ["<Spawnable>"], undefined, ["<Spawnable>"]]);
+    expect(fromCode.slice(37, 39)).toEqual([undefined, { x: 4, y: 5, z: 6 }]);
     expect(fromCode.at(-1)).toBe(0);
+  });
+});
+
+describe("a defaulted parameter a required one follows", () => {
+  /** The material parameter writes a Begin Play sends for the Prop's mesh, run by the class `classId` of `scripts`. */
+  async function materialWrites(scripts: ScriptBundleEntry[], classId: string): Promise<unknown[]> {
+    const commands: CommandMessage[] = [];
+    const mesh = createMeshComponent("mesh-1", "box");
+    mesh.properties.materialGuid = "mat-rock";
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+      playScene: { name: "Materials", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [],
+        actors: [createActor("prop", "Prop", { classId, components: [mesh] })] },
+    });
+    await runtime.loadScripts(scripts);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      await ticks(runtime, 2);
+      return commands.flatMap((command) => command.type === "setMaterialParameter"
+        ? [{ componentId: command.componentId, parameterName: command.parameterName, parameter: command.parameter }]
+        : command.type === "log" && command.severity === "error" ? [command.message] : []);
+    } finally {
+      runtime.stop();
+    }
+  }
+
+  it("takes its pin's unwired value when the call passes undefined, as the graph node with that pin unwired", async () => {
+    const code = await compile("PainterCode", `export default class PainterCode extends Actor {
+  override beginPlay() {
+    const material = this.ctx.getVariableFrom(this.ctx.getComponentById(this.self, "mesh-1"), "materialObject");
+    Engine.Material.setMaterialFloatParameter(material, undefined, 0.5);
+    Engine.Material.setMaterialFloatParameter(material, "Roughness", 0.25);
+  }
+}`);
+    expect(code.diagnostics).toEqual([]);
+    // The graph: Set Material Float Parameter with its Name unwired, then one naming Roughness; each Material from the mesh.
+    const registry = new NodeRegistry();
+    registry.registerAll(createDefaultNodeRegistry().list());
+    registry.register({
+      id: "test.meshMaterial", title: "Mesh Material", category: "test", internal: true, pure: true,
+      pins: () => [{ id: "value", name: "value", kind: "data", direction: "out", type: { kind: "objectRef", classId: "MaterialObject" } }],
+      codegen: () => ({ value: `ctx.getVariableFrom(ctx.getComponentById(ctx.self, "mesh-1"), "materialObject")` }),
+    });
+    const node = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode =>
+      ({ id, typeId, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties), properties });
+    const unnamed = node("unnamed", "material.setFloatParameter", { "default:value": 0.5 });
+    const named = node("named", "material.setFloatParameter", { "default:name": "Roughness", "default:value": 0.25 });
+    const graph: LogicGraph = {
+      id: "painter", kind: "event",
+      nodes: [node("begin", "flow.event.beginPlay"), node("material", "test.meshMaterial"), unnamed, named],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "unnamed", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "unnamed", sourcePinId: "execOut", targetNodeId: "named", targetPinId: "execIn" },
+        { id: "e3", sourceNodeId: "material", sourcePinId: "value", targetNodeId: "unnamed", targetPinId: "material" },
+        { id: "e4", sourceNodeId: "material", sourcePinId: "value", targetNodeId: "named", targetPinId: "material" },
+      ],
+    };
+    const compiled = compileGraph(graph, { assetGuid: "painter-graph", registry, className: "PainterGraph" });
+    const fromGraph = await materialWrites([{
+      assetGuid: "painter-graph", classId: "PainterGraph", className: "PainterGraph", parentClassId: "Actor",
+      source: compiled.source, anchors: compiled.anchors,
+      entryPoints: compiled.entryPoints.map((point) => ({ name: point.name, event: point.event, isAsync: point.isAsync })),
+    }], "PainterGraph");
+    const fromCode = await materialWrites(code.bundles, "PainterCode");
+    // The Name pin's default is empty, which names no parameter: that write sends nothing and logs no error, on either
+    // side; the named one sends.
+    expect(fromCode).toEqual([{ componentId: "mesh-1", parameterName: "Roughness", parameter: { kind: "float", value: 0.25 } }]);
+    expect(fromCode).toEqual(fromGraph);
   });
 });
 
