@@ -8,7 +8,7 @@ Plays up to eight Basic Particle Emitters or Particle Graphs together. This is t
 
 ## Create
 
-In the **Content Browser**, choose **New Asset > Rendering > Particle System**.
+In the **Content Browser**, choose **New Asset > Visual Effects > Particle System**.
 
 Or select up to eight Basic Particle Emitters and Particle Graphs, right-click one and choose **Create Particle System**. See [Create from assets](../editor/content-browser.md#create-from-assets).
 

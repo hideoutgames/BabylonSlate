@@ -1,3 +1,4 @@
+import { assetTypeLabel } from "@haptic/core";
 import {
   useCallback,
   useContext,
@@ -52,7 +53,6 @@ import {
   WindowedList,
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
   assetRowIdentity,
-  humanizePropertyLabel,
   mergePropertyRows,
   pinPickerColorVar,
   pinPickerLabel,
@@ -1211,7 +1211,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         allowedTypes={assetPick ? [assetPick.assetType] : ["Audio"]}
         title={
           assetPick
-            ? `Pick ${humanizePropertyLabel(assetPick.assetType)}`
+            ? `Pick ${assetTypeLabel(assetPick.assetType)}`
             : "Pick Asset"
         }
         allowNone

@@ -1353,6 +1353,7 @@ function ClassMembersView({
             {
               id: "delete",
               label: "Delete",
+              shortcut: keybinds.get("edit.delete")?.[0],
               testId: "class-menu-delete",
               onSelect: () => deleteMembers(targets),
             },
@@ -1389,6 +1390,11 @@ function ClassMembersView({
   useKeybindCommand("edit.duplicate", () => duplicateMembers(selectionIds), {
     ...treeKeys,
     enabled: () => canCopy(selectionIds),
+  });
+  // A row being renamed keeps the key: its name field edits text.
+  useKeybindCommand("edit.delete", () => deleteMembers(selectionIds), {
+    ...treeKeys,
+    enabled: () => renamingId === null && selectionIds.length > 0 && canDelete(selectionIds),
   });
 
   // The Get a drag of one value row would wire to an input, built once per drag and canvas.

@@ -27,7 +27,9 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  signAndEditExecutable: false
+  # Unsigned, but Haptic.exe still gets the icon and the Haptic version strings
+  # (signAndEditExecutable: false would leave Electron's in the exe and its shortcuts).
+  signExecutable: false
 nsis:
   oneClick: false
   perMachine: false

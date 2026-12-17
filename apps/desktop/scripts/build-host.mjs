@@ -15,6 +15,8 @@ await build({
   external: ["electron"],
   sourcemap: false,
 });
+// The Dock and window icon of an unpackaged run (a packaged app carries its own; `files:` leaves this out).
+await cp(join(desktop, "build/icon.png"), join(desktop, "dist/host/icon.png"));
 // The Android and iOS project templates the main process copies to build mobile games.
 for (const template of ["android-game", "ios-game"]) {
   await rm(join(desktop, "dist/host", template), { recursive: true, force: true });

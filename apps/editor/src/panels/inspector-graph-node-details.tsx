@@ -1,5 +1,5 @@
 import { useMemo, useRef, type Dispatch, type SetStateAction } from "react";
-import type { SerializedGraph } from "@haptic/core";
+import { assetTypeLabel, type SerializedGraph } from "@haptic/core";
 import {
   AssetPicker,
   CLASS_PIN_PICKER_TYPES,
@@ -677,7 +677,7 @@ function GraphPinPickers({
               : undefined
         }
         allowNone
-        title={assetPinPick ? `Pick ${assetPinPick.assetType || "Asset"}` : "Pick Asset"}
+        title={assetPinPick ? `Pick ${assetPinPick.assetType ? assetTypeLabel(assetPinPick.assetType) : "Asset"}` : "Pick Asset"}
         onPick={(guid) => {
           if (assetPinPick) pickAsset(assetPinPick.pinId, guid);
           setAssetPinPick(null);

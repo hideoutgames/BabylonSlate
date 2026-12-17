@@ -107,8 +107,10 @@ describe("scanMemberReferences after the project is reopened", () => {
     spinner: "assets/Spinner.class.hasset",
     probe: "assets/Probe.class.hasset",
     level: "assets/Level.scene.hasset",
+    loadout: "assets/Types/Loadout.structure.hasset",
+    armory: "assets/Armory.class.hasset",
   };
-  let guids: Record<"speed" | "config", string>;
+  let guids: Record<"speed" | "config" | "loadout", string>;
 
   beforeAll(async () => {
     created = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
@@ -116,7 +118,12 @@ describe("scanMemberReferences after the project is reopened", () => {
     await created.saveDocument("enum", paths.speed, { kind: "enum", members: [{ name: "Slow", value: 0 }, { name: "Fast", value: 1 }] });
     await created.saveDocument("structure", paths.config, { kind: "structure", fields: [{ id: "rate", name: "Rate", typeId: "float" }] });
     const registry = created.registry!;
-    guids = { speed: registry.getByPath(paths.speed)!.header.guid, config: registry.getByPath(paths.config)!.header.guid };
+    guids = { speed: registry.getByPath(paths.speed)!.header.guid, config: registry.getByPath(paths.config)!.header.guid, loadout: "" };
+    await created.saveDocument("structure", paths.loadout, { kind: "structure", fields: [
+      { id: "speed", name: "Speed", typeId: "enum", typeClassId: guids.speed },
+      { id: "config", name: "Config", typeId: "struct", typeClassId: guids.config },
+    ] });
+    guids.loadout = registry.getByPath(paths.loadout)!.header.guid;
     const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data: { ...data, __nodeType: type } });
     await created.saveDocument("graph", paths.spinner, {
       members: [
@@ -133,6 +140,13 @@ describe("scanMemberReferences after the project is reopened", () => {
     await created.saveDocument("graph", paths.probe, {
       members: [],
       nodes: [node("set", "saveGame.setField", { fieldId: "saved", fieldName: "Saved", typeId: "enum", typeClassId: guids.speed, "default:value": "Fast" })],
+      edges: [],
+    }, { parentClass: "Actor" });
+    // An Array of a Structure whose second entry holds Slow and sets Config's Rate.
+    await created.saveDocument("graph", paths.armory, {
+      members: [{ id: "loadouts", kind: "variable", name: "Loadouts", typeId: "struct", typeClassId: guids.loadout, container: "array",
+        defaultValue: [{ Speed: "Fast" }, { Speed: "Slow", Config: { Rate: 1 } }] }],
+      nodes: [],
       edges: [],
     }, { parentClass: "Actor" });
     await created.saveDocument("scene", paths.level, {
@@ -163,15 +177,15 @@ describe("scanMemberReferences after the project is reopened", () => {
     return { byAsset: result.byAsset.map((entry) => [entry.assetName, entry.count]), unchecked: result.unchecked };
   };
 
-  it("finds an Enum member in a closed Class, a Save Field default and a placed actor's value", async () => {
+  it("finds an Enum member in a closed Class (also inside an Array of Structures), a Save Field default and a placed actor's value", async () => {
     expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Fast" }))
-      .toEqual({ byAsset: [["Level", 1], ["Probe", 1], ["Spinner", 1]], unchecked: 0 });
+      .toEqual({ byAsset: [["Armory", 1], ["Level", 1], ["Probe", 1], ["Spinner", 1]], unchecked: 0 });
     expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Slow" }))
-      .toEqual({ byAsset: [["Spinner", 1]], unchecked: 0 });
+      .toEqual({ byAsset: [["Armory", 1], ["Spinner", 1]], unchecked: 0 });
   });
 
-  it("finds a Structure field in a closed Class's default and a placed actor's value", async () => {
+  it("finds a Structure field in a closed Class's default (also inside another Structure) and a placed actor's value", async () => {
     expect(await scan(paths.config, { kind: "structField", structGuid: guids.config, fieldName: "Rate" }))
-      .toEqual({ byAsset: [["Level", 1], ["Spinner", 1]], unchecked: 0 });
+      .toEqual({ byAsset: [["Armory", 1], ["Level", 1], ["Spinner", 1]], unchecked: 0 });
   });
 });

@@ -1,5 +1,5 @@
 import {
-  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
+  assetTypeLabel, ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
 } from "@haptic/core";
 import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
@@ -570,7 +570,7 @@ function pushPinDefaultRows(
           displayLabel: identity.displayLabel,
           displayType: identity.displayType,
           visual: identity.visual,
-          placeholder: assetType || "Any Asset",
+          placeholder: assetType ? assetTypeLabel(assetType) : "Any Asset",
           ...(assetType ? { assetTypes: [assetType] } : {}),
           onPick: () => mappingNames?.onPickAsset?.(entry.pinId, assetType),
           onChange: (value) => onPatch({ [key]: value }),

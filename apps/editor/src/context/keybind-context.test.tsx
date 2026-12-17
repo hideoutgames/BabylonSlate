@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useContext, useRef, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
+import { SearchDropdown } from "@haptic/editor-kit";
 import { GraphKeybindsContext } from "@haptic/graph-ui";
+import { Button } from "@haptic/ui/components/button";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "@haptic/ui/components/alert-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@haptic/ui/components/sheet";
@@ -375,6 +377,45 @@ describe("KeybindProvider", () => {
     row.focus();
     fireEvent.keyDown(row, { key: "b", code: "KeyB" });
     expect(brush).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a command-modifier shortcut from a search menu's trigger and from its search field, which keeps typed letters", async () => {
+    const settings = vi.fn();
+    function Menu() {
+      const [open, setOpen] = useState(false);
+      return (
+        <SearchDropdown
+          open={open}
+          onOpenChange={setOpen}
+          title="New Asset"
+          placeholder="Search Asset Types"
+          items={[{ id: "Folder", label: "Folder" }, { id: "Material", label: "Material" }]}
+          onSelect={() => undefined}
+          data-testid="type-menu"
+        >
+          <Button type="button">New Asset</Button>
+        </SearchDropdown>
+      );
+    }
+    render(
+      <KeybindProvider>
+        <Command id="editor.engineSettings" run={settings} />
+        <Menu />
+      </KeybindProvider>,
+    );
+    const engineSettingsChord = { key: ",", code: "Comma", ctrlKey: true };
+    const trigger = screen.getByRole("button", { name: "New Asset" });
+    trigger.focus();
+    expect(fireEvent.keyDown(trigger, engineSettingsChord)).toBe(false);
+    expect(settings).toHaveBeenCalledTimes(1);
+    fireEvent.click(trigger);
+    const query = await screen.findByTestId("type-menu-query");
+    query.focus();
+    // A letter stays the field's: not prevented, and the menu does not move focus to a matching row.
+    expect(fireEvent.keyDown(query, { key: "m", code: "KeyM" })).toBe(true);
+    expect(document.activeElement).toBe(query);
+    expect(fireEvent.keyDown(query, engineSettingsChord)).toBe(false);
+    expect(settings).toHaveBeenCalledTimes(2);
   });
 
   it("hands graph canvases every node-menu chord, customized or not", async () => {

@@ -10,7 +10,7 @@ While the game runs, the toolbar at the top right of the game view has these but
 | --- | --- |
 | **Pause** / **Resume** | Freezes and continues game time, physics and sound. |
 | **Step** | While paused, advances the game by one tick. |
-| **Stats** | Shows frame rate, frame time, and script and physics time per tick. |
+| **Stats** | Shows or hides frame rate, frame time, and script and physics time per tick. Stats start hidden each time you play; the `showfps` [console](console.md) command does the same as the button. |
 | **Console** | Opens the [console](console.md) for commands. |
 | **Inspector** | Opens a read-only view of the live game. |
 | **Profiler**, **Capture Frame** | Record performance. See [Profiler](profiler.md). |
@@ -31,14 +31,14 @@ When something open uses <kbd>Esc</kbd>, it takes the press, and the next press 
 
 ## Choose the tools before you play
 
-The **Debug** menu next to **Play** decides which controls appear. Set it before pressing Play: the menu is out of reach while the game covers the editor.
+The **Debug** menu next to **Play** decides which controls appear. **Overlays** adds a button to the Play toolbar; it does not open the tool itself. Set it before pressing Play: the menu is out of reach while the game covers the editor.
 
 | Item | Default |
 | --- | --- |
 | **Play Mode** | **Play**. **Preview Build** plays a packaged build instead ([Preview Build](../publishing/preview-build.md)); **Simulate** runs the open scene inside the editor viewport. The **Play** button shows the mode you chose, and Haptic remembers it. |
 | **Start In Open Scene** | On. Starts from the open scene; off starts from the project's Startup Scene. Simulate always uses the open scene. |
 | **Start Paused** | Off. Starts the game paused, ready for **Step**. |
-| **Overlays** > **Stats** | On |
+| **Overlays** > **Stats** | On: the **Stats** button is in the Play toolbar. |
 | **Overlays** > **Console**, **Inspector**, **Profiler** | Off |
 | **Recent Traces** | Opens one of the project's kept [traces](profiler.md#trace-recording) again. |
 | **Run Git Benchmark…** | iPad, iPhone and Android, with **Engine Settings > Debugger > Debug Mode** on. Times Git on this device against a repository you can push to and shows the results to copy. It pushes a new `haptic-benchmark-…` branch there as your signed-in account; delete it afterwards. |

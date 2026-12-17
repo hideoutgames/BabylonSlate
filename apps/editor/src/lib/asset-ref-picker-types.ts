@@ -1,4 +1,4 @@
-import { isExtensionAssetType } from "@haptic/core";
+import { assetTypeLabel, isExtensionAssetType } from "@haptic/core";
 import { ASSET_REF_PICKER_TYPES } from "@haptic/editor-kit";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 
@@ -16,16 +16,15 @@ export interface AssetRefPickerItem {
  */
 export function assetRefPickerItems(extensionTypes: readonly ExtensionAssetTypeDescriptor[]): AssetRefPickerItem[] {
   return [
-    ...ASSET_REF_PICKER_TYPES.map((type) => ({ id: type, label: type, description: "Asset" })),
+    ...ASSET_REF_PICKER_TYPES.map((type) => ({ id: type, label: assetTypeLabel(type), description: "Asset" })),
     ...extensionTypes.filter((type) => !type.editorOnly)
       .map((type) => ({ id: type.type, label: type.title, description: type.extensionName })),
   ];
 }
 
-/** What an Asset Type control shows for a stored `typeClassId`: an extension type's title, else the id itself. */
+/** What an Asset Type control shows for a stored `typeClassId`: the type's name, an extension type's title. */
 export function assetRefTypeLabel(typeClassId: string, extensionTypes: readonly ExtensionAssetTypeDescriptor[]): string {
-  if (!isExtensionAssetType(typeClassId)) return typeClassId;
-  return extensionTypes.find((type) => type.type === typeClassId)?.title ?? typeClassId;
+  return assetTypeLabel(typeClassId, extensionTypes.find((type) => type.type === typeClassId)?.title);
 }
 
 /**

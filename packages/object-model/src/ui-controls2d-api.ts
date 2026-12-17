@@ -4,7 +4,11 @@ import type { EngineClassScriptApi, EngineScriptEvent, EngineScriptFunction, Eng
 const EXEC_IN: EngineScriptPin = { name: "exec", typeId: "exec", direction: "in" };
 const EXEC_OUT: EngineScriptPin = { name: "then", typeId: "exec", direction: "out" };
 const variable = (name: string, propertyKey: string, typeId = "float"): EngineScriptVariable => ({ name, propertyKey, typeId });
-const event = (name: string, suffix: string): EngineScriptEvent => ({ name, eventType: `flow.event.ui${suffix}`, exportName: `onUI${suffix}` });
+/** `params` are the values the runtime passes (`ui-controls2d-runtime.ts`), named by their `ctx.args` keys like the event node's outputs. */
+const event = (name: string, suffix: string, params: Array<[string, string]>): EngineScriptEvent => ({
+  name, eventType: `flow.event.ui${suffix}`, exportName: `onUI${suffix}`,
+  params: params.map(([pinName, typeId]) => ({ name: pinName, typeId, direction: "out" as const })),
+});
 const fn = (name: string, runtime: string, inputs: Array<[string, string]>): EngineScriptFunction => ({
   name, runtime,
   pins: [EXEC_IN, EXEC_OUT, ...inputs.map(([pinName, typeId]) => ({ name: pinName, typeId, direction: "in" as const })),
@@ -39,8 +43,8 @@ const INCREMENT: EngineScriptFunction = {
   description: "Add Delta steps to Value. Use 1 to increase by one step or -1 to decrease. A zero Step uses one unit.",
 };
 const SET_CHECKED = fn("Set Checked", "setUIControlChecked", [["checked", "bool"]]);
-const VALUE_CHANGED = event("On Value Changed", "ValueChanged");
-const CHECKED_CHANGED = event("On Checked Changed", "CheckedChanged");
+const VALUE_CHANGED = event("On Value Changed", "ValueChanged", [["value", "float"]]);
+const CHECKED_CHANGED = event("On Checked Changed", "CheckedChanged", [["checked", "bool"]]);
 
 function control(classId: UIControl2DClassId, variables: EngineScriptVariable[], functions: EngineScriptFunction[], events: EngineScriptEvent[]): EngineClassScriptApi {
   const interactive = classId !== "2DProgressBarComponent";
@@ -55,16 +59,16 @@ function control(classId: UIControl2DClassId, variables: EngineScriptVariable[],
 export const UI_CONTROL_2D_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   control("2DSliderComponent", [...NUMERIC, VALUE, ORIENTATION], [SET_VALUE, INCREMENT], [VALUE_CHANGED]),
   control("2DRangeSliderComponent", [...NUMERIC, variable("Lower Value", "lowerValue"), variable("Upper Value", "upperValue"), ORIENTATION],
-    [fn("Set Range", "setUIControlRange", [["lowerValue", "float"], ["upperValue", "float"]])], [event("On Range Changed", "RangeChanged")]),
+    [fn("Set Range", "setUIControlRange", [["lowerValue", "float"], ["upperValue", "float"]])], [event("On Range Changed", "RangeChanged", [["lowerValue", "float"], ["upperValue", "float"]])]),
   control("2DCheckboxComponent", [CHECKED], [SET_CHECKED], [CHECKED_CHANGED]),
   control("2DRadioButtonComponent", [CHECKED, variable("Group", "group", "string")], [SET_CHECKED], [CHECKED_CHANGED]),
   control("2DToggleComponent", [CHECKED], [SET_CHECKED], [CHECKED_CHANGED]),
   control("2DTextInputComponent", [variable("Text", "text", "string"), variable("Placeholder", "placeholder", "string"),
     variable("Maximum Length", "maxLength", "int"), variable("Input Type", "inputType", "string"), READ_ONLY, ...TEXT_STYLE],
-    [fn("Set Text", "setUIControlText", [["text", "string"]])], [event("On Text Changed", "TextChanged"), event("On Text Submitted", "TextSubmitted")]),
+    [fn("Set Text", "setUIControlText", [["text", "string"]])], [event("On Text Changed", "TextChanged", [["text", "string"]]), event("On Text Submitted", "TextSubmitted", [["text", "string"]])]),
   control("2DNumericInputComponent", [...NUMERIC, VALUE, READ_ONLY, ...TEXT_STYLE], [SET_VALUE, INCREMENT], [VALUE_CHANGED]),
   control("2DDropdownComponent", [{ ...variable("Options", "options", "string"), container: "array" },
     variable("Selected Index", "selectedIndex", "int"), ...TEXT_STYLE],
-    [fn("Set Selected Index", "setUIControlSelectedIndex", [["index", "int"]])], [event("On Selection Changed", "SelectionChanged")]),
+    [fn("Set Selected Index", "setUIControlSelectedIndex", [["index", "int"]])], [event("On Selection Changed", "SelectionChanged", [["index", "int"], ["value", "string"]])]),
   control("2DProgressBarComponent", [...NUMERIC, VALUE, ORIENTATION], [SET_VALUE], [VALUE_CHANGED]),
 ];

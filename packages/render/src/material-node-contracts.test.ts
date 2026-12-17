@@ -401,6 +401,8 @@ describe("material node contracts", () => {
     for (const texture of textures) vi.spyOn(texture, "isReady").mockReturnValue(true);
     const doc = createDefaultMaterialDocument();
     doc.shadingModel = "unlit";
+    // Translucent, so the Opacity parameter is in the program (an Opaque surface leaves Opacity out).
+    doc.blendMode = "translucent";
     doc.edges = [];
     for (const [index, id] of ["texture.sample-123", "texture.sample-456"].entries()) {
       node(doc, id, "texture.sample", { textureGuid: `image-${index}` });
@@ -621,8 +623,9 @@ describe("material node contracts", () => {
     const discard = result.material.getBlockByPredicate((block) => block instanceof CoverageClipBlock) as CoverageClipBlock;
     expect(discard?.value.connectedPoint?.ownerBlock.name).toBe(nodeBlockName(doc, "mask"));
     expect(result.material.getInputBlockByPredicate((block) => block.name.endsWith("_alphaCutoff"))?.value).toBe(0.23);
+    // Masked clips and then draws solid: Opacity never reaches its alpha (the clip writes coverage itself).
     const fragment = result.material.getBlockByPredicate((block) => block instanceof FragmentOutputBlock) as FragmentOutputBlock;
-    expect(fragment.a.isConnected).toBe(true);
+    expect(fragment.a.isConnected).toBe(false);
     doc.blendMode = "additive";
     expect((await compile(doc)).material.alphaMode).toBe(Constants.ALPHA_ADD);
   });

@@ -16,6 +16,43 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { ContentBrowserAssetTile } from "./content-browser-asset-tile";
 import { classParentLookup, visualForIndexedAsset } from "../lib/content-browser-helpers";
 
+/** Every multi-word built-in asset header type and the name the editor shows for it. */
+const MULTI_WORD_ASSET_TYPE_LABELS = [
+  ["SceneLayer", "Scene Layer"],
+  ["SpriteAnimation", "Sprite Animation"],
+  ["AnimationGraph3D", "3D Animation Graph"],
+  ["AnimationGraph2D", "2D Animation Graph"],
+  ["BlendSpace", "Blend Space"],
+  ["SpriteBlendSpace", "Sprite Blend Space"],
+  ["BehaviourTree", "Behaviour Tree"],
+  ["SaveGame", "Save Game"],
+  ["MaterialFunction", "Material Function"],
+  ["MaterialInstance", "Material Instance"],
+  ["DataDefinition", "Data Definition"],
+  ["DataTree", "Data Tree"],
+  ["GlobalParameterCollection", "Global Parameter Collection"],
+  ["FloatCurve", "Float Curve"],
+  ["VectorCurve", "Vector Curve"],
+  ["ColorCurve", "Color Curve"],
+  ["TimelineClip2D", "2D Timeline Clip"],
+  ["TimelineClip3D", "3D Timeline Clip"],
+  ["ScriptInterface", "Script Interface"],
+  ["GlobalEvent", "Global Event"],
+  ["PluginSettings", "Plugin Settings"],
+  ["InputAction", "Input Action"],
+  ["InputAxis", "Input Axis"],
+  ["AudioMixer", "Audio Mixer"],
+  ["AudioChannel", "Audio Channel"],
+  ["SoundAttenuation", "Sound Attenuation"],
+  ["CameraShake", "Camera Shake"],
+  ["ParticleEmitter", "Basic Particle Emitter"],
+  ["ParticleGraph", "Particle Graph"],
+  ["ParticleSystem", "Particle System"],
+  ["SkyboxCreator", "Skybox Creator"],
+  ["RenderTarget", "Render Target"],
+  ["RenderTargetTexture", "Render Target Texture"],
+] as const;
+
 function asset(): IndexedAsset {
   return {
     rootId: "project",
@@ -99,6 +136,28 @@ describe("ContentBrowserAssetTile", () => {
     expect(subtitle(goblin)).toBe("Actor");
     expect(subtitle(rules)).toBe("Object");
     expect(subtitle(asset())).toBe("Texture");
+  });
+
+  it("names every multi-word asset type in words on its type line", () => {
+    const subtitle = (type: string) => {
+      const base = asset();
+      const item = { ...base, header: { ...base.header, type } };
+      const { container } = render(
+        <ContentBrowserAssetTile
+          asset={item}
+          selected={false}
+          thumbnailUrl={null}
+          typeVisual={visualForIndexedAsset(item, () => null)}
+          onOpen={vi.fn()}
+          onSelect={vi.fn()}
+          onLongPressMenu={vi.fn()}
+        />,
+      );
+      const text = container.querySelector('[data-slot="card-description"]')?.textContent;
+      cleanup();
+      return text;
+    };
+    for (const [type, label] of MULTI_WORD_ASSET_TYPE_LABELS) expect(subtitle(type), type).toBe(label);
   });
 
   it("opens the context menu after a stationary long press while the pointer is down", async () => {

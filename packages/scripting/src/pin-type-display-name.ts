@@ -1,4 +1,4 @@
-import { humanizePropertyLabel } from "@haptic/core";
+import { assetTypeLabel, humanizePropertyLabel } from "@haptic/core";
 
 const PIN_TYPE_LABEL: Record<string, string> = {
   exec: "Exec",
@@ -53,8 +53,10 @@ export function pinTypeDisplayName(
       const classId = pinTypeText(type.classId);
       return classId ? `${PIN_TYPE_LABEL[type.kind]} (${classId})` : PIN_TYPE_LABEL[type.kind]!;
     }
-    case "assetRef":
-      return pinTypeText(type.assetType) || PIN_TYPE_LABEL.assetRef!;
+    case "assetRef": {
+      const assetType = pinTypeText(type.assetType);
+      return assetType ? assetTypeLabel(assetType, names?.[assetType]) : PIN_TYPE_LABEL.assetRef!;
+    }
     case "structRef":
     case "enumRef": {
       const guid = typeof type.guid === "string" ? type.guid.trim() : "";

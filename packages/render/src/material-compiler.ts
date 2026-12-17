@@ -2015,6 +2015,12 @@ function attachSurfaceShading(
     return { color: coverage.rgb, alpha: coverage.a };
   };
 
+  // Opacity, where the surface draws by it: a blending mode, or a Scene Layer's (which binds its own opacity). An Opaque
+  // or Masked world surface draws unblended, so an alpha would reach the target as it is (a Masked one clips by Opacity
+  // in its `CoverageClipBlock`, which writes its own coverage alpha).
+  const opacity = options.overlay || blendsOverScene(plan.blendMode)
+    ? outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false)
+    : null;
   // A Multiply surface writes its factor, encoded for display alone, and alpha 1 (`MultiplyBlendFactorBlock`).
   const writeShown = (color: NodeMaterialConnectionPoint, alpha: NodeMaterialConnectionPoint | null) => {
     if (!multiply) {
@@ -2033,7 +2039,6 @@ function attachSurfaceShading(
       baseColor && emissive
         ? addColor(baseColor, emissive, "unlitEmission")
         : (baseColor ?? emissive);
-    const opacity = outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false);
     if (options.overlay && plan.blendMode === "multiply") {
       // The colour × the style's tint, by Opacity × the style's alpha, as the layer's Multiply: a linear factor the
       // output encodes for display, as it does every overlay colour.
@@ -2085,7 +2090,6 @@ function attachSurfaceShading(
   const roughness = outputPoint("roughness", `${MATERIAL_BLOCK_PREFIX}_roughness`, false);
   if (roughness) roughness.connectTo(fragment.geometryRoughness);
   const normal = outputPoint("normal", `${MATERIAL_BLOCK_PREFIX}_normalInput`, false);
-  const opacity = outputPoint("opacity", `${MATERIAL_BLOCK_PREFIX}_opacity`, false);
   const environmentOperand = plan.outputs.environmentInfluence;
   const influence = environmentOperand && !plan.outputFlags.environmentInfluenceOne
     ? outputPoint("environmentInfluence", `${MATERIAL_BLOCK_PREFIX}_environmentInfluence`, false)

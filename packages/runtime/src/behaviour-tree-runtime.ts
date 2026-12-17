@@ -119,6 +119,11 @@ interface BehaviourTreeRuntimeHost {
     Partial<Pick<ScriptHost, "registerGlobalEventReceiver" | "forgetGlobalEventReceiver">>;
   setSpriteClip(actor: Actor, clip: SpriteClip | null): void;
   actorName(actor: Actor): string;
+  /**
+   * The asset a diagnostic about this actor is grouped under and opens: the Scene, Scene Layer or streamed Scene
+   * that placed it, else the Class it was spawned from; undefined when neither is known.
+   */
+  actorSourceAsset(actor: Actor): string | undefined;
   recordDiagnostic(diagnostic: RuntimeDiagnostic): void;
   /** The session's node breakpoints, trees' included. */
   breakpoints(): ScriptBreakpoints;
@@ -655,17 +660,28 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     }
   }
 
-  /** Report once per actor and reason, so a tree that goes missing differently later is still reported. */
-  private emitMissing(actorGuid: string, message: string): void {
-    let reported = this.missingWarned.get(actorGuid);
-    if (!reported) this.missingWarned.set(actorGuid, (reported = new Set()));
-    if (reported.has(message)) return;
-    reported.add(message);
+  /**
+   * Report once per actor and reason, so a tree that goes missing differently later is still reported. The entry
+   * names the actor and is grouped under the asset that holds it (`actorSourceAsset`).
+   */
+  private emitMissing(actor: Actor, treeGuid: string | null): void {
+    // The reason is the tree it names: none, or one that is not loaded.
+    const reason = treeGuid ?? "";
+    let reported = this.missingWarned.get(actor.guid);
+    if (!reported) this.missingWarned.set(actor.guid, (reported = new Set()));
+    if (reported.has(reason)) return;
+    reported.add(reason);
+    const name = this.host.actorName(actor);
+    const message = treeGuid
+      ? `Behaviour Tree component on "${name}" uses a Behaviour Tree that is not loaded: ${treeGuid}.`
+      : `Behaviour Tree component on "${name}" has no Behaviour Tree set.`;
     const frameId = this.host.frameId();
+    const assetGuid = this.host.actorSourceAsset(actor);
     const diag: RuntimeDiagnostic = {
       code: "bt.missing_tree",
       message,
       severity: "error",
+      assetGuid,
       frameId,
       tickIndex: this.host.tickIndex(),
     };
@@ -674,6 +690,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
       type: "diagnostic",
       code: diag.code,
       message: diag.message,
+      assetGuid,
       frameId,
       severity: "error",
     });
@@ -698,7 +715,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
       // A removed BehaviourTreeComponent, or one switched to no tree or to one that is not
       // loaded, takes its old tree's running work with it.
       if (this.sourceBySlot.has(slotId)) this.resetEvaluation(actor, slotId, dtSeconds);
-      if (component) this.emitMissing(actor.guid, guid ? `Behaviour tree not loaded: ${guid}` : "BehaviourTreeComponent has no treeGuid");
+      if (component) this.emitMissing(actor, guid);
       return;
     }
     const blackboardGuid = this.stringGuid(component.getVariable("blackboardGuid")) ?? document.blackboardGuid;

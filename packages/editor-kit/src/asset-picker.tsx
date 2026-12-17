@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { assetTypeLabel } from "@haptic/core";
 import {
   Alert,
   AlertDescription,
@@ -91,7 +92,8 @@ export function AssetPicker({
     const rows: SearchDialogItem[] = filtered.map((asset) => ({
       id: asset.guid,
       label: asset.name,
-      description: [asset.type, asset.path].filter(Boolean).join(" · "),
+      // The provider also knows extension types' titles.
+      description: [api ? api.typeLabel(asset.type) : assetTypeLabel(asset.type), asset.path].filter(Boolean).join(" · "),
       group: asset.path,
       leading: <AssetRowGlyph guid={asset.guid} type={asset.type} />,
     }));

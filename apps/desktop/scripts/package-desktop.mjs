@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { stageRenderer } from "./layout.mjs";
+import { assertRootBase, stageRenderer } from "./layout.mjs";
 import { artifactNames, platformArtifactNames, validateArtifacts } from "../../../scripts/distribution/contract.mjs";
 import { validatePatchNotes } from "../../../scripts/distribution/changelog.mjs";
 import { validateUpdateFeed } from "../../../scripts/distribution/update-feed.mjs";
@@ -29,8 +29,7 @@ for (const directory of [stage, output, publicDir]) {
 await mkdir(stage, { recursive: true });
 await cp(join(desktop, "dist/host"), join(stage, "host"), { recursive: true });
 await stageRenderer(join(desktop, "../editor/dist"), join(stage, "renderer"));
-// app://babylonslate/ serves the renderer root; any other Vite base 404s every asset.
-if (!/<script\b[^>]*\bsrc="\/assets\//.test(await readFile(join(stage, "renderer/index.html"), "utf8"))) throw new Error("Renderer must be built with VITE_BASE_PATH=/");
+await assertRootBase(join(stage, "renderer"));
 await writeFile(join(stage, "package.json"), JSON.stringify({ name: "haptic", productName: "Haptic", desktopName: "haptic.desktop", version: manifest.packageVersion, main: "host/main.cjs", description: "Haptic editor", author: "Hideout Games" }, null, 2));
 
 const targets = {

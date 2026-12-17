@@ -381,6 +381,70 @@ describe("Class tree context menu", () => {
   });
 });
 
+describe("Class tree Delete key", () => {
+  const pressDelete = (target: Element) => fireEvent.keyDown(target, { key: "Delete", code: "Delete" });
+
+  it("deletes the selected members while the tree has focus, as the menu's Delete does", () => {
+    renderPanel();
+    click("var-health");
+    click("fn-jump", { ctrlKey: true });
+    pressDelete(document.activeElement!);
+    expect(applyGraphChange).toHaveBeenCalledTimes(1);
+    const next = applyGraphChange.mock.calls[0]![1];
+    expect(next.members!.map((member) => member.name)).toEqual(["Mana", "Pawn", "On Hit", "Damageable"]);
+    expect(Object.keys(next.functionGraphs ?? {})).toEqual([]);
+  });
+
+  it("asks first about a referenced member, and Cancel keeps it", () => {
+    const graph = addVariableAccessNode(heroGraph(), { id: "var-health", kind: "variable", name: "Health", typeId: "float" }, "get", {
+      classId: "Hero",
+      idFactory: () => "get-health",
+    });
+    renderPanel(graph);
+    click("var-health");
+    pressDelete(document.activeElement!);
+    expect(within(screen.getByTestId("delete-references-dialog")).getByRole("heading").textContent).toBe("Delete Health?");
+    fireEvent.click(screen.getByTestId("delete-references-cancel"));
+    expect(applyGraphChange).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when a selected member cannot be deleted", () => {
+    const graph = heroGraph();
+    graph.components = [createText3DComponent("text-1")];
+    renderPanel(graph);
+    click("var-health");
+    click("component:text-1", { ctrlKey: true });
+    pressDelete(document.activeElement!);
+    expect(screen.queryByTestId("delete-references-dialog")).toBeNull();
+    expect(applyGraphChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves the key to the name field while a member is renamed", () => {
+    renderPanel();
+    openMenu("var-pawn");
+    fireEvent.click(menuItem("Rename"));
+    const field = screen.getByTestId("tree-rename-var-pawn");
+    field.focus();
+    pressDelete(field);
+    expect(screen.getByTestId("tree-rename-var-pawn")).toBeTruthy();
+    expect(applyGraphChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves the key alone while focus is outside the tree", () => {
+    renderPanel();
+    click("var-health");
+    (document.activeElement as HTMLElement).blur();
+    pressDelete(document.body);
+    expect(applyGraphChange).not.toHaveBeenCalled();
+  });
+
+  it("shows the shortcut on the menu's Delete", () => {
+    renderPanel();
+    openMenu("var-health");
+    expect(menuItem("Delete").getAttribute("aria-keyshortcuts")).toBe("Delete");
+  });
+});
+
 describe("Class tree delete reference check", () => {
   /** Hero's own Get Health, and an Enemy tab whose unsaved graph reads Hero's Health. */
   function referencedHealth() {

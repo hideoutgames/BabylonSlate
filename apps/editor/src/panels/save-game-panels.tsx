@@ -5,6 +5,7 @@ import {
   cloneSaveGameValue,
   generateSaveGameTypes,
   quatToRotator,
+  assetTypeLabel,
   rotatorToQuat,
   validateSaveGameDefinition,
   type SaveGameDefinition,
@@ -246,7 +247,7 @@ function TypeReferenceRow({ fieldId, kind, label = kind, value, choices, descrip
       displayType: kind, placeholder: `Choose ${kind}`, ...(description ? { description } : {}),
       onPick: () => setOpen(true), onChange: () => undefined,
     }]} />
-    <AssetPicker open={open} onOpenChange={setOpen} title={`Pick ${kind}`} allowNone={false}
+    <AssetPicker open={open} onOpenChange={setOpen} title={`Pick ${assetTypeLabel(kind)}`} allowNone={false}
       assets={choices.map((entry) => ({ guid: entry.guid, name: entry.name, type: kind }))} allowedTypes={[kind]}
       onPick={(guid) => {
         setOpen(false);

@@ -779,6 +779,42 @@ function orientThenNormalize(
   };
 }
 
+/** The graph the canvas hands its host for these nodes and wires. */
+function serializeCanvasGraph(
+  nodes: CanvasNode[],
+  edges: Edge[],
+  members: GraphDocument["members"],
+  components: GraphDocument["components"],
+): GraphDocument {
+  return toSerializedGraph(
+    nodes,
+    edges.map((edge) => ({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle: edge.sourceHandle ?? undefined,
+      targetHandle: edge.targetHandle ?? undefined,
+      ...(typeof edge.type === "string" ? { type: edge.type } : {}),
+    })),
+    { members, components },
+  );
+}
+
+/**
+ * One `setNodes` / `setEdges` call's host notification: filled by its updater (each run
+ * overwrites it), queued once, and published at most once.
+ */
+interface PendingEmission {
+  graph: GraphDocument | null;
+  meta: GraphChangeMeta;
+  queued: boolean;
+  published: boolean;
+}
+
+function emissionSlot(): PendingEmission {
+  return { graph: null, meta: { kind: "graph" }, queued: false, published: false };
+}
+
 function toFlowEdges(edges: GraphDocument["edges"]): Edge[] {
   return edges.map((edge) => {
     return {
@@ -1780,24 +1816,8 @@ function GraphEditorCanvas({
   }, [signatures]);
   const dragTransactionRef = useRef<string | null>(null);
 
-  const emitChange = useCallback(
-    (
-      nextNodes: CanvasNode[],
-      nextEdges: Edge[],
-      meta: GraphChangeMeta = { kind: "graph" },
-    ) => {
-      const graph = toSerializedGraph(
-        nextNodes,
-        nextEdges.map((edge) => ({
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          sourceHandle: edge.sourceHandle ?? undefined,
-          targetHandle: edge.targetHandle ?? undefined,
-          ...(typeof edge.type === "string" ? { type: edge.type } : {}),
-        })),
-        { members: membersRef.current, components: componentsRef.current },
-      );
+  const publishGraph = useCallback(
+    (graph: GraphDocument, meta: GraphChangeMeta) => {
       const last = lastEmittedRef.current;
       if (last && signatureOf(graph) === signatureOf(last)) return;
       lastEmittedRef.current = graph;
@@ -1805,6 +1825,48 @@ function GraphEditorCanvas({
     },
     [onChange, signatureOf],
   );
+
+  const emitChange = useCallback(
+    (
+      nextNodes: CanvasNode[],
+      nextEdges: Edge[],
+      meta: GraphChangeMeta = { kind: "graph" },
+    ) => {
+      publishGraph(serializeCanvasGraph(nextNodes, nextEdges, membersRef.current, componentsRef.current), meta);
+    },
+    [publishGraph],
+  );
+
+  // A `setNodes` / `setEdges` updater never notifies the host: React may run it while rendering
+  // this component (when an earlier update in the same event is pending) and twice under Strict
+  // Mode, and the host's `onChange` sets the host's state. The updater serializes the graph it
+  // would emit into its call's slot instead (`queueEmission`), and `flushEmissions` publishes the
+  // queued graphs in the order the updaters first ran: right after the set call when React ran
+  // the updater at once, else in the layout effect below, after the commit and before the
+  // `reconcileCanvasGraph` effect reads `lastEmittedRef`.
+  const pendingEmissionsRef = useRef<PendingEmission[]>([]);
+  const queueEmission = useCallback(
+    (slot: PendingEmission, nextNodes: CanvasNode[], nextEdges: Edge[], meta: GraphChangeMeta = { kind: "graph" }) => {
+      if (slot.published) return;
+      slot.graph = serializeCanvasGraph(nextNodes, nextEdges, membersRef.current, componentsRef.current);
+      slot.meta = meta;
+      if (slot.queued) return;
+      slot.queued = true;
+      pendingEmissionsRef.current.push(slot);
+    },
+    [],
+  );
+  const flushEmissions = useCallback(() => {
+    const queue = pendingEmissionsRef.current;
+    while (queue.length > 0) {
+      const slot = queue.shift()!;
+      slot.published = true;
+      if (slot.graph) publishGraph(slot.graph, slot.meta);
+    }
+  }, [publishGraph]);
+  useLayoutEffect(() => {
+    flushEmissions();
+  });
 
   useEffect(() => {
     const next = reconcileCanvasGraph({
@@ -1976,36 +2038,37 @@ function GraphEditorCanvas({
               ? { ...change, position: snapPositionToGrid(change.position, nodeSnapGrid) }
               : change)
         : changes;
+      const constrained = replaceChangesAsSelection(released);
+      const applied = readOnly
+        ? constrained.filter(
+            (change) => change.type === "select" || change.type === "dimensions",
+          )
+        : constrained;
+      const allocated = allocateGraphDragTransaction(
+        dragTransactionRef.current,
+        constrained,
+        () => globalThis.crypto.randomUUID(),
+      );
+      dragTransactionRef.current = allocated.next;
+      const kind = graphChangeKindFromNodeChanges(constrained);
+      const meta: GraphChangeMeta | null =
+        !readOnly && shouldEmitNodeChanges(constrained, { commitPositionsOnDragEnd })
+          ? {
+              kind,
+              ...(kind === "position" && allocated.id
+                ? { transactionId: allocated.id }
+                : {}),
+            }
+          : null;
+      const slot = emissionSlot();
       setNodes((current) => {
-        const constrained = replaceChangesAsSelection(released);
-        const applied = readOnly
-          ? constrained.filter(
-              (change) => change.type === "select" || change.type === "dimensions",
-            )
-          : constrained;
         const next = applyNodeChanges(applied, current);
-        const allocated = allocateGraphDragTransaction(
-          dragTransactionRef.current,
-          constrained,
-          () => globalThis.crypto.randomUUID(),
-        );
-        dragTransactionRef.current = allocated.next;
-        if (
-          !readOnly &&
-          shouldEmitNodeChanges(constrained, { commitPositionsOnDragEnd })
-        ) {
-          const kind = graphChangeKindFromNodeChanges(constrained);
-          emitChange(next, graphStateRef.current.edges, {
-            kind,
-            ...(kind === "position" && allocated.id
-              ? { transactionId: allocated.id }
-              : {}),
-          });
-        }
+        if (meta) queueEmission(slot, next, graphStateRef.current.edges, meta);
         return next;
       });
+      flushEmissions();
     },
-    [commitPositionsOnDragEnd, emitChange, nodeSnapGrid, readOnly],
+    [commitPositionsOnDragEnd, flushEmissions, nodeSnapGrid, queueEmission, readOnly],
   );
 
   const handleEdgesChange = useCallback(
@@ -2016,15 +2079,16 @@ function GraphEditorCanvas({
         ? effective.filter((change) => change.type === "select")
         : effective;
       if (applied.length === 0) return;
+      const emits = !readOnly && nodeChangesMutateGraph(applied);
+      const slot = emissionSlot();
       setEdges((current) => {
         const next = applyEdgeChanges(applied, current);
-        if (!readOnly && nodeChangesMutateGraph(applied)) {
-          emitChange(graphStateRef.current.nodes, next);
-        }
+        if (emits) queueEmission(slot, graphStateRef.current.nodes, next);
         return next;
       });
+      flushEmissions();
     },
-    [emitChange, readOnly],
+    [flushEmissions, queueEmission, readOnly],
   );
 
   // Writes both sides at once, so a handler running before the next commit
@@ -2309,6 +2373,7 @@ function GraphEditorCanvas({
       ) {
         noteReplacedWire();
       }
+      const slot = emissionSlot();
       setEdges((current) => {
         const next = connectEdge(current, graphStateRef.current.nodes, {
           id,
@@ -2334,19 +2399,21 @@ function GraphEditorCanvas({
             );
           });
         if (unchanged) return current;
-        emitChange(graphStateRef.current.nodes, next);
+        queueEmission(slot, graphStateRef.current.nodes, next);
         return next;
       });
+      flushEmissions();
     },
     [
       connectEdge,
       conversionFor,
       defaultEdgeOptions.type,
-      emitChange,
+      flushEmissions,
       insertConversion,
       noteReplacedWire,
       onResolveConnection,
       resolvableFor,
+      queueEmission,
       singleExecOutputOnConnect,
     ],
   );
@@ -3491,14 +3558,16 @@ function GraphEditorCanvas({
       }
       if (action === "break") {
         const breaks = edgeBreaksAtPin ?? edgeTouchesPin;
+        const slot = emissionSlot();
         setEdges((current) => {
           const next = current.filter(
             (edge) => !breaks(edge, fromNode.id, pinId),
           );
           if (next.length === current.length) return current;
-          emitChange(graphStateRef.current.nodes, next);
+          queueEmission(slot, graphStateRef.current.nodes, next);
           return next;
         });
+        flushEmissions();
       }
       finishGesture();
     },
@@ -3507,11 +3576,12 @@ function GraphEditorCanvas({
       connectDraggedToNode,
       connectEndMode,
       edgeBreaksAtPin,
-      emitChange,
+      flushEmissions,
       isValidConnection,
       normalizeConnection,
       pinCompatibility,
       pinDrop,
+      queueEmission,
       readOnly,
       screenToFlowPosition,
       stopConnectAutoPan,
@@ -4117,12 +4187,14 @@ function GraphEditorCanvas({
         .map((edge) => edge.id),
     );
     if (selectedEdgeIds.size > 0) {
+      const slot = emissionSlot();
       setEdges((current) => {
         const next = current.filter((edge) => !selectedEdgeIds.has(edge.id));
         if (next.length === current.length) return current;
-        emitChange(graphStateRef.current.nodes, next);
+        queueEmission(slot, graphStateRef.current.nodes, next);
         return next;
       });
+      flushEmissions();
       return true;
     }
     const selected = new Set(
@@ -4131,16 +4203,18 @@ function GraphEditorCanvas({
         .map((node) => node.id),
     );
     if (edgesTouchingNodes(graphStateRef.current.edges, selected).length === 0) return false;
+    const slot = emissionSlot();
     setEdges((current) => {
       const touching = edgesTouchingNodes(current, selected);
       if (touching.length === 0) return current;
       const drop = new Set(touching.map((edge) => edge.id));
       const next = current.filter((edge) => !drop.has(edge.id));
-      emitChange(graphStateRef.current.nodes, next);
+      queueEmission(slot, graphStateRef.current.nodes, next);
       return next;
     });
+    flushEmissions();
     return true;
-  }, [emitChange]);
+  }, [flushEmissions, queueEmission]);
 
   /** The selected nodes that can have a breakpoint, which the breakpoint keys and menu items act on. */
   const selectedBreakableIds = useCallback(

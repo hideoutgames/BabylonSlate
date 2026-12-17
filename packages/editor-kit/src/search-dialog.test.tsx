@@ -475,6 +475,23 @@ describe("AssetPicker", () => {
     expect(onPick).toHaveBeenCalledWith("g2");
   });
 
+  it("names a multi-word asset type in words on the picker row", () => {
+    render(
+      <AssetPicker
+        open
+        onOpenChange={() => {}}
+        assets={[
+          { guid: "m1", name: "Rock", type: "MaterialInstance", path: "assets/Rock.matinst.hasset" },
+          { guid: "c1", name: "Walk", type: "TimelineClip2D", path: "assets/Walk.clip2d.hasset" },
+        ]}
+        allowNone={false}
+        onPick={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("search-item-m1").textContent).toContain("Material Instance · assets/Rock.matinst.hasset");
+    expect(screen.getByTestId("search-item-c1").textContent).toContain("2D Timeline Clip · assets/Walk.clip2d.hasset");
+  });
+
   it("still matches a search query against the asset path", () => {
     render(
       <AssetPicker

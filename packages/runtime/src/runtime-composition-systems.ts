@@ -1,7 +1,7 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
 import { defaultGravity, multiplyQuats, rotatorToQuat, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
-import { Actor, World, writeObservedPose, writeObservedPosition, writeObservedRotation, type ClassRegistry, type EngineObject, type WorldInputProvider } from "@haptic/object-model";
+import { Actor, sceneActorProvenance, World, writeObservedPose, writeObservedPosition, writeObservedRotation, type ClassRegistry, type EngineObject, type WorldInputProvider } from "@haptic/object-model";
 import { AnimGraphRuntime } from "./anim-graph-runtime";
 import { rotateVector } from "./actor-world-transform";
 import { AudioParticleEmitter } from "./audio-particle-emitter";
@@ -143,6 +143,7 @@ export function createBehaviourTrees(rt: RuntimeComposition): BehaviourTreeRunti
     scripts: () => rt.scriptHost,
     setSpriteClip: (actor, clip) => rt.setActorSpriteClip(actor, clip),
     actorName: (actor) => debugActorName(actor),
+    actorSourceAsset: (actor) => actorSourceAsset(rt, actor),
     recordDiagnostic: (diagnostic) => recordDiagnostic(rt, diagnostic),
     breakpoints: () => rt.breakpoints,
     frameTrace: (object) => rt.scriptDebug.frameTrace(object),
@@ -557,6 +558,15 @@ export function createScriptDebug(rt: RuntimeComposition): ScriptDebugObserver {
     },
     breakpoints: () => rt.breakpoints,
   });
+}
+
+/** The asset that holds an actor: its Scene Layer, streamed Scene or Scene when one placed it, else its Class. */
+function actorSourceAsset(rt: RuntimeComposition, actor: Actor): string | undefined {
+  if (actor.sceneLayerId) return rt.world.findSceneLayer(actor.sceneLayerId)?.assetGuid || undefined;
+  const streamed = rt.streams.actorSceneAsset(actor);
+  if (streamed) return streamed;
+  if (sceneActorProvenance(actor) !== undefined) return rt.world.currentScene?.assetGuid || undefined;
+  return rt.scriptRuntime.classAssetGuid(actor.classId);
 }
 
 function debugActorName(actor: Actor): string {

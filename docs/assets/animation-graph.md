@@ -13,7 +13,7 @@ Plays clips on a character and switches between them. Each graph is one State Ma
 
 ## Create
 
-In the **Content Browser**, choose **New Asset > Animation > 3D Animation Graph** or **2D Animation Graph**. For a 3D graph, pick its **Skeleton** in the New Asset dialog, or set it later in the graph's **Inspector**.
+In the **Content Browser**, choose **New Asset > Animation > 3D Animation Graph**, or **New Asset > 2D > 2D Animation Graph**. For a 3D graph, pick its **Skeleton** in the New Asset dialog, or set it later in the graph's **Inspector**.
 
 To make a 3D graph on a rig, right-click its Skeleton or one of its Models and choose **Create Animation Graph**. The graph is named after it and set to its Skeleton.
 

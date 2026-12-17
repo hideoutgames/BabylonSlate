@@ -101,7 +101,7 @@ describe("ProjectColorPaletteSettings", () => {
       ["Orange", [1, 0.5, 0, 1]],
       ["#FF8000", [1, 0.5, 0, 1]],
     ]);
-    expect(screen.getByTestId("settings-color-palette-colors-2-hex").textContent).toBe("#FF8000");
+    expect((screen.getByRole("textbox", { name: "#FF8000 Hex" }) as HTMLInputElement).value).toBe("#FF8000");
 
     const name = screen.getByTestId("settings-color-palette-colors-2-name");
     fireEvent.change(name, { target: { value: "Amber" } });
@@ -113,12 +113,67 @@ describe("ProjectColorPaletteSettings", () => {
     fireEvent.change(screen.getByTestId("settings-color-palette-colors-2-color-dialog-alpha"), { target: { value: "0.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(swatches()[2]!.color).toEqual([1, 191 / 255, 0, 0.5]);
-    expect(screen.getByTestId("settings-color-palette-colors-2-hex").textContent).toBe("#FFBF0080");
+    expect((screen.getByRole("textbox", { name: "Amber Hex" }) as HTMLInputElement).value).toBe("#FFBF0080");
 
     fireEvent.click(screen.getByTestId("settings-color-palette-colors-2-move-up"));
     expect(swatches().map((swatch) => swatch.name)).toEqual(["Red", "Amber", "Orange"]);
     fireEvent.click(screen.getByTestId("settings-color-palette-colors-0-remove"));
     expect(swatches().map((swatch) => swatch.name)).toEqual(["Amber", "Orange"]);
+  });
+
+  it("recolors a color from a hex typed in its row and keeps its name", () => {
+    const { latest, writes } = renderPage([WARM]);
+    const hex = screen.getByRole("textbox", { name: "Orange Hex" }) as HTMLInputElement;
+    expect(hex.value).toBe("#FF8000");
+    fireEvent.change(hex, { target: { value: "00ff00" } });
+    expect(writes).toHaveLength(0);
+    fireEvent.keyDown(hex, { key: "Enter" });
+    fireEvent.blur(hex);
+    expect(writes).toHaveLength(1);
+    expect(latest.palettes[0]!.swatches[1]).toEqual({ id: "orange", name: "Orange", color: [0, 1, 0, 1] });
+    expect(hex.value).toBe("#00FF00");
+
+    // A short hex applies on leaving the field; an 8-digit one also sets opacity.
+    fireEvent.change(hex, { target: { value: "#00f" } });
+    fireEvent.blur(hex);
+    expect(latest.palettes[0]!.swatches[1]!.color).toEqual([0, 0, 1, 1]);
+    fireEvent.change(hex, { target: { value: "#0000FF80" } });
+    fireEvent.blur(hex);
+    expect(latest.palettes[0]!.swatches[1]!.color).toEqual([0, 0, 1, 128 / 255]);
+    expect(hex.value).toBe("#0000FF80");
+  });
+
+  it("keeps a translucent color's opacity when a 6-digit hex is typed in its row", () => {
+    const { latest } = renderPage([{ id: "glass", name: "Glass", swatches: [{ id: "tint", name: "Tint", color: [1, 1, 1, 0.5] }] }]);
+    const hex = screen.getByRole("textbox", { name: "Tint Hex" }) as HTMLInputElement;
+    fireEvent.change(hex, { target: { value: "#000000" } });
+    fireEvent.blur(hex);
+    expect(latest.palettes[0]!.swatches[0]!.color).toEqual([0, 0, 0, 0.5]);
+  });
+
+  it("restores the hex and writes nothing for an invalid, unchanged or cancelled hex", () => {
+    const { latest, writes } = renderPage([WARM]);
+    const hex = screen.getByRole("textbox", { name: "Red Hex" }) as HTMLInputElement;
+    fireEvent.change(hex, { target: { value: "#ff00" } });
+    fireEvent.blur(hex);
+    expect(hex.value).toBe("#FF0000");
+    fireEvent.change(hex, { target: { value: "ff0000" } });
+    fireEvent.keyDown(hex, { key: "Enter" });
+    fireEvent.blur(hex);
+    fireEvent.change(hex, { target: { value: "#00ff00" } });
+    fireEvent.keyDown(hex, { key: "Escape" });
+    expect(hex.value).toBe("#FF0000");
+    expect(writes).toHaveLength(0);
+    expect(latest.palettes[0]!.swatches[0]!.color).toEqual([1, 0, 0, 1]);
+  });
+
+  it("only renames a color from its name field, even when the name is a hex", () => {
+    const { latest } = renderPage([WARM]);
+    const name = screen.getByRole("textbox", { name: "Color 1 Name" });
+    fireEvent.change(name, { target: { value: "#00FF00" } });
+    fireEvent.blur(name);
+    expect(latest.palettes[0]!.swatches[0]).toEqual({ id: "red", name: "#00FF00", color: [1, 0, 0, 1] });
+    expect((screen.getByRole("textbox", { name: "#00FF00 Hex" }) as HTMLInputElement).value).toBe("#FF0000");
   });
 
   it("follows the pickers' active palette and offers Export and Load through the editor's palette actions", () => {

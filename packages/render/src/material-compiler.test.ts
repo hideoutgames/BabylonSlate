@@ -228,6 +228,79 @@ it("widens a Vector2 wire by the engine's rule: an added z is 0 and an added w i
   expect(widths).toEqual([[3, 0, undefined], [4, 0, 1]]);
 });
 
+/** Every block that feeds `point`, directly or through other blocks. */
+function upstreamBlocks(point: NodeMaterialConnectionPoint): Set<string> {
+  const seen = new Set<string>();
+  const pending = [point];
+  while (pending.length) {
+    const source = pending.pop()!.connectedPoint?.ownerBlock;
+    if (!source || seen.has(source.name)) continue;
+    seen.add(source.name);
+    pending.push(...source.inputs);
+  }
+  return seen;
+}
+
+describe("Opacity on a world Surface", () => {
+  // The fragment output's alpha reaches the target unblended for Opaque and Masked, which then shows through (a black
+  // Material preview at Opacity 0): only the blending modes draw by Opacity, and Masked clips by it.
+  const opacityMaterial = (shadingModel: "pbr" | "unlit", blendMode: MaterialDocument["blendMode"], wired: boolean) => {
+    const doc = createDefaultMaterialDocument();
+    doc.shadingModel = shadingModel;
+    doc.blendMode = blendMode;
+    const output = doc.nodes.find((node) => node.type === "output.surface")!;
+    if (wired) {
+      doc.nodes.push({ id: "fade", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Fade", value: [0.75] } });
+      doc.edges.push({ id: "fade-output", sourceNodeId: "fade", sourcePinId: "out", targetNodeId: output.id, targetPinId: "opacity" });
+    } else output.properties[materialPinDefaultPropertyKey("opacity")] = [0.75];
+    return doc;
+  };
+  const compiled = (doc: MaterialDocument) => {
+    const result = compileMaterialPlan(planFor(doc), { scene: host(), name: "opacity" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(result.dispose);
+    return { material: result.material, fragment: result.material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_fragment`) as FragmentOutputBlock };
+  };
+
+  for (const shadingModel of ["pbr", "unlit"] as const) {
+    for (const wired of [false, true]) {
+      const opacity = wired ? "a wired Opacity" : "a constant Opacity";
+      it(`leaves a ${shadingModel} Opaque surface's alpha unset with ${opacity}`, () => {
+        const doc = opacityMaterial(shadingModel, "opaque", wired);
+        const { material, fragment } = compiled(doc);
+        expect(fragment.a.isConnected).toBe(false);
+        expect(fragment.rgba.isConnected).toBe(false);
+        if (wired) expect(material.getBlockByName(nodeBlockName(doc, "fade"))).toBeNull();
+      });
+
+      it(`clips a ${shadingModel} Masked surface by ${opacity} without writing it to alpha`, () => {
+        const doc = opacityMaterial(shadingModel, "masked", wired);
+        const { material, fragment } = compiled(doc);
+        expect(fragment.a.isConnected).toBe(false);
+        expect(fragment.rgba.isConnected).toBe(false);
+        const clip = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_alphaClip`)!;
+        expect(clip.getInputByName("value")!.isConnected).toBe(true);
+        if (wired) expect(upstreamBlocks(clip.getInputByName("value")!)).toContain(nodeBlockName(doc, "fade"));
+      });
+    }
+
+    for (const blendMode of ["translucent", "additive"] as const) {
+      it(`draws a ${shadingModel} ${blendMode} surface by its Opacity`, () => {
+        const doc = opacityMaterial(shadingModel, blendMode, true);
+        const { fragment } = compiled(doc);
+        expect(upstreamBlocks(fragment.a)).toContain(nodeBlockName(doc, "fade"));
+      });
+    }
+
+    it(`mixes a ${shadingModel} Multiply surface's factor by its Opacity`, () => {
+      const doc = opacityMaterial(shadingModel, "multiply", true);
+      const { fragment } = compiled(doc);
+      expect(upstreamBlocks(fragment.rgb)).toContain(nodeBlockName(doc, "fade"));
+      expect(upstreamBlocks(fragment.a)).not.toContain(nodeBlockName(doc, "fade"));
+    });
+  }
+});
+
 function planFor(doc: MaterialDocument, functions = {}) {
   const lowered = lowerMaterialDocument(doc, { functions });
   if (!lowered.ok) {

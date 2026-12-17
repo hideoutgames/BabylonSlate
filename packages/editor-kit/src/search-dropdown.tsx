@@ -143,8 +143,9 @@ export function SearchDropdown({
             className="px-1 pb-1"
             onKeyDown={(event) => {
               // Escape closes and the arrows move into the results; other keys
-              // stay in the field instead of driving menu typeahead.
-              if (MENU_KEYS.has(event.key)) return;
+              // stay in the field instead of driving menu typeahead. Ctrl and
+              // Cmd chords, which typeahead ignores, reach editor shortcuts.
+              if (MENU_KEYS.has(event.key) || event.ctrlKey || event.metaKey) return;
               event.stopPropagation();
             }}
             onClick={(event) => event.stopPropagation()}

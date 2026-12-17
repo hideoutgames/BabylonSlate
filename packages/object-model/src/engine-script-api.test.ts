@@ -57,6 +57,26 @@ describe("default actor wrappers", () => {
     expect(engineScriptApiFor("2DSliderActor")?.dispatchers?.map((dispatcher) => dispatcher.name)).toContain("On Value Changed");
   });
 
+  it("give a 2D control actor's change events the values the event passes, so Assign's custom event has them as outputs", () => {
+    const cases: Array<[string, string, Array<[string, string]>]> = [
+      ["2DSliderActor", "On Value Changed", [["value", "float"]]],
+      ["2DNumericInputActor", "On Value Changed", [["value", "float"]]],
+      ["2DProgressBarActor", "On Value Changed", [["value", "float"]]],
+      ["2DRangeSliderActor", "On Range Changed", [["lowerValue", "float"], ["upperValue", "float"]]],
+      ["2DCheckboxActor", "On Checked Changed", [["checked", "bool"]]],
+      ["2DRadioButtonActor", "On Checked Changed", [["checked", "bool"]]],
+      ["2DToggleActor", "On Checked Changed", [["checked", "bool"]]],
+      ["2DTextInputActor", "On Text Changed", [["text", "string"]]],
+      ["2DTextInputActor", "On Text Submitted", [["text", "string"]]],
+      ["2DDropdownActor", "On Selection Changed", [["index", "int"], ["value", "string"]]],
+    ];
+    for (const [classId, name, pins] of cases) {
+      const dispatcher = engineScriptApiFor(classId)?.dispatchers?.find((entry) => entry.name === name);
+      expect(dispatcher?.pins.map((pin) => [pin.name, pin.typeId, pin.direction]), `${classId} ${name}`)
+        .toEqual(pins.map(([pinName, typeId]) => [pinName, typeId, "in"]));
+    }
+  });
+
   it("keeps engine events bound to components only, never to the actors that forward them", () => {
     expect(engineEventTypeClassIds()["flow.event.onClick"]).toEqual(["2DButtonComponent"]);
     // The 2D Text Actor's lifecycle events are its parent's, the Scene Layer Actor's.

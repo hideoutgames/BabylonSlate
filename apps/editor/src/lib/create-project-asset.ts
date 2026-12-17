@@ -1,4 +1,5 @@
 import {
+  contentEntryNameError,
   EXTENSION_ASSET_FORMAT_VERSION,
   newAssetGuid,
   nextCopyName,
@@ -74,7 +75,8 @@ export async function createProjectAsset(options: {
   /** A new Sprite's Pixels Per Unit: the project's. */
   pixelsPerUnit?: number;
 }): Promise<IndexedAsset> {
-  const { type, name } = options;
+  const { type } = options;
+  const name = newAssetName(options.name);
   const defaultDefinitionGuid = options.dataTree ? options.dataTree.defaultDefinitionGuid : options.defaultDefinitionGuid ?? null;
   const definition = defaultDefinitionGuid ? options.typeSchemas?.dataDefinitions?.[defaultDefinitionGuid] : undefined;
   if (type === "DataTree" && defaultDefinitionGuid && !definition) {
@@ -94,7 +96,6 @@ export async function createProjectAsset(options: {
     if (issue) throw new Error(issue.message);
   }
   const fileName = newAssetFileName(type, name);
-  if (!fileName) throw new Error("Enter a name for the new asset.");
   const parentClass =
     isClassAssetType(type)
       ? (options.parentClass ?? defaultParentClassForType(type))
@@ -155,11 +156,11 @@ export async function createExtensionAsset(options: {
   type: ExtensionAssetTypeDescriptor;
   name: string;
 }): Promise<IndexedAsset> {
-  const fileName = newAssetFileName(options.type.type, options.name);
-  if (!fileName) throw new Error("Enter a name for the new asset.");
+  const name = newAssetName(options.name);
+  const fileName = newAssetFileName(options.type.type, name);
   return options.registry.createAsset(options.rootId, joinAssetFolderPath(options.folderRelative, fileName), {
     type: options.type.type,
-    name: options.name.trim(),
+    name,
     guid: newAssetGuid(),
     // Opening requires the extension asset format version, which saves write too.
     version: EXTENSION_ASSET_FORMAT_VERSION,
@@ -181,18 +182,21 @@ export function isPickerCreatableAssetType(
   );
 }
 
-/** Class ids are file stems, so picker-created Class names use only `[A-Za-z0-9_]`. */
-function sanitizeClassName(name: string): string {
-  return name
-    .trim()
-    .replace(/[^A-Za-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+/**
+ * A new asset's name, which is also its file stem: trimmed, and refused with Rename's message
+ * (`contentEntryNameError`) when Rename would refuse it.
+ */
+function newAssetName(requested: string): string {
+  const error = contentEntryNameError(requested);
+  if (error) throw new Error(error);
+  return requested.trim();
 }
 
 /**
  * Name for a picker-created asset: the requested name (or `New<Type>`) when its
- * file is free in `folderPath`, else the next `_N` copy name. Class names are
- * sanitized and must also avoid every project and engine class id.
+ * file is free in `folderPath`, else the next `_N` copy name. A Class's class id
+ * (its stem with other characters replaced by `_`) must also avoid every project
+ * and engine class id.
  */
 export function uniqueNewAssetName(options: {
   type: CreatableAssetType;
@@ -207,7 +211,6 @@ export function uniqueNewAssetName(options: {
   const isClass = isClassAssetType(type);
   const fallback = `New${type}`;
   const requested = options.preferred?.trim() || fallback;
-  const name = isClass ? sanitizeClassName(requested) || fallback : requested;
   const suffix = newAssetFileSuffix(type);
   const prefix = `${options.folderPath.replace(/\/+$/, "")}/`;
   const used: string[] = [];
@@ -217,14 +220,19 @@ export function uniqueNewAssetName(options: {
     if (fileName.includes("/")) continue;
     used.push(fileName.slice(0, -suffix.length));
   }
-  const stem = newAssetFileName(type, name).slice(0, -suffix.length);
-  if (isClass) used.push(...(options.classIds ?? []));
+  // The name is the file stem.
+  const stem = requested;
   const usedSet = new Set(used);
+  const usedClassIds = new Set(options.classIds ?? []);
   // Checks every candidate, including the base nextCopyName returns after
   // stripping `_N` (`GameInstance_1` → `GameInstance`).
-  const taken = (candidate: string) =>
-    usedSet.has(candidate) || (isClass && isEngineClassId(candidate));
-  if (!taken(stem)) return name;
+  const taken = (candidate: string) => {
+    if (usedSet.has(candidate)) return true;
+    if (!isClass) return false;
+    const classId = classIdForGraphPath(newAssetFileName(type, candidate));
+    return usedClassIds.has(classId) || isEngineClassId(classId);
+  };
+  if (!taken(stem)) return stem;
   const blocked = [...usedSet, stem];
   let candidate = nextCopyName(stem, blocked);
   while (taken(candidate)) {

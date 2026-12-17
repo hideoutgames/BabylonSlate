@@ -43,7 +43,7 @@ The **Preview** has **Play** / **Pause**, **Loop**, a scrubber with the current 
 
 ## Play it in the game
 
-1. Create a [2D Animation Graph](../assets/animation-graph.md) (**New Asset > Animation > 2D Animation Graph**).
+1. Create a [2D Animation Graph](../assets/animation-graph.md) (**New Asset > 2D > 2D Animation Graph**).
 2. Select a state and set its **Sprite Animation**.
 3. Add an **Animation Graph** component to the actor that has the Sprite component, and set its **Animation Graph**.
 

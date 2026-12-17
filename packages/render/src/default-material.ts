@@ -10,14 +10,15 @@ import {
   type MaterialDocument,
   type MaterialGraphNode,
 } from "@haptic/shader-graph";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { compileMaterialPlan, type CompiledMaterial } from "./material-compiler";
 
 const ENGINE_DEFAULT_MATERIAL_NAME = "engineDefaultMaterial";
 /**
- * Checker cells per world unit. Quarter-unit cells fit the default primitives' sizes (1.5 box and plane, 10 ground)
- * at whole-unit positions, and the 2D grid's minor lines.
+ * Checker cells per world unit: 25 cm cells (world units are centimetres), which fit the default primitives' sizes
+ * (1.5 m box and plane, 10 m ground) at whole-metre positions.
  */
-export const ENGINE_DEFAULT_CHECKER_CELLS_PER_UNIT = 4;
+export const ENGINE_DEFAULT_CHECKER_CELLS_PER_UNIT = 4 / UNITS_PER_METRE;
 /** The checker's greys in sRGB: a new surface Material's Base Color (0.8) and a slightly darker one. */
 export const ENGINE_DEFAULT_CHECKER_GREYS = [204 / 255, 166 / 255] as const;
 /** 0 in 3D; 1 in 2D, where the Material emits its checker. */
@@ -29,7 +30,8 @@ const ENGINE_DEFAULT_EMISSION_PARAMETER = "Emission";
  *
  * The checker is world-aligned, not UV-mapped: square cells of a fixed world size, projected along each surface's
  * dominant world axis, so scaling a mesh never stretches them and neighbouring meshes' cells line up. A moving mesh
- * slides under its cells.
+ * slides under its cells. The cells are filtered by each pixel's footprint (screen-space derivatives), so far and
+ * grazing surfaces fade to the average grey instead of shimmering.
  */
 export function engineDefaultMaterialDocument(): MaterialDocument {
   const doc = createDefaultMaterialDocument(ENGINE_DEFAULT_MATERIAL_NAME);
@@ -42,13 +44,52 @@ export function engineDefaultMaterialDocument(): MaterialDocument {
   const wire = (source: string, sourcePin: string, target: string, targetPin: string) =>
     edges.push({ id: `e-${source}-${target}-${targetPin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
   const [light, dark] = ENGINE_DEFAULT_CHECKER_GREYS;
+  // Babylon's NodeMaterial build walks every path from the outputs to each block, not each block once, so a value read
+  // by several nodes costs once per reader and the cost multiplies down the graph. Every value here feeds as few
+  // nodes as possible: the Material is built for every Scene, Play session and preview.
+  //
+  // The pattern is computed, not sampled, so no mipmap averages it. Each axis is a triangle wave over a pair of cells,
+  // +1 at an even cell's centre and -1 at an odd one's, crossing 0 at the edges with a slope of 2 per cell: twice
+  // the distance to the nearest edge, signed by the cell. Scaled by the inverse of the pixel's footprint in cells
+  // (fwidth) and clamped, it approximates the cell's ±1 box-filtered by the pixel, so a pixel straddling an edge mixes
+  // the two greys while a cell's interior stays exactly ±1.
   node("position", "input.worldPosition");
-  node("cells", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(ENGINE_DEFAULT_CHECKER_CELLS_PER_UNIT) });
-  wire("position", "position", "cells", "a");
-  node("cell", "math.floor");
-  wire("cells", "out", "cell", "value");
-  // One-hot dominant axis of the world normal (ties go to X, then Y). Dropping it leaves the two in-plane cell
-  // indices, so a face lying on a cell boundary never flickers between cells.
+  node("pairs", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(ENGINE_DEFAULT_CHECKER_CELLS_PER_UNIT / 2) });
+  wire("position", "position", "pairs", "a");
+  node("phase", "math.add", { [materialPinDefaultPropertyKey("b")]: pin(0.25) });
+  wire("pairs", "out", "phase", "a");
+  node("inPair", "math.fract");
+  wire("phase", "out", "inPair", "value");
+  node("centred", "math.subtract", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
+  wire("inPair", "out", "centred", "a");
+  node("fromCentre", "math.abs");
+  wire("centred", "out", "fromCentre", "value");
+  node("slope", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(4) });
+  wire("fromCentre", "out", "slope", "a");
+  node("triangle", "math.subtract", { [materialPinDefaultPropertyKey("a")]: pin(1) });
+  wire("slope", "out", "triangle", "b");
+  node("pairWidth", "derivative.fwidth");
+  wire("phase", "out", "pairWidth", "value");
+  node("cellWidth", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(2) });
+  wire("pairWidth", "out", "cellWidth", "a");
+  node("width", "math.max", { [materialPinDefaultPropertyKey("b")]: pin(1e-4) });
+  wire("cellWidth", "out", "width", "a");
+  // The gain 1/width filters the edges; less 2/3 and floored at 0, it also fades the wave to 0 (the average grey) by a
+  // footprint of a cell and a half, where a box filter would still ring. Reading the width once keeps its paths few.
+  node("inverseWidth", "math.reciprocal");
+  wire("width", "out", "inverseWidth", "value");
+  node("gain", "math.subtract", { [materialPinDefaultPropertyKey("b")]: pin(2 / 3) });
+  wire("inverseWidth", "out", "gain", "a");
+  node("fadedGain", "math.max", { [materialPinDefaultPropertyKey("b")]: pin(0) });
+  wire("gain", "out", "fadedGain", "a");
+  node("scaled", "math.multiply");
+  wire("triangle", "out", "scaled", "a");
+  wire("fadedGain", "out", "scaled", "b");
+  node("wave", "math.clamp", { [materialPinDefaultPropertyKey("min")]: pin(-1), [materialPinDefaultPropertyKey("max")]: pin(1) });
+  wire("scaled", "out", "wave", "value");
+  // The dominant axis of the world normal (ties go to X, then Y) takes a wave of 1, leaving the two in-plane waves, so
+  // a face lying on a cell boundary never flickers between cells. Per axis in scalars: a Step on a vector, or a Float
+  // widened to one, reads its input once per channel.
   node("normal", "input.worldNormal");
   node("facing", "math.abs");
   wire("normal", "normal", "facing", "value");
@@ -68,27 +109,31 @@ export function engineDefaultMaterialDocument(): MaterialDocument {
   node("alongY", "math.multiply");
   wire("yOverZ", "out", "alongY", "a");
   wire("notX", "out", "alongY", "b");
-  node("alongZ", "math.subtract");
+  node("zOverY", "math.subtract", { [materialPinDefaultPropertyKey("a")]: pin(1) });
+  wire("yOverZ", "out", "zOverY", "b");
+  node("alongZ", "math.multiply");
   wire("notX", "out", "alongZ", "a");
-  wire("alongY", "out", "alongZ", "b");
-  node("dominant", "vector.combine");
-  wire("alongX", "out", "dominant", "x");
-  wire("alongY", "out", "dominant", "y");
-  wire("alongZ", "out", "dominant", "z");
-  node("all", "const.vec3", { value: [1, 1, 1] });
-  node("inPlane", "math.subtract");
-  wire("all", "out", "inPlane", "a");
-  wire("dominant", "xyz", "inPlane", "b");
-  node("sum", "vector.dot");
-  wire("cell", "out", "sum", "a");
-  wire("inPlane", "out", "sum", "b");
-  // fract(sum / 2) is 0 on even cells and 0.5 on odd ones, below zero too.
-  node("half", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
-  wire("sum", "out", "half", "a");
-  node("fraction", "math.fract");
-  wire("half", "out", "fraction", "value");
-  node("odd", "math.step", { [materialPinDefaultPropertyKey("edge")]: pin(0.25) });
-  wire("fraction", "out", "odd", "value");
+  wire("zOverY", "out", "alongZ", "b");
+  node("waveAxes", "vector.split");
+  wire("wave", "out", "waveAxes", "value");
+  for (const axis of ["X", "Y", "Z"]) {
+    node(`wave${axis}`, "math.mix", { [materialPinDefaultPropertyKey("b")]: pin(1) });
+    wire("waveAxes", axis.toLowerCase(), `wave${axis}`, "a");
+    wire(`along${axis}`, "out", `wave${axis}`, "alpha");
+  }
+  // The product of the three is the two in-plane waves': +1 where their cells agree (light), -1 where they differ
+  // (dark), and towards 0 as either is filtered away.
+  node("waveXY", "math.multiply");
+  wire("waveX", "out", "waveXY", "a");
+  wire("waveY", "out", "waveXY", "b");
+  node("agreement", "math.multiply");
+  wire("waveXY", "out", "agreement", "a");
+  wire("waveZ", "out", "agreement", "b");
+  // 0 (light) where the cells agree, 1 (dark) where they differ, 0.5 (the average) once filtered away.
+  node("halfAgreement", "math.multiply", { [materialPinDefaultPropertyKey("b")]: pin(0.5) });
+  wire("agreement", "out", "halfAgreement", "a");
+  node("odd", "math.subtract", { [materialPinDefaultPropertyKey("a")]: pin(0.5) });
+  wire("halfAgreement", "out", "odd", "b");
   node("light", "const.color", { value: [light, light, light] });
   node("dark", "const.color", { value: [dark, dark, dark] });
   node("checker", "math.mix");

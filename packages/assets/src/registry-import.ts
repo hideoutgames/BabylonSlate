@@ -189,9 +189,11 @@ export async function importFile(
         await attachToExistingAsset(host, result.attachToGuid, result);
         continue;
       }
-      // A Code asset's file keeps its suffix, which names its `.ts` source and its class id.
-      const relativePath = joinRelative(folderRelative, `${sanitizeFileName(result.name)}${result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset"}`);
-      created.push({ asset: await host.createAsset(rootId, relativePath, result), result });
+      // A Code asset's file keeps its suffix, which names its `.ts` source and its class id. The asset's
+      // name is its file stem, as New Asset, Rename and Save keep it.
+      const stem = sanitizeFileName(result.name);
+      const relativePath = joinRelative(folderRelative, `${stem}${result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset"}`);
+      created.push({ asset: await host.createAsset(rootId, relativePath, { ...result, name: stem }), result });
       signal?.throwIfAborted();
     }
   } catch (error) {

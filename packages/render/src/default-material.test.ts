@@ -6,6 +6,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import { DerivativeBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/derivativeBlock";
 import {
   componentCount,
   createDefaultMaterialDocument,
@@ -25,7 +26,7 @@ import { ViewportShadingOverlay } from "./viewport-shading-mode";
 import { HapticLightingBlock } from "./haptic-lighting-block";
 import { createPrimitiveMesh } from "./scene-loader";
 import { applySceneEnvironment } from "./scene-illumination";
-import { createDefaultScene } from "@haptic/core";
+import { createDefaultScene, metres } from "@haptic/core";
 import { isUnlitMaterial } from "./unlit-material";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
@@ -40,17 +41,27 @@ afterEach(() => {
   }
 });
 
+/** World-space distance one screen pixel spans to the right (`dx`) and down (`dy`) at the evaluated point. */
+interface PixelFootprint {
+  dx: number[];
+  dy: number[];
+}
+
 /**
  * Evaluates a lowered surface graph's Base Color on the CPU at one world-space point, with GLSL semantics for each
- * node the engine default uses. A conversion splats a Float or keeps a vector's leading channels.
+ * node the engine default uses. A conversion splats a Float or keeps a vector's leading channels. With a footprint the
+ * graph runs, as a GPU fragment quad does, on the pixel and its right and lower neighbours, so Fwidth is
+ * |value(right) − value| + |value(below) − value|; without one Fwidth is 0, a pixel smaller than any cell.
  */
-function evaluateBaseColor(document: MaterialDocument, position: number[], normal: number[]): number[] {
+function evaluateBaseColor(document: MaterialDocument, position: number[], normal: number[], footprint?: PixelFootprint): number[] {
   const lowered = lowerMaterialDocument(document);
   if (!lowered.ok) throw new Error(lowered.diagnostics.map((row) => row.message).join("; "));
-  const results = new Map<string, Record<string, number[]>>();
-  const read = (operand: MaterialOperand): number[] => {
+  const offset = (step: number[]) => position.map((value, index) => value + step[index]!);
+  const lanes = footprint ? [position, offset(footprint.dx), offset(footprint.dy)] : [position];
+  const results = new Map<string, Record<string, number[][]>>();
+  const read = (operand: MaterialOperand, lane: number): number[] => {
     if (operand.kind === "constant") return operand.value;
-    let value = results.get(operand.operationId)![operand.pinId]!;
+    let value = results.get(operand.operationId)![operand.pinId]![lane]!;
     for (const { from, to } of operand.conversions ?? []) {
       const source = value;
       value = Array.from({ length: componentCount(to) }, (_, index) =>
@@ -62,11 +73,17 @@ function evaluateBaseColor(document: MaterialDocument, position: number[], norma
     Array.from({ length: Math.max(...values.map((value) => value.length)) }, (_, index) =>
       combine(...values.map((value) => value[value.length === 1 ? 0 : index]!)));
   for (const operation of lowered.plan.operations) {
-    const pin = (id: string) => read(operation.inputs[id]!);
-    const out = (value: number[]) => ({ out: value });
-    const outputs = ((): Record<string, number[]> => {
+    if (operation.nodeType === "derivative.fwidth") {
+      const [centre, right = centre, below = centre] = lanes.map((_, lane) => read(operation.inputs.value!, lane));
+      const width = zip([centre!, right!, below!], (c, r, b) => Math.abs(r - c) + Math.abs(b - c));
+      results.set(operation.id, { out: lanes.map(() => width) });
+      continue;
+    }
+    const perLane = lanes.map((point, lane) => {
+      const pin = (id: string) => read(operation.inputs[id]!, lane);
+      const out = (value: number[]) => ({ out: value });
       switch (operation.nodeType) {
-        case "input.worldPosition": return { position };
+        case "input.worldPosition": return { position: point };
         case "input.worldNormal": return { normal };
         case "const.vec3":
         case "const.color":
@@ -74,7 +91,11 @@ function evaluateBaseColor(document: MaterialDocument, position: number[], norma
         case "math.add": return out(zip([pin("a"), pin("b")], (a, b) => a + b));
         case "math.subtract": return out(zip([pin("a"), pin("b")], (a, b) => a - b));
         case "math.multiply": return out(zip([pin("a"), pin("b")], (a, b) => a * b));
+        case "math.divide": return out(zip([pin("a"), pin("b")], (a, b) => a / b));
         case "math.max": return out(zip([pin("a"), pin("b")], Math.max));
+        case "math.clamp": return out(zip([pin("value"), pin("min"), pin("max")], (value, min, max) => Math.min(Math.max(value, min), max)));
+        case "math.reciprocal": return out(pin("value").map((value) => 1 / value));
+        case "math.saturate": return out(pin("value").map((value) => Math.min(Math.max(value, 0), 1)));
         case "math.step": return out(zip([pin("edge"), pin("value")], (edge, value) => (value < edge ? 0 : 1)));
         case "math.mix": return out(zip([pin("a"), pin("b"), pin("alpha")], (a, b, t) => a + (b - a) * t));
         case "math.abs": return out(pin("value").map(Math.abs));
@@ -91,10 +112,11 @@ function evaluateBaseColor(document: MaterialDocument, position: number[], norma
         case "vector.dot": return out([zip([pin("a"), pin("b")], (a, b) => a * b).reduce((sum, term) => sum + term, 0)]);
         default: throw new Error(`No CPU evaluation for ${operation.nodeType}`);
       }
-    })();
-    results.set(operation.id, outputs);
+    });
+    results.set(operation.id, Object.fromEntries(Object.keys(perLane[0]!).map((pinId) =>
+      [pinId, perLane.map((outputs) => (outputs as Record<string, number[]>)[pinId]!)])));
   }
-  return read(lowered.plan.outputs.baseColor!);
+  return read(lowered.plan.outputs.baseColor!, 0);
 }
 
 function rawScene(): Scene {
@@ -125,11 +147,12 @@ describe("engine default material", () => {
     expect(material.compiledShaders).toContain("uniform HapticLights");
   });
 
-  it("draws square world-aligned quarter-unit cells, so scaling a mesh never stretches them", () => {
+  // Points are in metres; world units are centimetres, so a 1.5 m box primitive shows six cells along each edge.
+  it("draws square world-aligned 25 cm cells, so scaling a mesh never stretches them", () => {
     const [light, dark] = ENGINE_DEFAULT_CHECKER_GREYS;
     const document = engineDefaultMaterialDocument();
     const greys = (normal: number[], points: number[][]) =>
-      points.map((point) => evaluateBaseColor(document, point, normal)[0]);
+      points.map((point) => evaluateBaseColor(document, point.map(metres), normal)[0]);
     const up = [0, 1, 0];
     // A ground plane: the cells run along X and Z, and its height (on a cell boundary, or just under it) never matters.
     expect(greys(up, [[0.1, 0, 0.1], [0.3, 0, 0.1], [0.3, 0, 0.3], [-0.1, 0, 0.1]])).toEqual([light, dark, light, dark]);
@@ -141,6 +164,42 @@ describe("engine default material", () => {
     expect(greys([0, 0, -1], [[0.1, 0.1, -0.75], [0.35, 0.1, -0.75]])).toEqual([light, dark]);
     // A 45° slope still takes exactly one plane: Y wins the tie, so the cells run along X and Z.
     expect(greys([0, Math.SQRT1_2, Math.SQRT1_2], [[0.1, 0.9, 0.1], [0.1, 0.6, 0.35]])).toEqual([light, dark]);
+  });
+
+  // The checker is computed, not sampled from a texture, so no mipmap averages it: without screen-space filtering a
+  // far or grazing surface picks light or dark per pixel at random and shimmers (moire) as the camera moves.
+  it("filters its cells by the pixel's footprint, fading them to their average grey where a pixel spans a cell", async () => {
+    const [light, dark] = ENGINE_DEFAULT_CHECKER_GREYS;
+    const average = (light + dark) / 2;
+    const document = engineDefaultMaterialDocument();
+    const up = [0, 1, 0];
+    // Points and footprints are in metres, as above.
+    const grey = (point: number[], footprint: PixelFootprint) => evaluateBaseColor(document, point.map(metres), up,
+      { dx: footprint.dx.map(metres), dy: footprint.dy.map(metres) })[0]!;
+    // Up close (a centimetre per pixel, 25 pixels per cell) each cell keeps its own grey.
+    const near = { dx: [0.01, 0, 0], dy: [0, 0, 0.01] };
+    expect([grey([0.1, 0, 0.1], near), grey([0.35, 0, 0.1], near)]).toEqual([light, dark]);
+    // Far away (a metre, four cells, per pixel) every pixel draws the same average, wherever it lands.
+    const far = { dx: [1, 0, 0], dy: [0, 0, 1] };
+    for (const point of [[0.1, 0, 0.1], [0.35, 0, 0.1], [20.6, 0, -13.2], [-7.9, 0, 31.05]])
+      expect(grey(point, far)).toBeCloseTo(average, 6);
+    // At a grazing angle a pixel is narrow across the view and long along it; the long axis alone averages the cells.
+    const grazing = { dx: [0.01, 0, 0], dy: [0, 0, 2] };
+    for (const point of [[0.1, 0, 40.1], [0.35, 0, 40.1], [0.35, 0, 40.4]])
+      expect(grey(point, grazing)).toBeCloseTo(average, 6);
+    // A pixel straddling a cell edge mixes the two greys, so the edge is antialiased rather than stair-stepped.
+    const edge = grey([0.25, 0, 0.1], { dx: [0.02, 0, 0], dy: [0, 0, 0.02] });
+    expect(edge).toBeGreaterThan(dark);
+    expect(edge).toBeLessThan(light);
+    // The GPU program takes the footprint from Babylon's derivative block, which writes dFdx/dFdy in GLSL and
+    // dpdx/dpdy in WGSL, and still compiles.
+    const scene = rawScene();
+    new HemisphericLight("fill", Vector3.Up(), scene);
+    const material = createEngineDefaultMaterial(scene);
+    const box = createPrimitiveMesh(scene, "box", "box");
+    scene.defaultMaterial = material;
+    await vi.waitFor(() => expect(material.isReadyForSubMesh(box, box.subMeshes[0]!)).toBe(true));
+    expect(material.attachedBlocks.some((block) => block instanceof DerivativeBlock)).toBe(true);
   });
 
   it("gives a mesh whose scaling turns non-uniform after its first readiness check the program of one that starts so", async () => {

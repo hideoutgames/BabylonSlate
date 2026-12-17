@@ -288,22 +288,22 @@ describe("DocumentService", () => {
     expect(service.getDocument(id)?.dirty).toBe(true);
   });
 
-  it("retitles a renamed asset's tab from its payload name and keeps unsaved edits unsaved", async () => {
+  it("writes a renamed asset's new name into its payload, keeps unsaved edits unsaved, and titles the tab from the moved path", async () => {
     const service = new DocumentService();
     const saved = { name: "Shiny", roughness: 0.5 };
     const project = createMockProjectService({ loadDocument: vi.fn(async () => structuredClone(saved)) });
     const path = "assets/Shiny.material.hasset";
     const id = await service.openDocument(project, { kind: "material", path, label: "Shiny Material" });
 
+    // The payload follows the rename; the tab is titled by the file, which has not moved yet.
     service.applyAssetRename(id, "Glossy");
-    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy", roughness: 0.5 }, ref: { label: "Glossy" } });
-    // A later edit writes the new name back, so the tab never reverts.
+    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy", roughness: 0.5 }, ref: { label: "Shiny" } });
     const content = service.getDocument(id)!.content as Record<string, unknown>;
     service.updateAssetDocument(id, { ...content, roughness: 0.9 });
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Glossy" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Shiny" } });
 
     service.applyAssetRename(id, "Matte");
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, content: { name: "Matte", roughness: 0.9 }, ref: { label: "Matte" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, content: { name: "Matte", roughness: 0.9 }, ref: { label: "Shiny" } });
     const moved = service.repathDocument("material", path, "assets/Matte.material.hasset")!;
     expect(service.getDocument(moved.newId)?.ref.label).toBe("Matte");
   });
@@ -1142,7 +1142,7 @@ describe("DocumentService", () => {
     );
   });
 
-  it("retitles an Enum tab with its payload name alone", async () => {
+  it("keeps an Enum tab titled by its file when its payload name changes", async () => {
     const service = new DocumentService();
     const project = createMockProjectService({
       loadDocument: vi.fn(async () => ({
@@ -1168,7 +1168,7 @@ describe("DocumentService", () => {
     });
     const doc = service.getDocument(id);
     expect(doc?.dirty).toBe(true);
-    expect(doc?.ref.label).toBe("Palette");
+    expect(doc?.ref.label).toBe("colors");
     expect((doc?.content as { members: unknown[] }).members).toHaveLength(2);
   });
 

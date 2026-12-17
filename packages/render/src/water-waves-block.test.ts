@@ -40,7 +40,7 @@ function wavesDocument(withSurface = false): MaterialDocument {
   if (!withSurface) { wire("waves", "time", "metallic"); return doc; }
   doc.nodes.push({ id: "surface", type: "input.waterSurface", position: { x: 0, y: 0 }, properties: {} });
   wire("surface", "waveHeight", "metallic");
-  wire("surface", "time", "opacity");
+  wire("surface", "time", "specular");
   return doc;
 }
 

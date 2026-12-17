@@ -1097,6 +1097,66 @@ describe("TilemapPaint", () => {
     expect(fireEvent.wheel(canvas, { deltaY: -120, clientX: 100, clientY: 100 })).toBe(false);
     await waitFor(() => expect(Number(canvas.getAttribute("data-cell-size"))).toBeGreaterThan(before));
   });
+
+  it("keeps drawing painted tiles after a second Tileset is added and the canvas host is observed again", async () => {
+    // A browser delivers a new observer's first notification a frame after the commit that observed it,
+    // so after the redraws for the new Tileset; this stand-in delivers it when the test says.
+    const observers: Array<{ callback: ResizeObserverCallback; observing: boolean }> = [];
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly entry: { callback: ResizeObserverCallback; observing: boolean };
+      constructor(callback: ResizeObserverCallback) {
+        this.entry = { callback, observing: false };
+        observers.push(this.entry);
+      }
+      observe() { this.entry.observing = true; }
+      unobserve() { this.entry.observing = false; }
+      disconnect() { this.entry.observing = false; }
+    });
+    const notifyObservers = () => act(() => {
+      for (const entry of observers.splice(0)) {
+        if (entry.observing) entry.callback([], {} as ResizeObserver);
+      }
+    });
+    try {
+      const initial = setTile(setTile(mapWithGround(), "layer-1", 0, 0, 1), "layer-1", 1, 0, 2);
+      const onChange = vi.fn();
+      render(<TilemapHarness initial={initial as unknown as Record<string, unknown>} onChange={onChange} />);
+      await screen.findByTestId("tilemap-palette-tile-2");
+      const canvas = screen.getByTestId("tilemap-paint-canvas") as HTMLCanvasElement;
+      // Setting a canvas's width or height, even to the value it has, clears its bitmap.
+      for (const side of ["width", "height"] as const) {
+        let value = canvas[side];
+        Object.defineProperty(canvas, side, {
+          configurable: true,
+          get: () => value,
+          set: (next: number) => {
+            value = next;
+            canvasCalls.get(canvas)?.splice(0);
+          },
+        });
+      }
+      notifyObservers();
+      expect(paintedCells()).toEqual(["0,224,32,32", "32,224,32,32"]);
+
+      fireEvent.click(screen.getByTestId("tilemap-tilesets-add"));
+      fireEvent.click(await screen.findByTestId("search-item-ts-props"));
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect((onChange.mock.lastCall![0] as TilemapPayload).tilesets.map((ref) => ref.guid)).toEqual(["ts-ground", "ts-props"]);
+      // Props' tiles reach the Palette once its payload has loaded.
+      await screen.findByTestId("tilemap-palette-tile-4");
+      notifyObservers();
+      expect(paintedCells()).toEqual(["0,224,32,32", "32,224,32,32"]);
+
+      // Removing the unused Tileset erases nothing, and Ground's tiles stay drawn.
+      fireEvent.click(screen.getByTestId("tilemap-tilesets-1-remove"));
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Tileset" }));
+      await waitFor(() => expect(screen.queryByTestId("tilemap-palette-tile-4")).toBeNull());
+      notifyObservers();
+      expect(paintedCells()).toEqual(["0,224,32,32", "32,224,32,32"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("Tilemap Tileset loading", () => {

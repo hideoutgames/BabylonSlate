@@ -15,6 +15,7 @@ import {
   type AssetRegistry,
   type BlobStore,
   type EncodableChunk,
+  type OwnAssetWrite,
 } from "@haptic/assets";
 import { decodeHasset } from "@haptic/assets/hasset";
 
@@ -123,6 +124,14 @@ export async function keptChunksFor(
  * is rewritten rather than skipped, and a damaged blob, which a write cannot
  * repair, or a blob the container names that has gone missing, refuses the
  * save as an unreadable asset always has, so the caller's copy stays dirty.
+ *
+ * `reportOwnWrite`, for writes that are not saves (a bake's derived chunk, an
+ * Audio clip): a write that happened is reported with the file's mtime just
+ * before it and its re-indexed mtime after, so the editor's change snapshot
+ * folds it in (`applyOwnAssetWrite`). The mtime before is a fresh stat, not
+ * the indexed one: an outside change since the snapshot already moved it, so
+ * the fold's guard leaves that change visible. Saves recapture the snapshot
+ * instead and pass none.
  */
 export async function storeDocumentBytes(
   files: AssetFileAccess,
@@ -131,6 +140,7 @@ export async function storeDocumentBytes(
   bytes: Uint8Array,
   registry: AssetRegistry | null,
   replaced: readonly string[] = [DOCUMENT_CHUNK_ID],
+  reportOwnWrite?: (write: OwnAssetWrite) => void,
 ): Promise<void> {
   const storage = files.storageFor(path);
   if (stored) {
@@ -147,8 +157,10 @@ export async function storeDocumentBytes(
       return;
     }
   }
+  const previousMtime = reportOwnWrite ? await storage.stat(path).then((stat) => stat.mtime, () => null) : null;
   await storage.writeBinary(path, bytes);
-  await registry?.reindexPath(path);
+  const indexed = await registry?.reindexPath(path);
+  if (reportOwnWrite && indexed) reportOwnWrite({ path, previousMtime, mtime: indexed.mtime ?? null });
 }
 
 /**

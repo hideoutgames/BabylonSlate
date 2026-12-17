@@ -1106,7 +1106,8 @@ export function TilemapPaint({
   const { layer, setLayerId } = usePaintLayer(tilemap);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [cellSize, setCellSize] = useState(DEFAULT_PAINT_CELL_SIZE);
-  const [cssSize, setCssSize] = useState({ width: 256, height: 256 });
+  /** The canvas's CSS size and device pixel ratio; its bitmap is sized from them where it is drawn. */
+  const [cssSize, setCssSize] = useState({ width: 256, height: 256, dpr: 1 });
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pendingPickerRef = useRef<{ x: number; y: number } | null>(null);
@@ -1238,24 +1239,22 @@ export function TilemapPaint({
     setTool(next);
   };
 
+  // Only the size is measured here. Setting a canvas's width or height clears
+  // its bitmap even when the value is unchanged, so the draw effect sizes the
+  // canvas itself, right before it draws; a measurement that changes nothing
+  // (a new observer's first notification) leaves the drawn frame alone.
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const apply = () => {
       const width = Math.max(1, host.clientWidth || 256);
       const height = Math.max(1, host.clientHeight || 256);
-      setCssSize((current) =>
-        current.width === width && current.height === height
-          ? current
-          : { width, height },
-      );
-      const canvas = canvasRef.current;
-      if (!canvas) return;
       const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      setCssSize((current) =>
+        current.width === width && current.height === height && current.dpr === dpr
+          ? current
+          : { width, height, dpr },
+      );
     };
     apply();
     if (typeof ResizeObserver === "undefined") return;
@@ -1291,12 +1290,18 @@ export function TilemapPaint({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const { width, height, dpr } = cssSize;
+    const pixelWidth = Math.max(1, Math.floor(width * dpr));
+    const pixelHeight = Math.max(1, Math.floor(height * dpr));
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
     renderer.draw(ctx, {
-      cssWidth: cssSize.width,
-      cssHeight: cssSize.height,
+      cssWidth: width,
+      cssHeight: height,
       dpr,
       tilemap: shown,
       pan,

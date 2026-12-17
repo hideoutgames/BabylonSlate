@@ -21,12 +21,13 @@ import {
 import {
   CONTENT_BROWSER_SORT_OPTIONS,
   type ContentBrowserSortMode,
+  type ContentBrowserTypeChip,
 } from "../lib/content-browser-helpers";
 
 interface ContentBrowserFilterSortMenusProps {
   phone: boolean;
   phoneIconSize: "touch-icon" | "icon-sm";
-  typeChips: readonly string[];
+  typeChips: readonly ContentBrowserTypeChip[];
   typeFilters: string[];
   setTypeFilters: Dispatch<SetStateAction<string[]>>;
   sortMode: ContentBrowserSortMode;
@@ -73,7 +74,7 @@ export function ContentBrowserFilterSortMenus({
         >
           <DropdownMenuGroup>
             <DropdownMenuLabel>Asset Types</DropdownMenuLabel>
-            {typeChips.map((type) => (
+            {typeChips.map(({ type, label }) => (
               <DropdownMenuCheckboxItem
                 key={type}
                 checked={typeFilters.includes(type)}
@@ -92,7 +93,7 @@ export function ContentBrowserFilterSortMenus({
                   visual={resolveTypeVisual({ assetType: type })}
                   className="size-4"
                 />
-                {type}
+                {label}
               </DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuGroup>

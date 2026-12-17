@@ -151,7 +151,8 @@ describe("captureModelThumbnailPng", () => {
     let finish!: (pixels: Uint8Array) => void;
     const readback = vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     const capture = captureModelThumbnailPng(handle.engine, bytes, [], NO_MATERIALS, undefined, { clipName: "Idle", sourceClipBytes, signal: controller.signal });
-    await vi.waitFor(() => expect(readback).toHaveBeenCalledOnce());
+    // The capture compiles the engine default Material first; a loaded runner can take longer than the default second.
+    await vi.waitFor(() => expect(readback).toHaveBeenCalledOnce(), { timeout: 10_000 });
     controller.abort();
     expect(scheduler.snapshot().active).toBe(1);
     expect(scheduler.snapshot().temporaryBytes).toBeGreaterThan((bytes.byteLength + sourceClipBytes.byteLength) * 4);

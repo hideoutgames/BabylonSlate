@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,11 +8,13 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   net,
   protocol,
   safeStorage,
   session,
   shell,
+  systemPreferences,
   webContents,
   type IpcMainInvokeEvent,
 } from "electron";
@@ -55,7 +58,21 @@ import { docsContentSecurityPolicy, editorContentSecurityPolicy, inlineScriptHas
 import { automaticUpdatesEnabled, createDesktopUpdates, updatesSupported, type DesktopUpdateStatus } from "./desktop-updates";
 import { DesktopProjectWatcher } from "./desktop-project-watch";
 import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, STORAGE_OPERATIONS } from "./desktop-storage-ipc";
+import { editorMenuTemplate, hostIdentity } from "./desktop-shell";
 
+/** Staged beside the host bundle by `scripts/build-host.mjs`, for unpackaged runs. */
+const hostIcon = join(__dirname, "icon.png");
+const identity = hostIdentity({ isPackaged: app.isPackaged, platform: process.platform, iconPath: hostIcon, iconExists: existsSync(hostIcon) });
+const unpackagedName = identity.name;
+if (unpackagedName) {
+  // Electron names the userData folder and, on macOS, the Safe Storage keychain item ("<name> Safe Storage",
+  // fixed once this script has run) after app.name. Keep both where Electron put them for this run's package.json
+  // (`dev` uses "Haptic Development", apart from an installed Haptic) and only show the new name.
+  app.setPath("userData", app.getPath("userData"));
+  app.once("will-finish-launching", () => app.setName(unpackagedName));
+}
+// View's Toggle Full Screen is the only one: AppKit would add its own Enter Full Screen item.
+if (process.platform === "darwin") systemPreferences.registerDefaults({ NSFullScreenMenuItemEverywhere: false });
 const rootDir = join(app.getAppPath(), "host");
 const rendererRoot = join(app.getAppPath(), "renderer");
 const editorWindows = new Set<number>();
@@ -149,6 +166,7 @@ async function createWindow(): Promise<void> {
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
+    ...(identity.windowIcon ? { icon: identity.windowIcon } : {}),
     webPreferences: {
       preload: join(rootDir, "preload.cjs"),
       contextIsolation: true,
@@ -432,6 +450,9 @@ async function registerIpc(): Promise<void> {
 
 void app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  // Packaged builds have no Reload or Developer Tools, so no menu item or accelerator reaches them.
+  Menu.setApplicationMenu(Menu.buildFromTemplate(editorMenuTemplate({ platform: process.platform, isPackaged: app.isPackaged, appName: app.name })));
+  if (identity.dockIcon) app.dock?.setIcon(identity.dockIcon);
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
     callback(editorWindows.has(contents.id) && allowsEditorPermission(permission, details.requestingUrl, details.isMainFrame)));
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>

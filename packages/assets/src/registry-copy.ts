@@ -50,9 +50,9 @@ export async function duplicateAssetUnlocked(host: RegistryHost, guid: string, r
     ? asset.path.slice(asset.path.lastIndexOf("/") + 1)
     : asset.path;
   const suffix = assetFileSuffix(fileName);
-  const stemSource = sanitizeFileName(
-    stripAssetFileSuffix(fileName) || decoded.header.name || "asset",
-  );
+  // The copy is named after the source's file stem as it is (spaces and all); only a file with no
+  // stem falls back to its header name, made safe for a file name.
+  const stemSource = stripAssetFileSuffix(fileName) || sanitizeFileName(decoded.header.name ?? "") || "asset";
   const targetFolderPath = joinRootPath(root, targetFolderRelative);
   const siblingStems: string[] = [];
   for (const other of host.byPath.values()) {

@@ -89,6 +89,11 @@ export type MemberReferenceOptions = {
    * components. Classes among the scanned documents use their content instead.
    */
   classVariables?: (classId: string) => readonly MemberReferenceSlot[] | undefined;
+  /**
+   * A Structure's or Data Definition's fields, by guid, to look inside the values
+   * typed by it. Structures among the scanned documents use their content instead.
+   */
+  structFields?: (structGuid: string) => readonly MemberReferenceSlot[] | undefined;
 };
 
 /** Whether a target is only ever referenced from its own asset. */
@@ -190,6 +195,7 @@ type MatchContext = {
   isA: (classId: string, ancestorId: string) => boolean;
   /** Component classes this document's own class adds (a subclass adding its own answers a lookup). */
   ownComponentClassIds: readonly string[];
+  fieldsOf: FieldsOf;
 };
 
 /** The class a node acts on: its bound class, else the document's own (Self). */
@@ -210,19 +216,12 @@ function hasPinDefault(node: GraphNode, pinId: string): boolean {
   return node.data[`default:${pinId}`] !== undefined;
 }
 
-/** Input pins of `kind` (`enumRef` / `structRef`) and `guid` whose stored default satisfies `holds`. */
-function holdsTypedDefault(
-  node: GraphNode,
-  pins: readonly MemberReferencePin[],
-  kind: "enumRef" | "structRef",
-  guid: string,
-  holds: (value: unknown) => boolean,
-): boolean {
+/** Input pins whose stored default holds the Enum member or sets the Structure field, at any depth. */
+function holdsTypedDefault(node: GraphNode, pins: readonly MemberReferencePin[], target: ValueTarget, fieldsOf: FieldsOf): boolean {
   return pins.some((pin) => {
-    if (!isRecord(pin.type) || pin.type.kind !== kind || pin.type.guid !== guid) return false;
     if (pin.direction === "out") return false;
-    const value = node.data[`default:${pin.id}`];
-    return value !== undefined && holds(value);
+    const slot = slotOfPinType(pin.id, pin.type);
+    return slot !== null && slotHolds(slot, node.data[`default:${pin.id}`], target, fieldsOf);
   });
 }
 
@@ -272,9 +271,7 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
         (doc.isThisAsset || !ctx.ownComponentClassIds.some(answers));
     }
     case "structField": {
-      const field = target.fieldName;
-      if (holdsTypedDefault(node, ctx.pinsOf(node), "structRef", target.structGuid,
-        (value) => isRecord(value) && Object.hasOwn(value, field))) return true;
+      if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
       if (node.data.structGuid !== target.structGuid) return false;
       if (node.type === "struct.make") {
         const pinId = memberArgPinId(target.fieldName, MAKE_FIXED_PINS);
@@ -286,8 +283,7 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
       return false;
     }
     case "enumMember": {
-      if (holdsTypedDefault(node, ctx.pinsOf(node), "enumRef", target.enumGuid,
-        (value) => value === target.memberName)) return true;
+      if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
       if (node.data.enumGuid !== target.enumGuid) return false;
       if (node.type === "enum.make") return node.data.value === target.memberName;
       if (node.type === "enum.switch") {
@@ -347,24 +343,49 @@ function memberMatches(target: MemberReferenceTarget, member: Record<string, unk
 
 type ValueTarget = Extract<MemberReferenceTarget, { kind: "enumMember" | "structField" }>;
 
-/** Whether a value stored in `slot` holds the Enum member or sets the Structure field. */
-function slotHolds(slot: MemberReferenceSlot, value: unknown, target: ValueTarget): boolean {
+type FieldsOf = (structGuid: string) => readonly MemberReferenceSlot[] | undefined;
+
+/**
+ * Whether one value of type `typeId` / `typeClassId` holds the Enum member or
+ * sets the Structure field: itself, or any Structure field inside it, however
+ * deep (Structures in Structures, and their Arrays and Maps).
+ */
+function valueHolds(
+  typeId: string | undefined,
+  typeClassId: string | undefined,
+  value: unknown,
+  target: ValueTarget,
+  fieldsOf: FieldsOf,
+  seen: ReadonlySet<string>,
+): boolean {
   if (value === undefined || value === null) return false;
-  const typed = (typeId: string | undefined, typeClassId: string | undefined) =>
-    target.kind === "enumMember"
-      ? typeId === "enum" && typeClassId === target.enumGuid
-      : typeId === "struct" && typeClassId === target.structGuid;
-  const one = (entry: unknown) =>
-    target.kind === "enumMember" ? entry === target.memberName : isRecord(entry) && Object.hasOwn(entry, target.fieldName);
+  if (typeId === "enum") return target.kind === "enumMember" && typeClassId === target.enumGuid && value === target.memberName;
+  if (typeId !== "struct" || !typeClassId || !isRecord(value)) return false;
+  if (target.kind === "structField" && typeClassId === target.structGuid && Object.hasOwn(value, target.fieldName)) return true;
+  if (seen.has(typeClassId)) return false;
+  const inner = new Set(seen).add(typeClassId);
+  return (fieldsOf(typeClassId) ?? []).some((field) =>
+    Object.hasOwn(value, field.name) && slotHolds(field, value[field.name], target, fieldsOf, inner));
+}
+
+/** Whether a value stored in `slot` holds the Enum member or sets the Structure field, at any depth. */
+function slotHolds(
+  slot: MemberReferenceSlot,
+  value: unknown,
+  target: ValueTarget,
+  fieldsOf: FieldsOf,
+  seen: ReadonlySet<string> = new Set(),
+): boolean {
+  if (value === undefined || value === null) return false;
   const items = Array.isArray(value) ? value : [];
   if (slot.container === "map") {
     // Map defaults are `{ key, value }` entries.
     return items.some((entry) => isRecord(entry) &&
-      ((typed(slot.typeId, slot.typeClassId) && one(entry.value)) ||
-        (typed(slot.keyTypeId, slot.keyTypeClassId) && one(entry.key))));
+      (valueHolds(slot.typeId, slot.typeClassId, entry.value, target, fieldsOf, seen) ||
+        valueHolds(slot.keyTypeId, slot.keyTypeClassId, entry.key, target, fieldsOf, seen)));
   }
-  if (!typed(slot.typeId, slot.typeClassId)) return false;
-  return slot.container === "array" ? items.some(one) : one(value);
+  if (slot.container === "array") return items.some((entry) => valueHolds(slot.typeId, slot.typeClassId, entry, target, fieldsOf, seen));
+  return valueHolds(slot.typeId, slot.typeClassId, value, target, fieldsOf, seen);
 }
 
 function slotOfPinType(name: string, type: unknown): MemberReferenceSlot | null {
@@ -390,7 +411,8 @@ function slotsOf(rows: unknown): MemberReferenceSlot[] {
  * nodes: declared defaults (Class variables, Structure and Data Definition fields,
  * Save Game fields, function inputs), Blackboard key defaults, property values
  * on placed actors, components and tree nodes (by their class's variables), and
- * Data Tree entry values (by the entry's schema).
+ * Data Tree entry values (by the entry's schema). `slotHolds` then looks inside
+ * each value through the Structure fields it holds, at any depth.
  */
 function forEachStoredValue(
   content: unknown,
@@ -426,6 +448,12 @@ function forEachStoredValue(
     }
   };
   walk(content, 0);
+}
+
+/** A Structure's or Data Definition's own fields, when the document is one. */
+function documentFields(content: unknown): MemberReferenceSlot[] | undefined {
+  if (!isRecord(content) || (content.kind !== "structure" && content.kind !== "dataDefinition")) return undefined;
+  return slotsOf(content.fields);
 }
 
 /** A document's own declared variables: a Class graph's, or a Scene script's. */
@@ -498,9 +526,10 @@ export function countDocumentReferences(
   const scoped = targets.filter((target) => doc.isThisAsset || !isDocumentLocalTarget(target));
   if (scoped.length === 0) return 0;
   const found = new Set<object>();
+  const fieldsOf: FieldsOf = (guid) => options.structFields?.(guid);
   forEachGraphSlice(doc.content, (slice, functionId) => {
     if (functionId && skipped.has(functionId)) return;
-    const ctx: MatchContext = { doc, slice, functionId, inHierarchy, declaredFunctions, pinsOf, isA, ownComponentClassIds };
+    const ctx: MatchContext = { doc, slice, functionId, inHierarchy, declaredFunctions, pinsOf, isA, ownComponentClassIds, fieldsOf };
     for (const node of slice.nodes) {
       if (scoped.some((target) => nodeMatches(target, node, ctx))) found.add(node);
     }
@@ -515,7 +544,7 @@ export function countDocumentReferences(
     const slotsForClass = (classId: string) =>
       walkAncestry(classId, parentOf).flatMap((id) => options.classVariables?.(id) ?? []);
     forEachStoredValue(doc.content, slotsForClass, (holder, slot, value) => {
-      if (valueTargets.some((target) => slotHolds(slot, value, target))) found.add(holder);
+      if (valueTargets.some((target) => slotHolds(slot, value, target, fieldsOf))) found.add(holder);
     });
   }
   let count = found.size;
@@ -534,9 +563,15 @@ export function countMemberReferences(
   const byAsset: MemberReferenceAsset[] = [];
   // Classes among the documents declare their variables as they are now, unsaved edits included.
   const declared = new Map(documents.flatMap((doc) => doc.selfClassId ? [[doc.selfClassId, documentVariables(doc.content)] as const] : []));
+  // Likewise Structures and Data Definitions declare their fields as they are now.
+  const structures = new Map(documents.flatMap((doc) => {
+    const fields = documentFields(doc.content);
+    return fields ? [[doc.assetGuid, fields] as const] : [];
+  }));
   const scanOptions: MemberReferenceOptions = {
     ...options,
     classVariables: (classId) => declared.get(classId) ?? options.classVariables?.(classId),
+    structFields: (guid) => structures.get(guid) ?? options.structFields?.(guid),
   };
   for (const doc of documents) {
     const count = countDocumentReferences(targets, doc, scanOptions);

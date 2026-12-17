@@ -12,6 +12,7 @@ import {
   type SearchDialogItem,
 } from "@haptic/editor-kit";
 import { contentEntryNameError } from "@haptic/assets";
+import { assetTypeLabel } from "@haptic/core";
 import { Button } from "@haptic/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import {
@@ -32,7 +33,6 @@ import { cn } from "@haptic/ui/lib/utils";
 import {
   CREATABLE_ASSET_TYPE_GROUPS,
   creatableAssetTypeDescription,
-  creatableAssetTypeLabel,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
 import { CONTENT_BROWSER_FOLDER_COLOR } from "./content-browser-folder-tile";
@@ -195,7 +195,7 @@ const NEW_ASSET_TYPE_ITEMS: SearchDialogItem[] = [
   ...CREATABLE_ASSET_TYPE_GROUPS.flatMap((group) =>
     group.types.map((type) => ({
       id: type,
-      label: creatableAssetTypeLabel(type),
+      label: assetTypeLabel(type),
       group: group.label,
       keywords: type,
       leading: <TypeVisualIcon visual={resolveTypeVisual({ assetType: type })} />,
@@ -309,7 +309,7 @@ export function ContentBrowserNewAssetDialog({
   // The same rule as Rename, so a created name can always be renamed back.
   const nameError = name.trim() ? contentEntryNameError(name) : null;
   const nameInvalid = Boolean(takenNameError) || Boolean(nameError);
-  const typeLabel = extensionType ? extensionType.title : creatableAssetTypeLabel(builtInType);
+  const typeLabel = extensionType ? extensionType.title : assetTypeLabel(builtInType);
   const typeDescription = extensionType
     ? extensionType.description ?? `Added by ${extensionType.extensionName}.`
     : creatableAssetTypeDescription(builtInType);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultScene, resolvedOverlayActorSlot, type SerializedComponent } from "@haptic/core";
 import { addedComponentPlacement, componentSlotUnder, placeIntoContainer, selectedPlaceContainer } from "./add-into-container";
 import { placeActorsForHost, spawnPlacedActor } from "./place-actors";
 
@@ -17,18 +17,45 @@ describe("selectedPlaceContainer", () => {
   const text = layerActor("text", [component("text-c", "2DTextComponent")]);
   const panel = layerActor("panel", [component("panel-c", "2DPanelComponent")]);
   const slider = layerActor("slider", [component("slider-c", "2DSliderComponent")]);
-  const actors = [box, text, panel, slider];
+  const button = layerActor("button", [component("button-c", "2DButtonComponent")]);
+  const panelButton = layerActor("panel-button", [component("pb-panel", "2DPanelComponent"), component("pb-button", "2DButtonComponent")]);
+  const textureButton = layerActor("texture-button", [component("tb-texture", "2DTextureComponent"), component("tb-button", "2DButtonComponent")]);
+  const materialButton = layerActor("material-button", [component("mb-material", "2DMaterialComponent"), component("mb-button", "2DButtonComponent")]);
+  const blur = layerActor("blur", [component("blur-c", "2DBackgroundBlurComponent")]);
+  const blurButton = layerActor("blur-button", [component("bb-blur", "2DBackgroundBlurComponent"), component("bb-button", "2DButtonComponent")]);
+  const postProcessing = layerActor("post-processing", [component("pp-c", "2DPostProcessingPanelComponent")]);
+  const clickableText = layerActor("clickable-text", [component("ct-text", "2DTextComponent"), component("ct-button", "2DButtonComponent")]);
+  const clickableRichText = layerActor("clickable-rich-text", [component("crt-text", "2DRichTextComponent"), component("crt-button", "2DButtonComponent")]);
+  const labelledImage = layerActor("labelled-image", [component("li-texture", "2DTextureComponent"), component("li-text", "2DTextComponent"), component("li-button", "2DButtonComponent")]);
+  const image = layerActor("image", [component("image-c", "2DTextureComponent")]);
+  const imageClick = layerActor("image-click", [component("ic-button", "2DButtonComponent")], "image");
+  const actors = [box, text, panel, slider, button, panelButton, textureButton, materialButton, blur, blurButton, postProcessing,
+    clickableText, clickableRichText, labelledImage, image, imageClick];
 
-  it("is the one selected layout box or 2D Panel", () => {
-    expect(selectedPlaceContainer(actors, ["box"])?.id).toBe("box");
-    expect(selectedPlaceContainer(actors, ["panel"])?.id).toBe("panel");
+  it.each([
+    ["a layout box", "box"],
+    ["a 2D Panel", "panel"],
+    ["a 2D Button", "button"],
+    ["a 2D Panel with a 2D Button", "panel-button"],
+    ["an image button: a 2D Texture with a 2D Button", "texture-button"],
+    ["an image button: a 2D Material with a 2D Button", "material-button"],
+    ["a 2D Background Blur", "blur"],
+    ["a 2D Background Blur with a 2D Button", "blur-button"],
+    ["a Post Processing Panel", "post-processing"],
+  ])("is the one selected actor when it is %s", (_label, id) => {
+    expect(selectedPlaceContainer(actors, [id])?.id).toBe(id);
   });
 
   it.each([
     ["nothing selected", []],
-    ["several selected", ["box", "text"]],
+    ["several selected", ["box", "button"]],
     ["a 2D Text", ["text"]],
+    ["a 2D Texture with no 2D Button", ["image"]],
     ["a 2D Slider, which holds children but is no container", ["slider"]],
+    ["a 2D Text a 2D Button makes clickable, the text being its label", ["clickable-text"]],
+    ["a 2D Rich Text a 2D Button makes clickable", ["clickable-rich-text"]],
+    ["an image button whose actor already draws its 2D Text label", ["labelled-image"]],
+    ["a 2D Button actor that only makes its parent's 2D Texture clickable", ["image-click"]],
   ])("is null with %s", (_label, ids) => {
     expect(selectedPlaceContainer(actors, ids)).toBeNull();
   });
@@ -41,6 +68,27 @@ describe("placeIntoContainer", () => {
     expect(child!.parentId).toBe("box");
     expect(child!.transform.position.slice(0, 2)).toEqual([0, 0]);
     expect(child!.layoutSlot).toBeUndefined();
+  });
+
+  it("parents a new 2D Text under a 2D Button with no slot, which the button centres", () => {
+    const button = layerActor("button", [component("button-c", "2DButtonComponent")]);
+    const [label] = placeIntoContainer([button], [spawn("2d-text", "actor-2")], button);
+    expect(label!.parentId).toBe("button");
+    expect(label!.transform.position.slice(0, 2)).toEqual([0, 0]);
+    expect(label!.layoutSlot).toBeUndefined();
+    expect(resolvedOverlayActorSlot(label!, button)).toMatchObject({ horizontalAlignment: "center", verticalAlignment: "center" });
+  });
+
+  it.each([
+    ["an image button centres", [component("t", "2DTextureComponent"), component("b", "2DButtonComponent")], "center"],
+    ["a 2D Background Blur fills", [component("blur", "2DBackgroundBlurComponent")], "fill"],
+    ["a Post Processing Panel fills", [component("pp", "2DPostProcessingPanelComponent")], "fill"],
+  ] as const)("stores no slot for a child that %s", (_label, components, alignment) => {
+    const parent = layerActor("parent", [...components]);
+    const [child] = placeIntoContainer([parent], [spawn("2d-text", "actor-2")], parent);
+    expect(child!.parentId).toBe("parent");
+    expect(child!.layoutSlot).toBeUndefined();
+    expect(resolvedOverlayActorSlot(child!, parent)).toMatchObject({ horizontalAlignment: alignment, verticalAlignment: alignment });
   });
 
   it("gives each actor placed into a Uniform Grid the next free cell after its children", () => {
@@ -84,6 +132,18 @@ describe("addedComponentPlacement", () => {
   it("keeps a root component when the actor has no container", () => {
     expect(addedComponentPlacement([component("text", "2DTextComponent")], "2DTextComponent")).toBeNull();
     expect(addedComponentPlacement([component("slider", "2DSliderComponent")], "2DTextComponent")).toBeNull();
+  });
+
+  it("keeps a new 2D Text beside a 2D Button on the same actor, where the button makes it clickable", () => {
+    expect(addedComponentPlacement([component("button", "2DButtonComponent")], "2DTextComponent")).toBeNull();
+  });
+
+  it.each([
+    ["an image button", [component("t", "2DTextureComponent"), component("b", "2DButtonComponent")]],
+    ["a 2D Background Blur", [component("blur", "2DBackgroundBlurComponent")]],
+    ["a Post Processing Panel", [component("pp", "2DPostProcessingPanelComponent")]],
+  ])("keeps a new 2D Text a root component on %s, which only Place Actors places into", (_label, components) => {
+    expect(addedComponentPlacement(components, "2DTextComponent")).toBeNull();
   });
 });
 

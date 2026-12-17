@@ -7600,3 +7600,120 @@ describe("pin conversion", () => {
     expectUnchanged(onChange);
   });
 });
+
+describe("GraphEditor change notification", () => {
+  /**
+   * A host that keeps each emitted graph in its own state and hands it back, as the editor's
+   * document layer does. Two canvas changes in one event make React run the second state updater
+   * while rendering the canvas, which is where a host notification must not happen.
+   *
+   * React reports a state update made while rendering another component once per component name
+   * per test file, so each notification also records whether React was rendering a component
+   * when it arrived (a function component renders inside React DOM's `renderWithHooks`).
+   */
+  function renderStatefulHost(strict: boolean) {
+    const onChange = vi.fn();
+    const duringRender: boolean[] = [];
+    let store!: ReturnType<typeof useStoreApi>;
+    function StoreProbe() {
+      store = useStoreApi();
+      return null;
+    }
+    function Host() {
+      const [graph, setGraph] = useState(graphWithWiredPins);
+      return (
+        <GraphEditor
+          initialGraph={graph}
+          onChange={(next, meta) => {
+            const limit = Error.stackTraceLimit;
+            Error.stackTraceLimit = Infinity;
+            duringRender.push(/\brenderWithHooks\b/.test(new Error().stack ?? ""));
+            Error.stackTraceLimit = limit;
+            onChange(next, meta);
+            setGraph(next);
+          }}
+          toolbarExtra={<StoreProbe />}
+        />
+      );
+    }
+    render(strict ? <StrictMode><Host /></StrictMode> : <Host />);
+    return { onChange, duringRender, state: () => store.getState() };
+  }
+
+  function renderPhaseUpdateErrors(error: ReturnType<typeof vi.spyOn>): unknown[][] {
+    return error.mock.calls.filter((call: unknown[]) =>
+      call.some((part) => typeof part === "string" && /Cannot update a component|while rendering a different component/.test(part)),
+    );
+  }
+
+  const positions = (graph: GraphDocument) => graph.nodes.map((node) => [node.id, node.position]);
+
+  it.each([false, true])("notifies the host once per node move, outside rendering (Strict Mode: %s)", (strict) => {
+    const error = vi.spyOn(console, "error");
+    try {
+      const host = renderStatefulHost(strict);
+      act(() => {
+        host.state().onNodesChange!([{ id: "log-a", type: "position", position: { x: 40, y: 80 }, dragging: false }]);
+        host.state().onNodesChange!([{ id: "log-b", type: "position", position: { x: 400, y: 80 }, dragging: false }]);
+      });
+      expect(renderPhaseUpdateErrors(error)).toEqual([]);
+      expect(host.duringRender).toEqual([false, false]);
+      expect(host.onChange).toHaveBeenCalledTimes(2);
+      expect(positions(host.onChange.mock.calls[0][0] as GraphDocument)).toEqual([
+        ["log-a", { x: 40, y: 80 }],
+        ["log-b", { x: 280, y: 0 }],
+        ["log-c", { x: 560, y: 0 }],
+      ]);
+      expect(positions(host.onChange.mock.calls[1][0] as GraphDocument)).toEqual([
+        ["log-a", { x: 40, y: 80 }],
+        ["log-b", { x: 400, y: 80 }],
+        ["log-c", { x: 560, y: 0 }],
+      ]);
+      expect(host.onChange.mock.calls.map((call) => (call[1] as { kind: string }).kind)).toEqual(["position", "position"]);
+      // The host's refreshes in between keep both moves on the canvas.
+      expect(host.state().nodes.map((node) => [node.id, node.position])).toEqual([
+        ["log-a", { x: 40, y: 80 }],
+        ["log-b", { x: 400, y: 80 }],
+        ["log-c", { x: 560, y: 0 }],
+      ]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it.each([false, true])("notifies the host once per wire removal, outside rendering (Strict Mode: %s)", (strict) => {
+    const error = vi.spyOn(console, "error");
+    try {
+      const host = renderStatefulHost(strict);
+      act(() => {
+        host.state().onEdgesChange!([{ id: "e:log-a:execOut:log-b:execIn", type: "remove" }]);
+        host.state().onEdgesChange!([{ id: "e:log-a:execOut:log-c:execIn", type: "remove" }]);
+      });
+      expect(renderPhaseUpdateErrors(error)).toEqual([]);
+      expect(host.duringRender).toEqual([false, false]);
+      expect(host.onChange.mock.calls.map((call) => (call[0] as GraphDocument).edges.map((edge) => edge.id))).toEqual([
+        ["e:log-a:execOut:log-c:execIn"],
+        [],
+      ]);
+      expect(host.state().edges).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("notifies the host once for a single move under Strict Mode, with one drag transaction", () => {
+    const host = renderStatefulHost(true);
+    act(() => {
+      host.state().onNodesChange!([{ id: "log-a", type: "position", position: { x: 20, y: 0 }, dragging: true }]);
+    });
+    act(() => {
+      host.state().onNodesChange!([{ id: "log-a", type: "position", position: { x: 40, y: 0 }, dragging: false }]);
+    });
+    expect(host.onChange).toHaveBeenCalledTimes(2);
+    expect(host.duringRender).toEqual([false, false]);
+    const [first, second] = host.onChange.mock.calls.map((call) => call[1] as { kind: string; transactionId?: string });
+    expect(first.kind).toBe("position");
+    expect(typeof first.transactionId).toBe("string");
+    expect(second).toEqual(first);
+  });
+});

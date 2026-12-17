@@ -28,10 +28,7 @@ import {
 } from "../context/document-context";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import {
-  creatableAssetTypeLabel,
-  type CreatableAssetType,
-} from "../lib/content-browser-helpers";
+import { assetTypeLabel } from "@haptic/core";
 import {
   PREVIEW_SYSTEM_GUID,
   loadEmittersForPreview,
@@ -353,7 +350,7 @@ export function ParticleSystemEditor({
             const type = emitterAssets.find((entry) => entry.guid === item)?.type;
             return type ? (
               <span className="px-1 text-xs text-muted-foreground">
-                {creatableAssetTypeLabel(type as CreatableAssetType)}
+                {assetTypeLabel(type)}
               </span>
             ) : null;
           }}

@@ -3,6 +3,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
 import {
   createActor,
+  createDefaultSceneLayer,
   createDefaultSceneSettings,
   type SerializedScene,
 } from "@haptic/core";
@@ -287,11 +288,12 @@ describe("runtime behaviour tree evaluation", () => {
     runtime.stop();
   });
 
-  it("emits a diagnostic once for each reason an actor's tree is missing", () => {
+  it("reports a missing tree once per reason, naming the actor and grouped under its Scene", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
       seed: 1,
       maxActors: 4,
+      playSceneGuid: "scene-x",
       playScene: aiScene({}),
       onCommand: (command) => commands.push(command),
     });
@@ -304,9 +306,55 @@ describe("runtime behaviour tree evaluation", () => {
       .setVariable("treeGuid", "absent");
     runtime.tick();
     runtime.tick();
-    expect(commands.flatMap((command) =>
-      command.type === "diagnostic" && command.code === "bt.missing_tree" ? [command.message] : [],
-    )).toEqual(["BehaviourTreeComponent has no treeGuid", "Behaviour tree not loaded: absent"]);
+    const emitted = commands.flatMap((command) =>
+      command.type === "diagnostic" && command.code === "bt.missing_tree" ? [command] : []);
+    // The Session Report groups and opens an entry by `assetGuid`: the Scene that holds the actor.
+    expect(emitted.map((diagnostic) => [diagnostic.assetGuid, diagnostic.severity])).toEqual([
+      ["scene-x", "error"], ["scene-x", "error"],
+    ]);
+    const [unset, unloaded] = emitted.map((diagnostic) => diagnostic.message);
+    expect(unset).toContain('"Guard"');
+    expect(unset).toContain("no Behaviour Tree set");
+    expect(unloaded).toContain('"Guard"');
+    expect(unloaded).toContain("not loaded");
+    for (const message of [unset!, unloaded!]) {
+      expect(message).not.toContain("treeGuid");
+      expect(message).not.toContain("BehaviourTreeComponent");
+      expect(message.startsWith("absent")).toBe(false);
+    }
+    // The report's entry (one per code, asset and node) carries the same source and the first message.
+    expect(runtime.getDiagnostics().entries().filter((entry) => entry.code === "bt.missing_tree")
+      .map((entry) => [entry.assetGuid, entry.message])).toEqual([["scene-x", unset]]);
+    runtime.stop();
+  });
+
+  it("groups a Scene Layer actor's missing tree under the Scene Layer asset", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      maxActors: 4,
+      playSceneGuid: "scene-x",
+      playScene: { ...aiScene({}), actors: [] },
+      sceneLayerLibrary: {
+        hud: {
+          ...createDefaultSceneLayer(),
+          name: "HUD",
+          actors: [createActor("watcher", "Watcher", {
+            components: [{ id: "bt-1", classId: "BehaviourTreeComponent", properties: {} }],
+          })],
+        },
+      },
+      onCommand: (command) => commands.push(command),
+    });
+    runtime.start();
+    await runtime.realizePlayWorld();
+    runtime.createSceneLayer("hud");
+    runtime.tick();
+    runtime.tick();
+    const emitted = commands.flatMap((command) =>
+      command.type === "diagnostic" && command.code === "bt.missing_tree" ? [command] : []);
+    expect(emitted.map((diagnostic) => diagnostic.assetGuid)).toEqual(["hud"]);
+    expect(emitted[0]!.message).toContain('"Watcher"');
     runtime.stop();
   });
 

@@ -1,6 +1,3 @@
-import type { SerializedGraph } from "./project";
-import type { SerializedScene } from "./scene";
-
 export const ASSET_DOCUMENT_KINDS = [
   "scene",
   "scene-layer",
@@ -443,7 +440,7 @@ export function documentKindLabel(kind: AssetDocumentKind): string {
     case "camera-shake":
       return "Camera Shake";
     case "particle-emitter":
-      return "Particle Emitter";
+      return "Basic Particle Emitter";
     case "particle-graph":
       return "Particle Graph";
     case "particle-system":
@@ -475,6 +472,18 @@ export function documentKindLabel(kind: AssetDocumentKind): string {
     case "global-event":
       return "Global Event";
   }
+}
+
+/**
+ * The one name the editor shows for an asset header type (`SceneLayer` is "Scene Layer", `TimelineClip2D` "2D Timeline
+ * Clip"): Content Browser tiles and filters, New Asset, Search Project, pickers and messages all read it. An extension
+ * type reads `extensionTitle`, the title its extension declares, which only the editor knows; without one it reads
+ * as its kind. A type this engine does not know is shown as stored.
+ */
+export function assetTypeLabel(type: string, extensionTitle?: string): string {
+  if (isExtensionAssetType(type) && extensionTitle) return extensionTitle;
+  const kind = documentKindForAssetType(type);
+  return kind ? documentKindLabel(kind) : type;
 }
 
 export function documentId(ref: Pick<DocumentRef, "kind" | "path">): string {
@@ -532,14 +541,17 @@ export function createEmptyLayouts(): ProjectLayouts {
   };
 }
 
-/** An asset's file name without its folders and type suffix, exactly as named (`main`, `rock_wall`). */
+/**
+ * An asset's file name without its folders and type suffix, exactly as named (`main`, `Player Sprite`): the
+ * asset's name. New Asset, Rename and Save keep the header name equal to it.
+ */
 export function labelFromPath(path: string): string {
   const base =
     path
       .split("/")
       .pop()
       ?.replace(
-        /\.(inputaction|inputaxis|scene|scenelayer|prefab|spriteanim|sprite|anim3d|anim2d|blendspace|spriteblend|anim|material|matfunc|matinst|class|code|tileset|tilemap|datadefinition|datatree|plugin|mixer|channel|atten|shake|emitter|particlegraph|particles|skyboxcreator|rendertargettexture|rendertarget|savegame|bt|blackboard|water|globalparams|globalevent)\.hasset$/i,
+        /\.(inputaction|inputaxis|scene|scenelayer|prefab|spriteanim|sprite|anim3d|anim2d|blendspace|spriteblend|anim|material|matfunc|matinst|class|code|tileset|tilemap|datadefinition|datatree|plugin|mixer|channel|atten|shake|emitter|particlegraph|particles|skyboxcreator|rendertargettexture|rendertarget|savegame|bt|blackboard|water|globalparams|globalevent|floatcurve|vectorcurve|colorcurve|timelineclip2d|timelineclip3d|timeline)\.hasset$/i,
         "",
       )
       .replace(/\.hasset$/i, "")
@@ -548,28 +560,20 @@ export function labelFromPath(path: string): string {
 }
 
 /**
- * A document's ref, labelled with its asset's own name and nothing else: the
- * payload's `name`, or the file name, with no type suffix and no reformatting.
- * A Scene is labelled by its file name. The type is the tab icon's to show.
+ * A document's ref, labelled with its asset's name as the Content Browser shows it: the file name
+ * (`labelFromPath`), which New Asset, Rename and Save keep equal to the header name, with no type
+ * suffix and no reformatting. A payload's own `name` never titles the tab. The one exception is a
+ * plugin's settings document, whose header name is its Display Name (`content.displayName`).
+ * The type is the tab icon's to show.
  */
 export function createDocumentRef(
   kind: AssetDocumentKind,
   path: string,
-  content?: SerializedScene | SerializedGraph | { name?: string },
+  content?: unknown,
 ): DocumentRef {
-  const named =
-    content && typeof content === "object" && "name" in content
-      ? content.name
-      : undefined;
-  const fromPath = labelFromPath(path);
-  const namedLabel =
-    typeof named === "string" && named.trim() !== "" ? named.trim() : "";
-  // An extension asset's payload is its fields' values, so a field named `name` never titles it.
-  const baseLabel =
-    kind === "scene" || isExtensionDocumentKind(kind)
-      ? fromPath.trim() !== ""
-        ? fromPath
-        : namedLabel || fromPath
-      : namedLabel || fromPath;
-  return { kind, path, label: baseLabel };
+  const displayName = kind === "plugin-settings" && content && typeof content === "object"
+    ? (content as { displayName?: unknown }).displayName
+    : undefined;
+  const label = typeof displayName === "string" && displayName.trim() !== "" ? displayName.trim() : labelFromPath(path);
+  return { kind, path, label };
 }

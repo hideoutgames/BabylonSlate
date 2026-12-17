@@ -126,6 +126,11 @@ export class SceneStreams implements RuntimeSubsystem {
     return this.actorStream.has(actor);
   }
 
+  /** The Scene asset of the streamed Scene this actor belongs to. */
+  actorSceneAsset(actor: Actor): string | undefined {
+    return this.actorStream.get(actor)?.assetGuid;
+  }
+
   /** The streamed Scene instance this actor belongs to. */
   actorInstance(actor: Actor): SceneStreamInstance | undefined {
     return this.actorStream.get(actor);

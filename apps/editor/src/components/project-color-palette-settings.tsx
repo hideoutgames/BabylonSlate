@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { CopyIcon, DownloadIcon, UploadIcon } from "lucide-react";
-import type { ColorPalette, ProjectDocument } from "@haptic/core";
+import { paletteColorFromHex, paletteColorToHex, type ColorPalette, type PaletteRgba, type ProjectDocument } from "@haptic/core";
 import {
   ColorPicker,
   DEFAULT_PALETTE_NAME,
@@ -171,9 +171,18 @@ export function ProjectColorPaletteSettings({ projectDocument, updateProjectSett
                         data-testid={`settings-color-palette-colors-${index}-name`}
                         onCommit={(name) => write(updateSwatch(palettes, selected.id, item.id, { name }))}
                       />
-                      <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground" data-testid={`settings-color-palette-colors-${index}-hex`}>
-                        {swatchHex(item.color)}
-                      </span>
+                      <CommitTextInput
+                        value={swatchHex(item.color)}
+                        aria-label={`${item.name} Hex`}
+                        className="w-24 flex-none font-mono text-xs md:text-xs"
+                        data-testid={`settings-color-palette-colors-${index}-hex`}
+                        onCommit={(text) => {
+                          const color = typedSwatchColor(text, item.color);
+                          if (color && paletteColorToHex(color) !== paletteColorToHex(item.color)) {
+                            write(updateSwatch(palettes, selected.id, item.id, { color }));
+                          }
+                        }}
+                      />
                     </div>
                   )}
                 />
@@ -212,17 +221,32 @@ function PaletteStrip({ palette }: { palette: ColorPalette }) {
   );
 }
 
-/** A name edited in place: applies on Enter or leaving the field, Escape restores; an empty name is ignored. */
+/**
+ * A swatch's color typed as hex: `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional. Like the picker's Hex field, a
+ * value without alpha keeps the swatch's opacity; an 8-digit value sets it. Anything else is not a color.
+ */
+function typedSwatchColor(text: string, current: PaletteRgba): PaletteRgba | undefined {
+  const color = paletteColorFromHex(text);
+  if (!color) return undefined;
+  return text.trim().replace(/^#/, "").length === 8 ? color : [color[0], color[1], color[2], current[3]];
+}
+
+/**
+ * A name or hex edited in place: applies on Enter or leaving the field, Escape restores; an empty value is ignored.
+ * A value the caller rejects shows the stored one again.
+ */
 function CommitTextInput({
   value,
   onCommit,
   id,
+  className,
   "aria-label": ariaLabel,
   "data-testid": testId,
 }: {
   value: string;
   onCommit: (value: string) => void;
   id?: string;
+  className?: string;
   "aria-label"?: string;
   "data-testid"?: string;
 }) {
@@ -236,7 +260,7 @@ function CommitTextInput({
     <Input
       id={id}
       aria-label={ariaLabel}
-      className="min-h-[var(--chrome-row,28px)] min-w-0 flex-1"
+      className={cn("min-h-[var(--chrome-row,28px)] min-w-0 flex-1", className)}
       value={draft ?? value}
       spellCheck={false}
       autoComplete="off"

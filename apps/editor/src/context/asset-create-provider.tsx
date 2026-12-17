@@ -9,10 +9,8 @@ import {
   useDocumentActions,
   useRegistryState,
 } from "./document-context";
-import {
-  classIdFromClassAsset,
-  creatableAssetTypeLabel,
-} from "../lib/content-browser-helpers";
+import { assetTypeLabel } from "@haptic/core";
+import { classIdFromClassAsset } from "../lib/content-browser-helpers";
 import {
   createPickerAsset,
   createPickerExtensionAsset,
@@ -88,8 +86,7 @@ export function AssetCreateDocumentsProvider({
     };
     return {
       canCreate: (type) => Boolean(assetRegistry) && (isPickerCreatableAssetType(type) || extensionTypeFor(type) !== undefined),
-      typeLabel: (type) =>
-        isPickerCreatableAssetType(type) ? creatableAssetTypeLabel(type) : extensionTypeFor(type)?.title ?? type,
+      typeLabel: (type) => assetTypeLabel(type, extensionTypeFor(type)?.title),
       createAsset: async (request) => (await create(request)).header.guid,
       createClass: async ({ parentClass, name, ownerPath }) =>
         classIdFromClassAsset(

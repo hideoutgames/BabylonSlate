@@ -73,19 +73,24 @@ export function newAssetFileSuffix(type: CreatableAssetType | (string & {})): st
   return (ASSET_FILE_SUFFIX as Partial<Record<string, string>>)[type] ?? ".hasset";
 }
 
-/** `type` may also be an extension asset type, written with the plain `.hasset` suffix. */
+/**
+ * The file name New Asset writes: the name exactly as typed (trimmed), then the type's suffix, or "" for a
+ * blank name. The file stem is the asset's name; New Asset and Rename accept the same names
+ * (`contentEntryNameError`). `type` may also be an extension asset type, written with the plain `.hasset` suffix.
+ */
 export function newAssetFileName(
   type: CreatableAssetType | (string & {}),
   name: string,
 ): string {
-  const safe = name.trim().replace(/[^a-zA-Z0-9_.-]+/g, "_");
-  if (!safe) return "";
-  return `${safe}${newAssetFileSuffix(type)}`;
+  const trimmed = name.trim();
+  if (!trimmed) return "";
+  return `${trimmed}${newAssetFileSuffix(type)}`;
 }
 
 /**
- * Compile class id for a Class or Code asset: its file stem, or without a path the
- * stem New Asset writes for its name (`Rain-Weather` → `Rain_Weather`).
+ * Compile class id for a Class or Code asset: its file stem with every character outside
+ * `[A-Za-z0-9_]` replaced by `_` (`My Hero` → `My_Hero`), or without a path the stem New Asset
+ * writes for its name.
  */
 export function classIdFromClassAsset(asset: ClassAssetRef): string {
   return classIdForGraphPath(asset.path ?? newAssetFileName(asset.header.type === CODE_ASSET_TYPE ? CODE_ASSET_TYPE : "Class", asset.header.name));

@@ -16,7 +16,7 @@ The pages in this section cover Class graphs.
 
 ## Nodes and pins
 
-- **Execution pins** (diamonds) set the order things happen. An event such as [Event Begin Play](class/event-begin-play.md) starts a chain; each node runs, then passes execution on through its output.
+- **Execution pins** (diamonds) set the order things happen. An event such as [Event Begin Play](class/event-begin-play.md) starts a chain; each node runs, then passes execution on through its output. The outputs of a node with execution pins are set only in the chain that runs it: another event reads them as empty, so store a value in a variable to use it in another event.
 - **Data pins** (coloured circles) carry values. The colour shows the [pin type](pin-types.md).
 - **Reference pins** (small diamonds) take a variable rather than a value, and the node can change that variable. See [Reference pins](pin-types.md#reference-pins).
 - **Pure nodes** have no execution pins, such as [Add](class/add.md) or [Get Actor Location](class/get-actor-location.md). They produce a value when a connected node needs it: once for each execution node that runs, however many wires leave the pure node, and again for the next execution node. A [Random Float](class/random-float.md) wired to two inputs of one node is one number; to keep a value across several execution nodes, store it in a variable.
@@ -153,6 +153,7 @@ Results you may meet while wiring:
 | **Required input "…" is not connected** | An object or actor input has no wire (error), or a class or asset input has nothing selected (warning). Inputs with an inline value never raise it. |
 | **Event … appears more than once in this graph** | Error. An event can be on the graph once, so it would run twice. Keep one and use a [Sequence](class/sequence.md) to run several things. |
 | **Input "…" reads from …, which never runs** | Warning. A node with execution pins only runs when an execution wire reaches it, so the value you read from it is always empty. Wire the node into the chain before the node that reads it. |
+| **Input "…" reads from …, which runs from … but not from …** | Warning. A node with execution pins sets its outputs only in the event that runs it, so a node run by another event reads an empty value. Read the output in the same event, or store it in a variable and read the variable in the other event. |
 
 ## Node states
 

@@ -15,7 +15,7 @@ import {
 } from "@haptic/ui/components/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import type { useKeybindings } from "../context/keybind-context";
-import type { ContentBrowserSortMode, ContentBrowserTreeRow } from "../lib/content-browser-helpers";
+import type { ContentBrowserSortMode, ContentBrowserTreeRow, ContentBrowserTypeChip } from "../lib/content-browser-helpers";
 import { ContentBrowserFilterSortMenus } from "./content-browser-filter-sort-menus";
 import { ContentBrowserNewAssetMenu } from "./content-browser-new-asset-dialog";
 import {
@@ -43,7 +43,7 @@ interface ContentBrowserToolbarProps {
   search: string;
   setSearch: (search: string) => void;
   searchRef: RefObject<HTMLInputElement | null>;
-  typeChips: string[];
+  typeChips: ContentBrowserTypeChip[];
   typeFilters: string[];
   setTypeFilters: Dispatch<SetStateAction<string[]>>;
   sortMode: ContentBrowserSortMode;

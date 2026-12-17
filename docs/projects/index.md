@@ -10,6 +10,9 @@ A Haptic project is an ordinary folder that holds your game's settings and asset
 | `assets/` | Every asset, one `.hasset` file each, in the same folders the Content Browser shows. |
 | `plugins/` | The project's [plugins](plugins.md). |
 | `extensions/` | The project's [extensions](extensions.md). |
+| `layout.json` | Your editor layout: open tabs, window arrangement and where each viewport's camera was. Written when you create the project and updated as you save. It belongs to you alone: when Haptic creates a repository for the project ([Source Control](source-control.md)), the `.gitignore` it writes leaves `layout.json` out of commits. |
+| `haptic.d.ts` | Types for code editors such as VS Code, written each time the project opens and when its Code assets change. Do not edit it. See [Edit in an external editor](../scripting/code.md#edit-in-an-external-editor). |
+| `tsconfig.json` | Settings for code editors, written when the project opens only if the folder has none, so your own is never changed. |
 
 Haptic names the folder after the project when you create it. Create, rename and move assets in the Content Browser rather than in a file manager; it keeps references, open documents and [locks](source-control.md) up to date.
 

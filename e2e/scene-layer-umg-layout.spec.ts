@@ -126,14 +126,8 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   expect(button.parentId).toBe(box.id);
   expect(button.components[0]!.properties.layoutContainer).toEqual({ sizeToContent: true });
   const label = await place(page, "2d-text", "2D Text");
-  expect(label.parentId).toBeNull();
-  const from = (await workspace.getByTestId(`tree-row-actor:${label.id}`).boundingBox())!;
-  const onto = (await workspace.getByTestId(`tree-row-actor:${button.id}`).boundingBox())!;
-  await page.mouse.move(from.x + 24, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(onto.x + 40, onto.y + onto.height / 2, { steps: 12 });
-  await page.mouse.up();
-  await expect.poll(async () => (await layerActors(page)).find((actor) => actor.id === label.id)?.parentId).toBe(button.id);
+  // The button just placed is selected, so Place Actors puts the text inside it as its label.
+  expect(label.parentId).toBe(button.id);
 
   // Type a label.
   await workspace.getByTestId(`tree-row-actor:${label.id}`).click();
