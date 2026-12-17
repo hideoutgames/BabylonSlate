@@ -48,6 +48,24 @@ export function useTextDraft(value: string, onCommit: (value: string) => void) {
   return { draft, setDraft, commit };
 }
 
+/**
+ * Adds `commit` to what `flushTextDrafts` commits while the caller is mounted, for a field that keeps its own
+ * draft until blur (a graph pin default). Unlike `useTextDraft`, unmounting commits nothing.
+ */
+export function useDraftFlush(commit: () => void): void {
+  const latest = useRef(commit);
+  useLayoutEffect(() => {
+    latest.current = commit;
+  });
+  useEffect(() => {
+    const flush = () => latest.current();
+    mountedDrafts.add(flush);
+    return () => {
+      mountedDrafts.delete(flush);
+    };
+  }, []);
+}
+
 /** A blur handler that ignores focus moving within the element (completion lists, tooltips). */
 export function commitOnFocusLeave(commit: () => void) {
   return (event: FocusEvent<HTMLElement>) => {

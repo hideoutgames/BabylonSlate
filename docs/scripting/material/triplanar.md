@@ -10,7 +10,7 @@ Samples a texture along the three world axes and blends the results by the surfa
 
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
-| Texture | Texture |  | Connect a [**Texture Parameter**](texture-parameter.md) or another node's Texture output. Required. |
+| Texture | Texture |  | Connect a [**Texture Parameter**](texture-parameter.md) or another node's Texture output. Required: unlike [**Texture Sample**](texture-sample.md), Triplanar has no texture of its own to pick. |
 | Scale | Float | 0.01 | How many times the texture repeats per world unit (centimetre): 0.01 repeats it once a metre. See [Units and Scale](../../start/units.md). |
 | Sharpness | Float | 1 | How quickly one projection gives way to the next. Higher values make the seams narrower. |
 

@@ -302,7 +302,7 @@ export function tracedRead(s: CodegenState, node: GraphNode, p: GraphPin, expres
 export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expression: string) => void,
   branch?: (expression: string, truePin: string, falsePin: string) => void,
   bound?: ReadonlyMap<string, string>,
-  runOutput?: (expression: string, pinId: string) => void,
+  runOutput?: (expression: string, pinId: string, fork?: boolean) => string | void,
   boundArgs?: ReadonlyMap<string, string>,
   usedOutputs?: Set<string>): CodegenContext {
   // Every node's code generation starts here, so whatever reaches the module is recorded.
@@ -349,7 +349,10 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     },
     continueIf(expression) { continuation?.(expression); },
     branch(expression, truePin, falsePin) { branch?.(expression, truePin, falsePin); },
-    ...(runOutput ? { runOutputIf(expression: string, pinId: string) { runOutput(expression, pinId); } } : {}),
+    ...(runOutput ? {
+      runOutputIf(expression: string, pinId: string) { runOutput(expression, pinId); },
+      forkOutputIf(expression: string, pinId: string) { return runOutput(expression, pinId, true) as string; },
+    } : {}),
     inputType(pinName) {
       const p = pinForCodegen(node, pinName, "in");
       return p ? wiredSourceType(s.index, node, p.id, s.shouldStrip) : undefined;

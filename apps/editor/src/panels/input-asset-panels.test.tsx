@@ -133,6 +133,52 @@ describe("input asset editor", () => {
     },
   );
 
+  it.each([
+    ["1d", ["ad", "arrows", "left-x"], ["wasd", "left", "right"], "ad", [
+      { device: "key", code: "KeyA", digitalValue: -1 },
+      { device: "key", code: "KeyD", digitalValue: 1 },
+    ]],
+    ["1d", ["ad", "arrows", "left-x"], ["wasd", "left", "right"], "left-x", [
+      { device: "gamepadAxis", code: "0:0", deadZone: 0.15 },
+    ]],
+    ["2d", ["wasd", "arrows", "left", "right"], ["ad", "left-x"], "wasd", [
+      { device: "key", code: "KeyA", component: "x", digitalValue: -1 },
+      { device: "key", code: "KeyD", component: "x", digitalValue: 1 },
+      { device: "key", code: "KeyS", component: "y", digitalValue: -1 },
+      { device: "key", code: "KeyW", component: "y", digitalValue: 1 },
+    ]],
+    ["2d", ["wasd", "arrows", "left", "right"], ["ad", "left-x"], "right", [
+      { device: "gamepadAxis", code: "0:2", component: "x", deadZone: 0.15, invert: false },
+      { device: "gamepadAxis", code: "0:3", component: "y", deadZone: 0.15, invert: true },
+    ]],
+  ])("offers a %s axis only its own presets and keeps its Value when one is added", (valueType, offered, absent, pick, added) => {
+    documentKind.value = "input-axis";
+    documentExtra.valueType = valueType;
+    render(<Editor />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Preset" }));
+    for (const id of offered) expect(screen.getByTestId(`search-item-${id}`)).toBeTruthy();
+    for (const id of absent) expect(screen.queryByTestId(`search-item-${id}`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`search-item-${pick}`));
+    const written = (apply.mock.lastCall as unknown as [string, { valueType: string; bindings: Array<Record<string, unknown>> }])[1];
+    expect(written.valueType).toBe(valueType);
+    const fresh = written.bindings.slice(2);
+    expect(fresh.every((binding) => typeof binding.id === "string")).toBe(true);
+    expect(fresh.map((binding) => Object.fromEntries(Object.entries(binding).filter(([key]) => key !== "id")))).toEqual(added);
+  });
+
+  it("explains Dead Zone only on a control that has the Dead Zone row", () => {
+    documentKind.value = "input-axis";
+    documentExtra.valueType = "2d";
+    documentExtra.bindings = [{ id: "stick", device: "gamepadAxis", code: "0:0", component: "x" }];
+    render(<Editor />);
+    fireEvent.click(screen.getByRole("group", { name: "Control 1" }));
+    expect(screen.queryByText("Dead Zone")).toBeNull();
+    expect(screen.queryByText(/small stick movements/i)).toBeNull();
+    fireEvent.click(screen.getByRole("group", { name: "Control 3" }));
+    expect(screen.getByText("Dead Zone")).toBeTruthy();
+    expect(screen.getByText("Ignores small stick movements.")).toBeTruthy();
+  });
+
   it("duplicates a control right after it with a new id and its own copy of every setting", () => {
     documentExtra.bindings = [{ id: "chord", device: "key", code: "KeyS", modifiers: { ctrl: true } }];
     render(<Editor />);

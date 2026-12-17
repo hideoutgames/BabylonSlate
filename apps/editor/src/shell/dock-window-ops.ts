@@ -1,5 +1,12 @@
 import type { PanelPlacement } from "@haptic/core";
 import {
+  gridPanelPlacement,
+  insertPanelIntoGrid,
+  outermostReferenceDepth,
+  unusedGroupId,
+  type DockGrid,
+} from "./dock-grid-placement";
+import {
   dockLayoutHostWidth,
   resolveDockInitialWidth,
   type DockWindowDefinition,
@@ -28,10 +35,17 @@ export interface DockWindowApi {
     position?: {
       referencePanel?: DockWindowPanel | string;
       direction?: DockWindowDirection;
+      index?: number;
     };
     initialWidth?: number;
     initialHeight?: number;
   }) => DockWindowPanel | void;
+  /** The serialized layout; a dock without it places windows by `adjacentGroupInDirection` alone. */
+  toJSON?: () => { grid: DockGrid; panels: Record<string, unknown>; activeGroup?: string };
+  fromJSON?: (
+    layout: { grid: DockGrid; panels: Record<string, unknown>; activeGroup?: string },
+    options: { reuseExistingPanels: boolean },
+  ) => void;
   adjacentGroupInDirection?: (
     group: { id: string },
     direction: "left" | "right" | "up" | "down",
@@ -154,13 +168,26 @@ function pickAdjacentPlacement(
   return adjacents[0];
 }
 
+/**
+ * Where window `id` sits, to show it there again once hidden: beside the
+ * window or split that takes its space when it closes (`gridPanelPlacement`).
+ * A window outside the docked grid (floating) is placed by its neighbours on
+ * screen. `grid` lets a caller placing every window read the layout once.
+ */
 export function capturePanelPlacement(
   api: DockWindowApi,
   id: string,
   def?: DockWindowDefinition,
+  grid: DockGrid | undefined = api.toJSON?.().grid,
 ): PanelPlacement | null {
   const panel = api.getPanel(id);
   if (!panel) return null;
+  if (grid) {
+    const preferred = [def?.defaultPosition?.referencePanelId, ...PRIMARY_SURFACES]
+      .filter((entry): entry is string => Boolean(entry) && entry !== id);
+    const placed = gridPanelPlacement(grid, id, preferred);
+    if (placed) return placed;
+  }
 
   const size = panelSize(panel);
   const others = listDockPanels(api).filter((entry) => entry.id !== id);
@@ -184,45 +211,58 @@ export function capturePanelPlacement(
   return catalogPlacement(api, def, size);
 }
 
-function resolveOpenTarget(
+/**
+ * The placement to open at: the remembered one while its reference window is
+ * open, else the catalog default beside the outermost split holding its
+ * reference, while that is open, else none.
+ */
+function resolveOpenPlacement(
   api: DockWindowApi,
   def: DockWindowDefinition,
   placement?: PanelPlacement | null,
-): {
-  reference?: DockWindowPanel;
-  direction?: DockWindowDirection;
-  initialWidth?: number;
-  initialHeight?: number;
-} {
-  if (placement) {
-    const remembered = api.getPanel(placement.referencePanelId);
-    if (remembered) {
-      return {
-        reference: remembered,
-        direction: placement.direction,
-        initialWidth: placement.width,
-        initialHeight: placement.height,
-      };
-    }
-  }
-
+): PanelPlacement | null {
+  if (placement && api.getPanel(placement.referencePanelId)) return placement;
   const fallback = def.defaultPosition;
-  if (fallback) {
-    const reference = api.getPanel(fallback.referencePanelId);
-    if (reference) {
-      return {
-        reference,
-        direction: fallback.direction,
-        initialWidth: resolveDockInitialWidth(
-          fallback,
-          dockLayoutHostWidth(api),
-        ),
-        initialHeight: fallback.initialHeight,
-      };
-    }
+  if (fallback && api.getPanel(fallback.referencePanelId)) {
+    const width = resolveDockInitialWidth(fallback, dockLayoutHostWidth(api));
+    const grid = api.toJSON?.().grid;
+    const depth = grid ? outermostReferenceDepth(grid, fallback.referencePanelId, fallback.direction) : 0;
+    return {
+      referencePanelId: fallback.referencePanelId,
+      direction: fallback.direction,
+      ...(depth > 0 ? { referenceDepth: depth } : {}),
+      ...(typeof width === "number" ? { width } : {}),
+      ...(typeof fallback.initialHeight === "number" ? { height: fallback.initialHeight } : {}),
+    };
   }
+  return null;
+}
 
-  return {};
+/**
+ * Relays the dock with window `def` inserted at `placement`, taking its size
+ * from the window or split beside it (`insertPanelIntoGrid`). False when the
+ * dock cannot be relaid that way, for `addPanel` to place it instead.
+ */
+function insertDockWindow(
+  api: DockWindowApi,
+  def: DockWindowDefinition,
+  placement: PanelPlacement,
+): boolean {
+  if (!api.toJSON || !api.fromJSON) return false;
+  const layout = api.toJSON();
+  const groupId = unusedGroupId(layout.grid, def.id);
+  const grid = insertPanelIntoGrid(layout.grid, placement, def.id, groupId);
+  if (!grid) return false;
+  api.fromJSON(
+    {
+      ...layout,
+      grid,
+      panels: { ...layout.panels, [def.id]: { id: def.id, contentComponent: def.component, title: def.title } },
+      activeGroup: groupId,
+    },
+    { reuseExistingPanels: true },
+  );
+  return true;
 }
 
 export function openDockWindow(
@@ -236,25 +276,27 @@ export function openDockWindow(
     return;
   }
 
-  const target = resolveOpenTarget(api, def, placement);
+  const target = resolveOpenPlacement(api, def, placement);
+  if (target && insertDockWindow(api, def, target)) {
+    api.getPanel(def.id)?.api.setActive?.();
+    return;
+  }
+  const reference = target ? api.getPanel(target.referencePanelId) : undefined;
   const panel = api.addPanel({
     id: def.id,
     component: def.component,
     title: def.title,
-    ...(target.reference && target.direction
+    ...(target && reference
       ? {
           position: {
-            referencePanel: target.reference,
+            referencePanel: reference,
             direction: target.direction,
+            ...(target.direction === "within" && typeof target.index === "number" ? { index: target.index } : {}),
           },
         }
       : {}),
-    ...(typeof target.initialWidth === "number"
-      ? { initialWidth: target.initialWidth }
-      : {}),
-    ...(typeof target.initialHeight === "number"
-      ? { initialHeight: target.initialHeight }
-      : {}),
+    ...(typeof target?.width === "number" ? { initialWidth: target.width } : {}),
+    ...(typeof target?.height === "number" ? { initialHeight: target.height } : {}),
   });
   if (panel) {
     panel.api.setActive?.();

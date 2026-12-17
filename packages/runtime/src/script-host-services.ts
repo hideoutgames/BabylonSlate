@@ -47,7 +47,7 @@ import type {
   Vec3,
 } from "@haptic/physics";
 import type { InputBindingControls } from "@haptic/input";
-import type { EditorDataApi } from "@haptic/scripting";
+import type { EditorDataApi, MoveToResult } from "@haptic/scripting";
 import type { RuntimeAssetCatalog } from "./asset-catalog";
 import type { RuntimeDataApi } from "./data-catalog";
 import type { LogSeverity } from "./log-ring";
@@ -570,7 +570,10 @@ export interface ScriptHostServices {
     from: Vec3,
     to: Vec3,
   ): Vec3[];
-  moveTo?(actor: Actor | null | undefined, destination: Vec3): void;
+  /** Move To: starts the move; with `track`, returns the handle `waitMoveTo` reports its end with, else 0. */
+  moveTo?(actor: Actor | null | undefined, destination: Vec3, track?: boolean): number;
+  /** Move To's On Finished: how move `handle` ended (Move To Result), in a later tick than the Move To. */
+  waitMoveTo?(handle: number, owner?: EngineObject | null): PromiseLike<MoveToResult> | MoveToResult;
   stopMovement?(actor: Actor | null | undefined): void;
   isPathValid?(from: Vec3, to: Vec3): boolean;
   getClosestNavigablePoint?(point: Vec3): Vec3 | null;

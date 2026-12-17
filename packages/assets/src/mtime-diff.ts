@@ -45,6 +45,34 @@ export function applyOwnAssetWrite(
   }
 }
 
+/**
+ * Assets the editor itself mounted or unmounted (a plugin or extension it
+ * enabled, disabled, imported or deleted): `removed` with their indexed mtimes
+ * before, `added` with their mtimes after.
+ */
+export interface OwnAssetSetChange {
+  added: AssetMtimeMap;
+  removed: AssetMtimeMap;
+}
+
+/**
+ * Fold the editor's own mount change into `snapshot`, so a later rescan does
+ * not report it. A path leaves only if the snapshot still holds its mtime from
+ * before, and joins only if the snapshot does not hold it: a path the snapshot
+ * holds at another time changed outside the editor and stays reported.
+ */
+export function applyOwnAssetSetChange(
+  snapshot: AssetMtimeMap,
+  change: OwnAssetSetChange,
+): void {
+  for (const [path, mtime] of Object.entries(change.removed)) {
+    if (path in snapshot && snapshot[path] === mtime) delete snapshot[path];
+  }
+  for (const [path, mtime] of Object.entries(change.added)) {
+    if (!(path in snapshot)) snapshot[path] = mtime;
+  }
+}
+
 export function diffAssetMtimes(
   previous: AssetMtimeMap,
   next: AssetMtimeMap,

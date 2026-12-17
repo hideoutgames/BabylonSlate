@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
-import { createActor, createDefaultScene, type DocumentRef, type SerializedGraph } from "@haptic/core";
+import { createActor, createDefaultScene, type DocumentRef, type ProjectDocument, type SaveGameDefinition, type SerializedGraph } from "@haptic/core";
 import { DocumentService } from "./document-service";
 import { createPlayContentService } from "./play-content-service";
 import { GraphScriptCompileCache } from "./script-compiler";
@@ -26,7 +26,8 @@ function logGraph(message: string): SerializedGraph {
 type Asset = { guid: string; type: string; name: string; path: string; content: unknown; header?: Record<string, unknown> };
 
 /** A project with the given saved assets and an editor that can open them in tabs. */
-function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: string, chunkId: string) => Promise<Uint8Array | null> = async () => null) {
+function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: string, chunkId: string) => Promise<Uint8Array | null> = async () => null,
+  projectDocument: ProjectDocument | null = null) {
   const documents = new DocumentService();
   const files = new Map(assets.map((asset) => [asset.path, asset.content]));
   const indexed = assets.map((asset) => ({
@@ -48,7 +49,7 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
     documents,
     project,
     readAssetChunk,
-    projectDocument: () => null,
+    projectDocument: () => projectDocument,
     onPreviewScriptsCompiled: (signature) => compiled.push(signature),
   });
   const open = (ref: DocumentRef) => documents.openDocument(project, ref, null, true);
@@ -85,6 +86,40 @@ describe("createPlayContentService", () => {
     expect(playContent.graphSignature(undefined)).toBe(compiledSignature);
 
     documents.updateAssetDocument(id, { ...score, fields: [{ id: "f-points", name: "Points", typeId: "float" }] });
+    expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
+  });
+
+  it("reports a Get Save node whose field the closed default Save Game no longer has, and recompiles once a field is retyped", async () => {
+    const progress: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [{ id: "gold", name: "Gold", type: "int", defaultValue: 0 }] };
+    const hero: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "get-coins", type: "saveGame.getField", position: { x: 0, y: 100 }, data: { fieldId: "coins", fieldName: "Coins", typeId: "int", title: "Get Save Coins" } },
+        { id: "log", type: "debug.log", position: { x: 200, y: 0 }, data: {} },
+      ],
+      edges: [
+        { id: "run", source: "begin", sourceHandle: "execOut", target: "log", targetHandle: "execIn" },
+        { id: "value", source: "get-coins", sourceHandle: "value", target: "log", targetHandle: "message" },
+      ],
+    };
+    const project = { settings: { saveGame: { definitionGuid: "save-progress", defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false } } } as unknown as ProjectDocument;
+    const { documents, playContent, open } = createPlayContent([
+      { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: hero },
+      { guid: "save-progress", type: "SaveGame", name: "Progress", path: "Progress.savegame.hasset", content: progress },
+    ], undefined, project);
+    const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["hero", "save-progress"]));
+    expect(diagnostics.filter((entry) => entry.code === "saveGame.missing_field").map((entry) => [entry.severity, entry.nodeId, entry.message])).toEqual([
+      ["error", "get-coins", "The Save Game field 'Coins' no longer exists. Delete the node or replace it with another field's"],
+    ]);
+
+    await open({ kind: "graph", path: "Hero.hasset", label: "Hero" });
+    const saveId = await open({ kind: "save-game", path: "Progress.savegame.hasset", label: "Progress" });
+    const compiledSignature = await playContent.compileOpenGraphs(undefined);
+    expect(playContent.graphSignature(undefined)).toBe(compiledSignature);
+    // A default value is not compiled; a field's type is.
+    documents.updateAssetDocument(saveId, { ...progress, fields: [{ ...progress.fields[0]!, defaultValue: 5 }] });
+    expect(playContent.graphSignature(undefined)).toBe(compiledSignature);
+    documents.updateAssetDocument(saveId, { ...progress, fields: [{ ...progress.fields[0]!, type: "float" }] });
     expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
   });
 

@@ -90,6 +90,18 @@ export class JournalBuffer {
     this.onPausedChange(projectGuid, false);
   }
 
+  /**
+   * Another tab took the project (Open Here): its journal is that tab's now.
+   * Drops every record not yet handed to a write and ignores new ones, without
+   * the paused notice. A write already started may still finish.
+   */
+  abandon(projectGuid: string): void {
+    this.pending.delete(projectGuid);
+    this.unwritten.delete(projectGuid);
+    this.fullFailures.delete(projectGuid);
+    this.paused.add(projectGuid);
+  }
+
   private pause(projectGuid: string): void {
     this.pending.delete(projectGuid);
     this.unwritten.delete(projectGuid);

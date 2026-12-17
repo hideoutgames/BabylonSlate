@@ -1,4 +1,4 @@
-import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, WATER_REMOVAL_SHAPES, waterKindForClass, type SerializedComponent } from "@haptic/core";
+import { normalizeWaterBody, normalizeWaterBuoyancy, normalizeWaterRemoval, UNITS_PER_METRE, WATER_REMOVAL_SHAPES, waterKindForClass, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import { assetRow, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 import { pathPropertyRows } from "./path-property-rows";
@@ -45,7 +45,7 @@ export function waterRemovalPropertyRows(
   update: ComponentPropertyUpdate,
 ): PropertyRow[] {
   const v = normalizeWaterRemoval(component.properties);
-  const size = ([key, label, description]: ["width" | "height" | "length", string, string]): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label, value: v[key], defaultValue: 4, min: 0.01, max: 10000, description, onChange: (value) => update(key, value) });
+  const size = ([key, label, description]: ["width" | "height" | "length", string, string]): PropertyRow => ({ kind: "number", id: rowId(actorId, component.id, key), label, value: v[key], defaultValue: 4 * UNITS_PER_METRE, min: 0.01 * UNITS_PER_METRE, max: 10000 * UNITS_PER_METRE, description, onChange: (value) => update(key, value) });
   const round = v.shape !== "box";
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: v.enabled, onChange: (value) => update("enabled", value) },

@@ -200,7 +200,7 @@ function parseKey(value: unknown): BlackboardKey | null {
 export function createDefaultBlackboard(name = "Blackboard"): BlackboardDocument {
   return {
     name,
-    keys: [{ name: "alert", type: { kind: "bool" } }],
+    keys: [],
   };
 }
 

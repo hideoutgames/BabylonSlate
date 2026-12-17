@@ -510,6 +510,13 @@ export function collectPlanarMirrorMeshes(
 }
 
 const floatingOriginScenes = new WeakMap<Scene, () => Scene | undefined>();
+/**
+ * The view's matrices as a pass found them, one pair per nesting depth. The Scene holds the view camera's own matrix
+ * objects, which Babylon can recompute in place while the pass's target is bound (a forced projection takes that
+ * target's aspect ratio), so the restore reads copies, never those objects.
+ */
+const foundMatrices: Array<[Matrix, Matrix]> = [];
+let passDepth = 0;
 
 /**
  * Draws `pass` into `texture` capture-style and restores the view's camera, matrices, UBO, render pass, colour
@@ -525,8 +532,11 @@ export function drawPlanarMirrorPass(
   const engine = scene.getEngine();
   const camera = scene.activeCamera;
   const ubo = scene.getSceneUniformBuffer();
-  const view = scene.getViewMatrix() ?? camera?.getViewMatrix();
-  const projection = scene.getProjectionMatrix() ?? camera?.getProjectionMatrix();
+  const foundView = scene.getViewMatrix() ?? camera?.getViewMatrix();
+  const foundProjection = scene.getProjectionMatrix() ?? camera?.getProjectionMatrix();
+  const found = foundMatrices[passDepth] ??= [new Matrix(), new Matrix()];
+  const [view, projection] = foundView && foundProjection
+    ? [found[0].copyFrom(foundView), found[1].copyFrom(foundProjection)] : [null, null];
   const renderPass = engine.currentRenderPassId;
   const colorWrite = engine.getColorWrite();
   const viewport = engine.currentViewport ?? camera?.viewport;
@@ -544,6 +554,7 @@ export function drawPlanarMirrorPass(
   FloatingOriginCurrentScene.getScene = floatingOriginScene;
   FloatingOriginCurrentScene.eyeAtCamera = true;
   renderTargetCaptureDrawing.add(scene);
+  passDepth++;
   try {
     if (texture.activeCamera) scene.activeCamera = texture.activeCamera;
     drawBorrowedTarget(scene, texture, pass, policy);
@@ -558,6 +569,7 @@ export function drawPlanarMirrorPass(
       if (outlines) outlines.enabled = outlinesEnabled!;
       if (viewport) engine.setViewport(viewport, width, height);
     } finally {
+      passDepth--;
       FloatingOriginCurrentScene.getScene = previousScene;
       FloatingOriginCurrentScene.eyeAtCamera = previousEyeAtCamera;
       renderTargetCaptureDrawing.delete(scene);

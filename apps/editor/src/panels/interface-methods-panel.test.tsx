@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { InterfaceMethodsPanel } from "./interface-methods-panel";
 import { InterfacePreviewPanel } from "./interface-preview-panel";
+import { InterfaceDetailsPanel } from "./interface-details-panel";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
@@ -125,5 +126,73 @@ describe("ScriptInterface methods and preview", () => {
       "script-interface:assets/IHit.hasset",
       expect.objectContaining({ methods: [] }),
     );
+  });
+
+  describe("names", () => {
+    const original = harness.content;
+    afterEach(() => { harness.content = original; });
+    function renderSelected() {
+      harness.content = { kind: "scriptInterface", guid: "i1", name: "IHit", methods: [
+        { name: "OnHit", pins: [{ name: "amount", typeId: "float", direction: "in" }, { name: "force", typeId: "float", direction: "in" }] },
+        { name: "Hit_Me", pins: [] },
+      ] };
+      render(
+        <TypeAssetEditingProvider>
+          <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
+          <InterfaceDetailsPanel {...({} as IDockviewPanelProps)} />
+        </TypeAssetEditingProvider>,
+      );
+      fireEvent.click(screen.getByTestId("interface-method-0"));
+    }
+    function typeName(name: string) {
+      const field = screen.getByTestId("property-method-name");
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: name } });
+      fireEvent.blur(field);
+    }
+
+    it.each([
+      ["Hit_Me", 'A method named "Hit_Me" already exists.'],
+      // Implementing functions export under the name with other characters as `_`, so this collides too.
+      ["Hit/Me", 'A method named "Hit/Me" already exists.'],
+      ["", "Enter a method name."],
+    ])("refuses the method name %j with its reason", (name, reason) => {
+      renderSelected();
+      typeName(name);
+      expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+      expect(screen.getByTestId("property-row-method-name").textContent).toContain(reason);
+    });
+
+    it("renames a method to a free name with any characters when the edit ends", () => {
+      renderSelected();
+      typeName("Hit:Me:now");
+      expect(applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+      expect(applyAssetDocumentChange).toHaveBeenCalledWith("script-interface:assets/IHit.hasset", expect.objectContaining({
+        methods: [expect.objectContaining({ name: "Hit:Me:now" }), expect.objectContaining({ name: "Hit_Me" })],
+      }));
+    });
+
+    it("refuses a pin name another pin of the method has", () => {
+      renderSelected();
+      fireEvent.doubleClick(screen.getByTestId("pin-pin:0:1-name"));
+      const input = screen.getByTestId("pin-pin:0:1-name");
+      fireEvent.change(input, { target: { value: "amount" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByRole("alert").textContent).toBe('A pin named "amount" already exists.');
+      expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    });
+
+    it("adds methods under names no other method has", () => {
+      harness.content = { kind: "scriptInterface", guid: "i1", name: "IHit", methods: [{ name: "NewMethod", pins: [] }] };
+      render(
+        <TypeAssetEditingProvider>
+          <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
+        </TypeAssetEditingProvider>,
+      );
+      fireEvent.click(screen.getByTestId("interface-add-method"));
+      expect(applyAssetDocumentChange).toHaveBeenCalledWith("script-interface:assets/IHit.hasset", expect.objectContaining({
+        methods: [{ name: "NewMethod", pins: [] }, { name: "NewMethod_1", pins: [] }],
+      }));
+    });
   });
 });

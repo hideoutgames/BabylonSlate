@@ -11,6 +11,7 @@ import {
   type SceneMode,
 } from "../shell/scene-document-layout";
 import { applyFocusLayout, focusKeepPanelIds } from "../shell/layout-ops";
+import { rebuildDefaultLayout } from "../shell/default-layout";
 import {
   capturePanelPlacement,
   isDockWindowOpen as isDockWindowOpenOnApi,
@@ -19,6 +20,7 @@ import {
   type DockWindowApi,
 } from "../shell/dock-window-ops";
 import { isGraphContentPanelId } from "../shell/function-graph-panels";
+import type { DockGrid } from "../shell/dock-grid-placement";
 import {
   isDockviewDocumentKind,
   listDockWindows,
@@ -271,6 +273,7 @@ export function useDocumentDockLayouts({
           ? surface : undefined,
         documentService.sourceControlTabIntegrated,
       );
+      const grid = api.toJSON().grid as unknown as DockGrid;
       for (const panel of listDockPanels(dock)) {
         // Function and state graph tabs persist in the DockView snapshot, not
         // as remembered catalog placements.
@@ -278,7 +281,7 @@ export function useDocumentDockLayouts({
         const def = isDockviewDocumentKind(kind)
           ? findWindowDefinition(kind, panel.id, dockOptions)
           : undefined;
-        const placement = capturePanelPlacement(dock, panel.id, def);
+        const placement = capturePanelPlacement(dock, panel.id, def, grid);
         if (placement) {
           documentService.setPanelPlacement(id, hasSceneModes(kind) ? `${surface}:${panel.id}` : panel.id, placement);
         }
@@ -366,6 +369,37 @@ export function useDocumentDockLayouts({
         result.placement,
       );
     }
+    bumpDockWindows();
+  }, [activeDockApi, bumpDockWindows, documentService, projectService]);
+
+  const resetDockLayout = useCallback(() => {
+    const { activeDocumentId } = documentService.getState();
+    if (!activeDocumentId) return;
+    const doc = documentService.getDocument(activeDocumentId);
+    if (!doc || !isDockviewDocumentKind(doc.ref.kind)) return;
+    const api = activeDockApi();
+    if (!api || isPhoneDockLayout(api)) return;
+    const sceneMode = documentSceneMode(doc.ref.kind, doc.layout);
+    const focusKey = sceneMode ? dockviewApiKey(activeDocumentId, sceneMode) : activeDocumentId;
+    // Reset ends Focus: the default layout replaces the one Focus would restore.
+    preFocusLayoutsRef.current.delete(focusKey);
+    sceneFocusedLayoutsRef.current.delete(focusKey);
+    setFocusedLayoutIds((current) => {
+      if (!current.has(focusKey)) return current;
+      const next = new Set(current);
+      next.delete(focusKey);
+      return next;
+    });
+    const dockOptions = dockOptionsForIndexed(
+      doc.ref.kind,
+      projectService.registry?.getByPath(doc.ref.path),
+      registryClassParentLookup(projectService.registry),
+      sceneMode,
+      documentService.sourceControlTabIntegrated,
+    );
+    // Hidden windows then show where the default puts them, not where they were.
+    documentService.clearPanelPlacements(activeDocumentId, hasSceneModes(doc.ref.kind) ? `${dockOptions.sceneMode}:` : "");
+    rebuildDefaultLayout(api, doc.ref.kind, dockOptions);
     bumpDockWindows();
   }, [activeDockApi, bumpDockWindows, documentService, projectService]);
 
@@ -458,6 +492,7 @@ export function useDocumentDockLayouts({
     setSceneMode,
     activateDockPanel,
     toggleDockWindow,
+    resetDockLayout,
     isDockWindowOpen,
     getOpenDockWindowCount,
     toggleLayoutFocus,

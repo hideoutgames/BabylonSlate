@@ -29,6 +29,8 @@ import {
   lowerMaterialDocument,
   materialPinDefaultPropertyKey,
   createImportedMaterialDocument,
+  ignoredMaterialOutputPins,
+  materialNodeDefinition,
   newCustomGlslProperties,
   setMaterialDomain,
   type MaterialDocument,
@@ -284,6 +286,19 @@ describe("Opacity on a world Surface", () => {
       });
     }
 
+    it(`clips a ${shadingModel} Masked surface by a wired Alpha Clip, reading Opacity nowhere`, () => {
+      const doc = opacityMaterial(shadingModel, "masked", true);
+      doc.nodes.push({ id: "clip", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Clip", value: [0.6] } });
+      doc.edges.push({ id: "clip-output", sourceNodeId: "clip", sourcePinId: "out", targetNodeId: "output", targetPinId: "alphaClip" });
+      const { material, fragment } = compiled(doc);
+      expect(fragment.a.isConnected).toBe(false);
+      expect(fragment.rgba.isConnected).toBe(false);
+      const clipValue = material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_alphaClip`)!.getInputByName("value")!;
+      expect(upstreamBlocks(clipValue)).toContain(nodeBlockName(doc, "clip"));
+      expect(upstreamBlocks(clipValue)).not.toContain(nodeBlockName(doc, "fade"));
+      expect(upstreamBlocks(fragment.rgb)).not.toContain(nodeBlockName(doc, "fade"));
+    });
+
     for (const blendMode of ["translucent", "additive"] as const) {
       it(`draws a ${shadingModel} ${blendMode} surface by its Opacity`, () => {
         const doc = opacityMaterial(shadingModel, blendMode, true);
@@ -299,6 +314,33 @@ describe("Opacity on a world Surface", () => {
       expect(upstreamBlocks(fragment.a)).not.toContain(nodeBlockName(doc, "fade"));
     });
   }
+});
+
+describe("the output inputs a Blend Mode or Shading Model ignores", () => {
+  // `ignoredMaterialOutputPins` (the validation warning) against what the compiler builds: every input of the output
+  // node wired to its own parameter, a parameter the table calls used reaches the program and one it calls ignored
+  // does not.
+  const combinations = (["surface", "landscape", "decal"] as const).flatMap((domain) =>
+    (["opaque", "masked", "translucent", "additive", "multiply"] as const).flatMap((blendMode) =>
+      (["pbr", "unlit"] as const).flatMap((shadingModel) =>
+        (domain === "decal" ? [false] : [true, false]).map((alphaClip) => [domain, blendMode, shadingModel, alphaClip] as const))));
+
+  it.each(combinations)("%s %s %s (Alpha Clip wired: %s)", (domain, blendMode, shadingModel, alphaClip) => {
+    const doc = { ...createDefaultMaterialDocument("Inputs", domain), blendMode, shadingModel };
+    const output = doc.nodes.find((node) => node.id === "output")!;
+    const pins = materialNodeDefinition(output.type)!.inputs.map((pin) => pin.id).filter((pinId) => alphaClip || pinId !== "alphaClip");
+    doc.edges = [];
+    for (const pinId of pins) {
+      doc.nodes.push({ id: `in-${pinId}`, type: "param.float", position: { x: 0, y: 0 }, properties: { name: pinId, value: [0.5] } });
+      doc.edges.push({ id: `e-${pinId}`, sourceNodeId: `in-${pinId}`, sourcePinId: "out", targetNodeId: "output", targetPinId: pinId });
+    }
+    const result = compileMaterialPlan(planFor(doc), { scene: host(), name: "inputs" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    disposers.push(result.dispose);
+    const ignored = ignoredMaterialOutputPins(doc, alphaClip);
+    const built = (pinId: string) => result.material.getBlockByName(nodeBlockName(doc, `in-${pinId}`)) !== null;
+    expect(pins.filter((pinId) => !built(pinId))).toEqual(pins.filter((pinId) => ignored.has(pinId)));
+  });
 });
 
 function planFor(doc: MaterialDocument, functions = {}) {

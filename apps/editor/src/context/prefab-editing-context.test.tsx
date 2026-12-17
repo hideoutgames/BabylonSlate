@@ -189,13 +189,13 @@ describe("PrefabEditingContext inherited components", () => {
     },
   };
 
-  it("gives a SceneLayerActor Class that never authored components no starter box", () => {
+  it("shows no components for a world or SceneLayerActor Class that never authored any, as Play spawns none", () => {
     const graphFor = (path: string) => ({
       id: `graph:${path}`,
       ref: { kind: "graph", path },
       content: { nodes: [], edges: [], members: [] },
     });
-    for (const [parentClass, expected] of [["SceneLayerActor", ""], ["Actor", "prefab-mesh"]] as const) {
+    for (const [parentClass, expected] of [["SceneLayerActor", ""], ["Actor", ""]] as const) {
       documentOverrides.value = {
         openDocuments: [graphFor("assets/Hero.class.hasset")],
         assetRegistry: { list: () => [{ path: "assets/Hero.class.hasset", header: { type: "Class", name: "Hero", parentClass } }] },
@@ -791,6 +791,40 @@ describe("PrefabEditingContext selection", () => {
     expect(added.properties.layoutSlot).toEqual({ column: 1 });
   });
 
+  it("gives a 2D Horizontal Box added under a selected horizontal Scroll Box Content width", () => {
+    documentOverrides.value = {
+      openDocuments: [{
+        id: "graph:assets/Hero.class.hasset",
+        ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero Class" },
+        content: {
+          nodes: [], edges: [], members: [],
+          components: [{ id: "scroll", classId: "2DScrollBoxComponent", properties: { scrollAxis: "horizontal" }, parentId: null }],
+        },
+        layout: null,
+        dirty: false,
+      }],
+    };
+    function ScrollProbe() {
+      const { setSelectedId, addComponent } = usePrefabEditing();
+      return (
+        <>
+          <button type="button" data-testid="select-scroll" onClick={() => setSelectedId("scroll")}>Scroll</button>
+          <button type="button" data-testid="add-row" onClick={() => addComponent({ classId: "2DHorizontalBoxComponent" })}>Add</button>
+        </>
+      );
+    }
+    render(
+      <PrefabEditingProvider>
+        <ScrollProbe />
+      </PrefabEditingProvider>,
+    );
+    fireEvent.click(screen.getByTestId("select-scroll"));
+    fireEvent.click(screen.getByTestId("add-row"));
+    const added = applyGraphChange.mock.calls.at(-1)![1].components!.at(-1)!;
+    expect(added.parentId).toBe("scroll");
+    expect(added.properties).toMatchObject({ widthMode: "content", heightMode: "fixed" });
+  });
+
   it("duplicates a component with its children after them in one write, with free names and links inside the copy", () => {
     documentOverrides.value = {
       openDocuments: [{
@@ -901,13 +935,13 @@ describe("PrefabEditingContext Root Scale", () => {
     expect(applyGraphChange.mock.calls[0]![1].actorDefaults).toEqual({ tickOnPause: true });
   });
 
-  it("saves the starter Box it shows when a Class whose lineage authored no components sets a Root Scale", () => {
+  it("sets a Root Scale on a Class whose lineage authored no components without inventing any", () => {
     documentOverrides.value = { openDocuments: [hero({})], assetRegistry: registry("Actor") };
     const value = mount();
     act(() => value().setRootScale([2, 2, 2]));
     const next = applyGraphChange.mock.calls[0]![1];
     expect(next.actorDefaults).toEqual({ rootScale: [2, 2, 2] });
-    expect(next.components?.map((row) => [row.id, row.properties.meshKind])).toEqual([["prefab-mesh", "box"]]);
+    expect(next.components).toBeUndefined();
   });
 
   it("multiplies the Root Scale by a Root gizmo scale, leaving the components as authored", () => {

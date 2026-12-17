@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { memberNameError } from "@haptic/assets";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   CLASS_PIN_PICKER_TYPES,
@@ -15,7 +16,7 @@ import {
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
-import { patchScriptInterfaceMethod } from "../lib/asset-settings";
+import { patchScriptInterfaceMethod, scriptInterfaceMethodNameError } from "../lib/asset-settings";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import {
   collectGraphTypeAssets,
@@ -64,6 +65,9 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
       ...(pin.typeId === "delegate" ? { signature: (pin.signature ?? []) as PinListRow["signature"] } : {}),
     }));
   }, [method, selectedIndex]);
+  /** Why the Name typed for the selected method was refused; it belongs to that method only. */
+  const [nameError, setNameError] = useState<string | null>(null);
+  useEffect(() => setNameError(null), [selectedIndex]);
   // Event Dispatchers of every Class, for a Delegate pin's Signature.
   const delegateSignatures = useMemo(() => {
     return delegateSignatureEntries(classGraphs);
@@ -89,12 +93,16 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
               kind: "text",
               label: "Name",
               value: method.name,
-              onChange: (value) =>
-                commit(
-                  patchScriptInterfaceMethod(asset, selectedIndex, {
-                    name: value,
-                  }),
-                ),
+              // Implementations and calls key the method by name: it applies when the edit ends, if it is free.
+              onChange: () => setNameError(null),
+              onCommit: (value) => {
+                const refused = scriptInterfaceMethodNameError(asset, selectedIndex, value);
+                setNameError(refused);
+                if (!refused && value.trim() !== method.name) {
+                  commit(patchScriptInterfaceMethod(asset, selectedIndex, { name: value.trim() }));
+                }
+              },
+              ...(nameError ? { error: nameError } : {}),
             },
           ]}
         />
@@ -104,6 +112,8 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
           selectedId={selectedPinId}
           onSelect={setSelectedPinId}
           showDirection
+          // A pin's name is its pin id on the Call node and its argument key.
+          validateName={(name, others) => memberNameError(name, others.map((row) => row.name), { noun: "pin" })}
           showOptional={false}
           showDefault={false}
           types={CLASS_PIN_PICKER_TYPES}

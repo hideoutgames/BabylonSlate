@@ -1,6 +1,6 @@
-import type { MaterialParameterValue } from "@haptic/core";
+import { GLOBAL_PARAMETER_TYPE_LABELS, type MaterialParameterValue } from "@haptic/core";
 import type { PropertyRow, assetRowIdentity } from "@haptic/editor-kit";
-import type { MaterialInstanceDocument } from "@haptic/shader-graph";
+import type { MaterialDiagnostic, MaterialInstanceDocument } from "@haptic/shader-graph";
 
 function sameValue(a: MaterialParameterValue, b: MaterialParameterValue): boolean {
   if (a.kind !== b.kind) return false;
@@ -34,6 +34,31 @@ export function unusedMaterialInstanceOverrides(
     .filter(([name, value]) => !parameters.some((parameter) => parameter.name === name && parameter.inherited.kind === value.kind))
     .map(([name]) => name)
     .sort();
+}
+
+function parameterKindLabel(kind: MaterialParameterValue["kind"]): string {
+  return kind === "texture" ? "Texture" : GLOBAL_PARAMETER_TYPE_LABELS[kind];
+}
+
+/**
+ * A Compiler Results warning for each override the Instance skips (`unusedMaterialInstanceOverrides`, the list the
+ * Inspector's "Unused overrides" shows): one of another kind than the root's parameter, or naming none.
+ */
+export function materialInstanceOverrideDiagnostics(
+  document: MaterialInstanceDocument,
+  parameters: ReadonlyArray<{ name: string; inherited: MaterialParameterValue }>,
+): MaterialDiagnostic[] {
+  return unusedMaterialInstanceOverrides(document, parameters).map((name) => {
+    const override = document.overrides[name]!;
+    const parameter = parameters.find((entry) => entry.name === name);
+    return {
+      code: "materialInstance.unusedOverride",
+      severity: "warning",
+      message: parameter
+        ? `Override "${name}" is a ${parameterKindLabel(override.kind)}, but the parent Material's "${name}" parameter is a ${parameterKindLabel(parameter.inherited.kind)}, so it is not used.`
+        : `Override "${name}" names no parameter of the parent Material, so it is not used.`,
+    };
+  });
 }
 
 export function materialInstanceParameterRows(

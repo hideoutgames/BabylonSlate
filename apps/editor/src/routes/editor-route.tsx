@@ -1,5 +1,6 @@
 import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isChromeDocumentId } from "@haptic/core";
+import { setProjectCloseRequestHandler, type ProjectCloseAnswer } from "@haptic/vfs";
 import { Button } from "@haptic/ui/components/button";
 import {
   AlertDialog,
@@ -17,6 +18,7 @@ import { DocumentWorkspace } from "../components/document-workspace";
 import { ExternalChangeDialogs } from "../components/external-change-dialogs";
 import { SaveFailedDialog } from "../components/save-failed-dialog";
 import { JournalPausedNotice } from "../components/journal-paused-notice";
+import { ProjectTakenNotice } from "../components/project-taken-notice";
 import { SourceControlActionsProvider } from "../components/source-control-actions";
 import { ProjectSettingsOpenerProvider } from "../components/project-settings-opener";
 import { ColorPalettesHost } from "../components/color-palettes-host";
@@ -82,6 +84,7 @@ function DirtyCloseDialog({
   onDiscard,
   onCancel,
   saving,
+  askedByOtherTab = false,
 }: {
   dirtyNames: string[];
   open: boolean;
@@ -89,6 +92,8 @@ function DirtyCloseDialog({
   onDiscard: () => void;
   onCancel: () => void;
   saving: boolean;
+  /** The close was asked for by another tab that wants to open this project. */
+  askedByOtherTab?: boolean;
 }) {
   return (
     <AlertDialog
@@ -101,6 +106,7 @@ function DirtyCloseDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Unsaved Documents</AlertDialogTitle>
           <AlertDialogDescription>
+            {askedByOtherTab ? "Another tab asked to open this project. " : ""}
             Save changes to these documents before closing?
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -284,11 +290,26 @@ function EditorChromeAndPrompts() {
   const [pendingTabClose, setPendingTabClose] = useState<string[] | null>(null);
 
 
+  /**
+   * Another tab's request to close this project (to open it there): answered
+   * once this tab's own Close Project flow, prompt included, closes the project
+   * or keeps it open.
+   */
+  const closeAskedByTab = useRef<((answer: ProjectCloseAnswer) => void) | null>(null);
+  const [askedByOtherTab, setAskedByOtherTab] = useState(false);
+  const answerOtherTab = (answer: ProjectCloseAnswer) => {
+    const pending = closeAskedByTab.current;
+    closeAskedByTab.current = null;
+    setAskedByOtherTab(false);
+    pending?.(answer);
+  };
+
   /** A failed close keeps the project open; Close Project can be asked again. */
   const reportCloseFailure = (error: unknown) => {
     console.error("[editor] Close Project failed", error);
     setProjectClosePrompt(false);
     setCloseError(projectCloseError(errorMessage(error)));
+    answerOtherTab("kept");
   };
 
   const requestClose = async () => {
@@ -299,7 +320,28 @@ function EditorChromeAndPrompts() {
     }
     setProjectClosePrompt(false);
     if (result.outcome === "refused") setCloseError(projectCloseError(SESSION_KEPT_PROJECT_OPEN));
+    answerOtherTab(result.outcome === "closed" ? "closed" : "kept");
   };
+
+  // The handlers read live state through this ref, so registering once is enough.
+  const closeForOtherTab = useRef({ requestClose, reportCloseFailure });
+  closeForOtherTab.current = { requestClose, reportCloseFailure };
+  useEffect(() => {
+    const unregister = setProjectCloseRequestHandler(() => new Promise<ProjectCloseAnswer>((resolve) => {
+      closeAskedByTab.current = resolve;
+      setAskedByOtherTab(true);
+      // Best effort: browsers may refuse to bring a background tab forward.
+      try { window.focus(); } catch { /* The prompt still waits in this tab. */ }
+      const { requestClose: close, reportCloseFailure: report } = closeForOtherTab.current;
+      void close().catch(report);
+    }));
+    return () => {
+      unregister();
+      // Unmounted with the project closed (or this window gone): the lock tells the other tab.
+      closeAskedByTab.current?.("closed");
+      closeAskedByTab.current = null;
+    };
+  }, []);
 
   /**
    * An authoring lock (a Simulation, or Play stopped in the editor) refuses to
@@ -394,6 +436,7 @@ function EditorChromeAndPrompts() {
           if (request !== closeRequest.current) return;
           setProjectClosePrompt(false);
           setCloseError(projectCloseError(SESSION_KEPT_PROJECT_OPEN));
+          answerOtherTab("kept");
           return;
         }
         if (request !== closeRequest.current) return;
@@ -437,9 +480,11 @@ function EditorChromeAndPrompts() {
         saving={savingBeforeClose}
         dirtyNames={promptNames}
         open={closePromptOpen}
+        askedByOtherTab={askedByOtherTab && projectClosePrompt}
         onCancel={() => {
           closeRequest.current += 1;
           setSavingBeforeClose(false);
+          if (projectClosePrompt) answerOtherTab("kept");
           setProjectClosePrompt(false);
           setPendingTabClose(null);
           cancelExclusiveSceneOpen();
@@ -458,11 +503,13 @@ function EditorChromeAndPrompts() {
           setProjectClosePrompt(false);
           void forceCloseProject().then((closed) => {
             if (!closed) setCloseError(projectCloseError(SESSION_KEPT_PROJECT_OPEN));
+            answerOtherTab(closed ? "closed" : "kept");
           }, reportCloseFailure);
         }}
         onSave={saveBeforeClose}
       />
       <CloseErrorDialog error={closeError} onDismiss={() => setCloseError(null)} />
+      <ProjectTakenNotice onCloseProject={() => void requestClose().catch(reportCloseFailure)} />
       <SaveFailedDialog />
       <ExternalChangeDialogs
         prompt={externalChangePrompt}

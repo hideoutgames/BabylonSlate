@@ -104,14 +104,7 @@ describe("NumberField", () => {
 
   it("does not commit out-of-range drafts until blur, then clamps", () => {
     const onChange = vi.fn();
-    render(
-      <NumberField
-        value={1}
-        min={0.25}
-        onChange={onChange}
-        data-testid="field"
-      />,
-    );
+    render(<StatefulField initial={1} min={0.25} onChange={onChange} />);
     const input = screen.getByTestId("field") as HTMLInputElement;
 
     fireEvent.change(input, { target: { value: "0" } });
@@ -180,6 +173,17 @@ describe("NumberField", () => {
     expect(input.value).toBe("10");
     expect(onChange).toHaveBeenLastCalledWith(10);
     expect(screen.getByRole("status").textContent).toContain("10");
+  });
+
+  it("drops the adjustment note once the value changes elsewhere", () => {
+    const view = render(<NumberField value={30} min={10} onChange={() => {}} data-testid="field" />);
+    const input = screen.getByTestId("field");
+    fireEvent.change(input, { target: { value: "5" } });
+    fireEvent.blur(input);
+    view.rerender(<NumberField value={10} min={10} onChange={() => {}} data-testid="field" />);
+    expect(screen.getByRole("status").textContent).toBe("Adjusted to 10 to stay within the allowed range.");
+    view.rerender(<NumberField value={30} min={10} onChange={() => {}} data-testid="field" />);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("restores invalid arithmetic on Enter without committing a value", () => {

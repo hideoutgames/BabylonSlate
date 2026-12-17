@@ -1,6 +1,7 @@
 import { graphCompileSignature } from "./script-compiler";
 import { describe, expect, it } from "vitest";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { searchPaletteNodes } from "@haptic/graph-ui";
 import {
   scriptPaletteNodes,
   hydrateSerializedGraphForEditor,
@@ -73,6 +74,23 @@ describe("input asset graph authoring", () => {
         ),
       ).toBe(false);
     }
+  });
+
+  it("tells same-named Input assets apart in Add Node by their folder, and adds each as plain Event <Name>", () => {
+    const rows = scriptPaletteNodes(registry, {
+      parentClass: "Actor",
+      inputAssets: [
+        { guid: "player-jump", name: "Jump", type: "InputAction", valueType: "button", path: "assets/Player/Jump.hasset" },
+        { guid: "vehicle-jump", name: "Jump", type: "InputAction", valueType: "button", path: "assets/Vehicle/Jump.hasset" },
+        { guid: "move", name: "Move", type: "InputAxis", valueType: "2d", path: "assets/Player/Move.hasset" },
+      ],
+    }).filter((node) => node.nodeType === "input.actionEvent" || node.nodeType === "input.axisEvent");
+    expect(rows.map((node) => [node.title, node.nodeTitle ?? node.title])).toEqual([
+      ["Event Jump · assets/Player", "Event Jump"],
+      ["Event Jump · assets/Vehicle", "Event Jump"],
+      ["Event Move", "Event Move"],
+    ]);
+    expect(searchPaletteNodes(rows, "jump vehicle").map((node) => node.id)).toEqual(["input.actionEvent:vehicle-jump"]);
   });
 
   it("refreshes asset event titles and dimensions, then uses a generic title when its binding is wired", () => {

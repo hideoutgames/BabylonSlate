@@ -24,6 +24,7 @@ import {
 import {
   DEFAULT_RENDER_HEIGHT,
   DEFAULT_RENDER_WIDTH,
+  isProjectOpenElsewhere,
   PIXEL_ART_DESIGN_SIZES,
   type ProjectAppearance,
   type ProjectFolderHandle,
@@ -33,6 +34,7 @@ import {
   getHostPlatform,
   isTestModeEnabled,
   pickImportFiles,
+  type AskToCloseOutcome,
   type NewProjectHosting,
 } from "@haptic/vfs";
 import { isSourceControlHost } from "@haptic/source-control";
@@ -109,6 +111,18 @@ import { useLauncherTransition } from "./launcher-transition";
 import type { CloneProjectRequest } from "../context/document-context-types";
 import type { TransferMonitor } from "../services/source-control-sync";
 import type { NewRepositoryRequest } from "../services/source-control-publish";
+
+type OpenElsewhereStatus = "refused" | "asking" | "waiting" | Exclude<AskToCloseOutcome, "released">;
+
+/** The banner's line for each step of asking another tab to close a project. */
+const OPEN_ELSEWHERE_MESSAGES: Record<Exclude<OpenElsewhereStatus, "refused">, string> = {
+  asking: "Asking the other tab to close the project…",
+  waiting: "Waiting for the other tab to close the project…",
+  kept: "The other tab kept the project open.",
+  "no-answer": "No tab answered. Close the project in the other tab or window.",
+  timeout: "The other tab didn't close the project. Close it there and try again.",
+  unsupported: "This browser can't ask the other tab. Close the project there and try again.",
+};
 import homepageStyles from "./homepage.css?inline";
 
 const SettingsModal = lazy(() =>
@@ -148,6 +162,17 @@ interface HomepageProps {
   ) => Promise<void>;
   onOpenExternal: (source?: "folder" | "zip") => Promise<void>;
   onOpenProject: (handle: ProjectFolderHandle) => Promise<void>;
+  /**
+   * Asks the tab that has `handle` open to close it (its own Close Project
+   * flow); `onAsked` runs once that tab answered. Absent where no other tab can
+   * hold a project, which hides the banner's button.
+   */
+  onAskToClose?: (handle: ProjectFolderHandle, onAsked: () => void) => Promise<AskToCloseOutcome>;
+  /**
+   * Open Here: takes `handle` from the tab that holds it but did not answer
+   * (`no-answer` or `timeout`), which then becomes read-only. Offered only after those.
+   */
+  onOpenHere?: (handle: ProjectFolderHandle) => Promise<void>;
   /** Clone Project; the clone then opens like a listed project. */
   onCloneProject?: (request: CloneProjectRequest, transfer: TransferMonitor, signal: AbortSignal) => Promise<ProjectFolderHandle>;
   onUpdateProject: (
@@ -171,6 +196,8 @@ export function Homepage({
   onCreateFromTemplate,
   onOpenExternal,
   onOpenProject,
+  onAskToClose,
+  onOpenHere,
   onCloneProject,
   onUpdateProject,
   onRemoveFromList,
@@ -247,6 +274,8 @@ export function Homepage({
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<HomepageProjectSortMode>("last-opened-desc");
   const [error, setError] = useState<string | null>(null);
+  /** The project the error says another tab has open, and how asking that tab to close it went. */
+  const [openElsewhere, setOpenElsewhere] = useState<{ project: ListedProject; status: OpenElsewhereStatus } | null>(null);
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState<string | null>(null);
   /** A New Project's creation percent, null while no creation runs. */
@@ -387,6 +416,7 @@ export function Homepage({
     setBusy(true);
     setOperation(label);
     setError(null);
+    setOpenElsewhere(null);
     try {
       await action();
     } catch (cause) {
@@ -398,6 +428,38 @@ export function Homepage({
       setProgress(null);
     }
   };
+  /** Opens a listed project; one another tab has open leaves the banner offering to ask that tab to close it. */
+  const openListed = (project: ListedProject) =>
+    run(async () => {
+      try {
+        await launch(() => onOpenProject(project), project.label);
+      } catch (cause) {
+        if (isProjectOpenElsewhere(cause) && onAskToClose) setOpenElsewhere({ project, status: "refused" });
+        throw cause;
+      }
+    });
+  /** That tab runs its own Close Project, unsaved-work prompt included; the project opens here once it closes. */
+  const askToClose = async () => {
+    if (!openElsewhere || !onAskToClose) return;
+    const { project } = openElsewhere;
+    setOpenElsewhere({ project, status: "asking" });
+    let outcome: AskToCloseOutcome;
+    try {
+      outcome = await onAskToClose(project, () => setOpenElsewhere({ project, status: "waiting" }));
+    } catch (cause) {
+      console.error("[editor] Could not ask the other tab to close the project", cause);
+      outcome = "no-answer";
+    }
+    if (outcome === "released") await openListed(project);
+    // Another open since the request replaced the banner; this answer is no longer its.
+    else setOpenElsewhere((current) => (current?.project.id === project.id ? { project, status: outcome } : current));
+  };
+  /** One explicit click, never automatic: the silent tab, if alive, stops writing and turns read-only. */
+  const openHere = (project: ListedProject) =>
+    run(async () => {
+      await onOpenHere!(project);
+      await launch(() => onOpenProject(project), project.label);
+    });
   const create = (id = "blank", choose = true) => {
     if (busyRef.current) return;
     setEditTarget(null);
@@ -638,12 +700,39 @@ export function Homepage({
               className="homepage-error"
               data-testid="homepage-error"
             >
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>
+                {openElsewhere && openElsewhere.status !== "refused"
+                  ? OPEN_ELSEWHERE_MESSAGES[openElsewhere.status]
+                  : error}
+              </AlertDescription>
+              {openElsewhere ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || openElsewhere.status === "asking" || openElsewhere.status === "waiting"}
+                  onClick={() => void askToClose()}
+                >
+                  Ask That Tab To Close It
+                </Button>
+              ) : null}
+              {openElsewhere && onOpenHere && (openElsewhere.status === "no-answer" || openElsewhere.status === "timeout") ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void openHere(openElsewhere.project)}
+                >
+                  Open Here
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Dismiss Error"
-                onClick={() => setError(null)}
+                onClick={() => {
+                  setError(null);
+                  setOpenElsewhere(null);
+                }}
               >
                 <XIcon />
               </Button>
@@ -800,11 +889,7 @@ export function Homepage({
                         selecting={selecting}
                         selected={selectedIds.has(project.id)}
                         onToggleSelected={() => toggleSelected(project.id)}
-                        onOpen={() =>
-                          void run(() =>
-                            launch(() => onOpenProject(project), project.label),
-                          )
-                        }
+                        onOpen={() => void openListed(project)}
                         onEdit={() => edit(project)}
                         onRemove={() => {
                           setRemoveTarget(project);

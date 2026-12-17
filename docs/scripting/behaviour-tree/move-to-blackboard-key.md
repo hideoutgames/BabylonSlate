@@ -10,11 +10,11 @@ Moves the actor to the position stored in a Blackboard key.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| Blackboard Key |  | The key that holds the target. The list shows only Vector2, Vector3, Object Reference and Actor Reference keys. |
+| Blackboard Key |  | The key that holds the target. The list shows only **Vector2**, **Vector3** and **Object** keys. |
 | Accept Radius | 50 | How close to the target, in world units (centimetres), the actor must get to count as arrived. The default is 50. |
 
 ## Notes
 
-- The key can hold a Vector2, Vector3, Object Reference or Actor Reference.
+- A **Vector2** or **Vector3** key holds a position. An **Object** key holds an actor or a component, and the actor moves to where it is. To make a key for a target actor, choose **Add Key** in the [Blackboard](../../assets/blackboard.md) and pick the **Object** type; searching **Actor** or **Reference** finds it.
 - The key is read on every update, so the route follows a moving target, and the task fails if the key is empty or the target is gone.
-- It needs a baked NavMesh and a **Nav Agent** component, like [**Move To**](move-to.md).
+- It needs a baked NavMesh and a **Nav Agent** component, and fails or warns in the same cases as [**Move To**](move-to.md).

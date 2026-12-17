@@ -29,7 +29,7 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
-import { isLaidOutComponentClass } from "./add-into-container";
+import { isLaidOutComponentClass, scrollBoxScrollAxes, withContentSize } from "./add-into-container";
 import { overlayPlaceActors, spawnPlacedActor, type PlaceActorItem } from "./place-actors";
 import { uiPaletteSections, type UIElement } from "./ui-palette";
 
@@ -63,10 +63,8 @@ export function wrapContainerSections(): Array<{ label: string; elements: UIElem
  */
 export function wrapContainerProperties(classId: string): Record<string, unknown> {
   const properties = defaultPropertiesFor(classId, "2d", "2d");
-  const axis = classId === SCROLL_BOX ? properties.scrollAxis ?? "vertical" : undefined;
-  if ("widthMode" in properties && axis !== "horizontal" && axis !== "both") properties.widthMode = "content";
-  if ("heightMode" in properties && axis !== "vertical" && axis !== "both") properties.heightMode = "content";
-  return properties;
+  const scrolls = classId === SCROLL_BOX ? scrollBoxScrollAxes(properties) : { width: false, height: false };
+  return withContentSize(properties, { width: !scrolls.width, height: !scrolls.height });
 }
 
 const PADDING_KEYS = ["paddingLeft", "paddingTop", "paddingRight", "paddingBottom"] as const;

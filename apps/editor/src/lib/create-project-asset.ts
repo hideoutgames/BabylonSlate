@@ -62,7 +62,7 @@ export async function createProjectAsset(options: {
   saveGameDataDefinitionGuid?: string;
   classParentOf?: (id: string) => string | null | undefined;
   parentGraphs?: Record<string, SerializedGraph>;
-  /** The mode of the open Scene; a new Prefab starts empty in 2D. */
+  /** The mode of the open Scene; a new Prefab or world Actor Class starts empty in 2D. */
   viewportMode?: ViewportMode;
   /** A new 2D or 3D Timeline Clip's required Timeline Asset guid. */
   timelineAsset?: string;

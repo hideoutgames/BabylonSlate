@@ -2,8 +2,8 @@ import { stripAssetFileSuffix } from "@haptic/assets";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { classParentLookup } from "../lib/class-asset-lookup";
-import type { MemberReferenceResult, MemberReferenceTarget } from "../lib/member-references";
-import { scanMemberReferences } from "../services/member-reference-scan";
+import type { MemberReferenceTarget } from "../lib/member-references";
+import { scanMemberReferences, type MemberReferenceScanResult } from "../services/member-reference-scan";
 import { DeleteReferencesDialog, type DeleteReferencesRequest } from "./delete-references-dialog";
 
 export type DeleteWithReferenceCheck = {
@@ -16,8 +16,15 @@ export type DeleteWithReferenceCheck = {
   removesOwnReferences?: boolean;
   deletedFunctionIds?: ReadonlySet<string>;
   includeAllScripts?: boolean;
-  /** The delete itself, called once: right away when nothing references the targets, else on **Delete**. */
+  /**
+   * An Enum member's delete: what the values holding it are set to. The dialog
+   * says so, and how many Map entries keep it as their key.
+   */
+  enumReplacement?: string;
+  /** The delete itself, called once: right away when nothing references the targets, else on **Delete** unless `performWithReferences` is set. */
   perform: () => void;
+  /** The delete on **Delete**, when references were found or could not be checked. */
+  performWithReferences?: () => void;
 };
 
 /**
@@ -46,7 +53,7 @@ export function useDeleteWithReferenceCheck(): {
       return;
     }
     // An unknown answer is treated as "may be referenced": only a full scan that found nothing deletes at once.
-    const decide = (result: MemberReferenceResult | null) => {
+    const decide = (result: MemberReferenceScanResult | null) => {
       if (result && result.total === 0 && result.unchecked === 0) {
         request.perform();
         return;
@@ -55,8 +62,9 @@ export function useDeleteWithReferenceCheck(): {
         label: request.label,
         plural: request.plural,
         removesOwnReferences: request.removesOwnReferences,
+        resetsValuesTo: request.enumReplacement,
         result,
-        perform: request.perform,
+        perform: request.performWithReferences ?? request.perform,
       });
     };
     const controller = new AbortController();
@@ -76,6 +84,7 @@ export function useDeleteWithReferenceCheck(): {
         parentOf: classParentLookup(assets),
         deletedFunctionIds: request.deletedFunctionIds,
         includeAllScripts: request.includeAllScripts,
+        enumReplacement: request.enumReplacement,
         signal: controller.signal,
       });
     } catch {

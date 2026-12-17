@@ -9,7 +9,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ProjectFolderHandle } from "@haptic/core";
+import { ProjectOpenElsewhereError, type ProjectFolderHandle } from "@haptic/core";
+import type { AskToCloseOutcome } from "@haptic/vfs";
 import { FakeGitHost } from "@haptic/source-control/fake-host";
 import type { SourceControlAccounts } from "../services/source-control-accounts";
 import { signedInHosts } from "../testing/source-control-hosts";
@@ -200,6 +201,105 @@ describe("Haptic project browser", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Import ZIP" }));
     await waitFor(() => expect(onOpenExternal).toHaveBeenLastCalledWith("zip"));
     expect(onOpenExternal).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks the tab that has the project open to close it, says what that tab did, and opens the project once it closes", async () => {
+    const opened: string[] = [];
+    let open: "elsewhere" | "free" = "elsewhere";
+    const onOpenProject = vi.fn(async (handle: ProjectFolderHandle) => {
+      if (open === "elsewhere") throw new ProjectOpenElsewhereError();
+      opened.push(handle.id);
+    });
+    const answers: Array<(outcome: AskToCloseOutcome) => void> = [];
+    let asked: (() => void) | null = null;
+    const onAskToClose = vi.fn((_project: ProjectFolderHandle, onAsked: () => void) => {
+      asked = onAsked;
+      return new Promise<AskToCloseOutcome>((resolve) => answers.push(resolve));
+    });
+    renderHomepage({ projects: [listedProject("Game", "opfs")], onOpenProject, onAskToClose });
+    fireEvent.click(screen.getByRole("button", { name: "Open Project Game" }));
+    const banner = await screen.findByTestId("homepage-error");
+    expect(banner.textContent).toContain("This project is open in another tab. Close it there and try again.");
+
+    const ask = () => fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    ask();
+    expect(onAskToClose).toHaveBeenLastCalledWith(expect.objectContaining({ id: "opfs:Game" }), expect.any(Function));
+    expect(screen.getByTestId("homepage-error").textContent).toContain("Asking the other tab to close the project…");
+    expect(screen.getByRole("button", { name: "Ask That Tab To Close It" })).toHaveProperty("disabled", true);
+    act(() => asked!());
+    expect(screen.getByTestId("homepage-error").textContent).toContain("Waiting for the other tab to close the project…");
+    await act(async () => answers.shift()!("kept"));
+    expect(screen.getByTestId("homepage-error").textContent).toContain("The other tab kept the project open.");
+
+    ask();
+    await act(async () => answers.shift()!("no-answer"));
+    expect(screen.getByTestId("homepage-error").textContent).toContain("No tab answered. Close the project in the other tab or window.");
+    expect(opened).toEqual([]);
+
+    ask();
+    open = "free";
+    await act(async () => answers.shift()!("released"));
+    await waitFor(() => expect(opened).toEqual(["opfs:Game"]));
+    expect(screen.queryByTestId("homepage-error")).toBeNull();
+  });
+
+  it("offers Open Here only after the holding tab did not answer, and opens the project here once taken", async () => {
+    let holder: "silent" | "taken" = "silent";
+    const opened: string[] = [];
+    const onOpenProject = vi.fn(async (handle: ProjectFolderHandle) => {
+      if (holder === "silent") throw new ProjectOpenElsewhereError();
+      opened.push(handle.id);
+    });
+    const outcomes: AskToCloseOutcome[] = ["kept", "timeout"];
+    const onOpenHere = vi.fn(async () => { holder = "taken"; });
+    renderHomepage({
+      projects: [listedProject("Game", "opfs")],
+      onOpenProject,
+      onAskToClose: async () => outcomes.shift() ?? "no-answer",
+      onOpenHere,
+    });
+    const openHere = () => screen.queryByRole("button", { name: "Open Here" });
+    fireEvent.click(screen.getByRole("button", { name: "Open Project Game" }));
+    await screen.findByTestId("homepage-error");
+    expect(openHere()).toBeNull();
+
+    // Someone there chose to keep it: no Open Here.
+    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    await screen.findByText("The other tab kept the project open.");
+    expect(openHere()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    await screen.findByText("The other tab didn't close the project. Close it there and try again.");
+    expect(openHere()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    await screen.findByText("No tab answered. Close the project in the other tab or window.");
+    expect(onOpenHere).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
+
+    fireEvent.click(openHere()!);
+    await waitFor(() => expect(opened).toEqual(["opfs:Game"]));
+    expect(onOpenHere).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "opfs:Game" }));
+    expect(screen.queryByTestId("homepage-error")).toBeNull();
+  });
+
+  it("offers no request to another tab for other open failures or where the host has no other tabs", async () => {
+    renderHomepage({
+      projects: [listedProject("Game", "opfs")],
+      onOpenProject: async () => { throw new Error("Project unavailable"); },
+      onAskToClose: async () => "released",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open Project Game" }));
+    expect((await screen.findByTestId("homepage-error")).textContent).toContain("Project unavailable");
+    expect(screen.queryByRole("button", { name: "Ask That Tab To Close It" })).toBeNull();
+    cleanup();
+
+    renderHomepage({
+      projects: [listedProject("Game", "opfs")],
+      onOpenProject: async () => { throw new ProjectOpenElsewhereError(); },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open Project Game" }));
+    expect((await screen.findByTestId("homepage-error")).textContent).toContain("This project is open in another tab.");
+    expect(screen.queryByRole("button", { name: "Ask That Tab To Close It" })).toBeNull();
   });
 
   it("locks actions while opening and exposes a recoverable failure", async () => {

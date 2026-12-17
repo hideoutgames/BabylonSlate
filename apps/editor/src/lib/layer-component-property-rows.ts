@@ -62,6 +62,7 @@ export function layerComponentPropertyRows(
     id: id("source"),
     label: "Source",
     value,
+    defaultValue: "",
     verbatim: true,
     openGuid: source?.kind === "class" ? context.classAssetGuid?.(source.classId) ?? null : source?.assetGuid ?? null,
     options: [
@@ -122,6 +123,7 @@ export function layerComponentPropertyRows(
     {
       kind: "color", id: id("backgroundColor"), label: "Background Color",
       value: [props.backgroundColor[0], props.backgroundColor[1], props.backgroundColor[2]],
+      defaultValue: parseLayerComponentProperties({}).backgroundColor.slice(0, 3) as [number, number, number],
       onChange: (next) => update("backgroundColor", [next[0], next[1], next[2], props.backgroundColor[3]]),
     },
     {

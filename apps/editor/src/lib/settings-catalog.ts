@@ -158,7 +158,7 @@ export const ENGINE_CATEGORIES: Array<
   {
     id: "keybinds",
     label: "Keybinds",
-    keywords: "keyboard shortcuts hotkeys keybinds keys bindings",
+    keywords: "keyboard shortcut shortcuts hotkey hotkeys keybinds key keys binding bindings",
   },
   {
     id: "sourceControl",
@@ -193,10 +193,17 @@ export const ENGINE_GROUPS: CatalogCategoryGroup[] = [
   { label: "Projects", ids: ["templates", "plugins", "extensions", "sourceControl", "packaging"] },
 ];
 
+/**
+ * Whether a category matches one lower-case search word. Its visible label matches
+ * any part of the word, like row labels; its hidden keywords match only as whole
+ * words, so a word that is merely part of a keyword ("snap" in "snapshot") never
+ * lists a page with nothing on it that the user typed.
+ */
 export function matchesSearch(
   label: string,
   keywords: string,
   needle: string,
 ): boolean {
-  return !needle || `${label} ${keywords}`.toLowerCase().includes(needle);
+  if (!needle || label.toLowerCase().includes(needle)) return true;
+  return keywords.toLowerCase().split(/\s+/).includes(needle);
 }

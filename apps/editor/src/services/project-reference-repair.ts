@@ -110,6 +110,16 @@ export async function replaceClassReferencesBeforeDelete(
   const plans = await planClassReferenceReplacements(host, replacements, deletingGuids, onProgress);
   await options?.beforeWrite?.(plans.map((plan) => plan.path));
   // Like a Class rename, the referrers are rewritten together or not at all.
+  await writePlansTogether(host, plans, "Replacing Class references", onProgress);
+}
+
+/** Saves every plan, or, when one save fails, restores the files written so far and rethrows. */
+async function writePlansTogether(
+  host: ReferenceRepairHost,
+  plans: ReadonlyArray<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null }>,
+  operation: string,
+  onProgress?: (path: string) => Promise<void>,
+): Promise<void> {
   const backups = await backupFiles(host, plans);
   let attempted = 0;
   try {
@@ -126,9 +136,43 @@ export async function replaceClassReferencesBeforeDelete(
     }
     try { await host.remountRegistry(); }
     catch { failures.push("Asset Registry"); }
-    if (failures.length) throw new Error(`Replacing Class references failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    if (failures.length) throw new Error(`${operation} failed and some files could not be restored: ${failures.join(", ")}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     throw error;
   }
+}
+
+/**
+ * Rewrites the stored documents of `guids` with `rewrite` (null leaves one as
+ * it is), together or not at all, as a Class reference replacement does. A
+ * read-only asset that `rewrite` would change refuses the whole operation.
+ * Returns the paths written.
+ */
+export async function rewriteAssetDocuments(
+  host: ReferenceRepairHost,
+  guids: Iterable<string>,
+  rewrite: (content: DocumentContent, asset: IndexedAsset) => DocumentContent | null,
+  options?: {
+    /** Refuses (rejects) before any file changes, given every asset that would be rewritten. */
+    beforeWrite?: (paths: string[]) => Promise<void> | void;
+  },
+): Promise<string[]> {
+  const registry = host.registry();
+  if (!registry) throw new Error("The asset registry is unavailable.");
+  const plans: Array<{ kind: AssetDocumentKind; path: string; content: DocumentContent; parentClass: string | null }> = [];
+  for (const guid of new Set(guids)) {
+    const asset = registry.getByGuid(guid);
+    const kind = asset && !asset.placeholder ? documentKindForAssetType(asset.header.type) : undefined;
+    if (!asset || !kind || kind === "trace") continue;
+    const content = rewrite(await host.loadDocument(kind, asset.path), asset);
+    if (content === null) continue;
+    if (registry.getRoot(asset.rootId)?.readOnly || isPluginDocumentReadOnly(host.plugins(), asset.path)) {
+      throw new Error(`${asset.path} is read-only and cannot be updated.`);
+    }
+    plans.push({ kind, path: asset.path, content, parentClass: asset.header.parentClass ?? null });
+  }
+  await options?.beforeWrite?.(plans.map((plan) => plan.path));
+  await writePlansTogether(host, plans, "Updating stored values");
+  return plans.map((plan) => plan.path);
 }
 
 /** Rename a Class and its name-based referrers as one recoverable file operation. */

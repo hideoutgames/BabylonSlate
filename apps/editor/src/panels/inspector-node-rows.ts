@@ -122,7 +122,7 @@ export function graphNodeInspectorRows(node: GraphNode, env: GraphNodeRowsEnv) {
     enumMembers,
     classEntries: objectClassEntries,
     onPickClass: (pinId: string, constraintClassId: string) => env.onPickClass({ pinId, constraintClassId }),
-    assetEntries: pickerAssets.map((asset) => ({ id: asset.guid, name: asset.name, type: asset.type })),
+    assetEntries: pickerAssets.map((asset) => ({ id: asset.guid, name: asset.name, type: asset.type, path: asset.path })),
     onPickAsset: (pinId: string, assetType: string) =>
       env.onPickAsset({ pinId, assetType, allowedTypes: assetPickerAllowedTypes(assetType) }),
     schemas: typeSchemas,

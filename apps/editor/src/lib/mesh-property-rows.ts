@@ -81,6 +81,8 @@ export function meshPropertyRows(
     "None",
     "surface",
   );
+  // A primitive's Material defaults to None (the engine material); a Model's to its own Materials.
+  if (materialRow.kind === "asset") materialRow.defaultValue = null;
   if (assetGuid && materialRow.kind === "asset") {
     materialRow.defaultValue = MODEL_MATERIALS_PICKER_VALUE;
     // The Model's own Materials paste as they pick.
@@ -120,6 +122,7 @@ export function meshPropertyRows(
       id: rowId(actorId, component.id, key),
       label: key === "castShadows" ? "Cast Shadows" : "Receive Shadows",
       value: component.properties[key] !== false,
+      defaultValue: true,
       onChange: (value: boolean) => update(key, value),
     })),
     {

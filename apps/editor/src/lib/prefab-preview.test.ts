@@ -53,12 +53,12 @@ describe("prefabComponentsFromGraph", () => {
     expect(prefabComponentsFromGraph({ components: [mesh] })).toEqual([mesh]);
   });
 
-  it("falls back to the default mesh when the class has no prefab field", () => {
-    expect(prefabComponentsFromGraph({})).toEqual(defaultPrefabComponents());
-    expect(prefabComponentsFromGraph(null)).toEqual(defaultPrefabComponents());
+  it("shows no components for a class that never authored any, as Play spawns none", () => {
+    expect(prefabComponentsFromGraph({})).toEqual([]);
+    expect(prefabComponentsFromGraph(null)).toEqual([]);
   });
 
-  it("starts with the box in 3D and with nothing in a 2D scene or Scene Layer", () => {
+  it("creates the box in 3D and nothing in a 2D scene or Scene Layer", () => {
     expect(defaultPrefabComponents("3d").map((component) => component.properties.meshKind)).toEqual(["box"]);
     expect(defaultPrefabComponents("2d")).toEqual([]);
   });
