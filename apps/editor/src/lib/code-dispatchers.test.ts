@@ -19,6 +19,9 @@ import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
 import { codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith } from "../services/code-compiler";
 import { compileGraphDocument } from "../services/script-compiler";
+import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "../services/graph-class-symbols";
+import { validateSerializedGraph } from "../services/graph-validation";
+import { classGraphFromHeaderPayload } from "./logic-graph-document";
 import { docsCodeBlock } from "../testing/code-docs-examples";
 
 type CodeDoc = { name: string; parent: string; source: string };
@@ -352,6 +355,23 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
     } finally {
       run.runtime.stop();
     }
+  });
+
+  it("reports a graph child that declares the dispatcher its Code parent has, as for a graph parent's", async () => {
+    const parent = classGraphFromHeaderPayload((await codeHeaderForSave({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy")).meta as unknown as Record<string, unknown>);
+    const child: SerializedGraph = { nodes: [node("begin", "flow.event.beginPlay")], edges: [], members: [
+      { id: "d-again", kind: "dispatcher", name: "Died", pins: DIED },
+      { id: "d-own", kind: "dispatcher", name: "Fled", pins: [] },
+    ] };
+    const parentOf = (id: string) => ({ GraphChildEnemy: "CodeEnemy", CodeEnemy: "Actor" } as Record<string, string>)[id] ?? null;
+    const graphs = { CodeEnemy: parent, GraphChildEnemy: child };
+    const diagnostics = validateSerializedGraph(child, {
+      assetGuid: "child", graphId: "child", classId: "GraphChildEnemy", parentOf, otherClassGraphs: graphs,
+      hierarchy: classHierarchyFromParentOf(parentOf), members: classMemberSymbolsFromGraphs(graphs, { parentOf }),
+    });
+    expect(diagnostics.filter((entry) => entry.code === "dispatcher.name_collision").map((entry) => [entry.severity, entry.message])).toEqual([
+      ["error", expect.stringContaining("Died")],
+    ]);
   });
 
   it("drops Code bindings when the scripts reload, while a graph's binding keeps running", async () => {
