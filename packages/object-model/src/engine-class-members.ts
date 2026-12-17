@@ -6,7 +6,7 @@
  */
 import { ENGINE_DEFAULT_ACTOR_CLASS_IDS } from "@haptic/core";
 import { ClassRegistry } from "./class-registry";
-import { isCreatableObjectChain } from "./creatable-objects";
+import { isCreatableObjectChain, receivesEngineTick } from "./creatable-objects";
 import {
   CUSTOM_EASING_CURVE_CLASS_ID, GAME_SUBSYSTEM_CLASS_ID, RICH_TEXT_2D_APPEAR_MODE_CLASS_ID, RICH_TEXT_2D_DECORATOR_CLASS_ID,
   RICH_TEXT_2D_LETTER_EFFECT_CLASS_ID, SCENE_SUBSYSTEM_CLASS_ID,
@@ -295,6 +295,23 @@ function eventMember(event: EngineScriptEvent, template: boolean, chain: readonl
   };
 }
 
+/**
+ * Event On Save Migration: a staged older save's step, run while Load Game migrates it, on the object that registered
+ * the step (Register Save Migration). Opt-in (never in a template), on the bases whose objects run their own class:
+ * Actors, components, the Game Instance, subsystems, Scene scripts and created Objects.
+ */
+const SAVE_MIGRATION_EVENT: EngineScriptEvent = {
+  name: "On Save Migration",
+  eventType: "flow.event.saveMigration",
+  exportName: "onSaveMigration",
+  params: [{ name: "fromVersion", typeId: "int", direction: "out" }],
+};
+
+/** Whether a class of `chain` can own a save migration step: its object runs its own class's events. */
+function ownsSaveMigrations(chain: readonly string[]): boolean {
+  return receivesEngineTick(chain) || isCreatableObjectChain(chain);
+}
+
 /** The sending component, the last parameter of every component event's method. */
 const COMPONENT_PARAM: CodeBaseMemberParam = { name: "component", type: "ActorComponent", source: { kind: "component" } };
 
@@ -353,7 +370,7 @@ const membersByClass = new Map<string, CodeBaseMembers>();
 
 /**
  * The members a class gets from engine base `classId` (its nearest engine ancestor, intermediate bases included):
- * one per native event, then on an Actor or Actor Component base one per component event (`COMPONENT_EVENTS`: an
+ * one per native event, then `saveMigration` where its objects can own a save migration step, then on an Actor or Actor Component base one per component event (`COMPONENT_EVENTS`: an
  * actor hears its components', a component its owner's components'), then one per overridable function. Empty for a
  * base with none (Function Libraries, Behaviour Tree composites).
  */
@@ -366,6 +383,7 @@ export function codeBaseMembersFor(classId: string): CodeBaseMembers {
   const receivesComponentEvents = chain.includes("Actor") || chain.includes("ActorComponent");
   const members = [
     ...events.map((event) => eventMember(event, !hasLifecycle || LIFECYCLE_EVENT_TYPES.has(event.eventType), chain)),
+    ...ownsSaveMigrations(chain) ? [eventMember(SAVE_MIGRATION_EVENT, false, chain)] : [],
     ...receivesComponentEvents ? COMPONENT_EVENTS.map((event) => componentEventMember(event, chain)) : [],
     ...engineClassOverridableFunctions(chain).map(functionMember),
   ];

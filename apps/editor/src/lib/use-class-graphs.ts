@@ -25,11 +25,17 @@ export function useClassHeaderGraphs(): Readonly<Record<string, SerializedGraph>
  * record, but it is shared by the caller's renders: copy it before adding to it.
  */
 export function useClassGraphs(): Readonly<Record<string, SerializedGraph>> {
+  const { assetRegistry, registryEpoch } = useRegistryState();
   const headerGraphs = useClassHeaderGraphs();
   const classDocuments = useOpenDocumentsOfKinds(CLASS_KINDS);
+  // The headers an open Code tab's header resolves against; the registry keeps the list while its catalog is unchanged.
+  const assets = useMemo(() => {
+    void registryEpoch;
+    return assetRegistry?.list() ?? [];
+  }, [assetRegistry, registryEpoch]);
   return useMemo(
-    () => withOpenClassGraphs(headerGraphs, classDocuments, classIdForGraphPath),
-    [classDocuments, headerGraphs],
+    () => withOpenClassGraphs(headerGraphs, classDocuments, classIdForGraphPath, assets),
+    [assets, classDocuments, headerGraphs],
   );
 }
 

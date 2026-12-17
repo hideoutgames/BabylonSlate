@@ -403,6 +403,11 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     commitClip(deleteTimelineEventKeys(deleteTimelineKeys(clip, refs), refs));
     setSelection(new Set());
   };
+  /** Copy, then delete as one change (one Undo step). */
+  const cutKeys = (refs: readonly TrackKeyRef[] = selectedTrackRefs()) => {
+    copyKeys(refs);
+    deleteKeys(refs);
+  };
   /** Copy and paste at the playhead in one step, without changing what Copy last stored. */
   const duplicateKeys = (refs: readonly TrackKeyRef[] = selectedTrackRefs()) => {
     const copied = copyTimelineSelectedKeys(clip, refs);
@@ -440,6 +445,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
   useKeybindCommand("timeline.previousKey", () => jumpToKey(-1), focus);
   useKeybindCommand("timeline.nextKey", () => jumpToKey(1), focus);
   useKeybindCommand("edit.delete", deleteSelection, { ...focus, enabled: () => selection.size > 0 || (rowId !== null && rowId !== TIMELINE_EVENTS_ROW_ID) });
+  useKeybindCommand("edit.cut", () => cutKeys(), { ...focus, enabled: () => selection.size > 0 });
   useKeybindCommand("edit.copy", () => copyKeys(), { ...focus, enabled: () => selection.size > 0 });
   useKeybindCommand("edit.duplicate", () => duplicateKeys(), { ...focus, enabled: () => selection.size > 0 });
   useKeybindCommand("edit.paste", pasteKeys, focus);
@@ -579,7 +585,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
       .find((value) => value !== undefined);
     const editItems: ContextMenuItem[] = [
       { type: "separator", id: "edit-separator" },
-      { id: "cut-keys", label: "Cut", icon: <ScissorsIcon />, testId: "timeline-key-menu-cut", onSelect: () => { copyKeys(targets); deleteKeys(targets); } },
+      { id: "cut-keys", label: "Cut", icon: <ScissorsIcon />, shortcut: keybinds.get("edit.cut")?.[0], testId: "timeline-key-menu-cut", onSelect: () => cutKeys(targets) },
       { id: "copy-keys", label: "Copy", icon: <CopyIcon />, shortcut: keybinds.get("edit.copy")?.[0], testId: "timeline-key-menu-copy", onSelect: () => copyKeys(targets) },
       { id: "paste-keys", label: "Paste", icon: <ClipboardPasteIcon />, shortcut: keybinds.get("edit.paste")?.[0],
         disabled: !session.readCopiedTimelineKeys(), testId: "timeline-key-menu-paste", onSelect: pasteKeys },

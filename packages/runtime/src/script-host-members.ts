@@ -309,16 +309,22 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     // A value the field cannot hold is refused at the node that set it; the field keeps its value and the graph goes on.
     setSaveField: (id, value, type, container) => {
       const service = requireSaveGameService(services);
+      // Only a value the field cannot hold is refused here; a field the Save Game does not have still ends the event.
+      const known = service.definition.fields.some((entry) => entry.id === id);
       try {
         service.setField(id, writeField(value, type, container));
       } catch (error) {
-        if (!(error instanceof SaveGameError)) throw error;
+        if (!known || !(error instanceof SaveGameError)) throw error;
         const message = `${error.message} The field keeps its value.`;
         if (services.reportScriptDiagnostic) {
           services.reportScriptDiagnostic({ severity: "error", code: "saveGame.invalid_value", category: "Save Game", message,
             location: services.locateScriptNode?.() ?? null });
         } else services.log("error", "Save Game", message);
       }
+    },
+    saveGameFieldNamed: (name) => {
+      const field = typeof name === "string" ? requireSaveGameService(services).definition.fields.find((entry) => entry.name === name) : undefined;
+      return field ? { id: field.id, type: field.type, container: field.container ?? "single" } : null;
     },
     registerSaveActor: (actor, persistentId) => {
       if (!(actor instanceof Actor) || actor.destroyed) throw new SaveGameError("invalid", "Register Save Actor requires a live actor.");

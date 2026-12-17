@@ -20,7 +20,7 @@ import {
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
-import { AssetOpenProvider, setTouchUi } from "@haptic/editor-kit";
+import { AssetOpenProvider, flushTextDrafts, setTouchUi } from "@haptic/editor-kit";
 import { defaultEngineSettings, type EngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
@@ -1385,6 +1385,28 @@ describe("Tilemap editor views", () => {
     const painted = normalizeTilemapPayload(onChange.mock.lastCall![0]);
     expect(getTile(painted, "layer-2", 0, 0)).toBe(1);
     expect(getTile(painted, "layer-1", 0, 0)).toBe(0);
+  });
+
+  it("renames a layer once when its name is committed, and Save All commits a name still being typed", async () => {
+    const onChange = vi.fn();
+    render(<TilemapHarness initial={twoLayerMap() as unknown as Record<string, unknown>} onChange={onChange} />);
+    await screen.findByTestId("tilemap-palette-tile-2");
+    fireEvent.click(screen.getByTestId("tilemap-layer-layer-2"));
+    const name = () => screen.getByTestId("property-layer-name") as HTMLInputElement;
+    const layerNames = (call: unknown[]) => normalizeTilemapPayload(call[0]).layers.map((layer) => layer.name);
+
+    fireEvent.focus(name());
+    for (const typed of ["Prop", "Pro", "Trees"]) fireEvent.change(name(), { target: { value: typed } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.blur(name());
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(layerNames(onChange.mock.lastCall!)).toEqual(["Ground", "Trees"]);
+
+    fireEvent.focus(name());
+    fireEvent.change(name(), { target: { value: "Rocks" } });
+    act(() => { flushTextDrafts(); });
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(layerNames(onChange.mock.lastCall!)).toEqual(["Ground", "Rocks"]);
   });
 
   it("re-cuts the painted cells on a new Chunk Size without moving them", () => {

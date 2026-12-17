@@ -24,3 +24,4 @@ Runs every event bound to an Event Dispatcher, in the order they were bound, the
 - **Add Node** names it after the dispatcher, such as **Call On Damaged**, and it has one input for each of the dispatcher's inputs.
 - **Out** continues once every bound event has started. Latent nodes inside them do not hold it up.
 - With nothing bound it does nothing. See [Event Dispatchers](../event-dispatchers.md#how-a-call-runs).
+- In [Code](../code.md#event-dispatchers), a dispatcher's `call(...values)` does the same.

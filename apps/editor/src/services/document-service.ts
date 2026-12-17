@@ -27,7 +27,7 @@ import {
 import type { ProjectDocument } from "@haptic/core";
 import { isExtensionGeneratedRootId, type AssetLoadScope } from "@haptic/assets";
 import { recordDocumentDirty } from "../lib/dirty-trace";
-import { documentContentIdentity } from "../lib/document-content-identity";
+import { sameDocumentContent } from "../lib/document-content-identity";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import type { EditorCameraSessionState } from "@haptic/render/editor-camera-state";
 import { EditorCameraMemory } from "../lib/editor-camera-memory";
@@ -154,21 +154,6 @@ function sameLayout(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function sameSceneContent(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true;
-  if (!left || !right || typeof left !== "object" || typeof right !== "object" || Array.isArray(left) !== Array.isArray(right)) return false;
-  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameSceneContent(a[key], b[key]));
-}
-
-/**
- * How a content update sets the dirty flag: `edit` (a forward edit) marks the
- * document dirty without hashing; `compare` (Undo, Redo, journal replay)
- * clears it when the content equals the saved content.
- */
-export type DirtyUpdate = "edit" | "compare";
-
 /** `moved`: a viewport's editor camera moved; `released`: a viewport let go of its camera (tab closed, remount). */
 export type EditorCameraActivity = "moved" | "released";
 
@@ -177,7 +162,6 @@ function editorCameraSnapshot(layout: Record<string, unknown> | undefined): Map<
 }
 
 export class DocumentService {
-  private readonly savedScenes = new WeakMap<OpenDocument, SerializedScene>();
   private readonly assetScopes = new Map<string, AssetLoadScope>();
   private readonly pendingLoads = new Map<string, Set<AbortController>>();
   private readonly identityListeners = new Set<DocumentIdentityListener>();
@@ -186,18 +170,22 @@ export class DocumentService {
   private authoringLock: DocumentAuthoringLock = Object.freeze({ readOnly: false, reason: null, revision: 0 });
   private revisionSequence = 0;
   private revisions: DocumentRevisions = initialDocumentRevisions();
-  /** Weak keys follow tab renames without retaining closed project content. */
-  private readonly savedContent = new WeakMap<OpenDocument, string>();
+  /**
+   * The content each open document's file holds (as loaded, or as last
+   * written), kept by reference. Weak keys follow tab renames without
+   * retaining closed project content.
+   */
+  private readonly savedContent = new WeakMap<OpenDocument, DocumentContent>();
 
   /**
-   * A forward edit always changes content, so it marks the document dirty
-   * without hashing it. Undo, Redo and journal replay can return to the saved
-   * content, so they compare with it (a saved Scene structurally, when known).
+   * Dirty means the content differs from what is saved, after any change:
+   * an edit, Undo, Redo or journal replay. Edits replace only what they change
+   * and share the rest with the saved content, so the comparison walks about
+   * the size of the change (`sameDocumentContent`).
    */
-  private updateDirty(doc: OpenDocument, update: DirtyUpdate, savedScene?: SerializedScene): void {
-    doc.dirty = update === "edit" || (savedScene
-      ? !sameSceneContent(savedScene, doc.content)
-      : documentContentIdentity(doc.content) !== this.savedContent.get(doc));
+  private updateDirty(doc: OpenDocument): void {
+    const saved = this.savedContent.get(doc);
+    doc.dirty = saved === undefined || !sameDocumentContent(saved, doc.content);
     if (doc.dirty) recordDocumentDirty(doc.ref.kind, doc.id);
   }
 
@@ -226,7 +214,6 @@ export class DocumentService {
     const document = this.state.openDocuments.get(id);
     if (!document || document.ref.kind !== "scene" || !document.content) throw new Error("The Simulation Scene is not open.");
     const baseline = Object.freeze({ ...document, ref: Object.freeze({ ...document.ref }) });
-    if (!document.dirty && !this.savedScenes.has(document)) this.savedScenes.set(document, document.content as SerializedScene);
     const key = Symbol("simulation-document");
     this.authoringLocks.set(key, "Read-only during Simulation Play");
     this.publishAuthoringLock();
@@ -672,8 +659,7 @@ export class DocumentService {
       const alreadyOpened = current !== undefined && current.content !== null;
       if (!alreadyOpened) {
         this.state.openDocuments.set(id, entry);
-        if (entry.ref.kind === "scene" && entry.content) this.savedScenes.set(entry, entry.content as SerializedScene);
-        this.savedContent.set(entry, documentContentIdentity(content));
+        this.savedContent.set(entry, content);
         if (!this.state.tabOrder.includes(id)) this.state.tabOrder.push(id);
         if (scope) this.assetScopes.set(id, scope);
         scopeCommitted = true;
@@ -850,11 +836,9 @@ export class DocumentService {
       id: newId,
       ref: createDocumentRef(kind, newPath, doc.content ?? undefined),
     };
-    const savedScene = this.savedScenes.get(doc);
-    if (savedScene) this.savedScenes.set(next, savedScene);
     this.state.openDocuments.set(newId, next);
-    const savedIdentity = this.savedContent.get(doc);
-    if (savedIdentity !== undefined) this.savedContent.set(next, savedIdentity);
+    const saved = this.savedContent.get(doc);
+    if (saved !== undefined) this.savedContent.set(next, saved);
     this.state.tabOrder = this.state.tabOrder.map((id) =>
       id === oldId ? newId : id,
     );
@@ -923,35 +907,46 @@ export class DocumentService {
     if (movedKind) this.advanceKinds([movedKind]);
   }
 
-  updateScene(id: string, scene: SerializedScene, update: DirtyUpdate = "edit"): void {
-    this.writeScene(id, scene, update, false);
-  }
-
-  /** Undo/Redo compares scene content to the last successful saved revision. */
-  updateSceneFromHistory(id: string, scene: SerializedScene): void {
-    this.writeScene(id, scene, "compare", true);
-  }
-
-  private writeScene(id: string, scene: SerializedScene, update: DirtyUpdate, fromHistory: boolean): void {
+  updateScene(id: string, scene: SerializedScene): void {
     this.assertAuthoringWritable();
     const doc = this.state.openDocuments.get(id);
     if (!doc || !isSceneWorkspaceKind(doc.ref.kind)) return;
     doc.content = scene;
     this.advanceKinds([doc.ref.kind]);
-    this.updateDirty(doc, update, fromHistory ? this.savedScenes.get(doc) : undefined);
+    this.updateDirty(doc);
     doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, scene);
   }
 
-  updateGraph(id: string, graph: SerializedGraph, update: DirtyUpdate = "edit"): void {
+  /**
+   * Bring an open Scene's or Scene Layer's Class and Prefab instances up to
+   * their templates (`sync`). Not an edit: the copies follow their Class, so
+   * the saved content is brought up to them too and the dirty state stays as
+   * it was. A Save writes them with the Scene's next edit; until then the file
+   * keeps older copies, which every open, Play and export refresh the same way.
+   */
+  refreshSceneInstances(id: string, sync: (scene: SerializedScene) => SerializedScene): void {
+    const doc = this.state.openDocuments.get(id);
+    if (!doc || !isSceneWorkspaceKind(doc.ref.kind) || !doc.content) return;
+    const scene = doc.content as SerializedScene;
+    const next = sync(scene);
+    if (next === scene) return;
+    const saved = this.savedContent.get(doc);
+    if (saved !== undefined) this.savedContent.set(doc, saved === scene ? next : sync(saved as SerializedScene));
+    doc.content = next;
+    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, next);
+    this.advanceKinds([doc.ref.kind]);
+  }
+
+  updateGraph(id: string, graph: SerializedGraph): void {
     this.assertAuthoringWritable();
     const doc = this.state.openDocuments.get(id);
     if (!doc || doc.ref.kind !== "graph") return;
     doc.content = graph;
     this.advanceKinds([doc.ref.kind]);
-    this.updateDirty(doc, update);
+    this.updateDirty(doc);
   }
 
-  updateAssetDocument(id: string, content: Record<string, unknown>, update: DirtyUpdate = "edit"): void {
+  updateAssetDocument(id: string, content: Record<string, unknown>): void {
     this.assertAuthoringWritable();
     const doc = this.state.openDocuments.get(id);
     if (
@@ -964,7 +959,7 @@ export class DocumentService {
     }
     doc.content = content;
     this.advanceKinds([doc.ref.kind]);
-    this.updateDirty(doc, update);
+    this.updateDirty(doc);
     // Only a plugin's Display Name, which Save writes as its header name, retitles the tab; a payload `name` never does.
     if (doc.ref.kind === "plugin-settings") doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, content);
   }
@@ -1011,12 +1006,8 @@ export class DocumentService {
     for (const snapshot of saved) {
       const doc = this.state.openDocuments.get(snapshot.id);
       if (doc && isAssetDocumentKind(doc.ref.kind) && doc.ref.path === snapshot.ref.path) {
-        if (doc.ref.kind === "scene" && snapshot.content) this.savedScenes.set(doc, snapshot.content as SerializedScene);
-        const savedIdentity = documentContentIdentity(snapshot.content);
-        this.savedContent.set(doc, savedIdentity);
-        // Content untouched since the save started needs no second hash.
-        const dirty = doc.content !== snapshot.content &&
-          documentContentIdentity(doc.content) !== savedIdentity;
+        if (snapshot.content) this.savedContent.set(doc, snapshot.content);
+        const dirty = !sameDocumentContent(snapshot.content, doc.content);
         if (doc.dirty !== dirty) changed.push(doc.ref.kind);
         doc.dirty = dirty;
       }
@@ -1029,8 +1020,7 @@ export class DocumentService {
     const doc = this.state.openDocuments.get(id);
     if (!doc || !isAssetDocumentKind(doc.ref.kind)) return;
     doc.content = content;
-    if (doc.ref.kind === "scene") this.savedScenes.set(doc, content as SerializedScene);
-    this.savedContent.set(doc, documentContentIdentity(content));
+    this.savedContent.set(doc, content);
     doc.dirty = false;
     this.advanceKinds([doc.ref.kind]);
   }
@@ -1041,7 +1031,7 @@ export class DocumentService {
     const doc = this.state.openDocuments.get(id);
     if (!doc || !isAssetDocumentKind(doc.ref.kind)) return;
     doc.content = content;
-    if (!doc.dirty) this.savedContent.set(doc, documentContentIdentity(content));
+    if (!doc.dirty) this.savedContent.set(doc, content);
     this.advanceKinds([doc.ref.kind]);
   }
 

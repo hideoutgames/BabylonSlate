@@ -7,6 +7,7 @@ import {
   type TimelinePropertyTrack,
 } from "@haptic/core";
 import { applyLiveGizmoToActor, type LiveGizmoTransform } from "./gizmo-drag-commit";
+import { authoredTimelineValue, type TimelinePropertyContext } from "./timeline-property-catalog";
 import { setTimelineKeys, withTimelineClip, type NewId } from "./timeline-track-edits";
 
 /**
@@ -97,4 +98,122 @@ export function timelineTransformEdit(
   let next = changedActors ? { ...scene, actors } : scene;
   if (keys.length) next = withTimelineClip(next, setTimelineKeys(clip, keys, options.newId));
   return { scene: next, unkeyed };
+}
+
+/** What a track's target stores on an actor, for telling whether an edit changed it. */
+function storedTarget(actor: SerializedActor, track: TimelinePropertyTrack): unknown {
+  const { target } = track;
+  switch (target.kind) {
+    case "transform":
+      return target.property === "location" ? actor.transform.position
+        : target.property === "rotation" ? actor.transform.rotation
+        : target.property === "scale" ? actor.transform.scale : undefined;
+    case "visible": return [actor.visible, actor.visibility];
+    case "variable": return actor.properties?.[target.property];
+    default: return actor.components.find((entry) => entry.id === target.componentId)?.properties[target.property];
+  }
+}
+
+/** `actor` with what `track` drives taken from `from`: the authored value an edit must not overwrite. */
+function withStoredTarget(actor: SerializedActor, from: SerializedActor, track: TimelinePropertyTrack): SerializedActor {
+  const { target } = track;
+  switch (target.kind) {
+    case "transform": {
+      const transform = { ...actor.transform };
+      if (target.property === "location") transform.position = from.transform.position;
+      else if (target.property === "rotation") transform.rotation = from.transform.rotation;
+      else if (target.property === "scale") transform.scale = from.transform.scale;
+      return { ...actor, transform };
+    }
+    case "visible": {
+      const next = { ...actor, visible: from.visible };
+      if (from.visibility === undefined) delete next.visibility; else next.visibility = from.visibility;
+      return next;
+    }
+    case "variable": {
+      const properties = { ...actor.properties };
+      if (from.properties && Object.hasOwn(from.properties, target.property)) properties[target.property] = from.properties[target.property];
+      else delete properties[target.property];
+      return { ...actor, properties };
+    }
+    default: {
+      const source = from.components.find((entry) => entry.id === target.componentId);
+      return { ...actor, components: actor.components.map((component) => {
+        if (component.id !== target.componentId) return component;
+        const properties = { ...component.properties };
+        if (source && Object.hasOwn(source.properties, target.property)) properties[target.property] = source.properties[target.property];
+        else delete properties[target.property];
+        return { ...component, properties };
+      }) };
+    }
+  }
+}
+
+/**
+ * An actor Inspector edit in Timeline mode. The Inspector shows `shown` (the
+ * clip at the playhead with the unkeyed values) and `edited` is that scene with
+ * the edit. Properties the clip does not animate edit `authored` as in Design
+ * mode. Animated Location, Rotation and Scale go through `timelineTransformEdit`
+ * as a gizmo move to the edited transform does (a key with Auto Key, else an
+ * unkeyed value); other animated properties (Visible, Class variables and
+ * component properties) set a key at the playhead, as the Timeline
+ * Inspector's values do, and drop that track's unkeyed value.
+ */
+export function timelineInspectorEdit(
+  authored: SerializedScene,
+  shown: SerializedScene,
+  edited: SerializedScene,
+  clip: SerializedTimelineClip,
+  time: number,
+  options: {
+    autoKey: boolean;
+    unkeyed: ReadonlyMap<string, unknown>;
+    newId: NewId;
+    context: TimelinePropertyContext;
+  },
+): TimelineTransformEdit & { keyed: ReadonlySet<string> } {
+  const authoredById = new Map(authored.actors.map((actor) => [actor.id, actor]));
+  const shownById = new Map(shown.actors.map((actor) => [actor.id, actor]));
+  const tracksOf = new Map(clip.objects.map((object) => [object.actorId, object.tracks.filter((track) => !track.muted)]));
+  const keys: Array<{ trackId: string; time: number; value: unknown }> = [];
+  const lives: LiveGizmoTransform[] = [];
+  const actors = edited.actors.map((actor) => {
+    const tracks = tracksOf.get(actor.id);
+    const before = authoredById.get(actor.id);
+    const seen = shownById.get(actor.id);
+    if (!tracks?.length || !before || !seen) return actor;
+    let next = actor;
+    let moved = false;
+    for (const track of tracks) {
+      const changed = JSON.stringify(storedTarget(actor, track)) !== JSON.stringify(storedTarget(seen, track));
+      next = withStoredTarget(next, before, track);
+      if (!changed) continue;
+      if (track.target.kind === "transform") moved = true;
+      else keys.push({ trackId: track.id, time, value: authoredTimelineValue(actor, track.target, track.valueType, options.context) });
+    }
+    if (moved) lives.push({ actorId: actor.id, position: actor.transform.position, rotation: actor.transform.rotation, scale: actor.transform.scale });
+    return next;
+  });
+  let scene: SerializedScene = { ...edited, actors };
+  let keyedClip = clip;
+  if (keys.length) {
+    keyedClip = setTimelineKeys(clip, keys, options.newId);
+    scene = withTimelineClip(scene, keyedClip);
+  }
+  const keyed = new Set(keys.map((entry) => entry.trackId));
+  const unkeyed = new Map([...options.unkeyed].filter(([trackId]) => !keyed.has(trackId)));
+  const moved = lives.length ? timelineTransformEdit(scene, keyedClip, time, lives, { ...options, unkeyed }) : { scene, unkeyed: new Map<string, unknown>() };
+  return { scene: sameDocument(moved.scene, authored) ? authored : moved.scene, unkeyed: moved.unkeyed, keyed };
+}
+
+/** Whether an edit left the document as it was: only unkeyed values changed. */
+function sameDocument(next: SerializedScene, authored: SerializedScene): boolean {
+  if (next === authored) return true;
+  const { actors, timelineClips, ...rest } = next;
+  const { actors: authoredActors, timelineClips: authoredClips, ...authoredRest } = authored;
+  return actors.length === authoredActors.length
+    && actors.every((actor, index) => actor === authoredActors[index] || JSON.stringify(actor) === JSON.stringify(authoredActors[index]))
+    && (timelineClips === authoredClips || JSON.stringify(timelineClips) === JSON.stringify(authoredClips))
+    && Object.keys(rest).length === Object.keys(authoredRest).length
+    && Object.entries(rest).every(([name, value]) => value === (authoredRest as Record<string, unknown>)[name]);
 }

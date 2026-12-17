@@ -21,6 +21,7 @@ import {
   DEFAULT_EDIT_BYTE_BUDGET,
   EditSession,
   serializeJournalLine,
+  SetAssetDocumentCommand,
   SetSceneNameCommand,
 } from "@haptic/edit";
 import { FakeLockProvider } from "@haptic/source-control";
@@ -178,6 +179,28 @@ describe("DocumentEditingService", () => {
     expect(documents.getDocument(id)!.content).toEqual(painted);
   });
 
+  it("keeps a Tilemap field drag without a host merge key as one Undo step, and another field apart", async () => {
+    const { documents, editSession, editing, open } = createEditing();
+    const ref: DocumentRef = { kind: "tilemap", path: "assets/Level.tilemap.hasset", label: "Level" };
+    const id = await open(ref, {
+      tilesets: [], tileWidth: 16, tileHeight: 16, width: 8, height: 4, chunkSize: 4,
+      layers: [{ id: "layer-1", name: "Ground", visible: true, collision: true, sortingLayer: "Default", orderInLayer: 0, parallax: { x: 1, y: 1 }, chunks: [] }],
+    });
+    const withLayer = (patch: Record<string, unknown>) => {
+      const map = documents.getDocument(id)!.content as { layers: Array<Record<string, unknown>> };
+      return { ...map, layers: [{ ...map.layers[0], ...patch }] };
+    };
+    for (let order = 1; order <= 20; order++) await editing.applyAssetDocumentChange(id, withLayer({ orderInLayer: order }));
+    expect(editSession.getStack(id).undoDepth).toBe(1);
+    await editing.applyAssetDocumentChange(id, withLayer({ visible: false }));
+    expect(editSession.getStack(id).undoDepth).toBe(2);
+
+    editing.stepHistory("undo", id);
+    editing.stepHistory("undo", id);
+    expect((documents.getDocument(id)!.content as { layers: Array<{ orderInLayer: number }> }).layers[0]!.orderInLayer).toBe(0);
+    expect(documents.getDocument(id)!.dirty).toBe(false);
+  });
+
   it("keeps a pin default scrub on several selected nodes as one Undo step", async () => {
     const { documents, editSession, editing, open } = createEditing();
     const node = (id: string, a: number) => ({ id, type: "math.add", position: { x: 0, y: 0 }, data: { "default:a": a } });
@@ -330,10 +353,10 @@ describe("DocumentEditingService", () => {
   });
 
   it.each([
-    { scene: "a writable Scene", path: "assets/Level.hasset", teammateLock: false, saved: true },
-    { scene: "a read-only plugin Scene", path: "plugins/Locked/Level.hasset", teammateLock: false, saved: false },
-    { scene: "a Scene a teammate locked", path: "assets/Level.hasset", teammateLock: true, saved: false },
-  ])("leaves only $scene for Save after the open-time prefab sync updates its instance", async ({ path, teammateLock, saved }) => {
+    { scene: "a writable Scene", path: "assets/Level.hasset", teammateLock: false },
+    { scene: "a read-only plugin Scene", path: "plugins/Locked/Level.hasset", teammateLock: false },
+    { scene: "a Scene a teammate locked", path: "assets/Level.hasset", teammateLock: true },
+  ])("refreshes the instances of $scene as it opens without leaving it for Save or taking its lock", async ({ path, teammateLock }) => {
     const fake = new FakeLockProvider();
     if (teammateLock) fake.addTheirs(path, "Teammate");
     const sourceControl = new SourceControlService();
@@ -353,14 +376,15 @@ describe("DocumentEditingService", () => {
       const sceneId = await open({ kind: "scene", path, label: "Level" }, { ...createDefaultScene("2d"), actors: [instance] });
       sourceControl.onOpenDocument(path);
 
-      await editing.syncPrefabInstances({ quiet: true, documentIds: [sceneId] });
+      await editing.syncPrefabInstances({ documentIds: [sceneId] });
       const synced = documents.getDocument(sceneId)!;
       expect((synced.content as SerializedScene).actors[0]!.components.map((component) => component.sourceId))
         .toEqual([sprite.id]);
-      expect(synced.dirty).toBe(saved);
-      expect(saves).toHaveBeenCalledTimes(saved ? 1 : 0);
-      // Like an edit, the sync takes the writable Scene's lock before Auto-Save writes it.
-      await vi.waitFor(() => expect(sourceControl.lockStateForPath(path)).toBe(saved ? "mine" : teammateLock ? "theirs" : null));
+      // Not an edit: nothing to save, and no lock taken.
+      expect(synced.dirty).toBe(false);
+      expect(saves).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sourceControl.lockStateForPath(path)).toBe(teammateLock ? "theirs" : null);
     } finally { sourceControl.dispose(); }
   });
 
@@ -393,7 +417,7 @@ describe("DocumentEditingService", () => {
     const opened = documents.getDocument(sceneId)!.content;
     saves.mockClear();
 
-    await editing.syncPrefabInstances({ quiet: true, documentIds: [sceneId] });
+    await editing.syncPrefabInstances({ documentIds: [sceneId] });
 
     expect(documents.getDocument(sceneId)!.content).toBe(opened);
     expect(editSession.getStack(sceneId).canUndo).toBe(true);
@@ -423,7 +447,7 @@ describe("DocumentEditingService", () => {
       };
     };
 
-    it("rescales a Class's copies, and a subclass's that inherits it, as one Undo step of the Scene; Class Undo and Redo follow", async () => {
+    it("rescales a Class's copies, and a subclass's that inherits it, without an Undo step of the Scene; Class Undo and Redo follow", async () => {
       const { documents, editSession, editing, open, project } = createEditing();
       const base: SerializedGraph = { nodes: [], edges: [], components: [box] };
       registry(project, [
@@ -435,7 +459,7 @@ describe("DocumentEditingService", () => {
 
       expect(await editing.applyGraphChange(baseId, { ...base, actorDefaults: { rootScale: [2, 2, 2] } })).toBe(true);
       expect(rows(documents)).toEqual([["crate", 2, 2], ["big", 2, 2]]);
-      expect(editSession.getStack(SCENE_ID).undoDepth).toBe(1);
+      expect(editSession.getStack(SCENE_ID).undoDepth).toBe(0);
 
       editing.stepHistory("undo", baseId);
       await vi.waitFor(() => expect(rows(documents)).toEqual([["crate", 1, 1], ["big", 1, 1]]));
@@ -490,11 +514,11 @@ describe("DocumentEditingService", () => {
       return assets;
     };
 
-    it("follows the Class's component edits, keeping instance overrides, as one Undo step of the layer", async () => {
-      const { documents, editSession, editing, open } = createEditing();
+    it("follows the Class's component edits, keeping instance overrides, with no Undo step or unsaved change in the layer", async () => {
+      const { documents, editSession, editing, open, journaled } = createEditing();
       const classId = await open(classRef, graph([panel]));
       await open(layerRef, layerWith(placed()));
-      const opened = structuredClone(instanceRows(documents));
+      const opened = structuredClone(documents.getDocument(LAYER_ID)!.content);
 
       expect(await editing.applyGraphChange(classId, graph([{ ...panel, properties: { marginLeft: 0.25, marginRight: 0.2 } }, label]))).toBe(true);
 
@@ -504,10 +528,39 @@ describe("DocumentEditingService", () => {
       ]);
       // The new row hangs under the instance's own panel row.
       expect(instanceRows(documents)[1]!.parentId).toBe("bar-2DPanelComponent-1");
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(0);
+      expect((await journaled()).map((line) => line.docId)).toEqual([classId]);
+
+      // Undo in the Class leaves the layer as it was: same content, clean, no history.
+      editing.stepHistory("undo", classId);
+      await vi.waitFor(() => expect(documents.getDocument(LAYER_ID)!.content).toEqual(opened));
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(0);
+    });
+
+    it("keeps a layer's own edits, history and saved point through a Class edit and its Undo", async () => {
+      const { documents, editSession, editing, open } = createEditing();
+      const classId = await open(classRef, graph([panel]));
+      await open(layerRef, layerWith(placed()));
+      const saved = documents.getDocument(LAYER_ID)!.content as SerializedScene;
+      await editing.applySceneChange(LAYER_ID, { ...saved, actors: saved.actors.map((actor) => ({ ...actor, name: "Renamed" })) });
+
+      await editing.applyGraphChange(classId, graph([panel, label]));
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]);
       expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
       expect(editSession.getStack(LAYER_ID).undoDepth).toBe(1);
+
+      editing.stepHistory("undo", classId);
+      await vi.waitFor(() => expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel"]));
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(1);
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
+
+      // Back at the saved point with the Class's row still synced: the layer is clean.
+      await editing.applyGraphChange(classId, graph([panel, label]));
       editing.stepHistory("undo", LAYER_ID);
-      expect(instanceRows(documents)).toEqual(opened);
+      expect((documents.getDocument(LAYER_ID)!.content as SerializedScene).actors[0]!.name).toBe(saved.actors[0]!.name);
+      expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]);
       expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
     });
 
@@ -523,33 +576,43 @@ describe("DocumentEditingService", () => {
       await vi.waitFor(() => expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]));
     });
 
-    it("syncs a Scene Layer as it opens, leaving another open document's history alone", async () => {
-      const { documents, editSession, editing, open } = createEditing();
+    it("syncs a Scene Layer as it opens, clean and with no history, leaving another open document's history alone", async () => {
+      const { documents, editSession, editing, open, journaled } = createEditing();
       await open(classRef, graph([panel]));
       // Saved before the Class's left margin changed to 0.1.
       const sceneId = await open(SCENE_REF, { ...createDefaultScene("2d"), actors: [placed(0.05)] });
       await editing.applySceneChange(sceneId, { ...(documents.getDocument(sceneId)!.content as SerializedScene), name: "Edited" });
       await open(layerRef, layerWith(placed(0.05)));
 
-      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+      const journalBefore = (await journaled()).length;
+      await editing.syncPrefabInstances({ documentIds: [LAYER_ID] });
 
       expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]);
-      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
+      // The stale copies are refreshed in memory, not edited: nothing to save or undo, nothing journalled.
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
       expect(editSession.getStack(LAYER_ID).canUndo).toBe(false);
+      expect(await journaled()).toHaveLength(journalBefore);
       expect(instanceRows(documents, sceneId)[0]!.properties.marginLeft).toBe(0.05);
       expect(editSession.getStack(sceneId).undoDepth).toBe(1);
+
+      // An edit of the layer saves the refreshed copies with it; Undo returns it to clean.
+      const synced = documents.getDocument(LAYER_ID)!.content as SerializedScene;
+      await editing.applySceneChange(LAYER_ID, { ...synced, actors: synced.actors.map((actor) => ({ ...actor, name: "Renamed" })) });
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
+      editing.stepHistory("undo", LAYER_ID);
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
     });
 
-    it("adopts a hand-built instance's copies of the Class rows as the layer opens, leaving it dirty with no history", async () => {
+    it("adopts a hand-built instance's copies of the Class rows as the layer opens, leaving it clean with no history", async () => {
       const { documents, editSession, editing, open } = createEditing();
       await open(classRef, graph([panel, label]));
       const copied = { ...createActor("bar", "Health Bar", { classId: classIdForGraphPath(classPath) }), components: [structuredClone(panel), structuredClone(label)] };
       await open(layerRef, layerWith(copied));
 
-      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+      await editing.syncPrefabInstances({ documentIds: [LAYER_ID] });
 
       expect(instanceRows(documents).map((row) => [row.id, row.sourceId, row.parentId])).toEqual([["panel", "panel", null], ["label", "label", "panel"]]);
-      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(true);
+      expect(documents.getDocument(LAYER_ID)!.dirty).toBe(false);
       expect(editSession.getStack(LAYER_ID).canUndo).toBe(false);
     });
 
@@ -588,7 +651,7 @@ describe("DocumentEditingService", () => {
       const frame = { ...createActor("frame", "Frame", { classId: classIdForGraphPath(rootPath) }), components: [] };
       const card = { ...createActor("card", "Card", { classId: classIdForGraphPath(classPath) }), parentId: "frame", components: [] };
       await open(layerRef, { ...createDefaultSceneLayer(), actors: [frame, card] });
-      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+      await editing.syncPrefabInstances({ documentIds: [LAYER_ID] });
       const rows = () => (documents.getDocument(LAYER_ID)!.content as SerializedScene).actors
         .map((actor) => [actor.id, actor.components.map((row) => [row.sourceId, row.properties])]);
       expect(rows()).toEqual([
@@ -604,7 +667,7 @@ describe("DocumentEditingService", () => {
         ["frame", [["panel", { marginLeft: 0.2, marginRight: 0.25 }], ["label", { text: "HP" }]]],
         ["card", [["panel", { marginLeft: 0.3, marginRight: 0.25 }], ["label", { text: "HP" }]]],
       ]);
-      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(1);
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(0);
 
       editing.stepHistory("undo", rootId);
       await vi.waitFor(() => expect(rows()).toEqual([
@@ -636,7 +699,7 @@ describe("DocumentEditingService", () => {
       const own: SerializedComponent = { id: "own", classId: "2DTextComponent", properties: { text: "Mine" }, parentId: null };
       await open(layerRef, layerWith({ ...placed(), components: [...placed().components, own] }));
       const rootId = await open(rootRef, graph([panel]));
-      await editing.syncPrefabInstances({ quiet: true, documentIds: [LAYER_ID] });
+      await editing.syncPrefabInstances({ documentIds: [LAYER_ID] });
       expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", undefined]);
 
       await editing.applyGraphChange(rootId, graph([]));
@@ -665,7 +728,7 @@ describe("DocumentEditingService", () => {
       expect(rowsOf(documents)).toEqual([["panel", { marginLeft: 0.1, marginRight: 0.4 }]]);
     });
 
-    it("follows a closed Class changed on disk as one Undo step of the layer, and leaves an open Class to its own reload", async () => {
+    it("follows a closed Class changed on disk with no Undo step of the layer, and leaves an open Class to its own reload", async () => {
       const { documents, editSession, editing, open, project } = createEditing();
       const headers = withClassHeaders(project, [{ path: classPath, parentClass: "SceneLayerActor", components: [panel] }]);
       await open(layerRef, layerWith(placed()));
@@ -676,7 +739,7 @@ describe("DocumentEditingService", () => {
       headers[0]!.header.payload = classHeaderMeta({ components: [panel, label] });
       await editing.syncAfterFilesChanged([classPath, "assets/Other.scene.hasset"]);
       expect(rowsOf(documents).map(([sourceId]) => sourceId)).toEqual(["panel", "label"]);
-      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(1);
+      expect(editSession.getStack(LAYER_ID).undoDepth).toBe(0);
 
       // An open Class tab stays the template until its own reload.
       await open(classRef, graph([panel, label]));
@@ -818,6 +881,26 @@ describe("DocumentEditingService", () => {
       expect(await editing.replayRecoveryJournal({ replaceChanged: true })).toEqual({ outcome: "recovered" });
       expect((documents.getDocument(SCENE_ID)!.content as SerializedScene).name).toBe(saved.name);
       expect(await readJournalLines(derived, "project-guid")).toEqual([]);
+    });
+
+    it("drops, once Recover ran, the sealed edits of a document deleted before the project opened", async () => {
+      const { documents, editing, derived, line, journaled } = await sealedRename();
+      const goneId = "material:assets/Gone.material.hasset";
+      const gone = serializeJournalLine({
+        v: 1, docId: goneId, at: "2026-10-11T10:00:00Z",
+        command: commandToJournalPayload(new SetAssetDocumentCommand({ name: "Gone", a: 1 }, { name: "Gone", a: 2 })),
+      });
+      await appendJournalLines(derived, "project-guid", [gone]);
+      // Reopened: everything is sealed again, the deleted Material's record with Main's.
+      await sealJournalForRecovery(derived, "project-guid");
+      editing.noteRecoveryBase([line, gone]);
+
+      expect(await editing.replayRecoveryJournal()).toEqual({ outcome: "recovered" });
+      expect((documents.getDocument(SCENE_ID)!.content as SerializedScene).name).toBe("Recovered");
+      expect(documents.getDocument(goneId)).toBeUndefined();
+      // The sealed records are gone, the deleted Material's with them: Main's checkpoint stands for its edit.
+      expect(await readJournalLines(derived, "project-guid")).toEqual([]);
+      expect((await journaled()).at(-1)).toEqual({ docId: SCENE_ID, type: "document.checkpoint" });
     });
   });
 

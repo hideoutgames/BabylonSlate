@@ -35,3 +35,4 @@ Runs when a chosen Input Action starts, stays held or is released.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
 - A tap that starts and ends between two ticks runs both **Started** and **Released**.
 - To read whether the action is held from another event or a function, use [Is Input Action Held](is-input-action-held.md).
+- In a [Code](../code.md) class, `Engine.Input.bindAction` runs handlers at the same moments ([Input in code](../code.md#input-in-code)).

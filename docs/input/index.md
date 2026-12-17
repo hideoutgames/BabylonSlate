@@ -58,6 +58,10 @@ Input events work in the event graphs of classes that tick, such as Actors. They
 
 To read an input from anywhere else, such as [Event Tick](../scripting/class/event-tick.md) or a function, poll it: [Is Input Action Held](../scripting/class/is-input-action-held.md) returns whether an action is held, and [Get Input Axis Value](../scripting/class/get-input-axis-value.md) returns an axis's value. Both read the input the events run with in the same tick, so a polled action is held from the tick **Started** runs until the tick **Released** runs, and both read nothing while the game is paused for an object that does not tick on pause.
 
+## Respond to input in code
+
+A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `Engine.Input.bindAction` or `bindAxis`, whose `started`, `held` and `released` handlers run exactly when the event's pins would, and reads any input with `Engine.Input.getActionValue`, `getAxisValue` and `isKeyDown`. Any key, gamepad and touch events bind the same way. See [Input in code](../scripting/code.md#input-in-code).
+
 ## More input nodes
 
 | Node | Use |

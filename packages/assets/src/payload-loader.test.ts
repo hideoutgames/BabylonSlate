@@ -205,7 +205,7 @@ describe("bounded catalog and payload loading", () => {
     expect(reads).toHaveBeenCalledTimes(1);
     view.setUint32(8, 100, true);
     await storage.writeBinary("assets/bad.hasset", bytes);
-    await expect(readAssetCatalog(storage, "assets/bad.hasset")).rejects.toThrow("Truncated");
+    await expect(readAssetCatalog(storage, "assets/bad.hasset")).rejects.toThrow("Cannot read assets/bad.hasset: the file ends inside its header");
   });
 
   it("rejects an old snapshot after a same-size save and resolves a fresh snapshot for retry", async () => {
@@ -258,7 +258,7 @@ describe("bounded catalog and payload loading", () => {
     const loader = new AccountedPayloadLoader(storage);
     const invalid = { ...catalog.chunks[0]!, locator: { inline: { offset: locator.totalSize, length: 1 } } };
     for (let index = 0; index < 130; index += 1) {
-      await expect(loader.loadChunk(locator, invalid)).rejects.toThrow("Invalid bounds");
+      await expect(loader.loadChunk(locator, invalid)).rejects.toThrow("Cannot read assets/inline.hasset: chunk source lies outside the file, which may be cut short");
     }
     const snapshot = loader.snapshot();
     expect(snapshot).toMatchObject({ requests: 130, failed: 130, succeeded: 0, pending: 0, accountedPayloadBytes: 0 });

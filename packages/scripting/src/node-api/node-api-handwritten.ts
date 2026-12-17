@@ -3,6 +3,7 @@
  * node function (`function (ctx, …)` over `ctx` members only), and listed with the rest.
  */
 import type { NodeApiFunction } from "./node-api-build";
+import { NODE_API_INPUT } from "./node-api-input";
 
 /** The callee of `loadAsset`, as code writes it. */
 export const LOAD_ASSET_CALL = "Engine.Assets.loadAsset";
@@ -129,7 +130,139 @@ const GLOBAL_EVENT_BIND_SOURCE = `(() => {${GLOBAL_EVENT_PRELUDE}
   };
 })()`;
 
+/**
+ * What an interface's name is in Code (the compiler's `codeInterfaceValueSource`): its asset guid, and each function by
+ * its camelCase name with its name, its inputs' names in order and its outputs (camelCase field, pin name, default).
+ */
+const INTERFACE_PRELUDE = `
+  const fail = (fn, message) => { throw new Error("Engine.Interfaces." + fn + ": " + message + "."); };
+  const interfaceOf = (fn, iface) => {
+    if (!iface || typeof iface !== "object" || typeof iface.guid !== "string" || !iface.methods) fail(fn, "the second argument is not a Script Interface; write its name, such as Interactable");
+    return iface;
+  };`;
+
+/**
+ * `Engine.Interfaces.call(target, iface, method, ...args)`: Call Interface <Function> on `target`, as the node does:
+ * the arguments are the function's inputs in order; a target that does not implement it (or none) runs nothing and its
+ * outputs read their defaults. Returns nothing, the one output's value, or an object of the outputs by camelCase name.
+ */
+const INTERFACE_CALL_SOURCE = `(() => {${INTERFACE_PRELUDE}
+  return function (ctx, target, iface, method, ...args) {
+    const known = interfaceOf("call", iface);
+    const fn = typeof method === "string" && Object.prototype.hasOwnProperty.call(known.methods, method) ? known.methods[method] : undefined;
+    if (!fn) fail("call", known.name + " has no function " + String(method));
+    const inputs = {};
+    fn.inputs.forEach((name, index) => { inputs[name] = args[index]; });
+    const outputs = ctx.callInterface(target ?? null, known.guid, fn.name, inputs) ?? {};
+    const read = (output) => outputs[output.output] === undefined ? output.fallback() : outputs[output.output];
+    if (fn.outputs.length === 0) return undefined;
+    if (fn.outputs.length === 1) return read(fn.outputs[0]);
+    const result = {};
+    for (const output of fn.outputs) result[output.field] = read(output);
+    return result;
+  };
+})()`;
+
+/**
+ * `Engine.Interfaces.implements(target, iface)`: whether `target`'s class implements the interface (its own or a parent's
+ * Interfaces, or a Code class's `implements`); false for none and for a destroyed object, as Cast To fails on one.
+ */
+const INTERFACE_IMPLEMENTS_SOURCE = `(() => {${INTERFACE_PRELUDE}
+  return function (ctx, target, iface) {
+    const known = interfaceOf("implements", iface);
+    if (!target || typeof target !== "object" || target.destroyed === true) return false;
+    return Array.isArray(target.implementedInterfaces) && target.implementedInterfaces.includes(known.guid);
+  };
+})()`;
+
+/**
+ * `Engine.Subsystems.get(classValue)`: Get <Subsystem> for the class passed (a class value or a class pin's value), as
+ * the node: the live Game or Scene Subsystem of that class or a subclass, or null.
+ */
+const SUBSYSTEM_GET_SOURCE = "function (ctx, classValue) { return ctx.getSubsystem(classValue); }";
+
+/** A class value: a project class by name (its constructor's type) or any class pin value (`code-api-class-generics`). */
+const CLASS_GENERIC = "C extends Class | (abstract new (...args: any) => any) = Class";
+const INSTANCE_OF = "(C extends abstract new (...args: any) => infer I ? I : any)";
+
+/**
+ * The Save Game field functions: the field named `field` in the default Save Game (as its Get and Set Save nodes are
+ * set up for it: permanent id, type and container), else `field` taken as a permanent id (a field the Save Game no
+ * longer has, inside a migration), passed to the context member the node calls, so values are checked, converted and
+ * refused (`Unknown save field: …`) as the node's are.
+ */
+const SAVE_FIELD_PRELUDE = `
+  const fieldOf = (ctx, field) => ctx.saveGameFieldNamed(field) ?? { id: String(field), type: "string", container: "single" };`;
+
+const GET_SAVE_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field) {
+    const found = fieldOf(ctx, field);
+    return ctx.getSaveField(found.id, found.type, found.container);
+  };
+})()`;
+
+const SET_SAVE_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field, value) {
+    const found = fieldOf(ctx, field);
+    ctx.setSaveField(found.id, value, found.type, found.container);
+  };
+})()`;
+
+const GET_MIGRATION_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field) {
+    const found = fieldOf(ctx, field);
+    return ctx.getSaveMigrationField(found.id, found.type, found.container);
+  };
+})()`;
+
+const SET_MIGRATION_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
+  return function (ctx, field, value) {
+    const found = fieldOf(ctx, field);
+    ctx.setSaveMigrationField(found.id, value, found.type, found.container);
+  };
+})()`;
+
+/** The hand-written function a node set up in its properties is replaced by, by node id: what its exclusion names. */
+export const NODE_API_HANDWRITTEN_FOR: Readonly<Record<string, string>> = {
+  "saveGame.getField": "Engine.SaveGame.getSaveField",
+  "saveGame.setField": "Engine.SaveGame.setSaveField",
+  "saveGame.migrationGetField": "Engine.SaveGame.getMigrationField",
+  "saveGame.migrationSetField": "Engine.SaveGame.setMigrationField",
+};
+
+/** A Save Game field function, by its node's title. */
+function saveFieldFunction(name: string, title: string, write: boolean, source: string, description: string): NodeApiFunction {
+  const graphNodes = Object.entries(NODE_API_HANDWRITTEN_FOR).flatMap(([node, call]) => call === `Engine.SaveGame.${name}` ? [node] : []);
+  return {
+    id: `handwritten:Engine.SaveGame.${name}`,
+    title,
+    namespace: "SaveGame",
+    name,
+    params: [
+      { name: "field", type: "String", optional: false },
+      ...(write ? [{ name: "value", type: "any", optional: false }] : []),
+    ],
+    returns: write ? "void" : "T",
+    fields: [],
+    description,
+    async: false,
+    source,
+    usesContext: true,
+    handWritten: true,
+    graphNodes,
+    declaration: write ? `${name}(field: string, value: unknown): void;` : `${name}<T = unknown>(field: string): T;`,
+  };
+}
+
 export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
+  saveFieldFunction("getSaveField", "Get Save Field", false, GET_SAVE_FIELD_SOURCE,
+    "The value of the default Save Game's field with this name, as its Get Save node reads it."),
+  saveFieldFunction("setSaveField", "Set Save Field", true, SET_SAVE_FIELD_SOURCE,
+    "Sets the default Save Game's field with this name, as its Set Save node does."),
+  saveFieldFunction("getMigrationField", "Get Migration Field", false, GET_MIGRATION_FIELD_SOURCE,
+    "Inside saveMigration: the staged save's field with this name, or with this permanent ID for a removed field."),
+  saveFieldFunction("setMigrationField", "Set Migration Field", true, SET_MIGRATION_FIELD_SOURCE,
+    "Inside saveMigration: sets the staged save's field with this name, or with this permanent ID."),
   {
     id: "handwritten:Engine.Assets.loadAsset",
     title: "Load Asset",
@@ -165,6 +298,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     source: GLOBAL_EVENT_CALL_SOURCE,
     usesContext: true,
     handWritten: true,
+    graphNodes: ["globalEvent.call"],
     hiddenParams: 2,
     declaration: "call<TFields = Record<string, unknown>>(reference: string, fields?: TFields): void;",
   },
@@ -184,8 +318,66 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     source: GLOBAL_EVENT_BIND_SOURCE,
     usesContext: true,
     handWritten: true,
+    graphNodes: ["globalEvent.event"],
     hiddenParams: 2,
     passesScope: true,
     declaration: "bind<TFields = Record<string, unknown>>(reference: string, handler: (fields: TFields) => void): () => void;",
   },
+  {
+    id: "handwritten:Engine.Interfaces.call",
+    title: "Call Interface",
+    namespace: "Interfaces",
+    name: "call",
+    params: [
+      { name: "target", type: "Object", optional: false },
+      { name: "iface", type: "any", optional: false },
+      { name: "method", type: "String", optional: false },
+      { name: "...args", type: "any", optional: false },
+    ],
+    returns: "any",
+    fields: [],
+    description: "Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults.",
+    async: false,
+    source: INTERFACE_CALL_SOURCE,
+    usesContext: true,
+    handWritten: true,
+    graphNodes: ["interface.call"],
+    rest: true,
+    declaration: "call<I, K extends keyof I & string>(target: any, iface: HapticInterface<I>, method: K, ...args: I[K] extends (...args: infer A) => any ? A : never): I[K] extends (...args: any) => infer R ? R : never;",
+  },
+  {
+    id: "handwritten:Engine.Interfaces.implements",
+    title: "Implements Interface",
+    namespace: "Interfaces",
+    name: "implements",
+    params: [
+      { name: "target", type: "Object", optional: false },
+      { name: "iface", type: "any", optional: false },
+    ],
+    returns: "Bool",
+    fields: [],
+    description: "Whether an object's class implements a Script Interface.",
+    async: false,
+    source: INTERFACE_IMPLEMENTS_SOURCE,
+    usesContext: false,
+    handWritten: true,
+    declaration: "implements<I>(target: any, iface: HapticInterface<I>): boolean;",
+  },
+  {
+    id: "handwritten:Engine.Subsystems.get",
+    title: "Get Subsystem",
+    namespace: "Subsystems",
+    name: "get",
+    params: [{ name: "classValue", type: "Class", optional: false }],
+    returns: "Object",
+    fields: [],
+    description: "The Game or Scene Subsystem of a class, as Get <Subsystem> gives it, or null.",
+    async: false,
+    source: SUBSYSTEM_GET_SOURCE,
+    usesContext: true,
+    handWritten: true,
+    graphNodes: ["subsystem.get"],
+    declaration: `get<${CLASS_GENERIC}>(classValue: C): ${INSTANCE_OF} | null;`,
+  },
+  ...NODE_API_INPUT,
 ];

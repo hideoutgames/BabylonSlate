@@ -103,6 +103,8 @@ export interface AssetDependencyContext {
   dependencies?: readonly string[];
   parentClass?: string | null;
   classes?: readonly AssetDependencyClass[];
+  /** The project's Script Interfaces, which a Code class names by their names (`implements Interactable`). */
+  scriptInterfaces?: ReadonlyArray<{ guid: string; name: string }>;
   definitionFields?: DataDefinitionFieldsResolver;
   /** Authoring hosts supply their node catalog; no scripting dependency enters assets. */
   graphPins?: (type: string, properties: Record<string, unknown>) => readonly AssetDependencyPin[] | undefined;
@@ -407,6 +409,20 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
     }
   };
+  // A Timeline key sets its asset while the clip plays, so it loads with its owner (a muted track sets nothing).
+  const timelineTracks = (tracks: unknown): void => {
+    for (const track of rows(tracks)) {
+      if (track.valueType !== "asset") continue;
+      for (const key of rows(track.keys)) add(key.Value, track.muted !== true);
+    }
+  };
+  // An event key's values follow the types of its track's inputs, as a Call's pin literals do.
+  const timelineEventTracks = (tracks: unknown): void => {
+    for (const track of rows(tracks)) {
+      const inputs = rows(track.inputs);
+      for (const key of rows(track.keys)) for (const input of inputs) memberValue(input, row(key.values)[String(input.name)], true);
+    }
+  };
   const graph = (input: unknown): void => {
     const source = row(input);
     const serialized = source as unknown as SerializedGraph;
@@ -611,15 +627,23 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       switcherEntries(row(actor.properties));
       components(actor.components);
     }
-    // A clip's Timeline Asset ships with the game but loads nothing: the clip is in this document.
-    for (const clip of rows(payload.timelineClips)) add(clip.timelineAsset, false);
+    for (const clip of rows(payload.timelineClips)) {
+      // A clip's Timeline Asset ships with the game but loads nothing: the clip is in this document.
+      add(clip.timelineAsset, false);
+      for (const object of rows(clip.objects)) timelineTracks(object.tracks);
+      timelineEventTracks(clip.eventTracks);
+    }
     // The SceneScript / SceneLayerScript references assets like a Class graph.
     if (payload.script) graph(payload.script);
   } else if (assetType === "TimelineClip2D" || assetType === "TimelineClip3D") {
     // Its Timeline Asset and the proxies' Classes ship with it; the Editor Preview's Models,
     // Materials and Textures are editor-only and never become dependencies.
     add(payload.timelineAsset, false);
-    for (const proxy of rows(payload.proxies)) addClass(proxy.classId, false);
+    for (const proxy of rows(payload.proxies)) {
+      addClass(proxy.classId, false);
+      timelineTracks(proxy.tracks);
+    }
+    timelineEventTracks(payload.eventTracks);
   } else if (assetType === "Class") {
     addClass(context.parentClass);
     // A Scene Layer Actor Switcher Class's own entries, from its Actor Defaults.
@@ -642,10 +666,19 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       }
       // The class the source declares names itself, not a dependency.
       const own = new Set([...payload.source.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)].map((match) => match[1]!));
+      // A Script Interface it names (`implements Interactable`, `Engine.Interfaces.call(other, Interactable, …)`), by its
+      // name with underscores for other characters, as a graph Class lists the interfaces it implements.
+      const interfaces = new Map<string, string[]>();
+      for (const iface of context.scriptInterfaces ?? []) {
+        const name = iface.name.replace(/[^A-Za-z0-9_$]+/g, "_");
+        interfaces.set(name, [...interfaces.get(name) ?? [], iface.guid]);
+      }
       for (const name of findCodeNames(payload.source)) {
         if (own.has(name)) continue;
         const ids = byName.get(name);
         if (ids?.length === 1) addClass(ids[0]);
+        const guids = interfaces.get(name);
+        if (guids?.length === 1 && !ids) add(guids[0], false);
       }
     }
   } else if (assetType === "Prefab") {

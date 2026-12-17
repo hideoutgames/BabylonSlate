@@ -10,20 +10,24 @@
  * entry point is one call on the context (`ctx.codeInvoke`, `ctx.codeTick`); the instance, `super`
  * and the fields are the runtime's (`CodeClassTable`).
  */
-import type { ScriptBundleEntry } from "@haptic/bridge";
+import type { ScriptBundleDispatcher, ScriptBundleEntry } from "@haptic/bridge";
+import { nextCopyName } from "@haptic/assets";
 import {
   classHeaderMeta,
   humanizePropertyLabel,
   normalizeCodeAsset,
   type ClassHeaderMeta,
+  type ClassHeaderPin,
   type ConsoleCommandMetadata,
 } from "@haptic/core";
-import { codeBaseMembersFor, type CodeBaseMember, type CodeBaseMemberParam, type CodeBaseMemberResult } from "@haptic/object-model";
+import { codeBaseIsReferencedObject, codeBaseMembersFor, engineClassAncestry, type CodeBaseMember, type CodeBaseMemberParam, type CodeBaseMemberResult } from "@haptic/object-model";
 import { codeBaseTicks, engineMembersByName } from "./code-members";
 import { jsIdent } from "@haptic/scripting";
 import { isReservedConsoleCommandName } from "@haptic/debugger";
-import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
+import { CODE_DEBUG_COMMAND_STATIC, hasCodeSourceErrors, type CodeDebugCommand, type CodeDispatcher, type CodeField, type CodeMethod, type CodeMethodParam, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
 import { codeMemberDiagnostics } from "./code-validation";
+import { camelCaseName } from "@haptic/scripting";
+import { codeInterfaceExportName, codeInterfaceFunctions, type CodeInterfaceAsset, type CodeInterfaceFunction } from "./code-interfaces";
 import { codeDefaultValue, codeFieldValueType, codePinValueType, type CodeTypeNames } from "./code-types";
 
 /** The export that defines a Code asset's class (`CODE_DEFINE_EXPORT` in the runtime). */
@@ -68,8 +72,85 @@ export interface CodeCompileInput {
   inheritedMembers?: ReadonlySet<string>;
   /** The Document id diagnostics and anchors name (`code:<path>`). */
   graphId: string;
+  /** The Script Interfaces its `implements` names (`codeInterfaceDiagnostics`), and those its Code ancestors name. */
+  interfaces?: readonly CodeInterfaceAsset[];
+  inheritedInterfaces?: readonly CodeInterfaceAsset[];
   /** The project's class, Enum and Structure names field annotations may use (`codeFieldValueType`). */
   types?: CodeTypeNames;
+  /** Its root engine base (`Actor`, `FunctionLibrary`, …): only a class whose objects others hold has Event Dispatchers. */
+  engineBase?: string;
+  /** The Event Dispatchers of its Code ancestors, by the names graphs show (`Died`), which it cannot declare again. */
+  ancestorDispatchers?: readonly string[];
+}
+
+/** A dispatcher's inputs as a graph Class's dispatcher member stores them: each value's name and type, in order. */
+export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "values">, types?: CodeTypeNames): ClassHeaderPin[] {
+  const used: string[] = [];
+  return dispatcher.values.map((value) => {
+    // An unlabelled value is named as graphs name a new input: NewInput, NewInput_1, …
+    const name = value.label ? humanizePropertyLabel(value.label) : nextCopyName("NewInput", used);
+    used.push(name);
+    const { typeId, typeClassId, container } = codePinValueType(value.annotation, types);
+    return { name, typeId, ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const };
+  });
+}
+
+/** A dispatcher as the bundle lists it, as `classMetadataFromGraph` lists a graph Class's. */
+function bundleDispatcher(dispatcher: CodeDispatcher, types?: CodeTypeNames): ScriptBundleDispatcher {
+  return {
+    name: dispatcher.dispatcherName,
+    pins: codeDispatcherPins(dispatcher, types).map(({ name, typeId, typeClassId, container }) => ({
+      name, typeId: typeId ?? "wildcard", ...(typeClassId ? { typeClassId } : {}), ...(container === "array" || container === "map" ? { container } : {}),
+    })),
+  };
+}
+
+/** "A Debug Command", "An Editor Utility Object". */
+function withArticle(name: string): string {
+  return `${/^[AEIOU]/.test(name) ? "An" : "A"} ${name}`;
+}
+
+/**
+ * The Event Dispatchers a class may not declare: on a base whose objects no other code holds (a Function Library, a
+ * Debug Command, a Behaviour Tree node), and under a name a Code parent's dispatcher has (a field of any kind), as a graph
+ * Class may not redeclare its parent's dispatcher.
+ */
+function dispatcherDiagnostics(analysis: CodeSourceAnalysis, input: CodeCompileInput): CodeSourceDiagnostic[] {
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  // An Editor Utility Object runs with no object (`this.self` is null), as a Debug Command does.
+  if (input.engineBase && (!codeBaseIsReferencedObject(input.engineBase) || engineClassAncestry(input.engineBase).includes("EditorUtilityObject"))) {
+    for (const dispatcher of analysis.dispatchers) {
+      diagnostics.push({
+        code: "code.dispatcher_no_object",
+        message: `${withArticle(input.baseName)} is no object other code holds, so it cannot have Event Dispatchers.`,
+        line: dispatcher.line, column: dispatcher.column, length: dispatcher.name.length,
+      });
+    }
+  }
+  const inherited = new Set(input.ancestorDispatchers ?? []);
+  for (const field of [...analysis.dispatchers, ...analysis.fields]) {
+    const shown = humanizePropertyLabel(field.name);
+    if (!inherited.has(shown)) continue;
+    diagnostics.push({
+      code: "code.dispatcher_redeclared",
+      message: `${input.parentName} already has the Event Dispatcher ${shown}; a child class cannot declare it again.`,
+      line: field.line, column: field.column, length: field.name.length,
+    });
+  }
+  return diagnostics;
+}
+
+/**
+ * What a graph reads from a Code method's result: an engine member's, or an interface function's outputs (one is the
+ * value; several are the result's fields by camelCase name).
+ */
+export type CodeCallResult = CodeBaseMemberResult | { kind: "outputs"; outputs: Array<{ field: string; output: string }> };
+
+/** The result an interface function's implementation hands its caller: its outputs, or nothing. */
+function interfaceResult(fn: CodeInterfaceFunction): CodeCallResult | undefined {
+  if (fn.outputs.length === 0) return undefined;
+  if (fn.outputs.length === 1) return { kind: "output", output: fn.outputs[0]!.name };
+  return { kind: "outputs", outputs: fn.outputs.map((pin) => ({ field: camelCaseName(pin.name), output: pin.name })) };
 }
 
 export interface CodeCompileResult {
@@ -244,6 +325,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     ...codeMemberDiagnostics(analysis, input),
     ...tickSettingDiagnostics(analysis, input.members),
     ...debugCommandDiagnostics(analysis, input.members, input.classId),
+    ...dispatcherDiagnostics(analysis, input),
   ];
   // Warnings travel with the entry; only an error stops it.
   if (hasCodeSourceErrors(diagnostics)) return { entry: null, diagnostics };
@@ -257,7 +339,7 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const exportsText: string[] = [];
   // One frozen call description per entry point, made when the module loads, so a call allocates none.
   const calls: string[] = [];
-  const callConstant = (result?: CodeBaseMemberResult, latent = false): string => {
+  const callConstant = (result?: CodeCallResult, latent = false): string => {
     const name = `__codeCall${calls.length}`;
     calls.push(`const ${name} = Object.freeze(${JSON.stringify({ classId: input.classId, ...(result ? { result } : {}), ...(latent ? { latent: true } : {}) })});`);
     return name;
@@ -288,15 +370,45 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
       ...(member.unboundToo ? { unboundToo: true } : {}),
     });
   }
+  // A method that implements an interface function is that function to graphs: its name, its pins (by the interface's
+  // input and output names), as a graph implementation is; Call Interface and a graph's Call run the same export.
+  const declaredInterfaces = input.interfaces ?? [];
+  const implementing = codeInterfaceFunctions([...declaredInterfaces, ...input.inheritedInterfaces ?? []]);
+  const interfaceExport = (fn: CodeInterfaceFunction, isAsync: boolean) => {
+    const exportName = codeInterfaceExportName(fn);
+    const args = fn.inputs.map((pin) => `ctx.args[${JSON.stringify(pin.name)}]`).join(", ");
+    exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(fn.methodName)}, [${args}], ${callConstant(interfaceResult(fn), isAsync)}); }`);
+    entryPoints.push({ name: exportName, isAsync, title: fn.method.name, inputs: fn.inputs.map((pin) => pin.name), outputs: fn.outputs.map((pin) => pin.name) });
+  };
   for (const method of analysis.methods) {
     if (memberNames.has(method.name)) continue;
+    const fn = implementing.get(method.name);
+    if (fn) {
+      interfaceExport(fn, method.isAsync);
+      continue;
+    }
     const exportName = codeFunctionExportName(method.name);
     const args = method.params.map((param) => `ctx.args[${JSON.stringify(humanizePropertyLabel(param.name))}]`).join(", ");
     // A graph's Call waits for an `async` method (`CodeCall.latent`): it goes on once the Promise settles.
     const call = callConstant(codeMethodReturns(method) ? { kind: "output", output: CODE_RETURN_VALUE } : undefined, method.isAsync);
     exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method.name)}, [${args}], ${call}); }`);
-    entryPoints.push({ name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name) });
+    // Its pins, as a graph function's: Code calling it through its library (`MathLib.double(2)`) passes them in order.
+    entryPoints.push({
+      name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name),
+      inputs: method.params.map((param) => humanizePropertyLabel(param.name)), outputs: codeMethodReturns(method) ? [CODE_RETURN_VALUE] : [],
+    });
   }
+  // An interface this class names whose function a Code parent's method implements: this class's export runs it.
+  for (const fn of codeInterfaceFunctions(declaredInterfaces).values()) {
+    if (own.has(fn.methodName)) continue;
+    interfaceExport(fn, methodFor(fn.methodName, analysis, input.ancestors)?.isAsync === true);
+  }
+  const implementedInterfaces = declaredInterfaces.map((iface) => iface.guid);
+  const interfaceImplementations = declaredInterfaces.flatMap((iface) => [...codeInterfaceFunctions([iface]).values()].map((fn) => ({
+    interfaceGuid: iface.guid,
+    method: fn.method.name,
+    exportName: codeInterfaceExportName(fn),
+  })));
   const source = [
     `export function ${CODE_DEFINE_EXPORT}(${analysis.extendsName}) {`,
     ...lines,
@@ -331,6 +443,8 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     };
   });
   const command = codeBaseRunsCommands(input.members) ? codeConsoleCommand(input.classId, analysis) : undefined;
+  // Its Event Dispatchers, as a graph Class's are listed (`classMetadataFromGraph`), and the fields that are them.
+  const dispatchers = analysis.dispatchers.map((dispatcher) => bundleDispatcher(dispatcher, input.types));
   const entry: ScriptBundleEntry = {
     assetGuid: input.path,
     classId: input.classId,
@@ -339,11 +453,16 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     anchors,
     entryPoints,
     parentClassId: input.parentClassId,
+    // As a graph Class implementing the same interfaces carries them (`classMetadataFromGraph`).
+    ...(implementedInterfaces.length > 0 ? { implementedInterfaces } : {}),
+    ...(interfaceImplementations.length > 0 ? { interfaceImplementations } : {}),
     ...(variables.length > 0 ? { variables } : {}),
+    ...(dispatchers.length > 0 ? { dispatchers } : {}),
     code: {
       fields: analysis.fields.map((field) => ({ field: field.name, variable: field.variable })),
       // The methods a graph's Call reaches (one export each), which other Code reaches on the class's objects too.
       methods: analysis.methods.filter((method) => !memberNames.has(method.name)).map((method) => method.name),
+      ...(analysis.dispatchers.length > 0 ? { dispatchers: analysis.dispatchers.map((dispatcher) => ({ field: dispatcher.name, name: dispatcher.dispatcherName })) } : {}),
     },
     // The console command a graph Debug Command's entry carries (`consoleCommandMetadataFromGraph`), from the same data.
     ...(command ? { command } : {}),
@@ -374,10 +493,11 @@ export type CodeHeaderMeta = ClassHeaderMeta & {
  * one variable per field with an initialiser. A Code Component reads the defaults and root base.
  */
 export function codeHeaderMeta(
-  analysis: Pick<CodeSourceAnalysis, "methods" | "fields">,
+  analysis: Pick<CodeSourceAnalysis, "methods" | "fields"> & Partial<Pick<CodeSourceAnalysis, "dispatchers">>,
   payload?: unknown,
   rootClass = "Object",
   types?: CodeTypeNames,
+  interfaces: { declared?: readonly CodeInterfaceAsset[]; inherited?: readonly CodeInterfaceAsset[] } = {},
 ): CodeHeaderMeta {
   void payload;
   // An engine member is an override (an entry point the engine calls) or, on another base, an error: never a function.
@@ -385,6 +505,7 @@ export function codeHeaderMeta(
   const engineMembers = engineMembersByName();
   const ownMembers = new Set(codeBaseMembersFor(rootClass).members.map((member) => member.name));
   const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !ownMembers.has(method.name) && !method.isGenerator);
+  const implementing = codeInterfaceFunctions([...interfaces.declared ?? [], ...interfaces.inherited ?? []]);
   const variableDefaults: Record<string, unknown> = {};
   for (const field of analysis.fields) {
     if (!field.computed) variableDefaults[field.variable] = codeDefaultValue(field.literal);
@@ -392,29 +513,53 @@ export function codeHeaderMeta(
   return {
     ...classHeaderMeta({
       members: [
+        // The interfaces its `implements` names, as a graph Class's Interfaces list them.
+        ...(interfaces.declared ?? []).map((iface) => ({ id: `code:interface:${iface.guid}`, kind: "interface", name: iface.name, assetGuid: iface.guid })),
         ...analysis.fields.map((field) => ({
           id: `code:${field.name}`,
           kind: "variable",
           name: field.variable,
           ...codeFieldValueType(field, types),
         })),
-        ...methods.map((method) => ({
-          id: `code:${method.name}`,
-          kind: "function",
-          name: humanizePropertyLabel(method.name),
-          // A Call of an `async` method waits for it, as for a latent function.
-          async: method.isAsync,
-          pins: [
-            ...method.params.map((param) => ({
-              name: humanizePropertyLabel(param.name),
-              ...codePinValueType(param.annotation, types),
-              direction: "in" as const,
-            })),
-            ...(codeMethodReturns(method)
-              ? [{ name: CODE_RETURN_VALUE, ...codePinValueType(method.returnAnnotation, types), direction: "out" as const }]
-              : []),
-          ],
+        // Its Event Dispatchers, as a graph Class's dispatcher members: graphs Call, Bind and Assign them on its objects.
+        ...(analysis.dispatchers ?? []).map((dispatcher) => ({
+          id: `code:${dispatcher.name}`,
+          kind: "dispatcher",
+          name: dispatcher.dispatcherName,
+          pins: codeDispatcherPins(dispatcher, types),
         })),
+        ...methods.map((method) => {
+          const fn = implementing.get(method.name);
+          // An interface function's implementation has its name and pins, as a graph implementation's are locked to them.
+          if (fn) {
+            return {
+              id: `code:${method.name}`,
+              kind: "function",
+              name: fn.method.name,
+              async: method.isAsync,
+              // A delegate pin's signature is the same type specs a class member's pins hold.
+              pins: fn.method.pins.map(({ signature, ...pin }): ClassHeaderPin => ({ ...pin, ...(signature ? { signature: signature as ClassHeaderPin["signature"] } : {}) })),
+              implementsInterface: { assetGuid: fn.iface.guid, methodName: fn.method.name },
+            };
+          }
+          return {
+            id: `code:${method.name}`,
+            kind: "function",
+            name: humanizePropertyLabel(method.name),
+            // A Call of an `async` method waits for it, as for a latent function.
+            async: method.isAsync,
+            pins: [
+              ...method.params.map((param) => ({
+                name: humanizePropertyLabel(param.name),
+                ...codePinValueType(param.annotation, types),
+                direction: "in" as const,
+              })),
+              ...(codeMethodReturns(method)
+                ? [{ name: CODE_RETURN_VALUE, ...codePinValueType(method.returnAnnotation, types), direction: "out" as const }]
+                : []),
+            ],
+          };
+        }),
       ],
     }),
     variableDefaults,

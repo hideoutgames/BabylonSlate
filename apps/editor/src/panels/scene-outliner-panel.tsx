@@ -76,8 +76,7 @@ import {
 } from "../context/document-context";
 import { useOptionalSceneTools } from "../context/scene-tools-context";
 import { addTimelineObjects, withTimelineClip } from "../lib/timeline-track-edits";
-import { useEditorSessionState } from "../context/editor-session-state-context";
-import { copySceneActors, pasteSceneActors } from "../lib/scene-actor-clipboard";
+import { useSceneActorCommands } from "../lib/use-scene-actor-commands";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
@@ -96,7 +95,6 @@ import { getAppSettingsSnapshot } from "../context/app-settings-context";
 import { addNewSceneActors, droppedCopyPosition } from "../lib/new-actor-z-order";
 import {
   duplicateSceneActor,
-  duplicateSceneActors,
   nextActorId,
   placementMergeKey,
   type PlaceActorItem,
@@ -333,8 +331,6 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     viewportDropApi,
   } = useSceneEditing();
   const keybinds = useKeybindings();
-  const sessionState = useEditorSessionState();
-  const [, setClipboardRevision] = useState(0);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState("");
   const [placeOpen, setPlaceOpen] = useState(false);
@@ -350,10 +346,6 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const [renameFolderId, setRenameFolderId] = useState<string | null>(null);
   const [renamingRowId, setRenamingRowId] = useState<string | null>(null);
   const [deleteFolderId, setDeleteFolderId] = useState<string | null>(null);
-  const [deleteActorChoice, setDeleteActorChoice] = useState<{
-    actorId: string;
-    selectedIds: string[];
-  } | null>(null);
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>([]);
   const [dropHint, setDropHint] = useState<GraphDropHintState | null>(null);
 
@@ -441,31 +433,20 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     if (next !== timelineClip) mutate(withTimelineClip(currentScene, next));
   }, [mutate, timelineClip]);
 
-  const copyActors = useCallback((ids: readonly string[]) => {
-    const currentScene = sceneRef.current;
-    if (!currentScene || ids.length === 0) return;
-    sessionState.copyActors(copySceneActors(currentScene, ids), overlay);
-    setClipboardRevision((revision) => revision + 1);
-  }, [sessionState, overlay]);
-  const pasteActors = useCallback(async () => {
-    const currentScene = sceneRef.current;
-    if (!currentScene) return;
-    const copies = pasteSceneActors(currentScene, sessionState.readCopiedActors(overlay));
-    if (copies.length === 0) return;
-    const stack = getAppSettingsSnapshot().settings.viewportStackNewActors2D;
-    const applied = await applySceneChange(documentId, addNewSceneActors(currentScene, copies, { copies: true, stack }));
-    if (applied) setSelectedActorIds(copies.map((copy) => copy.id));
-  }, [sessionState, overlay, applySceneChange, documentId, setSelectedActorIds]);
-  const canPaste = sessionState.hasCopiedActors(overlay);
-  /** Duplicates the actors as one group (references between them point at the copies) and selects the copies. */
-  const duplicateActors = useCallback((ids: readonly string[]) => {
-    const currentScene = sceneRef.current;
-    if (!currentScene || ids.length === 0) return;
-    const copies = duplicateSceneActors(currentScene, ids);
-    if (copies.length === 0) return;
-    mutate(addNewSceneActors(currentScene, copies, { copies: true, stack: getAppSettingsSnapshot().settings.viewportStackNewActors2D }));
-    setSelectedActorIds(copies.map((copy) => copy.id));
-  }, [mutate, setSelectedActorIds]);
+  // Copy, Paste, Duplicate and Delete, shared with the viewport; their keys act with focus in the Outliner.
+  const {
+    copyActors,
+    pasteActors,
+    canPaste,
+    duplicateActors,
+    deleteActor,
+    deleteDialog,
+  } = useSceneActorCommands({
+    focusWithinRef: outlinerRef,
+    onDeleteWithoutActors: () => {
+      if (selectedFolderIds.length === 1) setDeleteFolderId(selectedFolderIds[0]!);
+    },
+  });
 
   const selectedRowIds = useMemo(
     () => [
@@ -565,25 +546,6 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       }, placement.normal, { containerId: placeContainerId });
     },
     [placeContainerId, placeItems, viewportDropApi],
-  );
-
-  const removeActors = useCallback(
-    (actorIds: readonly string[]) => {
-      const currentScene = sceneRef.current;
-      if (!currentScene) return;
-      const doomed = new Set(
-        actorIds.flatMap((actorId) =>
-          actorSubtree(currentScene, actorId).map((actor) => actor.id),
-        ),
-      );
-      mutate({
-        ...currentScene,
-        actors: currentScene.actors.filter((actor) => !doomed.has(actor.id)),
-      });
-      setSelectedActorIds(selectedActorIds.filter((id) => !doomed.has(id)));
-      setDeleteActorChoice(null);
-    },
-    [mutate, selectedActorIds, setSelectedActorIds],
   );
 
   const toggleFlag = useCallback(
@@ -929,13 +891,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         variant: "destructive",
         shortcut: keybinds.get("edit.delete")?.[0],
         testId: `outliner-delete-${actorId}`,
-        onSelect: () => {
-          if (selectedActorIds.length > 1) {
-            setDeleteActorChoice({ actorId, selectedIds: [...selectedActorIds] });
-          } else {
-            removeActors([actorId]);
-          }
-        },
+        onSelect: () => deleteActor(actorId),
       },
       ...actorExtensionItems,
     );
@@ -953,7 +909,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     keybinds,
     openDocument,
     overlay,
-    removeActors,
+    deleteActor,
     replaceContainer,
     selectActor,
     selectedActorIdSet,
@@ -998,26 +954,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     searchRef.current?.select();
   }, outlinerKeys);
   useKeybindCommand("edit.newFolder", addFolder, outlinerKeys);
-  useKeybindCommand("edit.copy", () => copyActors(selectedActorIds), outlinerKeys);
-  useKeybindCommand("edit.paste", () => { void pasteActors(); }, outlinerKeys);
   useKeybindCommand("scene.placeActor", openPlaceActors, outlinerKeys);
-  useKeybindCommand(
-    "edit.delete",
-    () => {
-      if (selectedActorIds.length > 1) {
-        setDeleteActorChoice({
-          actorId: selectedActorIds[0]!,
-          selectedIds: [...selectedActorIds],
-        });
-      } else if (selectedActorIds.length === 1) {
-        removeActors([selectedActorIds[0]!]);
-      } else if (selectedFolderIds.length === 1) {
-        setDeleteFolderId(selectedFolderIds[0]!);
-      }
-    },
-    outlinerKeys,
-  );
-  useKeybindCommand("edit.duplicate", () => duplicateActors(selectedActorIds), outlinerKeys);
   useKeybindCommand(
     "edit.rename",
     () => {
@@ -1031,10 +968,6 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
 
   const deletingFolder = deleteFolderId
     ? scene?.folders.find((folder) => folder.id === deleteFolderId)
-    : undefined;
-
-  const deletingActor = deleteActorChoice
-    ? scene?.actors.find((actor) => actor.id === deleteActorChoice.actorId)
     : undefined;
 
   const renamingFolder: SerializedOutlinerFolder | undefined = renameFolderId
@@ -1234,41 +1167,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         loadThumbnail={loadAssetThumbnail}
       />
       <GraphDropHint hint={dropHint} testId="outliner-drop-hint" />
-      {deleteActorChoice && deletingActor ? (
-        <AlertDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setDeleteActorChoice(null);
-          }}
-        >
-          <AlertDialogContent data-testid="outliner-delete-actor-dialog">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete Scene Objects</AlertDialogTitle>
-              <AlertDialogDescription>
-                Delete all {deleteActorChoice.selectedIds.length} selected objects,
-                or only {deletingActor.name}? Attached children are also deleted.
-                Either choice can be undone.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                size="sm"
-                variant="outline"
-                onClick={() => removeActors([deletingActor.id])}
-              >
-                Delete This Object
-              </AlertDialogAction>
-              <AlertDialogAction
-                size="sm"
-                onClick={() => removeActors(deleteActorChoice.selectedIds)}
-              >
-                Delete Selected ({deleteActorChoice.selectedIds.length})
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      ) : null}
+      {deleteDialog}
       {deletingFolder ? (
         <AlertDialog
           open

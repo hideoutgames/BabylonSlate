@@ -4,7 +4,7 @@ asset: Code
 
 # Code
 
-A class written in TypeScript (or plain JavaScript) instead of a graph. A Code asset works wherever a [Class](class.md) does: you place it in a Scene, spawn it, pick it in class settings, add it to actors as a component, and graph Classes can extend it. How to write one is in [Classes in Code](../scripting/code.md).
+A class written in TypeScript (or plain JavaScript, with `override` on each method that replaces a parent's) instead of a graph. A Code asset works wherever a [Class](class.md) does: you place it in a Scene, spawn it, pick it in class settings, add it to actors as a component, and graph Classes can extend it. How to write one is in [Classes in Code](../scripting/code.md).
 
 ## Create
 

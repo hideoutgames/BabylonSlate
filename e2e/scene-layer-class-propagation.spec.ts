@@ -80,8 +80,9 @@ test("a SceneLayerActor Class edit reaches its instance in an open Scene Layer a
   await expect(page.getByTestId("component-card-hud-bar-2DTextComponent-2")).toBeVisible();
   await expect(page.getByTestId("component-card-hud-bar-2DTextComponent-1").getByRole("textbox", { name: "Text", exact: true })).toHaveValue("After");
   await expect(page.getByTestId("component-card-hud-bar-2DTextComponent-2").getByRole("textbox", { name: "Text", exact: true })).toHaveValue("Added");
+  // Following the Class is not an edit of the layer: only the Class is unsaved.
   expect(await page.evaluate(() => (globalThis as TestHost).__hapticTest.dirtyDocuments().map((doc) => doc.kind).sort()))
-    .toEqual(["graph", "scene-layer"]);
+    .toEqual(["graph"]);
   await page.screenshot({ path: testInfo.outputPath("propagation-after.png") });
 
   await clickPlayAndWaitForOverlay(page);

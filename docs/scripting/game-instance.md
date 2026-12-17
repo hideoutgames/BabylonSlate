@@ -43,7 +43,7 @@ From any other graph, use [Get Game Instance](class/get-game-instance.md), then 
 - New subsystem classes start with **Event On Init** only. Add other events from the **Events** **+** menu.
 - Streamed scenes and Scene Layers do not get Scene Subsystems.
 
-To use a subsystem from another graph, choose **Get** followed by its class name in **Add Node**, under **Game Subsystems** or **Scene Subsystems**. See [Get Subsystem](class/get-subsystem.md). It returns nothing while that subsystem is not alive, so check it with [Is Valid](class/is-valid.md). If several classes inherit from the class you ask for, **Compiler Results** reports an error.
+To use a subsystem from another graph, choose **Get** followed by its class name in **Add Node**, under **Game Subsystems** or **Scene Subsystems**. See [Get Subsystem](class/get-subsystem.md). It returns nothing while that subsystem is not alive, so check it with [Is Valid](class/is-valid.md). If several classes inherit from the class you ask for, **Compiler Results** reports an error. In [Code](code.md#subsystems), `Engine.Subsystems.get(ScoreSubsystem)` gives the same.
 
 ## Subsystem events
 

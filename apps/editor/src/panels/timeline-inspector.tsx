@@ -336,7 +336,7 @@ export function TimelineInspectorContent({ showClip = true }: { showClip?: boole
       {grid.after}
     </div>)}
     {showClip && selectedCount === 0 && !tools.timelineRowId ? (
-      <p className="px-2 text-xs text-muted-foreground">Select a key or track in the Timeline to edit it here.</p>
+      <p className="px-2 text-xs text-muted-foreground">Select a key or track in the Timeline, or an actor in the Outliner or viewport, to edit it here.</p>
     ) : null}
   </div></DocumentationOwnerContext.Provider>;
 }

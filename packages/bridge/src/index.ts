@@ -79,6 +79,7 @@ export {
   type DebugDrawCommand,
   type DebugDrawKind,
   type ScriptAnchorPayload,
+  type ScriptBundleDispatcher,
   type ScriptBundleEntry,
   type ScriptConsoleCommand,
   type SceneLayerPostProcessPanelPayload,

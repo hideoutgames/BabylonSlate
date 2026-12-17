@@ -1,4 +1,5 @@
 import type { ProjectDocument } from "@haptic/core";
+import { sameDocumentContent } from "./document-content-identity";
 
 type ProjectSaveToken = { owner: number; document: ProjectDocument };
 
@@ -21,10 +22,11 @@ export class ProjectSaveState {
     if (token.owner === this.owner) this.saved = token.document;
   }
 
+  /** Settings or version differ from what was saved: an edit that puts back the saved values is clean. */
   isDirty(document: ProjectDocument | null): boolean {
     return document !== null && (
       this.saved === null ||
-      document.settings !== this.saved.settings ||
+      !sameDocumentContent(document.settings, this.saved.settings) ||
       document.metadata.version !== this.saved.metadata.version
     );
   }
