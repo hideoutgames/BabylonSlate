@@ -554,10 +554,10 @@ describe("spawnPlacedActor", () => {
   });
 
   it.each([
-    { host: "3D scene", scene: createDefaultScene("3d"), overlay: false, meshKinds: ["box"] },
+    { host: "3D scene", scene: createDefaultScene("3d"), overlay: false, meshKinds: [] },
     { host: "2D scene", scene: createDefaultScene("2d"), overlay: false, meshKinds: [] },
     { host: "Scene Layer", scene: createDefaultScene("3d"), overlay: true, meshKinds: [] },
-  ])("gives a Class with no authored components the starter box only in a $host", ({ scene: target, overlay, meshKinds }) => {
+  ])("places a Class with no authored components with none in a $host, as its Class shows and Play spawns", ({ scene: target, overlay, meshKinds }) => {
     const assets = [{
       path: "assets/Empty.class.hasset",
       header: { guid: "empty-guid", name: "Empty", type: "Class", parentClass: overlay ? "SceneLayerActor" : "Actor" },

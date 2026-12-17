@@ -9,7 +9,17 @@ import type { Diagnostic } from "@haptic/scripting";
  */
 export type DiagnosticsUpdate = {
   replaces?: (diagnostic: Diagnostic) => boolean;
+  /**
+   * A live check's rows that other documents' lists may also hold (Play's, for the same asset and
+   * graph): a row it matches that this publish no longer reports (same code, node and pin) leaves
+   * every other list too, so fixing a problem in its Class clears it from the Scene's Play results.
+   * Rows still reported, and rows it newly reports, leave the other lists as they are.
+   */
+  settles?: (diagnostic: Diagnostic) => boolean;
 };
+
+/** A row as a live check and Play both report it, whichever list holds it. */
+const settledRowKey = (entry: Diagnostic) => `${entry.code}\u0000${entry.nodeId ?? ""}\u0000${entry.pinId ?? ""}`;
 
 type ValidationContextValue = {
   diagnostics: Diagnostic[];
@@ -103,10 +113,23 @@ export function ValidationProvider({
       const merged = replaces
         ? [...target.diagnostics.filter((entry) => !replaces(entry)), ...next]
         : next;
-      if (sameDiagnostics(target.diagnostics, merged)) return current;
-      const slots = new Map(current.slots);
-      slots.set(key, { ...target, diagnostics: merged });
-      return { ...current, slots };
+      let slots: Map<string, ScopeSlot> | null = null;
+      if (!sameDiagnostics(target.diagnostics, merged)) {
+        slots = new Map(current.slots);
+        slots.set(key, { ...target, diagnostics: merged });
+      }
+      const settles = update?.settles;
+      if (settles) {
+        const reported = new Set(next.filter(settles).map(settledRowKey));
+        for (const [otherKey, other] of current.slots) {
+          if (otherKey === key) continue;
+          const kept = other.diagnostics.filter((entry) => !settles(entry) || reported.has(settledRowKey(entry)));
+          if (kept.length === other.diagnostics.length) continue;
+          slots ??= new Map(current.slots);
+          slots.set(otherKey, { ...other, diagnostics: kept });
+        }
+      }
+      return slots ? { ...current, slots } : current;
     });
   }, [generation, key]);
   const setFocusDiagnostic = useCallback((next: Diagnostic | null, destinationScopeKey?: string) => {

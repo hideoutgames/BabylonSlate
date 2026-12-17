@@ -1,5 +1,6 @@
 import { isEditorOnlyAsset, type SerializedGraph } from "@haptic/core";
-import type { ScriptHost } from "@haptic/runtime";
+import { EngineObject, hydrateClassVariableValue, type ClassRegistry } from "@haptic/object-model";
+import type { CompiledScript, ScriptHost } from "@haptic/runtime";
 import { classIdForGraphPath } from "../services/script-compiler";
 
 export const EDITOR_UTILITY_EVENTS = {
@@ -40,12 +41,56 @@ export function selectEditorUtilityGraphs(
   });
 }
 
+/**
+ * The objects a started editor ScriptHost runs its Editor Utility events on: one per registered Editor Utility
+ * Object class it loaded, created with its class's variable defaults, so a variable keeps what an event wrote for
+ * the host's life. Registers every loaded class in `classes` (the host's registry) under its parent first, so an
+ * object inherits its loaded parents' variables and events.
+ */
+export function createEditorUtilityObjects(
+  classes: ClassRegistry,
+  scripts: readonly Pick<CompiledScript, "classId" | "parentClassId" | "variables" | "implementedInterfaces">[],
+  registeredClassIds: readonly string[],
+): Map<string, EngineObject> {
+  const pending = new Map(scripts.map((script) => [script.classId, script]));
+  // A class registers once its parent has: a loaded parent first, else an engine class.
+  while (pending.size > 0) {
+    const ready = [...pending.values()].filter((script) => !pending.has(script.parentClassId ?? ""));
+    for (const script of ready.length > 0 ? ready : [...pending.values()]) {
+      pending.delete(script.classId);
+      const parent = script.parentClassId?.trim();
+      classes.ensure({
+        id: script.classId,
+        parentClassId: parent && classes.has(parent) ? parent : "Object",
+        kind: "object",
+        variables: (script.variables ?? []).map((variable) => ({ ...variable })),
+        implementedInterfaces: [...(script.implementedInterfaces ?? [])],
+      });
+    }
+  }
+  const loaded = new Set(scripts.map((script) => script.classId));
+  const objects = new Map<string, EngineObject>();
+  for (const classId of registeredClassIds) {
+    const id = classId.trim();
+    if (!loaded.has(id) || objects.has(id)) continue;
+    const variables: Record<string, unknown> = {};
+    for (const variable of classes.inheritedVariables(id)) {
+      const value = hydrateClassVariableValue(variable);
+      if (value !== undefined) variables[variable.name] = value;
+    }
+    objects.set(id, new EngineObject({ classId: id, variables, implementedInterfaces: classes.inheritedInterfaces(id) }));
+  }
+  return objects;
+}
+
+/** Runs `event` once on each Editor Utility Object (`createEditorUtilityObjects`). */
 export function fireEditorUtilityEvent(
-  host: Pick<ScriptHost, "classIds" | "invokeEvent">,
+  host: Pick<ScriptHost, "invokeEvent">,
+  objects: ReadonlyMap<string, EngineObject>,
   event: string,
 ): void {
-  for (const classId of host.classIds()) {
-    host.invokeEvent(classId, event);
+  for (const [classId, self] of objects) {
+    host.invokeEvent(classId, event, self);
   }
 }
 
@@ -60,9 +105,10 @@ export function editorUtilityBootEvents(hasOpenScene: boolean): string[] {
 }
 
 export function shutdownEditorUtilityHost(
-  host: Pick<ScriptHost, "classIds" | "invokeEvent"> | null,
+  host: Pick<ScriptHost, "invokeEvent"> | null,
+  objects: ReadonlyMap<string, EngineObject>,
   started: boolean,
 ): void {
   if (!host || !started) return;
-  fireEditorUtilityEvent(host, EDITOR_UTILITY_EVENTS.shutdown);
+  fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.shutdown);
 }

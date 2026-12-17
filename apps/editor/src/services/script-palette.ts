@@ -33,6 +33,8 @@ import { classLineageIncludesAny, isScriptCatalogNodeAllowed, nativeEventStubs }
 import { newCustomEventName } from "../lib/custom-event-names";
 import { extensionNodesFingerprint } from "./extension-nodes";
 import { DATA_GRAPH_NODES, dataGraphMetadata, dataGraphNodeTitle } from "../lib/data-graph";
+import { inputAssetLabels } from "../lib/input-asset-catalog";
+import { saveFieldNodeProperties, saveFieldNodeTitle } from "../lib/save-game-field-nodes";
 import { customEventRows, knownClassIdSet } from "./graph-class-symbols";
 import { defaultNodeRegistry } from "./graph-hydration";
 import { isInputEvent } from "./graph-node-refresh";
@@ -97,14 +99,9 @@ function saveGamePaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPalett
   return (options?.saveGameDefinition?.fields ?? []).flatMap((field) =>
     ["getField", "setField", "migrationGetField", "migrationSetField"].map((operation): PaletteNode => {
       const def = nodeRegistry.get(`saveGame.${operation}`)!;
-      const migration = operation.startsWith("migration");
       const write = operation === "setField" || operation === "migrationSetField";
-      const title = `${write ? "Set" : "Get"} ${migration ? "Migration" : "Save"} ${field.name}`;
-      const defaultData = { fieldId: field.id, fieldName: field.name, typeId: field.type, title,
-        ...(field.container ? { container: field.container } : {}),
-        ...(field.structId ?? field.enumId ? { typeClassId: field.structId ?? field.enumId } : {}),
-        ...(field.keyType ? { keyTypeId: field.keyType } : {}),
-        ...(field.keyStructId ?? field.keyEnumId ? { keyTypeClassId: field.keyStructId ?? field.keyEnumId } : {}),
+      const title = saveFieldNodeTitle(def.id, field.name);
+      const defaultData = { ...saveFieldNodeProperties(field), title,
         ...(write ? { "default:value": field.defaultValue } : {}) };
       return { id: `${def.id}:${field.id}`, nodeType: def.id, title, category: "save-game", description: def.description,
         pins: def.pins(defaultData), pure: def.pure, latent: def.latent, defaultData };
@@ -566,13 +563,20 @@ function globalEventPaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPal
 
 function inputEventPaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPaletteOptions): PaletteNode[] {
   if (options?.activeFunctionId || options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick")) return [];
-  return (options?.inputAssets ?? []).flatMap((asset) => {
+  const assets = options?.inputAssets ?? [];
+  // Same-named Inputs' rows show their folder; each adds the plain `Event <Name>` node.
+  const rowTitles = inputAssetLabels(assets.map((asset) => ({ label: `Event ${asset.name}`, path: asset.path })));
+  return assets.flatMap((asset, index) => {
     const nodeType = asset.type === "InputAction" ? "input.actionEvent" : "input.axisEvent";
     const def = nodeRegistry.get(nodeType);
     if (!def) return [];
     const title = `Event ${asset.name}`;
+    const rowTitle = rowTitles[index]!;
     const defaultData = { "default:binding": { Input: { Name: asset.name, Asset: asset.guid } }, valueType: asset.valueType, title };
-    return [{ id: `${nodeType}:${asset.guid}`, nodeType, title, category: def.category, pins: def.pins(defaultData), defaultData }];
+    return [{
+      id: `${nodeType}:${asset.guid}`, nodeType, title: rowTitle, ...(rowTitle === title ? {} : { nodeTitle: title }),
+      category: def.category, pins: def.pins(defaultData), defaultData,
+    }];
   });
 }
 

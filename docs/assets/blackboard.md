@@ -14,15 +14,15 @@ In the **Content Browser**, choose **New Asset > AI > Blackboard**.
 
 Double-tap a Blackboard to open it. The window has **Keys** and an **Inspector**.
 
-- **Keys**: one row per key with its type colour and type. **+** adds a key, the duplicate button copies the selected key with its type and default value under a new name, such as `target_1`, and the trash button deletes the selected one. Double-tap a name (or press <kbd>F2</kbd>) to rename it; tap the type to change it.
+- **Keys**: one row per key with its type colour and type. **+** adds a key named `key` (then `key_1`, and so on), the duplicate button copies the selected key with its type and default value under a new name, such as `target_1`, and the trash button deletes the selected one. Double-tap a name (or press <kbd>F2</kbd>) to rename it; a refused name stays in the field with the reason until you fix it or press <kbd>Esc</kbd>; tap the type to change it.
 - **Inspector**: the selected key's **Name**, **Type**, **Enum Type** or **Record Type**, and **Default Value**.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
-| Name | The key's name. Tree nodes refer to the key by this name. |
-| Type | The kind of value the key holds, such as **Bool**, **Float**, **String** or **Vector3**. For an **Enum** or **Structure / Data Definition** key, also pick the **Enum Type** or **Record Type**. See [Pin Types](../scripting/pin-types.md). |
+| Name | The key's name. Tree nodes refer to the key by this name. It cannot be empty or the same as another key's name (capitals count); a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
+| Type | The kind of value the key holds, such as **Bool**, **Float**, **String** or **Vector3**. For an **Enum** or **Structure / Data Definition** key, also pick the **Enum Type** or **Record Type**. An **Object** key holds any actor or component, such as a target to move to; it has no class to pick. See [Pin Types](../scripting/pin-types.md). |
 | Default Value | The value the key starts with. The fields depend on the type. |
 
 ## Notes

@@ -31,6 +31,7 @@ import { componentGraphMembersForClass } from "../lib/component-graph-members";
 import { createDefaultNodeRegistry, isGlobalEventNodeType } from "@haptic/scripting-nodes";
 import { isDataGraphNode } from "../lib/data-graph";
 import { addPinControlFor } from "../lib/graph-pin-lists";
+import { applySaveFieldNodeSchema } from "../lib/save-game-field-nodes";
 import {
   classHierarchyFromParentOf,
   editorLatentFunctions,
@@ -309,6 +310,7 @@ export function hydrateSerializedGraphForEditor(
         applyInterfaceCallPins(properties, options);
       }
       if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
+      applySaveFieldNodeSchema(typeId, properties, options?.saveGameDefinition);
       applyMemberCallSignature(typeId, properties, graph, memberOptions);
       applySpawnVariables(typeId, properties, graph, node.id, spawnVariables);
 
@@ -509,6 +511,7 @@ export function materializeLogicGraph(
       applyInterfaceCallPins(properties, options);
     }
     if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
+    applySaveFieldNodeSchema(typeId, properties, options?.saveGameDefinition);
     applyMemberCallSignature(typeId, properties, content, options);
     applySpawnVariables(typeId, properties, content, logic.nodes[i]!.id, spawnVariables);
     // Diagnostics and null-access messages name a Call by the function it calls, as the canvas does.

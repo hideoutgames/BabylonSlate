@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushTextDrafts } from "@haptic/editor-kit";
 import { PinDefaultEditor } from "./pin-default-editor";
 import type { PinDefaultEditorRequest } from "./pin-default-editor-context";
 import { pinDefaultPreview } from "./pin-default-preview";
@@ -35,6 +37,29 @@ describe("inline default editing sessions", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(initial.onChange).not.toHaveBeenCalled();
     expect((screen.getByRole("textbox", { name: "Value" }) as HTMLInputElement).value).toBe(kind === "string" ? "Before" : "2");
+  });
+
+  it.each([
+    ["string", "Before", "Value", "Typed", "Typed"],
+    ["float", 2, "Value", "7", 7],
+    ["vec3", { x: 1, y: 2, z: 3 }, "Value X", "7", { x: 7, y: 2, z: 3 }],
+  ] as const)("commits a typed %s draft when Save All flushes drafts, and its later blur adds nothing", (kind, initial, field, typed, stored) => {
+    // Save All by keyboard leaves focus in the field; pressing Play next blurs it.
+    const onChange = vi.fn();
+    function Host() {
+      const [value, setValue] = useState<unknown>(initial);
+      return <PinDefaultEditor {...request(kind, value, (next) => { onChange(next); setValue(next); })} />;
+    }
+    render(<Host />);
+    const input = screen.getByRole("textbox", { name: field });
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: typed } });
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => flushTextDrafts());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(stored);
+    fireEvent.blur(screen.getByRole("textbox", { name: field }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("textbox", { name: field }) as HTMLInputElement).value).toBe(typed);
   });
 
   it("stores the last valid number when a typed edit ends on an invalid expression", () => {

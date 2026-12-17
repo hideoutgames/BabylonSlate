@@ -75,7 +75,7 @@ import {
 import { useOptionalNavBake } from "../context/nav-bake-context";
 import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { AddComponentMenu } from "../components/add-component-menu";
-import { addedComponentPlacement } from "../lib/add-into-container";
+import { addedComponentPlacement, componentPropertiesUnder } from "../lib/add-into-container";
 import { anchorBelow } from "../lib/menu-anchor";
 import {
   componentTypeLabel,
@@ -1283,7 +1283,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                   id: `${entry.id}-component-${suffix}`,
                   classId: selection.classId,
                   ...(placement ? { parentId: placement.parentId } : {}),
-                  properties: {
+                  // A box added under a Scroll Box grows with its content along the scroll direction.
+                  properties: componentPropertiesUnder(selection.classId, {
                     ...defaultPropertiesFor(
                       selection.classId,
                       overlay ? "2d" : scene.settings.physicsWorld,
@@ -1292,7 +1293,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                     ),
                     ...selection.properties,
                     ...(placement?.layoutSlot ? { layoutSlot: placement.layoutSlot } : {}),
-                  },
+                  }, placement ? entry.components.find((component) => component.id === placement.parentId) : undefined),
                 },
               ],
             };

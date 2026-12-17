@@ -3,6 +3,7 @@ import {
 } from "@haptic/core";
 import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
+import { inputAssetLabels } from "./input-asset-catalog";
 import { projectCustomEasingCurves } from "./custom-easing-curves";
 import type {
   ParameterRow,
@@ -192,9 +193,11 @@ function inputTypeRow(
   const input = value && typeof value === "object" ? value as { Asset?: string } : {};
   const available = (assets ?? []).filter((asset) => assetTypes.includes(asset.type));
   const current = input.Asset ?? "";
+  // Names as typed; same-named Inputs show their folder.
+  const labels = inputAssetLabels(available.map((asset) => ({ label: `${asset.name} ${asset.type === "InputAction" ? "Action" : "Axis"}`, path: asset.path })));
   // None clears the choice, so a picked Input can be unset again on the pin and in the Inspector.
-  return { id: `${label}:input`, kind: "enum", label: label || "Input", value: current,
-    options: [{ value: "", label: "None" }, ...available.map((asset) => ({ value: asset.id, label: `${asset.name} - ${asset.type === "InputAction" ? "Action" : "Axis"}` })), ...(current && !available.some((asset) => asset.id === current) ? [{ value: current, label: "Missing Input Asset" }] : [])],
+  return { id: `${label}:input`, kind: "enum", label: label || "Input", value: current, verbatim: true,
+    options: [{ value: "", label: "None" }, ...available.map((asset, index) => ({ value: asset.id, label: labels[index]! })), ...(current && !available.some((asset) => asset.id === current) ? [{ value: current, label: "Missing Input Asset" }] : [])],
     onChange: (guid) => onChange({ Name: available.find((asset) => asset.id === guid)?.name ?? "", Asset: guid }),
   };
 }
@@ -345,7 +348,8 @@ export function pinDefaultPropertyRows(
     enumMembers?: Record<string, readonly string[]>;
     classEntries?: ReadonlyArray<{ id: string; name: string }>;
     onPickClass?: (pinId: string, constraintClassId: string) => void;
-    assetEntries?: ReadonlyArray<{ id: string; name: string; type: string }>;
+    /** `path` tells same-named Input assets apart in an Input dropdown. */
+    assetEntries?: ReadonlyArray<{ id: string; name: string; type: string; path?: string }>;
     onPickAsset?: (pinId: string, assetType: string) => void;
     schemas?: TypeSchemas;
     /** The Input asset types an Input pin lists ({@link inputTypeAssetTypes}); both by default. */
@@ -629,7 +633,8 @@ export function variableDefaultPropertyRows(
     schemas?: TypeSchemas;
     enumMembers?: Record<string, readonly string[]>;
     container?: "single" | "array" | "map";
-    assetEntries?: ReadonlyArray<{ id: string; name: string; type: string }>;
+    /** `path` tells same-named Input assets apart in an Input dropdown. */
+    assetEntries?: ReadonlyArray<{ id: string; name: string; type: string; path?: string }>;
     onPickAsset?: (pinId: string, assetType: string) => void;
     classEntries?: ReadonlyArray<{ id: string; name: string }>;
     onPickClass?: (pinId: string, constraintClassId: string) => void;

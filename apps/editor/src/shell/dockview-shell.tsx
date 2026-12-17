@@ -39,6 +39,7 @@ import { HapticDockTab } from "./dock-tab";
 import { DockAssetTypeContext, dockAssetType, dockDocumentationOwner } from "./dock-documentation";
 import { DocumentationOwnerContext } from "@haptic/editor-kit";
 import { withoutUnknownPanels } from "./restored-dock-layout";
+import { keepDockWindowMinimums } from "./dock-grid-placement";
 import {
   dockLayoutFitsGrid,
   useDockHostLaidOut,
@@ -220,6 +221,8 @@ export function DockviewShell({
   const handleReady = useCallback(
     (event: DockviewReadyEvent) => {
       apiRef.current = event.api;
+      // Before the layout loads, so a saved layout below the minimums is relaid to fit.
+      keepDockWindowMinimums(event.api);
       restoreLayout(event.api, false);
       setApi(event.api);
       onReadyRef.current?.(event.api);

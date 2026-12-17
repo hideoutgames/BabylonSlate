@@ -110,6 +110,11 @@ export type PinListEditorProps = {
   itemLabel?: string;
   testIdPrefix?: string;
   readOnly?: boolean;
+  /**
+   * Why a row's new name is refused (trimmed, empty included), given the other rows; the inline
+   * rename stays open showing it. Hosts whose names are lookups pass `memberNameError` here.
+   */
+  validateName?: (name: string, others: readonly PinListRow[]) => string | null;
   "data-testid"?: string;
 };
 
@@ -219,6 +224,7 @@ export function PinListEditor({
   itemLabel = "Pin",
   testIdPrefix = "pin",
   readOnly = false,
+  validateName,
   "data-testid": testId = "pin-list-editor",
 }: PinListEditorProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -370,6 +376,7 @@ export function PinListEditor({
                 disabled={readOnly}
                 editing={renamingId === row.id}
                 onEditingChange={(editing) => setRenamingId(editing ? row.id : null)}
+                validate={validateName ? (name) => validateName(name, rows.filter((entry) => entry.id !== row.id)) : undefined}
                 onRename={(name) => onChange(patchRow(rows, row.id, { name }))}
                 className={selected ? "font-medium" : undefined}
               />

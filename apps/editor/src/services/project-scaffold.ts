@@ -1,13 +1,16 @@
 import {
+  classIdForAssetPath,
   createDefaultInputAssets,
   createEmptyLayouts,
   MAIN_CLASS_FILE,
   MAIN_SCENE_FILE,
   PROJECT_CREATION_MARKER,
   PROJECT_FILE,
+  resolvePixelsPerUnit,
   type ProjectDocument,
   type ProjectFolderHandle,
   type ProjectStorage,
+  type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
 import { DEFAULT_MODEL_IMPORT_SCALE, type AssetRegistry } from "@haptic/assets";
@@ -165,6 +168,29 @@ export async function scaffoldKenneyMannequinEmpty(
   const classPath = `assets/${MANNEQUIN_CLASS_FILE}`;
   document.graphs = [classPath];
   await host.saveProject(document, createEmptyLayouts());
+}
+
+/**
+ * Basic 2D starter content: the robot Texture and Sprite, the starter Class's Sprite component and the placed robot.
+ * Loaded on first use, like the Basic 3D scaffold, so it stays out of startup.
+ */
+export async function scaffoldBasic2D(host: StarterScaffoldHost, document: ProjectDocument): Promise<void> {
+  const registry = host.registry();
+  if (!registry) throw new Error("Asset registry is not mounted.");
+  const [{ applyBasic2DStarterScaffold, BASIC_2D_ROBOT_PATH }, { loadEngineContentBytes }] = await Promise.all([
+    import("../lib/scaffold-basic-2d"),
+    import("../lib/engine-content"),
+  ]);
+  const next = await applyBasic2DStarterScaffold({
+    registry,
+    scene: (await host.loadDocument("scene", MAIN_SCENE_FILE)) as SerializedScene,
+    classGraph: (await host.loadDocument("graph", MAIN_CLASS_FILE)) as SerializedGraph,
+    classId: classIdForAssetPath(MAIN_CLASS_FILE),
+    robotBytes: await loadEngineContentBytes(BASIC_2D_ROBOT_PATH),
+    pixelsPerUnit: resolvePixelsPerUnit(document.settings.twoD.pixelsPerUnit),
+  });
+  await host.saveDocument("graph", MAIN_CLASS_FILE, next.classGraph);
+  await host.saveDocument("scene", MAIN_SCENE_FILE, next.scene);
 }
 
 /**

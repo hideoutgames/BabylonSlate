@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { carriesLoadingPolicy } from "@haptic/core";
 import {
@@ -22,7 +22,8 @@ import {
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
-import { patchEnumMember, patchStructureField } from "../lib/asset-settings";
+import { enumMemberNameError, patchEnumMember, patchStructureField, structureFieldNameError } from "../lib/asset-settings";
+import { useFollowEnumMember } from "./use-follow-enum-member";
 import {
   collectEnumMemberNames,
   variableAssetPickerAllowedTypes,
@@ -75,6 +76,10 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
   }, [assetRegistry, registryEpoch, typeDocuments]);
 
   /** `mergeKey` groups one scrub's edits into one undo entry. */
+  const { followMember, rewriteError } = useFollowEnumMember(documentId);
+  /** Why the Name typed for the selected member was refused; it belongs to that member only. */
+  const [nameError, setNameError] = useState<string | null>(null);
+  useEffect(() => setNameError(null), [selectedIndex, kind]);
   const commit = (next: Record<string, unknown>, mergeKey?: string) => {
     void (mergeKey
       ? applyAssetDocumentChange(documentId, next, mergeKey)
@@ -100,8 +105,19 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
         kind: "text",
         label: "Name",
         value: member.name,
-        onChange: (value) =>
-          commit(patchEnumMember(asset, selectedIndex, { name: value })),
+        // Values are stored by member name: the name applies when the edit ends, only if it is free,
+        // and only then do stored values follow it.
+        onChange: () => setNameError(null),
+        onCommit: (value) => {
+          const refused = enumMemberNameError(asset, selectedIndex, value);
+          setNameError(refused);
+          const name = value.trim();
+          if (refused || name === member.name) return;
+          commit(patchEnumMember(asset, selectedIndex, { name }));
+          const enumGuid = (doc ? assetRegistry?.getByPath?.(doc.ref.path)?.header.guid : undefined) ?? asset.guid;
+          followMember(enumGuid, member.name, { kind: "rename", name });
+        },
+        ...(nameError ? { error: nameError } : {}),
       },
       {
         id: "value",
@@ -119,6 +135,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
       <PanelFrame data-testid="enum-details-panel">
         <div className="p-2">
           <PropertyGrid rows={rows} />
+          {rewriteError ? <p role="alert" className="pt-1 text-xs text-destructive">{rewriteError}</p> : null}
         </div>
       </PanelFrame>
     );
@@ -183,10 +200,14 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
                 kind: "text",
                 label: "Name",
                 value: field.name,
-                onChange: (value) =>
-                  commit(
-                    patchStructureField(asset, selectedIndex, { name: value }),
-                  ),
+                // Field names are value keys and pins: the name applies when the edit ends, if it is free.
+                onChange: () => setNameError(null),
+                onCommit: (value) => {
+                  const refused = structureFieldNameError(asset, selectedIndex, value);
+                  setNameError(refused);
+                  if (!refused && value.trim() !== field.name) commit(patchStructureField(asset, selectedIndex, { name: value.trim() }));
+                },
+                ...(nameError ? { error: nameError } : {}),
               },
             ]}
           />

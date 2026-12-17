@@ -491,11 +491,11 @@ describe("pasteClassMembers variables", () => {
       expect(alone.graph.components![0]).toMatchObject({ parentId: null, properties: { targetComponentId: "prefab-mesh" } });
     });
 
-    it("leave the starter box in a Class that never authored components, and take no id a parent uses", () => {
+    it("add no box to a Class that never authored components, and take no id a parent uses", () => {
       const clip = copy([componentRow(ARM)], source());
       const fresh = paste(clip, targetWith());
-      expect(fresh.graph.components!.map((component) => component.id)).toEqual(["prefab-mesh", "prefab-component-2"]);
-      expect(fresh.pasted[0]!.componentId).toBe("prefab-component-2");
+      expect(fresh.graph.components!.map((component) => component.id)).toEqual(["prefab-component-1"]);
+      expect(fresh.pasted[0]!.componentId).toBe("prefab-component-1");
 
       const parent: SerializedGraph = { nodes: [], edges: [], components: [{ id: "prefab-component-1", classId: "MeshComponent", properties: {} }] };
       const inheriting = paste(clip, targetWith(), { ancestors: [{ classId: "Base", graph: parent }] });

@@ -52,8 +52,9 @@ export function skyboxPropertyRows(
         update,
       ),
     },
-    ...SKYBOX_FACE_KEYS.map((key) =>
-      assetRow(
+    // A face defaults to none: the engine's own face shows.
+    ...SKYBOX_FACE_KEYS.map((key): PropertyRow => ({
+      ...assetRow(
         actorId,
         component,
         `faces.${key}`,
@@ -64,7 +65,8 @@ export function skyboxPropertyRows(
         `Pick ${SKYBOX_FACE_LABELS[key]} Texture`,
         "Engine Default",
       ),
-    ),
+      defaultValue: null,
+    }) as PropertyRow),
     ...genericRows(
       actorId,
       component,

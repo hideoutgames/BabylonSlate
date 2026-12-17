@@ -88,7 +88,7 @@ export async function walkRoot(host: RegistryHost, root: ContentRoot, dir: strin
         host.changed();
         continue;
       }
-      host.indexHeader(root.id, path, header, false, scannedMtime(path, entry.mtime ?? null), locator);
+      host.indexScannedHeader(root.id, path, header, scannedMtime(path, entry.mtime ?? null), locator);
     }
   } finally {
     // Reads left running must not outlive the scan: the read scope ends when it returns.

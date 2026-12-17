@@ -1,5 +1,5 @@
-import { nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
-import { newGuid } from "@haptic/core";
+import { memberNameError, nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
+import { jsIdent, newGuid } from "@haptic/core";
 import { ENUM_VALUE_MAX } from "@haptic/scripting";
 import type {
   EnumAsset,
@@ -58,8 +58,31 @@ function insertAfter<T>(items: readonly T[], index: number, copy: T): T[] {
 export function addEnumMember(asset: EnumAsset): EnumAsset {
   return {
     ...asset,
-    members: [...asset.members, { name: "NewMember", value: nextEnumValue(asset.members) }],
+    members: [...asset.members, { name: nextCopyName("NewMember", asset.members.map((member) => member.name)), value: nextEnumValue(asset.members) }],
   };
+}
+
+/** The names of `items` other than the one at `index`. */
+function otherNames(items: readonly { name: string }[], index: number): string[] {
+  return items.filter((_, i) => i !== index).map((item) => item.name);
+}
+
+/** Enum values are stored and compared by member name (exactly), and Switch pins are keyed by it. */
+export function enumMemberNameError(asset: EnumAsset, index: number, name: string): string | null {
+  return memberNameError(name, otherNames(asset.members, index), { noun: "member" });
+}
+
+/** Structure field names are the value's keys and the Make / Break pins. */
+export function structureFieldNameError(asset: StructureAsset, index: number, name: string): string | null {
+  return memberNameError(name, otherNames(asset.fields, index), { noun: "field" });
+}
+
+/**
+ * Interface methods are keyed by name (`guid:method`), and the Class functions that implement them
+ * export under `jsIdent(name)`, so names that differ only in characters `jsIdent` replaces collide.
+ */
+export function scriptInterfaceMethodNameError(asset: ScriptInterfaceAsset, index: number, name: string): string | null {
+  return memberNameError(name, otherNames(asset.methods, index), { noun: "method", key: jsIdent });
 }
 
 /** A copy of the member right after it, with a free name and the value Add would give. */
@@ -79,6 +102,14 @@ export function removeEnumMember(asset: EnumAsset, index: number): EnumAsset {
     ...asset,
     members: asset.members.filter((_, i) => i !== index),
   };
+}
+
+/**
+ * What values holding member `index` become when it is removed: the first
+ * member left (as `firstEnumMember` reads it), or null when none is left.
+ */
+export function enumMemberReplacement(asset: EnumAsset, index: number): string | null {
+  return asset.members.find((member, i) => i !== index && member.name.trim())?.name ?? null;
 }
 
 export function moveEnumMember(
@@ -103,9 +134,7 @@ export function patchEnumMember(
 }
 
 export function addStructureField(asset: StructureAsset): StructureAsset {
-  const names = new Set(asset.fields.map((field) => field.name));
-  let name = "NewField";
-  for (let suffix = 2; names.has(name); suffix++) name = `NewField${suffix}`;
+  const name = nextCopyName("NewField", asset.fields.map((field) => field.name));
   return {
     ...asset,
     fields: [...asset.fields, { id: newGuid(), name, typeId: "float" }],
@@ -165,7 +194,7 @@ export function addScriptInterfaceMethod(
 ): ScriptInterfaceAsset {
   return {
     ...asset,
-    methods: [...asset.methods, { name: "NewMethod", pins: [] }],
+    methods: [...asset.methods, { name: nextCopyName("NewMethod", asset.methods.map((method) => method.name)), pins: [] }],
   };
 }
 

@@ -54,7 +54,10 @@ describe("ScriptHost Object receivers", () => {
       addImpulse: record("addImpulse"),
       moveCharacter: record("moveCharacter"),
       setParticlePlaying: record("setParticlePlaying"),
-      moveTo: record("moveTo"),
+      moveTo: () => {
+        effects.push("moveTo");
+        return 0;
+      },
       stopMovement: record("stopMovement"),
     })).createContext(self, 0, 0);
     const vec = { x: 9, y: 9, z: 9 };

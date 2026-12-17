@@ -139,6 +139,13 @@ describe("material document", () => {
         position: { x: 0, y: 0 },
         properties: { functionGuid: "fn-1" },
       },
+      // Triplanar samples only a wired texture: a guid left on it is no dependency.
+      {
+        id: "tri",
+        type: "texture.triplanar",
+        position: { x: 0, y: 0 },
+        properties: { textureGuid: "tex-stray" },
+      },
     );
     const deps = materialDependencies(doc);
     expect(deps.textures).toEqual(["tex-a", "tex-b"]);

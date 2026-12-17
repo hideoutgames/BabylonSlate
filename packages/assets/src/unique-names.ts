@@ -21,6 +21,34 @@ export function nextCopyName(name: string, existingNames: string[]): string {
   return `${stem}_${index}`;
 }
 
+export interface MemberNameRules {
+  /** What one member is called in messages: "key", "member", "field", "method", "parameter". */
+  noun: string;
+  /** Whether the code that reads the name folds case, so `Speed` and `speed` collide. */
+  caseInsensitive?: boolean;
+  /** What the name becomes where it must be unique (a generated identifier); the name itself by default. */
+  key?: (name: string) => string;
+}
+
+/**
+ * Why `name` cannot name a member of an asset's list (Blackboard keys, Enum members, Structure
+ * fields, Script Interface methods and pins, Save Game fields, Global Parameters), or null when it
+ * can. The name is trimmed; it must not be empty or collide with `siblings` (the other members'
+ * names, without the one being renamed). Characters stay free: generated code quotes these names.
+ */
+export function memberNameError(name: string, siblings: readonly string[], rules: MemberNameRules): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return `Enter a ${rules.noun} name.`;
+  const key = (value: string) => {
+    const keyed = rules.key ? rules.key(value.trim()) : value.trim();
+    return rules.caseInsensitive ? keyed.toLowerCase() : keyed;
+  };
+  const wanted = key(trimmed);
+  return siblings.some((sibling) => key(sibling) === wanted)
+    ? `A ${rules.noun} named "${trimmed}" already exists.`
+    : null;
+}
+
 /**
  * Container suffixes of typed assets (`newAssetFileSuffix` and
  * `PLUGIN_FILE_SUFFIX`). Rename and Duplicate keep these; any other file name

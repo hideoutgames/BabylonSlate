@@ -24,6 +24,7 @@ export * from "./scoped-storage-adapter";
 export * from "./template-storage";
 export * from "./test-mode";
 export * from "./web-adapter";
+export * from "./project-close-request";
 export * from "./web-app-settings";
 export * from "./secret-store";
 export * from "./create-secret-store";

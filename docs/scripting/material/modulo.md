@@ -4,7 +4,7 @@ node: math.mod
 
 # Modulo
 
-Returns the remainder after dividing one Float by another.
+Returns the remainder after dividing **A** by **B**, per component for a vector.
 
 ## Inputs
 
