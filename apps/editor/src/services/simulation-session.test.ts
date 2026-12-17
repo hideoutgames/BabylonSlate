@@ -136,10 +136,10 @@ it("retries complete admission without recapturing, keeps locks until release, a
   expect(edits.getStack(id).undoDepth).toBe(1);
   simulation.dispose(true);
   const undone = edits.undo(id, candidate)!;
-  documents.updateSceneFromHistory(id, undone.doc);
+  documents.updateScene(id, undone.doc);
   expect(documents.getState().openDocuments.get(id)).toMatchObject({ content: original, dirty: false });
   const redone = edits.redo(id, undone.doc)!;
-  documents.updateSceneFromHistory(id, redone.doc);
+  documents.updateScene(id, redone.doc);
   expect(documents.getState().openDocuments.get(id)).toMatchObject({ content: candidate, dirty: true });
   expect(capture).toHaveBeenCalledOnce();
 });

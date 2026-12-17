@@ -65,12 +65,12 @@ export type RecoveryReplayOutcome =
 /**
  * Instance sync scope. Omit both template lists to sync every Class and
  * Prefab; omit `documentIds` to sync every open world Scene and Scene Layer.
- * `quiet` (a document just opened or reloaded) names the documents it patches.
  */
 export type PrefabSyncOptions = {
   classIds?: readonly string[];
   prefabGuids?: readonly string[];
-} & ({ quiet?: false; documentIds?: readonly string[] } | { quiet: true; documentIds: readonly string[] });
+  documentIds?: readonly string[];
+};
 
 export interface DocumentEditingServiceOptions {
   documents: DocumentService;
@@ -190,7 +190,7 @@ export class DocumentEditingService {
   async applySceneChange(
     id: string,
     next: SerializedScene,
-    options?: { prefabSync?: boolean; mergeKey?: string },
+    options?: { mergeKey?: string },
   ): Promise<boolean> {
     const doc = this.documents.getState().openDocuments.get(id);
     if (!doc || !isSceneWorkspaceKind(doc.ref.kind) || !doc.content) {
@@ -207,9 +207,7 @@ export class DocumentEditingService {
       console.error(error);
       return false;
     }
-    const intended = options?.prefabSync
-      ? next
-      : stampUserComponentOverrides(previous, next, this.prefabTemplatesForStamping());
+    const intended = stampUserComponentOverrides(previous, next, this.prefabTemplatesForStamping());
     // Deltas, or one whole-scene replacement for fields no delta covers:
     // either way the edit reaches Undo and the journal.
     const commands = planSceneChange(previous, intended);
@@ -259,9 +257,11 @@ export class DocumentEditingService {
       // records only the chunks the edit touched, with nothing cloned.
       const delta = diffTilemapDocument(previous, next);
       if (delta === "unchanged") return false;
+      // As on every asset editor, edits changing the same fields share a key, so a scrub is one step.
+      const key = mergeKey ?? changedPathsMergeKey("asset", previous, next);
       command = delta === "unsupported"
-        ? new SetAssetDocumentCommand(previous, next, mergeKey)
-        : new PatchTilemapDocumentCommand(delta, mergeKey);
+        ? new SetAssetDocumentCommand(previous, next, key)
+        : new PatchTilemapDocumentCommand(delta, key);
     } else {
       if (!shouldApplyAssetDocumentChange(previous, next)) {
         return false;
@@ -335,7 +335,7 @@ export class DocumentEditingService {
       const content = doc.content as SerializedGraph;
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
-      this.documents.updateGraph(activeDocumentId, result.doc, "compare");
+      this.documents.updateGraph(activeDocumentId, result.doc);
       void this.notifyAppliedCommand(activeDocumentId, result.command);
       if (classTemplateChanged(content, result.doc)) {
         void this.syncPrefabsForClassPath(doc.ref.path);
@@ -347,7 +347,8 @@ export class DocumentEditingService {
       const content = doc.content as SerializedScene;
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
-      this.documents.updateSceneFromHistory(activeDocumentId, result.doc);
+      // History recorded before a Class or Prefab changed can hold older copies (a whole-Scene step): they follow their templates again.
+      this.documents.updateScene(activeDocumentId, syncSceneActorsFromPrefabs(result.doc, this.prefabTemplatesForStamping()));
       void this.notifyAppliedCommand(activeDocumentId, result.command);
       return;
     }
@@ -356,7 +357,7 @@ export class DocumentEditingService {
       const content = doc.content as Record<string, unknown>;
       const result = direction === "undo" ? stack.undo(content) : stack.redo(content);
       if (!result) return;
-      this.documents.updateAssetDocument(activeDocumentId, result.doc, "compare");
+      this.documents.updateAssetDocument(activeDocumentId, result.doc);
       void this.notifyAppliedCommand(activeDocumentId, result.command);
       if (doc.ref.kind === "prefab") void this.syncPrefabsForPrefabPath(doc.ref.path);
     }
@@ -364,9 +365,10 @@ export class DocumentEditingService {
 
   /**
    * Bring the Class and Prefab instances of every open world Scene and Scene
-   * Layer up to date, each through a scene command as an edit would (dirty,
-   * undoable in that document). `quiet` (a document just opened or reloaded)
-   * patches its content without a command and drops its history.
+   * Layer up to date. Not an edit of that document: no Undo step, no change to
+   * its dirty state, no source-control lock (`refreshSceneInstances`). A
+   * document with unsaved edits journals the refresh, so recovery replays its
+   * later edits onto the same copies.
    */
   async syncPrefabInstances(options?: PrefabSyncOptions): Promise<void> {
     if (this.documents.getAuthoringLock().readOnly) return;
@@ -404,32 +406,16 @@ export class DocumentEditingService {
       if (!scene) continue;
       const next = syncSceneActorsFromPrefabs(scene, templates);
       if (next === scene) continue;
-      if (options?.quiet) {
-        this.patchSyncedInstancesQuietly(sceneDoc.id, sceneDoc.ref.path, next);
-        continue;
+      this.documents.refreshSceneInstances(sceneDoc.id, (content) => content === scene ? next : syncSceneActorsFromPrefabs(content, templates));
+      const guid = this.project.guid;
+      if (guid && this.documents.getDocument(sceneDoc.id)?.dirty) {
+        const at = new Date().toISOString();
+        for (const command of planSceneChange(scene, next)) {
+          this.journal.append(guid, { v: 1, docId: sceneDoc.id, at, command: commandToJournalPayload(command) });
+        }
       }
-      await this.applySceneChange(sceneDoc.id, next, { prefabSync: true });
+      this.options.bump();
     }
-  }
-
-  /**
-   * Instances synced in a document just opened or reloaded: written without a
-   * command, so history recorded before (such as history kept from a closed
-   * tab) no longer fits the content and must not replay onto it.
-   */
-  private patchSyncedInstancesQuietly(id: string, path: string, next: SerializedScene): void {
-    this.editSession.dropDocument(id);
-    if (this.isApplyBlocked(path) || this.isInReadOnlyRoot(path)) {
-      // Save never writes a read-only or locked document, so it stays clean.
-      this.documents.patchLoadedContent(id, next);
-    } else {
-      // The file still holds the old instances, so the document is dirty
-      // until Save writes them, and source control locks it like an edit.
-      this.documents.updateScene(id, next, "compare");
-      this.options.scheduleDebouncedSave();
-      void afterMutatingApply(this.sourceControl, path);
-    }
-    this.options.bump();
   }
 
   /**
@@ -455,7 +441,7 @@ export class DocumentEditingService {
       return doc ? [doc] : [];
     });
     const scenes = reloaded.filter((doc) => isSceneWorkspaceKind(doc.ref.kind)).map((doc) => doc.id);
-    if (scenes.length > 0) await this.syncPrefabInstances({ quiet: true, documentIds: scenes });
+    if (scenes.length > 0) await this.syncPrefabInstances({ documentIds: scenes });
     await this.syncPrefabsForSources(reloaded.map((doc) => doc.ref));
   }
 
@@ -607,18 +593,23 @@ export class DocumentEditingService {
       if (!doc || doc.content === content) continue;
       // Replay can end at the saved content, so compare rather than mark dirty.
       if (isSceneWorkspaceKind(doc.ref.kind)) {
-        this.documents.updateScene(id, content as SerializedScene, "compare");
+        this.documents.updateScene(id, content as SerializedScene);
       } else if (doc.ref.kind === "graph") {
-        this.documents.updateGraph(id, content as SerializedGraph, "compare");
+        this.documents.updateGraph(id, content as SerializedGraph);
       } else {
-        this.documents.updateAssetDocument(id, content as Record<string, unknown>, "compare");
+        this.documents.updateAssetDocument(id, content as Record<string, unknown>);
       }
       // History recorded before the replay describes other content.
       this.editSession.dropDocument(id);
       if (this.documents.getDocument(id)?.dirty) recovered.push(id);
     }
-    // Dropped on purpose: their files changed since the project opened.
-    const unreplayed = skipped.filter((line) => !rewritten.has(line.docId));
+    // Dropped on purpose: their files changed since the project opened, or are gone (deleted outside the editor),
+    // so the records have no base to replay onto and would otherwise be offered again on every open.
+    const gone = (docId: string) => {
+      const ref = parseDocumentId(docId);
+      return !this.documents.getDocument(docId)?.content && (!ref || !this.project.registry?.getByPath(ref.path));
+    };
+    const unreplayed = skipped.filter((line) => !rewritten.has(line.docId) && !gone(line.docId));
     // Undo can leave the journal at the saved content. There is nothing to
     // save in that case, so retire the replayed records without a no-op edit.
     // Decided in the tick that applied the replay, so no save sits between.
