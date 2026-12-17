@@ -412,10 +412,20 @@ it("starts neither Play nor a Simulation while an editor operation holds the doc
   }
   render(<PlayProvider><PlayConsumer /><LogConsumer /></PlayProvider>);
   act(() => { controls.registerSimulationViewport({ documentId: scene.id, host: document.body, suspend: async () => {}, restore() {} }); });
-  await act(async () => { await controls.requestPlay({ saveChoice: "skip" }); });
-  await act(async () => { await controls.requestSimulate(); });
+  // Each refusal shows where it was pressed, with what to do, not only in the Output Log.
+  const refusal = async (title: string, start: () => Promise<void>) => {
+    await act(async () => { await start(); });
+    const dialog = screen.getByRole("dialog", { name: title });
+    expect(dialog.textContent).toContain("Read-only while pulling. Press it again once the documents can be edited.");
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Close" })); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+  await refusal("Play Could Not Start", () => controls.requestPlay({ saveChoice: "skip" }));
+  await refusal("Simulation Could Not Start", () => controls.requestSimulate());
   act(() => { controls.setPreviewBuild(true); });
   await act(async () => { await controls.requestPlay({ saveChoice: "skip" }); });
+  expect(screen.getByTestId("preparing-preview-dialog").textContent)
+    .toContain("Read-only while pulling. Press it again once the documents can be edited.");
   expect(controls.sessionState.generation).toBe(0);
   expect(lockAuthoringWrites).not.toHaveBeenCalled();
   await waitFor(() => expect(screen.getByTestId("logs").textContent).toBe([
@@ -526,7 +536,7 @@ it("stops Play on a missing required asset with a navigable problem: Compiler Re
   const dialog = screen.getByRole("alertdialog", { name: "Play Could Not Start" });
   expect(within(dialog).queryByRole("button", { name: "Play Anyway" })).toBeNull();
   expect(screen.queryByTestId("play-failed-dialog")).toBeNull();
-  expect(within(dialog).getByTestId("play-blocked-row").textContent).toBe(`play.missing_asset: ${MISSING_IMAGE_MESSAGE}`);
+  await waitFor(() => expect(within(dialog).getByTestId("play-blocked-row").textContent).toBe(`Error${MISSING_IMAGE_MESSAGE}play.missing_asset·HUD`));
 
   // The row opens the Scene Layer and hands it the Actor and component to select.
   await act(async () => { fireEvent.click(within(dialog).getByTestId("play-blocked-row")); });
@@ -558,4 +568,96 @@ it("reports a missing required asset the same way when a Simulation starts", asy
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(controls.sessionState.lifecycle).toBe("idle");
   loading.dispose();
+});
+
+/** A project whose Game Instance Class "My Game" does not compile: its Begin Play node calls a function no Class declares. */
+async function brokenGameInstanceProject() {
+  const storage = new MemoryStorageAdapter();
+  await storage.pickProjectFolder();
+  await storage.mkdir("assets");
+  const formats = createDefaultMigrationRegistry();
+  const sceneContent = { ...createDefaultScene(), name: "Main" };
+  const write = async (guid: string, name: string, type: string, version: number, payload: Record<string, unknown>, parentClass?: string) =>
+    storage.writeBinary(`assets/${name}.hasset`, await encodeHasset({ header: {
+      guid, name, type, version, engineVersion: "0.0.0", mode: "thin", payload, ...(parentClass ? { parentClass } : {}),
+      dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1, requiredVariableNames: [],
+    }, chunks: [] }));
+  await write("main", "Main", "Scene", formats.currentVersion("Scene"), sceneContent as unknown as Record<string, unknown>);
+  await write("my-game", "MyGame", "Class", formats.currentVersion("Class") || 1, {
+    nodes: [{ id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} }], edges: [], members: [],
+  }, "GameInstance");
+  const registry = new AssetRegistry(storage);
+  await registry.mountRoot(projectContentRoot());
+  const loading = createRegistryAssetLoadingService(registry, { projectId: "broken-game-instance" });
+  const projectDocument = createEmptyProject("Broken Game Instance");
+  projectDocument.settings.startupSceneGuid = "main";
+  projectDocument.settings.gameInstanceClass = "MyGame";
+  const scene = { id: "scene:assets/Main.hasset", ref: { kind: "scene", path: "assets/Main.hasset", label: "Main" }, content: sceneContent, dirty: false };
+  const openDocuments: unknown[] = [scene];
+  const openDocument = vi.fn(async (ref: { kind: string; path: string; label: string }) => {
+    openDocuments.push({ id: `${ref.kind}:${ref.path}`, ref, content: {}, dirty: false });
+  });
+  // The compile reports what the real one reports for the Game Instance: its path, graph and node.
+  const problem = { severity: "error" as const, code: "function.unknown", message: 'Function "Jump" is not declared.',
+    assetGuid: "assets/MyGame.hasset", graphId: "graph:assets/MyGame.hasset", nodeId: "begin" };
+  const collectPlayPreviewScripts = vi.fn(async (required: ReadonlySet<string>) => ({
+    bundles: required.has("my-game") ? [{ assetGuid: "my-game", classId: "MyGame", source: "", anchors: [], entryPoints: [] }] : [],
+    diagnostics: required.has("my-game") ? [problem] : [],
+  }));
+  host.documents = {
+    ...host.noProject, openDocuments, activeDocumentId: scene.id, assetRegistry: registry, projectDocument,
+    createAssetLoadScope: (owner: string, options?: { keep?: boolean }) => loading.createScope(owner, options),
+    openDocument, setActiveDocument: vi.fn(), collectPlayPreviewScripts,
+    lockAuthoringWrites: () => ({ ready: Promise.resolve(true), release() {} }),
+    beginSimulationDocument: () => ({ baseline: scene, release() {} }),
+  };
+  return { scene, openDocument, loading, problem };
+}
+
+it("stops Play on a Game Instance Class that does not compile with Compile Errors, its row naming the Class and node and opening it", async () => {
+  const { openDocument, loading, problem } = await brokenGameInstanceProject();
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() { controls = usePlay(); return null; }
+  render(<PlayProvider><Controls /></PlayProvider>);
+
+  await act(async () => { await controls.requestPlay(); });
+
+  const dialog = await screen.findByRole("alertdialog", { name: "Compile Errors" });
+  expect(screen.queryByTestId("play-failed-dialog")).toBeNull();
+  expect(within(dialog).getByRole("button", { name: "Play Anyway" })).toBeTruthy();
+  await waitFor(() => expect(within(dialog).getByTestId("play-blocked-row").textContent)
+    .toBe(`Error${problem.message}function.unknown·MyGame › Event Begin Play`));
+  await act(async () => { fireEvent.click(within(dialog).getByTestId("play-blocked-row")); });
+  expect(openDocument).toHaveBeenCalledWith({ kind: "graph", path: "assets/MyGame.hasset", label: "MyGame" });
+  expect(host.validation.setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "begin" }), "graph:assets/MyGame.hasset");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(controls.sessionState.lifecycle).toBe("idle");
+  loading.dispose();
+});
+
+it("shows a Simulation that compile errors stop where Simulate was pressed, with its rows and no Play Anyway", async () => {
+  const { scene, loading, problem } = await brokenGameInstanceProject();
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() { controls = usePlay(); return null; }
+  render(<PlayProvider><Controls /></PlayProvider>);
+  act(() => { controls.registerSimulationViewport({ documentId: scene.id, host: document.body, suspend: async () => {}, restore() {} }); });
+
+  await act(async () => { await controls.requestSimulate(); });
+
+  const dialog = await screen.findByRole("alertdialog", { name: "Simulation Could Not Start" });
+  expect(within(dialog).queryByRole("button", { name: "Play Anyway" })).toBeNull();
+  expect(within(dialog).getByTestId("play-blocked-row").textContent).toContain(problem.message);
+  await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Close" })); });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(controls.sessionState.lifecycle).toBe("idle");
+  loading.dispose();
+});
+
+it("shows Simulate pressed without an open world Scene viewport in a dialog that says what to open", async () => {
+  let controls!: ReturnType<typeof usePlay>;
+  function Controls() { controls = usePlay(); return null; }
+  render(<PlayProvider><Controls /></PlayProvider>);
+  await act(async () => { await controls.requestSimulate(); });
+  const dialog = screen.getByRole("dialog", { name: "Simulation Could Not Start" });
+  expect(dialog.textContent).toContain("Open a world Scene and its Scene Viewport, then press Simulate.");
 });

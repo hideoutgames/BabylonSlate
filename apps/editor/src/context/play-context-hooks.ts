@@ -171,3 +171,8 @@ export function useOutputLogWindow(visible: boolean): void {
   const actions = useContext(PlayDiagnosticsActionsContext);
   useEffect(() => (visible ? actions?.showOutputLogWindow() : undefined), [actions, visible]);
 }
+
+/** What Play, Simulate or Preview Build shows when an editor operation (a Pull) holds the documents read-only. */
+export function readOnlyRefusal(reason: string | null): string {
+  return `${(reason ?? "The documents are read-only").replace(/\.$/, "")}. Press it again once the documents can be edited.`;
+}

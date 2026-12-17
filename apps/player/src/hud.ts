@@ -347,18 +347,3 @@ export function mountPlayerDebuggerOverlays(
     hint.remove();
   };
 }
-
-export function unlockAudioOnFirstGesture(
-  unlock: () => void,
-  target: Pick<EventTarget, "addEventListener" | "removeEventListener">,
-): () => void {
-  const handler = () => {
-    unlock();
-  };
-  target.addEventListener("pointerdown", handler);
-  target.addEventListener("touchstart", handler);
-  return () => {
-    target.removeEventListener("pointerdown", handler);
-    target.removeEventListener("touchstart", handler);
-  };
-}

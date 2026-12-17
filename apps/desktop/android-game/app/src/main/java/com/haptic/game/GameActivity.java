@@ -15,6 +15,7 @@ import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -36,7 +37,8 @@ import java.util.Map;
  * content, never fetched from the network) with the cross-origin isolation
  * headers and Content Security Policy desktop games use. Links the player
  * follows to other sites open in the browser; the page and its frames cannot
- * navigate away. Back reaches the game as Escape. The game's own network
+ * navigate away. Back reaches the game as Escape; Quit Game, which closes
+ * the page's window, finishes the activity. The game's own network
  * requests (any HTTPS or secure WebSocket host) go to the network as the
  * policy allows.
  */
@@ -72,6 +74,13 @@ public final class GameActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setSupportZoom(false);
         webView.setWebViewClient(new GameClient());
+        // Quit Game closes the page's window: the game ends as an Android app does, by finishing its activity.
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onCloseWindow(WebView window) {
+                finish();
+            }
+        });
         // The player's service worker fetches through the same handler.
         ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
             @Override

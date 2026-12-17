@@ -8,20 +8,6 @@ import type { Diagnostic } from "@haptic/scripting";
 import type { SessionReportAsset } from "../lib/session-report-locations";
 import type { SceneMode } from "../shell/scene-document-layout";
 
-/**
- * Play / Compiler Results tap-to-navigate should show the graph that owns the
- * diagnostic. `graphId` is the open document id (`documentId({ kind: "graph", path })`).
- * Session-report rows also open the owning Class / BehaviourTree asset by guid or path.
- */
-export function documentIdToRevealForDiagnostic(
-  diagnostic: { graphId: string },
-  openDocumentIds: readonly string[],
-): string | null {
-  return openDocumentIds.includes(diagnostic.graphId)
-    ? diagnostic.graphId
-    : null;
-}
-
 type NavigationEntry = Pick<
   SessionReportEntry,
   "assetGuid" | "bodyLine" | "btNodeId" | "nodeId"

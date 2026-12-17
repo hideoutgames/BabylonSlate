@@ -1,7 +1,7 @@
 import { BREAKPOINT_PAUSE_CODE } from "@haptic/bridge";
 import { INFINITE_LOOP_DIAGNOSTIC_CODE, isInfiniteLoopError } from "@haptic/debugger";
 import { RuntimeAssetLoadError } from "./asset-preloads";
-import type { RuntimeDiagnostic } from "./diagnostics";
+import { diagnosticSourceKey, type RuntimeDiagnostic } from "./diagnostics";
 import type { RuntimeComposition } from "./runtime-composition";
 import type { BreakpointHit } from "./script-breakpoints";
 import { debugInstanceLabel } from "./script-debug";
@@ -95,7 +95,7 @@ export function reportRuntimeError(
 export function recordDiagnostic(rt: RuntimeComposition, diagnostic: RuntimeDiagnostic): void {
   rt.diagnostics.push(diagnostic);
   if (!rt.pauseOnErrors || rt.stopped || diagnostic.severity !== "error" || diagnostic.code === INFINITE_LOOP_DIAGNOSTIC_CODE) return;
-  const source = `${diagnostic.code}|${diagnostic.assetGuid ?? ""}|${diagnostic.nodeId ?? diagnostic.btNodeId ?? ""}`;
+  const source = diagnosticSourceKey(diagnostic);
   if (rt.pausedErrorSources.has(source)) return;
   rt.pausedErrorSources.add(source);
   rt.pause();

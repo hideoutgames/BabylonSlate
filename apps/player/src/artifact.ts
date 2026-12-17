@@ -173,6 +173,9 @@ export async function loadGameFromFiles(
     }
   }
   const projectId = options.baseUrl ?? `memory-export:${manifest.project?.name ?? "game"}`;
+  /** `Scene "Second" (Levels/Second.hasset)`: what the export knows of an asset, for a message that ends with its guid. */
+  const named = (entry: GameAssetIndexEntry) =>
+    `${entry.type}${entry.name ? ` "${entry.name}"` : ""}${entry.assetPath ? ` (${entry.assetPath})` : ""}`;
   async function readResponse(entry: GameAssetIndexEntry, response: Response): Promise<Uint8Array> {
     readMetrics.operations++;
     readMetrics.fullReads++;
@@ -181,7 +184,7 @@ export async function loadGameFromFiles(
     const length = response.headers.get("Content-Length");
     if (expected !== undefined && length !== null && !response.headers.has("Content-Encoding") && Number(length) !== expected) {
       await response.body?.cancel();
-      throw new Error(`Asset ${entry.guid} has a corrupt response length (expected ${expected}, received ${length}).`);
+      throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${length}). Asset ${entry.guid}.`);
     }
     if (expected === undefined || !response.body) {
       const bytes = new Uint8Array(await response.arrayBuffer());
@@ -197,11 +200,11 @@ export async function loadGameFromFiles(
         const chunk = await reader.read();
         if (chunk.done) break;
         readMetrics.actualBytesRead += chunk.value.byteLength;
-        if (offset + chunk.value.byteLength > expected) throw new Error(`Asset ${entry.guid} exceeds its catalog byte length (${expected}).`);
+        if (offset + chunk.value.byteLength > expected) throw new Error(`${named(entry)} has a data file ${entry.path} longer than its catalog byte length (${expected}). Asset ${entry.guid}.`);
         bytes.set(chunk.value, offset);
         offset += chunk.value.byteLength;
       }
-      if (offset !== expected) throw new Error(`Asset ${entry.guid} has a corrupt response length (expected ${expected}, received ${offset}).`);
+      if (offset !== expected) throw new Error(`${named(entry)} has a corrupt data file ${entry.path} (expected ${expected} bytes, received ${offset}). Asset ${entry.guid}.`);
       return bytes;
     } catch (error) { await reader.cancel().catch(() => {}); throw error; }
     finally { reader.releaseLock(); }
@@ -217,14 +220,14 @@ export async function loadGameFromFiles(
     else if (entry.path && options.readFile) bytes = await options.readFile(entry.path, signal);
     else if (entry.path && fetchAsset && options.baseUrl) {
       const response = await fetchAsset(new URL(entry.path, options.baseUrl).href, { signal });
-      if (!response.ok) throw new Error(`Asset ${entry.guid} is missing (${entry.path}, HTTP ${response.status}).`);
+      if (!response.ok) throw new Error(`${named(entry)} has no data file ${entry.path} where the game is hosted (HTTP ${response.status}). Asset ${entry.guid}.`);
       accounted = true;
       bytes = await readResponse(entry, response);
-    } else throw new Error(`Missing bytes for asset ${entry.guid}.`);
+    } else throw new Error(`${named(entry)} has no data file${entry.path ? ` ${entry.path}` : ""} in this export. Asset ${entry.guid}.`);
     if (!accounted) { readMetrics.operations++; readMetrics.fullReads++; readMetrics.requestedBytes += entry.byteLength ?? bytes.byteLength; readMetrics.actualBytesRead += bytes.byteLength; }
     signal.throwIfAborted();
-    if (entry.byteLength !== undefined && bytes.byteLength !== entry.byteLength) throw new Error(`Asset ${entry.guid} has a corrupt length.`);
-    if (await sha256Hex(bytes) !== entry.revision) throw new Error(`Asset ${entry.guid} has a corrupt revision.`);
+    if (entry.byteLength !== undefined && bytes.byteLength !== entry.byteLength) throw new Error(`${named(entry)} has a corrupt data file${entry.path ? ` ${entry.path}` : ""}: its length does not match the catalog. Asset ${entry.guid}.`);
+    if (await sha256Hex(bytes) !== entry.revision) throw new Error(`${named(entry)} has a corrupt revision: its data file${entry.path ? ` ${entry.path}` : ""} no longer matches the catalog. Asset ${entry.guid}.`);
     signal.throwIfAborted();
     return bytes;
   }

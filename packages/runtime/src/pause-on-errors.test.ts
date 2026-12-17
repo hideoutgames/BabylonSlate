@@ -53,6 +53,34 @@ describe("Pause On Errors", () => {
     } finally { runtime.stop(); }
   });
 
+  it("pauses again for a different error from the same script, and the report keeps both", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, pauseOnErrors: true,
+      playScene: { ...createDefaultScene(), actors: [createActor("broken", "Broken", { classId: "Broken" })] },
+      onCommand: (command) => commands.push(command),
+    });
+    // One script with no node: its first tick reports one error, every later tick another one.
+    await runtime.loadScripts([{
+      classId: "Broken", parentClassId: "Actor", assetGuid: "Broken.class", anchors: [],
+      source: `let ticks = 0;\nexport function onTick(ctx) { ctx.log("error", "Probe", ticks++ === 0 ? "first" : "second"); }`,
+      entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+    }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      runtime.tick();
+      runtime.resume();
+      runtime.tick();
+      runtime.resume();
+      runtime.tick();
+      const paused = commands.flatMap((command) => command.type === "sessionPaused" && command.paused ? [command.cause?.message] : []);
+      expect(paused).toEqual(["first", "second"]);
+      expect(runtime.getDiagnostics().entries().map(({ message, count }) => ({ message, count })))
+        .toEqual([{ message: "first", count: 1 }, { message: "second", count: 2 }]);
+    } finally { runtime.stop(); }
+  });
+
   it("keeps running on errors when it is off", async () => {
     const { runtime, pauses } = await start(false);
     try {

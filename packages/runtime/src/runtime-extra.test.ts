@@ -50,6 +50,27 @@ describe("diagnostics aggregator", () => {
     });
     expect(agg.droppedCount()).toBe(1);
   });
+
+  it("keeps different errors from one Code asset apart, by line and column or by message, and counts true repeats", () => {
+    // A Code asset's uncaught errors carry the asset and the body line, never a node.
+    const agg = new SessionDiagnosticAggregator();
+    const code = (message: string, frameId: number, at?: { bodyLine: number; bodyColumn: number }) =>
+      agg.push({ code: "runtime.uncaught", message, severity: "error", assetGuid: "player-code", frameId, ...at });
+    code("Cannot read properties of undefined (reading 'x')", 1, { bodyLine: 12, bodyColumn: 4 });
+    code("enemy.die is not a function", 2, { bodyLine: 40, bodyColumn: 8 });
+    code("Cannot read properties of undefined (reading 'x')", 3, { bodyLine: 12, bodyColumn: 4 });
+    code("Index 9 is out of range", 4, { bodyLine: 40, bodyColumn: 20 });
+    code("No line A", 5);
+    code("No line B", 6);
+    code("No line A", 7);
+    expect(agg.entries().map(({ message, count, bodyLine }) => ({ message, count, bodyLine }))).toEqual([
+      { message: "Cannot read properties of undefined (reading 'x')", count: 2, bodyLine: 12 },
+      { message: "enemy.die is not a function", count: 1, bodyLine: 40 },
+      { message: "Index 9 is out of range", count: 1, bodyLine: 40 },
+      { message: "No line A", count: 2, bodyLine: undefined },
+      { message: "No line B", count: 1, bodyLine: undefined },
+    ]);
+  });
 });
 
 describe("stack map helpers", () => {

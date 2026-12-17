@@ -13,6 +13,7 @@ import type { PlayerTestHandle } from "./boot";
 import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from "./hud";
 import { applyPlayerLayout } from "./layout";
 import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
+import { endGameOnQuit } from "./quit";
 import {
   createPreviewAssetClient,
   filesFromPreviewPack,
@@ -228,8 +229,10 @@ async function launchLoaded(
     statsVisible: hud.visible,
     onConsoleEvent: (command) => {
       hud.applyCommand(command);
-      // `quit` stops a standalone game here; a Preview host stops its player itself.
-      if (command.type === "sessionEnded" && !previewHosted) queueMicrotask(() => stopCurrentPlayer?.());
+      // `quit` stops a standalone game here, and closes a desktop or Android package's window; a Preview host stops its player itself.
+      if (command.type === "sessionEnded" && !previewHosted) {
+        queueMicrotask(() => endGameOnQuit(game.manifest.platform, { stop: () => stopCurrentPlayer?.(), closeWindow: () => window.close() }));
+      }
       if (!previewHosted || !PREVIEW_CONSOLE_EVENTS.has(command.type)) return;
       window.parent.postMessage(
         { type: PREVIEW_CONSOLE_EVENT_MESSAGE, command },

@@ -251,7 +251,8 @@ function loadReportAsset(
  * `cache`. Anything unresolved is left out so callers show the raw id.
  */
 export async function resolveSessionReportLabels(
-  entries: readonly SessionReportEntry[],
+  // Session Report entries, and the Play diagnostics Compile Errors lists.
+  entries: readonly Pick<SessionReportEntry, "assetGuid" | "btNodeId" | "nodeId">[],
   sources: SessionReportLocationSources,
   cache: SessionReportLocationCache,
 ): Promise<SessionReportLabels> {

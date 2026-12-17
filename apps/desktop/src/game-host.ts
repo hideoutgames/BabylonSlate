@@ -12,7 +12,9 @@ import { playerContentSecurityPolicy } from "./content-security-policy";
  * has no Node access and no preload; it cannot navigate away or open other
  * windows, and links it opens go to the system browser. The one service it
  * reaches is Discord Rich Presence, by posting checked requests to
- * `DISCORD_PRESENCE_PATH` on its own origin.
+ * `DISCORD_PRESENCE_PATH` on its own origin. Quit Game closes the page's
+ * window (`window.close()`, which Electron allows a window's own page), and
+ * closing the one window quits the app.
  */
 
 interface GamePackage {

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   applyPlayerFpsSample,
   applyWorkerPlayerStats,
-  unlockAudioOnFirstGesture,
 } from "./hud";
 
 describe("applyPlayerFpsSample", () => {
@@ -60,47 +59,5 @@ describe("applyWorkerPlayerStats", () => {
     expect(next.ticks).toBe(13);
     expect(next.scriptMs).toBe(4);
     expect(next.physicsMs).toBe(5);
-  });
-});
-
-describe("unlockAudioOnFirstGesture", () => {
-  it("unlocks on the first pointerdown or touchstart", () => {
-    const listeners = new Map<string, () => void>();
-    const target = {
-      addEventListener: (type: string, fn: EventListenerOrEventListenerObject) => {
-        if (typeof fn === "function") listeners.set(type, fn as () => void);
-      },
-      removeEventListener: (type: string) => {
-        listeners.delete(type);
-      },
-    };
-    const unlocks: string[] = [];
-    const release = unlockAudioOnFirstGesture(() => unlocks.push("unlock"), target);
-    listeners.get("pointerdown")?.();
-    listeners.get("touchstart")?.();
-    expect(unlocks).toEqual(["unlock", "unlock"]);
-    release();
-    expect(listeners.has("pointerdown")).toBe(false);
-    expect(listeners.has("touchstart")).toBe(false);
-  });
-
-  it("binds unlock to the game canvas instead of the window", () => {
-    const windowListeners = new Map<string, () => void>();
-    const canvasListeners = new Map<string, () => void>();
-    const canvas = {
-      addEventListener: (type: string, fn: EventListenerOrEventListenerObject) => {
-        if (typeof fn === "function") canvasListeners.set(type, fn as () => void);
-      },
-      removeEventListener: (type: string) => {
-        canvasListeners.delete(type);
-      },
-    };
-    const unlocks: string[] = [];
-    const release = unlockAudioOnFirstGesture(() => unlocks.push("unlock"), canvas);
-    expect(windowListeners.size).toBe(0);
-    canvasListeners.get("pointerdown")?.();
-    expect(unlocks).toEqual(["unlock"]);
-    release();
-    expect(canvasListeners.has("pointerdown")).toBe(false);
   });
 });

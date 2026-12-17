@@ -48,7 +48,7 @@ To play a looping asset once, turn off **Loop** on the asset. **Play Sound** alw
 
 ## When sound starts
 
-Browsers keep audio silent until the player interacts with the page. During Play, the game view shows **Click the game view to enable audio** while sounds are waiting. Click or tap the view and queued sounds start. Exported games also wait for the first click or tap.
+Browsers keep audio silent until the player interacts with the page. During Play, the game view shows **Click the game view or press a key to enable audio** while sounds are waiting. Click or tap the view, or press a key, and queued sounds start. Exported web games also wait for the first click, tap or key press. Browsers do not count gamepad buttons, so a game played only with a gamepad stays silent until the player clicks, taps or presses a key once. Desktop, Android and iOS packages start audio without waiting.
 
 Pausing Play also pauses its sounds. When the device interrupts audio, for example for a call or an alarm, sounds pause and resume when the interruption ends, when you return to the app, or when you tap the game view.
 
