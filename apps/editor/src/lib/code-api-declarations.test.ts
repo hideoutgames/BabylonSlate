@@ -7,6 +7,9 @@ import { ASSET_TYPES } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath } from "./code-api";
 import { engineApiDeclarations, engineMemberDeclarations } from "./code-api-declarations";
 import { codeApiMembersOf } from "./code-api-members";
+import { codeIdeEngineApi } from "./code-ide-engine-api";
+import { loadDocumentationIndex } from "./documentation-index";
+import { docsNodeKey } from "@haptic/build-config/docs-index-format";
 
 /** Type-checks `source` against the declarations; the problems' messages. */
 function check(source: string): string[] {
@@ -113,5 +116,53 @@ Engine.Material.setMaterialTextureParameter(null, "Albedo", click);
 `);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/not assignable to parameter of type 'Texture'/);
+  });
+
+  it("type each arithmetic function by its arguments: numbers give a number, a vector (alone or with a number) its own type", () => {
+    expect(check(`
+const n: number = Engine.Math.add(1, 2) + Engine.Math.subtract(5, 1) * Engine.Math.multiply(2, 3) / Engine.Math.divide(8, 2);
+const v3: { x: number; y: number; z: number } = Engine.Math.add({ x: 1, y: 2, z: 3 }, { x: 1, y: 1, z: 1 });
+const scaled: { x: number; y: number; z: number } = Engine.Math.multiply({ x: 1, y: 2, z: 3 }, 2);
+const halved: { x: number; y: number } = Engine.Math.divide(2, { x: 4, y: 8 });
+const flipped: number = Engine.Math.negate(3);
+const flippedVector: { x: number; y: number; z: number; w: number } = Engine.Math.negate({ x: 1, y: 2, z: 3, w: 4 });
+const viaMath: number = Math.add(1, 2);
+void n; void v3; void scaled; void halved; void flipped; void flippedVector; void viaMath;
+`)).toEqual([]);
+    // A Vector2 never comes back where a Vector3 is wanted, and mixing two vector sizes is no form at all.
+    expect(check(`const wrong: { x: number; y: number; z: number } = Engine.Math.add({ x: 1, y: 2 }, { x: 1, y: 2 });`))
+      .toEqual([expect.stringMatching(/Property 'z' is missing/)]);
+    expect(check(`Engine.Math.add({ x: 1, y: 2 }, { x: 1, y: 2, z: 3 });`)).toHaveLength(1);
+  });
+
+  it.each(["add", "subtract", "multiply", "divide", "negate"])("declares Engine.Math.%s's forms as the runtime returns them", (name) => {
+    const fn = codeNodeApi().functions.find((entry) => entry.namespace === "Math" && entry.name === name)!;
+    const run = new Function(`return ${fn.source}`)() as (ctx: unknown, ...args: unknown[]) => unknown;
+    const sample: Record<string, unknown> = { Float: 2, Vector2: { x: 1, y: 2 }, Vector3: { x: 1, y: 2, z: 3 }, Vector4: { x: 1, y: 2, z: 3, w: 4 } };
+    const kind = (value: unknown) => typeof value === "number" ? "Float"
+      : value && typeof value === "object" ? ("w" in value ? "Vector4" : "z" in value ? "Vector3" : "Vector2") : typeof value;
+    expect(fn.overloads!.length).toBe(name === "negate" ? 4 : 10);
+    for (const overload of fn.overloads!) {
+      expect(kind(run(null, ...overload.params.map((type) => sample[type])))).toBe(overload.returns);
+    }
+  });
+
+  it.each([
+    ["Transform", "setActorLocation", "transform.setLocation"],
+    ["Physics", "lineTrace", "physics.lineTrace"],
+    ["Timers", "delay", "timers.delay"],
+  ])("writes Engine.%s.%s's JSDoc from its node page: the summary, then each described pin", async (namespace, name, id) => {
+    const declarations = (await codeIdeEngineApi()).declarations;
+    const page = (await loadDocumentationIndex()).nodes[docsNodeKey("script", id)]!;
+    const fn = codeNodeApi().functions.find((entry) => entry.namespace === namespace && entry.name === name)!;
+    // The comment right above the function's declaration in its namespace, one line or several.
+    const block = new RegExp(`readonly ${namespace}: \\{[\\s\\S]*?/\\*\\*((?:(?!\\*/)[\\s\\S])*)\\*/\\n\\s+${name}\\(`).exec(declarations);
+    const lines = block![1]!.split("\n").map((line) => line.trim().replace(/^\* ?/, "")).filter(Boolean);
+    expect(lines[0]).toBe(page.summary);
+    expect(lines[0]).not.toBe(fn.title);
+    // A pin row with a Description becomes the @param of the parameter it is.
+    const described = Object.entries(page.pins).filter(([key]) => key.startsWith("in:"));
+    expect(lines.slice(1).length).toBe(described.length);
+    if (id === "physics.lineTrace") expect(lines).toContain(`@param channel ${page.pins["in:Channel"]}`);
   });
 });

@@ -1,5 +1,5 @@
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
-import { Actor, ActorComponent, codeBaseMembersFor, type EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseMembersFor, hydrateClassVariableValue, type EngineObject } from "@haptic/object-model";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
 import { advanceTickInterval, clearTickInterval, tickIntervalPhase, type TickIntervalSchedule } from "./tick-interval";
@@ -147,7 +147,8 @@ export class CodeClassTable {
         fields: script.code.fields,
         defaults: new Map(script.code.fields.flatMap(({ field, variable }) => {
           const declared = script.variables?.find((entry) => entry.name === variable);
-          return declared && Object.hasOwn(declared, "defaultValue") ? [[field, declared.defaultValue] as const] : [];
+          // As the object's variable starts: a Map variable's default entries make a Map.
+          return declared && Object.hasOwn(declared, "defaultValue") ? [[field, hydrateClassVariableValue(declared)] as const] : [];
         })),
       });
     }

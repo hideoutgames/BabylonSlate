@@ -120,6 +120,11 @@ export type ScriptAnchorPayload = {
   graphId: string;
   nodeId: string;
   bodyLine?: number;
+  /**
+   * A Code asset's line: the authored column of each column of the compiled line (`map[column - 1]`), so a stack
+   * frame's column names the column as written; empty when the strip moved no column on the line.
+   */
+  bodyColumnMap?: number[];
 };
 
 export type ScriptConsoleCommand = {
@@ -1095,6 +1100,8 @@ export type CommandMessage =
       nodeId?: string;
       btNodeId?: string;
       bodyLine?: number;
+      /** The authored column (1-based) on `bodyLine` a Code asset's error was thrown at. */
+      bodyColumn?: number;
       stack?: string;
       frameId: number;
       severity: "error" | "warning";
