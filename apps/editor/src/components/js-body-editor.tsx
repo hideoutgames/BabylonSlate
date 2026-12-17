@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Annotation, Compartment, EditorState, Prec, Text, type Extension } from "@codemirror/state";
 import { useEditorReadOnly, useNonFocusingPress } from "@haptic/editor-kit";
 import { Decoration, EditorView, keymap, lineNumbers, tooltips, type Command, type DecorationSet, type KeyBinding } from "@codemirror/view";
@@ -239,7 +239,8 @@ export function CodeBodyEditor({ value, onChange, bodyLine, language, names = []
     if (readOnly && viewRef.current) closeCompletion(viewRef.current);
   }, [readOnly]);
 
-  useEffect(() => {
+  // In the commit that brings new keys, so no key press between that commit and a later effect reaches the old ones.
+  useLayoutEffect(() => {
     if (!viewRef.current || keybindsApplied.current === keybinds) return;
     keybindsApplied.current = keybinds;
     viewRef.current.dispatch({ effects: completionKeysCompartment.current.reconfigure(completionKeys(keybinds)) });
