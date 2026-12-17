@@ -65,12 +65,17 @@ export function codeMemberStub(member: Pick<CodeBaseMember, "name" | "params" | 
 
 let foreignNames: ReadonlyMap<string, readonly CodeBaseMember[]> | null = null;
 
-/** Every engine base's members by method name, across the bases a class can extend. */
+/**
+ * Every engine base's members by method name, across the bases a class can extend, except component events: their
+ * names are common words (`hit`, `click`), which are engine members only on the Actor and Actor Component bases that
+ * receive them (`CodeBaseMember.componentEvent`) and ordinary methods on every other base.
+ */
 export function engineMembersByName(): ReadonlyMap<string, readonly CodeBaseMember[]> {
   if (foreignNames) return foreignNames;
   const byName = new Map<string, CodeBaseMember[]>();
   for (const base of ENGINE_CODE_BASE_CLASSES) {
     for (const member of codeBaseMembersFor(base).members) {
+      if (member.componentEvent) continue;
       const list = byName.get(member.name) ?? [];
       if (!list.includes(member)) list.push(member);
       byName.set(member.name, list);

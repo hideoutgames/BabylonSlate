@@ -68,8 +68,8 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 
 | Parent | New asset | Also available |
 | --- | --- | --- |
-| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)` |
-| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)` |
+| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)` and the [component events](#component-events) |
+| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)` and the [component events](#component-events) |
 | Scene Layer Actor Switcher | As Scene Layer Actor | Also `sceneLayerActorSwitching(previousActor, currentActor, previousIndex: number, index: number)` and `sceneLayerActorSwitched(…)` with the same parameters |
 | Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)` |
 | Scene Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `sceneLoaded(sceneName: string)`, `streamedSceneLoaded(streamingActor, scene)`, `streamedSceneUnloaded(streamingActor, scene)`, `sceneLayerAdded(sceneLayer)`, `sceneLayerRemoved(sceneLayer)`, `sceneActorSpawned(actor)`, `sceneActorDestroyed(actor)` |
@@ -95,6 +95,52 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 - `physicsTick` runs before every physics step, as [**Event Physics Tick**](class/event-physics-tick.md) does, with the step's length as `deltaSeconds`; `this.tickEnabled` and `this.tickInterval` do not apply to it. Only a class that writes it runs it, marked `override` like any other.
 
 The constructor and methods are written only when the asset is created. Changing `extends` later changes nothing else.
+
+## Component events
+
+An Actor class reacts to the events of its components with methods, as a graph Class does with an event node on a component (**Event On Begin Overlap**, **Event On Click** and the rest). Each method runs for any component of the actor that sends the event, and its last parameter is that component:
+
+```ts
+export default class Sensor extends Actor {
+  override beginOverlap(instigator: Actor, component: ActorComponent) {
+    super.beginOverlap(instigator, component);
+    this.log(Engine.Object.getDisplayName(instigator), "entered", Engine.Object.getDisplayName(component));
+  }
+
+  override hit(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent) {
+    this.log("hit by", Engine.Object.getDisplayName(otherActor));
+  }
+
+  override click(component: ActorComponent | null) {
+    this.log("clicked", component === null ? "the actor" : Engine.Object.getDisplayName(component));
+  }
+}
+```
+
+| Method | Parameters before `component` | Sent by |
+| --- | --- | --- |
+| `hit` | `hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3` | Collider |
+| `beginOverlap`, `endOverlap` | `instigator: Actor` | Collider |
+| `movementStarted`, `movementStopped`, `movementJumped`, `movementLeftGround`, `movementLanded` | `velocity: Vector3, speed: number` | Movement |
+| `textChanged` | `text: string` | Text 3D, 2D Text, 2D Rich Text |
+| `letterShown` | `index: number, character: string` | 2D Rich Text |
+| `appearFinished`, `disappearFinished` | none | 2D Rich Text |
+| `audioFinished` | none | Audio |
+| `particlesFinished` | `reason: ParticlesFinishedReason` | Particle |
+| `mouseEnter`, `mouseLeave`, `click`, `pressStart`, `pressEnd` | none; `component` is `ActorComponent \| null` | 2D Button, or the Scene Layer actor itself |
+| `focusEnter`, `focusLeave`, `focusActivate` | none | 2D Button, 2D Focus Target and the 2D controls that take focus |
+| `uiValueChanged` | `value: number` | 2D Slider, 2D Numeric Input, 2D Progress Bar |
+| `uiRangeChanged` | `lowerValue: number, upperValue: number` | 2D Range Slider |
+| `uiCheckedChanged` | `checked: boolean` | 2D Checkbox, 2D Radio Button, 2D Toggle |
+| `uiTextChanged`, `uiTextSubmitted` | `text: string` | 2D Text Input |
+| `uiSelectionChanged` | `index: number, value: string` | 2D Dropdown |
+
+- The parameters are the values the event node gives, in the order the node shows them. To tell components apart, compare `component` with one you hold, or read its name with `Engine.Object.getDisplayName(component)`.
+- They run when the graph event would, with the same values: not at all while the actor's **Generate Hit Events** or **Generate Overlap Events** is off, and never after the actor is destroyed. A component that is gone by then is passed as `null`.
+- A pointer on a Scene Layer actor with several 2D Buttons that does not say which one reaches the actor itself, as it reaches an event node set to no component in a graph: `mouseEnter`, `mouseLeave`, `click`, `pressStart` and `pressEnd` then run with `component` `null`, on the actor's own class only.
+- An Actor Component class (and a [Code Component](../components/code-component.md)) has the same methods: they run for the events of the components of the actor it is on, with `this.self` the component and `this.owner` the actor. The actor's own method runs first, then each component's, in the actor's component order.
+- None is in a new asset; [auto-complete](#override-with-auto-complete) writes them. `super.<method>(…)` runs the parent class's, and does nothing for an engine Parent.
+- These names are only events on an Actor or an Actor Component. On any other Parent, such as the Game Instance, a method called `click` or `hit` is an ordinary function graphs can call.
 
 ## Debug Commands
 
@@ -125,7 +171,7 @@ export default class Heal extends DebugCommand {
 
 Haptic checks the class against the parent its `extends` names every time it compiles, so problems appear in the list under the code (and as underlines in it) as soon as you change it, and go away when you fix them or change it back:
 
-- A method named after an event or function of another engine base, which this Parent never calls, is an error, such as **Game Instance has no Begin Play; it will never run.** Rename it, or delete it.
+- A method named after an event or function of another engine base, which this Parent never calls, is an error, such as **Game Instance has no Begin Play; it will never run.** Rename it, or delete it. The [component events](#component-events) are the exception: on another Parent their names are ordinary functions, and only `override` on one is an error (**Game Instance has no Begin Overlap.**).
 - `super.<method>()` where no parent has that method is an error at the call, such as **Game Instance has no Begin Play.**
 - An override that takes more required parameters than Haptic passes is a warning: the extra parameters are always `undefined`.
 
@@ -348,6 +394,8 @@ Graphs see the members of an open Code asset as you type them, as they do an ope
 ## Extend it with a graph Class
 
 A graph [Class](classes.md) can choose a Code asset as its **Parent Class**. It inherits the Code class's functions and variables, and its events' **Call Parent** runs the Code class's method for that event. The other way round is not possible: a Code asset extends only engine bases and other Code assets.
+
+A Code parent's [component event](#component-events) methods run for the graph Class too, as a parent graph Class's events on its components do. An event node the graph Class puts on one of its components replaces the parent's method for that component only; the method still runs for the others. As for a parent graph Class's events on components, **Call Parent** on such an event node does not run it.
 
 ## Types
 

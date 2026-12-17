@@ -1,8 +1,8 @@
 import { defaultPropertiesForClassId, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
 import { createDefaultCodeAsset, type SerializedGraph } from "@haptic/core";
-import { comp, meshComp, type FeatureTestContext } from "./context";
+import { comp, meshComp, tfm, type FeatureTestContext } from "./context";
 import { classGraph, gExec, gNode, gWire } from "./graph";
-import { zonePoint } from "./layout";
+import { m, zonePoint } from "./layout";
 
 const CODE_FOLDER = "Code";
 
@@ -10,9 +10,12 @@ const CODE_FOLDER = "Code";
 export const FEATURE_TEST_CODE_CLASSES = {
   /** Code asset, Actor: rotates its actor each tick at its Degrees Per Second, and logs on Begin Play. */
   spinner: "FT_CodeSpinner",
-  /** Code asset, Actor Component: turns its owner, counts the seconds it turned and, in Physics Tick, the seconds physics simulated. */
+  /**
+   * Code asset, Actor Component: turns its owner, counts the seconds it turned and, in Physics Tick, the seconds physics
+   * simulated; writes its speed into its owner's Text 3D and logs the Text Changed it hears from it (a component event).
+   */
   spin: "FT_CodeSpin",
-  /** Class with a box and a Code Component bound to `FT_CodeSpin`, overriding its Speed. */
+  /** Class with a box, a Text 3D (Label) and a Code Component bound to `FT_CodeSpin`, overriding its Speed. */
   host: "FT_CodeHost",
   /** Code asset, Behaviour Tree task: rolls the actor running its tree for a second, then succeeds. */
   hop: "FT_CodeHop",
@@ -88,6 +91,15 @@ export default class FT_CodeSpin extends ActorComponent {
   override beginPlay() {
     super.beginPlay();
     this.log("FT_CodeSpin turns", this.owner?.getVariable("name"), "at", this.speed);
+    // Set Text on the owner's label runs its Text Changed, which textChanged below hears.
+    const label = this.ctx.getComponent(this.owner, "Text3DComponent");
+    if (label) this.ctx.callComponentFunction(label, "setText", { text: \`\${this.speed} degrees per second\` });
+  }
+
+  /** A component event: runs for the owner's components that change their text, the sending one last. */
+  override textChanged(text: string, component: ActorComponent) {
+    super.textChanged(text, component);
+    this.log("FT_CodeSpin heard", Engine.Object.getDisplayName(component), "say", text);
   }
 
   override tick(deltaSeconds: number) {
@@ -209,6 +221,8 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
     ...classGraph({ nodes: [], edges: [] }),
     components: [
       meshComp("ft-code-host-box", "box"),
+      // The Spin component writes its speed here and hears the Text Changed.
+      comp("ft-code-host-label", "Text3DComponent", { text: "", size: m(0.3), alignment: "center" }, tfm([0, 1.2, 0]), { name: "Label" }),
       // The component's own Speed replaces the class's 45.
       comp("ft-code-host-spin", "CodeComponent", { codeGuid: spin.guid, Speed: 120 }, undefined, { name: "Spin" }),
     ],

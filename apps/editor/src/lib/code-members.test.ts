@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
+import { ENGINE_BASE_CLASSES, codeBaseMembersFor, engineClassAncestry, engineEventTypeClassIds } from "@haptic/object-model";
 import { defaultNodeRegistry } from "../services/graph-validation";
 import { nativeEventStubs } from "./class-event-catalog";
 
@@ -9,8 +9,31 @@ import { nativeEventStubs } from "./class-event-catalog";
  */
 describe("the engine base member table", () => {
   it.each([...ENGINE_BASE_CLASSES])("gives %s the native events a graph Class of it has", (base) => {
-    const events = codeBaseMembersFor(base).members.flatMap((member) => member.eventType ? [member.eventType] : []);
+    const events = codeBaseMembersFor(base).members.flatMap((member) => member.eventType && !member.componentEvent ? [member.eventType] : []);
     expect(events).toEqual(nativeEventStubs({ parentClass: base, assetType: "Class" }).map((stub) => stub.eventType));
+  });
+
+  it.each([...ENGINE_BASE_CLASSES])("gives %s every component event of the catalog only when it is an Actor or Actor Component", (base) => {
+    const receives = engineClassAncestry(base).some((id) => id === "Actor" || id === "ActorComponent");
+    const members = codeBaseMembersFor(base).members.filter((member) => member.componentEvent);
+    expect(members.map((member) => member.eventType)).toEqual(receives ? Object.keys(engineEventTypeClassIds()) : []);
+    // The sending component is the last parameter, after the event's values; none is in a new asset's template.
+    // Only a Scene Layer actor's pointer events also arrive with no component, so only theirs may be null.
+    const unbound = ["mouseEnter", "mouseLeave", "click", "pressStart", "pressEnd"];
+    for (const member of members) {
+      const type = unbound.includes(member.name) ? "ActorComponent | null" : "ActorComponent";
+      expect(member.params.at(-1), member.name).toEqual({ name: "component", type, source: { kind: "component" } });
+      expect(member.unboundToo === true, member.name).toBe(unbound.includes(member.name));
+      expect(member.template, member.name).toBe(false);
+    }
+  });
+
+  it("names each component event's method after its export, a leading acronym lowered", () => {
+    const names = Object.fromEntries(codeBaseMembersFor("Actor").members.filter((member) => member.componentEvent).map((member) => [member.entry, member.name]));
+    expect(names).toMatchObject({
+      onHit: "hit", onBeginOverlap: "beginOverlap", onClick: "click", onMouseEnter: "mouseEnter", onTextChanged: "textChanged",
+      onUIValueChanged: "uiValueChanged", onUITextChanged: "uiTextChanged", onLetterShown: "letterShown", onMovementLanded: "movementLanded",
+    });
   });
 
   it("passes each event's values as its node's data outputs", () => {
@@ -24,7 +47,8 @@ describe("the engine base member table", () => {
         const node = registry.get(member.eventType);
         expect(node, member.eventType).toBeDefined();
         const outputs = node!.pins({}).filter((pin) => pin.direction === "out" && pin.kind === "data").map((pin) => pin.id);
-        const params = member.params.filter((param) => member.eventType !== "bt.event.tick" || param.source.kind !== "deltaSeconds");
+        // A component event's last parameter is the sending component, which no event node outputs.
+        const params = member.params.filter((param) => (member.eventType !== "bt.event.tick" || param.source.kind !== "deltaSeconds") && param.source.kind !== "component");
         expect(params.map((param) => param.source.kind === "arg" ? param.source.key : param.name), member.eventType).toEqual(outputs);
       }
     }

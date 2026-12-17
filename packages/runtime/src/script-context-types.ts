@@ -893,6 +893,11 @@ export interface ScriptContext {
   addObstacle(kind: string, pose: Vec3, size: Vec3): string;
   removeObstacle(id: string): void;
   animFacts?: AnimStateFacts;
+  /**
+   * The component whose event a Code class's component event method runs for (the last parameter of `beginOverlap`,
+   * `click`, …): null outside such a call, or when the component is gone.
+   */
+  readonly eventComponent: ActorComponent | null;
   /** Exit Time Reached: whether this tick's `animFacts` crossed `exitTime`. */
   animExitTimeReached(exitTime: number): boolean;
   /**
@@ -918,6 +923,8 @@ export type ScriptExtras = Partial<BtScriptExtras> & {
   /** Staged migration state follows nested function/library calls. */
   saveMigrationData?: SaveGameMigrationData;
   animFacts?: AnimStateFacts;
+  /** The sending component of a component event an `anyComponent` entry runs for (`ScriptContext.eventComponent`). */
+  eventComponent?: ActorComponent | null;
   variableStore?: VariableStore;
   /**
    * Static library contexts have no Self; their tweens and stateful flow nodes

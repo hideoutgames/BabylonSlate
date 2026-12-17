@@ -50,7 +50,7 @@ interface RuntimePhysicsWorldsHost {
   /** Some loaded Scene Layer document enables physics; otherwise no layer world can exist. */
   hasPhysicsSceneLayers(): boolean;
   canTickActor(actor: Actor): boolean;
-  scripts(): Pick<ScriptHost, "invokeEvent" | "scriptsFor">;
+  scripts(): Pick<ScriptHost, "invokeEvent" | "scriptsFor" | "componentsReceive">;
   frameId(): number;
   recordDiagnostic(diagnostic: RuntimeDiagnostic): void;
   emit(command: CommandMessage): void;
@@ -152,7 +152,9 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   /**
    * Whether a contact event naming `actor` could reach a script. Only scripts consume contacts, and
    * `invokeEvent` runs the nearest handler up the actor's class lineage; ancestors are all counted here,
-   * which can only over-report. Native backends skip contact events for actors where this is false.
+   * which can only over-report. A component of the actor that hears its actor's components (a Code Component
+   * with a collider event method) counts too; it is asked per actor, since components differ between actors of a class.
+   * Native backends skip contact events for actors where this is false.
    */
   private readonly observesContacts = (actor: Actor): boolean => {
     let handled = this.contactHandlers.get(actor.classId);
@@ -161,7 +163,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       // A class the registry does not know yet has no lineage to cache.
       if (this.host.world().classRegistry.has(actor.classId)) this.contactHandlers.set(actor.classId, handled);
     }
-    return handled;
+    if (handled) return true;
+    const scripts = this.host.scripts();
+    for (const event of CONTACT_EVENTS) if (scripts.componentsReceive(actor, event)) return true;
+    return false;
   };
   private readonly host: RuntimePhysicsWorldsHost;
   /** Only a 2D world's shapes cast 2D light shadows. */
