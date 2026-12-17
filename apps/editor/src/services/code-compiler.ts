@@ -22,6 +22,7 @@ import {
   type CodeHeaderMeta,
 } from "../lib/code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
+import type { CodeTypeNames } from "../lib/code-types";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
@@ -54,8 +55,11 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
   parentCatalog?: CodeParentCatalog;
 }
 
-/** What an `extends` name can resolve to: the project's Code classes by class name, and its graph Classes. */
-export interface CodeParentCatalog {
+/**
+ * What an `extends` name can resolve to: the project's Code classes by class name, and its graph Classes; and with
+ * its Enums and Structures, what a field or parameter annotation can name (`CodeTypeNames`).
+ */
+export interface CodeParentCatalog extends CodeTypeNames {
   /** Code classes by the name their source declares (their saved `codeClassName`), each asset's class id and path. */
   codeClasses: ReadonlyMap<string, ReadonlyArray<{ classId: string; path: string }>>;
   /** Class ids of graph Classes, which a Code class cannot extend. */
@@ -66,8 +70,12 @@ export interface CodeParentCatalog {
 export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodeParentCatalog {
   const codeClasses = new Map<string, Array<{ classId: string; path: string }>>();
   const graphClasses = new Set<string>();
+  const enums = new Map<string, string[]>();
+  const structures = new Map<string, string[]>();
   for (const asset of assets) {
     if (asset.header.type === "Class") graphClasses.add(classIdFromClassAsset(asset));
+    const named = asset.header.type === "Enum" ? enums : asset.header.type === "Structure" ? structures : null;
+    if (named && asset.header.guid) named.set(asset.header.name, [...named.get(asset.header.name) ?? [], asset.header.guid]);
     if (asset.header.type !== "Code") continue;
     const classId = classIdFromClassAsset(asset);
     const saved = asset.header.payload?.codeClassName;
@@ -76,7 +84,7 @@ export function codeParentCatalog(assets: ReadonlyArray<ClassAssetRef>): CodePar
     list.push({ classId, path: asset.path ?? classId });
     codeClasses.set(name, list);
   }
-  return { codeClasses, graphClasses };
+  return { codeClasses, graphClasses, enums, structures };
 }
 
 /** Whether `name` is an engine class (a base a class can extend, or any other the engine defines). */
@@ -180,7 +188,7 @@ export function compileCodeDocumentsWith(
     const name = ownNames.get(classId);
     if (name) codeClasses.set(name, [...codeClasses.get(name) ?? [], { classId, path: doc.path }]);
   }
-  const catalog: CodeParentCatalog = { codeClasses, graphClasses: baseCatalog.graphClasses };
+  const catalog: CodeParentCatalog = { ...baseCatalog, codeClasses };
   // A project class's name as a value (`Engine.Actor.spawnActor(Minion)`): its class id.
   const classValues = codeClassValues(codeClasses, baseCatalog.graphClasses);
   const resolved = new Map<string, { parentClassId: string } | { error: string }>();
@@ -254,6 +262,7 @@ export function compileCodeDocumentsWith(
       ancestorMethods,
       inheritedMembers: new Set(codeApiMembersOf(codeEngineBaseOf(parentClassId, options.parentOf)).map((member) => member.name)),
       graphId: codeGraphId(doc.path),
+      types: catalog,
     }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
     const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues);
     const engineBase = codeEngineBaseOf(parentClassId, options.parentOf);
@@ -298,7 +307,7 @@ export async function codeHeaderForSave(
   const parent = !named ? fallback : "parentClassId" in named ? named.parentClassId : analysis.extendsName;
   const parentOf = classParentLookup(assets);
   const meta = {
-    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf)),
+    ...codeHeaderMeta(analysis, payload, codeRootClass(parent, parentOf), codeParentCatalog(assets)),
     ...(analysis.className ? { codeClassName: analysis.className } : {}),
   };
   const isCommand = walkAncestry(parent, (id) => parentOf(id) ?? engineParentOf(id) ?? null).includes("DebugCommand");

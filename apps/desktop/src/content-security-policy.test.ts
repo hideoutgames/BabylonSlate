@@ -20,6 +20,16 @@ describe("desktop content security policies", () => {
     expect(script).not.toContain("'unsafe-inline'");
   });
 
+  // The HTML parser turns CR LF and lone CR into LF before a script runs, and the browser hashes that text. A Windows
+  // checkout (core.autocrlf) builds the packaged index.html with CR LF, whose raw bytes hash differently.
+  it("hashes inline scripts with their line breaks as the browser parses them", () => {
+    const sha = (text: string) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`;
+    expect(inlineScriptHashes("<script>\r\nboot();\r\n</script><script>a();\rb();</script>")).toEqual([sha("\nboot();\n"), sha("a();\nb();")]);
+    const editorPage = readFileSync(fileURLToPath(new URL("../../editor/index.html", import.meta.url)), "utf8").replace(/\r\n?/g, "\n");
+    expect(inlineScriptHashes(editorPage)).toHaveLength(2);
+    expect(inlineScriptHashes(editorPage.replace(/\n/g, "\r\n"))).toEqual(inlineScriptHashes(editorPage));
+  });
+
   it("keeps the editor's plugins, base, forms and embedding shut while frames stay limited to Preview and billing", () => {
     const policy = directives(editorContentSecurityPolicy([]));
     expect(policy.get("object-src")).toEqual(["'none'"]);
