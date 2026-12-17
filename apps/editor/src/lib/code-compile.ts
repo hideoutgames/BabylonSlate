@@ -16,6 +16,7 @@ import {
   humanizePropertyLabel,
   normalizeCodeAsset,
   type ClassHeaderMeta,
+  type ClassHeaderPin,
   type ConsoleCommandMetadata,
 } from "@haptic/core";
 import type { CodeBaseMember, CodeBaseMemberParam, CodeBaseMemberResult } from "@haptic/object-model";
@@ -453,7 +454,8 @@ export function codeHeaderMeta(
               kind: "function",
               name: fn.method.name,
               async: method.isAsync,
-              pins: fn.method.pins.map((pin) => ({ ...pin })),
+              // A delegate pin's signature is the same type specs a class member's pins hold.
+              pins: fn.method.pins.map(({ signature, ...pin }): ClassHeaderPin => ({ ...pin, ...(signature ? { signature: signature as ClassHeaderPin["signature"] } : {}) })),
               implementsInterface: { assetGuid: fn.iface.guid, methodName: fn.method.name },
             };
           }

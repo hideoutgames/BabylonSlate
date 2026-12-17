@@ -31,6 +31,10 @@ In **Add Node**, choose **Call Interface** followed by the method name. This pla
 - The caller continues when the method returns.
 - If the target does not implement the interface, nothing runs: execution continues and the outputs return their default values.
 
+## In Code
+
+A [Code](code.md#interfaces) class implements a Script Interface with `implements` and a method for each function, and calls one on any object with `Engine.Interfaces.call`.
+
 ## Tickable Object
 
 **Tickable Object** is an interface built into Haptic. It has no methods: it gives a Class whose parent is Object an [Event Tick](class/event-tick.md), so objects made with [Create Object](class/create-object.md) tick. Pick it under **Interfaces** like any other interface; it is listed only for those Classes. See [Objects and lifetime](object-lifetime.md#tick).

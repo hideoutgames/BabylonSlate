@@ -3,7 +3,7 @@
  * typed as the class passed, and the subsystem's own methods, functions and fields are reachable on it. Compiled with
  * the real compilers and run headlessly beside a graph doing the same with Get <Subsystem>.
  */
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -218,4 +218,29 @@ describe("Engine.Subsystems.get in Code's IDE types", () => {
       "Property 'points' does not exist on type 'GraphScore'.",
     ]);
   }, 60_000);
+});
+
+/** The `ts` code blocks of the `## <heading>` section of Classes in Code. */
+function pageExamples(heading: string): string[] {
+  const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
+  const start = page.indexOf(`\n## ${heading}\n`);
+  const end = page.indexOf("\n## ", start + 1);
+  return [...page.slice(start, end).matchAll(/```ts\n([\s\S]*?)```/g)].map((match) => match[1]!);
+}
+
+describe("the Subsystems example in Classes in Code", () => {
+  it("compiles and runs as the page says", async () => {
+    const [example] = pageExamples("Subsystems");
+    const { bundles, diagnostics } = await compileCode([SCORE_SUBSYSTEM, { name: "Scorer", parent: "Actor", source: `export default class Scorer extends Actor {\n${example!}}\n` }]);
+    expect(diagnostics.map((d) => d.message)).toEqual([]);
+    const s = await session(bundles);
+    try {
+      s.runtime.spawnScriptedActor({ classId: "Scorer" });
+      await ticks(s.runtime, 2);
+      expect(s.logs()).toEqual(["5"]);
+      expect(s.errors()).toEqual([]);
+    } finally {
+      s.runtime.stop();
+    }
+  });
 });

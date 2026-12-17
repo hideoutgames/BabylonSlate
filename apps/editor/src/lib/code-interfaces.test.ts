@@ -3,7 +3,7 @@
  * the real Code compiler and run headlessly beside a graph Class implementing the same interface; graphs' Call
  * Interface reaches both alike, and Code calls an interface on any object through `Engine.Interfaces`.
  */
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -367,4 +367,36 @@ describe("Script Interfaces in Code's IDE types", () => {
     expect(typeCheck({ CodeCaller: CODE_CALLER.source.replace('"getWeight"', '"getMass"') }).join("\n"))
       .toContain("Argument of type '\"getMass\"' is not assignable to parameter of type");
   }, 60_000);
+});
+
+/** The `ts` code blocks of the `## <heading>` section of Classes in Code. */
+function pageExamples(heading: string): string[] {
+  const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
+  const start = page.indexOf(`\n## ${heading}\n`);
+  const end = page.indexOf("\n## ", start + 1);
+  return [...page.slice(start, end).matchAll(/```ts\n([\s\S]*?)```/g)].map((match) => match[1]!);
+}
+
+describe("the Interfaces examples in Classes in Code", () => {
+  it("compile and run as the page says", async () => {
+    const [door, caller] = pageExamples("Interfaces");
+    const usable = { path: "assets/Interactable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Interactable", guid: "iface-doc", payload: {
+      guid: "iface-doc", name: "Interactable", methods: [{ name: "Interact", pins: [BY] }, { name: "Get Weight", pins: [WEIGHT] }],
+    } } };
+    const { bundles, diagnostics } = await compileCode([
+      { name: "Door", parent: "Actor", source: door! },
+      { name: "Guard", parent: "Actor", source: `export default class Guard extends Actor {\n${caller!}}\n` },
+    ], [], [usable]);
+    expect(diagnostics.map((d) => d.message)).toEqual([]);
+    const s = await session(bundles);
+    try {
+      s.runtime.spawnScriptedActor({ classId: "Door" });
+      s.runtime.spawnScriptedActor({ classId: "Guard" });
+      await ticks(s.runtime, 2);
+      expect(s.logs()).toEqual(["opened by a guard", "40"]);
+      expect(s.errors()).toEqual([]);
+    } finally {
+      s.runtime.stop();
+    }
+  });
 });

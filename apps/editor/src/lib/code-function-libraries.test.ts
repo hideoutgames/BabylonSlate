@@ -3,7 +3,7 @@
  * camelCase (`MathLib.echo(4)`), for a graph Function Library and a Code one alike, called as a graph's static Call
  * calls them. Compiled with the real compilers and run headlessly beside a graph making the same static Calls.
  */
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -234,4 +234,30 @@ describe("Function Libraries in Code's IDE types", () => {
       "Property 'total' does not exist on type 'Helpers'.",
     ]);
   }, 60_000);
+});
+
+/** The `ts` code blocks of the `## <heading>` section of Classes in Code. */
+function pageExamples(heading: string): string[] {
+  const page = readFileSync(new URL("../../../../docs/scripting/code.md", import.meta.url), "utf8");
+  const start = page.indexOf(`\n## ${heading}\n`);
+  const end = page.indexOf("\n## ", start + 1);
+  return [...page.slice(start, end).matchAll(/```ts\n([\s\S]*?)```/g)].map((match) => match[1]!);
+}
+
+describe("the Function Libraries example in Classes in Code", () => {
+  it("compiles and runs as the page says", async () => {
+    const [example] = pageExamples("Function Libraries");
+    const { bundles, diagnostics } = await compileCode([HELPERS, { name: "Scorer", parent: "Actor", source: example! }]);
+    expect(diagnostics.map((d) => d.message)).toEqual([]);
+    const graphs = compileGraphDocuments([{ path: "assets/MathLib.class.hasset", content: MATH_LIB, parentClassId: "FunctionLibrary" }]);
+    const s = await session([...graphs, ...bundles]);
+    try {
+      s.runtime.spawnScriptedActor({ classId: "Scorer" });
+      await ticks(s.runtime, 8);
+      expect(s.logs()).toEqual(["4", "2", "6", "1"]);
+      expect(s.errors()).toEqual([]);
+    } finally {
+      s.runtime.stop();
+    }
+  });
 });
