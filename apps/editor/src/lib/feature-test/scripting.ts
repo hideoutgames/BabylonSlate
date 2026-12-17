@@ -2369,8 +2369,16 @@ async function saveEditorClasses(ctx: FeatureTestContext): Promise<void> {
     },
   }), EDITOR_FOLDER);
 
+  await saveClass(ctx, CLASS.editorProbe, "EditorUtilityObject", featureTestEditorProbeGraph(), EDITOR_FOLDER);
+}
+
+/**
+ * `FT_EditorProbe`, the registered Editor Utility Object: it logs editor startup and scene opens, and counts the
+ * scene saves of the session in its SaveCount variable.
+ */
+export function featureTestEditorProbeGraph(): SerializedGraph {
   const saves = varMember("ft-editor-var-save-count", "SaveCount", "int", 0);
-  await saveClass(ctx, CLASS.editorProbe, "EditorUtilityObject", classGraph({
+  return classGraph({
     members: [saves],
     nodes: [
       gNode("startup", "flow.event.editorStartup", 0, 0),
@@ -2394,7 +2402,7 @@ async function saveEditorClasses(ctx: FeatureTestContext): Promise<void> {
       gWire("set-saves", "out", "saved-text", fmtArg("count")),
       gWire("saved-text", "out", "saved-log", "message"),
     ],
-  }), EDITOR_FOLDER);
+  });
 }
 
 // ---------------------------------------------------------------------------

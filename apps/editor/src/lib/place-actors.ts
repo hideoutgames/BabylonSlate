@@ -28,7 +28,6 @@ import { CircleIcon, MountainIcon, SquareIcon, type LucideIcon } from "lucide-re
 import { defaultPropertiesFor } from "../panels/add-component-catalog";
 import {
   authoredPrefabComponents,
-  defaultPrefabComponents,
   instantiatePrefabComponents,
 } from "./prefab-preview";
 import { classIdFromClassAsset, classParentLookup } from "./content-browser-helpers";
@@ -375,8 +374,7 @@ export function prefabComponentsResolver(
     if (merged) return merged;
     const graph = options.graphForPath(asset.path);
     if (!graph) return undefined;
-    // A Class that never authored components stays undefined: the placement
-    // mode, not the Class, decides whether it gets the starter box.
+    // A Class that never authored components stays undefined: it places with none.
     return authoredPrefabComponents(graph);
   };
 }
@@ -808,9 +806,8 @@ export function spawnPlacedActor(
         classId: kind.classId ?? kind.name,
         transform,
         components: instantiatePrefabComponents(
-          kind.components ?? defaultPrefabComponents(
-            options?.overlay === true || scene.viewportMode === "2d" ? "2d" : "3d",
-          ),
+          // A Class that never authored components places with none, as its Class shows and Play spawns.
+          kind.components ?? [],
           id,
         ),
       }));

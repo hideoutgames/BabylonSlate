@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { EngineObject } from "@haptic/object-model";
 import { EditorUtilityRuntime, UNTRUSTED_EDITOR_UTILITIES_MESSAGE } from "./editor-utility-runtime";
 import {
   EDITOR_UTILITY_EVENTS,
@@ -118,7 +119,7 @@ describe("EditorUtilityRuntime", () => {
     expect(invokeEvent).not.toHaveBeenCalled();
     trust.trusted = true;
     view.rerender(<EditorUtilityRuntime />);
-    await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup));
+    await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject)));
   });
 
   it("stays quiet in an untrusted project with no registered utilities", async () => {
@@ -149,7 +150,7 @@ describe("EditorUtilityRuntime", () => {
     await waitFor(() =>
       expect(invokeEvent).toHaveBeenCalledWith(
         "PluginTools",
-        EDITOR_UTILITY_EVENTS.startup,
+        EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       ),
     );
     invokeEvent.mockClear();
@@ -160,12 +161,12 @@ describe("EditorUtilityRuntime", () => {
     await waitFor(() =>
       expect(invokeEvent).toHaveBeenCalledWith(
         "PluginTools",
-        EDITOR_UTILITY_EVENTS.shutdown,
+        EDITOR_UTILITY_EVENTS.shutdown, expect.any(EngineObject),
       ),
     );
     expect(invokeEvent).not.toHaveBeenCalledWith(
       "PluginTools",
-      EDITOR_UTILITY_EVENTS.startup,
+      EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
     );
     expect(docs.collectEditorUtilityScripts).toHaveBeenCalledTimes(2);
   });
@@ -201,19 +202,37 @@ describe("EditorUtilityRuntime", () => {
     });
   });
 
+  it("runs every event of a utility on the one object it started with", async () => {
+    render(<EditorUtilityRuntime />);
+    await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject)));
+    act(() => {
+      window.dispatchEvent(new CustomEvent(EDITOR_UTILITY_LIFECYCLE_EVENT, { detail: { event: EDITOR_UTILITY_EVENTS.sceneSaved } }));
+      window.dispatchEvent(new CustomEvent(EDITOR_UTILITY_LIFECYCLE_EVENT, { detail: { event: EDITOR_UTILITY_EVENTS.sceneSaved } }));
+    });
+    // Its variables live on that object, so each event sees what the last one wrote.
+    const calls = invokeEvent.mock.calls as Array<[string, string, EngineObject]>;
+    expect(calls.map(([classId, event]) => [classId, event])).toEqual([
+      ["Tools", EDITOR_UTILITY_EVENTS.beginPlay],
+      ["Tools", EDITOR_UTILITY_EVENTS.startup],
+      ["Tools", EDITOR_UTILITY_EVENTS.sceneSaved],
+      ["Tools", EDITOR_UTILITY_EVENTS.sceneSaved],
+    ]);
+    expect(new Set(calls.map(([, , self]) => self)).size).toBe(1);
+  });
+
   it("fires On Editor Shutdown when the host unmounts after start", async () => {
     const view = render(<EditorUtilityRuntime />);
     await waitFor(() => {
       expect(invokeEvent).toHaveBeenCalledWith(
         "Tools",
-        EDITOR_UTILITY_EVENTS.startup,
+        EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       );
     });
     invokeEvent.mockClear();
     view.unmount();
     expect(invokeEvent).toHaveBeenCalledWith(
       "Tools",
-      EDITOR_UTILITY_EVENTS.shutdown,
+      EDITOR_UTILITY_EVENTS.shutdown, expect.any(EngineObject),
     );
   });
 
@@ -233,7 +252,7 @@ describe("EditorUtilityRuntime", () => {
     await waitFor(() => {
       expect(invokeEvent).toHaveBeenCalledWith(
         "Tools",
-        EDITOR_UTILITY_EVENTS.startup,
+        EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       );
     });
     const loads = docs.collectEditorUtilityScripts.mock.calls.length;
@@ -253,7 +272,7 @@ describe("EditorUtilityRuntime", () => {
     await waitFor(() => {
       expect(invokeEvent).toHaveBeenCalledWith(
         "Tools",
-        EDITOR_UTILITY_EVENTS.startup,
+        EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       );
     });
     invokeEvent.mockClear();
@@ -275,7 +294,7 @@ describe("EditorUtilityRuntime", () => {
     await waitFor(() => {
       expect(invokeEvent).toHaveBeenCalledWith(
         "Tools",
-        EDITOR_UTILITY_EVENTS.startup,
+        EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       );
     });
     window.dispatchEvent(
@@ -285,7 +304,7 @@ describe("EditorUtilityRuntime", () => {
     );
     expect(invokeEvent).toHaveBeenCalledWith(
       "Tools",
-      EDITOR_UTILITY_EVENTS.shutdown,
+      EDITOR_UTILITY_EVENTS.shutdown, expect.any(EngineObject),
     );
     invokeEvent.mockClear();
     view.unmount();
@@ -297,7 +316,7 @@ describe("EditorUtilityRuntime", () => {
     await waitFor(() => {
       expect(invokeEvent).toHaveBeenCalledWith(
         "Tools",
-        EDITOR_UTILITY_EVENTS.startup,
+        EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       );
     });
     const loads = docs.collectEditorUtilityScripts.mock.calls.length;

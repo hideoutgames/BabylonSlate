@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { CopyPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { nextCopyName } from "@haptic/assets";
+import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   createDefaultBlackboard,
   parseBlackboardDocument,
@@ -58,12 +58,9 @@ function duplicateBlackboardKey(keys: readonly BlackboardKey[], index: number): 
   return next;
 }
 
-function uniqueKeyName(keys: readonly BlackboardKey[]): string {
-  const used = new Set(keys.map((key) => key.name));
-  if (!used.has("key")) return "key";
-  let index = 2;
-  while (used.has(`key${index}`)) index += 1;
-  return `key${index}`;
+/** Behaviour Tree nodes read keys by exact name, so a name must be non-empty and unique. */
+function keyNameError(keys: readonly BlackboardKey[], index: number, name: string): string | null {
+  return memberNameError(name, keys.filter((_, at) => at !== index).map((key) => key.name), { noun: "key" });
 }
 
 /** Open Structure, Enum and Data Definition tabs override their saved types. */
@@ -162,7 +159,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
             label="Add Key"
             data-testid="blackboard-add-key"
             onClick={() => {
-              const next: BlackboardKey = { name: uniqueKeyName(doc.keys), type: pinTypeForMember("bool"), defaultValue: false };
+              const next: BlackboardKey = { name: nextCopyName("key", doc.keys.map((key) => key.name)), type: pinTypeForMember("bool"), defaultValue: false };
               commit({ ...doc, keys: [...doc.keys, next] });
               onSelect(doc.keys.length);
               setRenamingId(keyRowId(doc.keys.length));
@@ -231,10 +228,14 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
         onSelect={(id) => onSelect(keyIndexFromRow(id))}
         renamingId={renamingId}
         onRenameRequest={setRenamingId}
+        validateRename={(id, name) => {
+          const index = keyIndexFromRow(id);
+          return index === null ? null : keyNameError(doc.keys, index, name);
+        }}
         onRenameDone={(id, name) => {
           setRenamingId(null);
           const index = keyIndexFromRow(id);
-          if (name === null || index === null || !name.trim()) return;
+          if (name === null || index === null || keyNameError(doc.keys, index, name)) return;
           commit({ ...doc, keys: doc.keys.map((entry, at) => (at === index ? { ...entry, name: name.trim() } : entry)) });
         }}
         emptyLabel="No Keys"
@@ -290,6 +291,9 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
   const isStruct = pickerTypeId === "struct";
   const isEnum = pickerTypeId === "enum";
   const typeAsset = typeAssets.find((entry) => entry.guid === typeClassId);
+  const [nameError, setNameError] = useState<string | null>(null);
+  // A refused name belongs to the key it was typed for.
+  useEffect(() => setNameError(null), [index]);
   const patchKey = (patch: Partial<BlackboardKey>, mergeKey?: string) =>
     commit({ ...doc, keys: doc.keys.map((entry, at) => (at === index ? { ...entry, ...patch } : entry)) }, mergeKey);
 
@@ -302,7 +306,20 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
   }
 
   const keyRows: PropertyRow[] = [
-    { id: "name", kind: "text", label: "Name", value: key.name, onChange: (name) => patchKey({ name }) },
+    {
+      id: "name",
+      kind: "text",
+      label: "Name",
+      value: key.name,
+      // Nodes look keys up by name: the name applies when the edit ends, and only if it is free.
+      onChange: () => setNameError(null),
+      onCommit: (name) => {
+        const refused = keyNameError(doc.keys, index, name);
+        setNameError(refused);
+        if (!refused && name.trim() !== key.name) patchKey({ name: name.trim() });
+      },
+      ...(nameError ? { error: nameError } : {}),
+    },
   ];
   if (isStruct && typeClassId !== "engine:TagContainer" || isEnum) {
     keyRows.push({

@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { ClassRegistry } from "@haptic/object-model";
 import { ScriptHost } from "@haptic/runtime";
 import { compileGraphDocuments } from "../services/script-compiler";
 import {
+  createEditorUtilityObjects,
   EDITOR_UTILITY_EVENTS,
   editorUtilityBootEvents,
   fireEditorUtilityEvent,
   selectEditorUtilityGraphs,
   shutdownEditorUtilityHost,
 } from "./editor-utility-scripts";
+import { featureTestEditorProbeGraph } from "./feature-test/scripting";
 import { mergePluginEditorUtilityObjects } from "./plugin-ui";
 
 const emptyGraph = { nodes: [], edges: [] };
@@ -180,8 +183,40 @@ describe("editor utility ScriptHost events", () => {
       true,
     );
     await host.load(scripts[0]!);
-    fireEditorUtilityEvent(host, EDITOR_UTILITY_EVENTS.startup);
+    const objects = createEditorUtilityObjects(new ClassRegistry(), scripts, ["Tools"]);
+    fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.startup);
     expect(logs).toEqual(["editor-up"]);
+  });
+
+  it("keeps an Editor Utility Object's variables, from their defaults, across its events", async () => {
+    // The Feature Test's probe: On Scene Saved sets SaveCount to SaveCount + 1 and logs the Set's output.
+    const logs: string[] = [];
+    const classes = new ClassRegistry();
+    const host = new ScriptHost({
+      classRegistry: classes,
+      log: (_severity, _category, message) => logs.push(message),
+      print: (message) => logs.push(message),
+      destroyActor: () => {},
+      executeConsoleCommand: () => ({ success: true, output: "" }),
+      delay: async () => {},
+      reportError: (error) => {
+        throw error;
+      },
+    });
+    const [script] = compileGraphDocuments([{
+      path: "assets/Editor/FT_EditorProbe.class.hasset",
+      content: featureTestEditorProbeGraph(),
+      parentClassId: "EditorUtilityObject",
+    }]);
+    await host.load(script!);
+    const objects = createEditorUtilityObjects(classes, [script!], [script!.classId]);
+    fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.sceneSaved);
+    fireEditorUtilityEvent(host, objects, EDITOR_UTILITY_EVENTS.sceneSaved);
+
+    expect(logs).toEqual([
+      "FeatureTest scene saved 1 times this session",
+      "FeatureTest scene saved 2 times this session",
+    ]);
   });
 
   it("boots Editor On Begin Play then On Editor Startup then optional On Scene Open", () => {
@@ -198,16 +233,11 @@ describe("editor utility ScriptHost events", () => {
 
   it("fires On Editor Shutdown when disposing a started host", () => {
     const invokeEvent = vi.fn();
-    shutdownEditorUtilityHost(
-      { classIds: () => ["Tools"], invokeEvent },
-      true,
-    );
-    expect(invokeEvent).toHaveBeenCalledWith("Tools", "onEditorShutdown");
+    const objects = createEditorUtilityObjects(new ClassRegistry(), [{ classId: "Tools" }], ["Tools"]);
+    shutdownEditorUtilityHost({ invokeEvent }, objects, true);
+    expect(invokeEvent).toHaveBeenCalledWith("Tools", "onEditorShutdown", objects.get("Tools"));
     invokeEvent.mockClear();
-    shutdownEditorUtilityHost(
-      { classIds: () => ["Tools"], invokeEvent },
-      false,
-    );
+    shutdownEditorUtilityHost({ invokeEvent }, objects, false);
     expect(invokeEvent).not.toHaveBeenCalled();
   });
 });

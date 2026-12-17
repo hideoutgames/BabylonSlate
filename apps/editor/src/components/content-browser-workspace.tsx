@@ -10,6 +10,7 @@ import {
 } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
 import { normalizeFontPayload, type IndexedAsset } from "@haptic/assets";
+import { filterAssets } from "../lib/content-browser-filter-sort";
 import type { FileLock } from "@haptic/source-control";
 import {
   normalizeAnimationPayload,
@@ -676,6 +677,16 @@ function ContentBrowserWorkspaceBody({
     sourceControl,
   });
 
+  // A new asset is selected; a Filter or search that would hide it clears, as Find in Content Browser does.
+  const revealCreatedAsset = useCallback((asset: IndexedAsset) => {
+    if (filterAssets([asset], { folderGuids: null, typeFilters, search }).length === 0) {
+      setTypeFilters([]);
+      setSearch("");
+    }
+    setSelectedGuids(new Set([asset.header.guid]));
+    setSelectedFolderPaths(new Set());
+  }, [search, typeFilters]);
+
   const {
     openNewAssetMenu,
     menuProps: newAssetMenuProps,
@@ -708,6 +719,7 @@ function ContentBrowserWorkspaceBody({
     setOperationError,
     noteAssetsCreated,
     openOrFocusDocument,
+    revealCreatedAsset,
   });
 
   /** New Folder from the grid, the New Asset menu or the shortcut: the new tile renames inline. */

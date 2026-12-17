@@ -16,12 +16,32 @@ Sends an actor toward a destination along the navigation mesh.
 
 ## Outputs
 
-| Pin | Type |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec | Runs at once, while the actor starts walking. **Result** is still **None** here. |
+| On Finished | Exec | Runs once, when this move ends, never in the same frame as **Out**. |
+| Result | Move To Result | How the move ended. **None** until **On Finished** runs. |
+
+## Result
+
+| Result | When |
 | --- | --- |
-| Out | Exec |
+| **None** | The move has not finished yet. **Out** always sees this. |
+| **Success** | The actor arrived within 75 units (0.75 m) of the destination. |
+| **Failed** | The move could not happen (see below), or no route leads to the destination and the actor stopped as close as it could get. |
+| **Aborted** | Another Move To (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move. |
 
 ## Notes
 
-- The actor needs a Nav Agent component, and the scene needs a baked navigation mesh; otherwise nothing happens. The **Output Log** shows a warning the first time, once for each actor and reason, so you can tell which is missing.
-- The node continues at once while the actor walks over the following frames. The destination snaps to the nearest point on the mesh.
+- **Out** runs first, at once, and anything after it goes on without waiting for the walk. **On Finished** waits on its own: whatever **Out** waits for, such as a [Delay](delay.md), does not hold it back.
+- A destination off the mesh snaps to the nearest point on it, when the mesh is within 400 units (4 m) of it along each axis.
+- When the move cannot happen, the actor stays where it is, **On Finished** runs with **Failed** in the next frame, and Play warns once for each actor and reason. The warning names the actor and appears in the **Output Log** and the **Preview Session Report**, under the Scene, Scene Layer or Class that holds the actor. The reasons are:
+  - The actor has no Nav Agent component.
+  - The scene has no baked navigation mesh.
+  - The destination is farther from the mesh than 400 units (4 m).
+  - The actor is not standing on the mesh.
+- When no route on the mesh leads to the destination, for example because it is on a separate island, the actor walks as close as it can get, Play warns the same way, and **On Finished** runs with **Failed** once the actor stops.
+- If the actor is destroyed while it walks, **On Finished** does not run.
+- A Pure Function cannot use Move To. In a Function, a connected **On Finished** makes the Function wait until it has run.
 - If **Target** is connected to a reference that is empty when the node runs, nothing happens and an error is logged.
+- In [Code](../code.md), `moveTo` starts the move only, as **Out** does.

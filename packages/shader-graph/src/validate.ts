@@ -1,6 +1,7 @@
-import { findGraphCycle, findPin, type GlobalParameterCatalog } from "@haptic/core";
+import { findGraphCycle, findPin, humanizePropertyLabel, type GlobalParameterCatalog } from "@haptic/core";
 import {
   materialNodeDefinition,
+  materialNodeTakesTextureAsset,
   nodeIsLegalInDomain,
   nodeIsLegalInStage,
   terminalNodeTypeFor,
@@ -9,14 +10,20 @@ import {
   type MaterialNodeDefinition,
 } from "./catalog";
 
+/** The domain as the Material editor's Domain row names it. */
 function materialDomainLabel(domain: MaterialDomain): string {
-  if (domain === "text") return "text";
-  if (domain === "ui") return "user interface";
-  if (domain === "landscape") return "landscape";
-  if (domain === "postProcess") return "post-process";
-  if (domain === "particle") return "particle";
-  if (domain === "decal") return "decal";
-  return "surface";
+  if (domain === "text") return "Text";
+  if (domain === "ui") return "User Interface";
+  if (domain === "landscape") return "Landscape";
+  if (domain === "postProcess") return "Post Process";
+  if (domain === "particle") return "Particle";
+  if (domain === "decal") return "Decal";
+  return "Surface";
+}
+
+/** A pin id the node does not have, as the author would read it (`alphaClip` → Alpha Clip). */
+function unknownPinLabel(pinId: string): string {
+  return humanizePropertyLabel(pinId);
 }
 
 function materialTerminalTitle(domain: MaterialDomain): string {
@@ -38,6 +45,8 @@ import { customGlslDefinition, customGlslFunctionBodyError, customGlslInterfaceE
 import { swizzleDefinition, swizzleError, vectorMaskDefinition, vectorMaskError } from "./vector-mask";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition, validateMaterialGlobalParameter } from "./global-parameter";
 import { validateMaterialParameterNames } from "./parameters";
+import { ignoredMaterialOutputPins } from "./output-pin-use";
+import { readMaterialPinDefault } from "./pin-defaults";
 import { namedRerouteLoopDeclarations, validateNamedReroutes } from "./named-reroute";
 import { NAMED_REROUTE_DECLARATION_TYPE, isNamedRerouteUsageType, namedRerouteDeclarationId } from "./catalog";
 import {
@@ -309,7 +318,7 @@ function validateGraph(
       }
     }
 
-    const textureGuid = node.properties.textureGuid;
+    const textureGuid = materialNodeTakesTextureAsset(node.type) ? node.properties.textureGuid : undefined;
     if (
       typeof textureGuid === "string" &&
       textureGuid !== "" &&
@@ -344,7 +353,7 @@ function validateGraph(
     if (!findPin(sourceDefinition.outputs, edge.sourcePinId)) {
       diagnostics.push({
         code: "material.unknownPin",
-        message: `"${sourceDefinition.title}" has no output pin "${edge.sourcePinId}"`,
+        message: `"${sourceDefinition.title}" has no output pin "${unknownPinLabel(edge.sourcePinId)}"`,
         severity: "error",
         edgeId: edge.id,
         nodeId: source.id,
@@ -354,7 +363,7 @@ function validateGraph(
     if (!findPin(targetDefinition.inputs, edge.targetPinId)) {
       diagnostics.push({
         code: "material.unknownPin",
-        message: `"${targetDefinition.title}" has no input pin "${edge.targetPinId}"`,
+        message: `"${targetDefinition.title}" has no input pin "${unknownPinLabel(edge.targetPinId)}"`,
         severity: "error",
         edgeId: edge.id,
         nodeId: target.id,
@@ -368,10 +377,12 @@ function validateGraph(
     const key = `${edge.targetNodeId}:${edge.targetPinId}`;
     if (seenTargets.has(key)) {
       const target = nodesById.get(edge.targetNodeId);
+      const targetDefinition = definitions.get(edge.targetNodeId);
+      const pinName = (targetDefinition && findPin(targetDefinition.inputs, edge.targetPinId)?.name) ?? unknownPinLabel(edge.targetPinId);
       diagnostics.push({
         code: "material.duplicateConnection",
-        message: `Input "${edge.targetPinId}" on "${
-          definitions.get(edge.targetNodeId)?.title ?? target?.type ?? "node"
+        message: `Input "${pinName}" on "${
+          targetDefinition?.title ?? target?.type ?? "node"
         }" already has a connection`,
         severity: "error",
         edgeId: edge.id,
@@ -386,7 +397,8 @@ function validateGraph(
   if (cycle) {
     diagnostics.push({
       code: "material.cycle",
-      message: `Nodes form a loop: ${cycle.join(" → ")}`,
+      // By node title (a parameter, having no input, is never on a loop), back to the first so the loop reads closed.
+      message: `Nodes form a loop: ${[...cycle, cycle[0]!].map((id) => definitions.get(id)?.title ?? nodesById.get(id)?.type ?? id).join(" → ")}`,
       severity: "error",
       nodeId: cycle[0],
     });
@@ -458,9 +470,10 @@ function validateGraph(
       const required = pin.required ?? pin.type.kind === "texture";
       if (!required) continue;
       const wired = wiredInputs.get(node.id)?.has(pin.id) ?? false;
-      // Only a wire or an assigned texture satisfies a Texture pin; a numeric default cannot.
+      // Only a wire, or a texture picked on a node that takes one (`materialNodeTakesTextureAsset`), satisfies a
+      // Texture pin; a numeric default cannot.
       if (wired || (pin.defaultValue && pin.type.kind !== "texture")) continue;
-      if (pin.type.kind === "texture") {
+      if (pin.type.kind === "texture" && materialNodeTakesTextureAsset(node.type)) {
         const guid = node.properties.textureGuid;
         if (typeof guid === "string" && guid !== "") continue;
       }
@@ -520,7 +533,10 @@ export function checkMaterialDocument(
       message: `Material needs a ${materialTerminalTitle(doc.domain)} node`,
       severity: "error",
     });
-  } else if (terminals.length > 1) {
+  } else {
+    diagnostics.push(...validateIgnoredOutputPins(doc, terminals[0]!));
+  }
+  if (terminals.length > 1) {
     for (const extra of terminals.slice(1)) {
       diagnostics.push({
         code: "material.multipleOutputs",
@@ -559,6 +575,27 @@ export function checkMaterialDocument(
   }
 
   return { diagnostics, resolver, functionResolvers };
+}
+
+/**
+ * A warning on each output-node input the Material's Blend Mode or Shading Model leaves unread
+ * (`ignoredMaterialOutputPins`): one that is wired, or that holds a typed value other than the pin's default (an
+ * Opacity of 0 on an Opaque Material). Nothing is removed from lowering or the parameter catalog.
+ */
+function validateIgnoredOutputPins(doc: MaterialDocument, terminal: MaterialGraphNode): MaterialDiagnostic[] {
+  const definition = materialNodeDefinition(terminal.type);
+  if (!definition) return [];
+  const wired = new Set(doc.edges.filter((edge) => edge.targetNodeId === terminal.id).map((edge) => edge.targetPinId));
+  const typed = (pinId: string) => readMaterialPinDefault(terminal.properties, pinId);
+  const ignored = ignoredMaterialOutputPins(doc, wired.has("alphaClip") || typed("alphaClip") !== undefined);
+  return definition.inputs.flatMap((pin): MaterialDiagnostic[] => {
+    const message = ignored.get(pin.id);
+    if (!message) return [];
+    const value = typed(pin.id);
+    const differs = value !== undefined && (value.length !== pin.defaultValue?.length || value.some((component, index) => component !== pin.defaultValue![index]));
+    if (!wired.has(pin.id) && !differs) return [];
+    return [{ code: "material.ignoredInput", message, severity: "warning", nodeId: terminal.id, pinId: pin.id }];
+  });
 }
 
 interface WorldPositionOffsetWalkFrame {

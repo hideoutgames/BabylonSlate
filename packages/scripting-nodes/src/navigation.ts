@@ -8,6 +8,7 @@ import {
   STRING,
   arrayOf,
   enumRef,
+  ENGINE_MOVE_TO_RESULT_ENUM_ID,
   ENGINE_NAV_OBSTACLE_KIND_ENUM_ID,
 } from "@haptic/scripting";
 import { selfActorPin } from "./self-pin";
@@ -51,16 +52,37 @@ export const navigationNodes: NodeDefinition[] = [
     id: "navigation.moveTo",
     title: "Move To",
     category: "navigation",
+    // Latent only while On Finished is wired: unwired, it compiles to the plain call and never waits.
+    latent: true,
+    latentOutput: "onFinished",
+    // Code calls it for the move alone, as the first output does.
+    nodeApiOmits: ["onFinished", "result"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
+      pin("onFinished", "On Finished", "out", EXEC),
       selfActorPin("target"),
       pin("destination", "destination", "in", VEC3),
+      pin("result", "Result", "out", enumRef(ENGINE_MOVE_TO_RESULT_ENUM_ID)),
     ],
     codegen: (ctx) => {
-      ctx.emit(
-        `ctx.moveTo(${ctx.input("target")}, ${ctx.input("destination")});`,
-      );
+      const result = ctx.output("result");
+      const target = ctx.input("target");
+      const destination = ctx.input("destination");
+      // Result reads None until On Finished runs, so the instant output never sees an outcome.
+      ctx.emit(`${result} = "None";`);
+      if (!ctx.runOutputIf || !ctx.forkOutputIf || !ctx.hasOutputConsumer?.("onFinished")) {
+        ctx.emit(`ctx.moveTo(${target}, ${destination});`);
+        return;
+      }
+      ctx.requestAsync();
+      const handle = `__move_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
+      ctx.emit(`const ${handle} = ctx.moveTo(${target}, ${destination}, true);`);
+      // On Finished waits on its own for the move's end (never in this tick), while the first output runs now and
+      // whatever it waits for does not hold On Finished back. The entry ends once both have.
+      const finished = ctx.forkOutputIf(`((${result} = (yield ctx.waitMoveTo(${handle}))), true)`, "onFinished");
+      ctx.runOutputIf("true", "execOut");
+      ctx.emit(`yield ${finished};`);
     },
   },
   {

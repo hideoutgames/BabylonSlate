@@ -990,6 +990,15 @@ export class DocumentService {
     };
   }
 
+  /** Forgets a document's remembered placements whose keys start with `prefix` (a Scene mode's `design:`), or all. */
+  clearPanelPlacements(documentId: string, prefix = ""): void {
+    const current = this.state.panelPlacements[documentId];
+    if (!current) return;
+    const kept = Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(prefix)));
+    if (Object.keys(kept).length > 0) this.state.panelPlacements[documentId] = kept;
+    else delete this.state.panelPlacements[documentId];
+  }
+
   getPanelPlacements(
     documentId: string,
   ): Record<string, PanelPlacement> {

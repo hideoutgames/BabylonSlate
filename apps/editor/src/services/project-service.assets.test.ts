@@ -11,6 +11,7 @@ import {
   SCENE_SCHEMA_VERSION,
   TIMELINE_CLIPS_META,
   createTimelineClip,
+  type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
 import {
@@ -56,6 +57,8 @@ import { CodeSourceChangedError } from "./code-source-conflict";
 import { DocumentService } from "./document-service";
 import { createDefaultLogicGraphSerialized } from "./graph-validation";
 import { MANNEQUIN_CLASS_FILE } from "../lib/scaffold-empty-3d";
+import { syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
+import { runProjectScene } from "../testing/run-project-scene";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { collectAudioReverbFlushScenes, createAudioReverbBakeController } from "../lib/audio-reverb-bake";
 import { loadExportDocuments } from "./export-game-inputs";
@@ -800,18 +803,48 @@ describe("project documents as .hasset", () => {
     expect(animGraph?.properties.graphGuid).toBe(graphDoc.guid);
   });
 
-  it("leaves 2D Empty camera-only without a Mannequin Model", async () => {
+  it("scaffolds Basic 2D with the Kenney robot as a Sprite on its Class, placed in front of the camera, and plays it", async () => {
     const storage = new MemoryStorageAdapter("documents");
     const service = new ProjectService(storage);
-    await service.createEmptyProject("TwoDEmpty", { kind: "2d" });
-    const scene = (await service.loadDocument(
-      "scene",
-      MAIN_SCENE_FILE,
-    )) as SerializedScene;
-    expect(scene).toEqual(createDefaultScene("2d"));
-    expect(
-      service.registry?.list().some((asset) => asset.header.type === "Model"),
-    ).toBe(false);
+    const { document } = await service.createEmptyProject("TwoDStarter", { kind: "2d" });
+    const registry = service.registry!;
+    const project = registry.list({ rootId: "project" });
+    expect(project.some((asset) => asset.header.type === "Model")).toBe(false);
+    const texture = registry.getByPath("assets/Robot/RobotIdle.hasset")!;
+    const sprite = registry.getByPath("assets/Robot/Robot.sprite.hasset")!;
+    expect(texture.header).toMatchObject({ type: "Texture", name: "RobotIdle", payload: { usage: "pixelArt", width: 96, height: 128 } });
+    expect(sprite.header).toMatchObject({ type: "Sprite", name: "Robot" });
+    expect(await service.loadDocument("sprite", sprite.path)).toMatchObject({ textureGuid: texture.header.guid, pixelsPerUnit: 1 });
+
+    // The starter Class (main, an Actor) shows the robot through an authored Sprite component, not the 3D box.
+    const graph = await service.loadDocument("graph", MAIN_CLASS_FILE) as SerializedGraph;
+    expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Actor");
+    expect(graph.components?.map((component) => [component.classId, component.properties.assetGuid])).toEqual([
+      ["SpriteComponent", sprite.header.guid],
+    ]);
+    expect(document.graphs).toEqual([MAIN_CLASS_FILE]);
+
+    // The scene places that Class at the origin, which the 2D camera faces, in sync with the Class.
+    const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    expect(scene.viewportMode).toBe("2d");
+    const robot = scene.actors.find((actor) => actor.classId === "main")!;
+    expect(robot.transform.position).toEqual([0, 0, 0]);
+    expect(robot.components.map((component) => [component.classId, component.properties.assetGuid])).toEqual([
+      ["SpriteComponent", sprite.header.guid],
+    ]);
+    expect(scene.actors.map((actor) => actor.name)).toEqual(["Robot", "Camera"]);
+    expect(syncSceneActorsFromPrefabs(scene, { main: graph.components! })).toBe(scene);
+
+    for (const asset of project) {
+      for (const dependency of new Set([...asset.header.dependencies, ...registry.requiredDependenciesFor(asset.header.guid)])) {
+        const target = registry.getByGuid(dependency);
+        expect(target, `${asset.path} → ${dependency}`).toBeDefined();
+        expect(target?.placeholder, `${asset.path} → ${dependency}`).toBeFalsy();
+      }
+    }
+    const run = await runProjectScene({ project: service, document, scenePath: MAIN_SCENE_FILE, ticks: 2 });
+    expect(run.problems).toEqual([]);
+    await service.closeProject();
   });
 
   it("reads a chunk from storage whose revisions are weak with one catalog read before it and one check after", async () => {

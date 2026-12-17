@@ -574,7 +574,7 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     outputs: [{ id: "position", name: "Position", type: VEC3 }],
   },
   {
-    // The pixel's place on the screen, 0 to 1 from the bottom left, in every domain.
+    // The pixel's place on the screen, 0 to 1 from the top left, in every domain.
     type: "input.screenUv",
     title: "Screen UV",
     category: "Input",
@@ -1413,7 +1413,7 @@ const LANDSCAPE_NODES: MaterialNodeDefinition[] = [
 ];
 
 /**
- * User Interface nodes. UV and positions start at the element's bottom left, like UV and Screen UV; "pixels" are
+ * User Interface nodes. UV and positions start at the element's top left, y down, like UV and Screen UV; "pixels" are
  * pixels of the target being drawn into (the screen in Play). Position, Size and UV pins have no default: unwired,
  * the compiler feeds them the element's own values (Element Position, Element Size, Element UV). Every node
  * antialiases over one pixel, which needs screen-space derivatives.
@@ -1626,6 +1626,18 @@ export function materialNodeDefinition(
   type: string,
 ): MaterialNodeDefinition | undefined {
   return BY_TYPE.get(type);
+}
+
+/**
+ * Node types whose own `textureGuid` (picked in the Inspector) is a texture: a Texture Parameter's default, and what
+ * Texture Sample and Texture Sample LOD sample while their Texture pin is unwired. Every other Texture input (Triplanar,
+ * a Material Function call's) takes only a wire, so a guid left on such a node is neither validated, bound nor a
+ * dependency.
+ */
+const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", "texture.sample", "texture.sampleLod"]);
+
+export function materialNodeTakesTextureAsset(type: string): boolean {
+  return TEXTURE_ASSET_NODE_TYPES.has(type);
 }
 
 export function nodeIsLegalInDomain(

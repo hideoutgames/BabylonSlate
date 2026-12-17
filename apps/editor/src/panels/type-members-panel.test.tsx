@@ -31,6 +31,7 @@ function selectRow(id: string): void {
 }
 
 const applyAssetDocumentChange = vi.hoisted(() => vi.fn(async () => true));
+const rewriteEnumMemberValues = vi.hoisted(() => vi.fn(async () => ({ assets: 1, keptMapKeys: 0 })));
 const harness = vi.hoisted(() => ({
   kind: "enum" as "enum" | "structure",
   content: {
@@ -72,6 +73,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     }] : []),
   ],
   applyAssetDocumentChange,
+  rewriteEnumMemberValues,
   assetRegistry: { list: () => [{ path: "assets/Item.datadefinition.hasset", header: {
     type: "DataDefinition", guid: "item", name: "Item", payload: { kind: "dataDefinition", fields: [
       { id: "price", name: "Price", typeId: "int", defaultValue: 12 },
@@ -84,6 +86,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 afterEach(() => {
   cleanup();
   applyAssetDocumentChange.mockClear();
+  rewriteEnumMemberValues.mockClear();
   harness.user = null;
   harness.structures = [];
   harness.kind = "enum";
@@ -138,6 +141,65 @@ describe("type asset member table", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, Array<{ name: string }>>];
     expect(saved[kind === "enum" ? "members" : "fields"]![0]!.name).toBe("Renamed");
+    // Stored values follow an Enum member to its new name; Structure values are keyed by field and need nothing.
+    expect(rewriteEnumMemberValues.mock.calls).toEqual(kind === "enum"
+      ? [[{ enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "None", change: { kind: "rename", name: "Renamed" } }]]
+      : []);
+  });
+
+  it.each([
+    ["enum", "Blue", 'A member named "Blue" already exists.'],
+    ["enum", " ", "Enter a member name."],
+    ["structure", "Blue", 'A field named "Blue" already exists.'],
+    ["structure", "", "Enter a field name."],
+  ] as const)("refuses renaming a %s row to %j in the table and in Details, and follows nothing", async (kind, name, reason) => {
+    harness.kind = kind;
+    harness.content = kind === "enum"
+      ? { kind, guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] }
+      : { kind, guid: "s1", name: "Stats", fields: [{ id: "red", name: "Red", typeId: "float" }, { id: "blue", name: "Blue", typeId: "float" }] };
+    render(
+      <TypeAssetEditingProvider>
+        <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+        <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+      </TypeAssetEditingProvider>,
+    );
+    const label = screen.getByText("Red");
+    for (let tap = 0; tap < 2; tap++) {
+      dispatchPointer(label, "pointerdown");
+      dispatchPointer(label, "pointerup");
+    }
+    const input = await screen.findByRole("textbox", { name: "Rename Red" });
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("alert").textContent).toBe(reason);
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    const details = screen.getByTestId("property-name");
+    fireEvent.focus(details);
+    fireEvent.change(details, { target: { value: name } });
+    fireEvent.blur(details);
+    expect(screen.getByTestId("property-row-name").textContent).toContain(reason);
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
+  });
+
+  it("renames an enum member from Details when the edit ends and moves stored values with it", () => {
+    harness.content = { kind: "enum", guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] };
+    render(
+      <TypeAssetEditingProvider>
+        <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+        <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+      </TypeAssetEditingProvider>,
+    );
+    selectRow("member:0");
+    const details = screen.getByTestId("property-name");
+    fireEvent.focus(details);
+    fireEvent.change(details, { target: { value: "Hit/Me:now" } });
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    fireEvent.blur(details);
+    const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, { members: Array<{ name: string }> }];
+    expect(saved.members.map((member) => member.name)).toEqual(["Hit/Me:now", "Blue"]);
+    expect(rewriteEnumMemberValues.mock.calls).toEqual([[{ enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "Red", change: { kind: "rename", name: "Hit/Me:now" } }]]);
   });
 
   it("keeps enum values whole numbers", () => {
@@ -341,6 +403,63 @@ describe("type asset member table", () => {
     expect(screen.getByRole("heading", { name: "Delete Blue?" })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: "sets the values to the first member and rewrites them on Delete",
+      members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }],
+      row: "member:1",
+      description: "Blue is used 1 time in 1 asset. Values using Blue are set to Red. It cannot be undone.",
+      left: [{ name: "Red", value: 0 }],
+      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "Blue", change: { kind: "remove", replacement: "Red" } },
+    },
+    {
+      label: "sets the values to the new first member when the first is deleted",
+      members: [{ name: "Blue", value: 1 }, { name: "Red", value: 0 }],
+      row: "member:0",
+      description: "Blue is used 1 time in 1 asset. Values using Blue are set to Red. It cannot be undone.",
+      left: [{ name: "Red", value: 0 }],
+      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "Blue", change: { kind: "remove", replacement: "Red" } },
+    },
+    {
+      label: "says nothing about values and rewrites nothing for the last member",
+      members: [{ name: "Blue", value: 1 }],
+      row: "member:0",
+      description: "Blue is referenced 1 time in 1 asset. Deleting it leaves those references broken.",
+      left: [],
+      rewrite: null,
+    },
+  ])("for an enum member a stored value uses, $label", ({ members, row, description, left, rewrite }) => {
+    harness.content = { kind: "enum", guid: "e1", name: "Colors", members };
+    harness.user = {
+      members: [{ id: "tint", kind: "variable", name: "Tint", typeId: "enum", typeClassId: "e1", defaultValue: "Blue" }],
+      nodes: [],
+      edges: [],
+    };
+    render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
+    selectRow(row);
+    fireEvent.click(screen.getByTestId("enum-remove-member"));
+    expect(screen.getByTestId("delete-references-description").textContent).toBe(description);
+    fireEvent.click(screen.getByTestId("delete-references-confirm"));
+    expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ members: left }));
+    if (rewrite) expect(rewriteEnumMemberValues).toHaveBeenCalledWith(rewrite);
+    else expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
+  });
+
+  it("says how many Map entries keep the deleted member as their key", () => {
+    harness.content = { kind: "enum", guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] };
+    harness.user = {
+      members: [{ id: "costs", kind: "variable", name: "Costs", typeId: "int", container: "map", keyTypeId: "enum", keyTypeClassId: "e1",
+        defaultValue: [{ key: "Red", value: 1 }, { key: "Blue", value: 2 }] }],
+      nodes: [],
+      edges: [],
+    };
+    render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
+    selectRow("member:1");
+    fireEvent.click(screen.getByTestId("enum-remove-member"));
+    expect(screen.getByTestId("delete-references-kept-keys").textContent)
+      .toBe("1 Map entry keeps Blue as its key, because its Map already has Red.");
   });
 
   it("removes an enum member nothing uses without asking", () => {

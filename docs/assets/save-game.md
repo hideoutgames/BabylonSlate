@@ -32,7 +32,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 
 | Setting | Description |
 | --- | --- |
-| Name | The field's name. Renaming keeps the value already saved. |
+| Name | The field's name. Renaming keeps the value already saved, and the field's **Get Save** and **Set Save** nodes take the new name. It cannot be empty or the same as another field's name (capitals count); a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
 | Type | **Boolean**, **Integer**, **Float**, **String**, **Tag**, **TagContainer**, **Enum**, **Vector2**, **Vector3**, **Vector4**, **Rotator**, **Quaternion**, **Color**, **Transform**, **Actor Reference**, **Class Reference**, **Asset Reference** or **Structure**. |
 | Structure | For a **Structure** field, the Structure it holds, such as **Int Range** or **Float Curve**. Only Structures without object references can be saved, nested Structures included. |
 | Enum | For an **Enum** field, the Enum it holds. The field saves the member's name. |
@@ -40,7 +40,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 | Key Type | For a **Map**, the type of its keys: **Integer**, **Float**, **String**, **Tag**, **Enum**, **Class Reference** or **Asset Reference**. Each key appears once. |
 | Default Value | The value for new games, and when an existing save lacks the field. For an Array, **Add Item** adds items; for a Map, **Add Entry** adds a key and its value. |
 | Duplicate Field | Adds a copy of the selected field right after it, with the same type, container and default value, named like `Score_1`. Saved games keep it apart from the original. |
-| Remove Field | Deletes the selected field. If a Get or Set Save Field node uses it, you are asked to confirm first, with the assets that use it. |
+| Remove Field | Deletes the selected field. If a Get or Set Save Field node uses it, you are asked to confirm first, with the assets that use it. Nodes you keep then show an error. |
 
 **Save Setup**
 
@@ -55,7 +55,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 | Setting | Description |
 | --- | --- |
 | Data Definition | The Data Definition the fields come from, or **None** to edit them here. See [Fields from a Data Definition](#fields-from-a-data-definition). |
-| Schema Version | Raise it for incompatible changes, then register a migration before **Load Game**. |
+| Schema Version | Raise it when saved values need converting, then register a migration before **Load Game**. Saves from a lower Schema Version still load ([Change the format](../scripting/save-games.md#change-the-format)). |
 | Generated Type | Read-only text that shows the type built from the fields. |
 
 ## Notes

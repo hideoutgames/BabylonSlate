@@ -2,6 +2,7 @@ import { normalizeGraphNodes, normalizeGraphPinEdges } from "@haptic/core";
 import type { MaterialDomain } from "./catalog";
 import {
   materialNodeDefinition,
+  materialNodeTakesTextureAsset,
   parseMaterialDomain,
   terminalNodeTypeFor,
 } from "./catalog";
@@ -752,7 +753,7 @@ export function materialDependencies(
   const meshes = new Set<string>();
   const collections = new Set<string>();
   for (const node of doc.nodes) {
-    const texture = guidProperty(node, "textureGuid");
+    const texture = materialNodeTakesTextureAsset(node.type) ? guidProperty(node, "textureGuid") : null;
     if (texture) textures.add(texture);
     const fn = guidProperty(node, "functionGuid");
     if (fn) functions.add(fn);

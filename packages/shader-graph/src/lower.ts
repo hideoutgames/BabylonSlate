@@ -3,6 +3,7 @@ import {
   isNamedRerouteDeclarationType,
   isNamedRerouteUsageType,
   materialNodeDefinition,
+  materialNodeTakesTextureAsset,
   namedRerouteDeclarationId,
   terminalNodeTypeFor,
   type MaterialDomain,
@@ -652,7 +653,10 @@ function lowerWithinBudget(
     // A texture assigned on the node is what it samples only while nothing is wired into its Texture pin: a wire
     // wins, and a guid left on the node from before must not load a texture nothing draws.
     const textureGuid = node.properties.textureGuid;
-    if (typeof textureGuid === "string" && textureGuid !== "" && lookup.incoming(node.id, "texture") === undefined) {
+    if (
+      materialNodeTakesTextureAsset(node.type) && typeof textureGuid === "string" && textureGuid !== ""
+      && lookup.incoming(node.id, "texture") === undefined
+    ) {
       textures.push({ operationId: id, textureGuid, ...(node.properties.filter === "nearest" ? { filter: "nearest" as const } : {}) });
     }
     return operation;

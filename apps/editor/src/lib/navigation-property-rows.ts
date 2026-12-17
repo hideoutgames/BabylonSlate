@@ -1,6 +1,6 @@
 import type { SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
-import { DEFAULT_NAV_AGENT_PARAMS, DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE, parseNavMeshActorSettings } from "@haptic/navigation";
+import { DEFAULT_NAV_AGENT_PARAMS, DEFAULT_NAV_MESH_SETTINGS, defaultNavMeshComponentProperties, NAV_UNITS_PER_METRE, parseNavMeshActorSettings } from "@haptic/navigation";
 import { asNumber, rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 export function navMeshPropertyRows(
@@ -121,6 +121,7 @@ export function navMeshPropertyRows(
       id: rowId(actorId, component.id, "tiled"),
       label: "Generate",
       value: settings.tiled ? "tiled" : "solo",
+      defaultValue: defaultNavMeshComponentProperties().tiled ? "tiled" : "solo",
       options: [
         { value: "solo", label: "Solo" },
         { value: "tiled", label: "Tiled" },

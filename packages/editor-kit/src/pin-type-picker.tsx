@@ -23,6 +23,20 @@ export type PinTypeMenuProps = {
   "data-testid"?: string;
 };
 
+/**
+ * Other words a type is found by: the names pin menus and the docs use (Object Reference, Class Reference,
+ * Asset Reference), what an Object holds (an actor or a component), the long names of Bool and Int, and
+ * Structure's Data Definitions and Unreal's Struct.
+ */
+const PICKER_KEYWORDS: Readonly<Record<string, string>> = {
+  bool: "Boolean",
+  int: "Integer",
+  object: "Object Reference Actor Component",
+  class: "Class Reference",
+  asset: "Asset Reference",
+  struct: "Struct Data Definition Record",
+};
+
 /** Searchable, colored pin-type popup anchored to any trigger (type pickers, Add Variable / Add Field). */
 export function PinTypeMenu({
   onSelect,
@@ -42,6 +56,7 @@ export function PinTypeMenu({
       items={types.map((type) => ({
         id: type,
         label: labels?.[type] ?? pinPickerLabel(type),
+        keywords: PICKER_KEYWORDS[type],
         leading: <TypeColorMark colorVar={pinPickerColorVar(type)} shape={pinPickerShape(type)} />,
       }))}
       onSelect={(id) => onSelect(id as PinPickerType)}
