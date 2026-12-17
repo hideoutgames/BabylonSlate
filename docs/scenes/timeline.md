@@ -12,7 +12,7 @@ With a Scene or Scene Layer open, pick **Timeline** in the **Scene Mode** picker
 | **Outliner** | The document's actors, as in Design mode. |
 | **Clips** | The document's Timeline Clips. |
 | **Timeline** | The clip selected in **Clips**: its actors, their tracks and keys. |
-| **Inspector** | The selection, as in Design mode. |
+| **Inspector** | Your most recent selection: the selected actors, or the clip's selected key, track or row (see [Inspector](#inspector)). |
 
 **Output Log** and **Compiler Results** open from **Windows**, tabbed with the Timeline.
 
@@ -61,7 +61,7 @@ The ruler above the tracks shows seconds, and frames when you zoom in. The playh
 - **Previous Key** (<kbd>[</kbd>) and **Next Key** (<kbd>]</kbd>), and the buttons beside **Play**, move the playhead to the nearest key.
 - Tap a key to select it; <kbd>Shift</kbd> adds to the selection and <kbd>Ctrl</kbd> or <kbd>Command</kbd> toggles a key. Drag across empty space to select the keys inside, or on a touch screen hold, then drag. The empty space below the last track counts, so you can start a selection there. A key on an actor's row stands for all of that actor's keys at that time.
 - Drag selected keys to move them. With **Snap to Frames** on, they land on whole frames; hold <kbd>Alt</kbd> to place them between frames. A key moved onto another key replaces it, and keys stay within the clip.
-- **Delete** removes the selected keys, or the selected track or actor when no key is selected. **Copy** and **Paste** copy keys to the playhead, also into another clip that animates the same properties. **Duplicate** pastes a copy of the selected keys at the playhead.
+- **Delete** removes the selected keys, or the selected track or actor when no key is selected. **Copy** and **Paste** copy keys to the playhead, also into another clip that animates the same properties; **Cut** (<kbd>Mod</kbd>+<kbd>X</kbd>) copies the selected keys and deletes them in one step. **Duplicate** pastes a copy of the selected keys at the playhead.
 - Right-click a key, or hold a finger on it, for **Go To Key**, **Interpolation**, **Cut**, **Copy**, **Paste**, **Duplicate** and **Delete**; on a touch screen **Select** adds the key to the selection. The menu acts on all selected keys when the key is one of them.
 - Right-click empty space, or hold a finger on it and lift it without dragging, for **Paste**, which pastes the copied keys at the playhead.
 - <kbd>Ctrl</kbd>+scroll or <kbd>Command</kbd>+scroll, or a pinch, zooms the time scale; <kbd>Shift</kbd>+scroll pans it, and **Zoom To Fit** shows the whole clip again. On a touch screen, drag empty space to scroll the tracks.
@@ -102,7 +102,11 @@ Two event tracks of one clip cannot share a name, and **On Finished** and **On L
 
 ## Inspector
 
-While a clip is selected, the **Inspector** edits it instead of the actor selection:
+While a clip is selected, the **Inspector** shows whatever you selected last. Selecting an actor in the **Outliner** or the viewport, or with **Select in Viewport and Outliner** in the Timeline, shows the actor. Selecting a key, a track, an actor's row or a clip in the Timeline or **Clips** shows that again. With no actor selected, the Inspector shows the clip.
+
+For a selected actor, the Inspector shows its values as the viewport does, at the playhead. Editing a property the clip animates works as moving it in the viewport does: **Location**, **Rotation** and **Scale** set a key at the playhead with **Auto Key** on and otherwise change only what the viewport shows until you key it; any other animated property, such as **Visible**, a Class variable or a component property, sets a key at the playhead. Properties the clip does not animate change the actor itself, as in Design mode.
+
+For the clip's selection, the Inspector shows:
 
 - **Key**: the selected key's track, **Time** (with its frame; a new time lands on the nearest frame), **Value** and **Interpolation**. With several keys selected, **Interpolation** sets theirs together.
 - **Event Key**: the selected event key's track, **Time**, and a value for each of the track's inputs.

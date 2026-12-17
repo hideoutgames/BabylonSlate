@@ -1,6 +1,7 @@
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { LoaderCircleIcon, TriangleAlertIcon } from "lucide-react";
 import {
+  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -8,6 +9,28 @@ import {
 } from "@haptic/ui/components/dialog";
 import { Progress, ProgressLabel } from "@haptic/ui/components/progress";
 import { cn } from "@haptic/ui/lib/utils";
+
+/**
+ * Root of a blocking progress or failure dialog. It never closes from an
+ * outside press; Escape closes it only while `onClose` is set, which a dialog
+ * passes exactly while it shows a Close button (the same action), so a failure
+ * closes on Escape and a running job cannot be dismissed.
+ */
+export function ProgressDialog({ open = true, onClose, children }: {
+  open?: boolean;
+  onClose?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(next) => { if (!next) onClose?.(); }}
+    >
+      {children}
+    </Dialog>
+  );
+}
 
 export type ProgressDialogContentProps = ComponentProps<typeof DialogContent> & {
   failed?: boolean;

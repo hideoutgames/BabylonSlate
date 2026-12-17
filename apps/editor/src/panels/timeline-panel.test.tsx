@@ -320,6 +320,29 @@ describe("Timeline window", () => {
     expect(lastClip().objects.map((object) => object.id)).toEqual(["o-lamp", "o-door"]);
   });
 
+  it("cuts the selected keys with Mod+X in one change, pastes them back at the playhead, and leaves Mod+X to a text field", () => {
+    harness.scene = sceneWith(animated());
+    const view = renderPanel();
+    fireEvent.contextMenu(screen.getByTestId("timeline-row-o-door"));
+    fireEvent.click(screen.getByTestId("timeline-row-menu-select-keys"));
+    const field = screen.getByRole("textbox", { name: "Playhead Time" });
+    act(() => field.focus());
+    fireEvent.keyDown(field, { key: "x", code: "KeyX", ctrlKey: true });
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+
+    const lanes = screen.getByTestId("keyframe-timeline-lanes");
+    act(() => lanes.focus());
+    fireEvent.keyDown(lanes, { key: "x", code: "KeyX", ctrlKey: true });
+    expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
+    expect(lastClip().objects[0]!.tracks[0]!.keys).toEqual([]);
+
+    view.refresh();
+    fireEvent.keyDown(lanes, { key: "v", code: "KeyV", ctrlKey: true });
+    expect(lastClip().objects[0]!.tracks[0]!.keys.map((entry) => [entry.Time, entry.Value])).toEqual([
+      [0, { x: 0, y: 0, z: 0 }], [2, { x: 4, y: 0, z: 0 }],
+    ]);
+  });
+
   it("selects a row's actor in the viewport and Outliner from the row menu", () => {
     harness.scene = sceneWith(animated());
     harness.selectActor.mockClear();
