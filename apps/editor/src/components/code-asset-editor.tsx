@@ -23,6 +23,7 @@ import { codeParentMembers, headerCodeMethods } from "../lib/code-parent-members
 import { codeTemplateSource } from "../lib/code-template";
 import type { CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
+import { CODE_OVERRIDE_KEYWORD, codeOverrideFix } from "../lib/code-validation";
 import { codeParentCatalog, compileCodeDocumentsWith, resolveCodeParent } from "../services/code-compiler";
 import { defaultNodeRegistry } from "../services/graph-validation";
 import { KeyboardAwareEditorArea } from "./keyboard-aware-editor-area";
@@ -96,7 +97,8 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
  * A Code tab's whole content: the class's TypeScript in the code editor (with the touch key bar), kept above
  * the on-screen keyboard. There are no windows: the editor fills the tab. Typing commits after a pause, when
  * focus leaves the editor, when the tab stops being active and on Save; each commit is one Undo step. Problems
- * in the source show in a strip under the editor, and a tap on one moves the caret to its line. The tab
+ * in the source show in a strip under the editor, and a tap on one moves the caret to its line; a missing `override`
+ * has **Add Override**, which writes it as one Undo step. The tab
  * becoming active again puts the keyboard back in the editor, caret where it was.
  */
 export function CodeAssetEditor({ active }: { active: boolean }) {
@@ -106,6 +108,14 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
   const onCommit = useCallback((source: string) => commit({ ...latest.current, source }, "source"), [commit]);
   const { draft, setDraft, commit: flush } = useTextDraft(code.source, onCommit);
   const { analysis, diagnostics, liveParent } = useCodeDiagnostics(draft, path, parentClass, code, assets);
+  // A problem's fix is its own Undo step: typing so far commits first, then the fixed source without a merge key.
+  const fix = (entry: Diagnostic) => {
+    const fixed = entry.bodyLine && entry.bodyColumn ? codeOverrideFix(draft, entry.bodyLine, entry.bodyColumn) : null;
+    if (fixed === null) return;
+    flush();
+    setDraft(fixed);
+    commit({ ...latest.current, source: fixed });
+  };
   const [jump, setJump] = useState<{ line: number; column?: number } | undefined>(undefined);
   const validation = useOptionalValidation();
   const setDiagnostics = validation?.setDiagnostics;
@@ -185,6 +195,9 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
                     <span className="shrink-0 font-mono">{entry.bodyLine}:{entry.bodyColumn}</span>
                     <span className="min-w-0 truncate">{entry.message.replace(/^Line \d+: /, "")}</span>
                   </button>
+                  {entry.code === CODE_OVERRIDE_KEYWORD ? (
+                    <Button size="xs" variant="outline" className="shrink-0" onClick={() => fix(entry)} data-testid="code-problem-fix">Add Override</Button>
+                  ) : null}
                 </div>
               );
             })}

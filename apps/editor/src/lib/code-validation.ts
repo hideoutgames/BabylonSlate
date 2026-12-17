@@ -10,8 +10,12 @@
  * - `code.override_params` (warning, at the method): an override with more required parameters than the engine passes.
  * - `code.override_missing` (error, at the member): `override` on a member no parent has. A static member never
  *   overrides one, except a Debug Command's `debugCommand`, which its base declares.
- * - `code.override_keyword` (warning, at the member): a member that overrides a parent's without `override`. Plain
- *   JavaScript without the keyword still compiles and runs; the keyword is TypeScript's and the strip removes it.
+ * - `code.override_keyword` (error, at the member): a method (or a Debug Command's static `debugCommand`) that
+ *   replaces a parent's without `override`, as a graph Class may not take a parent's member's name unmarked. The
+ *   keyword is TypeScript's and the strip removes it; the Code tab's **Add override** writes it (`codeOverrideFix`).
+ * - `code.member_hidden` (error, at the field): a field named like a parent's member, marked `override` or not: a
+ *   field cannot replace an event, a function, a Code parent's method or an engine member on `this` (it would hide
+ *   it), as a graph Class's variable may not take a parent's member's name.
  * - `code.override_constructor` (error): `override` on the constructor, which never overrides.
  *
  * What a member overrides: the engine base's events and functions, its Code ancestors' public methods and the engine
@@ -46,6 +50,7 @@ export const CODE_OVERRIDE_PARAMS = "code.override_params";
 export const CODE_OVERRIDE_MISSING = "code.override_missing";
 export const CODE_OVERRIDE_KEYWORD = "code.override_keyword";
 export const CODE_OVERRIDE_CONSTRUCTOR = "code.override_constructor";
+export const CODE_MEMBER_HIDDEN = "code.member_hidden";
 
 /** The problems of `analysis`'s methods and `super` calls against the class's Parent. */
 export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "methods" | "superCalls" | "members">, context: CodeMemberContext): CodeSourceDiagnostic[] {
@@ -94,7 +99,13 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
     }
     // The one static a parent declares: a Debug Command's `debugCommand` (haptic.d.ts declares it on Debug Command).
     const overrides = member.static ? member.name === CODE_DEBUG_COMMAND_STATIC && commandBase : overridable.has(member.name);
-    if (member.override && !overrides) {
+    if (member.kind === "field" && !member.static && overrides) {
+      diagnostics.push({
+        code: CODE_MEMBER_HIDDEN,
+        message: `${member.name} hides ${context.parentName}'s ${member.name}; a field cannot replace it, so rename it.`,
+        ...at,
+      });
+    } else if (member.override && !overrides) {
       // A method named after another base's member already says it will never run.
       if (member.kind === "method" && foreignReported.has(member.name)) continue;
       const title = everyBase.get(member.name)?.[0]?.title ?? humanizePropertyLabel(member.name);
@@ -102,7 +113,6 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
     } else if (!member.override && overrides) {
       diagnostics.push({
         code: CODE_OVERRIDE_KEYWORD,
-        severity: "warning",
         message: `${member.name} overrides ${context.parentName}'s ${member.name}; mark it override.`,
         ...at,
       });
@@ -123,6 +133,23 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
   }
   // In source order, as the problem list shows them.
   return diagnostics.sort((a, b) => a.line - b.line || a.column - b.column);
+}
+
+/**
+ * The source with `override` written on the member whose name starts at `line` and `column` (1-based, as a
+ * `code.override_keyword` problem names it): after its access and `static` modifiers, before `readonly`, `async`, `get`,
+ * `set`, `accessor` and `*`, where TypeScript wants it. Null when the position names no member or it has `override`.
+ */
+export function codeOverrideFix(source: string, line: number, column: number): string | null {
+  const lines = source.split("\n");
+  const text = lines[line - 1];
+  if (text === undefined || !/^[A-Za-z_$]/.test(text.slice(column - 1))) return null;
+  let at = column - 1;
+  for (let modifier = /(?:\b(?:async|readonly|get|set|accessor)\s+|\*\s*)$/.exec(text.slice(0, at)); modifier;
+    modifier = /(?:\b(?:async|readonly|get|set|accessor)\s+|\*\s*)$/.exec(text.slice(0, at))) at = modifier.index;
+  if (/\boverride\s+$/.test(text.slice(0, at))) return null;
+  lines[line - 1] = `${text.slice(0, at)}override ${text.slice(at)}`;
+  return lines.join("\n");
 }
 
 export const CODE_UNREACHABLE_MEMBER = "code.unreachable_member";

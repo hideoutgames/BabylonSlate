@@ -37,6 +37,9 @@ describe("the Engine Functions page", () => {
         { id: "actor.destroy", call: "Engine.Actor.destroyActor", params: [{ name: "target", type: "Actor", optional: true }], returns: "void", async: false, description: "" },
         { id: "math.add", call: "Engine.Math.add", params: [{ name: "a", type: "Float | Vector", optional: false }], returns: "Float | Vector", async: false, description: "Add" },
         { id: "timers.delay", call: "Engine.Timers.delay", params: [{ name: "duration", type: "Float", optional: false }], returns: "void", async: true, description: "Waits." },
+        { id: "transform.setLocation", call: "Engine.Transform.setActorLocation", params: [
+          { name: "target", type: "Actor", optional: false, undefinedForDefault: true }, { name: "location", type: "Vector3", optional: false },
+        ], returns: "void", async: false, description: "Moves it." },
       ],
       excluded: [],
     }, new Map([["actor.destroy", { path: "class/destroy-actor.md", summary: "Removes an actor." }]]));
@@ -44,6 +47,8 @@ describe("the Engine Functions page", () => {
       "Actor\n\n| Function | Returns | Description |\n| --- | --- | --- |\n| [`destroyActor`](class/destroy-actor.md)`(target?: Actor)` | `void` | Removes an actor. |\n",
       "Math\n\n| Function | Returns | Description |\n| --- | --- | --- |\n| `add(a: Float \\| Vector)` | `Float \\| Vector` | Add |\n",
       "Timers\n\n| Function | Returns | Description |\n| --- | --- | --- |\n| `delay(duration: Float)` | `Promise<void>` | Waits. Waits: use `await`. |\n",
+      // A defaulted parameter a required one follows cannot be left out: undefined gives its default.
+      "Transform\n\n| Function | Returns | Description |\n| --- | --- | --- |\n| `setActorLocation(target: Actor \\| undefined, location: Vector3)` | `void` | Moves it. |\n",
     ]);
   });
 });

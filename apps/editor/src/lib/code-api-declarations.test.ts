@@ -77,6 +77,20 @@ void Wrong;
     ]);
   });
 
+  it("let a call leave out only trailing parameters, and take undefined for a defaulted one a required one follows", () => {
+    expect(check(`
+Engine.Transform.setActorLocation(undefined, { x: 1, y: 2, z: 3 });
+Engine.Material.setMaterialFloatParameter(null, undefined, 0.5);
+Engine.Physics.addImpulse(undefined, { x: 0, y: 0, z: 1 });
+Engine.Actor.destroyActor();
+class Mover extends Actor { step() { this.setActorLocation({ x: 1, y: 2, z: 3 }); this.addImpulse({ x: 0, y: 0, z: 1 }); } }
+void Mover;
+`)).toEqual([]);
+    // Leaving the Target out would pass the location as the Target.
+    expect(check(`Engine.Transform.setActorLocation({ x: 1, y: 2, z: 3 });`)).toEqual([expect.stringMatching(/Expected 2 arguments, but got 1/)]);
+    expect(check(`Engine.Material.setMaterialFloatParameter(null, 0.5);`)).toEqual([expect.stringMatching(/Expected 3 arguments, but got 2/)]);
+  });
+
   it("type a Global Event's fields as the code declares them", () => {
     expect(check(`
 Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#scored", { Points: "three" });

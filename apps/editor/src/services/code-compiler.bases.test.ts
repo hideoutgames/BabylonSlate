@@ -93,7 +93,7 @@ const runs: Record<string, { methods: string[]; run: Run; expected: string[]; re
     methods: ["init"],
     run: async () => {
       const { bundles } = await compileMade("Object", [{ name: "Maker", parent: "Actor", source: `export default class Maker extends Actor {
-  beginPlay() { this.ctx.createObject("Made"); }
+  override beginPlay() { this.ctx.createObject("Made"); }
 }` }]);
       return { logs: await play(bundles, { parent: "Object", drive: (runtime) => { runtime.spawnScriptedActor({ classId: "Maker" }); runtime.tick(); } }) };
     },

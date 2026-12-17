@@ -33,7 +33,8 @@ describe("node API completions in a Code tab", () => {
     expect(result?.from).toBe("Engine.Transform.".length);
     expect(option(result, "setActorLocation")).toMatchObject({
       type: "function",
-      detail: "(target?: Actor, location: Vector3) => void",
+      // A required Location follows, so the Target is written: undefined for Self.
+      detail: "(target: Actor | undefined, location: Vector3) => void",
     });
     expect(option(result, "getActorLocation").detail).toBe("(target?: Actor) => Vector3");
     expect(typeof option(result, "getActorLocation").info).toBe("function");

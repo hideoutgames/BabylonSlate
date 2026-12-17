@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
 import { codeTemplateSource } from "./code-template";
 import { loadCodeTools } from "./code-tools";
+import { codeOverrideFix } from "./code-validation";
 
 /** The diagnostics a Code asset of `parent` compiles with, as Play and the Code tab report them. */
 async function problems(source: string, parent: string, ancestors: Array<{ name: string; parent: string; source: string }> = []) {
@@ -89,9 +90,16 @@ describe("the override keyword against the Parent", () => {
     ["an override without the keyword", "Actor", `export default class Made extends Actor {
   beginPlay() {}
   async tick(deltaSeconds: number) {}
-}`, true, [
-      ["warning", "code.override_keyword", 2, 3, 9, "Line 2: beginPlay overrides Actor's beginPlay; mark it override."],
-      ["warning", "code.override_keyword", 3, 9, 4, "Line 3: tick overrides Actor's tick; mark it override."],
+}`, false, [
+      ["error", "code.override_keyword", 2, 3, 9, "Line 2: beginPlay overrides Actor's beginPlay; mark it override."],
+      ["error", "code.override_keyword", 3, 9, 4, "Line 3: tick overrides Actor's tick; mark it override."],
+    ]],
+    ["a field named like a parent's member, which no field can replace, with or without override", "Actor", `export default class Made extends Actor {
+  tick = 1;
+  override beginPlay = 2;
+}`, false, [
+      ["error", "code.member_hidden", 2, 3, 4, "Line 2: tick hides Actor's tick; a field cannot replace it, so rename it."],
+      ["error", "code.member_hidden", 3, 12, 9, "Line 3: beginPlay hides Actor's beginPlay; a field cannot replace it, so rename it."],
     ]],
     ["override on the constructor", "Actor", `export default class Made extends Actor {
   override constructor() {
@@ -114,7 +122,7 @@ describe("the override keyword against the Parent", () => {
 }`, "Actor")).toEqual({ compiled: true, diagnostics: [] });
     expect((await problems(`export default class Made extends Actor {
   physicsTick(deltaSeconds: number) { void deltaSeconds; }
-}`, "Actor")).diagnostics.map((entry) => entry[5])).toEqual(["Line 2: physicsTick overrides Actor's physicsTick; mark it override."]);
+}`, "Actor")).diagnostics.map((entry) => [entry[0], entry[5]])).toEqual([["error", "Line 2: physicsTick overrides Actor's physicsTick; mark it override."]]);
     // A base without physics steps has none to override.
     expect((await problems(`export default class Made extends GameInstance {
   override physicsTick(deltaSeconds: number) { void deltaSeconds; }
@@ -128,17 +136,17 @@ describe("the override keyword against the Parent", () => {
   override setActorLocation(location: unknown) { void location; }
   override getComponentRelativeLocation() {}
 }`, "Actor")).diagnostics).toEqual([
-      ["warning", "code.override_keyword", 2, 3, 16, "Line 2: getActorLocation overrides Actor's getActorLocation; mark it override."],
+      ["error", "code.override_keyword", 2, 3, 16, "Line 2: getActorLocation overrides Actor's getActorLocation; mark it override."],
       ["error", "code.override_missing", 4, 12, 28, "Line 4: Actor has no Get Component Relative Location."],
     ]);
-    // A field of that name too, as TypeScript's noImplicitOverride reads it.
+    // A field of that name hides it, marked or not: a field cannot replace a parent's member.
     expect((await problems(`export default class Made extends Actor {
   getActorLocation = 1;
   override setActorLocation = 2;
-}`, "Actor")).diagnostics.map((entry) => [entry[1], entry[2]])).toEqual([["code.override_keyword", 2]]);
+}`, "Actor")).diagnostics.map((entry) => [entry[0], entry[1], entry[2]])).toEqual([["error", "code.member_hidden", 2], ["error", "code.member_hidden", 3]]);
   });
 
-  it("checks a Code parent's methods: an unmarked override warns, override of what it lacks is an error", async () => {
+  it("checks a Code parent's methods: an unmarked override and override of what it lacks are errors", async () => {
     const door = { name: "Door", parent: "Actor", source: `export default class Door extends Actor {
   open(): number { return 1; }
 }` };
@@ -146,9 +154,37 @@ describe("the override keyword against the Parent", () => {
   open(): number { return 2; }
   override shut() {}
 }`, "Door", [door])).diagnostics).toEqual([
-      ["warning", "code.override_keyword", 2, 3, 4, "Line 2: open overrides Door's open; mark it override."],
+      ["error", "code.override_keyword", 2, 3, 4, "Line 2: open overrides Door's open; mark it override."],
       ["error", "code.override_missing", 3, 12, 4, "Line 3: Door has no Shut."],
     ]);
+  });
+});
+
+describe("the Add override fix", () => {
+  it("writes override before the member's other modifiers, after its access and static ones, so the class compiles", async () => {
+    const source = `export default class Made extends Door {
+  beginPlay() {}
+  async tick(deltaSeconds: number) { void deltaSeconds; }
+  protected async open() {}
+}`;
+    const door = { name: "Door", parent: "Actor", source: "export default class Door extends Actor {\n  async open() {}\n}" };
+    const found = (await problems(source, "Door", [door])).diagnostics;
+    expect(found.map((entry) => [entry[0], entry[1], entry[2]])).toEqual([
+      ["error", "code.override_keyword", 2], ["error", "code.override_keyword", 3], ["error", "code.override_keyword", 4],
+    ]);
+    // Each fix from the problem's own line and column, applied in turn.
+    let fixed = source;
+    for (const entry of [...found].reverse()) fixed = codeOverrideFix(fixed, entry[2] as number, entry[3] as number) ?? fixed;
+    expect(fixed).toBe(`export default class Made extends Door {
+  override beginPlay() {}
+  override async tick(deltaSeconds: number) { void deltaSeconds; }
+  protected override async open() {}
+}`);
+    expect(await problems(fixed, "Door", [door])).toEqual({ compiled: true, diagnostics: [] });
+    expect(codeOverrideFix("class A {\n  static debugCommand = {};\n}", 2, 10)).toBe("class A {\n  static override debugCommand = {};\n}");
+    // Nothing to do where override is written, or where the position names no member.
+    expect(codeOverrideFix("class A {\n  override run() {}\n}", 2, 12)).toBeNull();
+    expect(codeOverrideFix("class A {}", 5, 1)).toBeNull();
   });
 });
 

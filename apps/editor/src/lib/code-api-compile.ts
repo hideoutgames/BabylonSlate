@@ -15,7 +15,7 @@ import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, INPUT_REFERENCE_CALLS, isNodeApiE
 import { codeMemberBasesOf } from "@haptic/object-model";
 import type { GlobalEventField } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
-import { codeApiMemberNames, codeApiMemberOwner, codeApiMembers, codeApiMembersOf } from "./code-api-members";
+import { codeApiMemberNames, codeApiMembers, codeApiMembersOf } from "./code-api-members";
 import { engineClassDisplayName } from "./code-members";
 import type { CodeCompileResult } from "./code-compile";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
@@ -193,26 +193,18 @@ function mayUseEngineMembers(source: string): boolean {
   return false;
 }
 
-/** Warnings about this class's engine members: `this[…]` includes them all, and a field hides one. */
-function memberWarnings(refs: CodeApiReferences, fields: readonly { name: string; line: number; column: number }[], base: string): CodeSourceDiagnostic[] {
-  const own = new Map(codeApiMembersOf(base).map((member) => [member.name, member]));
+/**
+ * Warnings about this class's engine members: `this[…]` includes them all. (A field named like one is the error
+ * `code.member_hidden`, from `codeMemberDiagnostics`.)
+ */
+function memberWarnings(refs: CodeApiReferences, base: string): CodeSourceDiagnostic[] {
   const warnings: CodeSourceDiagnostic[] = [];
-  if (refs.thisDynamic && own.size > 0) {
+  if (refs.thisDynamic && codeApiMembersOf(base).length > 0) {
     warnings.push({
       code: "code.engine_member_value", severity: "warning",
       message: `Using this[…] includes every engine member of ${engineClassDisplayName(base)} in this class's compiled code.`,
       ...refs.thisDynamic,
     });
-  }
-  for (const field of fields) {
-    const member = own.get(field.name);
-    if (member) {
-      warnings.push({
-        code: "code.engine_member_hidden", severity: "warning",
-        message: `${field.name} hides ${engineClassDisplayName(codeApiMemberOwner(member, base))}'s ${field.name}.`,
-        line: field.line, column: field.column,
-      });
-    }
   }
   return warnings;
 }
@@ -542,7 +534,7 @@ export function applyCodeApi(
       : "Using Math as a value includes every engine Math function in this class's compiled code.",
     line: at.line,
     column: at.column,
-  })), ...memberWarnings(refs, analysis.fields ?? [], base)];
+  })), ...memberWarnings(refs, base)];
   const tags = api.functions.some((fn) => fn.projectTags && (used.engine === "all" || used.engine.has(`${fn.namespace}.${fn.name}`)))
     ? codeNodeApiTagSources(options.tagRegistry)
     : undefined;

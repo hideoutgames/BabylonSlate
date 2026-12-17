@@ -22,7 +22,7 @@ export default class Door extends Actor {
 
   override tick(deltaSeconds: number) {
     super.tick(deltaSeconds);
-    this.ctx.addActorLocalRotation(this.self, { yaw: this.openSpeed * deltaSeconds });
+    this.addActorLocalRotation({ pitch: 0, yaw: this.openSpeed * deltaSeconds, roll: 0 });
   }
 
   override destroyed() {
@@ -39,12 +39,13 @@ export default class Door extends Actor {
 
 ## override
 
-`override` marks a method that replaces one of its parent's: an event or function of the engine base, or a public method of a Code class it extends. New assets and [auto-complete](#override-with-auto-complete) write it on every such method. The constructor never takes it.
+`override` marks a method that replaces one of its parent's: an event or function of the engine base, a public method of a Code class it extends, or a [member you inherit](#members-you-inherit) from the engine. Every such method needs it, as a graph Class cannot take its parent's member's name otherwise. New assets and [auto-complete](#override-with-auto-complete) write it for you. The constructor never takes it.
 
-`override` is TypeScript: Haptic removes it with the other types, so it costs nothing when the game runs, and plain JavaScript without it works the same. Haptic checks it every time it compiles:
+`override` is TypeScript: Haptic removes it with the other types, so it costs nothing when the game runs. Code written in plain JavaScript needs it too. Haptic checks it every time it compiles:
 
 - `override` on a method or field no parent has is an error, such as **Actor has no Fly.** Usually the name is misspelt. A static member never overrides one. The parents' members are the Parent's events and functions, the public methods of Code classes it extends, and the [members you inherit](#members-you-inherit) from the engine on `this`.
-- A method that replaces a parent's without `override` is a warning, such as **beginPlay overrides Actor's beginPlay; mark it override.** It still runs.
+- A method that replaces a parent's without `override` is an error, such as **beginPlay overrides Actor's beginPlay; mark it override.** Select **Add Override** beside the problem, under the code, to write it.
+- A field named like a parent's member is an error, with or without `override`, such as **tick hides Actor's tick; a field cannot replace it, so rename it.** Only a method replaces a parent's member.
 - `override` on the constructor is an error.
 
 Private members (`_name`, `#name`) are not checked. `override` belongs on the same line as the name, or before other modifiers on it: on a line of its own, TypeScript reads it as a field named `override`. In an external editor, the `tsconfig.json` Haptic writes turns on TypeScript's `noImplicitOverride`, so the editor reports the same two mistakes.
@@ -175,7 +176,7 @@ Haptic checks the class against the parent its `extends` names every time it com
 - `super.<method>()` where no parent has that method is an error at the call, such as **Game Instance has no Begin Play.**
 - An override that takes more required parameters than Haptic passes is a warning: the extra parameters are always `undefined`.
 
-Errors stop **Play** and packaging and mark the asset **Compile Error**; warnings do not. Ordinary methods, fields and private members (`_name`, `#name`) are never checked.
+Errors stop **Play** and packaging and mark the asset **Compile Error**; warnings do not. Methods and fields with names no parent has, and private members (`_name`, `#name`), are never checked. The [override](#override) checks run at the same time.
 
 ## The object and the script API
 
@@ -183,7 +184,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 | --- | --- |
 | `this.self` | The engine object the class runs on: the actor, the component, the Game Instance or the object. For a Behaviour Tree node, the actor whose tree runs it; for a Function Library, a Debug Command or an Editor Utility Object, null. |
 | `this.owner` | For a component, its actor; otherwise null. |
-| `this.ctx` | The script API: the functions graph nodes run, such as `this.ctx.addActorLocalRotation(this.self, { yaw: 90 })` or `this.ctx.delay(1)`. |
+| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. |
 | `this.deltaSeconds` | The seconds the current tick covers. |
 | `this.log(...values)` | Writes the values to the **Output Log**. |
 | `this.print(value, duration?)` | Shows the value on screen, as **Print String** does. |
@@ -233,7 +234,7 @@ export default class Door extends Actor {
 - **Which:** every [engine function](engine-functions.md) that acts on an object of the Parent's kind (its **Target** shows **Self**, or is the object it reads, writes or moves), with that object as `this`: an Actor class has `this.getActorLocation()`, `this.setActorLocation(location)`, `this.teleport(…)` and the rest; an Actor Component class has `this.getComponentRelativeLocation()`, `this.setVisibility(…)` and the rest; every class with an object has `this.getDisplayName()`. Engine classes' own variables and functions come too, such as a Scene Layer Actor Switcher's `this.currentIndex` (read-only) and `this.initialIndex`. A class that extends a [default actor](../scenes/actors.md#default-actors), such as `Text3DActor` or `LightActor`, has its component's variables and functions, which act on that component: `this.setText("Score")`, `this.text`, `this.intensity`. The 2D default actors (`2DTextActor` and the rest) begin with a digit, which `extends` cannot name, so only Class assets extend them. Where one would take the name of an engine function of the actor, the engine function wins. Nodes made for one component, such as **Set Light Intensity**, take a default actor in graphs, but their `Engine.*` functions still take the component. Classes with no object, such as a Function Library or a Debug Command, have none.
 - **Scene Layer elements:** the Render Transform and layout functions (`this.setRenderTransformTranslation(…)`, `this.getLayoutSlot()`, `this.setSizeLimits(…)` and the rest) and their tweens act on a Scene Layer actor or a component on one, so only Scene Layer Actor classes (a switcher included) and Actor Component classes have them. Other classes, such as the Game Instance or a world Actor, call them as `Engine.SceneLayer.<function>(target, …)` on an element they hold. **Get Post Process Entry** reads a Scene's or the Scene Layers' passes, which no Code class is, so it is on none.
 - **Names** are the engine functions' own: `this.getActorLocation()` is `Engine.Transform.getActorLocation(this.self)`, with the same parameters after the object and the same result. The [Engine Functions](engine-functions.md) page marks them.
-- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is a warning. In the method, `super.<name>(…)` runs the engine's, as for any parent's method ([auto-complete](#override-with-auto-complete) writes it). A field with an inherited member's name is also reported as a warning, as it hides the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
+- **Your own members win**: a method or field of your class (or a Code class it extends) with the same name is used instead. It overrides the engine's, so mark it `override` ([override](#override)); without it, it is an error. In the method, `super.<name>(…)` runs the engine's, as for any parent's method ([auto-complete](#override-with-auto-complete) writes it). A field with an inherited member's name is an error, as it would hide the engine's. Defining a method with such a name changes only what your code calls on the object: the engine never calls these members.
 - They work in every method, after an `await` and in a Global Event handler, as the engine functions do. In a constructor there is no call in progress yet, so they throw.
 - They cost nothing unless used: only the members your project's Code names are added, to all objects of their kind. While your code runs, another object of that kind has them too: `other.getActorLocation()` works on any Actor you hold ([Other objects](#other-objects)). Reading `this[name]` adds every member of the class's kind, and is reported as a warning.
 
@@ -252,8 +253,8 @@ override async beginPlay() {
 ```
 
 - **Names**: `Engine.<Category>.<function>`. The category is the node's category in **Add Node** without spaces (**Scene Layer** is `SceneLayer`), and the function is the node's title in camelCase: **Set Actor Location** is `setActorLocation`, **Sin (Degrees)** is `sinDegrees`, **Spawn Actor Deferred** is `spawnActorDeferred`.
-- **Parameters** are the node's inputs, in the order the node shows them. Leave one out and it has the value its pin has with nothing connected: its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location.
-- **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `{ hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success. [Cast To](class/cast-to.md) ends in **Success** or **Failed** and returns its **Result** either way, which is None when the cast fails.
+- **Parameters** are the node's inputs, in the order the node shows them. A parameter whose pin has a default can be left out only when every parameter after it can be too (`?` on the [Engine Functions](engine-functions.md) page): it then has the value its pin has with nothing connected, its default, or **Self** for a **Target** that shows **Self**, so `Engine.Transform.getActorLocation()` reads this actor's location. Arguments go by position, so a parameter with a default that a required one follows is written: pass `undefined` for its default (`| undefined` on the page), as in `Engine.Transform.setActorLocation(undefined, { x: 0, y: 2, z: 0 })`. `null` is not the default: it is None. The same function as a [member](#members-you-inherit) takes no object, so `this.setActorLocation({ x: 0, y: 2, z: 0 })` moves this actor.
+- **Results**: a node with no outputs returns nothing, one with one output returns that value, and one with several returns an object with a field per output, named in camelCase: `Engine.Physics.lineTrace` returns `{ hitResult, hit, location, normal, distance, actor }`. A node that ends in **Completed** or **Failed** returns its outputs either way; its `error` is empty on success. [Cast To](class/cast-to.md) ends in **Success** or **Failed** and returns its **Result** either way, which is None when the cast fails.
 - **Waiting**: a node that takes time, such as **Delay**, a tween or **Load Asset (Async)**, is an `async` function. Call it with `await` inside an `async` method; calling one without `await` in a method that is not `async` is reported as a problem. If the object is destroyed while it waits, the method stops there, as a graph does.
 - **Values** are plain JavaScript: numbers, strings, booleans, `{ x, y, z }` vectors, `{ pitch, yaw, roll }` rotators, arrays and `Map`s. A function never changes an array or `Map` you pass it; it returns a changed copy, as the node does.
 - **Add**, **Subtract**, **Multiply**, **Divide** and **Negate** take numbers and vectors: two numbers give a number, two vectors of one size that size, and a vector with a number (on either side) that vector, so `Engine.Math.add({ x: 1, y: 2 }, 3)` is a Vector2 and `Engine.Math.add(1, 2)` a number. Your code editor knows which.

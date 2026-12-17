@@ -21,13 +21,43 @@ import { NODE_API_VARIANTS, variantDispatcher, type NodeApiVariant } from "./nod
 import { NODE_API_HANDWRITTEN, NODE_API_HANDWRITTEN_FOR } from "./node-api-handwritten";
 import { INPUT_EVENT_BINDINGS } from "./node-api-input";
 
-/** A parameter of a node function: a data input of its node, in pin order. */
+/**
+ * A parameter of a node function: a data input of its node, in pin order. Arguments are positional, so only a trailing
+ * run of parameters with defaults can be left out; one with a default that a required parameter follows is written,
+ * `undefined` standing for its default. `nodeApiParams` decides both from whether each has a default.
+ */
 export interface NodeApiParam {
   name: string;
-  /** Whether a call may leave it out: it then has the value the pin has unwired (its default, or Self). */
+  /**
+   * Whether a call may leave it out: it has a default and so does every parameter after it. Left out (or `undefined`),
+   * it has the value the pin has unwired: its default, or Self.
+   */
   optional: boolean;
+  /** It has a default, but a required parameter follows: a call passes `undefined` for that default. */
+  undefinedForDefault?: true;
   /** The pin's type as code reads it: `Float`, `Vector3`, `Actor`, `String[]`, `any`. */
   type: string;
+}
+
+/**
+ * The parameters as a call writes them, from whether each has a default (`undefined` gives it, as the pin unwired):
+ * those with a default after the last required one are optional, the others with one take `undefined`.
+ */
+export function nodeApiParams(params: ReadonlyArray<{ name: string; type: string; hasDefault: boolean }>): NodeApiParam[] {
+  let lastRequired = -1;
+  params.forEach((param, index) => { if (!param.hasDefault) lastRequired = index; });
+  return params.map(({ name, type, hasDefault }, index) => ({
+    name,
+    type,
+    optional: hasDefault && index > lastRequired,
+    ...(hasDefault && index < lastRequired ? { undefinedForDefault: true as const } : {}),
+  }));
+}
+
+/** `params` without the one at `index` (the object a member call binds), the rest decided again as a call writes them. */
+export function nodeApiParamsWithout(params: readonly NodeApiParam[], index: number): NodeApiParam[] {
+  return nodeApiParams(params.filter((_, at) => at !== index)
+    .map((param) => ({ name: param.name, type: param.type, hasDefault: param.optional || param.undefinedForDefault === true })));
 }
 
 /** One function of the node API, and the metadata completions and the reference page read. */
@@ -505,12 +535,12 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
 }
 
 function describe(def: NodeDefinition, pins: readonly GraphPin[], namespace: string, name: string, compiled: Compiled): NodeApiFunction {
-  const params = pins.filter((pin) => pin.kind === "data" && pin.direction === "in")
+  const params = nodeApiParams(pins.filter((pin) => pin.kind === "data" && pin.direction === "in")
     .map((pin) => ({
       name: pinFieldName(pin.name),
       type: nodeApiTypeName(pin.type),
-      optional: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
-    }));
+      hasDefault: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
+    })));
   const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
   // The object a node acts on: its pin that reads Self when unwired, else its first input when that is the object it
   // reads, writes, calls or moves (a subject object reference, such as a component node's Target).
@@ -603,7 +633,7 @@ function variantFunction(
     ...described,
     // The dispatcher picks a form by every argument's kind, so none can be left out, even where one form has a
     // catalog default (Add's Float B is 1).
-    params: described.params.map((param) => ({ ...param, type: variant.paramType, optional: false })),
+    params: described.params.map((param) => ({ name: param.name, type: variant.paramType, optional: false })),
     returns: variant.returnType,
     overloads,
     source,

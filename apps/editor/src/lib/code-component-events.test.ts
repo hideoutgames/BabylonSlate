@@ -179,13 +179,13 @@ describe("component events in Code: compile", () => {
     expect(codeHeaderMeta((await loadCodeTools()).analyze(SENSOR, "Actor"), undefined, "Actor").functions).toEqual([]);
   });
 
-  it("warns about an event method without override on an Actor Component, as about any other override", async () => {
+  it("refuses an event method without override on an Actor Component, as any other override", async () => {
     const { diagnostics } = await compile([{ name: "Watcher", parent: "ActorComponent", source: `export default class Watcher extends ActorComponent {
   click(component: ActorComponent) {}
 }
 ` }]);
     expect(diagnostics.map((entry) => [entry.severity, entry.message])).toEqual([
-      ["warning", "Line 2: click overrides Actor Component's click; mark it override."],
+      ["error", "Line 2: click overrides Actor Component's click; mark it override."],
     ]);
   });
 
