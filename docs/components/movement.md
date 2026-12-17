@@ -78,6 +78,7 @@ With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by 
 - The capsule is a fixed size. Actor scale does not resize it, so change Radius and Height. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor.
 - Use one Movement per actor. A Nav Agent, Ragdoll, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
 - Moving platforms are not guaranteed to carry the character.
+- Without a Rigid Body, or with a Kinematic one, walking into a wall or standing on the floor runs no [Event On Hit](../scripting/class/event-on-hit.md) on either actor: Movement stops the capsule just short of every surface. To react when the character reaches something, give it a trigger Collider slightly larger than its solid shape and use [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md). With a Dynamic Rigid Body, hits run as for any body. See [Collision](../physics/collision.md#hits-and-overlaps).
 
 ## Related
 

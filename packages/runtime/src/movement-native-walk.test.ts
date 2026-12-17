@@ -45,7 +45,7 @@ function walkerScript(start: number, jumpAt = -1): CompiledScript {
 
 type Sample = { x: number; y: number; speed: number; grounded: boolean };
 
-async function walk(kind: Kind, scene: SerializedActor[], walker: [number, number, number], ticks: number, start = 5, jumpAt = -1) {
+async function walk(kind: Kind, scene: SerializedActor[], walker: [number, number, number], ticks: number, start = 5, jumpAt = -1, scripts: CompiledScript[] = []) {
   const rec = { track: [] as Sample[] } as { track: Sample[]; frame?: number };
   (globalThis as { __walk?: unknown }).__walk = rec;
   const commands: CommandMessage[] = [];
@@ -60,7 +60,7 @@ async function walk(kind: Kind, scene: SerializedActor[], walker: [number, numbe
       })],
     },
   });
-  await runtime.loadScripts([walkerScript(start, jumpAt)]);
+  await runtime.loadScripts([walkerScript(start, jumpAt), ...scripts]);
   await runtime.realizePlayWorld();
   await runtime.loadPhysics();
   runtime.start();
@@ -119,3 +119,21 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on the nativ
   });
 });
 
+describe.each(["3d", "2d"] as const)("Movement without a Rigid Body walking into a wall on the native %s backend", (kind) => {
+  it("stops at the wall and runs no Event On Hit on it, as the Movement page says", async () => {
+    const hits: string[] = [];
+    (globalThis as { __wallHits?: string[] }).__wallHits = hits;
+    // The wall's Event On Hit, bound to its Collider as the graph compiler binds it.
+    const wallScript = {
+      assetGuid: "Wall-asset", classId: "Wall", parentClassId: "Actor", anchors: [],
+      source: "export function onHit(ctx) { globalThis.__wallHits.push(ctx.args.otherActor?.guid ?? '?'); }",
+      entryPoints: [{ name: "onHit", event: "onHit", isAsync: false, componentId: "wall-collider" }],
+    } as CompiledScript;
+    const wall = { ...solid("wall", kind, [3 * M, 1 * M, 0], 0.5 * M, 1 * M), classId: "Wall" };
+    const track = await walk(kind, [ground("floor", kind, -10, 10), wall], STAND, 120, 5, -1, [wallScript]);
+    // Stopped by the wall's face at 2.5 m, the capsule's 40 cm radius short of it.
+    expect(track.at(-1)!.x).toBeGreaterThan(2 * M);
+    expect(track.at(-1)!.x).toBeLessThan(2.2 * M);
+    expect(hits).toEqual([]);
+  });
+});

@@ -745,6 +745,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Actor Enable Collision](set-actor-enable-collision.md) | Turns all of an actor's collision off, or back on. |
 | [Get Motion Type](get-motion-type.md) | Returns how an actor's Rigid Body moves: Dynamic, Kinematic or Static. |
 | [Set Motion Type](set-motion-type.md) | Changes how an actor's Rigid Body moves, such as turning physics simulation on or off. |
+| [Get Lock Position](get-lock-position.md) | Returns which world axes an actor's Rigid Body cannot move along. |
+| [Set Lock Position](set-lock-position.md) | Locks or frees an actor's Rigid Body along the world X, Y and Z axes, so it cannot move along a locked axis. |
+| [Get Lock Rotation](get-lock-rotation.md) | Returns which world axes an actor's Rigid Body cannot turn about. |
+| [Set Lock Rotation](set-lock-rotation.md) | Locks or frees an actor's Rigid Body's rotation about the world X, Y and Z axes, so it cannot turn about a locked axis. |
 | [Set Physics Angular Velocity In Degrees](set-physics-angular-velocity-in-degrees.md) | Sets how fast an actor's Rigid Body spins. |
 | [Set Physics Linear Velocity](set-physics-linear-velocity.md) | Sets how fast an actor's Rigid Body moves. |
 | [Sphere Overlap Actors](sphere-overlap-actors.md) | Returns the actors whose colliders overlap a sphere at a given point. |

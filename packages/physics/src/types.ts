@@ -91,6 +91,30 @@ export type SpriteColliderShape = { kind: "sprite" };
 /** What a Collider component authors: a physics shape or, in 2D, Sprite Collision. */
 export type AuthoredColliderShape = ColliderShape | SpriteColliderShape;
 
+/**
+ * A dynamic Rigid Body's axis locks, in world axes: a locked position axis never moves and a locked rotation axis never
+ * turns under gravity, forces, impulses or contacts (scripts may still set the pose). 2D uses X, Y and rotation Z.
+ */
+export type AxisLocks = {
+  positionX: boolean;
+  positionY: boolean;
+  positionZ: boolean;
+  rotationX: boolean;
+  rotationY: boolean;
+  rotationZ: boolean;
+};
+
+export const NO_AXIS_LOCKS: Readonly<AxisLocks> = Object.freeze({
+  positionX: false, positionY: false, positionZ: false, rotationX: false, rotationY: false, rotationZ: false,
+});
+
+/** Whether two sets of axis locks lock the same axes; a missing set locks none. */
+export function sameAxisLocks(a: Readonly<AxisLocks> | undefined, b: Readonly<AxisLocks> | undefined): boolean {
+  const left = a ?? NO_AXIS_LOCKS, right = b ?? NO_AXIS_LOCKS;
+  return left.positionX === right.positionX && left.positionY === right.positionY && left.positionZ === right.positionZ &&
+    left.rotationX === right.rotationX && left.rotationY === right.rotationY && left.rotationZ === right.rotationZ;
+}
+
 export type RigidBodyDesc = {
   id: string;
   actorId: string;
@@ -101,6 +125,8 @@ export type RigidBodyDesc = {
   gravityScale: number;
   /** Dynamic bodies only: collisions and impulses never turn the body, so it stays upright. Default false. */
   lockRotation?: boolean;
+  /** Dynamic bodies only: the Rigid Body's Lock Position and Lock Rotation axes. Missing locks none. */
+  axisLocks?: Readonly<AxisLocks>;
   transform: PhysicsTransform;
   /**
    * False when no hit or overlap event involving this body's actor can be observed, so a backend that must ask
@@ -117,6 +143,7 @@ export type RigidBodyTuning = {
   angularDamping?: number;
   gravityScale?: number;
   lockRotation?: boolean;
+  axisLocks?: Readonly<AxisLocks>;
 };
 
 export type ColliderDesc = {
@@ -165,6 +192,12 @@ export type LineTraceOptions = {
   includeTriggers?: boolean;
   /** True hits only sensor/trigger geometry, and wins over `includeTriggers: false`. */
   onlyTriggers?: boolean;
+  /**
+   * A Line Trace that starts inside a collider hits it at once (distance 0, its normal facing back along the trace).
+   * True passes through such colliders instead, for the camera's own rays (a camera inside a trigger volume still
+   * finds what the cursor points at). 3D backends only; the 2D camera rays do not trace.
+   */
+  passStartInside?: boolean;
 };
 
 export type HitResult = {

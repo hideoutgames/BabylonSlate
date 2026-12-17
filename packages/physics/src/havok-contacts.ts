@@ -7,7 +7,7 @@ import {
   localShapeBounds,
 } from "./contact-shape";
 import type { BodyRecord, ColliderRecord } from "./havok-records";
-import { checked, embindEnumValue } from "./havok-wasm-memory";
+import { checked, embindEnumValue, fromHavokLength } from "./havok-wasm-memory";
 
 /** Bit of each contact kind in `HavokContacts.pendingKinds`. */
 const KIND_BIT: Readonly<Record<PhysicsContactEvent["kind"], number>> = { hit: 1, overlapBegin: 2, overlapEnd: 4 };
@@ -128,8 +128,9 @@ export class HavokContacts {
           const ax = float32[offA + 8]!, ay = float32[offA + 9]!, az = float32[offA + 10]!;
           const nx = float32[offA + 11]!, ny = float32[offA + 12]!, nz = float32[offA + 13]!;
           const bx = float32[offB + 8]!, by = float32[offB + 9]!, bz = float32[offB + 10]!;
-          const distance = (bx - ax) * nx + (by - ay) * ny + (bz - az) * nz;
-          point.x = ax; point.y = ay; point.z = az;
+          // Points and distances in Havok metres (`HAVOK_METRES_PER_UNIT`), back to world units.
+          const distance = fromHavokLength((bx - ax) * nx + (by - ay) * ny + (bz - az) * nz);
+          point.x = fromHavokLength(ax); point.y = fromHavokLength(ay); point.z = fromHavokLength(az);
           normal.x = nx; normal.y = ny; normal.z = nz;
           this.recordNativeContact(
             bodyA,
@@ -174,6 +175,11 @@ export class HavokContacts {
     const events = this.pendingContacts;
     this.clearPendingContacts();
     return events;
+  }
+
+  /** A touch Havok raised no event for (`HavokQueries.kinematicTouches`): a hit between the two bodies this step. */
+  recordTouch(otherHpBodyId: number, kinematicHpBodyId: number, point: Vec3, normal: Vec3): void {
+    this.recordNativeContact(otherHpBodyId, kinematicHpBodyId, this.collisionStarted, false, point, normal, 0);
   }
 
   /** After the native step: overlap exits naming actors refreshed or retired before it are no longer ignored. */
