@@ -23,6 +23,7 @@ Sets the scale of an actor on each axis.
 ## Notes
 
 - Leave **Target** unconnected to use the actor running the graph; the pin shows **Self**.
+- For an attached actor, the scale is relative to its parent; [Set Actor World Scale](set-actor-world-scale.md) sets it in the world instead.
 - A scale of 1 on an axis keeps the original size.
 - A value that is not a finite number changes nothing.
 - If **Target** is connected to a reference that is empty when the node runs, nothing happens and an error is logged.

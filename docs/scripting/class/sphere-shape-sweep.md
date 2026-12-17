@@ -15,6 +15,8 @@ Sweeps a sphere from a start point to an end point and reports the first hit.
 | End | Vector3 |  |
 | Radius | Float | Defaults to 50 (50 cm). |
 | Channel | CollisionChannel | Limits which colliders the sphere can hit, as on [**Line Trace**](line-trace.md). Defaults to All. |
+| Actors To Ignore | Array of Actor Reference | Actors the sphere passes through. |
+| Ignore Self | Boolean | On by default. The sphere passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs
 
@@ -33,3 +35,4 @@ Sweeps a sphere from a start point to an end point and reports the first hit.
 - **Radius** must be greater than 0, in world units.
 - A sphere that already overlaps something at **Start** hits with a Distance of 0.
 - A miss reports the same empty values as [**Line Trace**](line-trace.md).
+- With **Ignore Self** off, a sweep that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.

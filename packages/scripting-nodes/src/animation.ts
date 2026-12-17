@@ -11,9 +11,51 @@ import {
   enumRef,
   objectRef,
   assetRef,
+  diagnostic,
+  listValidationRules,
+  readPinDefault,
+  registerValidationRule,
+  type Diagnostic,
+  type LogicGraph,
+  type TypeContext,
 } from "@haptic/scripting";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { subject } from "./self-pin";
+
+/**
+ * Get and Set Anim Graph Variable name the variable they use; with no Name typed or wired they read and set nothing.
+ * Which Animation Graph the Target runs is known only at run time, so a typed name is checked there.
+ */
+function validateAnimVariableNames(graphs: readonly LogicGraph[], ctx: TypeContext): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const graph of graphs) {
+    const wired = new Set(graph.edges.map((edge) => `${edge.targetNodeId}\t${edge.targetPinId}`));
+    for (const node of graph.nodes) {
+      const setter = node.typeId === "anim.actor.setVariable";
+      if (!setter && node.typeId !== "anim.actor.getVariable") continue;
+      const name = readPinDefault(node.properties, "name");
+      if (wired.has(`${node.id}\tname`) || (typeof name === "string" && name.trim() !== "")) continue;
+      out.push(diagnostic({
+        severity: "warning",
+        code: "anim.variable_name",
+        message: setter
+          ? "Set Anim Graph Variable has no Name, so it sets nothing. Type the name of a variable of the Animation Graph."
+          : "Get Anim Graph Variable has no Name, so it reads nothing. Type the name of a variable of the Animation Graph.",
+        assetGuid: ctx.assetGuid,
+        graphId: graph.id,
+        nodeId: node.id,
+        pinId: "name",
+      }));
+    }
+  }
+  return out;
+}
+
+/** Register the Anim Graph Variable name check. */
+export function registerAnimationValidationRules(): void {
+  if (listValidationRules().some((rule) => rule.id === "anim.variableName")) return;
+  registerValidationRule({ id: "anim.variableName", run: validateAnimVariableNames });
+}
 
 function factExpr(field: string, fallback: string): string {
   return `(ctx.animFacts?.${field} ?? ${fallback})`;

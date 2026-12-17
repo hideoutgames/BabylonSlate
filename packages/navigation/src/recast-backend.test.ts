@@ -55,12 +55,38 @@ describe("recast generate / import round-trip", () => {
     expect(closest!.y).toBeCloseTo(0, -2);
   });
 
-  it("returns a random point near a center", () => {
+  it.each([
+    ["the middle of the floor", { x: 0, y: 0, z: 0 }, 3 * M],
+    ["a corner, half the circle off the mesh", { x: 9 * M, y: 0, z: 9 * M }, 3 * M],
+    ["a small circle", { x: -2 * M, y: 0, z: 3 * M }, 0.3 * M],
+    ["a centre 2 m above the floor", { x: 1 * M, y: 2 * M, z: 0 }, 2 * M],
+  ])("returns walkable points within Radius of %s, measured along the ground, spread over the circle", (_, center, radius) => {
     const nav = createNavigationBackend();
     nav.importNavMesh(bytes);
-    const point = nav.randomPointInRadius({ x: 0, y: 0, z: 0 }, 3 * M);
-    expect(point).not.toBeNull();
-    expect(Math.hypot(point!.x, point!.z)).toBeLessThan(8 * M);
+    // A deterministic, evenly spread stream (the golden-ratio sequence) stands in for the session's seeded random.
+    let state = 0.5;
+    const random = () => (state = (state + 0.6180339887498949) % 1);
+    const distances: number[] = [];
+    for (let draw = 0; draw < 200; draw++) {
+      const point = nav.randomPointInRadius(center, radius, random);
+      expect(point).not.toBeNull();
+      const distance = Math.hypot(point!.x - center.x, point!.z - center.z);
+      expect(distance).toBeLessThanOrEqual(radius);
+      // On the 20 m floor: inside its bounds and at its height.
+      expect(Math.abs(point!.x)).toBeLessThanOrEqual(10 * M);
+      expect(Math.abs(point!.z)).toBeLessThanOrEqual(10 * M);
+      expect(point!.y).toBeCloseTo(0, -2);
+      distances.push(distance);
+    }
+    // Spread over the circle rather than stuck on one stand-in point: points reach its outer part.
+    expect(Math.max(...distances)).toBeGreaterThan(0.7 * radius);
+    expect(new Set(distances.map((distance) => Math.round(distance))).size).toBeGreaterThan(radius > M ? 50 : 10);
+  });
+
+  it("finds no random point around a centre more than 4 m beside the mesh", () => {
+    const nav = createNavigationBackend();
+    nav.importNavMesh(bytes);
+    expect(nav.randomPointInRadius({ x: 20 * M, y: 0, z: 0 }, 3 * M, () => 0.5)).toBeNull();
   });
 
   it("finds no path to a goal on a disconnected island", async () => {
@@ -74,6 +100,13 @@ describe("recast generate / import round-trip", () => {
       const within = nav.findPath({ x: -8 * M, y: 0, z: 0 }, { x: -4 * M, y: 0, z: 0 });
       expect(within.at(-1)?.x).toBeCloseTo(-4 * M, -1);
       expect(nav.findPath({ x: -6 * M, y: 0, z: 0 }, { x: 6 * M, y: 0, z: 0 })).toEqual([]);
+      // A circle reaching across the 4 m gap keeps to the island its centre stands on.
+      let state = 0.5;
+      const random = () => (state = (state + 0.6180339887498949) % 1);
+      for (let draw = 0; draw < 100; draw++) {
+        const point = nav.randomPointInRadius({ x: -3 * M, y: 0, z: 0 }, 6 * M, random);
+        expect(point!.x).toBeLessThanOrEqual(-2 * M + 1);
+      }
     } finally { nav.dispose(); }
   });
 
@@ -238,7 +271,7 @@ describe("recast generate / import round-trip", () => {
     const nav = createNavigationBackend();
     expect(nav.findPath({ x: 0, y: 0, z: 0 }, { x: M, y: 0, z: M })).toEqual([]);
     expect(nav.closestPoint({ x: 0, y: 0, z: 0 })).toBeNull();
-    expect(nav.randomPointInRadius({ x: 0, y: 0, z: 0 }, M)).toBeNull();
+    expect(nav.randomPointInRadius({ x: 0, y: 0, z: 0 }, M, () => 0.5)).toBeNull();
     expect(nav.addAgent({ x: 0, y: 0, z: 0 })).toBe("");
     expect(nav.agentPosition("missing")).toBeNull();
     expect(nav.setAgentTarget("missing", { x: M, y: 0, z: 0 })).toBe(false);

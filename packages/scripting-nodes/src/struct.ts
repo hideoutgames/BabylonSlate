@@ -1,7 +1,10 @@
 import {
+  defaultValueLiteral,
   pin,
+  pinDefaultPropertyKey,
   pinTypeForVariable,
   structRef,
+  type CodegenContext,
   type NodeDefinition,
   type StructField,
   COLOR,
@@ -84,6 +87,31 @@ function makeStructLiteral(
   return `{ ${parts.join(", ")} }`;
 }
 
+/** A field the value lacks, such as one added to the Structure after the value was made, reads as its type's default. */
+function breakFieldRead(value: string, field: StructPinField): string {
+  const read = `(${value})?.[${JSON.stringify(field.name)}]`;
+  const fallback = defaultValueLiteral(pinTypeForVariable(field));
+  return fallback === "null" ? `(${read} ?? null)` : `(${read} ?? ${fallback})`;
+}
+
+/** Set Structure Members' pins: the value in and out, so fields named In or Out get suffixed pin ids. */
+const SET_PIN_IDS: ReadonlySet<string> = new Set(["in", "out"]);
+
+/**
+ * Set Structure Members: a copy of the value with each field whose input is wired or holds a typed value
+ * replaced; a field whose input is unwired and has no typed value (no `default:<pin>` property) keeps the
+ * value's own. The copy holds the Structure's current fields, so a field the value lacks reads as its default.
+ */
+function setMembersCodegen(ctx: CodegenContext): Record<string, string> {
+  const parts = structFieldsOf(ctx.node.properties).map((field) => {
+    const pinId = memberArgPinId(field.name, SET_PIN_IDS);
+    const set = ctx.isWired(pinId) || ctx.node.properties[pinDefaultPropertyKey(pinId)] !== undefined;
+    const value = set ? ctx.input(pinId) : shareIfContainerType(ctx, pinTypeForVariable(field), breakFieldRead("__value", field));
+    return `${objectLiteralKey(field.name)}: ${value}`;
+  });
+  return { out: `((__value) => ({ ${parts.join(", ")} }))(${ctx.input("in")})` };
+}
+
 export const structNodes: NodeDefinition[] = [
   {
     id: "struct.make",
@@ -118,10 +146,28 @@ export const structNodes: NodeDefinition[] = [
           structGuidOf(ctx.node.properties) === "engine:InputType" &&
           field.name === "Name"
             ? `((v) => ctx.getInputState?.(v)?.input.Name ?? v?.Name ?? "")(${value})`
-            : shareIfContainerType(ctx, outputPinType(ctx, pinId), `(${value})[${JSON.stringify(field.name)}]`);
+            : shareIfContainerType(ctx, outputPinType(ctx, pinId), breakFieldRead(value, field));
       }
       return out;
     },
+  },
+  {
+    id: "struct.setMembers",
+    title: "Set Structure Members",
+    category: "struct",
+    pure: true,
+    pins: (properties) => {
+      const type = structRef(structGuidOf(properties));
+      return [
+        pin("in", "In", "in", type),
+        ...structFieldsOf(properties).map((field) => {
+          const fieldPin = pin(memberArgPinId(field.name, SET_PIN_IDS), titleCaseEnumMember(field.name), "in", pinTypeForVariable(field), "data", true);
+          return field.soft ? { ...fieldPin, soft: true } : fieldPin;
+        }),
+        pin("out", "Out", "out", type),
+      ];
+    },
+    codegen: setMembersCodegen,
   },
   {
     id: "struct.makeRotator",
@@ -183,7 +229,7 @@ export const structNodes: NodeDefinition[] = [
       pin("r", "R", "in", FLOAT),
       pin("g", "G", "in", FLOAT),
       pin("b", "B", "in", FLOAT),
-      pin("a", "A", "in", FLOAT),
+      pin("a", "A", "in", FLOAT, "data", true, 1),
       pin("out", "Out", "out", COLOR),
     ],
     codegen: (ctx) => ({

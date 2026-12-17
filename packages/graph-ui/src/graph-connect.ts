@@ -1,5 +1,5 @@
 import { humanizePropertyLabel } from "@haptic/editor-kit";
-import { pinTypeDisplayName, pinTypeEquals, type PinType } from "@haptic/scripting";
+import { ENUM_TYPED_NODE_IDS, STRUCT_TYPED_NODE_IDS, pinTypeDisplayName, pinTypeEquals, type PinType } from "@haptic/scripting";
 import {
   hasSerializedPins,
   type PaletteNode,
@@ -838,23 +838,14 @@ function catalogTypeId(node: PaletteNode): string {
 
 function isPreferredStructNode(node: PaletteNode, guid: string): boolean {
   const typeId = catalogTypeId(node);
-  if (typeId !== "struct.make" && typeId !== "struct.break") return false;
+  if (!STRUCT_TYPED_NODE_IDS.has(typeId)) return false;
   if (node.id === `${typeId}:${guid}`) return true;
   return node.defaultData?.structGuid === guid;
 }
 
 function isPreferredEnumNode(node: PaletteNode, guid: string): boolean {
   const typeId = catalogTypeId(node);
-  if (
-    typeId !== "enum.make" &&
-    typeId !== "enum.equals" &&
-    typeId !== "enum.notEquals" &&
-    typeId !== "enum.toString" &&
-    typeId !== "enum.switch" &&
-    typeId !== "enum.select"
-  ) {
-    return false;
-  }
+  if (!ENUM_TYPED_NODE_IDS.has(typeId)) return false;
   if (node.id === `${typeId}:${guid}`) return true;
   return node.defaultData?.enumGuid === guid;
 }

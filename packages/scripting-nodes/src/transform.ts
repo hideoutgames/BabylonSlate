@@ -179,6 +179,7 @@ export const transformNodes: NodeDefinition[] = [
       selfActorPin("target", "Target"),
       pin("out", "Out", "out", VEC3),
     ],
+    emptySubjectOutputs: { out: { x: 1, y: 1, z: 1 } },
     codegen: (ctx) => ({ out: actorVector(ctx, "scale", 1) }),
     codegenUnboxed: (ctx) => actorVectorUnboxed(ctx, "scale", 1),
   },
@@ -279,4 +280,42 @@ export const transformNodes: NodeDefinition[] = [
       emitActorVec3Setter(ctx, "offset", "addActorWorldOffset", "addActorWorldOffsetXYZ");
     },
   },
+  ...worldTransformNodes(),
 ];
+
+/**
+ * Get / Set Actor World Location, Rotation and Scale: in world space through every parent, where the plain nodes
+ * are relative to the parent (`ctx.getActorWorld*` / `ctx.setActorWorld*`).
+ */
+function worldTransformNodes(): NodeDefinition[] {
+  const channels = [
+    { id: "Location", pinId: "location", type: VEC3, empty: { x: 0, y: 0, z: 0 } },
+    { id: "Rotation", pinId: "rotation", type: ROTATOR, empty: { pitch: 0, yaw: 0, roll: 0 } },
+    { id: "Scale", pinId: "scale", type: VEC3, empty: { x: 1, y: 1, z: 1 } },
+  ] as const;
+  return channels.flatMap((channel): NodeDefinition[] => [
+    {
+      id: `transform.getWorld${channel.id}`,
+      title: `Get Actor World ${channel.id}`,
+      category: "transform",
+      pure: true,
+      pins: () => [selfActorPin("target", "Target"), pin("out", "Out", "out", channel.type)],
+      emptySubjectOutputs: { out: channel.empty },
+      codegen: (ctx) => ({ out: `ctx.getActorWorld${channel.id}(${ctx.input("target")})` }),
+    },
+    {
+      id: `transform.setWorld${channel.id}`,
+      title: `Set Actor World ${channel.id}`,
+      category: "transform",
+      pins: () => [
+        pin("execIn", "exec", "in", EXEC),
+        pin("execOut", "then", "out", EXEC),
+        selfActorPin("target", "Target"),
+        pin(channel.pinId, channel.id, "in", channel.type),
+      ],
+      codegen: (ctx) => {
+        ctx.emit(`ctx.setActorWorld${channel.id}(${ctx.input("target")}, ${ctx.input(channel.pinId)});`);
+      },
+    },
+  ]);
+}

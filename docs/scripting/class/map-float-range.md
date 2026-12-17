@@ -11,10 +11,10 @@ Maps **Value** from **In Min** – **In Max** to **Out Min** – **Out Max**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Value | Float |  |
-| In Min | Float | The low end of the range **Value** is measured in. |
-| In Max | Float | The high end of the range **Value** is measured in. |
-| Out Min | Float | The low end of the range to map into. |
-| Out Max | Float | The high end of the range to map into. |
+| In Min | Float | Where the range **Value** is measured in starts. |
+| In Max | Float | Where the range **Value** is measured in ends. |
+| Out Min | Float | Where the range to map into starts: the result for a value at **In Min**. |
+| Out Max | Float | Where the range to map into ends: the result for a value at **In Max**. |
 | Clamp | Boolean | When on, the result stays between **Out Min** and **Out Max**. |
 
 ## Outputs
@@ -26,7 +26,7 @@ Maps **Value** from **In Min** – **In Max** to **Out Min** – **Out Max**.
 ## Notes
 
 - A value at **In Min** returns **Out Min**, and a value at **In Max** returns **Out Max**.
-- If **In Min** equals **In Max**, the result is the lower of **Out Min** and **Out Max**.
-- If a Min is greater than its Max, the two are swapped.
+- If **In Min** equals **In Max**, the result is **Out Min**.
+- Either pair can run backwards: with **Out Min** 1 and **Out Max** 0, a value at **In Max** returns 0. Mapping health 0 to 100 onto opacity 1 to 0 makes a full-health object see-through.
 - Both pairs start at 0 and 1.
 - To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

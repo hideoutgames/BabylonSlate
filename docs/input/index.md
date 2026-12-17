@@ -56,6 +56,8 @@ When the game's window loses focus or goes to the background, every held key, bu
 
 Input events work in the event graphs of classes that tick, such as Actors. They do not work in functions or Animation Graphs.
 
+To read an input from anywhere else, such as [Event Tick](../scripting/class/event-tick.md) or a function, poll it: [Is Input Action Held](../scripting/class/is-input-action-held.md) returns whether an action is held, and [Get Input Axis Value](../scripting/class/get-input-axis-value.md) returns an axis's value. Both read the input the events run with in the same tick, so a polled action is held from the tick **Started** runs until the tick **Released** runs, and both read nothing while the game is paused for an object that does not tick on pause.
+
 ## Respond to input in code
 
 A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `Engine.Input.bindAction` or `bindAxis`, whose `started`, `held` and `released` handlers run exactly when the event's pins would, and reads any input with `Engine.Input.getActionValue`, `getAxisValue` and `isKeyDown`. Any key, gamepad and touch events bind the same way. See [Input in code](../scripting/code.md#input-in-code).
@@ -67,6 +69,7 @@ A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `E
 | [Event On Any Key Pressed](../scripting/class/event-on-any-key-pressed.md) | Runs for every newly pressed key, button or stick. |
 | [Get Cursor Position](../scripting/class/get-cursor-position.md) | The pointer position on the game view. |
 | [Project Cursor To Scene](../scripting/class/project-cursor-to-scene.md) | What is under the pointer in the world. |
+| [Project World To Screen](../scripting/class/project-world-to-screen.md), [Deproject Screen To World](../scripting/class/deproject-screen-to-world.md) | Where a world point shows on the game view, and the ray from the camera through a point on it. |
 | [Show Cursor](../scripting/class/show-cursor.md), [Hide Cursor](../scripting/class/hide-cursor.md) | Show or hide the pointer over the game view. |
 | [Set Gamepad Rumble](../scripting/class/set-gamepad-rumble.md) | Vibrates a gamepad. |
 | [Vibrate Device](../scripting/class/vibrate-device.md) | Vibrates an Android phone or tablet. iPhone and iPad browsers cannot vibrate. |

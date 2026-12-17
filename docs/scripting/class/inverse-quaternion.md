@@ -20,4 +20,4 @@ Returns the quaternion that undoes a rotation.
 
 ## Notes
 
-- The result is exact for a normalised quaternion. Use [**Normalize Quaternion**](normalize-quaternion.md) first if the input may not be.
+- The input is normalised first, so the result is always a normalised quaternion that undoes its rotation. A quaternion of length 0 gives no rotation (0, 0, 0, 1).

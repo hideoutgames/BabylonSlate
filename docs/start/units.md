@@ -10,6 +10,10 @@ Every position, size, speed and distance in Haptic is measured in world units. O
 
 The **Inspector** shows world lengths and speeds, such as a **Position**, a light's **Range** or a collider's **Radius**, as plain numbers in world units, with no unit after them. Scene Layer pixel fields, such as a layer actor's **Position** or a box's **Size**, show **px**.
 
+## Axes
+
++Y is up, +X is right and +Z is forward. An actor faces along its own +Z ([Get Actor Forward Vector](../scripting/class/get-actor-forward-vector.md)), with +X to its right and +Y above it. Seen from above, with +Z away from you, +X points right.
+
 ## Physics and movement
 
 - Gravity is 981 units per second squared (9.81 m/s²) by default.

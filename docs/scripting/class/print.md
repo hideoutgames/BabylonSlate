@@ -31,4 +31,5 @@ Shows any value as on-screen text while the game runs. Lines appear at the top l
 ## Notes
 
 - Haptic converts the value to text, so numbers, vectors, arrays and structures can be connected directly.
+- Numbers are rounded for display, so 0.1 + 0.2 shows as 0.3 and 89.99999999999999 as 90 ([numbers as text](../pin-types.md#numbers-as-text)).
 - Skipped in exported games unless you set its **Node State** to **Enabled** in the **Inspector**.

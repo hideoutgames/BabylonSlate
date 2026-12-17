@@ -25,7 +25,7 @@ export const quatNodes: NodeDefinition[] = [
       pin("x", "X", "in", FLOAT),
       pin("y", "Y", "in", FLOAT),
       pin("z", "Z", "in", FLOAT),
-      pin("w", "W", "in", FLOAT),
+      pin("w", "W", "in", FLOAT, "data", true, 1),
       pin("out", "Out", "out", QUAT),
     ],
     codegen: (ctx) => ({

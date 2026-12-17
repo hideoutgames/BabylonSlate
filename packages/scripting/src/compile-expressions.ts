@@ -22,6 +22,7 @@ import {
   emptyMapSentinel,
   loopCheck,
   memoExpression,
+  memoResultExpression,
   memoUnboxedVector,
   poolFrozenConstant,
   type CodegenState,
@@ -37,6 +38,17 @@ function pooledDefault(s: CodegenState, type: GraphPin["type"]): string {
     () => emptyMapSentinel(s),
     !s.hasExecuteScript,
   );
+}
+
+/**
+ * What `outPin` reads behind its node's subject guard when the subject is empty: the node's declared
+ * `emptySubjectOutputs` value, else the type default.
+ */
+export function emptySubjectOutput(s: CodegenState, node: GraphNode, outPin: GraphPin): string {
+  const declared = s.options.registry.get(node.typeId)?.emptySubjectOutputs;
+  if (!declared || !Object.hasOwn(declared, outPin.id)) return pooledDefault(s, outPin.type);
+  const value = declared[outPin.id];
+  return value !== null && typeof value === "object" ? poolFrozenConstant(s, JSON.stringify(value)) : JSON.stringify(value);
 }
 
 function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
@@ -207,7 +219,8 @@ function ensurePureUnboxed(s: CodegenState, node: GraphNode, pinId: string): Unb
           : vec.kind === "rotator" ? (["pitch", "yaw", "roll"] as const)
             : (["x", "y", "z", "w"] as const);
       const temps = axes.map(() => allocScalarTemp(s));
-      const fallbacks = axes.map((axis) => (vec.kind === "quat" && axis === "w" ? "1" : "0"));
+      const declared = def.emptySubjectOutputs?.[outPin.id] as Record<string, number> | undefined;
+      const fallbacks = axes.map((axis) => declared ? String(declared[axis]) : vec.kind === "quat" && axis === "w" ? "1" : "0");
       const deadAssigns = temps.map((t, i) => `${t} = ${fallbacks[i]}`).join(", ");
       const liveAssigns = temps.map((t, i) => `${t} = ${(vec as Record<string, string>)[axes[i]!]}`).join(", ");
       const liveBranch = vec.setup ? `(${vec.setup}, ${liveAssigns})` : `(${liveAssigns})`;
@@ -347,6 +360,15 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
         : expression;
       return memoExpression(s, `shared:${node.id}:${unbound}`, unbound);
     },
+    sharedResult(expression) {
+      if (!s.sharedInputNodes.has(node.id)) return () => expression;
+      const unbound = boundArgs?.size
+        ? expression.replace(/\b__s\d+\b/g, (name) => boundArgs.get(name) ?? name)
+        : expression;
+      const read = memoResultExpression(s, `result:${node.id}:${unbound}`, unbound);
+      const outputs = node.pins.filter((entry) => entry.direction === "out" && entry.kind === "data").map((entry) => entry.id);
+      return (outputId) => read(1 << Math.max(0, outputs.indexOf(outputId)));
+    },
     continueIf(expression) { continuation?.(expression); },
     branch(expression, truePin, falsePin) { branch?.(expression, truePin, falsePin); },
     ...(runOutput ? {
@@ -429,7 +451,7 @@ export function ensurePure(s: CodegenState, node: GraphNode) {
       const outPin = pinForCodegen(node, name, "out");
       if (!outPin) continue;
       const guarded = subjects.length > 0
-        ? guardPureExpression(subjects, subjectArgs, expr, pooledDefault(s, outPin.type), accessLocation(s, node), guardNames)
+        ? guardPureExpression(subjects, subjectArgs, expr, emptySubjectOutput(s, node, outPin), accessLocation(s, node), guardNames)
         : expr;
       // An output several wires read is evaluated once per statement, as the inputs of a node
       // with several outputs are: every reader of one exec node sees one value (a Random Float

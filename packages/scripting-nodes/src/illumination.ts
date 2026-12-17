@@ -5,6 +5,8 @@ import {
   FLOAT,
   BOOL,
   COLOR,
+  VEC2,
+  VEC3,
   objectRef,
   enumRef,
   ENGINE_EASING_CURVE_ENUM_ID,
@@ -50,6 +52,43 @@ export const illuminationNodes: NodeDefinition[] = [
     pure: true,
     pins: () => [pin("out", "Scene Camera Manager", "out", objectRef("SceneCameraManager"))],
     codegen: () => ({ out: "ctx.getSceneCameraManager()" }),
+  },
+  {
+    // Through the view the main Scene is drawn with, in game view pixels (Get Cursor Position's).
+    id: "camera.projectWorldToScreen",
+    title: "Project World To Screen",
+    category: "camera",
+    pure: true,
+    searchAliases: ["world to screen", "screen position", "convert world location to screen location"],
+    pins: () => [
+      pin("worldLocation", "World Location", "in", VEC3),
+      pin("screenPosition", "Screen Position", "out", VEC2),
+      pin("behindCamera", "Behind Camera", "out", BOOL),
+    ],
+    codegen: (ctx) => {
+      const call = `ctx.projectWorldToScreen(${ctx.input("worldLocation")})`;
+      const projected = ctx.shared?.(call) ?? call;
+      return { screenPosition: `${projected}.screenPosition`, behindCamera: `${projected}.behindCamera` };
+    },
+  },
+  {
+    // The ray Project Cursor To Scene casts through a screen point, without the trace.
+    id: "camera.deprojectScreenToWorld",
+    title: "Deproject Screen To World",
+    category: "camera",
+    pure: true,
+    searchAliases: ["screen to world", "convert screen location to world space", "unproject"],
+    pins: () => [
+      pin("screenPosition", "Screen Position", "in", VEC2),
+      pin("worldOrigin", "World Origin", "out", VEC3),
+      pin("worldDirection", "World Direction", "out", VEC3),
+      pin("worldLocation", "World Location", "out", VEC3),
+    ],
+    codegen: (ctx) => {
+      const call = `ctx.deprojectScreenToWorld(${ctx.input("screenPosition")})`;
+      const ray = ctx.shared?.(call) ?? call;
+      return { worldOrigin: `${ray}.worldOrigin`, worldDirection: `${ray}.worldDirection`, worldLocation: `${ray}.worldLocation` };
+    },
   },
   {
     id: "camera.getFieldOfView",

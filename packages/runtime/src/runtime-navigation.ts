@@ -1,5 +1,5 @@
 import type { CommandMessage, DebugNavAgent } from "@haptic/bridge";
-import { eulerDegreesToQuaternion, UNITS_PER_METRE, type Quat, type Transform } from "@haptic/core";
+import { createSeededRng, eulerDegreesToQuaternion, UNITS_PER_METRE, type Quat, type Rng, type Transform } from "@haptic/core";
 import { writeObservedPose, writeObservedPosition, type Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { parseRigidBodyProperties, type PhysicsWorldKind } from "@haptic/physics";
 import type { BtResult } from "@haptic/behaviour-tree";
@@ -48,7 +48,12 @@ interface RuntimeNavigationHost {
   warnActor(actor: Actor, code: MoveFailure, message: string): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
+  /** The session's random seed; Get Random Point In Radius draws from its own stream of it. */
+  seed(): number;
 }
+
+/** Salt of the seeded stream Get Random Point In Radius draws from, apart from the Random nodes' stream. */
+const RANDOM_POINT_STREAM_SALT = 0x4e415650;
 
 /** A graph Move To whose On Finished waits (`beginMove`): how it ended, once known, and who waits for that. */
 interface MoveRequest {
@@ -100,6 +105,9 @@ export function navPointFromUnknown(value: unknown): NavPoint | null {
  */
 export class RuntimeNavigation implements RuntimeSubsystem {
   private nav: NavigationBackend | null = null;
+  private pointRng: Rng | null = null;
+  private readonly drawPointValue = (): number =>
+    (this.pointRng ??= createSeededRng((this.host.seed() ^ RANDOM_POINT_STREAM_SALT) >>> 0)).nextFloat();
   /** Each MoveTo task memory's last destination check (`moveDestinationOnNavMesh`). */
   private readonly moveProjections = new WeakMap<Record<string, unknown>, {
     nav: NavigationBackend; revision: number; x: number; y: number; z: number; projected: NavPoint | null;
@@ -426,7 +434,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   randomPointInRadius(center: NavPoint, radius: number): NavPoint | null {
     if (!this.nav) return null;
-    const point = this.nav.randomPointInRadius(this.toNav(center), radius);
+    const point = this.nav.randomPointInRadius(this.toNav(center), radius, this.drawPointValue);
     return point ? this.fromNav(point) : null;
   }
 

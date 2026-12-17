@@ -208,9 +208,12 @@ export class SceneLayers implements RuntimeSubsystem {
       // The host names the layer; a host that does not (a packaged game) leaves its id.
       if (preload && !preload.success) throw assetLoadError(preload, "created", `Scene Layer ${assetGuid}`);
       layer = this.create(assetGuid, zOrder);
-      if (!layer || layer.destroyed) throw new Error(`${preload?.assetLabel ?? `Scene Layer ${assetGuid}`} could not be prepared`);
+      if (!layer) throw new Error(`${preload?.assetLabel ?? `Scene Layer ${assetGuid}`} could not be prepared`);
+      // Removed during its own startup (its actor's Begin Play removed it): the node still finishes, with a layer
+      // that is already invalid; the assets it held go with it.
       if (preload) preloads.transferOwner(preload.preloadId, layer.guid);
-      if (!this.loads.get(layer.guid)?.ready) {
+      if (layer.destroyed) preloads.releaseOwner(layer.guid);
+      else if (!this.loads.get(layer.guid)?.ready) {
         const layerId = layer.guid;
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => {
@@ -359,7 +362,8 @@ export class SceneLayers implements RuntimeSubsystem {
   }
 
   remove(layerGuid: string): void {
-    this.readinessWaiters.get(layerGuid)?.reject(sceneRealizationCancelled());
+    // A Create Scene Layer still waiting for this layer finishes: its layer is now invalid, which is not a failure.
+    this.readinessWaiters.get(layerGuid)?.resolve();
     this.readinessWaiters.delete(layerGuid);
     this.host.assetPreloads().releaseOwner(layerGuid);
     const world = this.host.world();

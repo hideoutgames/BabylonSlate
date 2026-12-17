@@ -28,9 +28,13 @@ export const dataNodes: NodeDefinition[] = [
     codegen: ctx => {
       const result = ctx.output("value");
       const error = ctx.output("error");
+      const found = ctx.output("found");
+      const definition = JSON.stringify(dataDefinitionPinGuid(ctx.node.properties));
       ctx.emit(`${error} = "";`);
-      ctx.emit(`try { ${result} = (yield ctx.readDataEntryAsync(${ctx.input("tree")}, ${ctx.input("entryPath")}, ${JSON.stringify(dataDefinitionPinGuid(ctx.node.properties))})); } catch (error) { if (error?.name === "AbortError") throw error; ${result} = null; ${error} = error instanceof Error ? error.message : String(error); }`);
-      ctx.emit(`${ctx.output("found")} = ${result} !== null;`);
+      ctx.emit(`try { ${result} = (yield ctx.readDataEntryAsync(${ctx.input("tree")}, ${ctx.input("entryPath")}, ${definition})); } catch (error) { if (error?.name === "AbortError") throw error; ${result} = null; ${error} = error instanceof Error ? error.message : String(error); }`);
+      // A missing entry reads as a new value of the Data Definition, as Read Data Entry's does.
+      ctx.emit(`${found} = ${result} !== null;`);
+      ctx.emit(`if (!${found}) ${result} = ctx.data.defaultEntry(${definition});`);
       ctx.branch?.(`${error} === ""`, "Completed", "Failed");
     },
   },
@@ -47,9 +51,10 @@ export const dataNodes: NodeDefinition[] = [
       pin("found", "Found", "out", BOOL),
     ],
     codegen: (ctx) => {
-      const args = `${ctx.input("tree")}, ${ctx.input("entryPath")}, ${JSON.stringify(dataDefinitionGuidOf(ctx.node.properties))}`;
-      // A missing entry reads as an empty Structure, so a Break Structure on Value reads field defaults.
-      return { value: `(ctx.data.readEntry(${args}) ?? {})`, found: `ctx.data.canReadEntry(${args})` };
+      const definition = JSON.stringify(dataDefinitionGuidOf(ctx.node.properties));
+      const args = `${ctx.input("tree")}, ${ctx.input("entryPath")}, ${definition}`;
+      // A missing entry reads as a new value of the Data Definition: every field at its default.
+      return { value: `(ctx.data.readEntry(${args}) ?? ctx.data.defaultEntry(${definition}))`, found: `ctx.data.canReadEntry(${args})` };
     },
   },
   {
@@ -67,9 +72,10 @@ export const dataNodes: NodeDefinition[] = [
     ],
     // The picked literal, not the wire, both types Value and gates the read.
     codegen: (ctx) => {
-      const args = `${ctx.input("tree")}, ${ctx.input("entryPath")}, ${JSON.stringify(dataDefinitionPinGuid(ctx.node.properties))}`;
-      // A missing entry reads as an empty Structure, so a Break Structure on Value reads field defaults.
-      return { value: `(ctx.data.readEntry(${args}) ?? {})`, found: `ctx.data.canReadEntry(${args})` };
+      const definition = JSON.stringify(dataDefinitionPinGuid(ctx.node.properties));
+      const args = `${ctx.input("tree")}, ${ctx.input("entryPath")}, ${definition}`;
+      // A missing entry reads as a new value of the Data Definition: every field at its default.
+      return { value: `(ctx.data.readEntry(${args}) ?? ctx.data.defaultEntry(${definition}))`, found: `ctx.data.canReadEntry(${args})` };
     },
   },
   ...(["getChildren", "getDescendants"] as const).map((operation): NodeDefinition => ({

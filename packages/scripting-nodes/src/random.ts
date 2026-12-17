@@ -36,8 +36,8 @@ type DrawSpec = {
   /** Codegen of the draw's arguments after the draw name. */
   args: (ctx: CodegenContext) => string[];
   draw: string;
-  /** Outputs read from the drawn value; one output takes the value itself. */
-  read?: (value: string, ctx: CodegenContext) => Record<string, string>;
+  /** Outputs read from the drawn value, `value(outputId)`; one output takes the value itself. */
+  read?: (value: (outputId: string) => string, ctx: CodegenContext) => Record<string, string>;
 };
 
 function outFallback(ctx: CodegenContext, pinId: string): string {
@@ -45,9 +45,9 @@ function outFallback(ctx: CodegenContext, pinId: string): string {
   return defaultValueLiteral(outPin?.type ?? T);
 }
 
-const ARRAY_ITEM_READ = (value: string, ctx: CodegenContext) => ({
-  item: shareIfContainerType(ctx, outputPinType(ctx, "item"), `((d) => d.index < 0 ? ${outFallback(ctx, "item")} : d.item)(${value})`),
-  index: `(${value}).index`,
+const ARRAY_ITEM_READ = (value: (outputId: string) => string, ctx: CodegenContext) => ({
+  item: shareIfContainerType(ctx, outputPinType(ctx, "item"), `((d) => d.index < 0 ? ${outFallback(ctx, "item")} : d.item)(${value("item")})`),
+  index: `(${value("index")}).index`,
 });
 
 const DRAWS: readonly DrawSpec[] = [
@@ -88,8 +88,8 @@ const DRAWS: readonly DrawSpec[] = [
 const NEW_PLAIN_DRAWS = new Set(["BoolWithWeight", "UnitVector", "ArrayItem"]);
 
 function drawOutputs(spec: DrawSpec, ctx: CodegenContext, call: string): Record<string, string> {
-  // Item and Index of one Random Array Item share one draw.
-  if (spec.read) return spec.read(ctx.shared?.(call) ?? call, ctx);
+  // Item and Index of one Random Array Item share one draw, also when different nodes read them.
+  if (spec.read) return spec.read(ctx.sharedResult?.(call) ?? (() => ctx.shared?.(call) ?? call), ctx);
   return { [spec.outputs[0]!.id]: call };
 }
 

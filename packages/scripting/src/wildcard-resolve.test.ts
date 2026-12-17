@@ -440,12 +440,12 @@ describe("resolveWildcardPinTypes on Reroute knots", () => {
     });
     expect(result.conflicts).toEqual([{
       nodeId: "k2", pinId: "out", relatedNodeId: "print", relatedPinId: "value",
-      message: "Cannot connect exec pin to float pin",
+      message: "Cannot connect an Exec pin to a Float pin.",
     }]);
     const reverse = resolveWildcardPinTypes({ nodes, edges: [wire("number.value", "k1.in"), wire("k1.out", "print.execIn")] });
     expect(reverse.conflicts).toEqual([{
       nodeId: "k1", pinId: "out", relatedNodeId: "print", relatedPinId: "execIn",
-      message: "Cannot connect float pin to exec pin",
+      message: "Cannot connect a Float pin to an Exec pin.",
     }]);
   });
 

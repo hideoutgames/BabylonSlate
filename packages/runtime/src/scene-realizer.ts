@@ -596,9 +596,13 @@ export class SceneRealizer implements RuntimeSubsystem {
     this.sceneLoadingProgress = 1;
     this.sceneWorkBlocked = false;
     this.pendingSceneFinish = null;
+    const world = this.host.world();
+    // Begin Play may drive and query placed bodies, so every body of the Scene exists before the first one runs,
+    // as a streamed Scene's does.
+    this.host.physics().main.syncFromWorld(world);
+    this.host.physics().syncLayers();
     this.admission.flush();
     // Authored creation may immediately replace this Scene or stop Play.
-    const world = this.host.world();
     const owner = world.currentScene;
     if (!this.host.stopped() && owner && this.sceneLoadId === pending.sceneLoadId) this.admission.run(owner, () => {
       if (world.currentScene === owner && this.sceneLoadId === pending.sceneLoadId) world.finishSceneLoad(pending.name);

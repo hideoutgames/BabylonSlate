@@ -1,5 +1,5 @@
 import { buildDataTreeIndex, isDataDefinitionAsset, isDataTreeEntry, type DataAssetCatalogEntry, type DataTreeAsset } from "@haptic/core";
-import { dataTypeSchemas, resolveDataEntryValues, validateDataDefinition, type TypeSchemas } from "@haptic/scripting";
+import { dataTypeSchemas, resolveDataEntryValues, structInstanceDefaultWithSchema, validateDataDefinition, type TypeSchemas } from "@haptic/scripting";
 
 export { dataTypeSchemas } from "@haptic/scripting";
 
@@ -7,6 +7,8 @@ export { dataTypeSchemas } from "@haptic/scripting";
 export interface RuntimeDataApi {
   readEntry(tree: unknown, path: unknown, definitionGuid?: string): Record<string, unknown> | null;
   canReadEntry(tree: unknown, path: unknown, definitionGuid?: string): boolean;
+  /** A new value of the Data Definition: every field at its default. What a read that finds no entry returns. */
+  defaultEntry(definitionGuid: string): Record<string, unknown>;
   /** Structural presence includes untyped grouping entries, but not the root. */
   hasEntry(tree: unknown, path: unknown): boolean;
   hasTree(tree: unknown): boolean;
@@ -46,12 +48,14 @@ function withoutDefaults<F extends { defaultValue?: unknown }>(fields: readonly 
  */
 export class RuntimeDataCatalog implements RuntimeDataApi {
   private readonly trees = new Map<string, RuntimeTree>();
+  private schemas: TypeSchemas = { enums: {}, structs: {} };
 
   constructor(catalog: readonly DataAssetCatalogEntry[] = []) { this.replace(catalog); }
 
   replace(catalog: readonly DataAssetCatalogEntry[]): void {
     this.trees.clear();
     const schemas = dataTypeSchemas(catalog);
+    this.schemas = schemas;
     // Only the schema gates reads. Entries resolve from their own values and never
     // read Definition defaults, so a stale default (for example one missing a field
     // added to a nested Definition) must not hide every entry at any nesting depth.
@@ -126,6 +130,11 @@ export class RuntimeDataCatalog implements RuntimeDataApi {
     const entry = this.getEntry(tree, path);
     if (!entry || entry.values === null || (definitionGuid && entry.definitionGuid !== definitionGuid)) return null;
     return structuredClone(entry.values);
+  }
+
+  defaultEntry(definitionGuid: string): Record<string, unknown> {
+    const fields = this.schemas.dataDefinitions?.[definitionGuid]?.fields;
+    return fields ? structInstanceDefaultWithSchema(fields, this.schemas, new Set([definitionGuid])).values : {};
   }
 
   hasEntry(tree: unknown, path: unknown): boolean {

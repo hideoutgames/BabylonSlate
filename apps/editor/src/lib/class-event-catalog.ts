@@ -419,7 +419,8 @@ export function isScriptCatalogNodeAllowed(
   if (isTimelineProxyPickerNode(nodeId)) {
     return false;
   }
-  if (nodeId === "struct.break") {
+  // A Structure's own Break and Set Members rows are injected instead.
+  if (nodeId === "struct.break" || nodeId === "struct.setMembers") {
     return false;
   }
   if (isAnimCatalogNode(nodeId)) {

@@ -12,7 +12,7 @@ Picks a random walkable point within a radius of a position.
 | --- | --- | --- |
 | In | Exec |  |
 | Center | Vector3 |  |
-| Radius | Float | Search distance in world units. |
+| Radius | Float | How far from **Center** the point may lie, in world units, measured along the ground. |
 
 ## Outputs
 
@@ -25,4 +25,7 @@ Picks a random walkable point within a radius of a position.
 ## Notes
 
 - **Found** is false when the centre is more than 400 units (4 m) from the mesh or no point could be picked. **Point** is then the zero vector.
+- Distance is measured along the ground, ignoring height: in 3D across X and Z, in 2D across X and Y. A **Center** above or below the mesh still finds points under its circle.
+- Every point lies on the navigation mesh and can be walked to from the mesh under **Center**; parts of the circle that are off the mesh or cut off from it are never picked. Points are spread evenly over the rest of the circle.
+- Draws come from the Play session's random seed, so a session started with the same seed picks the same points.
 - Needs a baked navigation mesh in the current scene; use **Bake NavMesh** in the NavMesh actor's **Inspector**.

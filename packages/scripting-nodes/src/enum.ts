@@ -5,7 +5,9 @@ import {
   type NodeDefinition,
   BOOL,
   EXEC,
+  INT,
   STRING,
+  type CodegenContext,
   customEasingCurveEnumLabel,
   enumRef,
   enumSwitchCasePinId,
@@ -43,6 +45,31 @@ export function enumValueOf(properties: Record<string, unknown>): string {
 
 function typedEnum(properties: Record<string, unknown>) {
   return enumRef(enumGuidOf(properties));
+}
+
+/** The bound Enum's member names, then their values, in member order, as pooled module constants. */
+function memberTables(ctx: CodegenContext): { names: string; values: string } {
+  const members = enumMembersOf(ctx.node.properties);
+  const pool = (literal: string) => ctx.poolConstant?.(literal) ?? literal;
+  return {
+    names: pool(JSON.stringify(members.map((member) => member.name))),
+    values: pool(JSON.stringify(members.map((member) => member.value))),
+  };
+}
+
+/**
+ * Int To Enum and String To Enum: the member found by `key` in `table` (its values or its names),
+ * else the first member (an empty value when there are none); Found says whether it matched.
+ */
+function enumLookupCodegen(ctx: CodegenContext, table: "names" | "values") {
+  const { names, values } = memberTables(ctx);
+  const key = ctx.input("in");
+  const index = ctx.shared?.(`${table === "names" ? names : values}.indexOf(${key})`) ??
+    `${table === "names" ? names : values}.indexOf(${key})`;
+  return {
+    out: `(${names}[Math.max(0, ${index})] ?? "")`,
+    found: `(${index} >= 0)`,
+  };
 }
 
 export {
@@ -135,6 +162,76 @@ export const enumNodes: NodeDefinition[] = [
     codegen: (ctx) => ({
       out: `String(${ctx.input("in")})`,
     }),
+  },
+  {
+    id: "enum.toInt",
+    title: "Enum To Int",
+    category: "enum",
+    pure: true,
+    pins: (properties) => [
+      pin("in", "In", "in", typedEnum(properties)),
+      pin("out", "Out", "out", INT),
+    ],
+    codegen: (ctx) => {
+      const { names, values } = memberTables(ctx);
+      // A value that names no member (a custom easing curve, say) is -1.
+      return { out: `(${values}[${names}.indexOf(${ctx.input("in")})] ?? -1)` };
+    },
+  },
+  {
+    id: "enum.fromInt",
+    title: "Int To Enum",
+    category: "enum",
+    pure: true,
+    pins: (properties) => [
+      pin("in", "In", "in", INT),
+      pin("out", "Out", "out", typedEnum(properties)),
+      pin("found", "Found", "out", BOOL),
+    ],
+    codegen: (ctx) => enumLookupCodegen(ctx, "values"),
+  },
+  {
+    id: "enum.fromString",
+    title: "String To Enum",
+    category: "enum",
+    pure: true,
+    pins: (properties) => [
+      pin("in", "In", "in", STRING),
+      pin("out", "Out", "out", typedEnum(properties)),
+      pin("found", "Found", "out", BOOL),
+    ],
+    codegen: (ctx) => enumLookupCodegen(ctx, "names"),
+  },
+  {
+    id: "enum.count",
+    title: "Get Enum Count",
+    category: "enum",
+    pure: true,
+    pins: () => [pin("out", "Out", "out", INT)],
+    codegen: (ctx) => ({ out: String(enumMembersOf(ctx.node.properties).length) }),
+  },
+  {
+    id: "enum.forEach",
+    title: "For Each Enum",
+    category: "enum",
+    pins: (properties) => [
+      pin("execIn", "exec", "in", EXEC),
+      pin("loopBody", "Loop Body", "out", EXEC),
+      pin("value", "Value", "out", typedEnum(properties)),
+      pin("index", "Index", "out", INT),
+      pin("completed", "Completed", "out", EXEC),
+    ],
+    codegen: () => {
+      /* structuredFlow: handled by compiler */
+    },
+    structuredFlow: {
+      kind: "forEach",
+      items: (properties) => enumMembersOf(properties).map((member) => member.name),
+      loopBodyPin: "loopBody",
+      completedPin: "completed",
+      elementPin: "value",
+      indexPin: "index",
+    },
   },
   {
     id: "enum.switch",

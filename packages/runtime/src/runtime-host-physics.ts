@@ -21,6 +21,10 @@ interface PhysicsHostDeps {
   movement: Pick<MovementWorldSync, "addImpulse">;
   /** Simulated water time including the current tick (`WaterClock.time`). */
   waterTime(): number;
+  /** The actor's name as the Session Report shows it. */
+  actorName(actor: Actor): string;
+  /** A Session Report warning about `actor`, grouped under the asset that holds it. */
+  warnActor(actor: Actor, code: string, message: string): void;
   /** Project the cursor through the main Play camera, or through Scene Layer `sceneLayerId`'s camera. */
   projectCursorToScene(
     channel: string | undefined,
@@ -82,6 +86,31 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
   "sampleWater" | "lineTrace" | "projectCursorToScene" | "projectTouchToScene" | "sphereOverlap" | "shapeSweep" |
   "multiTrace" | "shapeOverlap" | "addImpulse" | "addImpulseAtPoint" | "physicsVelocity" | "setPhysicsVelocity" |
   "setActorCollisionEnabled" | "isActorCollisionEnabled" | "moveCharacter" | "teleportActor"> {
+  /** The nodes each actor was already warned about (`physics.static_body`, `physics.kinematic_body`): one per actor and node. */
+  const driveWarnings = new WeakMap<Actor, Set<string>>();
+  /**
+   * Only a Dynamic body takes a velocity, impulse or force: a Static one never moves and a Kinematic Rigid Body
+   * follows its actor's location. True for those; the first such call from each node on each actor warns, naming
+   * both. Only a Rigid Body is judged: a Movement actor (Kinematic with its Rigid Body or not) is left to Movement.
+   */
+  const refusesDrive = (world: PhysicsWorldSync, actor: Actor, node: string | undefined): boolean => {
+    const motion = world.bodyMotionType(actor.guid);
+    if (motion !== "static" && motion !== "kinematic") return false;
+    // A body without a Rigid Body (a Movement capsule, a mesh's or a Tilemap's collision) keeps its earlier handling.
+    if (!actor.components.some((component) => component.classId === "RigidBodyComponent" && !component.destroyed)) return false;
+    if (motion === "kinematic" && actor.components.some((component) => component.classId === "MovementComponent" && !component.destroyed))
+      return false;
+    if (!node) return true;
+    let warned = driveWarnings.get(actor);
+    if (!warned) driveWarnings.set(actor, warned = new Set());
+    if (warned.has(node)) return true;
+    warned.add(node);
+    const name = deps.actorName(actor);
+    if (motion === "kinematic")
+      deps.warnActor(actor, "physics.kinematic_body", `${node} on "${name}" has no effect: its Rigid Body is Kinematic, so it moves only where its location is set.`);
+    else deps.warnActor(actor, "physics.static_body", `${node} on "${name}" has no effect: its Rigid Body is Static.`);
+    return true;
+  };
   const queryWorld = (caller: EngineObject | null | undefined): PhysicsWorldSync | null => {
     const layerId = callerSceneLayerId(caller);
     return layerId ? deps.layerPhysics(layerId) : deps.physics();
@@ -117,24 +146,24 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
       const hits = world ? collectHits((query) => world.shapeSweep(shape, pose, pose, query), options) : [];
       return { actorIds: hits.map((hit) => hit.actorId!), bodyIds: hits.map((hit) => hit.bodyId ?? "") };
     },
-    addImpulse: (actor, impulse, strength) => {
+    addImpulse: (actor, impulse, strength, node) => {
       const target = actor;
       if (!target) return;
       if (deps.ragdolls.addImpulse(target, impulse, strength)) return;
       if (deps.movement.addImpulse(target, impulse, strength)) return;
-      deps.physicsFor(target)?.addImpulse(
-        target.guid,
-        impulse,
-        strength,
-      );
+      const world = deps.physicsFor(target);
+      if (!world || refusesDrive(world, target, node)) return;
+      world.addImpulse(target.guid, impulse, strength);
     },
-    addImpulseAtPoint: (actor, impulse, point) => {
-      deps.physicsFor(actor)?.addImpulseAtPoint(actor.guid, impulse, point);
+    addImpulseAtPoint: (actor, impulse, point, node) => {
+      const world = deps.physicsFor(actor);
+      if (!world || refusesDrive(world, actor, node)) return;
+      world.addImpulseAtPoint(actor.guid, impulse, point);
     },
     physicsVelocity: (actor) => deps.physicsFor(actor)?.actorBodyVelocity(actor.guid) ?? null,
-    setPhysicsVelocity: (actor, velocity) => {
+    setPhysicsVelocity: (actor, velocity, node) => {
       const world = deps.physicsFor(actor);
-      if (!world) return;
+      if (!world || refusesDrive(world, actor, node)) return;
       if (velocity.linear && [velocity.linear.x, velocity.linear.y, velocity.linear.z].every(Number.isFinite))
         world.setActorLinearVelocity(actor.guid, velocity.linear);
       if (velocity.angular) world.setActorAngularVelocity(actor.guid, velocity.angular);

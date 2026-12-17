@@ -122,6 +122,19 @@ export function scriptLayoutBlock(world: World | undefined, target: unknown, blo
   return { minWidth: limits?.minWidth ?? -1, maxWidth: limits?.maxWidth ?? -1, minHeight: limits?.minHeight ?? -1, maxHeight: limits?.maxHeight ?? -1 };
 }
 
+const SLOT_SIZES = ["auto", "fill"] as const;
+
+/** "a, b or c". */
+export function optionNames(options: readonly string[]): string {
+  return options.length < 2 ? options.join("") : `${options.slice(0, -1).join(", ")} or ${options.at(-1)}`;
+}
+
+/** Warns that a typed option name is not one `options` holds; an absent or empty value leaves the field silently. */
+function unknownOption(warn: ((message: string) => void) | undefined, node: string, field: string, value: unknown, options: readonly string[]): void {
+  if (typeof value !== "string" || value === "" || options.includes(value)) return;
+  warn?.(`${node} does not know "${value}", so it leaves ${field} as it was. Use ${optionNames(options)}.`);
+}
+
 /**
  * Write `fields` of `target`'s layout block (lengths in pixels, as stored): for a slot `horizontalAlignment`, `verticalAlignment`, `padding`, `size`,
  * `fillWeight`, `fillEmptySpace`, `slotName` (an actor's; "" clears it), `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
@@ -147,6 +160,9 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
     return;
   }
   if (block === "slot") {
+    unknownOption(warn, "Set Slot Alignment", "Horizontal Alignment", fields.horizontalAlignment, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS);
+    unknownOption(warn, "Set Slot Alignment", "Vertical Alignment", fields.verticalAlignment, OVERLAY_SLOT_VERTICAL_ALIGNMENTS);
+    unknownOption(warn, "Set Slot Size", "Size", fields.size, SLOT_SIZES);
     const slot = plain(target.getVariable("layoutSlot"));
     if ((OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS as readonly unknown[]).includes(fields.horizontalAlignment)) slot.horizontalAlignment = fields.horizontalAlignment;
     if ((OVERLAY_SLOT_VERTICAL_ALIGNMENTS as readonly unknown[]).includes(fields.verticalAlignment)) slot.verticalAlignment = fields.verticalAlignment;
@@ -170,6 +186,7 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
   if (block === "container") {
     const padding = vec4Of(fields.padding);
     const container = plain(target.getVariable("layoutContainer"));
+    unknownOption(warn, "Set Clipping", "Clipping", fields.clipping, OVERLAY_CLIPPING_MODES);
     const clipping = (OVERLAY_CLIPPING_MODES as readonly unknown[]).includes(fields.clipping) ? fields.clipping : undefined;
     if (clipping !== undefined) container.clipping = clipping;
     if (isBox(target)) {

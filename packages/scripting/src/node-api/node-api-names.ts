@@ -70,7 +70,7 @@ export const NODE_API_EXCLUDED_CATEGORIES: Readonly<Record<string, string>> = {
   subsystem: "Get Subsystem: use Engine.Subsystems.get (hand-written) with the subsystem's class.",
   eventDispatchers: "Event Dispatchers: declare one as a field (name = new EventDispatcher<[…]>()) and use its call, bind, unbind and unbindAll on any object; pass a method or an arrow function as the event.",
   select: "Select: use the conditional operator (a ? b : c).",
-  struct: "Make and Break Structure: use object literals and property access.",
+  struct: "Make, Break and Set Structure Members: use object literals, property access and spread.",
   editor: "Editor only: games never run these nodes.",
   globalEvents: "Global Events: use Engine.GlobalEvents (hand-written).",
 };

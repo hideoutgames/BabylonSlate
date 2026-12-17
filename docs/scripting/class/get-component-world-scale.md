@@ -22,4 +22,4 @@ Returns the component's scale in the world.
 
 - The scale is in the world, including its actor's and parent components' transforms.
 - Includes any change Tweens, Timelines and [Set Component World Scale](set-component-world-scale.md) made.
-- If **Target** is empty, the node returns the default value and logs an error.
+- If **Target** is empty, the node returns 1 on every axis and logs an error.

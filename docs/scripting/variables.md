@@ -84,6 +84,8 @@ When a script gives a component an asset that has not loaded, such as a Material
 
 Work with containers through the **Array** and **Map** nodes, such as [Get Array Item](class/get-array-item.md), [Get Map Value](class/get-map-value.md) and [For Each](class/for-each.md). [Make Array](class/make-array.md) and [Make Map](class/make-map.md) build one from wired values.
 
+Arrays and maps are copied by value. Setting a variable from another one, storing one in a Structure or passing one to a function gives the receiver its own copy, so changing one never changes the other. A [Pass-By-Reference](functions.md#pass-by-reference) function input is the exception: the function changes the caller's variable itself.
+
 ## Component variables
 
 In an actor class, every component also appears in the **Class** window as a Get-only variable in the **Components** folder. Select it to change its **Category** in the **Inspector**; clear the field to show it without a folder. Drag it onto the graph, then drag from its pin to reach that component's settings and functions. See also [Get Component](class/get-component.md).

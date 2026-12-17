@@ -149,7 +149,7 @@ describe("members of another class", () => {
     expect(target?.selfWhenUnwired).toBeUndefined();
     const result = run(registry, subject, { wired: false });
     expect(result.missing).toHaveLength(1);
-    expect(result.missing[0]).toMatchObject({ severity: "error", message: 'Required input "Target" is not connected' });
+    expect(result.missing[0]).toMatchObject({ severity: "error", message: `Required input "Target" on ${subject.title} is not connected` });
     // Self is not that class: the call is skipped, not made on the running object.
     expect(result.calls).toEqual([]);
     expect(result.logged).toEqual([`Hero: ${subject.title} (Target) tried to access null.`]);
@@ -225,6 +225,16 @@ describe("inputs where null is a legitimate value", () => {
     );
     expect(printed).toEqual([false]);
     expect(logged).toEqual([]);
+  });
+
+  it("names the dispatcher when Call Event Dispatcher runs on a destroyed object", () => {
+    const gone = { who: "gone", destroyed: true };
+    const result = run(registry, {
+      typeId: "flow.dispatcher.call", properties: { name: "On Damaged", classId: "Hero", pins: [], title: "Call On Damaged" },
+      pin: "target", method: "callDispatcher", pure: false,
+    }, { wired: true, value: gone });
+    expect(result.destroyed.map(([location, target]) => [(location as { kind: string; member: string }).kind, (location as { member: string }).member, target]))
+      .toEqual([["call", "On Damaged", gone]]);
   });
 
   it("Is Valid answers false for a destroyed object without an error", () => {

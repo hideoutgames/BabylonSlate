@@ -3,6 +3,9 @@ import { createActor, createDefaultScene, createDefaultSceneLayer, type SaveGame
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import type { CompiledScript } from "./script-host";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import type { LogicGraph } from "@haptic/scripting";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 import { variablesAtRelease } from "./testing/released-variables";
 
 class MemoryStorage implements SaveGameStorage {
@@ -548,5 +551,45 @@ describe("runtime Save Game", () => {
       expect([...storage.files]).toEqual(original);
       expect(hero(runtime).getVariable("target")).toBe(liveMap);
     } finally { runtime.stop(); }
+  });
+
+  describe("Set Save Field", () => {
+    const registry = createDefaultNodeRegistry();
+    const coins: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [{ id: "coins", name: "Coins", type: "int", defaultValue: 0 }] };
+    /** Begin Play runs `steps` in order: each is [node, exec in, exec out]. */
+    async function play(steps: Array<[ReturnType<typeof graphNode>, string?, string?]>) {
+      const nodes = [graphNode(registry, "begin", "flow.event.beginPlay"), ...steps.map(([node]) => node)];
+      const edges = steps.map(([node, execIn = "execIn"], index) => {
+        const [previous, , previousOut = "execOut"] = index === 0 ? [nodes[0]!] : steps[index - 1]!;
+        return wire(previous.id, previousOut, node.id, execIn);
+      });
+      const script = compileClassScript({ registry, classId: "Saver", graph: { id: "event-graph", kind: "event", nodes, edges } as LogicGraph });
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("saver", "Saver", { classId: "Saver" })] },
+        playSceneGuid: "level", onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", definition: coins, storage: new MemoryStorage() });
+      await runtime.loadScripts([script]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      for (let index = 0; index < 3; index++) { runtime.tick(); for (let turn = 0; turn < 12; turn++) await Promise.resolve(); }
+      runtime.stop();
+      return {
+        service,
+        logs: (category: string) => commands.flatMap((command) => command.type === "log" && command.category === category ? [command.message] : []),
+        diagnostics: () => commands.flatMap((command) => command.type === "diagnostic" ? [[command.severity, command.nodeId, command.message]] : []),
+      };
+    }
+
+    it("refuses a value its field cannot hold with an error at the node, keeps the field, and runs the rest of the event", async () => {
+      // A by-id node typed String names the Int field Coins: the value reaches the field unconverted.
+      const session = await play([
+        [graphNode(registry, "set5", "saveGame.setField", { fieldId: "coins", fieldName: "Coins", typeId: "int", "default:value": 5 })],
+        [graphNode(registry, "badSet", "saveGame.setField", { typeId: "string", "default:fieldId": "coins", "default:value": "lots" })],
+        [graphNode(registry, "after", "debug.log", { category: "After", "default:message": "after" })],
+      ]);
+      expect(session.logs("After")).toEqual(["after"]);
+      expect(session.service.getSaveData()).toEqual({ Coins: 5 });
+      expect(session.diagnostics()).toEqual([["error", "badSet", expect.stringContaining("Coins")]]);
+    });
   });
 });

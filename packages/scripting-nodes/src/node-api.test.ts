@@ -88,7 +88,7 @@ describe("the node API", () => {
       param.optional && fn.params.slice(index + 1).some((next) => !next.optional)));
     expect(leading.map((fn) => fn.id)).toEqual([]);
     const passUndefined = api.functions.filter((fn) => fn.params.some((param) => param.undefinedForDefault));
-    expect(passUndefined).toHaveLength(47);
+    expect(passUndefined).toHaveLength(50);
     const shape = (id: string) => api.functions.find((fn) => fn.id === id)!.params
       .map((param) => `${param.name}${param.optional ? "?" : param.undefinedForDefault ? " | undefined" : ""}`);
     expect(shape("transform.setLocation")).toEqual(["target | undefined", "location"]);

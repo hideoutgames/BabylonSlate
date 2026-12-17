@@ -21,3 +21,4 @@ Converts a Rotator to text that lists its pitch, roll and yaw.
 ## Notes
 
 - Values are in degrees, and the text looks like {pitch: 0, roll: 0, yaw: 90}.
+- Each number is rounded for display as [To String (Float)](to-string-float.md) rounds it, so 0.30000000000000004 shows as 0.3.

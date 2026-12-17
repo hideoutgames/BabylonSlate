@@ -21,4 +21,5 @@ Splits a structure value into its individual fields.
 ## Notes
 
 - The node has one output for each field of the chosen structure.
+- A field the value lacks, such as one added to the structure after the value was stored, reads as its type's default, such as 0 or an empty string.
 - **Add Node** lists a Break row for each structure in the project.

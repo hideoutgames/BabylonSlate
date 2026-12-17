@@ -42,6 +42,8 @@ const RADIUS_NODES = new Set([
 const execPins = () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
 const channelPin = () => pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true);
 const ignorePin = () => pin("actorsToIgnore", "Actors To Ignore", "in", ACTOR_ARRAY, "data", true, []);
+/** On by default: a trace or sweep never hits the actor whose graph runs it (the component's actor in a component graph). */
+const ignoreSelfPin = () => pin("ignoreSelf", "Ignore Self", "in", BOOL, "data", true, true);
 const orientationPin = () => pin("orientation", "Orientation", "in", ROTATOR, "data", true);
 const halfSizePin = () => pin("halfSize", "Half Size", "in", VEC3, "data", true, { x: 0.5 * UNITS_PER_METRE, y: 0.5 * UNITS_PER_METRE, z: 0.5 * UNITS_PER_METRE });
 const radiusPin = (value: number) => pin("radius", "Radius", "in", FLOAT, "data", true, value);
@@ -76,10 +78,11 @@ function shapeTraceNode(id: string, title: string, shapePins: () => GraphPin[], 
       orientationPin(),
       channelPin(),
       ignorePin(),
+      ignoreSelfPin(),
       ...hitPins(),
     ],
     codegen: (ctx) => {
-      emitMappedHit(ctx, `ctx.shapeSweep(${shape(ctx)}, ${pose(ctx, "start", true)}, ${pose(ctx, "end", true)}, ${ctx.input("channel")}, ${ctx.input("actorsToIgnore")})`, readOrientation(ctx));
+      emitMappedHit(ctx, `ctx.shapeSweep(${shape(ctx)}, ${pose(ctx, "start", true)}, ${pose(ctx, "end", true)}, ${ctx.input("channel")}, ${ctx.input("actorsToIgnore")}, ${ctx.input("ignoreSelf")})`, readOrientation(ctx));
     },
   };
 }
@@ -96,12 +99,13 @@ function multiTraceNode(id: string, title: string, shapePins: () => GraphPin[], 
       ...shapePins(),
       channelPin(),
       ignorePin(),
+      ignoreSelfPin(),
       pin("hits", "Hits", "out", arrayOf(HIT_RESULT)),
       pin("hit", "Hit", "out", BOOL),
     ],
     codegen: (ctx) => {
       const hits = ctx.output("hits");
-      ctx.emit(`${hits} = ctx.multiTrace(${shape(ctx)}, ${pose(ctx, "start", false)}, ${pose(ctx, "end", false)}, ${ctx.input("channel")}, ${ctx.input("actorsToIgnore")}); ${ctx.output("hit")} = ${hits}.length > 0;`);
+      ctx.emit(`${hits} = ctx.multiTrace(${shape(ctx)}, ${pose(ctx, "start", false)}, ${pose(ctx, "end", false)}, ${ctx.input("channel")}, ${ctx.input("actorsToIgnore")}, ${ctx.input("ignoreSelf")}); ${ctx.output("hit")} = ${hits}.length > 0;`);
     },
   };
 }
@@ -286,6 +290,7 @@ export const physicsNodes: NodeDefinition[] = [
       pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true),
       pin("drawDebug", "Draw Debug", "in", BOOL, "data", true, true),
       pin("actorsToIgnore", "Actors To Ignore", "in", ACTOR_ARRAY, "data", true, []),
+      ignoreSelfPin(),
       pin("hitResult", "Hit Result", "out", HIT_RESULT),
       pin("hit", "Hit", "out", BOOL),
       pin("location", "Location", "out", VEC3),
@@ -296,7 +301,7 @@ export const physicsNodes: NodeDefinition[] = [
     codegen: (ctx) => {
       emitMappedHit(
         ctx,
-        `ctx.lineTrace(${ctx.input("start")}, ${ctx.input("end")}, ${ctx.input("channel")}, { drawDebug: ${ctx.input("drawDebug")}, actorsToIgnore: ${ctx.input("actorsToIgnore")} })`,
+        `ctx.lineTrace(${ctx.input("start")}, ${ctx.input("end")}, ${ctx.input("channel")}, { drawDebug: ${ctx.input("drawDebug")}, actorsToIgnore: ${ctx.input("actorsToIgnore")}, ignoreSelf: ${ctx.input("ignoreSelf")} })`,
       );
     },
   },
@@ -332,6 +337,8 @@ export const physicsNodes: NodeDefinition[] = [
       pin("end", "End", "in", VEC3),
       radiusPin(0.5 * UNITS_PER_METRE),
       pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true),
+      ignorePin(),
+      ignoreSelfPin(),
       pin("hitResult", "Hit Result", "out", HIT_RESULT),
       pin("hit", "Hit", "out", BOOL),
       pin("location", "Location", "out", VEC3),
@@ -343,7 +350,7 @@ export const physicsNodes: NodeDefinition[] = [
       const identityQuat = ctx.poolConstant?.("{ x: 0, y: 0, z: 0, w: 1 }") ?? "{ x: 0, y: 0, z: 0, w: 1 }";
       emitMappedHit(
         ctx,
-        `ctx.shapeSweep({ kind: "sphere", radius: ${ctx.input("radius")} }, { position: ${ctx.input("start")}, rotation: ${identityQuat} }, { position: ${ctx.input("end")}, rotation: ${identityQuat} }, ${ctx.input("channel")})`,
+        `ctx.shapeSweep({ kind: "sphere", radius: ${ctx.input("radius")} }, { position: ${ctx.input("start")}, rotation: ${identityQuat} }, { position: ${ctx.input("end")}, rotation: ${identityQuat} }, ${ctx.input("channel")}, ${ctx.input("actorsToIgnore")}, ${ctx.input("ignoreSelf")})`,
       );
     },
   },

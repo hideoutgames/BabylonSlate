@@ -15,6 +15,8 @@ import {
   isTouchEventNodeType,
   type NodeDefinition,
   type NodeRegistry,
+  enumTypedNodeTitle,
+  structTypedNodeTitle,
 } from "@haptic/scripting";
 import { animEventNodeTitle } from "../lib/anim-graph-events";
 import { globalEventNodePins } from "../lib/global-event-catalog";
@@ -60,7 +62,8 @@ function structPaletteNodes(
 ): PaletteNode[] {
   const makeDef = nodeRegistry.get("struct.make");
   const breakDef = nodeRegistry.get("struct.break");
-  if (!makeDef || !breakDef) return [];
+  const setDef = nodeRegistry.get("struct.setMembers");
+  if (!makeDef || !breakDef || !setDef) return [];
   const rows: PaletteNode[] = [];
   for (const structure of [...(options?.structures ?? []), ...(options?.dataDefinitions ?? [])]) {
     const isDefinition = options?.dataDefinitions?.some((entry) => entry.guid === structure.guid);
@@ -89,6 +92,17 @@ function structPaletteNodes(
       pure: breakDef.pure,
       latent: breakDef.latent,
       defaultData: { ...defaultData, title: `Break ${name}` },
+    });
+    const setTitle = structTypedNodeTitle("struct.setMembers", name);
+    rows.push({
+      id: `struct.setMembers:${structure.guid}`,
+      nodeType: "struct.setMembers",
+      title: setTitle,
+      category: isDefinition ? "data" : setDef.category,
+      pins: setDef.pins(defaultData),
+      pure: setDef.pure,
+      latent: setDef.latent,
+      defaultData: { ...defaultData, title: setTitle },
     });
   }
   return rows;
@@ -233,9 +247,28 @@ function enumPaletteNodes(
       latent: selectDef.latent,
       defaultData: { ...selectData, title: `Select ${entry.name}` },
     });
+    for (const typeId of ENUM_CONVERSION_NODE_IDS) {
+      const def = nodeRegistry.get(typeId);
+      if (!def) continue;
+      const title = enumTypedNodeTitle(typeId, entry.name);
+      const data = { enumGuid: entry.guid, members: entry.members };
+      rows.push({
+        id: `${typeId}:${entry.guid}`,
+        nodeType: typeId,
+        title,
+        category: def.category,
+        pins: def.pins(data),
+        pure: def.pure,
+        latent: def.latent,
+        defaultData: { ...data, title },
+      });
+    }
   }
   return rows;
 }
+
+/** Enum-typed nodes whose only setting is the Enum: To Int, Int To, String To, Get Count and For Each. */
+const ENUM_CONVERSION_NODE_IDS = ["enum.toInt", "enum.fromInt", "enum.fromString", "enum.count", "enum.forEach"] as const;
 
 export type ScriptPaletteBuildOptions = {
   /** Default true. False returns host-legal catalog rows only (no injectors). */

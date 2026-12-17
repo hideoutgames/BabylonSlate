@@ -28,7 +28,7 @@ Reads an entry's values from a Data Tree that is already loaded and returns a co
 
 ## Notes
 
-- **Found** is false, and **Value** empty, when the tree or entry is missing, the values are invalid, or the entry uses a different Data Definition.
+- **Found** is false, and **Value** holds the Data Definition's default values, when the tree or entry is missing, the values are invalid, or the entry uses a different Data Definition.
 - A tree chosen at run time must be loaded first, with [**Load Asset (Async)**](load-asset-async.md) or [**Read Unknown Data Entry (Async)**](read-unknown-data-entry-async.md).
 - When the tree or path comes from a connection, [**Read Unknown Data Entry**](read-unknown-data-entry.md) shows the Data Definition as a pin on the node.
 - Changing **Value** never alters the authored data.

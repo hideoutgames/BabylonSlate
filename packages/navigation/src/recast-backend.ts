@@ -26,6 +26,12 @@ import {
 } from "./types";
 
 const QUERY_EXTENTS = { x: 4 * NAV_UNITS_PER_METRE, y: 4 * NAV_UNITS_PER_METRE, z: 4 * NAV_UNITS_PER_METRE };
+/** A vertical column one unit wide: the polygon straight below or above a point, within the query reach. */
+const COLUMN_EXTENTS = { x: 1, y: QUERY_EXTENTS.y, z: 1 };
+/** Draws `randomPointInRadius` tries before the point under its centre stands in. */
+const RANDOM_POINT_ATTEMPTS = 32;
+/** Polygons `randomPointInRadius` collects around its circle; a draw on any other polygon is tried again. */
+const RANDOM_POINT_MAX_POLYS = 1024;
 const TILE_CACHE_MAGIC = new Uint8Array([0x48, 0x50, 0x4e, 0x54]); // HPNT
 const WALKABLE_AREA = 63;
 // Detour supports 64 area IDs; 0 and 63 are reserved for walkable polygons.
@@ -358,14 +364,34 @@ class RecastNavigationBackend implements NavigationBackend {
     return this.meshRevision;
   }
 
-  randomPointInRadius(center: NavPoint, radius: number): NavPoint | null {
+  /**
+   * A point drawn evenly over the navmesh inside the circle of `radius` around `center` on the ground plane (Recast
+   * XZ; height is ignored), on polygons connected to the one under `center`. Detour's own random point lies in a
+   * polygon that merely touches the circle, so it can fall outside; instead a point is drawn evenly in the circle
+   * and kept when it lies on a connected polygon. After `RANDOM_POINT_ATTEMPTS` misses the point under `center`
+   * stands in. Null when `center` is more than `QUERY_EXTENTS` from the mesh.
+   */
+  randomPointInRadius(center: NavPoint, radius: number, random: () => number): NavPoint | null {
     this.flushPendingChanges();
-    if (!this.query) return null;
-    const result = this.query.findRandomPointAroundCircle(center, radius, {
-      halfExtents: QUERY_EXTENTS,
-    });
-    if (!result.success) return null;
-    return { x: result.randomPoint.x, y: result.randomPoint.y, z: result.randomPoint.z };
+    const query = this.query;
+    if (!query || !(radius >= 0) || !Number.isFinite(radius)) return null;
+    const start = query.findNearestPoly(center, { halfExtents: QUERY_EXTENTS });
+    if (!start.success || !start.nearestRef) return null;
+    const within = (point: NavPoint) => Math.hypot(point.x - center.x, point.z - center.z) <= radius;
+    const around = query.findPolysAroundCircle(start.nearestRef, center, radius, { maxPolys: RANDOM_POINT_MAX_POLYS });
+    const connected = new Set(around.success ? around.resultRefs.slice(0, around.resultCount) : [start.nearestRef]);
+    for (let attempt = 0; attempt < RANDOM_POINT_ATTEMPTS; attempt++) {
+      const distance = radius * Math.sqrt(random());
+      const angle = 2 * Math.PI * random();
+      const candidate = { x: center.x + distance * Math.cos(angle), y: center.y, z: center.z + distance * Math.sin(angle) };
+      const below = query.findNearestPoly(candidate, { halfExtents: COLUMN_EXTENTS });
+      if (!below.success || !connected.has(below.nearestRef)) continue;
+      const point = { x: below.nearestPoint.x, y: below.nearestPoint.y, z: below.nearestPoint.z };
+      // Over the polygon, its nearest point is the candidate itself at the polygon's height.
+      if (Math.hypot(point.x - candidate.x, point.z - candidate.z) <= COLUMN_EXTENTS.x && within(point)) return point;
+    }
+    const fallback = { x: start.nearestPoint.x, y: start.nearestPoint.y, z: start.nearestPoint.z };
+    return within(fallback) ? fallback : null;
   }
 
   addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0): string {

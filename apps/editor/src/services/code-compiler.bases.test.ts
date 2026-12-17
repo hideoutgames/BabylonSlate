@@ -83,8 +83,8 @@ function lifecycle(runtime: Awaited<ReturnType<typeof createInProcessRuntime>>, 
   runtime.tick();
 }
 
-const ACTOR_LIFECYCLE = ["beginPlay", "tick 0.016666666666666666", "destroyed"];
-const INIT_TICK_END = ["init", "tick 0.016666666666666666", "end"];
+const ACTOR_LIFECYCLE = ["beginPlay", "tick 0.0166667", "destroyed"];
+const INIT_TICK_END = ["init", "tick 0.0166667", "end"];
 
 type Run = (compiled: Awaited<ReturnType<typeof compileMade>>) => Promise<{ logs: string[]; results?: unknown[] }>;
 

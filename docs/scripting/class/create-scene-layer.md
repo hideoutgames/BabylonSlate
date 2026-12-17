@@ -25,5 +25,6 @@ Creates a Scene Layer from an asset and waits until it is ready.
 
 - The layer draws over the world. Waits until it has loaded and drawn once, and fails if that takes longer than 30 seconds. The game keeps running and drawing while it loads, and no loading screen shows.
 - A layer created here stays when the Scene changes, until you remove it.
+- If the layer is removed before it is ready, for example by one of its own actors in **Begin Play**, the node still finishes: **Layer** is then a reference that is no longer valid, and nothing is reported.
 - [**Remove Scene Layer**](remove-scene-layer.md) on the layer a graph runs on does not stop that graph at once: its remaining nodes still run that frame, and it ends at its next waiting node.
 - Latent: the node finishes later without pausing the rest of the game.
