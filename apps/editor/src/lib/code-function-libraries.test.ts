@@ -15,7 +15,8 @@ import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
-import { codeParentCatalog, compileCodeDocumentsWith } from "../services/code-compiler";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeParentCatalog } from "./code-header";
 import { compileGraphDocuments } from "../services/script-compiler";
 import { docsCodeBlock } from "../testing/code-docs-examples";
 

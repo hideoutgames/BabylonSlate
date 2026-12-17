@@ -4,7 +4,8 @@ import { classHeaderMeta, createDefaultScene, type GraphClassMember } from "@hap
 import { createInProcessRuntime } from "@haptic/runtime";
 import { loadCodeTools } from "./code-tools";
 import { codeComponentPropertyRows } from "./asset-component-property-rows";
-import { codeHeaderForSave, codeParentCatalog, compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeParentCatalog } from "./code-header";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "../services/graph-validation";
 import { compileGraphDocuments } from "../services/script-compiler";
 

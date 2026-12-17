@@ -111,7 +111,8 @@ import {
   validateSerializedGraph,
 } from "./graph-validation";
 import type { ProjectService } from "./project-service";
-import { codeGraphCompileClasses, codeParentCatalog, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
+import { codeGraphCompileClasses, compileCodeDocuments, type CodeCompileDocument, type CodeCompileOptions } from "./code-compiler";
+import { codeParentCatalog } from "../lib/code-header";
 import {
   classIdForGraphPath,
   compileAnimGraphScripts,

@@ -504,7 +504,7 @@ async openSlowly(seconds: number): Promise<number> {
 - Engine methods such as `beginPlay` or `tick` can be `async` as well, but Haptic does not wait for them: it starts each one and goes on, so `tick` runs every frame even while an earlier one still waits. A BT Task's `activate` and `tick` are the exception: the task finishes when the method does.
 - Code calling another object's method calls it on the object ([Other objects](#other-objects)); an `async` one returns a Promise to `await`.
 
-Graphs see the members of an open Code asset as you type them, as they do an open graph Class's; a closed Code asset's members are the ones it was last saved with.
+Graphs see the members of an open Code asset as you type them, as they do an open graph Class's: their types, the interfaces it implements and the events its parent's engine base gives it are read as they will be when you save. A closed Code asset's members are the ones it was last saved with.
 
 ## Other objects
 
