@@ -22,4 +22,4 @@ Blends to True Pose or False Pose as Active changes.
 
 ## Notes
 
-- Set **True Blend Time** and **False Blend Time** in the **Inspector**: how long, in seconds, the blend to each pose takes.
+- Set **True Blend Time** and **False Blend Time** in the **Inspector**: how long, in seconds, the blend to each pose takes. Both start at 0.2.

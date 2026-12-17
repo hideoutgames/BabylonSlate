@@ -453,4 +453,29 @@ describe("RuntimeNavigation", () => {
       uncatalogued.stop();
     }
   });
+
+  it.each([
+    ["3d", ground, { x: 2 * M, y: 0, z: -1 * M }, (point: { x: number; y: number; z: number }) => Math.hypot(point.x - 2 * M, point.z + M)],
+    ["2d", recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }), { x: 2 * M, y: -1 * M, z: 0 },
+      (point: { x: number; y: number; z: number }) => Math.hypot(point.x - 2 * M, point.y + M)],
+  ] as const)("in %s, Get Random Point In Radius keeps within Radius on the ground plane and repeats with the session seed", async (kind, mesh, center, distance) => {
+    const bytes = await generateNavMesh(mesh);
+    const draws = async (seed: number) => {
+      const runtime = createInProcessRuntime({ seed, playScene: scene([], kind) });
+      try {
+        await runtime.loadNavMesh(bytes);
+        runtime.start();
+        runtime.realizePlayWorld();
+        const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+        return Array.from({ length: 100 }, () => navigation.randomPointInRadius(center, 3 * M)!);
+      } finally {
+        runtime.stop();
+      }
+    };
+    const first = await draws(7);
+    for (const point of first) expect(distance(point)).toBeLessThanOrEqual(3 * M);
+    expect(Math.max(...first.map(distance))).toBeGreaterThan(2 * M);
+    expect(await draws(7)).toEqual(first);
+    expect(await draws(8)).not.toEqual(first);
+  });
 });

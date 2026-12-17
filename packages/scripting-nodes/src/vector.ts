@@ -273,6 +273,32 @@ export const vectorNodes: NodeDefinition[] = [
     codegen: (ctx) => breakVector(ctx, "vec4", AXES4),
   },
   {
+    id: "vector.vec2ToVec3",
+    title: "Vector2 To Vector3",
+    category: "vector",
+    pure: true,
+    pins: () => [
+      pin("in", "In", "in", VEC2),
+      pin("z", "Z", "in", FLOAT),
+      pin("out", "Out", "out", VEC3),
+    ],
+    codegen: (ctx) => {
+      const v = ctx.input("in");
+      return { out: `((v, z) => ({ x: v.x, y: v.y, z }))(${v}, ${ctx.input("z")})` };
+    },
+  },
+  {
+    id: "vector.vec3ToVec2",
+    title: "Vector3 To Vector2",
+    category: "vector",
+    pure: true,
+    pins: () => [
+      pin("in", "In", "in", VEC3),
+      pin("out", "Out", "out", VEC2),
+    ],
+    codegen: (ctx) => ({ out: `((v) => ({ x: v.x, y: v.y }))(${ctx.input("in")})` }),
+  },
+  {
     id: "vector.dot3",
     searchAliases: ["·","dot","dot(a,b)","a · b"],
     title: "Dot Vector3",

@@ -1496,6 +1496,23 @@ describe("SettingsModal project authoring", () => {
     expect(screen.queryByTestId("settings-source-control-url-error")).toBeNull();
   });
 
+  it("stores a typed repository address without its sign-in details and says where they go instead", () => {
+    const token = ["fake", "token"].join("-");
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.click(screen.getByTestId("settings-modal-category-sourceControl"));
+    const field = screen.getByTestId("settings-source-control-url") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: `https://someone:${token}@git.example.test/team/game.git` } });
+    fireEvent.blur(field);
+    expect(updateProjectSettings).toHaveBeenLastCalledWith({
+      sourceControl: expect.objectContaining({ repositoryUrl: "https://git.example.test/team/game.git" }),
+    });
+    expect(JSON.stringify(updateProjectSettings.mock.calls)).not.toContain(token);
+    expect(field.value).not.toContain(token);
+    expect(screen.getByTestId("settings-source-control-url-credentials").textContent).toBe(
+      "Sign-in details in the address are not stored: add a token for git.example.test in Engine Settings → Source Control.",
+    );
+  });
+
   it("turns Manual on at once when a repository is already set", () => {
     projectSourceControl.current = { repositoryUrl: "https://example.com/team.git" };
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);

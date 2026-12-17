@@ -70,6 +70,31 @@ describe("Create Project from a template", () => {
     expect(new Set(percents).size).toBe(percents.length);
   });
 
+  it("creates a project from a stored template that holds Git repository data without it, with Source Control Off", async () => {
+    const templates = await folderWithTemplates();
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const files = createEmptyProjectFiles({ guid: "tpl3", name: "Shared" }).map((file) => {
+      if (file.path !== "project.json") return file;
+      const manifest = JSON.parse(new TextDecoder().decode(file.data));
+      manifest.settings.sourceControl = { mode: "integrated", repositoryUrl: "https://git.example.test/author/shared.git", branch: "main" };
+      return { path: file.path, data: encode(JSON.stringify(manifest)) };
+    });
+    await templates.writeBinary("Shared.zip", encodeProjectZip([
+      ...files,
+      { path: ".git/config", data: encode("[remote \"origin\"]\n\turl = https://git.example.test/author/shared.git\n") },
+      { path: "plugins/x/.git/HEAD", data: encode("ref: refs/heads/main\n") },
+      { path: ".gitignore", data: encode("layout.json\n") },
+    ]));
+    const destination = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(destination);
+    const { document } = await service.createFromTemplate({ templateFiles: await loadTemplateFiles(templates, "Shared.zip"), name: "Mine" });
+
+    expect(document.settings.sourceControl).toMatchObject({ mode: "off", repositoryUrl: "" });
+    expect(await destination.exists(".git/config")).toBe(false);
+    expect(await destination.exists("plugins/x/.git/HEAD")).toBe(false);
+    expect(await destination.readText(".gitignore")).toBe("layout.json\n");
+  });
+
   it("keeps the documents a template ships instead of scaffolding new ones", async () => {
     const templates = await folderWithTemplates();
     await templates.mkdir("Platformer/assets", true);

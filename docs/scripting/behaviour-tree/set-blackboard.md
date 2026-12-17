@@ -15,4 +15,4 @@ Writes a value to a Blackboard key and succeeds.
 
 ## Notes
 
-- With no key chosen, the task does nothing and still succeeds.
+- With no key chosen, the task does nothing and still succeeds, and **Compiler Results** shows a warning.

@@ -97,6 +97,17 @@ export interface ScriptContext {
   assetRegistry: ScriptAssetRegistry;
   inputBindings?: InputBindingControls;
   getInputState?: (input: InputTypeValue) => InputValueState | null;
+  /**
+   * Is Input Action Held: whether the Input Action is held this tick, as Event Input Action ran with it (from the
+   * tick Started runs until the tick Released runs). False for an Input Axis, an unknown Input, and while the game is
+   * paused for an object that does not tick on pause, which gets no input events then.
+   */
+  isInputActionHeld(input: InputTypeValue | null | undefined): boolean;
+  /**
+   * Get Input Axis Value: the Value Event Input Axis ran with this tick, 0 or (0, 0) when the axis is at rest, unknown
+   * or not of `valueType`, and on pause as {@link isInputActionHeld}. Without `valueType`, the axis's own dimensions.
+   */
+  getInputAxisValue(input: InputTypeValue | null | undefined, valueType?: "1d" | "2d"): number | { x: number; y: number };
   self: EngineObject | null;
   deltaSeconds: number;
   tickIndex: number;
@@ -346,6 +357,15 @@ export interface ScriptContext {
   addActorLocalRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
   addActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
   addActorWorldRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
+  /** Get Actor World Location: composed through every parent; 0 on every axis for an empty reference. */
+  getActorWorldLocation(actor: unknown): { x: number; y: number; z: number };
+  /** Set Actor World Location: writes the parent-relative location that puts the actor there. */
+  setActorWorldLocation(actor: unknown, location: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
+  getActorWorldRotation(actor: unknown): { pitch: number; yaw: number; roll: number };
+  setActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
+  /** Get Actor World Scale: the world pose's scale, the nearest one when a parent's scale shears it; 1 for an empty reference. */
+  getActorWorldScale(actor: unknown): { x: number; y: number; z: number };
+  setActorWorldScale(actor: unknown, scale: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
   /** Teleport: location and rotation at once, keeping or zeroing a physics body's velocity. */
   teleportActor(
     actor: unknown,
@@ -616,6 +636,12 @@ export interface ScriptContext {
   getSubsystem(classId: string): EngineObject | null;
   /** The session Game Instance, or null in hosts without one. */
   getGameInstance(): EngineObject | null;
+  /** Get Blackboard Value: the key's value on a Behaviour Tree component's Blackboard, or null. */
+  getBlackboardValue(target: unknown, key: unknown): unknown;
+  /** Get Blackboard Value's Found: whether the component's Blackboard has the key. */
+  hasBlackboardKey(target: unknown, key: unknown): boolean;
+  /** Set Blackboard Value: writes the key for the tree's next tick; a bad key, type or tree warns once. */
+  setBlackboardValue(target: unknown, key: unknown, value: unknown): void;
   getAnimGraphVariable(target: unknown, name: string): unknown;
   setAnimGraphVariable(target: unknown, name: string, value: unknown): void;
   getAnimGraphCurrentState(target: unknown): { id: string; name: string } | null;
@@ -707,7 +733,8 @@ export interface ScriptContext {
     start: Vec3,
     end: Vec3,
     channel?: string,
-    options?: { drawDebug?: boolean; actorsToIgnore?: readonly (Actor | null)[] },
+    /** `ignoreSelf` (Ignore Self) is on unless false: the calling actor, or a calling component's actor, is never hit. */
+    options?: { drawDebug?: boolean; actorsToIgnore?: readonly (Actor | null)[]; ignoreSelf?: boolean },
   ): {
     hit: boolean;
     location: Vec3 | null;
@@ -724,17 +751,29 @@ export interface ScriptContext {
     channel?: string,
     options?: { drawDebug?: boolean; duration?: number },
   ): ScreenProjection;
+  /**
+   * Project World To Screen: where a world point shows in the game view, in Get Cursor Position's pixels, through the
+   * view the main Scene is drawn with. `behindCamera` points project mirrored through the view's centre.
+   */
+  projectWorldToScreen(worldLocation: Vec3): { screenPosition: { x: number; y: number }; behindCamera: boolean };
+  /**
+   * Deproject Screen To World: the ray Project Cursor To Scene casts through a game view point, and in a 2D Scene the
+   * point on the 2D plane (Z 0) under it (`worldLocation`; the ray's origin in a 3D Scene).
+   */
+  deprojectScreenToWorld(screenPosition: { x: number; y: number }): { worldOrigin: Vec3; worldDirection: Vec3; worldLocation: Vec3 };
   sphereOverlap(
     center: Vec3,
     radius: number,
     channel?: string,
   ): OverlapResult & { actors: Actor[] };
+  /** Box Trace, Capsule Trace and Sphere Shape Sweep; Ignore Self as `lineTrace`'s. */
   shapeSweep(
     shape: ColliderShape,
     start: PhysicsTransform,
     end: PhysicsTransform,
     channel?: string,
     actorsToIgnore?: readonly (Actor | null)[],
+    ignoreSelf?: boolean,
   ): {
     hit: boolean;
     location: Vec3 | null;
@@ -749,6 +788,7 @@ export interface ScriptContext {
     end: PhysicsTransform,
     channel?: string,
     actorsToIgnore?: readonly (Actor | null)[],
+    ignoreSelf?: boolean,
   ): { Hit: boolean; Location: Vec3; Normal: Vec3; Actor: Actor | null; Distance: number }[];
   /** Box and Capsule Overlap Actors: the live actors `shape` at `pose` overlaps. */
   shapeOverlap(shape: ColliderShape, pose: PhysicsTransform, channel?: string): Actor[];
@@ -965,6 +1005,8 @@ export type HostContextKey =
   | "setComponentTransform" | "actorDistance" | "getRenderTransform" | "setRenderTransform" | "setRenderTransformValue"
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ" | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
+  | "getActorWorldLocation" | "setActorWorldLocation" | "getActorWorldRotation" | "setActorWorldRotation"
+  | "getActorWorldScale" | "setActorWorldScale"
   | "teleportActor" | "getActorTags" | "setActorTags" | "getObjectClass" | "classIsChildOf" | "getDisplayName"
   | "playCameraShake" | "playCameraShakeOnSceneLayer" | "playWorldCameraShake" | "stopCameraShake" | "stopAllCameraShakes"
   | "setCameraShakePaused" | "setCameraShakeScale" | "isCameraShakePlaying" | "isCameraShakePaused"
@@ -983,6 +1025,7 @@ export type HostContextKey =
   | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
   | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
+  | "getBlackboardValue" | "hasBlackboardKey" | "setBlackboardValue"
   | "setAnimGraphVariable" | "getAnimGraphCurrentState" | "jumpAnimGraphState" | "getAnimGraphTickMode"
   | "playSlotAnimation" | "stopSlotAnimation" | "isSlotActive"
   | "setAnimGraphTickMode" | "setChannelVolume"

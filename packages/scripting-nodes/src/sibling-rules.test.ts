@@ -49,6 +49,14 @@ describe("math nodes outside their domain", () => {
   });
 
   it.each([
+    ["math.power", { base: 10, exp: 400 }, Infinity],
+    ["math.power", { base: -10, exp: 401 }, -Infinity],
+    ["math.exp", { value: 1000 }, Infinity],
+  ])("%s of %o overflows to %s, like every math node whose result is too large for a Float", (id, inputs, expected) => {
+    expect(evaluate(id, inputs)).toBe(expected);
+  });
+
+  it.each([
     ["math.div", "int", "int", 7, 0, 0],
     ["math.mod", "int", "int", 7, 0, 0],
     ["math.div", "vec2", "vec2", { x: 6, y: 4 }, { x: 3, y: 0 }, { x: 2, y: 0 }],
@@ -58,6 +66,20 @@ describe("math nodes outside their domain", () => {
     ["math.div", "float", "vec3", 6, { x: 2, y: 0, z: -3 }, { x: 3, y: 0, z: -2 }],
   ] as const)("%s of %s by %s gives 0 for a component divided by zero", (id, aType, bType, a, b, expected) => {
     expect(evaluate(id, { a, b }, "out", { aType, bType })).toEqual(expected);
+  });
+});
+
+describe("defaults of a node dropped in as it is", () => {
+  it.each([
+    // Min 0 and Max 1: a fresh Clamp holds Value to 0..1 instead of returning 0.
+    ["math.clamp", { value: 0.25 }, 0.25],
+    ["math.clamp", { value: 4 }, 1],
+    ["math.clamp", { value: -4 }, 0],
+    // A opaque, and W 1: the identity rotation.
+    ["struct.makeColor", { r: 1, g: 0.5, b: 0 }, { x: 1, y: 0.5, z: 0, w: 1 }],
+    ["quat.make", { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }],
+  ])("%s of %o is %o", (id, inputs, expected) => {
+    expect(evaluate(id, inputs)).toEqual(expected);
   });
 });
 

@@ -317,6 +317,50 @@ describe("runtime data catalog", () => {
     expect(await runUnknown({ "default:definition": "other", definitionGuid: "stats" }, "found")).toBe("false");
   });
 
+  it("reads a missing entry as the Data Definition's defaults, so Break Structure never yields undefined", async () => {
+    const registry = createDefaultNodeRegistry();
+    const node = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode => ({
+      id, typeId, position: { x: 0, y: 0 }, properties, pins: registry.get(typeId)!.pins(properties),
+    });
+    const data = new RuntimeDataCatalog([
+      definition("loot", [
+        { id: "damage", name: "Damage", typeId: "int", defaultValue: 7 },
+        { id: "label", name: "Label", typeId: "string" },
+      ]),
+      tree("chests", "loot", [createDataTreeEntry({ id: "gold", name: "Gold", values: { Damage: 3, Label: "gold" } })]),
+    ]);
+    const logs: string[] = [];
+    const context = host(data, logs).createContext(null, 0, 0);
+    const lootFields = [{ name: "Damage", typeId: "int" }, { name: "Label", typeId: "string" }];
+    const read = async (typeId: string, properties: Record<string, unknown>) => {
+      const graph: LogicGraph = {
+        id: "missing-read", kind: "event",
+        nodes: [
+          node("start", "flow.entry"), node("read", typeId, { "default:tree": "chests", "default:entryPath": "Bronze", ...properties }),
+          node("break", "struct.break", { structGuid: "loot", fields: lootFields }),
+          node("plus", "math.add", { aType: "int", bType: "int", "default:b": 1 }),
+          node("format", "string.format", { "default:format": "{0}|{1}|{2}", argCount: 3 }), node("log", "debug.log"),
+        ],
+        edges: [
+          { id: "flow", sourceNodeId: "start", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
+          { id: "value", sourceNodeId: "read", sourcePinId: "value", targetNodeId: "break", targetPinId: "in" },
+          { id: "damage", sourceNodeId: "break", sourcePinId: "Damage", targetNodeId: "plus", targetPinId: "a" },
+          { id: "arg0", sourceNodeId: "plus", sourcePinId: "out", targetNodeId: "format", targetPinId: "arg:0" },
+          { id: "arg1", sourceNodeId: "break", sourcePinId: "Label", targetNodeId: "format", targetPinId: "arg:1" },
+          { id: "arg2", sourceNodeId: "read", sourcePinId: "found", targetNodeId: "format", targetPinId: "arg:2" },
+          { id: "message", sourceNodeId: "format", sourcePinId: "out", targetNodeId: "log", targetPinId: "message" },
+        ],
+      };
+      await (await loadCompiledModule(compileGraph(graph, { registry, assetGuid: "actor" }), `missing-${typeId}`)).run!(context);
+      return logs.at(-1);
+    };
+    expect(await read("data.readEntry", { definitionGuid: "loot" })).toBe("8||false");
+    expect(await read("data.readUnknownEntry", { "default:definition": "loot" })).toBe("8||false");
+    expect(await read("data.readEntry", { definitionGuid: "loot", "default:entryPath": "Gold" })).toBe("4|gold|true");
+    // A Data Definition this session never loaded gives an empty Structure: Break Structure reads type defaults.
+    expect(await read("data.readEntry", { definitionGuid: "unloaded" })).toBe("1||false");
+  });
+
   it("suspends a compiled dynamic data read until its owner prepares the tree", async () => {
     const registry = createDefaultNodeRegistry();
     const node = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode => ({ id, typeId, position: { x: 0, y: 0 }, properties, pins: registry.get(typeId)!.pins(properties) });

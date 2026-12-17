@@ -31,7 +31,7 @@ function volumeExpr(ctx: Parameters<NodeDefinition["codegen"]>[0]): string {
   return `Math.min(1, Math.max(0, Number(${ctx.input("volume")})))`;
 }
 
-const volumePin = () => pin("volume", "volume", "in", FLOAT, "data", true, 1);
+const volumePin = () => pin("volume", "Volume", "in", FLOAT, "data", true, 1);
 
 export const audioNodes: NodeDefinition[] = [
   {
@@ -41,7 +41,7 @@ export const audioNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("asset", "asset", "in", assetRef("Audio")),
+      pin("asset", "Asset", "in", assetRef("Audio")),
       volumePin(),
       pin("handle", "Handle", "out", SOUND_HANDLE),
     ],
@@ -103,7 +103,7 @@ export const audioNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("channel", "channel", "in", assetRef("AudioChannel")),
+      pin("channel", "Channel", "in", assetRef("AudioChannel")),
       volumePin(),
     ],
     codegen: (ctx) => {

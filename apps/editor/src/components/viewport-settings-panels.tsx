@@ -3,6 +3,7 @@ import {
   NumberField,
   POPUP_PICKER_ATTRIBUTE,
   popupMenuFrame,
+  stopPlainKeyPropagation,
   usePopupOutsideDismiss,
 } from "@haptic/editor-kit";
 import {
@@ -80,7 +81,7 @@ function NumberSettingsRows<K extends string>({
       className="grid grid-cols-[1fr_5.5rem] items-center gap-x-3 gap-y-1"
       // Typing in a field must not drive the surrounding menu's typeahead or arrows.
       onKeyDown={(event) => {
-        if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation();
+        if (event.key !== "Escape" && event.key !== "Tab") stopPlainKeyPropagation(event);
       }}
     >
       {rows.map((row) => (

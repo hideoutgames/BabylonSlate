@@ -36,6 +36,7 @@ export function createEditorDataReader(getHost: () => Host, isActive: () => bool
   return {
     readEntry: (tree, path, definition) => catalog()?.readEntry(tree, path, definition) ?? null,
     canReadEntry: (tree, path, definition) => catalog()?.canReadEntry(tree, path, definition) ?? false,
+    defaultEntry: (definition) => catalog()?.defaultEntry(definition) ?? {},
     hasEntry: (tree, path) => catalog()?.hasEntry(tree, path) ?? false,
     hasTree: (tree) => catalog()?.hasTree(tree) ?? false,
     getChildren: (tree, path = "") => catalog()?.getChildren(tree, path) ?? [],

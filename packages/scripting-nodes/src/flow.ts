@@ -959,7 +959,7 @@ export const flowNodes: NodeDefinition[] = [
     category: "flow",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
-      pin("n", "n", "in", INT),
+      pin("n", "n", "in", INT, "data", true, 1),
       pin("reset", "reset", "in", EXEC),
       pin("then", "then", "out", EXEC),
       pin("counter", "counter", "out", INT),

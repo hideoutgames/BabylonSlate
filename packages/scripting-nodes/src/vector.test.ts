@@ -37,6 +37,42 @@ const edge = (id: string, source: string, sourcePin: string, target: string, tar
 });
 
 describe("vector nodes", () => {
+  it("Vector2 To Vector3 adds Z (0 when unwired) and Vector3 To Vector2 drops it", () => {
+    const registry = createDefaultNodeRegistry();
+    const log = (id: string) => node(registry, id, "debug.log");
+    const graph: LogicGraph = {
+      id: "convert",
+      kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"),
+        node(registry, "flat", "vector.make2", { "default:x": 1.5, "default:y": -2 }),
+        node(registry, "lifted", "vector.vec2ToVec3"),
+        node(registry, "raised", "vector.vec2ToVec3", { "default:z": 4 }),
+        node(registry, "deep", "vector.make3", { "default:x": 7, "default:y": 8, "default:z": 9 }),
+        node(registry, "dropped", "vector.vec3ToVec2"),
+        log("logLifted"), log("logRaised"), log("logDropped"),
+      ],
+      edges: [
+        edge("e1", "begin", "execOut", "logLifted", "execIn"),
+        edge("e2", "logLifted", "execOut", "logRaised", "execIn"),
+        edge("e3", "logRaised", "execOut", "logDropped", "execIn"),
+        edge("e4", "flat", "out", "lifted", "in"),
+        edge("e5", "flat", "out", "raised", "in"),
+        edge("e6", "deep", "out", "dropped", "in"),
+        edge("e7", "lifted", "out", "logLifted", "message"),
+        edge("e8", "raised", "out", "logRaised", "message"),
+        edge("e9", "dropped", "out", "logDropped", "message"),
+      ],
+    };
+    const mod = loadModule(compileGraph(graph, { assetGuid: "a", registry }).source);
+    const logs: string[] = [];
+    (mod.onBeginPlay as (ctx: unknown) => void)({
+      formatValue: (value: unknown) => JSON.stringify(value),
+      log: (_s: string, _c: string, message: string) => logs.push(message),
+    });
+    expect(logs).toEqual(['{"x":1.5,"y":-2,"z":0}', '{"x":1.5,"y":-2,"z":4}', '{"x":7,"y":8}']);
+  });
+
   it("Normalize Vector3 is zero-safe and LengthSquared compiles", () => {
     const registry = createDefaultNodeRegistry();
     const normalizeGraph: LogicGraph = {

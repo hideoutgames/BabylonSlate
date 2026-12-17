@@ -337,3 +337,92 @@ describe("struct nodes", () => {
       scale: scale ?? { x: 1, y: 1, z: 1 } }]);
   });
 });
+
+describe("Set Structure Members", () => {
+  const stats = { structGuid: "struct-stats", fields: statsFields };
+
+  function loadModule(source: string): { run: (ctx: unknown) => void } {
+    const body = source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+    return new Function(`${body}\nreturn { run };`)() as { run: (ctx: unknown) => void };
+  }
+
+  /** Make (Health 10, Label "Start") into Set Structure Members with `setProperties`, then logs Break's Health and Label. */
+  function runSet(setProperties: Record<string, unknown>, wireLabel?: string): string[] {
+    const registry = createDefaultNodeRegistry();
+    const nodes = [
+      node(registry, "entry", "flow.entry"),
+      node(registry, "make", "struct.make", { ...stats, "default:Health": 10, "default:Label": "Start" }),
+      node(registry, "set", "struct.setMembers", { ...stats, ...setProperties }),
+      node(registry, "break", "struct.break", stats),
+      node(registry, "health", "debug.log"),
+      node(registry, "label", "debug.log"),
+      ...(wireLabel === undefined ? [] : [node(registry, "text", "literal.makeString", { "default:in": wireLabel })]),
+    ];
+    const edges = [
+      { id: "e1", sourceNodeId: "entry", sourcePinId: "execOut", targetNodeId: "health", targetPinId: "execIn" },
+      { id: "e2", sourceNodeId: "health", sourcePinId: "execOut", targetNodeId: "label", targetPinId: "execIn" },
+      { id: "e3", sourceNodeId: "make", sourcePinId: "out", targetNodeId: "set", targetPinId: "in" },
+      { id: "e4", sourceNodeId: "set", sourcePinId: "out", targetNodeId: "break", targetPinId: "in" },
+      { id: "e5", sourceNodeId: "break", sourcePinId: "Health", targetNodeId: "health", targetPinId: "message" },
+      { id: "e6", sourceNodeId: "break", sourcePinId: "Label", targetNodeId: "label", targetPinId: "message" },
+      ...(wireLabel === undefined ? [] : [{ id: "e7", sourceNodeId: "text", sourcePinId: "out", targetNodeId: "set", targetPinId: "Label" }]),
+    ];
+    const graph: LogicGraph = { id: "g", kind: "event", nodes, edges };
+    const logs: string[] = [];
+    loadModule(compileGraph(graph, { assetGuid: "a", registry }).source).run({
+      formatValue: (value: unknown) => String(value),
+      log: (_s: string, _c: string, message: string) => logs.push(message),
+    });
+    return logs;
+  }
+
+  it.each([
+    ["no field set: the value passes through unchanged", {}, undefined, ["10", "Start"]],
+    ["a typed value replaces only its field", { "default:Health": 3 }, undefined, ["3", "Start"]],
+    // A typed value equal to the type's default still sets the field: only an unset, unwired input leaves it.
+    ["a typed default value replaces its field", { "default:Label": "" }, undefined, ["10", ""]],
+    ["a wired value replaces its field", {}, "Wired", ["10", "Wired"]],
+    ["typed and wired values together", { "default:Health": 0 }, "Wired", ["0", "Wired"]],
+  ])("%s", (_case, setProperties, wireLabel, expected) => {
+    expect(runSet(setProperties, wireLabel)).toEqual(expected);
+  });
+
+  it("types its pins from the Structure: the value in and out, and each field as an optional input", () => {
+    const pins = createDefaultNodeRegistry().get("struct.setMembers")!.pins(stats);
+    expect(pins.map((pin) => [pin.id, pin.direction, pin.type, pin.optional])).toEqual([
+      ["in", "in", structRef("struct-stats"), false],
+      ["Health", "in", INT, true],
+      ["Label", "in", STRING, true],
+      ["out", "out", structRef("struct-stats"), false],
+    ]);
+    expect(pins.some((pin) => pin.defaultValue !== undefined)).toBe(false);
+  });
+
+  it("gives a field missing from the incoming value its type's default", () => {
+    const registry = createDefaultNodeRegistry();
+    const older = { structGuid: "struct-stats", fields: [statsFields[0]!] };
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"),
+        node(registry, "make", "struct.make", { ...older, "default:Health": 4 }),
+        node(registry, "set", "struct.setMembers", stats),
+        node(registry, "break", "struct.break", stats),
+        node(registry, "label", "debug.log"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "entry", sourcePinId: "execOut", targetNodeId: "label", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "make", sourcePinId: "out", targetNodeId: "set", targetPinId: "in" },
+        { id: "e3", sourceNodeId: "set", sourcePinId: "out", targetNodeId: "break", targetPinId: "in" },
+        { id: "e4", sourceNodeId: "break", sourcePinId: "Label", targetNodeId: "label", targetPinId: "message" },
+      ],
+    };
+    const logs: string[] = [];
+    loadModule(compileGraph(graph, { assetGuid: "a", registry }).source).run({
+      formatValue: (value: unknown) => JSON.stringify(value),
+      log: (_s: string, _c: string, message: string) => logs.push(message),
+    });
+    expect(logs).toEqual(['""']);
+  });
+});

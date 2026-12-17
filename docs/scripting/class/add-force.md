@@ -27,3 +27,4 @@ Pushes an actor's Rigid Body for one frame.
 - From the **Event Tick** of an actor with a [**Tick Interval**](event-tick.md#tick-interval), the delta seconds cover the whole interval, so the push for the interval lands on one step.
 - A heavier body (a larger **Mass**) speeds up less from the same force.
 - Nothing happens unless the actor has a Rigid Body whose motion type is Dynamic.
+- On a Static or Kinematic Rigid Body the node does nothing, and the first time it runs on each actor Play warns once, naming the node and the actor, in the **Output Log** and the **Preview Session Report**. A Kinematic body moves only where its location is set.

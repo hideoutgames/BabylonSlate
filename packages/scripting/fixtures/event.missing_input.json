@@ -1,0 +1,29 @@
+{
+  "id": "event-missing-input",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "jump",
+      "typeId": "input.actionEvent",
+      "position": { "x": 0, "y": 0 },
+      "pins": [
+        {
+          "id": "started",
+          "name": "Started",
+          "kind": "exec",
+          "direction": "out",
+          "type": { "kind": "exec" }
+        },
+        {
+          "id": "binding",
+          "name": "Input Binding",
+          "kind": "data",
+          "direction": "in",
+          "type": { "kind": "structRef", "guid": "engine:InputBinding" }
+        }
+      ],
+      "properties": {}
+    }
+  ],
+  "edges": []
+}

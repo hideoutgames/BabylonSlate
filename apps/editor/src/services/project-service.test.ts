@@ -727,6 +727,41 @@ describe("project round-trip", () => {
       expect(await storage.exists(".haptic-creating")).toBe(false);
     });
 
+    it("never writes sign-in details typed into the address to project.json", async () => {
+      const storage = new MemoryStorageAdapter("documents");
+      const service = new ProjectService(storage);
+      const signIn = ["someone", ["fake", "token"].join("-")].join(":");
+      const handle = await service.cloneProject({
+        name: "Signed",
+        repositoryUrl: `https://${signIn}@github.com/team/game.git`,
+        branch: "main",
+        clone: async (folder) => { await folder.writeText(PROJECT_FILE, manifest()); },
+      });
+      await storage.openKnownFolder(handle);
+      const text = await storage.readText(PROJECT_FILE);
+      expect(JSON.parse(text).settings.sourceControl.repositoryUrl).toBe(REPOSITORY);
+      expect(text).not.toContain(signIn);
+    });
+
+    it("saves a project.json that holds sign-in details in its repository address without them", async () => {
+      const storage = new MemoryStorageAdapter("documents");
+      const service = new ProjectService(storage);
+      const signIn = ["someone", ["fake", "token"].join("-")].join(":");
+      const handle = await service.cloneProject({
+        name: "Committed",
+        repositoryUrl: REPOSITORY,
+        branch: "main",
+        // A teammate committed the address with their token in it.
+        clone: async (folder) => {
+          await folder.writeText(PROJECT_FILE, manifest({ mode: "integrated", repositoryUrl: `https://${signIn}@github.com/team/game.git`, branch: "main" }));
+        },
+      });
+      const { document, layouts } = await service.openListedProject(handle);
+      expect(document.settings.sourceControl.repositoryUrl).toBe(REPOSITORY);
+      await service.saveProject(document, layouts);
+      expect(await storage.readText(PROJECT_FILE)).not.toContain(signIn);
+    });
+
     it("leaves a project.json that already names the repository as it is, whichever branch was cloned", async () => {
       const storage = new MemoryStorageAdapter("documents");
       const service = new ProjectService(storage);

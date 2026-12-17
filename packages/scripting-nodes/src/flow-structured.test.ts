@@ -170,6 +170,31 @@ describe("structured flow compile + runtime", () => {
     expect(logs).toEqual(["3", "8", "11"]);
   });
 
+  it("lets a Do N with no N set through once, then never again", () => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"),
+        node(registry, "loop", "flow.forLoop", { "default:firstIndex": 1, "default:lastIndex": 3 }),
+        node(registry, "doN", "flow.doN"),
+        node(registry, "log", "debug.log"),
+      ],
+      edges: [
+        edge("start", "entry", "execOut", "loop", "execIn"),
+        edge("body", "loop", "loopBody", "doN", "execIn"),
+        edge("then", "doN", "then", "log", "execIn"),
+        edge("counter", "doN", "counter", "log", "message"),
+      ],
+    };
+    const logs: string[] = [];
+    const mod = loadModule(compileGraph(graph, { assetGuid: "a", registry }).source);
+    (mod.run as (ctx: unknown) => void)(stubCtx({ logs }));
+    // Counter is how many times Then had run before this pass.
+    expect(logs).toEqual(["0"]);
+  });
+
   it("snapshots For Each array iteration and runs Completed after break", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {

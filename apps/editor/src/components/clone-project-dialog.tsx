@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlertIcon, DownloadIcon, FolderGit2Icon } from "lucide-react";
-import { isOk } from "@haptic/core";
+import { isOk, redactUrlCredentials, stripRepositoryUrlCredentials } from "@haptic/core";
 import { isSyncError, parseRepositoryUrl } from "@haptic/source-control";
 import type { HostRepository } from "@haptic/source-control/host-api";
 import { SearchInput } from "@haptic/editor-kit";
@@ -14,14 +14,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@haptic/ui/components/dialog";
-import { Field, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { Progress } from "@haptic/ui/components/progress";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { cn } from "@haptic/ui/lib/utils";
 import type { CloneProjectRequest } from "../context/document-context-types";
-import { agoLabel, bytesLabel } from "../lib/source-control-labels";
+import { addressSignInNotice, agoLabel, bytesLabel } from "../lib/source-control-labels";
 import { TransferBytes, useTransferBytes } from "../lib/transfer-bytes";
 import type { TransferMonitor } from "../services/source-control-sync";
 import { signInPromptFor } from "../services/source-control-service";
@@ -68,7 +68,10 @@ export default function CloneProjectDialog({
 }) {
   const [host, setHost] = useState<CloneHost>("github");
   const [typedUrl, setTypedUrl] = useState("");
-  const typedLocation = host === "url" ? parseRepositoryUrl(typedUrl) : null;
+  const [credentialsRemoved, setCredentialsRemoved] = useState(false);
+  // Sign-in details typed into the address are never sent on or stored: the host's sign-in or token supplies them.
+  const typedAddress = stripRepositoryUrlCredentials(typedUrl);
+  const typedLocation = host === "url" ? parseRepositoryUrl(typedAddress.url) : null;
   const origin = host === "url" ? typedLocation?.origin ?? null : API_HOSTS[host].origin;
   const { credential, api } = useHostAccount(origin);
   const [repositories, setRepositories] = useState<{ items: HostRepository[]; loading: boolean; error: string | null }>({ items: [], loading: false, error: null });
@@ -126,7 +129,7 @@ export default function CloneProjectDialog({
     return needle ? repositories.items.filter((repository) => repository.name.toLowerCase().includes(needle)) : repositories.items;
   }, [query, repositories.items]);
 
-  const repositoryUrl = host === "url" ? (typedLocation ? typedUrl.trim() : "") : selected?.repositoryUrl ?? "";
+  const repositoryUrl = host === "url" ? (typedLocation ? typedAddress.url : "") : selected?.repositoryUrl ?? "";
   const trimmedName = name.trim();
   const nameTaken = existingNames.some((existing) => existing.toLowerCase() === trimmedName.toLowerCase());
   const prompt = origin ? signInPromptFor(origin) : null;
@@ -158,7 +161,7 @@ export default function CloneProjectDialog({
       await onClone({ repositoryUrl, branch: branch.trim(), name: trimmedName }, transfer, controller.signal);
     } catch (failure) {
       // A cancel is not an error.
-      if (!(isSyncError(failure) && failure.kind === "cancelled")) setError(failure instanceof Error ? failure.message : String(failure));
+      if (!(isSyncError(failure) && failure.kind === "cancelled")) setError(redactUrlCredentials(failure instanceof Error ? failure.message : String(failure)));
     } finally {
       release?.();
       cancel.current = null;
@@ -205,17 +208,29 @@ export default function CloneProjectDialog({
             {origin ? <HostAccountState origin={origin} credential={credential} data-testid="clone-account" /> : null}
           </div>
           {host === "url" ? (
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="clone-url">Repository</FieldLabel>
-              <Input
-                id="clone-url"
-                value={typedUrl}
-                placeholder="https://"
-                disabled={busy}
-                onChange={(event) => setTypedUrl(event.target.value)}
-                data-testid="clone-url"
-              />
-            </Field>
+            <>
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="clone-url">Repository</FieldLabel>
+                <Input
+                  id="clone-url"
+                  value={typedUrl}
+                  placeholder="https://"
+                  disabled={busy}
+                  onChange={(event) => {
+                    setTypedUrl(event.target.value);
+                    setCredentialsRemoved(stripRepositoryUrlCredentials(event.target.value).removed);
+                  }}
+                  // Leaving the field shows the address as it is used.
+                  onBlur={() => setTypedUrl(typedAddress.url)}
+                  data-testid="clone-url"
+                />
+              </Field>
+              {credentialsRemoved ? (
+                <FieldDescription role="status" data-testid="clone-url-credentials">
+                  {addressSignInNotice(origin)}
+                </FieldDescription>
+              ) : null}
+            </>
           ) : (
             <>
               <SearchInput value={query} onChange={setQuery} placeholder="Search Repositories" aria-label="Search Repositories" data-testid="clone-search" />

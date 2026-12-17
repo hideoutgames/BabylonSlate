@@ -1,4 +1,4 @@
-import type { ProjectStorage } from "@haptic/core";
+import { redactUrlCredentials, type ProjectStorage } from "@haptic/core";
 import {
   commitAuthorFor,
   parseRepositoryUrl,
@@ -101,7 +101,7 @@ function copyKey(request: Pick<SyncPortRequest, "folderId" | "repositoryUrl">): 
 /** The Git core and its options for the folder; a copy that exists opens on the branch its HEAD names. */
 async function deviceRepository(request: SyncPortRequest) {
   const location = parseRepositoryUrl(request.repositoryUrl);
-  if (!location) throw new Error(`Invalid repository URL: ${request.repositoryUrl}`);
+  if (!location) throw new Error(`Invalid repository URL: ${redactUrlCredentials(request.repositoryUrl)}`);
   const accounts = await sourceControlAccounts(false);
   if (!accounts.http) throw new Error("Source control is not available on this device.");
   const files = deviceFileTransfer(request.storage);

@@ -53,6 +53,7 @@ function componentTransformNodes(): NodeDefinition[] {
         category: "transform",
         pure: true,
         pins: () => [componentTarget(), pin("out", title, "out", entry.type)],
+        ...(entry.channel === "scale" ? { emptySubjectOutputs: { out: entry.fallback } } : {}),
         codegen: (ctx) => ({ out: entry.read(`ctx.componentTransform(${ctx.input("target")}, ${JSON.stringify(space)})`) }),
       });
       nodes.push({

@@ -230,44 +230,41 @@ describe("Switch On Int / Switch On String compile", () => {
     expect(compiled.source).not.toContain("a%2Fb");
   });
 
-  it("skips unwired case arms and still reaches Default", () => {
-    const registry = createDefaultNodeRegistry();
-    const graph: LogicGraph = {
-      id: "g",
-      kind: "event",
-      nodes: [
-        node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "make", "literal.makeInt", { "default:in": 9 }),
-        node(registry, "sw", "flow.switchInt", { cases: [1, 2] }),
-        node(registry, "fallback", "debug.log", { "default:message": "def" }),
-      ],
-      edges: [
-        {
-          id: "e1",
-          sourceNodeId: "begin",
-          sourcePinId: "execOut",
-          targetNodeId: "sw",
-          targetPinId: "execIn",
-        },
-        {
-          id: "e2",
-          sourceNodeId: "make",
-          sourcePinId: "out",
-          targetNodeId: "sw",
-          targetPinId: "value",
-        },
-        {
-          id: "e3",
-          sourceNodeId: "sw",
-          sourcePinId: "default",
-          targetNodeId: "fallback",
-          targetPinId: "execIn",
-        },
-      ],
-    };
-    const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).not.toContain("=== 1");
-    expect(compiled.source).not.toContain("=== 2");
-    expect(compiled.source).toContain('"def"');
-  });
+  it.each([
+    ["Switch On Int", "flow.switchInt", { cases: [1, 2] }, flowSwitchCasePinId("1"), 1, 2, 9],
+    ["Switch On String", "flow.switchString", { cases: ["Fire", "Ice"] }, flowSwitchCasePinId("Fire"), "Fire", "Ice", "fire"],
+    // An Enum value names no member when its member was deleted after the value was stored.
+    ["Switch On Enum", "enum.switch", { enumGuid: "enum-element", members: [{ name: "Fire", value: 0 }, { name: "Ice", value: 1 }] },
+      enumSwitchCasePinId("Fire"), "Fire", "Ice", "Wind"],
+  ] as const)("%s runs a wired case, does nothing for a listed case whose output is unwired, and runs Default for any other value",
+    (_title, typeId, properties, wiredCase, wiredValue, unwiredValue, otherValue) => {
+      const registry = createDefaultNodeRegistry();
+      const run = (value: unknown) => {
+        const graph: LogicGraph = {
+          id: "g",
+          kind: "event",
+          nodes: [
+            node(registry, "begin", "flow.event.beginPlay"),
+            node(registry, "sw", typeId, { ...properties, "default:value": value }),
+            node(registry, "case", "debug.log", { "default:message": "case" }),
+            node(registry, "fallback", "debug.log", { "default:message": "default" }),
+          ],
+          edges: [
+            { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "sw", targetPinId: "execIn" },
+            { id: "e2", sourceNodeId: "sw", sourcePinId: wiredCase, targetNodeId: "case", targetPinId: "execIn" },
+            { id: "e3", sourceNodeId: "sw", sourcePinId: "default", targetNodeId: "fallback", targetPinId: "execIn" },
+          ],
+        };
+        const body = compileGraph(graph, { assetGuid: "a", registry }).source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+        const logs: unknown[] = [];
+        (new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => void)({
+          formatValue: (message: unknown) => message,
+          log: (_severity: string, _category: string, message: unknown) => logs.push(message),
+        });
+        return logs;
+      };
+      expect(run(wiredValue)).toEqual(["case"]);
+      expect(run(unwiredValue)).toEqual([]);
+      expect(run(otherValue)).toEqual(["default"]);
+    });
 });

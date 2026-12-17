@@ -183,7 +183,7 @@ export const debugNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("message", "message", "in", STRING, "data", true),
+      pin("message", "Message", "in", STRING, "data", true),
     ],
     codegen: (ctx) => {
       const severity = JSON.stringify(ctx.node.properties.severity ?? "log");
@@ -351,8 +351,8 @@ export const debugNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("success", "success", "in", BOOL),
-      pin("output", "output", "in", STRING),
+      pin("success", "Success", "in", BOOL),
+      pin("output", "Output", "in", STRING),
     ],
     codegen: (ctx) => {
       ctx.emit(

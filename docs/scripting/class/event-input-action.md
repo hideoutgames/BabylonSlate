@@ -31,6 +31,7 @@ Runs when a chosen Input Action starts, stays held or is released.
 
 ## Notes
 
-- Choosing the Input Action renames the node to **Event** and the asset's name.
+- Choosing the Input Action renames the node to **Event** and the asset's name. With no Input Action chosen and nothing wired into **Input Binding**, the event never runs, and **Compiler Results** shows a warning.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
 - A tap that starts and ends between two ticks runs both **Started** and **Released**.
+- To read whether the action is held from another event or a function, use [Is Input Action Held](is-input-action-held.md).

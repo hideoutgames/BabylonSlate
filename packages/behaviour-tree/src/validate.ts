@@ -1,8 +1,10 @@
 import { diagnostic, type Diagnostic, type TypeContext } from "@haptic/scripting";
 import type { BehaviourTreeDocument, BlackboardKey, BtNode } from "./types";
-import { propertyFieldsForClassId } from "./catalog";
+import { propertyFieldsForClassId, titleForBtClassId } from "./catalog";
 
 export type BehaviourTreeValidateContext = Pick<TypeContext, "assetGuid"> & {
+  /** The tree's document id, so rows group under its tab; default `tree`. */
+  graphId?: string;
   blackboardKeys?: readonly string[];
   blackboardKeyEntries?: readonly BlackboardKey[];
 };
@@ -46,19 +48,41 @@ function referencedKeys(node: BtNode): string[] {
   return [...new Set(keys)];
 }
 
+/** A node as the editor titles it: `Sequence`, `Set Blackboard`. */
+function nodeTitle(node: BtNode | undefined, id: string): string {
+  return node ? titleForBtClassId(node.classId) : `"${id}"`;
+}
+
+/** Each Blackboard key field left empty on the node, its decorators and its services. */
+function missingKeyRows(node: BtNode): Array<{ title: string; label: string }> {
+  const rows: Array<{ title: string; label: string }> = [];
+  const check = (classId: string, properties: Record<string, unknown>, suffix: string) => {
+    for (const field of propertyFieldsForClassId(classId, properties)) {
+      if (field.kind !== "blackboardKey") continue;
+      const value = properties[field.key];
+      if (typeof value === "string" && value.trim() !== "") continue;
+      rows.push({ title: `${titleForBtClassId(classId)}${suffix}`, label: field.label });
+    }
+  };
+  check(node.classId, node.properties, "");
+  for (const row of node.decorators) check(row.classId, row.properties, " (decorator)");
+  for (const row of node.services) check(row.classId, row.properties, " (service)");
+  return rows;
+}
+
 export function validateBehaviourTree(
   doc: BehaviourTreeDocument,
   ctx: BehaviourTreeValidateContext,
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   const nodes = byId(doc);
-  const graphId = "tree";
+  const graphId = ctx.graphId ?? "tree";
 
   if (!nodes.has(doc.rootId)) {
     out.push(
       diagnostic({
         code: "bt.missing_root",
-        message: `Root "${doc.rootId}" is not in the tree`,
+        message: "The tree has no Root node. Add one.",
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: doc.rootId,
@@ -77,7 +101,7 @@ export function validateBehaviourTree(
     out.push(
       diagnostic({
         code: "bt.multiple_parents",
-        message: `Node "${childId}" is listed as a child more than once; it runs only under the first parent`,
+        message: `${nodeTitle(nodes.get(childId), childId)} is a child of more than one node; it runs only under the first. Remove the other connections.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: childId,
@@ -103,7 +127,7 @@ export function validateBehaviourTree(
       out.push(
         diagnostic({
           code: "bt.task_has_children",
-          message: `Task "${node.id}" cannot own children`,
+          message: `${nodeTitle(node, node.id)} is a task, so it cannot have children; move them under a Selector, Sequence or Parallel.`,
           assetGuid: ctx.assetGuid,
           graphId,
           nodeId: node.id,
@@ -114,7 +138,7 @@ export function validateBehaviourTree(
       out.push(
         diagnostic({
           code: "bt.composite_empty",
-          message: `Composite "${node.id}" has no children`,
+          message: `${nodeTitle(node, node.id)} has no children; add at least one.`,
           assetGuid: ctx.assetGuid,
           graphId,
           nodeId: node.id,
@@ -125,7 +149,7 @@ export function validateBehaviourTree(
       out.push(
         diagnostic({
           code: "bt.parallel_too_small",
-          message: `Parallel "${node.id}" needs at least two children`,
+          message: `${nodeTitle(node, node.id)} needs at least two children.`,
           assetGuid: ctx.assetGuid,
           graphId,
           nodeId: node.id,
@@ -138,13 +162,23 @@ export function validateBehaviourTree(
         out.push(
           diagnostic({
             code: "bt.missing_blackboard_key",
-            message: `Blackboard key "${key}" is not declared`,
+            message: `${nodeTitle(node, node.id)} uses Blackboard key "${key}", which the Blackboard does not declare. Choose another key or add it to the Blackboard.`,
             assetGuid: ctx.assetGuid,
             graphId,
             nodeId: node.id,
           }),
         );
       }
+    }
+    for (const row of missingKeyRows(node)) {
+      out.push(diagnostic({
+        severity: "warning",
+        code: "bt.missing_key",
+        message: `${row.title} has no ${row.label} chosen, so it does nothing. Choose a Blackboard key.`,
+        assetGuid: ctx.assetGuid,
+        graphId,
+        nodeId: node.id,
+      }));
     }
     for (const field of propertyFieldsForClassId(node.classId, node.properties)) {
       if (!field.blackboardKeyKinds) continue;
@@ -153,7 +187,7 @@ export function validateBehaviourTree(
       if (!key || field.blackboardKeyKinds.includes(key.type.kind)) continue;
       out.push(diagnostic({
         code: "bt.invalid_blackboard_key_type",
-        message: `Blackboard key "${key.name}" must be a Vector or Object Reference`,
+        message: `${nodeTitle(node, node.id)} needs a Vector or Object Reference key, but Blackboard key "${key.name}" is not one. Choose another key.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: node.id,
@@ -164,7 +198,7 @@ export function validateBehaviourTree(
         out.push(
           diagnostic({
             code: "bt.unknown_child",
-            message: `Node "${node.id}" references missing child "${childId}"`,
+            message: `${nodeTitle(node, node.id)} lists a child that no longer exists. Delete the connection.`,
             assetGuid: ctx.assetGuid,
             graphId,
             nodeId: node.id,

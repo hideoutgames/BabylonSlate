@@ -3,10 +3,9 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
 import { createDataEntryForDefinition, customEasingCurveEnumLabel, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, type StructField } from "@haptic/scripting";
 import { normalizeTag, type TagContainer } from "@haptic/core";
-import { AssetPicker, ContextMenuOverlay, CurvePreview, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, resolveTypeVisual, tagDisplayName, primeSoftKeyboard, useContextMenu, useTags, useTouchUi, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode } from "@haptic/editor-kit";
+import { AssetPicker, CommitTextInput, ContextMenuOverlay, CurvePreview, NestedMenu, NumberField, PanelFrame, PropertySectionTitle, SearchInput, SearchDropdown, TOUCH_ROW_HEIGHT, TREE_ROW_HEIGHT, TagPicker, TreeView, TypeVisualIcon, WindowedList, formatRangeSummary, humanizePropertyLabel, normalizeRangeFieldValue, resolveTypeVisual, tagDisplayName, primeSoftKeyboard, useContextMenu, useTags, useTouchUi, type CurveEditorValue, type NestedMenuItem, type RangeFieldValue, type TreeViewNode } from "@haptic/editor-kit";
 import { ArrowUpIcon, BetweenHorizontalStartIcon, ChevronDownIcon, DatabaseIcon, ListPlusIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
-import { Input } from "@haptic/ui/components/input";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
@@ -148,13 +147,7 @@ function DataEntryCell({ field, value, label, editable, enums, onChange, preview
   if (!editable || collection) return <span title={preview} className="block truncate px-1 text-muted-foreground">{preview}</span>;
   if (field.typeId === "float" || field.typeId === "int") return <NumberField aria-label={label} className={cn(GRID_CONTROL, "tabular-nums")} value={typeof value === "number" ? value : 0} onChange={(next) => onChange(field.typeId === "int" ? Math.trunc(next) : next)} />;
   if (field.typeId === "bool") return <span className="flex px-1"><Checkbox aria-label={label} checked={value === true} onCheckedChange={(checked) => onChange(checked === true)} /></span>;
-  if (field.typeId === "string") return <Input key={String(value)} aria-label={label} className={GRID_CONTROL} defaultValue={typeof value === "string" ? value : ""} onBlur={(event) => {
-    if (event.target.value !== value) onChange(event.target.value);
-  }} onKeyDown={(event) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Escape") { event.currentTarget.value = typeof value === "string" ? value : ""; event.currentTarget.blur(); }
-    if (event.key === "Enter") event.currentTarget.blur();
-  }} />;
+  if (field.typeId === "string") return <CommitTextInput aria-label={label} className={GRID_CONTROL} value={typeof value === "string" ? value : ""} onCommit={onChange} />;
   if (field.typeId === "enum") return <SearchDropdown title={label} items={(enums[field.typeClassId ?? ""] ?? []).map((name) => ({ id: name, label: dataEnumLabel(field, name) }))} onSelect={onChange}>
     <Button size="xs" variant="ghost" aria-label={label} className="w-full justify-start gap-1 px-1 font-normal pointer-coarse:h-11"><span className="min-w-0 flex-1 truncate text-left">{dataEnumLabel(field, String(value ?? "Choose"))}</span><ChevronDownIcon className="size-3 text-muted-foreground" /></Button>
   </SearchDropdown>;

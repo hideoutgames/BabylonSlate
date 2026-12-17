@@ -1235,6 +1235,78 @@ describe("Graph panel Make Array retype", () => {
   });
 });
 
+describe("Graph panel automatic conversions", () => {
+  /** The Class graph with Tap To Connect on, as the Accessibility setting turns it on. */
+  const mount = async (name: string, graph: Pick<SerializedGraph, "nodes" | "edges">) => {
+    render(
+      <DocumentProvider>
+        <GraphInteractionSettingsContext.Provider
+          value={{ assistantEnabled: true, assistantDistance: 48, shakeEnabled: true, tapToConnectEnabled: true }}
+        >
+          <MainClassGraph />
+        </GraphInteractionSettingsContext.Provider>
+      </DocumentProvider>,
+    );
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject(name, { kind: "2d" }));
+    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), ...graph }));
+    return actions;
+  };
+  const tap = async (nodeId: string, pinId: string, side: "left" | "right") => {
+    const selector = `.react-flow__handle[data-nodeid="${nodeId}"][data-handleid="${pinId}"][data-handlepos="${side}"]`;
+    await waitFor(() => expect(document.querySelector(selector)).toBeTruthy());
+    fireEvent.click(document.querySelector(selector)!);
+  };
+  /** The graph's wires, with the one node of `converterType` named "converter". */
+  const wires = (converterType: string) => {
+    const graph = openContent<SerializedGraph>(MAIN_CLASS_ID);
+    const converter = graph.nodes.filter((node) => node.type === converterType);
+    expect(converter).toHaveLength(1);
+    const name = (id: string) => (id === converter[0]!.id ? "converter" : id);
+    return graph.edges.map((edge) => `${name(edge.source)}.${edge.sourceHandle}->${name(edge.target)}.${edge.targetHandle}`).sort();
+  };
+
+  it("inserts To String (Float) between a Float output and a String input as one undoable change", async () => {
+    const actions = await mount("Float Text", {
+      nodes: [
+        { id: "number", type: "literal.makeFloat", position: { x: 0, y: 0 }, data: { "default:in": 1.5 } },
+        { id: "log", type: "debug.log", position: { x: 600, y: 0 }, data: {} },
+      ],
+      edges: [],
+    });
+    const change = vi.spyOn(actions, "applyGraphChange");
+
+    await tap("number", "out", "right");
+    await tap("log", "message", "left");
+
+    await waitFor(() => expect(openContent<SerializedGraph>(MAIN_CLASS_ID).nodes).toHaveLength(3));
+    expect(wires("literal.toStringFloat")).toEqual(["converter.out->log.message", "number.out->converter.in"]);
+    expect(change).toHaveBeenCalledTimes(1);
+
+    act(() => actions.undoActiveDocument());
+    await waitFor(() => expect(openContent<SerializedGraph>(MAIN_CLASS_ID).nodes).toHaveLength(2));
+    expect(openContent<SerializedGraph>(MAIN_CLASS_ID).edges).toEqual([]);
+  });
+
+  it("inserts Vector2 To Vector3 when the wire starts from the Vector3 input", async () => {
+    await mount("Lift", {
+      nodes: [
+        { id: "flat", type: "vector.make2", position: { x: 0, y: 0 }, data: {} },
+        { id: "length", type: "vector.length3", position: { x: 600, y: 0 }, data: {} },
+      ],
+      edges: [],
+    });
+
+    await tap("length", "v", "left");
+    await tap("flat", "out", "right");
+
+    await waitFor(() => expect(openContent<SerializedGraph>(MAIN_CLASS_ID).nodes).toHaveLength(3));
+    expect(wires("vector.vec2ToVec3")).toEqual(["converter.out->length.v", "flat.out->converter.in"]);
+  });
+});
+
 describe("Graph panel Make Array value from the Inspector", () => {
   /** The Class graph and the Inspector side by side, as the Class window shows them. */
   function InspectedClassGraph() {

@@ -1686,6 +1686,7 @@ function initializeEngine(
       overlayPointerState,
       phase,
       walked.targets,
+      pointerId,
     );
     for (const event of events) {
       options.onSceneLayerPointer?.(event);

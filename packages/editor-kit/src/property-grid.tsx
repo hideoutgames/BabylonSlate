@@ -31,6 +31,7 @@ import {
   FieldLabel,
 } from "@haptic/ui/components/field";
 import { SelectAllInput } from "./select-all-input";
+import { useDraftFlush } from "./text-draft";
 import { SelectableText } from "./selectable-text";
 import { Textarea } from "@haptic/ui/components/textarea";
 import {
@@ -573,6 +574,19 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
   // only when it finishes, so Escape leaves every item's own text.
   const deferredRef = useRef(false);
   const cancelledRef = useRef(false);
+  /** Ends the edit as leaving the field does: commits text typed since focus (focus alone is not an edit). */
+  const finish = () => {
+    const committing = !row.readOnly && !cancelledRef.current && draft !== null;
+    if (committing) {
+      if (deferredRef.current) row.onChange(draft);
+      row.onCommit?.(draft);
+    }
+    deferredRef.current = false;
+    setDraft(null);
+    return committing;
+  };
+  // Save All commits text still being typed, as leaving the field would.
+  useDraftFlush(finish);
   const handlers = {
     onChange: (event: { target: { value: string } }) => {
       if (row.readOnly) return;
@@ -597,15 +611,9 @@ function TextRowControl({ row }: { row: Extract<PropertyRow, { kind: "text" }> }
         event.currentTarget.blur();
       }
     },
-    onBlur: (event: { target: { value: string } }) => {
-      // Focus alone is not an edit; commit only text typed since focus.
-      if (!row.readOnly && !cancelledRef.current && draft !== null) {
-        if (deferredRef.current) row.onChange(event.target.value);
-        row.onCommit?.(event.target.value);
-      }
-      deferredRef.current = false;
+    onBlur: () => {
+      finish();
       cancelledRef.current = false;
-      setDraft(null);
     },
   };
   if (row.multiline) {

@@ -259,6 +259,27 @@ addPoints(points: number) {
 - The type in `<…>` is for you and your editor: write the fields as the Global Event has them. Haptic checks `call` when it runs, against the event's fields as they are now: a missing field, a field the event does not have and a value of the wrong kind (a number, text, an array…) stop the call with an error naming the class and the line, and no receiver runs. When the reference and the fields are written in the call, the field names are checked in the Code tab already. A handler's own parameter types cannot be checked.
 - A reference written in the call is part of the class, as for `loadAsset`; one built while the code runs is a warning.
 
+### Input and the screen in code
+
+Code reads an Input Action or Input Axis as the polling nodes do, with the Input as `{ Name, Asset }` (the asset's ID), as an Input pin holds it:
+
+```ts
+override tick(deltaSeconds: number) {
+  super.tick(deltaSeconds);
+  const move = this.ctx.getInputAxisValue({ Name: "Move", Asset: "<Move's ID>" }) as { x: number; y: number };
+  if (this.ctx.isInputActionHeld({ Name: "Jump", Asset: "<Jump's ID>" })) this.log("jumping");
+}
+```
+
+| Call | Returns |
+| --- | --- |
+| `this.ctx.isInputActionHeld(input)` | Whether the Input Action is held this tick, as [Is Input Action Held](class/is-input-action-held.md). |
+| `this.ctx.getInputAxisValue(input)` | The Input Axis's value this tick, as [Get Input Axis Value](class/get-input-axis-value.md): a number for a 1D axis, an `{ x, y }` pair for a 2D one. |
+| `this.ctx.projectWorldToScreen(worldLocation)` | `{ screenPosition, behindCamera }`, as [Project World To Screen](class/project-world-to-screen.md). |
+| `this.ctx.deprojectScreenToWorld(screenPosition)` | `{ worldOrigin, worldDirection, worldLocation }`, as [Deproject Screen To World](class/deproject-screen-to-world.md). |
+
+`Engine.Input.isInputActionHeld`, `Engine.Camera.projectWorldToScreen` and `Engine.Camera.deprojectScreenToWorld` are the same calls. Get Input Axis Value has no `Engine` function, since its output's type comes from the node's settings.
+
 ### Math
 
 In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.

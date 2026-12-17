@@ -75,13 +75,9 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     isStreamActor: (actor) => rt.streams.isStreamActor(actor),
     actorName: (actor) => debugActorName(actor),
     emit: (command) => rt.emit(command),
-    warnActor: (actor, code, message) => {
-      const frameId = rt.frameId;
-      const assetGuid = actorSourceAsset(rt, actor);
-      recordDiagnostic(rt, { code, message, severity: "warning", assetGuid, frameId, tickIndex: rt.world.clock.tickIndex });
-      rt.emit({ type: "diagnostic", code, message, assetGuid, frameId, severity: "warning" });
-    },
+    warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
     tickIndex: () => rt.world.clock.tickIndex,
+    seed: () => rt.seed,
   }, nowMs);
 }
 
@@ -111,6 +107,7 @@ export function createAnimGraphs(rt: RuntimeComposition): AnimGraphRuntime {
       rt.particleEffects.spawn({ systemGuid: assetGuid, attachTo: actor, ...(bone ? { bone } : {}), autoDestroy: true }, actor);
     },
     applyRootMotion: (actor, motion, dtSeconds) => applyAnimRootMotion(rt, actor, motion, dtSeconds),
+    warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
   });
 }
 
@@ -575,7 +572,15 @@ function actorSourceAsset(rt: RuntimeComposition, actor: Actor): string | undefi
   return rt.scriptRuntime.classAssetGuid(actor.classId);
 }
 
-function debugActorName(actor: Actor): string {
+/** A Session Report warning about `actor` (Move To's `nav.*`, `physics.static_body`, `physics.kinematic_body`), grouped under the asset that holds it. */
+export function warnActor(rt: RuntimeComposition, actor: Actor, code: string, message: string): void {
+  const frameId = rt.frameId;
+  const assetGuid = actorSourceAsset(rt, actor);
+  recordDiagnostic(rt, { code, message, severity: "warning", assetGuid, frameId, tickIndex: rt.world.clock.tickIndex });
+  rt.emit({ type: "diagnostic", code, message, assetGuid, frameId, severity: "warning" });
+}
+
+export function debugActorName(actor: Actor): string {
   const name = actor.getVariable("name");
   return typeof name === "string" && name.trim() ? name : actor.classId;
 }

@@ -31,5 +31,6 @@ Reports an error for this node when two values differ, naming both values. Use i
 
 - A failure reads `Assertion failed: Message (expected 2, got 3)` in the **Output Log** and the **Preview Session Report**, where selecting it opens the graph at this node.
 - Numbers, text, booleans, enums and tags must match exactly. Vectors, rotators, colors, transforms and structures compare field by field, Arrays item by item and Maps entry by entry. Objects such as actors and components are equal only to themselves.
+- The report writes numbers with every digit, unlike Print and To String, so it shows why they differ: `expected 0.3, got 0.30000000000000004`.
 - The graph carries on after a failure: execution always continues from **Out**.
 - Skipped in exported games unless you set its **Node State** to **Enabled** in the **Inspector**.

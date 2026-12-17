@@ -118,6 +118,34 @@ export const inputNodes: NodeDefinition[] = [
   },
   ...inputBindingNodes,
   {
+    // The state Event Input Action ran with this tick: held from the tick Started runs until the tick Released runs.
+    id: "input.isActionHeld",
+    title: "Is Input Action Held",
+    category: "input",
+    pure: true,
+    searchAliases: ["poll input", "is key down", "is button held", "input pressed"],
+    pins: () => [
+      pin("input", "Input Action", "in", structRef("engine:InputType")),
+      pin("held", "Held", "out", BOOL),
+    ],
+    codegen: (ctx) => ({ held: `ctx.isInputActionHeld(${ctx.input("input")})` }),
+  },
+  {
+    // The Value Event Input Axis ran with this tick; Value follows the axis's dimensions as the event's does.
+    id: "input.getAxisValue",
+    title: "Get Input Axis Value",
+    category: "input",
+    pure: true,
+    searchAliases: ["poll axis", "axis value", "stick value", "movement input"],
+    pins: (properties) => [
+      pin("input", "Input Axis", "in", structRef("engine:InputType")),
+      pin("value", "Value", "out", properties.valueType === "2d" ? VEC2 : FLOAT),
+    ],
+    codegen: (ctx) => ({
+      value: `ctx.getInputAxisValue(${ctx.input("input")}, ${JSON.stringify(ctx.node.properties.valueType === "2d" ? "2d" : "1d")})`,
+    }),
+  },
+  {
     // A placed 2D Joystick is a Scene Layer Actor holding the component: read the stick straight from it.
     id: JOYSTICK_2D_MOVEMENT_VECTOR_NODE_ID,
     title: "Get 2D Joystick Movement Vector",

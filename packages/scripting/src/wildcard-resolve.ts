@@ -369,14 +369,14 @@ export function resolveWildcardPinTypes(
           pinId: edge.targetPinId,
           relatedNodeId: edge.sourceNodeId,
           relatedPinId: edge.sourcePinId,
-          message: `Cannot connect ${from.kind} pin to ${to.kind} pin`,
+          message: wildcardConnectMessage(from, to),
         }
       : {
           nodeId: edge.sourceNodeId,
           pinId: edge.sourcePinId,
           relatedNodeId: edge.targetNodeId,
           relatedPinId: edge.targetPinId,
-          message: `Cannot connect ${from.kind} pin to ${to.kind} pin`,
+          message: wildcardConnectMessage(from, to),
         });
   }
 
@@ -426,4 +426,13 @@ export function resolveWildcardPinTypes(
   }
 
   return { resolved, display, conflicts };
+}
+
+/** "Cannot connect an Exec pin to a Float pin." */
+function wildcardConnectMessage(from: PinType, to: PinType): string {
+  const name = (type: PinType) => {
+    const text = pinTypeDisplayName(type);
+    return `${/^[AEIOU]/.test(text) ? "an" : "a"} ${text}`;
+  };
+  return `Cannot connect ${name(from)} pin to ${name(to)} pin.`;
 }

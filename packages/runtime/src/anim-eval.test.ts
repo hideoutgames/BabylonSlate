@@ -121,6 +121,35 @@ describe("runtime AnimationGraph evaluation", () => {
     runtime.stop();
   });
 
+  it("reports once to the Session Report when an Animation Graph's Skeleton differs from the actor's Model's", () => {
+    const run = (graphSkeleton: string | null) => {
+      const commands: CommandMessage[] = [];
+      const graph = { ...createDefaultAnimGraph("Locomotion"), skeletonGuid: graphSkeleton };
+      setStateClip(graph, "idle", { assetGuid: "hero-idle", clipName: "Idle" });
+      const scene = animScene();
+      scene.actors[0]!.components.push({ id: "mesh", classId: "MeshComponent", properties: { assetGuid: "robot" } });
+      const runtime = createInProcessRuntime({
+        seed: 1,
+        maxActors: 4,
+        playScene: scene,
+        animGraphs: { "graph-1": graph },
+        animClipCatalog: [{ guid: "robot", type: "Model", name: "Robot", skeletonGuid: "robot-rig" }],
+        onCommand: (command) => commands.push(command),
+      });
+      runtime.start();
+      runtime.realizePlayWorld();
+      runtime.tick();
+      runtime.tick();
+      runtime.stop();
+      return commands.flatMap((command) => command.type === "diagnostic" ? [[command.code, command.severity, command.message]] : []);
+    };
+    expect(run("knight-rig")).toEqual([[
+      "anim.skeleton_mismatch", "warning",
+      "Animation Graph \"Locomotion\" on Hero plays nothing: its Skeleton is not the one Model \"Robot\" is on. Choose an Animation Graph made for that Skeleton, or another Model.",
+    ]]);
+    expect(run("robot-rig")).toEqual([]);
+  });
+
   it("registerAnimGraph is enough when the graph was not in options", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

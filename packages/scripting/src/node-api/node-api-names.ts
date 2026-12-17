@@ -70,7 +70,7 @@ export const NODE_API_EXCLUDED_CATEGORIES: Readonly<Record<string, string>> = {
   interface: "Interface calls: call methods directly.",
   eventDispatchers: "Event Dispatchers bind graph events, which a Code class does not have.",
   select: "Select: use the conditional operator (a ? b : c).",
-  struct: "Make and Break Structure: use object literals and property access.",
+  struct: "Make, Break and Set Structure Members: use object literals, property access and spread.",
   editor: "Editor only: games never run these nodes.",
   globalEvents: "Global Events: use Engine.GlobalEvents (hand-written).",
 };

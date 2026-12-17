@@ -167,7 +167,8 @@ describe("Reroute", () => {
     ]);
     const diagnostics = validateGraphs([mixed], { assetGuid: "hero" }, { registry });
     expect(diagnostics.map((entry) => [entry.code, entry.nodeId, entry.pinId, entry.relatedNodeId, entry.message])).toContainEqual([
-      "type.mismatch", "print", "value", "begin", "Cannot connect exec pin to data pin",
+      "type.mismatch", "print", "value", "begin",
+      "\"Then\" of Event Begin Play is an execution pin and \"Value\" on Print is a data pin; connect execution pins to execution pins and data pins to data pins.",
     ]);
     expect(diagnostics.some((entry) => entry.nodeId === "r1" || entry.nodeId === "r2")).toBe(false);
   });

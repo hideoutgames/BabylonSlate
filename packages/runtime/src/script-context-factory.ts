@@ -40,6 +40,7 @@ import {
 import { animExitTimeReached } from "@haptic/anim-graph";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { createUnavailableEditorDataApi } from "@haptic/scripting";
+import { actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid } from "./actor-world-transform";
 import { RuntimeDataCatalog } from "./data-catalog";
 import { JOYSTICK_2D_VECTOR_KEY } from "./joystick2d-runtime";
 import { captureActorReferences, setCaptureProperty } from "./render-targets";
@@ -256,8 +257,35 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     return ids.length > 0 ? ids : EMPTY_IGNORE_IDS;
   };
 
-  const queryOptions = (channel: string | undefined, actorsToIgnore: readonly (Actor | null)[] | undefined) => {
-    const ignoreActorIds = ignoreActorIdsOf(actorsToIgnore);
+  /** Each actor's one-entry ignore list for Ignore Self, made once (the backends never write to it). */
+  const selfIgnoreIds = new WeakMap<Actor, string[]>();
+  /**
+   * The actor a trace's Ignore Self leaves out: the calling actor, or a calling component's actor. A caller that is
+   * no actor (a Scene Layer, a Game Instance, a subsystem) has none, so Ignore Self changes nothing there.
+   */
+  const selfActorOf = (owner: EngineObject | null): Actor | null => {
+    const actor = owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner : null;
+    return actor && !actor.destroyed ? actor : null;
+  };
+
+  /** Ignore Self is on unless the node says false, so a node saved before the pin existed ignores its caller too. */
+  const queryOptions = (
+    channel: string | undefined,
+    actorsToIgnore: readonly (Actor | null)[] | undefined,
+    ignoreSelf: unknown = false,
+    owner: EngineObject | null = null,
+  ) => {
+    let ignoreActorIds = ignoreActorIdsOf(actorsToIgnore);
+    const self = ignoreSelf !== false ? selfActorOf(owner) : null;
+    if (self && !ignoreActorIds.includes(self.guid)) {
+      if (ignoreActorIds === EMPTY_IGNORE_IDS) {
+        let own = selfIgnoreIds.get(self);
+        if (!own) selfIgnoreIds.set(self, own = Object.freeze([self.guid]) as unknown as string[]);
+        ignoreActorIds = own;
+      } else {
+        ignoreActorIds.push(self.guid);
+      }
+    }
     if (!channel && ignoreActorIds === EMPTY_IGNORE_IDS) return EMPTY_TRACE_OPTIONS;
     return channel ? { ignoreActorIds, channel } : { ignoreActorIds };
   };
@@ -754,22 +782,27 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           services.teleportActor?.(target);
         },
         addActorWorldOffset(actor, offset) {
-          const target = transformTarget(actor);
           const delta = finiteVector(offset, 0);
-          if (!target || !delta) return;
-          const x = target.transform.position.x + delta.x;
-          const y = target.transform.position.y + delta.y;
-          const z = target.transform.position.z + delta.z;
-          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
-          writeObservedPosition(target.transform, x, y, z);
-          services.teleportActor?.(target);
+          if (delta) this.addActorWorldOffsetXYZ(actor, delta.x, delta.y, delta.z);
         },
+        // In world space: an attached actor moves along the world's axes, written back in its parent's space.
         addActorWorldOffsetXYZ(actor, dx, dy, dz) {
           const target = transformTarget(actor);
           if (!target || !Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return;
-          const x = target.transform.position.x + dx;
-          const y = target.transform.position.y + dy;
-          const z = target.transform.position.z + dz;
+          let { x, y, z } = target.transform.position;
+          if (actorParentGuid(target) !== null) {
+            const findActor = (guid: string) => services.findActor?.(guid);
+            const world = actorChainWorldTransform(target, findActor);
+            if (!world) return;
+            world.position = { x: world.position.x + dx, y: world.position.y + dy, z: world.position.z + dz };
+            const local = actorLocalPoseForWorld(target, world, findActor);
+            if (!local) return;
+            ({ x, y, z } = local.position);
+          } else {
+            x += dx;
+            y += dy;
+            z += dz;
+          }
           if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
           writeObservedPosition(target.transform, x, y, z);
           services.teleportActor?.(target);
@@ -1119,7 +1152,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         lineTrace(start, end, channel, options) {
           const contextOwner = this.#owner;
-          const hit = services.lineTrace?.(start, end, queryOptions(channel, options?.actorsToIgnore), contextOwner) ?? {
+          const hit = services.lineTrace?.(start, end, queryOptions(channel, options?.actorsToIgnore, options?.ignoreSelf, contextOwner), contextOwner) ?? {
             hit: false,
             location: null,
             actorId: null,
@@ -1166,6 +1199,30 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const contextOwner = this.#owner;
           return screenProjection(services.projectTouchToScene?.(finger, channel, options, contextOwner));
         },
+        projectWorldToScreen(worldLocation) {
+          return services.projectWorldToScreen?.(worldLocation) ?? { screenPosition: { x: 0, y: 0 }, behindCamera: true };
+        },
+        deprojectScreenToWorld(screenPosition) {
+          return services.deprojectScreenToWorld?.(screenPosition) ?? {
+            worldOrigin: { x: 0, y: 0, z: 0 }, worldDirection: { x: 0, y: 0, z: 1 }, worldLocation: { x: 0, y: 0, z: 0 },
+          };
+        },
+        // The state the tick's input events ran with (`emitInputEventEntry`), for an owner that gets them.
+        isInputActionHeld(input) {
+          if (!input || services.receivesInput?.(this.#owner) === false) return false;
+          const state = services.getInputState?.(input) ?? null;
+          return state?.valueType === "button" && state.held === true;
+        },
+        getInputAxisValue(input, valueType) {
+          const state = !input || services.receivesInput?.(this.#owner) === false ? null : services.getInputState?.(input) ?? null;
+          const type = valueType ?? (state?.valueType === "2d" ? "2d" : "1d");
+          const value = state?.valueType === type ? state.value : undefined;
+          if (type === "2d") {
+            const pair = value as { x?: number; y?: number } | undefined;
+            return { x: pair?.x ?? 0, y: pair?.y ?? 0 };
+          }
+          return typeof value === "number" ? value : 0;
+        },
         sphereOverlap(center, radius, channel) {
           const contextOwner = this.#owner;
           const overlap = services.sphereOverlap?.(center, radius, channel, contextOwner) ?? {
@@ -1178,9 +1235,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             actors: resolveLiveActors(services, overlap.actorIds),
           };
         },
-        shapeSweep(shape, start, end, channel, actorsToIgnore) {
+        shapeSweep(shape, start, end, channel, actorsToIgnore, ignoreSelf) {
           const contextOwner = this.#owner;
-          const hit = services.shapeSweep?.(shape, start, end, queryOptions(channel, actorsToIgnore), contextOwner) ?? {
+          const hit = services.shapeSweep?.(shape, start, end, queryOptions(channel, actorsToIgnore, ignoreSelf, contextOwner), contextOwner) ?? {
             hit: false,
             location: null,
             normal: null,
@@ -1196,9 +1253,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             actor: resolveLiveActor(services, hit.actorId),
           };
         },
-        multiTrace(shape, start, end, channel, actorsToIgnore) {
+        multiTrace(shape, start, end, channel, actorsToIgnore, ignoreSelf) {
           const contextOwner = this.#owner;
-          return (services.multiTrace?.(shape, start, end, queryOptions(channel, actorsToIgnore), contextOwner) ?? [])
+          return (services.multiTrace?.(shape, start, end, queryOptions(channel, actorsToIgnore, ignoreSelf, contextOwner), contextOwner) ?? [])
             .map((hit) => ({ ...hit, actor: resolveLiveActor(services, hit.actorId) }))
             // An actor destroyed by an earlier handler this tick is no hit.
             .filter((hit) => hit.actor !== null)
@@ -1217,7 +1274,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         addImpulse(actor, impulse, strength) {
           const target = asActor(actor);
           if (!target) return;
-          services.addImpulse?.(target, impulse, strength);
+          services.addImpulse?.(target, impulse, strength, "Add Impulse");
         },
         moveCharacter(actor, translation, offset) {
           const { deltaSeconds } = this;

@@ -17,7 +17,7 @@ Use it for state that must outlive a scene, such as the score or the chosen char
 | [Event On Scene Start Loading](class/event-on-scene-start-loading.md) | Each time a scene starts loading. Gives the **Scene Name**. |
 | [Event On Scene Finish Loading](class/event-on-scene-finish-loading.md) | When that scene has finished loading. |
 | [Event On First Scene Loaded](class/event-on-first-scene-loaded.md) | Once per session, when the first scene has finished loading. |
-| [Event On Scene Exit](class/event-on-scene-exit.md) | When the current scene is left, after its actors are removed. |
+| [Event On Scene Exit](class/event-on-scene-exit.md) | When the current scene is left, after its Scene Subsystems end and before its actors run Event On Actor Destroyed. |
 | [Event Tick](class/event-tick.md) | Every frame, before the actors tick. |
 | [Event On End](class/event-on-end.md) | Once, when Play stops or the game quits. Changing scenes never runs it. |
 

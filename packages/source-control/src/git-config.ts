@@ -1,10 +1,12 @@
+import { stripRepositoryUrlCredentials } from "@haptic/core";
 import type { GitConfigPrefill } from "./types";
 
 export function parseGitConfigPrefill(
   configText: string,
   headText: string | null,
 ): GitConfigPrefill {
-  const repositoryUrl = remoteOriginUrl(configText);
+  // Another Git app may keep a token in its remote: only the address without it is adopted into the project.
+  const repositoryUrl = stripRepositoryUrlCredentials(remoteOriginUrl(configText)).url;
   // A detached HEAD names no branch; any configured branch would be a guess.
   const branch = headText === null ? firstBranchMerge(configText) : branchFromHead(headText);
   return { repositoryUrl, branch };

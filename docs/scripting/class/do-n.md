@@ -11,7 +11,7 @@ Lets execution through up to N times, then blocks it until it is reset.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| N | Integer | How many times Out may run before the node stops passing execution through. |
+| N | Integer | How many times Out may run before the node stops passing execution through. Defaults to 1. |
 | Reset | Exec | Sets the count back to 0 so Out can run again. |
 
 ## Outputs

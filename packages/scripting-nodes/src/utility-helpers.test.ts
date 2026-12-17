@@ -116,6 +116,22 @@ describe("utility helper nodes", () => {
     expect(run(id, inputs).out).toEqual(expected);
   });
 
+  it.each([
+    [1000, 10, 3], [0.001, 10, -3], [1e15, 10, 15], [1, 10, 0],
+    [1024, 2, 10], [0.125, 2, -3], [2 ** 40, 2, 40],
+    [243, 3, 5], [59049, 3, 10], [1 / 27, 3, -3], [125, 5, 3], [2, 4, 0.5], [343, 7, 3],
+  ])("Logarithm of %s to base %s is exactly %s", (value, base, expected) => {
+    expect(run("math.logarithm", { value, base }).out).toBe(expected);
+  });
+
+  it.each([
+    [50, 10, 1.6989700043360187], [10, 3, 2.095903274289385], [1000.001, 10, 3.0000004342942], [7, 2, 2.807354922057604],
+  ])("Logarithm of %s to base %s, not a power of the base, is %s", (value, base, expected) => {
+    const { out } = run("math.logarithm", { value, base });
+    expect(out).toBeCloseTo(expected, 12);
+    expect(Number.isInteger(out)).toBe(false);
+  });
+
   it("Ease blends A to B by the eased Alpha", () => {
     const calls: unknown[][] = [];
     const ctx = { easeAlpha: (curve: unknown, alpha: number) => (calls.push([curve, alpha]), alpha * alpha) };

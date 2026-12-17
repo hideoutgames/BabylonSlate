@@ -169,13 +169,13 @@ export function emitExecChain(
         graphId: s.graph.id,
         nodeId: node.id,
       };
-      const wiredCases = node.pins.filter(
+      const cases = node.pins.filter(
         (pin) =>
           pin.kind === "exec" &&
           pin.direction === "out" &&
-          enumSwitchMemberNameFromPinId(pin.id) !== undefined &&
-          execSuccessorEdges(s.index, node.id, pin.id).length > 0,
+          enumSwitchMemberNameFromPinId(pin.id) !== undefined,
       );
+      const wiredCases = cases.filter((pin) => execSuccessorEdges(s.index, node.id, pin.id).length > 0);
       const defaultTargets = execSuccessorEdges(s.index, node.id, "default");
       if (wiredCases.length === 0 && defaultTargets.length === 0) {
         emitComment(s, `enum.switch ${node.id}: no exec outs`, anchor);
@@ -185,7 +185,8 @@ export function emitExecChain(
         s,
         node,
         ctx.input("value"),
-        wiredCases.map((pin) => ({
+        // A member never falls to Default, wired or not; without Default only the wired ones matter.
+        (defaultTargets.length > 0 ? cases : wiredCases).map((pin) => ({
           pinId: pin.id,
           literal: JSON.stringify(enumSwitchMemberNameFromPinId(pin.id) ?? pin.name),
         })),

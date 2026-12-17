@@ -1,6 +1,7 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Directory } from "@capacitor/filesystem";
+import { SaveGameService } from "@haptic/core";
 import { createMemoryOpfsRoot } from "./test-support/memory-opfs";
 import { WebSaveGameStorage } from "./save-game-web";
 import { MobileSaveGameStorage, type SaveGameFilesystem } from "./save-game-mobile";
@@ -100,6 +101,51 @@ describe("private OPFS saved games", () => {
   it("reports the browser persistence decision without claiming permanent storage", async () => {
     vi.stubGlobal("navigator", { storage: { persist: async () => false } });
     expect(await new WebSaveGameStorage().requestPersistence()).toBe(false);
+  });
+});
+
+describe("OPFS saved games where file handles have no createWritable (WebKit before Safari 26)", () => {
+  const slot = "save-games/project/game/player/default";
+
+  it("writes, replaces, lists and deletes saves through sync access handles", async () => {
+    const root = createMemoryOpfsRoot("", { withoutWritable: true, syncAccess: true });
+    const storage = new WebSaveGameStorage(async () => root);
+    await storage.write(key, "first");
+    await storage.write(key, "second");
+    await storage.write(`${slot}/generation-b.save`, "other");
+    const reopened = new WebSaveGameStorage(async () => root);
+    expect(await reopened.read(key)).toBe("second");
+    expect(await reopened.list(slot)).toEqual([key, `${slot}/generation-b.save`]);
+    await reopened.remove(key);
+    expect(await reopened.read(key)).toBeNull();
+    expect(await reopened.list(slot)).toEqual([`${slot}/generation-b.save`]);
+  });
+
+  it("fails Save Game as unavailable with a message where neither write method exists, and still lists and deletes", async () => {
+    vi.stubGlobal("navigator", { locks: lockManager() });
+    const root = createMemoryOpfsRoot("", { withoutWritable: true });
+    const service = new SaveGameService({
+      projectId: "project", storage: new WebSaveGameStorage(async () => root),
+      definition: { id: "definition", schemaVersion: 1, fields: [{ id: "coins", name: "coins", type: "int", defaultValue: 0 }] },
+    });
+    expect(await service.saveGame({ slot: "default" })).toEqual({ ok: false, error: {
+      code: "unavailable", message: "Could not write save-games/project/game/default/default/generation-a.save: this browser cannot replace files safely",
+    } });
+    expect(await service.listSaves()).toEqual({ ok: true, value: [] });
+    expect(await service.deleteSave({ slot: "default" })).toEqual({ ok: true });
+  });
+
+  it("fails Save Game and List Saves as unavailable with a message where the page has no OPFS", async () => {
+    vi.stubGlobal("navigator", { locks: lockManager() });
+    const service = new SaveGameService({
+      projectId: "project", storage: new WebSaveGameStorage(),
+      definition: { id: "definition", schemaVersion: 1, fields: [] },
+    });
+    const unavailable = { ok: false, error: {
+      code: "unavailable", message: "Save storage is unavailable: this browser has no origin private file system, as in a private window.",
+    } };
+    expect(await service.saveGame({ slot: "default" })).toEqual(unavailable);
+    expect(await service.listSaves()).toEqual(unavailable);
   });
 });
 

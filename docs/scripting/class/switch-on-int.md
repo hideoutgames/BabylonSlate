@@ -28,4 +28,5 @@ Runs the output whose number matches an integer value, or Default if none match.
 ## Notes
 
 - Add the integers you want to match to **Cases**. Each case gets its own output.
+- A case whose output has nothing connected does nothing: **Default** does not run for it.
 - Empty, duplicate and non-integer cases are removed.

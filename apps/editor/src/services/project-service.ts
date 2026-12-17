@@ -1,4 +1,4 @@
-import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError } from "@haptic/core";
+import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError, stripRepositoryUrlCredentials } from "@haptic/core";
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, isCodeAssetPath, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
@@ -1067,9 +1067,11 @@ export class ProjectService {
       }
       const raw = JSON.parse(await this.storage.readText(PROJECT_FILE)) as { settings?: { sourceControl?: Partial<SourceControlProjectSettings> } };
       const current = raw.settings?.sourceControl;
+      // Sign-in details typed into the address never reach project.json (the device's sign-in or token supplies them).
+      const repositoryUrl = stripRepositoryUrlCredentials(options.repositoryUrl).url;
       // Its branch is the team's default; the clone's own branch lives in its working copy, so another branch writes nothing.
-      if (!(current?.mode === "integrated" && sameRepository(current.repositoryUrl ?? "", options.repositoryUrl))) {
-        raw.settings = { ...raw.settings, sourceControl: { ...current, mode: "integrated", repositoryUrl: options.repositoryUrl, branch: options.branch } };
+      if (!(current?.mode === "integrated" && sameRepository(current.repositoryUrl ?? "", repositoryUrl))) {
+        raw.settings = { ...raw.settings, sourceControl: { ...current, mode: "integrated", repositoryUrl, branch: options.branch } };
         await this.storage.writeText(PROJECT_FILE, JSON.stringify(raw, null, 2));
       }
       // Cancel stays offered to the end: only a throw in here removes the folder.

@@ -316,6 +316,11 @@ export function animationGraphComponentOf(target: unknown): ActorComponent | nul
   return null;
 }
 
+/** A live BehaviourTreeComponent, for Get and Set Blackboard Value; anything else is null. */
+export function behaviourTreeComponentOf(target: unknown): ActorComponent | null {
+  return target instanceof ActorComponent && target.classId === "BehaviourTreeComponent" && !target.destroyed ? target : null;
+}
+
 const CAMERA_CLASS_IDS: ReadonlySet<string> = new Set(["CameraComponent"]);
 const LIGHT_CLASS_IDS: ReadonlySet<string> = new Set(["LightComponent", "AreaRectLightComponent", "HemisphericFillLightComponent", "Light2DComponent"]);
 

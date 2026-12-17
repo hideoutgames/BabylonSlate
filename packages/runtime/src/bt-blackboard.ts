@@ -139,7 +139,55 @@ export function sameBlackboard(baseline: BlackboardValues, live: BlackboardValue
   }
 }
 
-function inspectType(type: BlackboardDocument["keys"][number]["type"]): string {
+type BlackboardKeyType = BlackboardDocument["keys"][number]["type"];
+
+const isVector = (value: unknown, axes: readonly string[]): boolean =>
+  value !== null && typeof value === "object" &&
+  axes.every((axis) => typeof (value as Record<string, unknown>)[axis] === "number");
+
+/**
+ * Whether Set Blackboard Value may write `value` to a key of `type`: Bool, Int, Float, String, Enum,
+ * vector, object, Array and Map keys check the value's shape; other kinds take any value.
+ */
+export function blackboardValueFits(type: BlackboardKeyType, value: unknown): boolean {
+  switch (type.kind) {
+    case "bool":
+      return typeof value === "boolean";
+    case "int":
+      return Number.isInteger(value);
+    case "float":
+      return typeof value === "number";
+    case "string":
+    case "enumRef":
+      return typeof value === "string";
+    case "vec2":
+      return isVector(value, ["x", "y"]);
+    case "vec3":
+      return isVector(value, ["x", "y", "z"]);
+    case "objectRef":
+      return value === null || value instanceof EngineObject;
+    case "array":
+      return Array.isArray(value);
+    case "map":
+      return value instanceof Map;
+    default:
+      return true;
+  }
+}
+
+/** What a value that does not fit a key is, for the warning: `String`, `Float`, `Actor`. */
+export function blackboardValueTypeName(value: unknown): string {
+  if (typeof value === "boolean") return "Bool";
+  if (typeof value === "number") return Number.isInteger(value) ? "Int" : "Float";
+  if (typeof value === "string") return "String";
+  if (Array.isArray(value)) return "Array";
+  if (value instanceof Map) return "Map";
+  if (value instanceof EngineObject) return value.classId;
+  if (value === null || value === undefined) return "None";
+  return "Structure";
+}
+
+function inspectType(type: BlackboardKeyType): string {
   switch (type.kind) {
     case "array":
       return `array:${inspectType(type.element)}`;

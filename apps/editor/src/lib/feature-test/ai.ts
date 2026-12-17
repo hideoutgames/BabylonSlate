@@ -69,6 +69,7 @@ const FEATURE_TEST_AI_NAMES = {
   groundedDecorator: "FT_AIGroundedDecorator",
   trackService: "FT_AITrackService",
   patrolSequence: "FT_AIPatrolSequence",
+  sentryBrain: "FT_AISentryBrain",
 } as const;
 
 const NAMES = FEATURE_TEST_AI_NAMES;
@@ -124,6 +125,9 @@ const NAV_RECAST = {
   walkableRadius: 0.3,
 };
 
+/** What the sentry's Class graph writes to its tree's Reaction Time key at Begin Play (the Blackboard default is 0.5). */
+const SENTRY_REACTION_TIME = 0.25;
+
 /** Mannequin clips tried, in order, for the sentry's Play Animation task. */
 const SENTRY_CLIPS = ["emote-no", "emote-yes", "interact-right"];
 
@@ -132,6 +136,8 @@ interface AiRefs {
   alertBlackboard: string;
   patrolTree: string;
   sentryTree: string;
+  /** The sentry's Actor Class, which feeds its tree's Blackboard. */
+  sentryBrain: string;
 }
 
 interface AiClassIds {
@@ -168,7 +174,9 @@ export async function buildFeatureTestAi(ctx: FeatureTestContext): Promise<void>
   assertValidTree(sentry, alertBoard);
   const sentryTree = await saveDocumentAsset(ctx, "BehaviourTree", NAMES.sentryTree, sentry);
 
-  refsByContext.set(ctx, { guardBlackboard, alertBlackboard, patrolTree, sentryTree });
+  const sentryBrain = await saveSentryBrainClass(ctx);
+
+  refsByContext.set(ctx, { guardBlackboard, alertBlackboard, patrolTree, sentryTree, sentryBrain });
 }
 
 /**
@@ -308,7 +316,7 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
         treeGuid: refs.sentryTree,
         blackboardGuid: refs.alertBlackboard,
       }),
-    ]),
+    ], { classId: refs.sentryBrain }),
   );
 
   // Editor viewport overlay of the baked navmesh chunk (no Play cost).
@@ -614,6 +622,36 @@ function sentryTreeDocument(
 
 // ---------------------------------------------------------------------------
 // BT Classes (class ids are file stems; graphs validate like Play)
+
+/**
+ * The sentry's Actor Class: at Begin Play it sets its own tree's Reaction Time key with Set Blackboard Value
+ * before the tree's first tick, then asserts that Get Blackboard Value finds the key and reads the new value.
+ */
+async function saveSentryBrainClass(ctx: FeatureTestContext): Promise<string> {
+  const graph = classGraph({
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("brain", "component.getNamed", 0, 200, { componentClassId: "BehaviourTreeComponent", implicitSelf: true }),
+      gNode("set-reaction", "bt.component.setBlackboardValue", 300, 0, {
+        "default:key": KEY.reactionTime,
+        "default:value": SENTRY_REACTION_TIME,
+      }),
+      gNode("get-reaction", "bt.component.getBlackboardValue", 300, 260, { "default:key": KEY.reactionTime }),
+      gNode("same-reaction", "math.equals", 560, 320, { "default:b": SENTRY_REACTION_TIME }),
+      gNode("check-found", "debug.assert", 600, 0, { "default:message": "Get Blackboard Value did not find Reaction Time" }),
+      gNode("check-value", "debug.assert", 880, 0, { "default:message": "Set Blackboard Value did not set Reaction Time" }),
+    ],
+    edges: [
+      ...gChain("begin", "set-reaction", "check-found", "check-value"),
+      gWire("brain", "out", "set-reaction", "target"),
+      gWire("brain", "out", "get-reaction", "target"),
+      gWire("get-reaction", "found", "check-found", "condition"),
+      gWire("get-reaction", "value", "same-reaction", "a"),
+      gWire("same-reaction", "out", "check-value", "condition"),
+    ],
+  });
+  return (await ctx.saveClass({ folder: FOLDER, name: NAMES.sentryBrain, parentClass: "Actor", graph })).classId;
+}
 
 async function saveBtClasses(ctx: FeatureTestContext): Promise<AiClassIds> {
   const save = async (name: string, parentClass: string, graph: ReturnType<typeof classGraph>) =>

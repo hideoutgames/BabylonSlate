@@ -1,19 +1,23 @@
+import { optionNames } from "./scene-layer-layout-script";
 import {
   ACTOR_TAGS_PROPERTY,
   EULER_SCRATCH,
   eulerToQuatScratch,
   normalizeQuatScratch,
   normalizeTagContainer,
+  quatToRotator,
   normalizeOverlayVisibility,
   OVERLAY_VISIBILITY_STATES,
   overlayVisibilityFromVisible,
   rotatorToQuat,
+  type RotatorObject,
   type TagContainer,
   type Transform,
+  type Vec3,
 } from "@haptic/core";
-import { Actor, ActorComponent, EngineObject, writeObservedPosition, writeObservedRotation } from "@haptic/object-model";
+import { Actor, ActorComponent, EngineObject, writeObservedPosition, writeObservedRotation, writeObservedScale } from "@haptic/object-model";
 import {
-  actorChainWorldTransform, actorParentGuid, copyTransform, inverseQuaternionInto,
+  actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto,
 } from "./actor-world-transform";
 import type { HostContextMembers } from "./script-context-types";
 import { asActor, asActorComponent, finiteRotator, finiteVector, transformTarget } from "./script-host-helpers";
@@ -30,6 +34,8 @@ type ObjectMemberKey =
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ"
   | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
+  | "getActorWorldLocation" | "setActorWorldLocation" | "getActorWorldRotation" | "setActorWorldRotation"
+  | "getActorWorldScale" | "setActorWorldScale"
   | "teleportActor" | "getActorTags" | "setActorTags"
   | "getObjectClass" | "classIsChildOf" | "getDisplayName";
 
@@ -68,6 +74,8 @@ function withDescendants(component: ActorComponent): ActorComponent[] {
  */
 export function createObjectMembers(services: ScriptHostServices): Pick<HostContextMembers, ObjectMemberKey> {
   const findActor = (guid: string) => services.findActor?.(guid);
+  // Set Element Visibility names it does not know, each reported once.
+  const unknownVisibilities = new Set<string>();
   const worldOf = (actor: Actor): Transform | null => actorChainWorldTransform(actor, findActor);
   /** The rotation of the frame an actor's transform is relative to: its parent actor's world rotation. */
   const parentRotation = (actor: Actor) => {
@@ -133,6 +141,28 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
     services.teleportActor?.(target);
   };
+  /**
+   * An actor's world pose: its own (script) pose without a parent, else composed through its ancestors. Null for a
+   * missing or destroyed actor or a parent cycle.
+   */
+  const worldPose = (actor: unknown): Transform | null => {
+    const target = asActor(actor);
+    if (!target || target.destroyed) return null;
+    return actorParentGuid(target) === null ? target.scriptTransform : worldOf(target);
+  };
+  /** Writes one channel of the parent-relative pose that puts `actor` at a world pose differing from its own only there. */
+  const setWorldChannel = (actor: unknown, channel: "position" | "rotation" | "scale", value: Vec3 | Transform["rotation"]): void => {
+    const target = transformTarget(actor);
+    const current = target && worldPose(target);
+    if (!target || !current) return;
+    const local = actorLocalPoseForWorld(target, { ...copyTransform(current), [channel]: value }, findActor);
+    if (!local) return;
+    const v = local[channel] as Record<"x" | "y" | "z" | "w", number>;
+    if (channel === "position") writeObservedPosition(target.transform, v.x, v.y, v.z);
+    else if (channel === "scale") writeObservedScale(target.transform, v.x, v.y, v.z);
+    else writeObservedRotation(target.transform, v.x, v.y, v.z, v.w);
+    services.teleportActor?.(target);
+  };
   return {
     // On a Scene Layer element the Boolean nodes read and write its Visibility: hidden is Collapsed, shown Visible.
     setActorHidden: (actor, hidden) => {
@@ -166,6 +196,10 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     },
     setElementVisibility: (target, value) => {
       const element = asActor(target) ?? asActorComponent(target);
+      if (typeof value === "string" && value !== "" && !(OVERLAY_VISIBILITY_STATES as readonly string[]).includes(value) && !unknownVisibilities.has(value)) {
+        unknownVisibilities.add(value);
+        services.log("warning", "Script", `Set Element Visibility does not know "${value}", so it changes nothing. Use ${optionNames(OVERLAY_VISIBILITY_STATES)}.`);
+      }
       if (!element || element.destroyed || !hasLayerVisibility(element) || !(OVERLAY_VISIBILITY_STATES as readonly unknown[]).includes(value)) return;
       writeLayerVisibility(element, normalizeOverlayVisibility(value));
     },
@@ -211,6 +245,31 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       if (rotator) addActorWorldRotationPYR(actor, rotator.pitch, rotator.yaw, rotator.roll);
     },
     addActorWorldRotationPYR,
+    getActorWorldLocation: (actor): Vec3 => {
+      const position = worldPose(actor)?.position;
+      return position ? { x: position.x, y: position.y, z: position.z } : { x: 0, y: 0, z: 0 };
+    },
+    setActorWorldLocation: (actor, location) => {
+      const position = finiteVector(location, 0);
+      if (position) setWorldChannel(actor, "position", position);
+    },
+    getActorWorldRotation: (actor): RotatorObject => {
+      const rotation = worldPose(actor)?.rotation;
+      return rotation ? quatToRotator(rotation) : { pitch: 0, yaw: 0, roll: 0 };
+    },
+    setActorWorldRotation: (actor, rotation) => {
+      const rotator = finiteRotator(rotation);
+      if (rotator) setWorldChannel(actor, "rotation", rotatorToQuat(rotator));
+    },
+    // With a parent whose scale is not uniform and a turned actor, the world scale is the nearest pose's (the basis is sheared).
+    getActorWorldScale: (actor): Vec3 => {
+      const scale = worldPose(actor)?.scale;
+      return scale ? { x: scale.x, y: scale.y, z: scale.z } : { x: 1, y: 1, z: 1 };
+    },
+    setActorWorldScale: (actor, scale) => {
+      const next = finiteVector(scale, 1);
+      if (next) setWorldChannel(actor, "scale", next);
+    },
     teleportActor: (actor, location, rotation, resetVelocity) => {
       const target = transformTarget(actor);
       const position = finiteVector(location, 0);

@@ -13,7 +13,7 @@ Builds a colour from red, green, blue and alpha values.
 | R | Float |  |
 | G | Float |  |
 | B | Float |  |
-| A | Float | Opacity. When not connected it is 0, which is fully transparent. |
+| A | Float | Opacity. Defaults to 1, fully opaque; 0 is fully transparent. |
 
 ## Outputs
 

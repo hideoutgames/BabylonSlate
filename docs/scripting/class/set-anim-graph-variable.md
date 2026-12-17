@@ -24,4 +24,5 @@ Sets a variable on an Animation Graph component.
 ## Notes
 
 - Transition rules and the Animation Object graph read the new value the next time the graph updates.
-- Does nothing if the target is invalid. Only available in Actor class graphs.
+- An empty **Name** sets nothing and shows a warning in **Compiler Results**.
+- Does nothing if the target is invalid. Available in Actor class graphs and in Scene and Scene Layer scripts.

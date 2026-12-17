@@ -71,10 +71,10 @@ const S = {
   mod: op((a, b) => `${b} === 0 ? 0 : ${a} % ${b}`),
   // Negate: `(-(v))`, and `-v.x` per vector component.
   neg: op((a) => `-${a}`),
-  // Power: 0 when the result is not finite (`__math_pow`).
+  // Power: 0 with no real result, Infinity when too large (`__math_pow`).
   pow: (e: Emitter, b: string, x: string) => {
     const p = e.local(`Math.pow(${b}, ${x})`, [b, x]);
-    return e.local(`Number.isFinite(${p}) ? ${p} : 0`, [p]);
+    return e.local(`Number.isNaN(${p}) || (${b} === 0 && ${x} < 0) ? 0 : ${p}`, [p, b, x]);
   },
   sqrt: op((v) => `${v} > 0 ? Math.sqrt(${v}) : 0`),
   abs: op((v) => `Math.abs(${v})`),
@@ -88,7 +88,12 @@ const S = {
   sign: op((v) => `Math.sign(${v})`),
   exp: op((v) => `Math.exp(${v})`),
   ln: op((v) => `${v} > 0 ? Math.log(${v}) : 0`),
-  log: op((v, b) => `${v} > 0 && ${b} > 0 && ${b} !== 1 ? Math.log(${v}) / Math.log(${b}) : 0`),
+  // Logarithm: exact for an exact power of the base (`__util_logBase`).
+  log: (e: Emitter, v: string, b: string) => {
+    const r = e.local(`${v} > 0 && ${b} > 0 && ${b} !== 1 ? (${b} === 10 ? Math.log10(${v}) : ${b} === 2 ? Math.log2(${v}) : Math.log(${v}) / Math.log(${b})) : 0`, [v, b]);
+    const k = e.local(`Math.round(${r})`, [r]);
+    return e.local(`${k} !== ${r} && Math.abs(${r} - ${k}) < 1e-9 && Math.pow(${b}, ${k}) === ${v} ? ${k} : ${r}`, [k, r, b, v]);
+  },
   frac: op((v) => `${v} - Math.floor(${v})`),
   wrap: op((v, lo, hi) => `${hi} > ${lo} ? ${lo} + (((${v} - ${lo}) % (${hi} - ${lo})) + (${hi} - ${lo})) % (${hi} - ${lo}) : ${lo}`),
   sin: op((v) => `Math.sin(${v})`),

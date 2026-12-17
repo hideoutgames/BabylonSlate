@@ -8,7 +8,7 @@ import type { ScriptHostServices } from "./script-host-services";
 interface CameraHostDeps {
   world(): World;
   layers: Pick<SceneLayers, "setCamera">;
-  camera: Pick<RuntimeCamera, "cameraActor" | "cameraComponent">;
+  camera: Pick<RuntimeCamera, "cameraActor" | "cameraComponent" | "projectWorldToScreen" | "deprojectScreenToWorld">;
   /** The main Scene's Layer Camera Width × Height. */
   sceneCameraBounds(): { width: number; height: number };
   /** The running frame's pose time (`TickPipeline.framePoseTimeMs`). */
@@ -22,7 +22,8 @@ interface CameraHostDeps {
  * Layer instance's camera or the main Scene's.
  */
 export function createCameraHostBindings(deps: CameraHostDeps): Pick<ScriptHostServices,
-  "setLayerCamera" | "getSceneCameraManager" | "getMainSceneCamera" | "getCameraActor" | "getCameraComponent"> {
+  "setLayerCamera" | "getSceneCameraManager" | "getMainSceneCamera" | "getCameraActor" | "getCameraComponent" |
+  "projectWorldToScreen" | "deprojectScreenToWorld"> {
   return {
     setLayerCamera: (camera, changes) => {
       if (camera.destroyed) return;
@@ -41,5 +42,7 @@ export function createCameraHostBindings(deps: CameraHostDeps): Pick<ScriptHostS
     getMainSceneCamera: () => deps.world().currentScene?.camera ?? null,
     getCameraActor: () => deps.camera.cameraActor(),
     getCameraComponent: () => deps.camera.cameraComponent(),
+    projectWorldToScreen: (worldLocation) => deps.camera.projectWorldToScreen(worldLocation),
+    deprojectScreenToWorld: (screenPosition) => deps.camera.deprojectScreenToWorld(screenPosition),
   };
 }

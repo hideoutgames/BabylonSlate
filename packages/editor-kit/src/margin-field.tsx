@@ -7,6 +7,7 @@ import { NumericDragField } from "./numeric-drag-field";
 import { stripNumberUnit } from "./number-units";
 import { MIXED_VALUES_MARK } from "./numeric-expression";
 import { SelectAllInput } from "./select-all-input";
+import { useDraftFlush } from "./text-draft";
 import {
   applyMarginEntry,
   clampMargin,
@@ -115,6 +116,13 @@ export function MarginField({
     onCommit?.(next);
     return true;
   };
+  // Save All applies four sides still being typed as leaving the field does; a rejected entry gets its value back.
+  useDraftFlush(() => {
+    if (finishedRef.current || draft === null) return false;
+    const applied = submit(draft);
+    setDraft(null);
+    return applied;
+  });
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {

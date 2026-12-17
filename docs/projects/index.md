@@ -52,6 +52,8 @@ A message then says what happened, such as **Project backup saved.** or, after a
 
 You can also turn a backup into a template: choose **Add Template** in the template list and pick the ZIP (up to 50 MB). New projects can then start from it.
 
+An imported project, a template you add and a project made from a template leave out any Git repository data the ZIP or folder holds (every `.git` folder, with its history and remote settings), and start with [Source Control](source-control.md) **Off**. `.gitignore` and `.gitattributes` are kept. To share the copy through Git, publish it or clone it instead.
+
 ## In this section
 
 - [Where Projects Live](storage.md): default storage on each platform, your own folders and reconnecting.

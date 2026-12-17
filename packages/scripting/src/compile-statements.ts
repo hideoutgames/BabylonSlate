@@ -4,7 +4,7 @@ import type { CodegenContext, NodeDefinition } from "./node-registry";
 import { jsIdent } from "./compile-events";
 import { deadReference, pooledDefaultValueLiteral, reportDeadReference, subjectPinsOf } from "./compile-pin-values";
 import { accessLocation, cowShared, emitBody, emptyMapSentinel, poolFrozenConstant, traceProbe, type CodegenState } from "./compile-codegen-state";
-import { inputExpression, makeCtx, tracedRead } from "./compile-expressions";
+import { emptySubjectOutput, inputExpression, makeCtx, tracedRead } from "./compile-expressions";
 
 /** An exec node runs: the followed instance records it, and a breakpoint on it stops the session. */
 export function emitExecProbes(s: CodegenState, nodeId: string): void {
@@ -18,7 +18,7 @@ export function emitExecProbes(s: CodegenState, nodeId: string): void {
 /**
  * Evaluates a statement node's subject inputs once and logs each null one. The
  * node's statements run only when none is null; otherwise its data outputs read
- * their defaults. Returns the context for the node's codegen and, for a node
+ * their declared `emptySubjectOutputs`, else their defaults. Returns the context for the node's codegen and, for a node
  * with subjects, the condition under which it runs.
  */
 export function emitStatementNode(
@@ -68,7 +68,7 @@ export function emitStatementNode(
   }
   const resets = node.pins
     .filter((pin) => pin.kind === "data" && pin.direction === "out" && s.outputDecls.has(ctx.output(pin.id)))
-    .map((pin) => `    ${ctx.output(pin.id)} = ${pooledDefault(s, pin.type)};`);
+    .map((pin) => `    ${ctx.output(pin.id)} = ${emptySubjectOutput(s, node, pin)};`);
   if (resets.length > 0) {
     emitBody(s, "  } else {", anchor);
     for (const reset of resets) emitBody(s, reset, anchor);

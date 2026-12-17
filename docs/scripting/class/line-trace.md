@@ -16,6 +16,7 @@ Casts a ray from a start point to an end point and reports the first thing it hi
 | Channel | CollisionChannel | Limits what the trace can hit: All, Static, Dynamic, Character, Solid (ignores triggers) or Triggers (only triggers). Defaults to All. |
 | Draw Debug | Boolean | On by default. Draws the trace for one frame, red for a miss and green for a hit. |
 | Actors To Ignore | Array of Actor Reference | Actors whose colliders are skipped, so they cannot block the trace. |
+| Ignore Self | Boolean | On by default. The trace passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs
 
@@ -32,4 +33,6 @@ Casts a ray from a start point to an end point and reports the first thing it hi
 ## Notes
 
 - A miss reports Hit as false, zero for Location, Normal and Distance, and an empty Actor.
+- With **Ignore Self** off, a trace that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.
+- From [**Event Begin Play**](event-begin-play.md) the trace already finds every collider placed in the scene.
 - Debug lines are not drawn in release exports.

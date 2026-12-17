@@ -9,6 +9,7 @@ import {
 } from "@haptic/ui/components/dialog";
 import { popupMenuFrame } from "./catalog-menu";
 import { useCloseOnDocumentationOpened } from "./documentation";
+import { stopPlainKeyPropagation } from "./field-keys";
 import { SearchInput } from "./search-input";
 import {
   POPUP_PICKER_ATTRIBUTE,
@@ -239,9 +240,10 @@ export function CatalogDialog({
           )}
           onKeyDown={(event) => {
             // Keep Escape free so the CatalogDialog can dismiss; block other
-            // keystrokes from leaking into the graph behind the modal.
+            // keystrokes from leaking into the graph behind the modal. Ctrl/Cmd
+            // chords go on, so Save All's keeps the browser's Save Page closed.
             if (event.key === "Escape") return;
-            event.stopPropagation();
+            stopPlainKeyPropagation(event);
           }}
           onKeyUp={(event) => {
             if (event.key === "Escape") return;

@@ -40,6 +40,8 @@ interface OwnerAdmissionHost {
   activateScriptState(owner: EngineObject): void;
   /** The owner's creation has run (or a checkpoint restored it): it may now join per-step script work (Event Physics Tick). */
   ownerCreated?(owner: EngineObject): void;
+  /** Right before an actor's Begin Play: its physics body is created if no physics pass has made it yet. */
+  prepareActorCreation?(actor: Actor): void;
   reportError(error: unknown): void;
 }
 
@@ -164,7 +166,10 @@ export class OwnerAdmission {
     }
     this.run(owner, () => {
       // Spawned before a SceneSubsystem existed: it hears about it now.
-      if (owner instanceof Actor) this.host.world().notifyActorEnteringPlay(owner);
+      if (owner instanceof Actor) {
+        this.host.world().notifyActorEnteringPlay(owner);
+        if (!owner.destroyed) this.host.prepareActorCreation?.(owner);
+      }
       this.created.add(owner);
       this.guard(create);
       // After Begin Play: the first Event Physics Tick never runs ahead of it.

@@ -17,3 +17,7 @@ Converts an Integer to its text form, such as 42.
 | Pin | Type |
 | --- | --- |
 | Out | String |
+
+## Notes
+
+- The whole number shows in full, however large.

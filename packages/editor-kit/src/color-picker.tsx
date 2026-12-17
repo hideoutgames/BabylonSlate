@@ -8,6 +8,7 @@ import { Separator } from "@haptic/ui/components/separator";
 import { Slider } from "@haptic/ui/components/slider";
 import { cn } from "@haptic/ui/lib/utils";
 import { popupMenuFrame } from "./catalog-menu";
+import { stopPlainKeyPropagation } from "./field-keys";
 import { colorToHex, parseHexColor, type ColorValue } from "./color-hex";
 import { useTouchUi } from "./touch-ui";
 import { SelectAllInput } from "./select-all-input";
@@ -206,7 +207,7 @@ export function ColorPicker({
         data-popup-picker=""
         data-testid={`${testId}-dialog`}
         onPointerDown={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}>
+        onKeyDown={stopPlainKeyPropagation}>
         <div className="shrink-0 px-3 pt-3 pb-2">
           <DialogTitle className="text-sm">Select Color</DialogTitle>
         </div>

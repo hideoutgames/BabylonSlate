@@ -24,3 +24,4 @@ Returns a copy of an array cut or extended to a size.
 ## Notes
 
 - New items take the item type's default value, such as 0 or an empty string.
+- **Size** is at most 100000: a larger Size gives 100000 items, and a Size below 0 empties the Array.

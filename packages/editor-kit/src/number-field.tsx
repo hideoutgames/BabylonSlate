@@ -15,6 +15,7 @@ import { parseNumberInput } from "./parse-number-input";
 import { evaluateNumericExpression } from "./numeric-expression";
 import { SelectAllInput } from "./select-all-input";
 import { stripNumberUnit, withNumberUnit } from "./number-units";
+import { useDraftFlush } from "./text-draft";
 
 export interface NumberFieldProps extends Omit<
   ComponentProps<typeof Input>,
@@ -127,6 +128,13 @@ export function NumberField({
     return next;
   };
   useImperativeHandle(finishRef, () => finishDraft);
+  // Save All finishes a value still being typed as leaving the field does: an out-of-range one is clamped and
+  // applied, one that does not parse is restored.
+  useDraftFlush(() => {
+    if (draft === null) return false;
+    const next = finishDraft();
+    return next !== undefined && next !== value;
+  });
 
   return (
     <div

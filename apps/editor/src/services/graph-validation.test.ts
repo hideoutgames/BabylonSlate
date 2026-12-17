@@ -3098,6 +3098,77 @@ describe("scriptPaletteNodes", () => {
     });
   });
 
+  it.each([
+    ["enum.toInt", "Team To Int", "in"],
+    ["enum.fromInt", "Int To Team", "out"],
+    ["enum.fromString", "String To Team", "out"],
+    ["enum.forEach", "For Each Team", "value"],
+  ])("injects a typed %s row named %s whose %s pin is the Enum", (typeId, title, pinId) => {
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Actor",
+      enums: [{ guid: "enum-team", name: "Team", members: [{ name: "Red", value: 1 }] }],
+    });
+    const row = nodes.find((node) => node.id === `${typeId}:enum-team`);
+    expect(row?.title).toBe(title);
+    expect(row?.defaultData).toMatchObject({ enumGuid: "enum-team", members: [{ name: "Red", value: 1 }], title });
+    expect(row?.pins?.find((pin) => pin.id === pinId)?.type).toEqual({ kind: "enumRef", guid: "enum-team" });
+  });
+
+  it("injects Get Team Count and a typed Set Stats Members row, and no untyped Set Structure Members", () => {
+    const nodes = scriptPaletteNodes(registry, {
+      parentClass: "Actor",
+      enums: [{ guid: "enum-team", name: "Team", members: [{ name: "Red", value: 1 }] }],
+      structures: [{ guid: "struct-stats", name: "Stats", fields: [{ id: "health", name: "Health", typeId: "int" }] }],
+    });
+    expect(nodes.find((node) => node.id === "enum.count:enum-team")?.title).toBe("Get Team Count");
+    expect(nodes.some((node) => node.id === "struct.setMembers")).toBe(false);
+    const set = nodes.find((node) => node.id === "struct.setMembers:struct-stats");
+    expect(set?.title).toBe("Set Stats Members");
+    expect(set?.pins?.map((pin) => pin.id)).toEqual(["in", "Health", "out"]);
+  });
+
+  it.each([
+    ["enum.toInt", "Team To Int"],
+    ["enum.fromInt", "Int To Team"],
+    ["enum.fromString", "String To Team"],
+    ["enum.count", "Get Team Count"],
+    ["enum.forEach", "For Each Team"],
+  ])("refreshes a saved %s node's members and title from its Enum", (typeId, title) => {
+    const graph: SerializedGraph = {
+      nodes: [{
+        id: "node",
+        type: typeId,
+        position: { x: 0, y: 0 },
+        data: { enumGuid: "enum-team", members: [{ name: "Red", value: 1 }], title: "Stale" },
+      }],
+      edges: [],
+    };
+    const members = [{ name: "Crimson", value: 1 }, { name: "Blue", value: 2 }];
+    const hydrated = hydrateSerializedGraphForEditor(graph, registry, { enums: { "enum-team": { name: "Team", members } } });
+    expect(hydrated.nodes[0]?.data.members).toEqual(members);
+    expect(hydrated.nodes[0]?.data.title).toBe(title);
+  });
+
+  it("rebuilds a Set Structure Members node's field pins from its Structure", () => {
+    const graph: SerializedGraph = {
+      nodes: [{
+        id: "set",
+        type: "struct.setMembers",
+        position: { x: 0, y: 0 },
+        data: { structGuid: "struct-stats", fields: [{ name: "Health", typeId: "int" }], title: "Set Stats Members" },
+      }],
+      edges: [],
+    };
+    const hydrated = hydrateSerializedGraphForEditor(graph, registry, {
+      structs: { "struct-stats": { name: "Hero Stats", fields: [
+        { id: "armor", name: "Armor", typeId: "float" },
+        { id: "label", name: "Label", typeId: "string" },
+      ] } },
+    });
+    expect(hydrated.nodes[0]?.data.title).toBe("Set Hero Stats Members");
+    expect((hydrated.nodes[0]?.data.__pins as Array<{ id: string }>).map((pin) => pin.id)).toEqual(["in", "Armor", "Label", "out"]);
+  });
+
   it("passes typeClassId onto Get/Set palette rows", () => {
     const nodes = scriptPaletteNodes(registry, {
       parentClass: "Actor",

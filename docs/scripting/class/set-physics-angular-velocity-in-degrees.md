@@ -24,4 +24,5 @@ Sets how fast an actor's Rigid Body spins.
 ## Notes
 
 - Only a Rigid Body whose motion type is Dynamic spins by its angular velocity.
+- On a Static or Kinematic Rigid Body the node does nothing, and the first time it runs on each actor Play warns once, naming the node and the actor, in the **Output Log** and the **Preview Session Report**. A Kinematic body moves only where its location is set.
 - In a 2D project only the Z value turns the body.

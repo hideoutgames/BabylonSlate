@@ -27,7 +27,7 @@ The range nodes, such as [Random Float In Range](class/random-float-in-range.md)
 1. Drag from the range's pin and add **Break** for its range type, such as **Break Float Range**.
 2. Connect the Break node's **Min** to the range node's **Min**, and its **Max** to the range node's **Max**.
 
-A range node swaps a **Min** above **Max**, axis by axis for vectors and rotators, the same way the **Inspector** does. [Map Float Range](class/map-float-range.md) takes two pairs: **In Min** and **In Max**, and **Out Min** and **Out Max**.
+The Random, Clamp and Is In Range nodes swap a **Min** above **Max**, axis by axis for vectors and rotators, the same way the **Inspector** does. [Lerp Float Range](class/lerp-float-range.md) and [Map Float Range](class/map-float-range.md) run in either direction instead: **Min** is always the start and **Max** the end, so a range can go downwards. Map Float Range takes two pairs: **In Min** and **In Max**, and **Out Min** and **Out Max**.
 
 ## Edit ranges in the Inspector
 

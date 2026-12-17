@@ -357,7 +357,8 @@ describe("physics nodes", () => {
       { x: 0, y: 10, z: 0 },
       { x: 0, y: -1, z: 0 },
       expect.anything(),
-      { drawDebug: drawDebug ?? true, actorsToIgnore: [] },
+      // Ignore Self is on by default.
+      { drawDebug: drawDebug ?? true, actorsToIgnore: [], ignoreSelf: true },
     ]]);
   });
 
@@ -420,9 +421,9 @@ describe("physics nodes", () => {
     const zero = { x: 0, y: 0, z: 0 };
     expect(calls.filter(([name]) => name !== "rotatorToQuat")).toEqual([
       ["shapeSweep", { kind: "box", halfExtents: { x: 50, y: 50, z: 50 } }, { position: zero, rotation: quat },
-        { position: { x: 5, y: 0, z: 0 }, rotation: quat }, "", []],
+        { position: { x: 5, y: 0, z: 0 }, rotation: quat }, "", [], true],
       ["multiTrace", null, { position: zero, rotation: { x: 0, y: 0, z: 0, w: 1 } },
-        { position: { x: 9, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }, "Static", []],
+        { position: { x: 9, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }, "Static", [], true],
     ]);
     // Orientation is read once for both ends of the sweep.
     expect(calls.filter(([name]) => name === "rotatorToQuat")).toEqual([["rotatorToQuat", { pitch: 0, yaw: 90, roll: 0 }]]);

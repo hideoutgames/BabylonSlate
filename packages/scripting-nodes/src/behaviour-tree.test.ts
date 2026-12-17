@@ -74,3 +74,72 @@ describe("behaviour-tree nodes", () => {
     ).toBe(true);
   });
 });
+
+describe("Get and Set Blackboard Value validation", () => {
+  it("warns when Get or Set Blackboard Value has no Key typed or wired", async () => {
+    const { createDefaultNodeRegistry } = await import("./index");
+    const { validateGraphs } = await import("@haptic/scripting");
+    const registry = createDefaultNodeRegistry();
+    const node = (id: string, typeId: string, properties: Record<string, unknown> = {}) =>
+      ({ id, typeId, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties), properties });
+    const graph = {
+      id: "event-graph",
+      kind: "event" as const,
+      nodes: [
+        node("begin", "flow.event.beginPlay"),
+        node("set", "bt.component.setBlackboardValue", { "default:key": " " }),
+        node("named", "bt.component.setBlackboardValue", { "default:key": "alert" }),
+        node("read", "bt.component.getBlackboardValue"),
+        node("print", "debug.printString"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "set", targetPinId: "execIn" },
+        { id: "e2", sourceNodeId: "set", sourcePinId: "execOut", targetNodeId: "named", targetPinId: "execIn" },
+        { id: "e3", sourceNodeId: "named", sourcePinId: "execOut", targetNodeId: "print", targetPinId: "execIn" },
+        { id: "e4", sourceNodeId: "read", sourcePinId: "value", targetNodeId: "print", targetPinId: "inString" },
+      ],
+    };
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "bt.blackboard_value_key")
+      .map((entry) => [entry.severity, entry.nodeId, entry.pinId, entry.message]))
+      .toEqual([
+        ["warning", "set", "key", "Set Blackboard Value has no Key, so it sets nothing. Type the name of a key of the tree's Blackboard."],
+        ["warning", "read", "key", "Get Blackboard Value has no Key, so it reads nothing. Type the name of a key of the tree's Blackboard."],
+      ]);
+  });
+});
+
+describe("Get Blackboard Value typing", () => {
+  it.each([
+    ["only Found wired", [["read", "found", "branch", "condition"]]],
+    ["Value wired into a Float input", [["read", "value", "add", "a"], ["add", "out", "set", "value"]]],
+  ] as const)("validates without errors with %s", async (_case, wires) => {
+    const { createDefaultNodeRegistry } = await import("./index");
+    const { validateGraphs } = await import("@haptic/scripting");
+    const registry = createDefaultNodeRegistry();
+    const node = (id: string, typeId: string, properties: Record<string, unknown> = {}) =>
+      ({ id, typeId, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties), properties });
+    const graph = {
+      id: "event-graph",
+      kind: "event" as const,
+      nodes: [
+        node("begin", "flow.event.beginPlay"),
+        node("brain", "component.getNamed", { componentClassId: "BehaviourTreeComponent", implicitSelf: true }),
+        node("read", "bt.component.getBlackboardValue", { "default:key": "speed" }),
+        node("add", "math.add", { aType: "float", bType: "float", "default:b": 1 }),
+        node("branch", "flow.branch"),
+        node("set", "bt.component.setBlackboardValue", { "default:key": "speed" }),
+      ],
+      edges: [
+        { id: "x1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "branch", targetPinId: "execIn" },
+        { id: "x2", sourceNodeId: "branch", sourcePinId: "true", targetNodeId: "set", targetPinId: "execIn" },
+        { id: "x3", sourceNodeId: "brain", sourcePinId: "out", targetNodeId: "read", targetPinId: "target" },
+        { id: "x4", sourceNodeId: "brain", sourcePinId: "out", targetNodeId: "set", targetPinId: "target" },
+        ...wires.map(([source, sourcePin, target, targetPin], index) =>
+          ({ id: `w${index}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin })),
+      ],
+    };
+    const errors = validateGraphs([graph], { assetGuid: "a" }, { registry }).filter((entry) => entry.severity === "error");
+    expect(errors.map((entry) => entry.message)).toEqual([]);
+  });
+});
