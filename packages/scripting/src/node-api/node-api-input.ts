@@ -190,37 +190,37 @@ function input(fn: Omit<NodeApiFunction, "id" | "namespace" | "fields" | "async"
 
 export const NODE_API_INPUT: readonly NodeApiFunction[] = [
   input({
-    title: "Bind Input Action", name: "bindAction", params: [reference("action"), handlers], returns: "() => void",
+    title: "Bind Input Action", name: "bindAction", graphNodes: ["input.actionEvent"], params: [reference("action"), handlers], returns: "() => void",
     description: "Runs started, held and released on this object as Event Input Action does; returns the function that unbinds them.",
     source: phaseBindSource("bindAction", "action"), hiddenParams: 1, passesScope: true,
     declaration: "bindAction(action: HapticInputReference, handlers: HapticInputPhaseHandlers<boolean>): () => void;",
   }),
   input({
-    title: "Bind Input Axis", name: "bindAxis", params: [reference("axis"), handlers], returns: "() => void",
+    title: "Bind Input Axis", name: "bindAxis", graphNodes: ["input.axisEvent"], params: [reference("axis"), handlers], returns: "() => void",
     description: "Runs started, held and released on this object as Event Input Axis does; returns the function that unbinds them.",
     source: phaseBindSource("bindAxis", "axis"), hiddenParams: 1, passesScope: true,
     declaration: "bindAxis<TValue extends number | HapticVector2 = number | HapticVector2>(axis: HapticInputReference, handlers: HapticInputPhaseHandlers<TValue>): () => void;",
   }),
   input({
-    title: "Bind Any Key", name: "bindAnyKey", params: [handler], returns: "() => void",
+    title: "Bind Any Key", name: "bindAnyKey", graphNodes: ["input.onAnyKeyPressed"], params: [handler], returns: "() => void",
     description: "Runs on this object for every key newly pressed, as Event On Any Key Pressed does; returns the function that unbinds it.",
     source: ANY_KEY_SOURCE, hiddenParams: 1, passesScope: true,
     declaration: "bindAnyKey(handler: (input: { key: HapticKey }) => void | Promise<void>): () => void;",
   }),
   input({
-    title: "Bind Gamepad Connected", name: "bindGamepadConnected", params: [handler], returns: "() => void",
+    title: "Bind Gamepad Connected", name: "bindGamepadConnected", graphNodes: ["input.onGamepadConnected"], params: [handler], returns: "() => void",
     description: "Runs on this object when a gamepad connects, as Event On Gamepad Connected does; returns the function that unbinds it.",
     source: gamepadBindSource("bindGamepadConnected", true), hiddenParams: 1, passesScope: true,
     declaration: "bindGamepadConnected(handler: (pad: { index: number }) => void | Promise<void>): () => void;",
   }),
   input({
-    title: "Bind Gamepad Disconnected", name: "bindGamepadDisconnected", params: [handler], returns: "() => void",
+    title: "Bind Gamepad Disconnected", name: "bindGamepadDisconnected", graphNodes: ["input.onGamepadDisconnected"], params: [handler], returns: "() => void",
     description: "Runs on this object when a gamepad disconnects, as Event On Gamepad Disconnected does; returns the function that unbinds it.",
     source: gamepadBindSource("bindGamepadDisconnected", false), hiddenParams: 1, passesScope: true,
     declaration: "bindGamepadDisconnected(handler: (pad: { index: number }) => void | Promise<void>): () => void;",
   }),
   input({
-    title: "Bind Touch", name: "bindTouch", params: [handlers], returns: "() => void",
+    title: "Bind Touch", name: "bindTouch", graphNodes: ["input.onTouchBegan", "input.onTouchMoved", "input.onTouchEnded"], params: [handlers], returns: "() => void",
     description: "Runs began, moved and ended on this object as Event On Touch Began, Moved and Ended do; returns the function that unbinds them.",
     source: TOUCH_SOURCE, hiddenParams: 1, passesScope: true,
     declaration: "bindTouch(handlers: HapticTouchHandlers): () => void;",

@@ -232,6 +232,7 @@ export const NODE_API_HANDWRITTEN_FOR: Readonly<Record<string, string>> = {
 
 /** A Save Game field function, by its node's title. */
 function saveFieldFunction(name: string, title: string, write: boolean, source: string, description: string): NodeApiFunction {
+  const graphNodes = Object.entries(NODE_API_HANDWRITTEN_FOR).flatMap(([node, call]) => call === `Engine.SaveGame.${name}` ? [node] : []);
   return {
     id: `handwritten:Engine.SaveGame.${name}`,
     title,
@@ -248,6 +249,7 @@ function saveFieldFunction(name: string, title: string, write: boolean, source: 
     source,
     usesContext: true,
     handWritten: true,
+    graphNodes,
     declaration: write ? `${name}(field: string, value: unknown): void;` : `${name}<T = unknown>(field: string): T;`,
   };
 }
@@ -296,6 +298,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     source: GLOBAL_EVENT_CALL_SOURCE,
     usesContext: true,
     handWritten: true,
+    graphNodes: ["globalEvent.call"],
     hiddenParams: 2,
     declaration: "call<TFields = Record<string, unknown>>(reference: string, fields?: TFields): void;",
   },
@@ -315,6 +318,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     source: GLOBAL_EVENT_BIND_SOURCE,
     usesContext: true,
     handWritten: true,
+    graphNodes: ["globalEvent.event"],
     hiddenParams: 2,
     passesScope: true,
     declaration: "bind<TFields = Record<string, unknown>>(reference: string, handler: (fields: TFields) => void): () => void;",
@@ -337,6 +341,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     source: INTERFACE_CALL_SOURCE,
     usesContext: true,
     handWritten: true,
+    graphNodes: ["interface.call"],
     rest: true,
     declaration: "call<I, K extends keyof I & string>(target: any, iface: HapticInterface<I>, method: K, ...args: I[K] extends (...args: infer A) => any ? A : never): I[K] extends (...args: any) => infer R ? R : never;",
   },
@@ -371,6 +376,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     source: SUBSYSTEM_GET_SOURCE,
     usesContext: true,
     handWritten: true,
+    graphNodes: ["subsystem.get"],
     declaration: `get<${CLASS_GENERIC}>(classValue: C): ${INSTANCE_OF} | null;`,
   },
   ...NODE_API_INPUT,
