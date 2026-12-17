@@ -3,12 +3,21 @@
  * Class's functions and variables (camelCase) and the engine members, compiled with the real Code compiler and run
  * headlessly beside graph Classes doing the same through Call Function and Get and Set Variable.
  */
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createDefaultScene, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
 import { Actor, EngineObject } from "@haptic/object-model";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "./code-tools";
+import { scriptContextMemberNames } from "./code-completions";
+import { codeIdeEngineApiNow } from "./code-ide-engine-api";
+import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
+import { codeNodeApi } from "./code-api";
+import { CODE_API_CLASS_GENERICS } from "./code-api-class-generics";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
 import { compileGraphDocument } from "../services/script-compiler";
 
@@ -346,6 +355,39 @@ describe("another Code object's members, on its reference", () => {
   });
 });
 
+describe("class values in Code", () => {
+  it("binds a name the source reads to its class id, unless two classes share it, the source declares it or it is the Parent", async () => {
+    const { bundles, diagnostics } = await compileCode([MINION, CODE_DOOR, { name: "Picker", parent: "CodeDoor", source: `export default class Picker extends CodeDoor {
+  pick(value: any): string[] {
+    const Minion = "mine";
+    return [Door, Minion, typeof Twin, String(value instanceof Door)];
+  }
+  parent(): unknown {
+    return CodeDoor;
+  }
+}
+` }], ["Door", "Twin", "Picker"]);
+    const picker = bundles.find((bundle) => bundle.classId === "Picker")!;
+    const define = picker.source.split("\n").find((line) => line.startsWith("export function __define("))!;
+    // Door is the graph Class's id; Minion is declared in the source, CodeDoor is the Parent, Picker is two classes.
+    expect(define.slice(define.indexOf("{") + 1).trim()).toBe('const Door = "Door"; const Twin = "Twin";');
+    expect(diagnostics.filter((d) => d.code === "code.class_instanceof").map((d) => d.message)).toEqual([
+      "Line 4: Door is a class value (its class id), not a JavaScript class: instanceof always throws. Use Engine.Casting.castToObject(value, Door).",
+    ]);
+  });
+
+  it("declares each class-taking function generic with the parameters the engine names", () => {
+    const api = codeNodeApi();
+    for (const [key, declaration] of Object.entries(CODE_API_CLASS_GENERICS)) {
+      const fn = api.functions.find((entry) => `${entry.namespace}.${entry.name}` === key);
+      expect(fn?.declaration, key).toBe(declaration);
+      // Its parameters as the generated declaration names them, in order.
+      const params = declaration.replace(/\(\.\.\.args: any\)/g, "");
+      expect([...params.matchAll(/(\w+)\??: /g)].map((match) => match[1]), key).toEqual(fn!.params.map((param) => param.name));
+    }
+  });
+});
+
 describe("the engine object stays the engine's", () => {
   it("warns about a public member named like an engine object's own, and leaves the engine's untouched at run time", async () => {
     const { bundles, diagnostics } = await compileCode([{ name: "Clash", parent: "Actor", source: `export default class Clash extends Actor {
@@ -415,4 +457,52 @@ describe("the engine object stays the engine's", () => {
     }
     expect(Object.getOwnPropertyDescriptor(proto, "openBy")).toBeUndefined();
   });
+});
+
+/**
+ * Type-checks Code sources (`assets/<Name>.ts`) against the `haptic.d.ts` an IDE gets for them and the graph Class
+ * `Door` (its saved header), with the `tsconfig.json` Haptic writes; the problems' messages.
+ */
+function typeCheck(sources: Record<string, string>): string[] {
+  const dir = mkdtempSync(path.join(tmpdir(), "haptic-other-objects-"));
+  mkdirSync(path.join(dir, "assets"));
+  const door = { path: "assets/Door.class.hasset", header: { type: "Class", name: "Door", parentClass: "Actor", payload: {
+    functions: [
+      { id: "fn-open", name: "Open By", pins: OPEN_PINS },
+      { id: "fn-slow", name: "Open Slowly", pins: SLOW_PINS },
+    ],
+    variables: [{ id: "v-open", name: "Is Open", typeId: "bool" }],
+  } } };
+  const code = Object.keys(sources).map((name) => ({ path: `assets/${name}.code.hasset`, header: { type: "Code", name, parentClass: "Actor" } }));
+  writeFileSync(path.join(dir, "haptic.d.ts"), hapticDts(codeIdeTypesInput([...code, door], scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
+  for (const [name, text] of Object.entries(sources)) writeFileSync(path.join(dir, "assets", `${name}.ts`), text);
+  const { options } = ts.convertCompilerOptionsFromJson((JSON.parse(ideTsconfig()) as { compilerOptions: unknown }).compilerOptions, dir);
+  const program = ts.createProgram([path.join(dir, "haptic.d.ts"), ...Object.keys(sources).map((name) => path.join(dir, "assets", `${name}.ts`))], options);
+  return ts.getPreEmitDiagnostics(program).map((entry) => ts.flattenDiagnosticMessageText(entry.messageText, "\n"));
+}
+
+describe("other objects in Code's IDE types", () => {
+  it("types a class-taking function's result as the class passed, and a graph Class's functions and variables", () => {
+    const spawner = `export default class Spawner extends Actor {
+  override async beginPlay() {
+    const m = await Engine.Actor.spawnActor(Minion);
+    const health: number = m.hurt(1) + m.health;
+    const minions: Minion[] = Engine.Actor.getAllActorsOfClass(Minion);
+    const door = Engine.Casting.castToObject(Engine.Actor.getActorOfClass(Door), Door);
+    const total: number = door.openBy(90);
+    const done: string = await door.openSlowly(1);
+    const open: boolean = door.isOpen;
+    door.setActorLocation({ x: 1, y: 2, z: 3 });
+    const any = await Engine.Actor.spawnActor(Engine.Assets.loadAsset<Class>("assets/Door.class.hasset#door"));
+    void health; void minions; void total; void done; void open; void any.whatever;
+  }
+}
+`;
+    expect(typeCheck({ Minion: MINION.source, Spawner: spawner })).toEqual([]);
+    // A member the class does not have is an error, so the types do check what Code reaches.
+    expect(typeCheck({ Minion: MINION.source, Spawner: spawner.replace("m.hurt(1)", "m.heal(1)").replace("door.isOpen", "door.isShut") })).toEqual([
+      "Property 'heal' does not exist on type 'Minion'.",
+      "Property 'isShut' does not exist on type 'Door'.",
+    ]);
+  }, 60_000);
 });

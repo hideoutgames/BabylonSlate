@@ -1,4 +1,5 @@
 import { codeAssetReferences } from "./code-asset-references";
+import { findCodeNames } from "@haptic/core";
 import { assetRegistryPackageQuery, type QueryGraphNode } from "./asset-registry-queries";
 import {
   areaEmissionTextureGuids,
@@ -85,6 +86,8 @@ export interface AssetDependencyClass {
   parentClassId?: string | null;
   members?: readonly GraphClassMember[];
   requiredVariableNames?: readonly string[];
+  /** A Code class's name as its source declares it, by which other Code names it as a value. */
+  codeClassName?: string;
 }
 
 export interface AssetDependencyPin {
@@ -629,7 +632,22 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     // (`Engine.Assets.loadAsset("<path>#<guid>")`), which it resolves without waiting, and refers to the Global Events
     // its source calls or binds by one. Its defaults are plain values.
     addClass(context.parentClass);
-    if (typeof payload.source === "string") for (const reference of codeAssetReferences(payload.source)) add(reference.guid, reference.required);
+    if (typeof payload.source === "string") {
+      for (const reference of codeAssetReferences(payload.source)) add(reference.guid, reference.required);
+      // A project class named as a value (`Engine.Actor.spawnActor(Minion)`): the Code compile binds a name one class
+      // has (a Code class's declared name, a graph Class's id) to that class, which the class needs as a loadAsset does.
+      const byName = new Map<string, string[]>();
+      for (const entry of classes) {
+        for (const name of new Set([entry.codeClassName ?? entry.classId])) byName.set(name, [...byName.get(name) ?? [], entry.classId]);
+      }
+      // The class the source declares names itself, not a dependency.
+      const own = new Set([...payload.source.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)].map((match) => match[1]!));
+      for (const name of findCodeNames(payload.source)) {
+        if (own.has(name)) continue;
+        const ids = byName.get(name);
+        if (ids?.length === 1) addClass(ids[0]);
+      }
+    }
   } else if (assetType === "Prefab") {
     components(payload.components);
     addMany(areaEmissionTextureGuids(payload), false);

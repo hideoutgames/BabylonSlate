@@ -41,7 +41,14 @@ export async function syncCodeIdeFiles(
   return written;
 }
 
-/** What a set of assets means for `haptic.d.ts`: its Code assets' paths, project and plugin roots alike. */
+/**
+ * What a set of assets means for `haptic.d.ts`: its Code assets' paths, project and plugin roots alike, and, with any
+ * Code asset, each graph Class's parent, functions and variables, which it declares. Empty without Code assets.
+ */
 export function codeIdeFilesKey(assets: readonly IndexedAsset[]): string {
-  return assets.filter((asset) => asset.header.type === "Code" && !asset.placeholder).map((asset) => `${asset.rootId}:${asset.path}`).sort().join("\n");
+  const code = assets.filter((asset) => asset.header.type === "Code" && !asset.placeholder).map((asset) => `${asset.rootId}:${asset.path}`).sort();
+  if (code.length === 0) return "";
+  const graphClasses = assets.filter((asset) => asset.header.type === "Class" && !asset.placeholder).map((asset) =>
+    `${asset.path}:${JSON.stringify([asset.header.parentClass ?? null, asset.header.payload?.functions ?? [], asset.header.payload?.variables ?? []])}`).sort();
+  return [...code, ...graphClasses].join("\n");
 }

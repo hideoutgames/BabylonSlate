@@ -59,6 +59,7 @@ export function assetHeaderDependencyMetadata(
       classId: classIdFromClassAsset(asset),
       parentClassId: asset.header.parentClass,
       requiredVariableNames: asset.header.requiredVariableNames,
+      ...(typeof asset.header.payload?.codeClassName === "string" ? { codeClassName: asset.header.payload.codeClassName } : {}),
       // Saved Class headers carry `classHeaderMeta` variables, not graph members.
       members: (asset.header.payload?.members ?? (Array.isArray(asset.header.payload?.variables)
         ? asset.header.payload.variables.map(variable => ({ ...variable, kind: "variable" })) : [])) as import("@haptic/core").GraphClassMember[],

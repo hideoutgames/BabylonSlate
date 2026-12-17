@@ -245,6 +245,21 @@ export function findCodeCalls(source: string, callee: string): CodeCall[] {
   return calls;
 }
 
+/**
+ * Every name `source` writes outside strings, comments and regular expressions that is not a member of something
+ * (`x.name`): the names a Code class may read as values, such as a project class's name (`spawnActor(Minion)`).
+ */
+export function findCodeNames(source: string): Set<string> {
+  const names = new Set<string>();
+  const tokens = tokenize(source);
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
+    const before = tokens[index - 1];
+    if (token.type === "name" && !(before?.type === "punct" && before.value === ".")) names.add(token.value);
+  }
+  return names;
+}
+
 /** The words TypeScript and JavaScript allow before a class member's name. */
 const MEMBER_MODIFIERS = new Set(["public", "protected", "private", "readonly", "declare", "abstract", "override", "static", "async", "get", "set", "accessor"]);
 
