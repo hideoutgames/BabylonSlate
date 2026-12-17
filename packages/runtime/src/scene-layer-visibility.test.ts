@@ -92,7 +92,11 @@ describe("Scene Layer Visibility in Play", () => {
   it("reads and writes Visibility through the script nodes, the Boolean ones as Visible and Collapsed", () => {
     const { runtime, actor } = layer({ middle: "hidden" });
     try {
-      const members = createObjectMembers({ refreshComponent: () => {} } as unknown as ScriptHostServices);
+      const warnings: string[] = [];
+      const members = createObjectMembers({
+        refreshComponent: () => {},
+        log: (level: string, _category: string, message: string) => { if (level === "warning") warnings.push(message); },
+      } as unknown as ScriptHostServices);
       const b = actor("b"), visual = b.components[0]!;
       expect(members.getElementVisibility(b)).toBe("hidden");
       expect(members.isActorHidden(b)).toBe(true);
@@ -100,7 +104,12 @@ describe("Scene Layer Visibility in Play", () => {
       expect(members.getElementVisibility(b)).toBe("selfHitTestInvisible");
       expect(members.isActorHidden(b)).toBe(false);
       members.setElementVisibility(b, "sideways");
+      members.setElementVisibility(visual, "sideways");
       expect(members.getElementVisibility(b)).toBe("selfHitTestInvisible");
+      // An unknown name changes nothing and is reported once, naming the names it takes.
+      expect(warnings).toEqual([
+        "Set Element Visibility does not know \"sideways\", so it changes nothing. Use visible, collapsed, hidden, hitTestInvisible or selfHitTestInvisible.",
+      ]);
       members.setActorHidden(b, true);
       expect(b.getVariable("visibility")).toBe("collapsed");
       members.setActorHidden(b, false);

@@ -843,6 +843,24 @@ export function memoExpression(s: CodegenState, key: string, expression: string)
   return call;
 }
 
+/**
+ * One result that several outputs describe, such as Random Array Item's Item and Index. Returns the
+ * read of `expression` for the output with bit `bit`: reads within a statement share an evaluation,
+ * and a later statement keeps it until it reads an output already read since, which evaluates again.
+ * Inline at each read, so `expression` may name block-scoped loop locals.
+ */
+export function memoResultExpression(s: CodegenState, key: string, expression: string): (bit: number) => string {
+  let name = s.memoByKey.get(key);
+  if (!name) {
+    name = `__memo_${s.memoDecls.length}`;
+    s.memoDecls.push(`  let ${name}_at = -1, ${name}_r = 0, ${name}_v;`);
+    s.memoByKey.set(key, name);
+  }
+  const memo = name;
+  return (bit) => `((${memo}_at === -1 || (${memo}_at !== __stmt && (${memo}_r & ${bit}) !== 0)`
+    + ` ? (${memo}_v = (${expression}), ${memo}_r = ${bit}) : (${memo}_r |= ${bit})), ${memo}_at = __stmt, ${memo}_v)`;
+}
+
 /** Statement-scoped unboxed vector memo: stores scalar components with zero closure or object allocation. */
 export function memoUnboxedVector(s: CodegenState, key: string, vec: UnboxedVector): UnboxedVector {
   const cached = s.memoUnboxedByKey.get(key);

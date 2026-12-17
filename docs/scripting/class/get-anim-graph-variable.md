@@ -21,5 +21,5 @@ Returns the value of a variable on an Animation Graph component.
 
 ## Notes
 
-- **Name** must match a variable defined in the Animation Graph. An unknown name returns an empty value, and an empty target returns an empty value and logs an error.
-- Only available in Actor class graphs.
+- **Name** must match a variable defined in the Animation Graph. An empty **Name** shows a warning in **Compiler Results**. An unknown name returns an empty value and writes a warning naming the graph's variables to the **Output Log**, once per component and name. An empty target returns an empty value and logs an error.
+- Available in Actor class graphs and in Scene and Scene Layer scripts.

@@ -40,7 +40,11 @@ export type NavigationBackend = {
    * `closestPoint` result can: on an import, a dispose, and each flush that rebuilt tiles or restamped areas.
    */
   navMeshRevision(): number;
-  randomPointInRadius(center: NavPoint, radius: number): NavPoint | null;
+  /**
+   * A walkable point within `radius` of `center` on the ground plane (Recast XZ, height ignored), drawn evenly
+   * with `random` (values in [0, 1)); null when `center` is out of the query reach of the mesh.
+   */
+  randomPointInRadius(center: NavPoint, radius: number, random: () => number): NavPoint | null;
   /**
    * Carve a tile-cache obstacle centered on `pose`. `size` is the full extent
    * (a cylinder uses the larger of X/Z as its diameter and Y as its height);

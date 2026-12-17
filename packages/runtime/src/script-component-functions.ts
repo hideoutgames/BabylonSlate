@@ -193,6 +193,7 @@ export function callNativeComponentFunction(
       component.owner,
       impulse,
       Number(args.strength ?? 1),
+      "Add Impulse",
     );
     return {};
   }

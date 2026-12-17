@@ -147,7 +147,7 @@ export function graphNodeInspectorRows(node: GraphNode, env: GraphNodeRowsEnv) {
       : pinDefaults.find((row) => row.id === rowId);
 
   const sections: Record<GraphNodeRowSection, PropertyRow[]> = {
-    inputEvent: inputEventPropertyRows(node.type, node.data, updateNodeData, mapping.assetEntries, dataPinWired("binding")),
+    inputEvent: inputEventPropertyRows(node.type, node.data, updateNodeData, mapping.assetEntries, dataPinWired(node.type === "input.getAxisValue" ? "input" : "binding")),
     timelineProxy: timelineProxyPickerRows(node.type, node.data, env.proxyClip, updateNodeData),
     log: node.type === "debug.log" ? logNodePropertyRows(node.data, updateNodeData) : [],
     // A knot is compiled away, so it has no state.

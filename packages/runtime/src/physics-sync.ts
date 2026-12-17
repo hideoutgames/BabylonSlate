@@ -942,6 +942,16 @@ export class PhysicsWorldSync {
   }
 
   /**
+   * Before an actor's Begin Play: its body is created now (`syncActor`) when no pass has made it yet, so its own
+   * Begin Play and the rest of the event that spawned it can drive and query it. An actor with a body, a hosted
+   * actor or one with no physics component is left to the per-step pass.
+   */
+  prepareForCreation(actor: Actor, world: World): void {
+    if (this.bodyByActor.has(actor.guid) || this.hosting.isHosted(actor.guid) || !hasParticipantComponent(actor, this.backend.kind)) return;
+    this.syncActor(actor, world);
+  }
+
+  /**
    * Body membership, policy, pose and colliders for one live actor whose body
    * `source` was classified by the caller. `world` resolves its current world
    * pose; it is read only when the actor owns or creates a body. Returns true
@@ -1549,6 +1559,11 @@ export class PhysicsWorldSync {
       this.backend.setBodyTargetTransform(bodyId, target);
       this.recordKinematicTargetWritten(actor.guid, target);
     }
+  }
+
+  /** The motion type of the actor's own body here (Static for a body made of colliders alone); null without one. */
+  bodyMotionType(actorId: string): MotionType | null {
+    return this.bodyByActor.has(actorId) ? this.appliedBodyProperties.get(actorId)?.value.motionType ?? null : null;
   }
 
   private isStaticBody(actorId: string): boolean {

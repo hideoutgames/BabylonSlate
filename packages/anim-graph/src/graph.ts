@@ -818,6 +818,21 @@ function validateStateMachine(machine: AnimStateMachine): AnimDiagnostic[] {
     if (enter.length > 1 || exit.length > 1) {
       diagnostics.push({ code: "anim.duplicateRuleNode", message: `Transition "${transition.id}" has duplicate Enter State or Exit State nodes`, nodeId: transition.id, location, severity: "error" });
     }
+    // A one-way transition's rule is compiled with Exit State disabled (`decorateTransitionRuleGraph`): it counts as
+    // true, so a condition wired into it is silently ignored.
+    const oneWay = !machine.transitions.some((row) => row.fromStateId === transition.toStateId && row.toStateId === transition.fromStateId);
+    const ignoredExit = oneWay ? exit.find((node) => transition.ruleGraph.edges.some((edge) => edge.target === node.id)) : undefined;
+    if (ignoredExit) {
+      const from = stateNameById.get(transition.fromStateId) ?? transition.fromStateId;
+      const to = stateNameById.get(transition.toStateId) ?? transition.toStateId;
+      diagnostics.push({
+        code: "anim.ignoredExitState",
+        message: `The transition from "${from}" to "${to}" has no transition back, so its Exit State is not used and the condition wired into it is ignored. Wire it into Enter State.`,
+        nodeId: ignoredExit.id,
+        location: { kind: "rule", transitionId: transition.id },
+        severity: "warning",
+      });
+    }
   }
   return diagnostics;
 }

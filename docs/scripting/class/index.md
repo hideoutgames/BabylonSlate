@@ -133,7 +133,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Cast To](cast-to.md) | Tests whether an object belongs to a class and returns it as that class if so. |
+| [Cast To Object](cast-to.md) | Tests whether an object belongs to a class and returns it as that class if so. |
 | [Float To Int](float-to-int.md) | Converts a Float to an Integer by dropping the fractional part. |
 | [Int To Float](int-to-float.md) | Converts an Integer to a Float with the same value. |
 | [Wildcard Is](wildcard-is.md) | Returns true when a value's type name matches the given tag. |
@@ -265,6 +265,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Lerp Vector2](lerp-vector2.md) | Blends between two vectors using a factor from 0 to 1. |
 | [Lerp Vector3](lerp-vector3.md) | Blends between two vectors using a factor from 0 to 1. |
 | [Lerp Vector4](lerp-vector4.md) | Blends between two vectors using a factor from 0 to 1. |
+| [Vector2 To Vector3](vector2-to-vector3.md) | Turns a Vector2 into a Vector3 with the same X and Y and the Z you give it. |
+| [Vector3 To Vector2](vector3-to-vector2.md) | Turns a Vector3 into a Vector2 with the same X and Y, dropping Z. |
 | [Make Vector2](make-vector2.md) | Builds a Vector2 from X and Y numbers. |
 | [Make Vector3](make-vector3.md) | Builds a Vector3 from X, Y and Z numbers. |
 | [Make Vector4](make-vector4.md) | Builds a Vector4 from X, Y, Z and W numbers. |
@@ -326,7 +328,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Add Actor Local Offset](add-actor-local-offset.md) | Moves the actor along its own axes, as its rotation turns them; its scale does not stretch the move. |
 | [Add Actor Local Rotation](add-actor-local-rotation.md) | Turns the actor about its own axes. |
 | [Add Actor World Rotation](add-actor-world-rotation.md) | Turns the actor about the world's axes. |
-| [Add Actor World Offset](add-actor-world-offset.md) | Moves an actor by adding an offset to its current location. |
+| [Add Actor World Offset](add-actor-world-offset.md) | Moves an actor along the world's axes by adding an offset to its location. |
 | [Break Transform](break-transform.md) | Splits a transform into its location, rotation and scale. |
 | [Get Actor Forward Vector](get-actor-forward-vector.md) | Returns the direction an actor faces, as a unit vector along its forward axis. |
 | [Get Actor Location](get-actor-location.md) | Returns an actor's location as a vector. |
@@ -335,6 +337,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Actor Scale](get-actor-scale.md) | Returns an actor's scale on each axis as a vector. |
 | [Get Actor Transform](get-actor-transform.md) | Returns an actor's location, rotation and scale as one transform. |
 | [Get Actor Up Vector](get-actor-up-vector.md) | Returns the direction above an actor, as a unit vector along its up axis. |
+| [Get Actor World Location](get-actor-world-location.md) | Returns where an actor is in the world, through every parent it is attached to. |
+| [Get Actor World Rotation](get-actor-world-rotation.md) | Returns which way an actor faces in the world, through every parent it is attached to, as a rotator in degrees. |
+| [Get Actor World Scale](get-actor-world-scale.md) | Returns an actor's size in the world on each axis, through every parent it is attached to. |
 | [Get Component Forward Vector](get-component-forward-vector.md) | Returns the component's forward direction in the world, of length 1. |
 | [Get Component Relative Location](get-component-relative-location.md) | Returns the component's location relative to the component it is attached to, or to its actor. |
 | [Get Component Relative Rotation](get-component-relative-rotation.md) | Returns the component's rotation relative to the component it is attached to, or to its actor. |
@@ -351,6 +356,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Actor Rotation](set-actor-rotation.md) | Sets an actor's rotation from pitch, yaw and roll angles in degrees. |
 | [Set Actor Scale](set-actor-scale.md) | Sets the scale of an actor on each axis. |
 | [Set Actor Transform](set-actor-transform.md) | Sets an actor's location, rotation and scale from one transform. |
+| [Set Actor World Location](set-actor-world-location.md) | Moves an actor to a location in the world, even when it is attached to a parent. |
+| [Set Actor World Rotation](set-actor-world-rotation.md) | Turns an actor to face a rotation in the world, even when it is attached to a parent. |
+| [Set Actor World Scale](set-actor-world-scale.md) | Sets an actor's size in the world on each axis, even when it is attached to a parent. |
 | [Set Component Relative Location](set-component-relative-location.md) | Sets the component's location relative to the component it is attached to, or to its actor. |
 | [Set Component Relative Rotation](set-component-relative-rotation.md) | Sets the component's rotation relative to the component it is attached to, or to its actor. |
 | [Set Component Relative Scale](set-component-relative-scale.md) | Sets the component's scale relative to the component it is attached to, or to its actor. |
@@ -485,6 +493,11 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Not Equal Enum](not-equal-enum.md) | Returns true when two enum values are different members. |
 | [Select](select.md) | Returns the value wired to the option that matches an enum member. |
 | [Switch On Enum](switch-on-enum.md) | Runs one execution path depending on which enum member a value holds. |
+| [Enum To Int](enum-to-int.md) | Returns the value an enum member has in its Enum asset. |
+| [Int To Enum](int-to-enum.md) | Returns the enum member that has a value, and whether one does. |
+| [String To Enum](string-to-enum.md) | Returns the enum member with a name, and whether one has it. |
+| [Get Enum Count](get-enum-count.md) | Returns how many members an enum has. |
+| [For Each Enum](for-each-enum.md) | Runs Loop Body once for every member of an enum, in list order. |
 
 ## Struct
 
@@ -492,6 +505,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Break Structure](break-structure.md) | Splits a structure value into its individual fields. |
 | [Make Structure](make-structure.md) | Builds a structure value from its fields. |
+| [Set Structure Members](set-structure-members.md) | Returns a copy of a structure value with the fields you give replaced. |
 
 ## Range
 
@@ -678,6 +692,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
+| [Deproject Screen To World](deproject-screen-to-world.md) | Returns the ray from the camera through a point on the game view. |
 | [Get Field Of View](get-field-of-view.md) | Returns a camera's field of view in degrees. |
 | [Get Orthographic Size](get-orthographic-size.md) | Returns half the height of an orthographic camera's view, in world units. |
 | [Get Scene Camera Manager](get-scene-camera-manager.md) | Returns the Scene Camera Manager, which reports what the Scene's view looks through. |
@@ -689,6 +704,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Play World Camera Shake](play-world-camera-shake.md) | Shakes the view more the closer it is to a point, as an explosion would. |
 | [Possess Camera](possess-camera.md) | Makes the camera on an actor the view the player sees. |
 | [Possess Camera With Blend](possess-camera-with-blend.md) | Makes the camera on an actor the view the player sees, moving the view there smoothly. |
+| [Project World To Screen](project-world-to-screen.md) | Returns where a point in the world shows on the game view. |
 | [Resume Camera Shake](resume-camera-shake.md) | Lets a paused camera shake play on. |
 | [Set Camera Shake Scale](set-camera-shake-scale.md) | Changes how strongly a playing camera shake moves the view. |
 | [Set Field Of View](set-field-of-view.md) | Sets a camera's field of view in degrees. |
@@ -749,10 +765,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Cursor Position](get-cursor-position.md) | Returns the pointer position over the game view. |
 | [Get Device Motion](get-device-motion.md) | Returns how the phone or tablet is tilted, moving and turning. |
 | [Get Input Bindings](get-input-bindings.md) | Returns the current bindings of an Input Action or Input Axis. |
+| [Get Input Axis Value](get-input-axis-value.md) | Returns an Input Axis's value this tick. |
 | [Get Touch](get-touch.md) | Returns one of this tick's touches by its place in the list. |
 | [Get Touch Count](get-touch-count.md) | Returns how many touches the game view has this tick. |
 | [Hide Cursor](hide-cursor.md) | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
 | [Import Input Bindings](import-input-bindings.md) | Applies binding changes exported earlier, replacing the current changes. |
+| [Is Input Action Held](is-input-action-held.md) | Returns whether an Input Action is held this tick. |
 | [Event On Any Key Pressed](event-on-any-key-pressed.md) | Runs for each key, mouse button or gamepad control that is newly pressed. |
 | [Event On Gamepad Connected](event-on-gamepad-connected.md) | Runs when a gamepad connects, with its index. |
 | [Event On Gamepad Disconnected](event-on-gamepad-disconnected.md) | Runs when a gamepad disconnects, with its index. |
@@ -820,6 +838,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Tick](event-on-tick.md) | Runs every update while a task is active, or at each interval for a service. |
 | [Return Condition](return-condition.md) | Sets whether a decorator allows its branch to run. |
 | [Set Blackboard](set-blackboard.md) | Stores a value under a key in the tree's Blackboard. |
+| [Get Blackboard Value](get-blackboard-value.md) | Returns a key's value from a Behaviour Tree component's Blackboard, and whether the key exists. |
+| [Set Blackboard Value](set-blackboard-value.md) | Stores a value under a key in a Behaviour Tree component's Blackboard. |
 
 ## Navigation
 

@@ -1,8 +1,21 @@
 import {
+  OVERLAY_CLIPPING_MODES,
+  OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
+  OVERLAY_SLOT_VERTICAL_ALIGNMENTS,
+  OVERLAY_VISIBILITY_STATES,
+} from "@haptic/core";
+import {
+  diagnostic,
+  listValidationRules,
   pin,
+  readPinDefault,
+  registerValidationRule,
+  type Diagnostic,
   type GraphPin,
+  type LogicGraph,
   type NodeDefinition,
   type PinType,
+  type TypeContext,
   BOOL,
   EXEC,
   FLOAT,
@@ -52,6 +65,7 @@ const renderTransformNodes: NodeDefinition[] = [
     pure: true,
     targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
     pins: () => [renderTarget(), ...RENDER_TRANSFORM_VALUES.map((entry) => pin(entry.channel, entry.title, "out", entry.type))],
+    emptySubjectOutputs: Object.fromEntries(RENDER_TRANSFORM_VALUES.map((entry) => [entry.channel, entry.fallback])),
     codegen: (ctx) => Object.fromEntries(RENDER_TRANSFORM_VALUES.map((entry) =>
       [entry.channel, `ctx.getRenderTransform(${ctx.input("target")}).${entry.channel}`])),
   },
@@ -225,6 +239,60 @@ function zOrderNodes(): NodeDefinition[] {
       },
     },
   ];
+}
+
+/** The option names each layout and visibility setter's String inputs take; anything else changes nothing. */
+const OPTION_INPUTS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  "scene-layer.setVisibility": { visibility: OVERLAY_VISIBILITY_STATES },
+  "scene-layer.setSlotAlignment": { horizontalAlignment: OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS, verticalAlignment: OVERLAY_SLOT_VERTICAL_ALIGNMENTS },
+  "scene-layer.setSlotSize": { size: ["auto", "fill"] },
+  "scene-layer.setClipping": { clipping: OVERLAY_CLIPPING_MODES },
+};
+
+/** "a, b or c". */
+function optionList(options: readonly string[]): string {
+  return options.length < 2 ? options.join("") : `${options.slice(0, -1).join(", ")} or ${options.at(-1)}`;
+}
+
+/**
+ * A typed option the setter does not know changes nothing at run time. An empty value is "leave as it was" and a
+ * wired value is checked when it runs, so only a typed, unknown name is reported.
+ */
+function validateSceneLayerOptions(graphs: readonly LogicGraph[], ctx: TypeContext): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const graph of graphs) {
+    const wired = new Set(graph.edges.map((edge) => `${edge.targetNodeId}\t${edge.targetPinId}`));
+    for (const node of graph.nodes) {
+      const inputs = OPTION_INPUTS[node.typeId];
+      if (!inputs) continue;
+      for (const [pinId, options] of Object.entries(inputs)) {
+        const value = readPinDefault(node.properties, pinId);
+        if (wired.has(`${node.id}\t${pinId}`) || typeof value !== "string" || value === "" || options.includes(value)) continue;
+        const name = node.pins.find((entry) => entry.id === pinId)?.name ?? pinId;
+        const title = typeof node.properties.title === "string" && node.properties.title ? node.properties.title : sceneLayerNodeTitle(node.typeId);
+        out.push(diagnostic({
+          severity: "warning",
+          code: "sceneLayer.unknown_option",
+          message: `"${name}" on ${title} is "${value}", which it does not know, so the node changes nothing. Use ${optionList(options)}.`,
+          assetGuid: ctx.assetGuid,
+          graphId: graph.id,
+          nodeId: node.id,
+          pinId,
+        }));
+      }
+    }
+  }
+  return out;
+}
+
+function sceneLayerNodeTitle(typeId: string): string {
+  return layoutNodes().find((definition) => definition.id === typeId)?.title ?? typeId;
+}
+
+/** Register the check of typed Scene Layer layout and visibility options. */
+export function registerSceneLayerValidationRules(): void {
+  if (listValidationRules().some((rule) => rule.id === "sceneLayer.option")) return;
+  registerValidationRule({ id: "sceneLayer.option", run: validateSceneLayerOptions });
 }
 
 /**

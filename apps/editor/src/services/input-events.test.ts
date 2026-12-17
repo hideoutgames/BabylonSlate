@@ -149,6 +149,25 @@ describe("input asset graph authoring", () => {
     expect(wired.nodes[0]!.data.valueType).toBe("2d");
   });
 
+  it("types Get Input Axis Value's Value by its chosen Input Axis, and asks for the dimensions only while the axis is unknown", () => {
+    const node = (data: Record<string, unknown>) => ({
+      id: "poll", type: "input.getAxisValue", position: { x: 0, y: 0 },
+      data: { ...data, __pins: registry.get("input.getAxisValue")!.pins({}) },
+    });
+    const hydrated = hydrateSerializedGraphForEditor({ nodes: [node({ "default:input": { Name: "Move", Asset: "move" } })], edges: [] }, registry, { inputAssets });
+    expect(hydrated.nodes[0]!.data.valueType).toBe("2d");
+    const logic = materializeLogicGraph(hydrated, "g", "event", { inputAssets });
+    expect(logic.nodes[0]!.pins.find((pin) => pin.id === "value")?.type.kind).toBe("vec2");
+    const assets = inputAssets.map((asset) => ({ id: asset.guid, name: asset.name, type: asset.type }));
+    expect(inputEventPropertyRows("input.getAxisValue", { "default:input": { Name: "Move", Asset: "move" } }, () => {}, assets, false)).toEqual([]);
+    let patch: Record<string, unknown> = {};
+    const [dimensions] = inputEventPropertyRows("input.getAxisValue", {}, (next) => { patch = next; }, assets, false);
+    if (dimensions?.kind !== "enum") throw new Error("Expected dimensions");
+    expect(dimensions.label).toBe("Axis Dimensions");
+    dimensions.onChange("2d");
+    expect(patch).toEqual({ valueType: "2d" });
+  });
+
   it("edits event assets through a filtered dropdown whose None clears the choice", () => {
     let patch: Record<string, unknown> = {};
     const assets = inputAssets.map((asset) => ({

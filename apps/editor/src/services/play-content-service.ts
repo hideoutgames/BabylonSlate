@@ -1,4 +1,5 @@
 import { assetLocations } from "../lib/asset-locations";
+import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
   CODE_ASSET_TYPE,
   documentId,
@@ -390,7 +391,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /** A closed document's content: from `stored` when the caller read it already, else read now. */
   const closedDocumentContent = async (
-    kind: "graph" | "code" | "scene" | "scene-layer" | AnimGraphDocumentKind,
+    kind: "graph" | "code" | "scene" | "scene-layer" | "behaviour-tree" | "blackboard" | AnimGraphDocumentKind,
     path: string,
     guid: string | undefined,
     stored: ReadonlyMap<string, StoredPlayDocument> | undefined,
@@ -642,8 +643,15 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const documents = [...classDocuments, ...embeddedDocuments];
     const animDocuments = await loadProjectAnimGraphDocuments(requiredGuids, openDocuments, strict, stored);
     const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
+    // Behaviour Trees are checked as their editor checks them; Play's closure checks the trees it loads.
+    const treeDiagnostics = await behaviourTreePlayDiagnostics(projectService.registry?.list() ?? [], async (kind, path) => {
+      const open = openDocuments.find((document) => document.id === documentId({ kind, path }));
+      if (open?.content) return open.content;
+      const guid = projectService.registry?.getByPath(path)?.header.guid;
+      return closedDocumentContent(kind, path, guid, stored);
+    }, requiredGuids);
     if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
-      return { bundles: [], diagnostics: [] };
+      return { bundles: [], diagnostics: treeDiagnostics };
     }
     const parentOf = registryClassParentLookup(projectService.registry);
     // Code assets compile on their own path (stripped and parsed, not code generated from a graph) into the same entries.
@@ -796,7 +804,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       }),
     ];
     bundles.push(...code.bundles);
-    diagnostics.push(...code.diagnostics);
+    diagnostics.push(...code.diagnostics, ...treeDiagnostics);
     // `openDocuments` are the tabs the compile read, so an edit made while it loaded files stays uncompiled.
     if (!requiredGuids) options.onPreviewScriptsCompiled(graphSignatureOf(options.projectDocument()?.settings.tags, openDocuments));
     return { bundles, diagnostics };

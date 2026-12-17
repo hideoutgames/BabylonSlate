@@ -27,6 +27,7 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
     releaseScriptState: (owner) => rt.scriptHost.releaseObject(owner),
     activateScriptState: (owner) => rt.scriptHost.activateGlobalEvents(owner),
     ownerCreated: (owner) => rt.scriptHost.notePhysicsTickOwner(owner),
+    prepareActorCreation: (actor) => rt.physics.forActor(actor)?.prepareForCreation(actor, rt.world),
     reportError: (error) => { rt.reportError(error); },
   });
 }

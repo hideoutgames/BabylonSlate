@@ -15,5 +15,5 @@ Runs when the current scene is removed, for a scene change or when Play ends.
 
 ## Notes
 
-- Runs after the scene's own actors and Scene Subsystems have been torn down.
+- Runs after the scene's Scene Subsystems have ended and the scene has been taken down, but before its actors run [Event On Actor Destroyed](event-on-actor-destroyed.md), which follows it.
 - Only in Game Instance and Game Subsystem classes.

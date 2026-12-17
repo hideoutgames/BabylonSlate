@@ -63,6 +63,8 @@ interface AnimGraphRuntimeHost {
   spawnEventParticles(actor: Actor, assetGuid: string, bone: string): void;
   /** Moves the actor by a tick's root motion: travel along its own X and Z (in its units) and a turn about Y. */
   applyRootMotion(actor: Actor, motion: AnimRootMotionDelta, dtSeconds: number): void;
+  /** A Session Report warning about the actor. */
+  warnActor?(actor: Actor, code: string, message: string): void;
 }
 
 /** An ended play's handle stays this many ticks for a script still to ask how it ended (On Completed). */
@@ -193,6 +195,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private nextSlotPlayId = 1;
   /** Animations and Sprite Animations by guid, which Play Slot Animation plays. */
   private readonly clipCatalog = new Map<string, AnimClipCatalogEntry>();
+  /** The graph each component's Skeleton was last checked against its actor's Model for. */
+  private readonly skeletonChecked = new WeakMap<ActorComponent, string>();
   /** The graph guid a component's evaluation and queued jump belong to. */
   private readonly graphByComponent = new Map<string, string>();
   /** Per-component maps pruned against `liveGraphByComponent` after a completed tick. */
@@ -470,6 +474,11 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     const guid = animGraphGuidOf(target);
     const document = guid ? this.documents.get(guid)?.document : undefined;
     return { component: target, owner, guid, document };
+  }
+
+  variableNames(target: unknown): { graph: string; names: readonly string[] } | undefined {
+    const document = this.resolveControlTarget(target)?.document;
+    return document ? { graph: document.name, names: document.variables.map((variable) => variable.name) } : undefined;
   }
 
   getCurrentState(target: unknown): { id: string; name: string } | null {
@@ -804,6 +813,25 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     }
   }
 
+  /**
+   * A 3D graph plays only Animations on its Skeleton, so on an actor whose Model is on another Skeleton it plays
+   * nothing: reported once per component and graph, naming both assets. A Model the catalog does not know is not judged.
+   */
+  private checkSkeleton(actor: Actor, component: ActorComponent, guid: string, document: AnimGraphDocument): void {
+    if (this.skeletonChecked.get(component) === guid) return;
+    this.skeletonChecked.set(component, guid);
+    if (!this.host.warnActor || animGraphDimension(document) !== "3d") return;
+    const model = actor.components
+      .filter((entry) => entry.classId === "MeshComponent" && !entry.destroyed)
+      .map((entry) => this.clipCatalog.get(String(entry.getVariable("assetGuid") ?? "")))
+      .find((entry) => entry?.type === "Model");
+    if (!model || (model.skeletonGuid ?? null) === (document.skeletonGuid ?? null)) return;
+    const name = actor.getVariable("name");
+    const actorName = typeof name === "string" && name.trim() ? name : actor.classId;
+    this.host.warnActor(actor, "anim.skeleton_mismatch",
+      `Animation Graph "${document.name}" on ${actorName} plays nothing: its Skeleton is not the one Model "${model.name}" is on. Choose an Animation Graph made for that Skeleton, or another Model.`);
+  }
+
   private tickActor(actor: Actor, dtSeconds: number): void {
     const slotId = this.host.slot(actor);
     // A graph skipped this tick (owner not admitted, no slot, or a Behaviour
@@ -824,6 +852,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       const evalKey = component.guid;
       this.liveGraphByComponent.set(evalKey, guid);
       this.bindGraph(evalKey, guid);
+      this.checkSkeleton(actor, component, guid, document);
       if (!runs || slotId === undefined || !this.host.canTick(actor)) {
         // When Behaviour Tree Play Animation takes over the slot, the next AnimGraph tick must send a full descriptor.
         if (slotId !== undefined && this.host.playAnimationOwns(slotId)) {

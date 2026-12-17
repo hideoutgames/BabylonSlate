@@ -87,6 +87,8 @@ A Ground shape placed from **Place Actors** does not stop anything until you giv
 - [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before every physics step with the step's length. Put forces that depend on a body's position or speed there (springs, hover, drag, vehicles), so they act once per step on the body where the step starts and behave the same at any frame rate. Keep input, cameras, materials and the user interface in **Event Tick**.
 - [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md) and [Set Physics Angular Velocity In Degrees](../scripting/class/set-physics-angular-velocity-in-degrees.md) set how fast a body moves and spins; their **Get** nodes read it.
 - [Set Motion Type](../scripting/class/set-motion-type.md) switches a body between Dynamic, Kinematic and Static, for example to start or stop simulating it.
+- These nodes act from [Event Begin Play](../scripting/class/event-begin-play.md) on: an actor's body exists before its Begin Play runs, including an actor spawned while the game runs.
+- Velocity, impulse, force and torque move only a Dynamic body. On a Static or Kinematic Rigid Body they do nothing, and Play warns once per actor and node in the **Output Log** and the **Preview Session Report**.
 - Setting a Rigid Body or Collider variable from a graph, such as **Mass** or **Is Trigger**, applies during Play.
 - Moving an actor with a physics body from a script teleports the body.
 

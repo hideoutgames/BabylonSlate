@@ -33,14 +33,17 @@ export type StructuredFlowMeta =
       completedPin: string;
       indexPin: string;
     }
-  | {
+  | ({
       kind: "forEach";
-      arrayPin: string;
       loopBodyPin: string;
       completedPin: string;
       elementPin: string;
       indexPin: string;
-    }
+    } & (
+      | { arrayPin: string; items?: undefined }
+      /** Walks a fixed list the node's properties give (For Each Enum's members) instead of an array input. */
+      | { arrayPin?: undefined; items: (properties: Record<string, unknown>) => readonly unknown[] }
+    ))
   | {
       kind: "forEachMap";
       mapPin: string;

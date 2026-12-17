@@ -60,7 +60,8 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
         if (!current) return;
         next = add(isAngular ? current.angular : current.linear, next);
       }
-      services.setPhysicsVelocity?.(target, isAngular ? { angular: next } : { linear: next });
+      services.setPhysicsVelocity?.(target, isAngular ? { angular: next } : { linear: next },
+        isAngular ? "Set Physics Angular Velocity In Degrees" : "Set Physics Linear Velocity");
     },
     addForce: (actor, force, deltaSeconds) => {
       const target = liveActor(actor);
@@ -68,7 +69,7 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
       const dt = Number(deltaSeconds);
       // A force acts for this tick's game time: impulse = force × Delta Seconds.
       if (!target || !vector || !(dt > 0)) return;
-      services.addImpulse?.(target, scale(vector, dt), 1);
+      services.addImpulse?.(target, scale(vector, dt), 1, "Add Force");
     },
     addTorque: (actor, torque, deltaSeconds) => {
       const target = liveActor(actor);
@@ -78,8 +79,8 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
       if (!target || !vector || !center || !(dt > 0)) return;
       const couple = torqueCouple(scale(vector, dt), center);
       if (!couple) return;
-      services.addImpulseAtPoint?.(target, couple.impulse, couple.at);
-      services.addImpulseAtPoint?.(target, scale(couple.impulse, -1), couple.opposite);
+      services.addImpulseAtPoint?.(target, couple.impulse, couple.at, "Add Torque");
+      services.addImpulseAtPoint?.(target, scale(couple.impulse, -1), couple.opposite, "Add Torque");
     },
     setMotionType: (actor, motionType) => {
       const target = liveActor(actor);

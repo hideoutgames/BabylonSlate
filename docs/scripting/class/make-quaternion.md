@@ -8,12 +8,12 @@ Builds a quaternion from X, Y, Z and W components.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| X | Float |
-| Y | Float |
-| Z | Float |
-| W | Float |
+| Pin | Type | Description |
+| --- | --- | --- |
+| X | Float |  |
+| Y | Float |  |
+| Z | Float |  |
+| W | Float | Defaults to 1, so a new node is no rotation. |
 
 ## Outputs
 

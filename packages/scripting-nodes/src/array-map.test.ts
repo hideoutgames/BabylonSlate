@@ -189,6 +189,34 @@ describe("array-map nodes", () => {
     },
   );
 
+  it.each([
+    [{ kind: "vec3" }, ["Sort Array cannot order Vector3 items, so its Out keeps the Array's order. Sort numbers, strings, Booleans, Enums or Tags."]],
+    [{ kind: "structRef", guid: "stats" }, ["Sort Array cannot order Weapon Stats items, so its Out keeps the Array's order. Sort numbers, strings, Booleans, Enums or Tags."]],
+    [INT, []], [STRING, []], [BOOL, []], [{ kind: "float" }, []], [{ kind: "enumRef", guid: "team" }, []],
+  ] as const)("warns when Sort Array's items are %o, which it cannot order", (itemType, warnings) => {
+    const registry = createDefaultNodeRegistry();
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [
+        node(registry, "entry", "flow.entry"),
+        node(registry, "make", "array.make", { count: 1, itemType }),
+        node(registry, "sort", "array.sort"),
+        node(registry, "print", "debug.print"),
+      ],
+      edges: [
+        edge("e1", "entry", "execOut", "print", "execIn"),
+        edge("e2", "make", "out", "sort", "array"),
+        edge("e3", "sort", "out", "print", "value"),
+      ],
+    };
+    const structs = { stats: { name: "Weapon Stats", fields: [{ id: "damage", name: "Damage", typeId: "int" }] } };
+    const found = validateGraphs([graph], { assetGuid: "a", structs }, { registry })
+      .filter((entry) => entry.code === "array.sort_not_comparable");
+    expect(found.map((entry) => entry.message)).toEqual(warnings);
+    expect(found.every((entry) => entry.severity === "warning" && entry.nodeId === "sort" && entry.pinId === "array")).toBe(true);
+  });
+
   it("resolves Make Array item wildcards from a concrete item wire", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {

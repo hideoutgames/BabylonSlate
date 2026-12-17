@@ -482,6 +482,24 @@ describe("validateAnimGraph", () => {
     };
     expect(codes(doc)).toEqual([["anim.duplicateVariable", "b", null]]);
   });
+
+  it("warns when a one-way transition's ignored Exit State has a condition wired in, and not when a transition leads back", () => {
+    const wired = (row: AnimTransition): AnimTransition => ({
+      ...row,
+      ruleGraph: {
+        nodes: [...row.ruleGraph.nodes, { id: "jumping", type: "variables.get", position: { x: 0, y: 0 }, data: { variableName: "jumping" } }],
+        edges: [{ id: "e", source: "jumping", sourceHandle: "value", target: "exit-state", targetHandle: "value" }],
+      },
+    });
+    const oneWay = machineDoc([state("walk"), { ...state("jump"), name: "Jump" }], [wired(transition("go", "walk", "jump"))]);
+    oneWay.stateMachine.states[0]!.name = "Walk";
+    expect(validateAnimGraph(oneWay).map((row) => [row.severity, row.code, row.nodeId, row.location, row.message])).toEqual([[
+      "warning", "anim.ignoredExitState", "exit-state", { kind: "rule", transitionId: "go" },
+      "The transition from \"Walk\" to \"Jump\" has no transition back, so its Exit State is not used and the condition wired into it is ignored. Wire it into Enter State.",
+    ]]);
+    const twoWay = machineDoc([state("walk"), state("jump")], [wired(transition("go", "walk", "jump")), transition("back", "jump", "walk")]);
+    expect(codes(twoWay)).toEqual([]);
+  });
 });
 
 describe("State Machine canvas", () => {

@@ -2,7 +2,7 @@
 node: casting.cast
 ---
 
-# Cast To
+# Cast To Object
 
 Tests whether an object belongs to a class and returns it as that class if so.
 

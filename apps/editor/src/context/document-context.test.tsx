@@ -590,6 +590,30 @@ describe("DocumentProvider actions and route", () => {
     expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Hero");
   });
 
+  it("offers no File Changed On Disk on returning to the app after reparenting a Class with unsaved edits", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const graph = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph;
+    await act(() => actions.applyGraphChange(id, { ...graph, members: [
+      ...(graph.members ?? []), { id: "speed", kind: "variable", name: "Speed", typeId: "float", defaultValue: 3 },
+    ] }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBeNull();
+
+    const before = documents().assetRegistry;
+    act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: false } })); });
+    act(() => { window.dispatchEvent(new CustomEvent("haptic:appstate", { detail: { isActive: true } })); });
+    await waitFor(() => expect(documents().assetRegistry).not.toBe(before));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(documents().externalChangePrompt).toBeNull();
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([id]);
+  });
+
   it("drops a deleted parent Class's rows from the open instances of a subclass that never authored components", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
@@ -2472,7 +2496,7 @@ describe("DocumentProvider closed document history", () => {
     expect(documents().canUndoActiveDocument).toBe(false);
   });
 
-  it("reopens Main dirty with empty history when the open-time prefab sync updates its Class instance", async () => {
+  it("reopens Main clean with its history when the open-time prefab sync updates its Class instance", async () => {
     const actions = await openProject();
     const second = await createScene(actions, "Second");
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
@@ -2518,13 +2542,17 @@ describe("DocumentProvider closed document history", () => {
     )!;
     const synchronized = [...(graph.components ?? []).map((component) => component.id), sprite.id];
     expect(synced.components.map((component) => component.sourceId)).toEqual(synchronized);
-    // History from before the sync cannot replay onto the synced instance.
-    expect(documents().canUndoActiveDocument).toBe(false);
-    expect(documents().canRedoActiveDocument).toBe(false);
-    // The file still holds the old instance until Save writes the synced one.
+    // The copies follow their Class: not an edit of Main, which keeps its history and stays clean.
+    expect(documents().dirtyDocuments.map((doc) => doc.id)).not.toContain(MAIN_SCENE_ID);
+    expect(documents().canUndoActiveDocument).toBe(true);
+    // Undo takes back Main's own edit and keeps the synced copies.
+    act(() => actions.undoActiveDocument());
+    expect(openScene(MAIN_SCENE_ID).actors.some((actor) => actor.id === "actor-plain")).toBe(false);
+    expect(openScene(MAIN_SCENE_ID).actors.find((actor) => actor.id === instance.id)!.components.map((component) => component.sourceId))
+      .toEqual(synchronized);
+    // The Undo is an edit of Main: its save writes the synced copies with it.
     expect(documents().dirtyDocuments.map((doc) => doc.id)).toContain(MAIN_SCENE_ID);
     await act(() => actions.saveAll());
-    // Closed, Main is read from its file.
     await act(() => actions.openDocument(sceneRef(second.path)));
     const saved = (await actions.loadAssetDocument("scene", MAIN_SCENE_FILE)) as SerializedScene;
     expect(saved.actors.find((actor) => actor.id === instance.id)!.components.map((component) => component.sourceId))
@@ -2559,6 +2587,31 @@ describe("DocumentProvider closed document history", () => {
     expect(openScene(secondId)).toEqual(original);
     expect(documents().canUndoActiveDocument).toBe(false);
     expect(documents().canRedoActiveDocument).toBe(false);
+  });
+
+  it("drops the history of a tab whose references a delete cleared, as a rename does, so Undo never brings the deleted asset back", async () => {
+    const actions = await openProject();
+    const registry = documents().assetRegistry!;
+    const brick = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Material", name: "Brick" }));
+    const wall = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "MaterialInstance", name: "Wall" }));
+    act(() => actions.noteAssetsCreated());
+    const ref = { kind: "material-instance" as const, path: wall.path, label: "Wall" };
+    const id = documentId(ref);
+    await act(() => actions.openDocument(ref));
+    const payload = () => actions.getOpenDocuments().find((doc) => doc.id === id)!.content as { parentGuid: string | null; name: string };
+    await act(() => actions.applyAssetDocumentChange(id, { ...payload(), parentGuid: brick.header.guid }));
+    await act(() => actions.applyAssetDocumentChange(id, { ...payload(), name: "Wall Renamed" }));
+
+    // Content Browser Delete of the parent Material.
+    await act(async () => {
+      await registry.deleteAsset(brick.header.guid);
+      await actions.repairAfterAssetDelete(new Set([brick.header.guid]));
+    });
+    expect(payload().parentGuid).toBeNull();
+    act(() => actions.setActiveDocument(id));
+    expect(documents().canUndoActiveDocument).toBe(false);
+    act(() => actions.undoActiveDocument());
+    expect(payload()).toMatchObject({ parentGuid: null, name: "Wall Renamed" });
   });
 
   it("keeps Always Package Folders on a folder that moves, drops one that is deleted, and saves both", async () => {

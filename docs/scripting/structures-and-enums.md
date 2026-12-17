@@ -19,6 +19,8 @@ Choose **Enum** as a variable or pin type, then pick the Enum under **Enum Type*
 | *Name* **to String** | Returns the member's name as text. See [To String (Enum)](class/to-string-enum.md). |
 | **Switch on** *Name* | Runs one execution output per member, plus **Default**. See [Switch On Enum](class/switch-on-enum.md). |
 | **Select** *Name* | Returns the value wired to the matching member. See [Select](class/select.md). |
+| *Name* **To Int**, **Int To** *Name*, **String To** *Name* | Converts between a member and its **Value** or its name. See [Enum To Int](class/enum-to-int.md), [Int To Enum](class/int-to-enum.md) and [String To Enum](class/string-to-enum.md). |
+| **Get** *Name* **Count**, **For Each** *Name* | Counts the members, or runs a loop over them in order. See [Get Enum Count](class/get-enum-count.md) and [For Each Enum](class/for-each-enum.md). |
 
 Drag from an Enum pin to see these nodes first. When you remove a member, Switch and Select nodes lose that member's pin and its wires. A member is in use when a Make node, a wired Switch or Select pin or a pin default holds it, or a stored value does: a variable, field or key default, a value set on a placed actor or component, or a Data Tree entry, including inside a Structure value at any depth (for example one entry of an Array of Structures whose field is the Enum). If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.
 
@@ -40,8 +42,9 @@ Choose **Structure / Data Definition** as a variable or pin type, then pick the 
 
 - **Make** *Name*, with one input per field. See [Make Structure](class/make-structure.md).
 - **Break** *Name*, with one output per field.
+- **Set** *Name* **Members**, which returns a copy of a value with the fields you give replaced. See [Set Structure Members](class/set-structure-members.md).
 
-A Structure variable's default is edited field by field in the **Inspector**. Renaming or removing a field removes the wires to that field's pin on Make and Break nodes. A field is in use when a Make or Break node wires it, a Make node or pin default sets its value, or a Structure value set as a default or on a placed actor sets it, including one held inside another Structure. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.
+A Structure variable's default is edited field by field in the **Inspector**. Renaming or removing a field removes the wires to that field's pin on Make, Break and Set Members nodes. A field is in use when a Make, Break or Set Members node wires it, a Make or Set Members node or pin default sets its value, or a Structure value set as a default or on a placed actor sets it, including one held inside another Structure. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.
 
 ## Built-in types
 

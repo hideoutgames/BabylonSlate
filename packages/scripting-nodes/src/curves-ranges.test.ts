@@ -121,9 +121,24 @@ describe("range and curve nodes", () => {
     expect(result).toBe(12.5);
   });
 
-  it("lerps from the lower bound when Min is above Max", () => {
+  it("lerps from Min at Alpha 0 to Max at Alpha 1 when Min is above Max", () => {
     const lerp = node(registry, "lerp", "range.lerpFloat", { "default:min": 20, "default:max": 10, "default:alpha": 0.25 });
-    expect(run([lerp], { node: "lerp", pin: "value", type: { kind: "float" } })).toBe(12.5);
+    expect(run([lerp], { node: "lerp", pin: "value", type: { kind: "float" } })).toBe(17.5);
+  });
+
+  it.each([
+    // Health 0..100 onto opacity 1..0: full health is see-through.
+    [75, 0, 100, 1, 0, false, 0.25],
+    [150, 0, 100, 1, 0, true, 0],
+    [-50, 0, 100, 1, 0, true, 1],
+    // A crossed In range runs backwards too: In Min still maps onto Out Min.
+    [25, 100, 0, 0, 1, false, 0.75],
+    [25, 100, 0, 1, 0, false, 0.25],
+  ])("maps %s from In %s – %s onto Out %s – %s (Clamp %s) to %s, honouring either direction", (value, inMin, inMax, outMin, outMax, clamp, expected) => {
+    const map = node(registry, "map", "range.mapFloat", {
+      "default:value": value, "default:inMin": inMin, "default:inMax": inMax, "default:outMin": outMin, "default:outMax": outMax, "default:clamp": clamp,
+    });
+    expect(run([map], { node: "map", pin: "result", type: { kind: "float" } })).toBe(expected);
   });
 
   it.each([

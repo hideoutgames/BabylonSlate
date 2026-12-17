@@ -10,6 +10,7 @@ import {
   layerComponentScreenCanvasPoint,
   layerComponentScreenPoint,
   parseLayerComponentProperties,
+  projectViewPoint,
   type CameraView,
   type CursorRay,
   pixelMatchedDesignFrame,
@@ -41,6 +42,11 @@ const SCENE_LAYER_CAMERA_DISTANCE = 10;
 
 /** A Layer Component projection that lands on no canvas. */
 const LAYER_COMPONENT_MISS = () => ({ hit: false, layerLocation: { x: 0, y: 0 }, canvasPosition: { x: 0, y: 0 }, distance: 0 });
+
+/** A non-finite coordinate (or a missing one) reads as 0. */
+function finiteOrZero(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
 
 function noTouchProjection() {
   return {
@@ -416,6 +422,37 @@ export class RuntimeCamera implements RuntimeSubsystem {
   /** The ray through `point` (game view CSS pixels) from the view the main Scene is drawn through. */
   viewRay(point: { x: number; y: number }): CursorRay {
     return deprojectViewRay(point, this.host.overlay().canvasSize(), this.currentView());
+  }
+
+  /**
+   * Project World To Screen: where `worldLocation` shows through the view the main Scene is drawn with, in game view
+   * CSS pixels (the cursor's). Behind a perspective view means at or behind its position; behind an orthographic view,
+   * behind both its position and its near plane, so a 2D view, whose planes reach every Z-Order, has nothing behind it.
+   * A point behind projects mirrored through the view's centre.
+   */
+  projectWorldToScreen(worldLocation: { x: number; y: number; z: number }): { screenPosition: { x: number; y: number }; behindCamera: boolean } {
+    const view = this.currentView();
+    const point = { x: finiteOrZero(worldLocation?.x), y: finiteOrZero(worldLocation?.y), z: finiteOrZero(worldLocation?.z) };
+    const projected = projectViewPoint(point, this.host.overlay().canvasSize(), view);
+    const behindCamera = view.projection === "perspective"
+      ? !(projected.depth > 0)
+      : projected.depth < Math.min(0, Number.isFinite(view.near) ? view.near : 0);
+    return { screenPosition: { x: finiteOrZero(projected.x), y: finiteOrZero(projected.y) }, behindCamera };
+  }
+
+  /**
+   * Deproject Screen To World: the ray through `screenPosition` (game view CSS pixels) that Project Cursor To Scene
+   * casts, from the near plane. `worldLocation` is where it crosses the 2D plane (Z 0) in a 2D Scene, else its origin.
+   */
+  deprojectScreenToWorld(screenPosition: { x: number; y: number }) {
+    const ray = this.viewRay({ x: finiteOrZero(screenPosition?.x), y: finiteOrZero(screenPosition?.y) });
+    const { origin, direction } = ray;
+    const onPlane = this.host.playScene()?.viewportMode === "2d" && Math.abs(direction.z) > 1e-9;
+    const along = onPlane ? -origin.z / direction.z : 0;
+    const worldLocation = onPlane
+      ? { x: origin.x + direction.x * along, y: origin.y + direction.y * along, z: 0 }
+      : { ...origin };
+    return { worldOrigin: { ...origin }, worldDirection: { ...direction }, worldLocation };
   }
 
   /**

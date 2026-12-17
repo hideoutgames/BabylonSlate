@@ -270,10 +270,12 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
   for (const edge of graph.edges) {
     const key = `${edge.targetNodeId}:${edge.targetPinId}`;
     if (seenTargets.has(key)) {
-      const title = definitions.get(edge.targetNodeId)?.title ?? edge.targetNodeId;
+      const definition = definitions.get(edge.targetNodeId);
+      const title = definition?.title ?? edge.targetNodeId;
+      const pinName = (definition ? findPin(definition.inputs, edge.targetPinId)?.name : undefined) ?? edge.targetPinId;
       diagnostics.push({
         code: "particle.duplicateConnection",
-        message: `Input "${edge.targetPinId}" on "${title}" already has a connection`,
+        message: `"${pinName}" on ${title} already has a wire; an input takes one. Remove one of the wires.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: edge.targetNodeId,

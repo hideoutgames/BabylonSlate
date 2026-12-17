@@ -174,18 +174,22 @@ export function isInRange(kind: "int" | "float", value: unknown, min: unknown, m
   return number >= lo && number <= hi;
 }
 
-/** The lower bound at Alpha 0 and the upper at 1 (crossing bounds swap); Alpha is not clamped. */
+/** Min at Alpha 0 and Max at 1, in either direction (a crossed range is not swapped); Alpha is not clamped. */
 export function lerpFloatRange(min: unknown, max: unknown, alpha: unknown): number {
-  const [lo, hi] = rangeBounds("float", min, max, 0);
-  return lo + (hi - lo) * finite(alpha);
+  const from = channel(min, "float", 0);
+  return from + (channel(max, "float", 0) - from) * finite(alpha);
 }
 
-/** Maps `value` from In Min – In Max to Out Min – Out Max; an empty In range maps to the lower Out bound. */
+/**
+ * Maps `value` from In Min – In Max to Out Min – Out Max, either range in either direction: In Min maps onto
+ * Out Min and In Max onto Out Max. An empty In range maps to Out Min.
+ */
 export function mapFloatRange(
   value: unknown, inMin: unknown, inMax: unknown, outMin: unknown, outMax: unknown, clamp: unknown,
 ): number {
-  const [lo, hi] = rangeBounds("float", inMin, inMax, 0);
-  let alpha = hi === lo ? 0 : (finite(value) - lo) / (hi - lo);
+  const from = channel(inMin, "float", 0);
+  const to = channel(inMax, "float", 0);
+  let alpha = to === from ? 0 : (finite(value) - from) / (to - from);
   if (clamp) alpha = Math.min(1, Math.max(0, alpha));
   return lerpFloatRange(outMin, outMax, alpha);
 }

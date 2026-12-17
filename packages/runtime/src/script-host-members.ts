@@ -86,6 +86,7 @@ import type { HostContextMembers, Vec2, Vec4 } from "./script-context-types";
 import type { Vec3 } from "@haptic/physics";
 import {
   animationGraphComponentOf,
+  behaviourTreeComponentOf,
   asActor,
   asActorComponent,
   cameraComponentOf,
@@ -155,6 +156,9 @@ function webAddress(value: unknown): string | null {
 
 import type { CodeClassTable } from "./code-classes";
 
+/** A failed Assert Equal compares exactly, so its message writes numbers in full. */
+const EXACT_NUMBERS = { exactNumbers: true } as const;
+
 /** What `createHostMembers` reads from its `ScriptHost`. */
 export interface HostMembersHost extends ComponentFunctionHost {
   /** The global seed: the normal Random nodes draw from it in call order. */
@@ -202,6 +206,9 @@ function unitVolume(value: unknown, fallback: number): number {
 export function createHostMembers(host: HostMembersHost): HostContextMembers {
   const services = host.services;
   const curveObjects = new CurveObjectCache(() => services.curves);
+  // Get Anim Graph Variable names a component's graph does not declare, each reported once.
+  const unknownAnimVariables = new WeakMap<ActorComponent, Set<string>>();
+  const layoutWarnings = new Set<string>();
   // Vector parameters: one member per width, each reading and writing only the parameter kind of its width.
   const setGlobalVector = (collection: unknown, name: string, value: unknown, width: VectorWidth): void => {
     const components = vectorComponents(value, width);
@@ -299,7 +306,22 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
   const members: HostContextMembers = {
     getSaveData: <TData extends object>() => requireSaveGameService(services).getSaveData() as TData,
     getSaveField: (id, type, container) => readField(requireSaveGameService(services).getField(id), type, container),
-    setSaveField: (id, value, type, container) => requireSaveGameService(services).setField(id, writeField(value, type, container)),
+    // A value the field cannot hold is refused at the node that set it; the field keeps its value and the graph goes on.
+    setSaveField: (id, value, type, container) => {
+      const service = requireSaveGameService(services);
+      // Only a value the field cannot hold is refused here; a field the Save Game does not have still ends the event.
+      const known = service.definition.fields.some((entry) => entry.id === id);
+      try {
+        service.setField(id, writeField(value, type, container));
+      } catch (error) {
+        if (!known || !(error instanceof SaveGameError)) throw error;
+        const message = `${error.message} The field keeps its value.`;
+        if (services.reportScriptDiagnostic) {
+          services.reportScriptDiagnostic({ severity: "error", code: "saveGame.invalid_value", category: "Save Game", message,
+            location: services.locateScriptNode?.() ?? null });
+        } else services.log("error", "Save Game", message);
+      }
+    },
     saveGameFieldNamed: (name) => {
       const field = typeof name === "string" ? requireSaveGameService(services).definition.fields.find((entry) => entry.name === name) : undefined;
       return field ? { id: field.id, type: field.type, container: field.container ?? "single" } : null;
@@ -345,7 +367,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     assertFailed: (message, detail) => reportAssertion(message, detail),
     assertEqual: (actual, expected, message) => {
       if (scriptValuesEqual(actual, expected)) return;
-      reportAssertion(message, `expected ${formatValue(expected)}, got ${formatValue(actual)}`);
+      // Full digits: the values differ, so the text must show how (0.3 against 0.30000000000000004).
+      reportAssertion(message, `expected ${formatValue(expected, EXACT_NUMBERS)}, got ${formatValue(actual, EXACT_NUMBERS)}`);
     },
     print: (message, key, duration, color) =>
       services.print(message, key, duration, color),
@@ -668,8 +691,38 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       if (!target) return false;
       return services.classRegistry?.isA(id, target) ?? id === target;
     },
-    getAnimGraphVariable: (target, name) =>
-      animationGraphComponentOf(target)?.getVariable(String(name ?? "")),
+    getBlackboardValue: (target, key) => {
+      const component = behaviourTreeComponentOf(target);
+      // A key with no value, or none at all, reads as None rather than undefined.
+      return (component ? services.behaviourTrees?.blackboardValue(component, String(key ?? "")).value : undefined) ?? null;
+    },
+    hasBlackboardKey: (target, key) => {
+      const component = behaviourTreeComponentOf(target);
+      return component ? services.behaviourTrees?.blackboardValue(component, String(key ?? "")).found ?? false : false;
+    },
+    setBlackboardValue: (target, key, value) => {
+      const component = behaviourTreeComponentOf(target);
+      if (component) services.behaviourTrees?.setBlackboardValue(component, String(key ?? ""), value);
+    },
+    getAnimGraphVariable: (target, name) => {
+      const component = animationGraphComponentOf(target);
+      if (!component) return undefined;
+      const key = String(name ?? "");
+      const declared = services.animGraphs?.variableNames?.(component);
+      if (declared && !declared.names.includes(key)) {
+        let names = unknownAnimVariables.get(component);
+        if (!names) unknownAnimVariables.set(component, names = new Set());
+        if (!names.has(key)) {
+          names.add(key);
+          const owner = component.owner;
+          const actorName = owner instanceof Actor ? owner.getVariable("name") : undefined;
+          const actor = typeof actorName === "string" && actorName.trim() ? actorName : owner?.classId ?? "an actor";
+          services.log("warning", "Script", `Get Anim Graph Variable: the Animation Graph "${declared.graph}" of ${actor} has no variable "${key}".${
+            declared.names.length > 0 ? ` Use one of: ${declared.names.join(", ")}.` : " It declares no variables."}`);
+        }
+      }
+      return component.getVariable(key);
+    },
     setAnimGraphVariable: (target, name, value) => {
       animationGraphComponentOf(target)?.setVariable(
         String(name ?? ""),
@@ -754,7 +807,12 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) host.writeComponentVariable(owner, name, value);
       else owner.setVariable(name, value);
-    }, services.getWorld?.(), (message) => services.log("warning", "Script", message)),
+    }, services.getWorld?.(), (message) => {
+      // A layout write in a loop would repeat its warning every frame: each is reported once.
+      if (layoutWarnings.has(message)) return;
+      layoutWarnings.add(message);
+      services.log("warning", "Script", message);
+    }),
     getScalability: () => services.getScalability?.() ?? null,
     requestScalability: (request) => services.requestScalability?.(request) ?? {
       revision: 0, status: "unsupported", message: "Scalability requires an active Play or player session.",

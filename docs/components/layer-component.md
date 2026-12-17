@@ -69,7 +69,7 @@ With **Receive Input** on, the pointer reaches the content in both spaces: hover
 | Project Touch To Layer Component | The same for a finger. |
 | Space, Draw Size, Pivot and the other settings | Readable and settable; a change applies at once. |
 
-**Remove Scene Layer** and **Clear Scene Layers** leave a Layer Component's content alone: change **Source** or remove the component instead.
+**Remove Scene Layer** and **Clear Scene Layer** leave a Layer Component's content alone: change **Source** or remove the component instead.
 
 ## Editor
 

@@ -19,6 +19,16 @@ describe("project settings save ownership", () => {
     expect(state.isDirty(latest)).toBe(true);
   });
 
+  it("is clean again when an edit puts back the saved settings and version", () => {
+    const state = new ProjectSaveState();
+    const initial = createEmptyProject("Project");
+    state.reset(initial);
+    const edited = { ...initial, settings: { ...initial.settings, playFrameCap: 30 }, metadata: { ...initial.metadata, version: "2.0.0" } };
+    expect(state.isDirty(edited)).toBe(true);
+    const back = { ...edited, settings: { ...edited.settings, playFrameCap: initial.settings.playFrameCap }, metadata: { ...edited.metadata, version: initial.metadata.version, updatedAt: "2026-12-17T00:00:00Z" } };
+    expect(state.isDirty(back)).toBe(false);
+  });
+
   it("keeps version changes dirty until a successful save is acknowledged", () => {
     const state = new ProjectSaveState();
     const initial = createEmptyProject("Project");

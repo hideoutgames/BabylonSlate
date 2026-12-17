@@ -28,4 +28,4 @@ Runs one execution path depending on which enum member a value holds.
 ## Notes
 
 - The node has one execution output for each member of the enum, plus **Default**.
-- **Default** runs when the value matches no member that has something connected.
+- **Default** runs only when the value matches no member, such as a value stored before its member was deleted. A member whose output has nothing connected does nothing: **Default** does not run for it.

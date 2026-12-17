@@ -294,3 +294,39 @@ describe("scene-layer nodes", () => {
     ).toEqual([]);
   });
 });
+
+describe("scene-layer option inputs", () => {
+  beforeEach(() => clearValidationRules());
+  afterEach(() => clearValidationRules());
+
+  it("warns on a typed option the node does not know and leaves known, empty and wired values alone", () => {
+    const registry = createDefaultNodeRegistry();
+    const chain = [
+      node(registry, "begin", "flow.event.beginPlay"),
+      node(registry, "visibility", "scene-layer.setVisibility", { "default:visibility": "Hidden" }),
+      node(registry, "size", "scene-layer.setSlotSize", { "default:size": "Fill", "default:fillWeight": 1 }),
+      node(registry, "align", "scene-layer.setSlotAlignment", { "default:horizontalAlignment": "center", "default:verticalAlignment": "middle" }),
+      node(registry, "clip", "scene-layer.setClipping", { "default:clipping": "clip" }),
+      node(registry, "wired", "scene-layer.setVisibility"),
+    ];
+    const graph: LogicGraph = {
+      id: "g",
+      kind: "event",
+      nodes: [...chain, node(registry, "read", "scene-layer.getVisibility")],
+      edges: [
+        ...chain.slice(1).map((entry, index) => ({
+          id: `x${index}`, sourceNodeId: chain[index]!.id, sourcePinId: "execOut", targetNodeId: entry.id, targetPinId: "execIn",
+        })),
+        { id: "v", sourceNodeId: "read", sourcePinId: "visibility", targetNodeId: "wired", targetPinId: "visibility" },
+      ],
+    };
+    const diagnostics = validateGraphs([graph], { assetGuid: "a" }, { registry })
+      .filter((entry) => entry.code === "sceneLayer.unknown_option")
+      .map((entry) => [entry.severity, entry.nodeId, entry.pinId, entry.message]);
+    expect(diagnostics).toEqual([
+      ["warning", "visibility", "visibility", "\"Visibility\" on Set Element Visibility is \"Hidden\", which it does not know, so the node changes nothing. Use visible, collapsed, hidden, hitTestInvisible or selfHitTestInvisible."],
+      ["warning", "size", "size", "\"Size\" on Set Slot Size is \"Fill\", which it does not know, so the node changes nothing. Use auto or fill."],
+      ["warning", "align", "verticalAlignment", "\"Vertical Alignment\" on Set Slot Alignment is \"middle\", which it does not know, so the node changes nothing. Use top, center, bottom or fill."],
+    ]);
+  });
+});

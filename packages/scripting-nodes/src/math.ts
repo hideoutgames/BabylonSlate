@@ -86,8 +86,8 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("in", "in", "in", FLOAT),
-      pin("out", "out", "out", FLOAT),
+      pin("in", "In", "in", FLOAT),
+      pin("out", "Out", "out", FLOAT),
     ],
     codegen: (ctx) => ({ out: `Math.abs(${ctx.input("in")})` }),
   },
@@ -144,9 +144,9 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("a", "a", "in", FLOAT),
-      pin("b", "b", "in", FLOAT),
-      pin("out", "out", "out", BOOL),
+      pin("a", "A", "in", FLOAT),
+      pin("b", "B", "in", FLOAT),
+      pin("out", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({ out: `((${ctx.input("a")}) > (${ctx.input("b")}))` }),
   },
@@ -157,9 +157,9 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("a", "a", "in", FLOAT),
-      pin("b", "b", "in", FLOAT),
-      pin("out", "out", "out", BOOL),
+      pin("a", "A", "in", FLOAT),
+      pin("b", "B", "in", FLOAT),
+      pin("out", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({
       out: `((${ctx.input("a")}) >= (${ctx.input("b")}))`,
@@ -172,9 +172,9 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("a", "a", "in", FLOAT),
-      pin("b", "b", "in", FLOAT),
-      pin("out", "out", "out", BOOL),
+      pin("a", "A", "in", FLOAT),
+      pin("b", "B", "in", FLOAT),
+      pin("out", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({ out: `((${ctx.input("a")}) < (${ctx.input("b")}))` }),
   },
@@ -185,9 +185,9 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("a", "a", "in", FLOAT),
-      pin("b", "b", "in", FLOAT),
-      pin("out", "out", "out", BOOL),
+      pin("a", "A", "in", FLOAT),
+      pin("b", "B", "in", FLOAT),
+      pin("out", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({
       out: `((${ctx.input("a")}) <= (${ctx.input("b")}))`,
@@ -200,9 +200,9 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("a", "a", "in", BOOL),
-      pin("b", "b", "in", BOOL),
-      pin("out", "out", "out", BOOL),
+      pin("a", "A", "in", BOOL),
+      pin("b", "B", "in", BOOL),
+      pin("out", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({
       out: `((${ctx.input("a")}) && (${ctx.input("b")}))`,
@@ -215,9 +215,9 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("a", "a", "in", BOOL),
-      pin("b", "b", "in", BOOL),
-      pin("out", "out", "out", BOOL),
+      pin("a", "A", "in", BOOL),
+      pin("b", "B", "in", BOOL),
+      pin("out", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({
       out: `((${ctx.input("a")}) || (${ctx.input("b")}))`,
@@ -230,8 +230,8 @@ export const mathNodes: NodeDefinition[] = [
     category: "math",
     pure: true,
     pins: () => [
-      pin("in", "in", "in", BOOL),
-      pin("out", "out", "out", BOOL),
+      pin("in", "In", "in", BOOL),
+      pin("out", "Out", "out", BOOL),
     ],
     codegen: (ctx) => ({ out: `!(${ctx.input("in")})` }),
   },
@@ -263,8 +263,8 @@ export const mathNodes: NodeDefinition[] = [
     pure: true,
     pins: () => [
       pin("value", "Value", "in", FLOAT),
-      pin("min", "Min", "in", FLOAT),
-      pin("max", "Max", "in", FLOAT),
+      pin("min", "Min", "in", FLOAT, "data", true, 0),
+      pin("max", "Max", "in", FLOAT, "data", true, 1),
       pin("out", "Out", "out", FLOAT),
     ],
     codegen: (ctx) => ({
@@ -389,9 +389,10 @@ export const mathNodes: NodeDefinition[] = [
       pin("exp", "Exp", "in", FLOAT),
       pin("out", "Out", "out", FLOAT),
     ],
-    // A negative Base with a fractional Exp, or 0 with a negative one, has no real result: 0.
+    // A negative Base with a fractional Exp, or 0 with a negative one, has no real result: 0. A result
+    // too large for a Float is Infinity, as it is for Exp and Multiply.
     codegen: (ctx) => ({
-      out: hoistedCall(ctx, "__math_pow", "b, e", "{ const p = Math.pow(b, e); return Number.isFinite(p) ? p : 0; }", [ctx.input("base"), ctx.input("exp")]),
+      out: hoistedCall(ctx, "__math_pow", "b, e", "{ const p = Math.pow(b, e); return Number.isNaN(p) || (b === 0 && e < 0) ? 0 : p; }", [ctx.input("base"), ctx.input("exp")]),
     }),
   },
   {

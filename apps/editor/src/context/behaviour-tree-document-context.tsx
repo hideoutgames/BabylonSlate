@@ -249,16 +249,17 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
     () => blackboardKeyEntries.map((key) => key.name),
     [blackboardKeyEntries],
   );
-  const blackboardGuid = blackboardAsset?.header.guid;
   // A new object per render would re-render every node through the graph context.
   const diagnostics = useMemo(
     () =>
       validateBehaviourTree(doc, {
-        assetGuid: blackboardGuid ?? "tree",
+        // The tree's own asset, as Play and Compile report it, so its rows group under it and open it.
+        assetGuid: documentPath ?? "tree",
+        graphId: workspaceDocumentId,
         blackboardKeys: blackboardKeys.length > 0 ? blackboardKeys : undefined,
         blackboardKeyEntries: blackboardDocument?.keys,
       }),
-    [blackboardDocument, blackboardGuid, blackboardKeys, doc],
+    [blackboardDocument, blackboardKeys, doc, documentPath, workspaceDocumentId],
   );
   const openClass = useCallback(
     (classId: string) => {

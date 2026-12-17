@@ -210,3 +210,204 @@ describe("enum nodes", () => {
     expect(compiled.source).not.toContain('=== "Idle"');
   });
 });
+
+function loadModule(source: string): { run: (ctx: unknown) => void } {
+  const body = source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
+  return new Function(`${body}\nreturn { run };`)() as { run: (ctx: unknown) => void };
+}
+
+/** Runs `nodes` from an entry, logging each `[nodeId, pinId]` source in order; returns the logged messages. */
+function runLogging(
+  registry: NodeRegistry,
+  nodes: GraphNode[],
+  logged: ReadonlyArray<readonly [string, string]>,
+): string[] {
+  const graph: LogicGraph = {
+    id: "g",
+    kind: "event",
+    nodes: [
+      node(registry, "entry", "flow.entry"),
+      ...nodes,
+      ...logged.map((_, index) => node(registry, `log${index}`, "debug.log")),
+    ],
+    edges: logged.flatMap(([source, pinId], index) => [
+      {
+        id: `exec${index}`,
+        sourceNodeId: index === 0 ? "entry" : `log${index - 1}`,
+        sourcePinId: "execOut",
+        targetNodeId: `log${index}`,
+        targetPinId: "execIn",
+      },
+      { id: `data${index}`, sourceNodeId: source, sourcePinId: pinId, targetNodeId: `log${index}`, targetPinId: "message" },
+    ]),
+  };
+  const logs: string[] = [];
+  loadModule(compileGraph(graph, { assetGuid: "a", registry }).source).run({
+    formatValue: (value: unknown) => String(value),
+    log: (_s: string, _c: string, message: string) => logs.push(message),
+    flowState: () => ({}),
+  });
+  return logs;
+}
+
+/** Values 0, 5 and 7 out of order, so a member's value, its index and its position differ. */
+const ranks = {
+  enumGuid: "enum-rank",
+  members: [
+    { name: "Bronze", value: 5 },
+    { name: "Silver", value: 0 },
+    { name: "Gold", value: 7 },
+  ],
+};
+
+describe("enum conversion nodes", () => {
+  it.each([
+    ["Bronze", "5"],
+    ["Silver", "0"],
+    ["Gold", "7"],
+    // A value that names no member, such as a custom easing curve: -1.
+    ["Platinum", "-1"],
+  ])("Enum To Int turns %s into its member's value %s", (member, expected) => {
+    const registry = createDefaultNodeRegistry();
+    const logs = runLogging(
+      registry,
+      [node(registry, "toInt", "enum.toInt", { ...ranks, "default:in": member })],
+      [["toInt", "out"]],
+    );
+    expect(logs).toEqual([expected]);
+  });
+
+  it.each([
+    [7, "Gold", "true"],
+    [0, "Silver", "true"],
+    // No member has the value: the first member, and Found is false.
+    [3, "Bronze", "false"],
+  ])("Int To Enum turns %i into %s (Found %s)", (value, member, found) => {
+    const registry = createDefaultNodeRegistry();
+    const logs = runLogging(
+      registry,
+      [node(registry, "fromInt", "enum.fromInt", { ...ranks, "default:in": value })],
+      [["fromInt", "out"], ["fromInt", "found"]],
+    );
+    expect(logs).toEqual([member, found]);
+  });
+
+  it.each([
+    ["Gold", "Gold", "true"],
+    // Names match exactly, as stored values compare.
+    ["gold", "Bronze", "false"],
+    ["", "Bronze", "false"],
+  ])("String To Enum turns %j into %s (Found %s)", (text, member, found) => {
+    const registry = createDefaultNodeRegistry();
+    const logs = runLogging(
+      registry,
+      [node(registry, "fromString", "enum.fromString", { ...ranks, "default:in": text })],
+      [["fromString", "out"], ["fromString", "found"]],
+    );
+    expect(logs).toEqual([member, found]);
+  });
+
+  it("Int To Enum and String To Enum on an Enum with no members give an empty value and Found false", () => {
+    const registry = createDefaultNodeRegistry();
+    const empty = { enumGuid: "enum-empty", members: [] };
+    const logs = runLogging(
+      registry,
+      [
+        node(registry, "fromInt", "enum.fromInt", { ...empty, "default:in": 0 }),
+        node(registry, "fromString", "enum.fromString", { ...empty, "default:in": "x" }),
+      ],
+      [["fromInt", "out"], ["fromInt", "found"], ["fromString", "out"], ["fromString", "found"]],
+    );
+    expect(logs).toEqual(["", "false", "", "false"]);
+  });
+
+  it.each([
+    [ranks.members, "3"],
+    [[], "0"],
+  ])("Get Enum Count counts the members (%j)", (members, expected) => {
+    const registry = createDefaultNodeRegistry();
+    const logs = runLogging(
+      registry,
+      [node(registry, "count", "enum.count", { enumGuid: "enum-rank", members })],
+      [["count", "out"]],
+    );
+    expect(logs).toEqual([expected]);
+  });
+
+  it("types the conversion pins by the bound Enum", () => {
+    const registry = createDefaultNodeRegistry();
+    const typeOf = (typeId: string, pinId: string) =>
+      registry.get(typeId)!.pins(ranks).find((entry) => entry.id === pinId)?.type;
+    expect(typeOf("enum.toInt", "in")).toEqual(enumRef("enum-rank"));
+    expect(typeOf("enum.fromInt", "out")).toEqual(enumRef("enum-rank"));
+    expect(typeOf("enum.fromString", "out")).toEqual(enumRef("enum-rank"));
+    expect(typeOf("enum.forEach", "value")).toEqual(enumRef("enum-rank"));
+  });
+});
+
+describe("For Each Enum", () => {
+  function forEachGraph(registry: NodeRegistry, members: typeof ranks.members, withBreakAt?: number): LogicGraph {
+    const loop = node(registry, "loop", "enum.forEach", { enumGuid: "enum-rank", members });
+    const nodes: GraphNode[] = [
+      node(registry, "entry", "flow.entry"),
+      loop,
+      node(registry, "name", "debug.log"),
+      node(registry, "index", "debug.log"),
+      node(registry, "done", "debug.log", { "default:message": "done" }),
+    ];
+    const edges = [
+      { id: "e1", sourceNodeId: "entry", sourcePinId: "execOut", targetNodeId: "loop", targetPinId: "execIn" },
+      { id: "e2", sourceNodeId: "loop", sourcePinId: "loopBody", targetNodeId: "name", targetPinId: "execIn" },
+      { id: "e3", sourceNodeId: "loop", sourcePinId: "value", targetNodeId: "name", targetPinId: "message" },
+      { id: "e4", sourceNodeId: "name", sourcePinId: "execOut", targetNodeId: "index", targetPinId: "execIn" },
+      { id: "e5", sourceNodeId: "loop", sourcePinId: "index", targetNodeId: "index", targetPinId: "message" },
+      { id: "e6", sourceNodeId: "loop", sourcePinId: "completed", targetNodeId: "done", targetPinId: "execIn" },
+    ];
+    if (withBreakAt !== undefined) {
+      nodes.push(
+        node(registry, "eq", "math.equals", { "default:b": withBreakAt }),
+        node(registry, "branch", "flow.branch"),
+        node(registry, "brk", "flow.break"),
+      );
+      edges.push(
+        { id: "e7", sourceNodeId: "index", sourcePinId: "execOut", targetNodeId: "branch", targetPinId: "execIn" },
+        { id: "e8", sourceNodeId: "loop", sourcePinId: "index", targetNodeId: "eq", targetPinId: "a" },
+        { id: "e9", sourceNodeId: "eq", sourcePinId: "out", targetNodeId: "branch", targetPinId: "condition" },
+        { id: "e10", sourceNodeId: "branch", sourcePinId: "true", targetNodeId: "brk", targetPinId: "execIn" },
+      );
+    }
+    return { id: "g", kind: "event", nodes, edges };
+  }
+
+  function run(graph: LogicGraph, registry: NodeRegistry, loopChecks?: string[]): string[] {
+    const logs: string[] = [];
+    loadModule(compileGraph(graph, { assetGuid: "a", registry, instrumentInfiniteLoops: true }).source).run({
+      formatValue: (value: unknown) => String(value),
+      log: (_s: string, _c: string, message: string) => logs.push(message),
+      checkInfiniteLoop: (location: { nodeId: string }) => loopChecks?.push(location.nodeId),
+      flowState: () => ({}),
+    });
+    return logs;
+  }
+
+  it("runs Loop Body for each member in order with its index, then Completed, under the infinite-loop guard", () => {
+    const registry = createDefaultNodeRegistry();
+    const loopChecks: string[] = [];
+    expect(run(forEachGraph(registry, ranks.members), registry, loopChecks)).toEqual(
+      ["Bronze", "0", "Silver", "1", "Gold", "2", "done"],
+    );
+    expect(loopChecks.filter((nodeId) => nodeId === "loop")).toEqual(["loop", "loop", "loop"]);
+  });
+
+  it("runs only Completed for an Enum with no members", () => {
+    const registry = createDefaultNodeRegistry();
+    expect(run(forEachGraph(registry, []), registry)).toEqual(["done"]);
+  });
+
+  it("leaves the loop on Break and runs Completed", () => {
+    const registry = createDefaultNodeRegistry();
+    expect(run(forEachGraph(registry, ranks.members, 1), registry)).toEqual(
+      ["Bronze", "0", "Silver", "1", "done"],
+    );
+  });
+});

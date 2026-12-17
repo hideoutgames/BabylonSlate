@@ -65,7 +65,7 @@ Query nodes look into the physics world and return a result straight away, on th
 | [Box Overlap Actors](../scripting/class/box-overlap-actors.md), [Capsule Overlap Actors](../scripting/class/capsule-overlap-actors.md) | List the actors whose colliders overlap a turned box or capsule. |
 | [Project Cursor To Scene](../scripting/class/project-cursor-to-scene.md) | Casts a ray from the camera through the cursor or touch point. |
 
-A hit returns **Hit**, **Location**, **Normal**, **Distance** and the **Actor**. A miss returns false, zeros and an empty Actor. **Line Trace**, the Box, Capsule and Multi traces also take **Actors To Ignore**, so the actor doing the trace cannot block itself.
+A hit returns **Hit**, **Location**, **Normal**, **Distance** and the **Actor**. A miss returns false, zeros and an empty Actor. Every trace and sweep (**Line Trace**, **Sphere Shape Sweep**, the Box, Capsule and Multi traces) takes **Actors To Ignore**, the actors it passes through, and **Ignore Self**, on by default, so a trace that starts inside the calling actor's own collider does not hit that actor. In a component's graph, Self is the component's actor.
 
 [Set Actor Enable Collision](../scripting/class/set-actor-enable-collision.md) turns all of an actor's collision off: it then blocks and overlaps nothing, and every query passes through it.
 
@@ -85,6 +85,7 @@ Every query has a **Channel** that limits what it can find. Channels are fixed c
 ## Notes
 
 - **Line Trace** draws its ray for one frame while **Draw Debug** is on (the default). Release exports never draw it.
+- From [Event Begin Play](../scripting/class/event-begin-play.md) on, queries find every collider placed in the scene, and the actor's own body already exists, also for an actor spawned while the game runs.
 - A query sees bodies as they were after the last physics step, plus any moves your scripts made since. A moving body is drawn, and read by [Get Actor Location](../scripting/class/get-actor-location.md), between its last two steps, so a trace can find it up to one physics step from the location Get Actor Location reports.
 - Scripts in a Scene Layer query that layer's own physics world. In a layer without **Enable Physics**, every query misses.
 

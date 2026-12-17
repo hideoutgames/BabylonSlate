@@ -67,7 +67,7 @@ describe("audio nodes", () => {
     const registry = createDefaultNodeRegistry();
     const def = registry.get("audio.play");
     expect(def).toBeTruthy();
-    const assetPin = def!.pins({}).find((pin) => pin.name === "asset");
+    const assetPin = def!.pins({}).find((pin) => pin.id === "asset");
     expect(assetPin?.type).toEqual({ kind: "assetRef", assetType: "Audio" });
     const graph: LogicGraph = {
       id: "g",
@@ -115,7 +115,7 @@ describe("audio nodes", () => {
     const channelPin = registry
       .get("audio.setChannelVolume")
       ?.pins({})
-      .find((pin) => pin.name === "channel");
+      .find((pin) => pin.id === "channel");
     expect(channelPin?.type).toEqual({
       kind: "assetRef",
       assetType: "AudioChannel",

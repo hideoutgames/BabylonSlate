@@ -90,6 +90,15 @@ describe("particle graph validation", () => {
     );
   });
 
+  it("names a doubly wired input by its pin's display name", () => {
+    const doc = withSpine(
+      [["one", "const.float"], ["two", "const.float"], ["sum", "math.add"]],
+      [["one", "out", "sum", "a"], ["two", "out", "sum", "a"]],
+    );
+    expect(diagnostics(doc).filter((entry) => entry.code === "particle.duplicateConnection").map((entry) => entry.message))
+      .toEqual(["\"A\" on Add already has a wire; an input takes one. Remove one of the wires."]);
+  });
+
   it("allows one Emitter Output and no loops", () => {
     expect(diagnostics(withSpine([["second", "particle.output"]]))).toContainEqual(
       expect.objectContaining({ code: "particle.multipleOutputs", nodeId: "second" }),

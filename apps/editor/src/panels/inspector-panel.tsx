@@ -68,7 +68,7 @@ import { logicGraphOrDefault } from "../lib/logic-graph-or-default";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
 import { isDataGraphNode } from "../lib/data-graph";
 import { isNumericOperatorNode } from "@haptic/scripting-nodes";
-import { MATH_EXPRESSION_NODE_ID } from "@haptic/scripting";
+import { MATH_EXPRESSION_NODE_ID, STRUCT_TYPED_NODE_IDS } from "@haptic/scripting";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
@@ -269,8 +269,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   const needsPinHydration = (multiNode ? selectedSerializedNodes : selectedSerializedNode ? [selectedSerializedNode] : [])
     .some((node) =>
       isDataGraphNode(node.type) ||
-      node.type === "struct.make" ||
-      node.type === "struct.break" ||
+      STRUCT_TYPED_NODE_IDS.has(node.type) ||
       node.type === "debug.executeScript" ||
       node.type === "tags.select" ||
       // Operand types follow the wires, which the saved node may not hold yet.

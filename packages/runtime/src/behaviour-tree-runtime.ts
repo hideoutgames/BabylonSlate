@@ -24,7 +24,16 @@ import {
   inverseQuaternion,
   multiplyQuaternion,
 } from "./actor-world-transform";
-import { blackboardInspectTypes, blackboardTargetPosition, copyBlackboard, sameBlackboard, snapshotBlackboard } from "./bt-blackboard";
+import {
+  blackboardInspectTypes,
+  blackboardTargetPosition,
+  blackboardValueFits,
+  blackboardValueTypeName,
+  copyBlackboard,
+  sameBlackboard,
+  snapshotBlackboard,
+} from "./bt-blackboard";
+import { pinTypeDisplayName } from "@haptic/scripting";
 import { behaviourTreeGuidOf, evaluatedBehaviourTreeComponent } from "./component-assets";
 import type { RuntimeDiagnostic } from "./diagnostics";
 import { copyPlainData, samePlainData } from "./plain-data";
@@ -142,6 +151,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
   private readonly evalBySlot = new Map<number, BtEvalState>();
   /** The missing-tree reasons reported for each actor (`emitMissing`), forgotten when its slot is released. */
   private readonly missingWarned = new Map<string, Set<string>>();
+  /** The Set Blackboard Value warnings reported for each actor, by key and reason, forgotten when its slot is released. */
+  private readonly blackboardWarned = new Map<string, Set<string>>();
   private nodeId: string | null = null;
   private assetGuid: string | null = null;
   /** Audio asset guids known to this Play session (PlaySound fail-on-missing). */
@@ -243,7 +254,85 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     if (owner) {
       this.stopPlaySound(owner.guid);
       this.missingWarned.delete(owner.guid);
+      this.blackboardWarned.delete(owner.guid);
     }
+  }
+
+  /**
+   * The Blackboard Get and Set Blackboard Value use for `component`: its running evaluation's, else (before the
+   * tree's first tick) a new evaluation that tick then starts from, created only when `create` is set; or why
+   * there is none. Only an actor's first Behaviour Tree component runs a tree.
+   */
+  private componentBoard(component: ActorComponent, create: boolean):
+    { values: BlackboardValues | null; document: BlackboardDocument | undefined } | { problem: string } {
+    const actor = component.owner;
+    if (!actor || evaluatedBehaviourTreeComponent(actor) !== component) {
+      return { problem: "only the actor's first Behaviour Tree component runs a tree" };
+    }
+    const treeGuid = behaviourTreeGuidOf(component);
+    if (!treeGuid) return { problem: "its Behaviour Tree component has no Behaviour Tree set" };
+    const tree = this.documents.get(treeGuid);
+    if (!tree) return { problem: "its Behaviour Tree component uses a Behaviour Tree that is not loaded" };
+    const blackboardGuid = this.stringGuid(component.getVariable("blackboardGuid")) ?? tree.blackboardGuid;
+    const document = blackboardGuid ? this.blackboards.get(blackboardGuid) : undefined;
+    const slotId = this.host.slot(actor);
+    if (slotId === undefined) return { values: null, document };
+    const source = this.sourceBySlot.get(slotId);
+    // A slot whose source is another tree or Blackboard starts over on its next tick, from the defaults.
+    const current = !source || (source.componentGuid === component.guid && source.treeGuid === treeGuid &&
+      source.blackboardGuid === (blackboardGuid ?? ""));
+    let state = current ? this.evalBySlot.get(slotId) : undefined;
+    if (!state && current && create) {
+      state = initialBehaviourTreeState(this.blackboardDefaults(blackboardGuid));
+      this.evalBySlot.set(slotId, state);
+    }
+    return { values: state?.blackboard ?? null, document };
+  }
+
+  /** Get Blackboard Value: the key's value (its default before the tree runs) and whether the Blackboard has the key. */
+  blackboardValue(component: ActorComponent, key: string): { found: boolean; value: unknown } {
+    const board = this.componentBoard(component, false);
+    if ("problem" in board) return { found: false, value: undefined };
+    const declared = board.document?.keys.find((entry) => entry.name === key);
+    if (!declared) return { found: false, value: undefined };
+    if (board.values) return { found: true, value: board.values[key] };
+    return { found: true, value: declared.defaultValue === undefined ? undefined : copyPlainData(declared.defaultValue) };
+  }
+
+  /**
+   * Set Blackboard Value: writes the key in the evaluation the tree's decorators and services read on its next tick,
+   * so an observer aborts as for a value its own tasks set. A key the Blackboard lacks, a value of another type or a
+   * component with no running tree sets nothing and warns once per actor, key and reason.
+   */
+  setBlackboardValue(component: ActorComponent, key: string, value: unknown): void {
+    const board = this.componentBoard(component, true);
+    const problem = ((): string | null => {
+      if ("problem" in board) return board.problem;
+      if (!board.document) return "its Behaviour Tree has no Blackboard";
+      const declared = board.document.keys.find((entry) => entry.name === key);
+      if (!declared) return `the Blackboard "${board.document.name}" has no key "${key}"`;
+      if (!blackboardValueFits(declared.type, value)) {
+        return `the key "${key}" holds ${pinTypeDisplayName(declared.type)} values, so the ${blackboardValueTypeName(value)} value was not set`;
+      }
+      return null;
+    })();
+    if (problem === null) {
+      if (!("problem" in board) && board.values) board.values[key] = value;
+      return;
+    }
+    const actor = component.owner;
+    if (!actor) return;
+    let reported = this.blackboardWarned.get(actor.guid);
+    if (!reported) this.blackboardWarned.set(actor.guid, (reported = new Set()));
+    const reason = `${key}\0${problem}`;
+    if (reported.has(reason)) return;
+    reported.add(reason);
+    const message = `Set Blackboard Value on "${this.host.actorName(actor)}": ${problem}${problem.endsWith("not set") ? "" : ", so nothing was set"}.`;
+    const frameId = this.host.frameId();
+    const assetGuid = this.host.actorSourceAsset(actor);
+    this.host.recordDiagnostic({ code: "bt.blackboard_value", message, severity: "warning", assetGuid, frameId,
+      tickIndex: this.host.tickIndex() });
+    this.host.emit({ type: "diagnostic", code: "bt.blackboard_value", message, assetGuid, frameId, severity: "warning" });
   }
 
   /** Stop clears the debug overlay the session was streaming, and forgets everything the session held. */
@@ -253,6 +342,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     this.blackboards.clear();
     this.evalBySlot.clear();
     this.missingWarned.clear();
+    this.blackboardWarned.clear();
     this.audioAssetGuids.clear();
     this.animClipCatalog.clear();
     this.playAnimOwnedSlots.clear();
