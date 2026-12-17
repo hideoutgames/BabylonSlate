@@ -1340,7 +1340,7 @@ function initializePlayer(
   // The next gesture retries; a refusal is reported once, not left unhandled.
   const releaseUnlock = unlockAudioOnUserActivation(() => handle.unlockAudio(), {
     pointer: canvas,
-    keys: canvas.ownerDocument.defaultView ?? window,
+    keys: (canvas.ownerDocument as Document | undefined)?.defaultView ?? null,
     onFailure: (error) => {
       if (!halted) options.onConsoleEvent?.({ type: "log", severity: "warning", message: `Audio could not start: ${error instanceof Error ? error.message : String(error)}` });
     },

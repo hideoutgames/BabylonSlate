@@ -16,10 +16,11 @@ type ListenerTarget = Pick<EventTarget, "addEventListener" | "removeEventListene
  * `unlock` (it also restarts sounds the browser refused since); pointers count on the game's `pointer` target only,
  * keys anywhere on the page's `keys` target, as the game reads them. A refused unlock is reported once through
  * `onFailure`, and again only after one succeeded, so a game played on the keyboard does not report every key.
+ * A canvas outside a page has no window: its `keys` is null and only pointers count.
  */
 export function unlockAudioOnUserActivation(
   unlock: () => Promise<void>,
-  targets: { pointer: ListenerTarget; keys: ListenerTarget; onFailure?: (error: unknown) => void },
+  targets: { pointer: ListenerTarget; keys: ListenerTarget | null; onFailure?: (error: unknown) => void },
 ): () => void {
   let reported = false;
   const attempt = () => {
@@ -38,9 +39,9 @@ export function unlockAudioOnUserActivation(
   };
   const pointerEvents = ["pointerdown", "pointerup", "touchstart", "touchend"] as const;
   for (const type of pointerEvents) targets.pointer.addEventListener(type, attempt);
-  targets.keys.addEventListener("keydown", onKey);
+  targets.keys?.addEventListener("keydown", onKey);
   return () => {
     for (const type of pointerEvents) targets.pointer.removeEventListener(type, attempt);
-    targets.keys.removeEventListener("keydown", onKey);
+    targets.keys?.removeEventListener("keydown", onKey);
   };
 }

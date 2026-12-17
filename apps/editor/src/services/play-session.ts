@@ -816,7 +816,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   // Keys count as the game reads them, anywhere in the page; a refusal is reported once.
   const releaseAudioUnlock = unlockAudioOnUserActivation(() => handle.unlockAudio(), {
     pointer: canvas,
-    keys: canvas.ownerDocument.defaultView ?? window,
+    keys: (canvas.ownerDocument as Document | undefined)?.defaultView ?? null,
     onFailure: (error) => options.onLog?.(`Audio unlock: ${error instanceof Error ? error.message : String(error)}`, "warning"),
   });
 
