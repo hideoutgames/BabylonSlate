@@ -15,6 +15,12 @@ export function headerCodeMethods(asset: ClassAssetRef | undefined): CodeAncesto
     typeof method === "object" && method !== null && typeof (method as CodeAncestorMethod).name === "string" && Array.isArray((method as CodeAncestorMethod).params)) : [];
 }
 
+/** The Event Dispatchers a saved Code asset's header lists, by the names graphs show them (`Died`). */
+export function headerDispatcherNames(asset: ClassAssetRef | undefined): string[] {
+  const dispatchers = asset?.header.payload?.dispatchers;
+  return Array.isArray(dispatchers) ? dispatchers.flatMap((entry) => typeof (entry as { name?: unknown })?.name === "string" ? [(entry as { name: string }).name] : []) : [];
+}
+
 /** The public fields a saved Code asset's header lists (`CodeHeaderMeta.codeFields`). */
 function headerCodeFields(asset: ClassAssetRef): CodeAncestorField[] {
   const fields = asset.header.payload?.codeFields;

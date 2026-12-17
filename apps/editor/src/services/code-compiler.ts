@@ -49,6 +49,8 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
    * among the compiled documents: a Code tab checks its `super` calls against them.
    */
   headerMethods?: (classId: string) => readonly string[] | undefined;
+  /** A Code class's Event Dispatchers from its saved header (their names as graphs show them), as `headerMethods`. */
+  headerDispatchers?: (classId: string) => readonly string[] | undefined;
   /**
    * The classes `extends` may name (`codeParentCatalog`); without it a Code parent is named by its class id. The
    * compiled documents' own class names (from their sources) replace their saved ones.
@@ -276,6 +278,7 @@ export function compileCodeDocumentsWith(
     }
     const ancestors: CodeAncestor[] = [];
     const ancestorMethods: string[] = [];
+    const ancestorDispatchers: string[] = [];
     const inheritedInterfaces: CodeInterfaceAsset[] = [];
     for (const id of walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null)) {
       if (!options.codeClassIds.has(id)) break;
@@ -283,8 +286,12 @@ export function compileCodeDocumentsWith(
       if (analysis) {
         ancestors.push({ classId: id, analysis });
         ancestorMethods.push(...analysis.methods.map((method) => method.name));
+        ancestorDispatchers.push(...analysis.dispatchers.map((dispatcher) => dispatcher.dispatcherName));
         inheritedInterfaces.push(...declaredInterfaces(id));
-      } else ancestorMethods.push(...options.headerMethods?.(id) ?? []);
+      } else {
+        ancestorMethods.push(...options.headerMethods?.(id) ?? []);
+        ancestorDispatchers.push(...options.headerDispatchers?.(id) ?? []);
+      }
     }
     const interfaces = codeInterfaceDiagnostics(analysis, source, interfaceCatalog, ancestorMethods);
     if (interfaces.diagnostics.some((entry) => entry.severity !== "warning")) {
@@ -310,6 +317,8 @@ export function compileCodeDocumentsWith(
       interfaces: interfaces.interfaces,
       inheritedInterfaces,
       types: catalog,
+      engineBase: codeEngineBaseOf(parentClassId, options.parentOf),
+      ancestorDispatchers,
     }), analysisOf(classId)!, tools.parse, { ...options, source: normalizeCodeAsset(doc.content).source, engineBase: codeEngineBaseOf(parentClassId, options.parentOf) });
     const editorCode = ancestry.includes("EditorUtilityObject") || ancestry.includes("EditorFunctionLibrary");
     const valued = applyCodeClassValues(result, analysis.stripped, analysis.extendsName, tools.parse, classValues, editorCode);

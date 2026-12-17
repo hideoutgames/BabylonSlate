@@ -97,6 +97,19 @@ describe("haptic.d.ts", () => {
       "interface PaletteColor { paletteId: string; swatchId: string }",
       "interface Transform { location: Vector3; rotation: Rotator; scale: Vector3 }",
       "",
+      "// Event Dispatchers",
+      "/** An Event Dispatcher: declare one as a field, name = new EventDispatcher<[name: Type, …]>(); its values are the tuple. */",
+      "declare class EventDispatcher<T extends unknown[] = []> {",
+      "  /** Runs every event bound to it, graph and Code, in the order they were bound, with these values. */",
+      "  call(...values: T): void;",
+      "  /** Runs the function with the values on every call, as a call on the object whose method binds it; a function binds once. */",
+      "  bind(handler: (...values: T) => unknown): void;",
+      "  /** Unbinds a function this object bound. */",
+      "  unbind(handler: (...values: T) => unknown): void;",
+      "  /** Unbinds every event, graph and Code. */",
+      "  unbindAll(): void;",
+      "}",
+      "",
       "// Script context",
       "/** `this.ctx`: the script API of the running call. */",
       "interface ScriptContext {",
@@ -164,7 +177,7 @@ describe("haptic.d.ts", () => {
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
-      "Value types", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
+      "Value types", "Event Dispatchers", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
       "Project graph Classes", "Project Script Interfaces",
     ]);
   });

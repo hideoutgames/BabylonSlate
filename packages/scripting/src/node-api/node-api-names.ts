@@ -68,7 +68,7 @@ export const NODE_API_EXCLUDED_CATEGORIES: Readonly<Record<string, string>> = {
   functions: "Function calls: call methods directly.",
   interface: "Interface calls: use Engine.Interfaces (hand-written), or call the function on the object by its camelCase name.",
   subsystem: "Get Subsystem: use Engine.Subsystems.get (hand-written) with the subsystem's class.",
-  eventDispatchers: "Event Dispatchers bind graph events, which a Code class does not have.",
+  eventDispatchers: "Event Dispatchers: declare one as a field (name = new EventDispatcher<[…]>()) and use its call, bind, unbind and unbindAll on any object; pass a method or an arrow function as the event.",
   select: "Select: use the conditional operator (a ? b : c).",
   struct: "Make and Break Structure: use object literals and property access.",
   editor: "Editor only: games never run these nodes.",

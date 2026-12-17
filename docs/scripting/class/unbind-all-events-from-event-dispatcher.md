@@ -22,3 +22,4 @@ Removes every event bound to an Event Dispatcher.
 ## Notes
 
 - **Add Node** names it after the dispatcher, such as **Unbind All Events From On Damaged**.
+- In [Code](../code.md#event-dispatchers), a dispatcher's `unbindAll()` does the same.

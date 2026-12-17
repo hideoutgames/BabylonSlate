@@ -24,3 +24,4 @@ Removes an event from an Event Dispatcher.
 
 - **Add Node** names it after the dispatcher, such as **Unbind Event From On Damaged**.
 - Removing an event that is not bound does nothing.
+- In [Code](../code.md#event-dispatchers), a dispatcher's `unbind(handler)` removes a function Code bound.

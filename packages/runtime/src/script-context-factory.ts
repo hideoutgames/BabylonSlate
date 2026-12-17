@@ -149,6 +149,8 @@ export interface ScriptContextHost extends ComponentFunctionHost {
   releaseContext(ctx: PooledScriptContext): void;
   /** Call Global <Name> (`ScriptHost.dispatchGlobalEvent`): every receiver of Global Event `guid`, in the caller's frame. */
   dispatchGlobalEvent(guid: unknown, args: Record<string, unknown>, deltaSeconds: number, tickIndex: number): void;
+  /** A function Code passed for an Event (`ScriptHost.invokeCodeDelegate`): runs with `values` as a call on its object. */
+  invokeCodeDelegate(delegate: EventDelegate, values: readonly unknown[], deltaSeconds: number, tickIndex: number): void;
 }
 
 /** A `ScriptContext` that `ScriptHost` can reset and reuse across synchronous calls. */
@@ -1017,10 +1019,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             owner,
             name,
             Array.isArray(values) ? values : [],
-            (delegate, args) => {
+            (delegate, args, passed) => {
               // A listener whose object's destruction finished is gone, not a script's mistake: it runs nothing and reports nothing.
               if (delegate.object.stateReleased) return;
-              if (delegate.kind === "function") void this.invokeFunction(delegate.object, delegate.name, args);
+              // A Code function takes the values by position, as its parameters, on the object that bound it.
+              if (delegate.kind === "code") host.invokeCodeDelegate(delegate, passed, this.deltaSeconds, this.tickIndex);
+              else if (delegate.kind === "function") void this.invokeFunction(delegate.object, delegate.name, args);
               else this.invokeCustomEvent(delegate.object, delegate.name, args);
             },
             () => services.log(

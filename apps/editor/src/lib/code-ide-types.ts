@@ -7,7 +7,7 @@
  */
 import { codeSourcePathFor, ENGINE_VERSION } from "@haptic/core";
 import { engineParentOf } from "@haptic/editor-kit";
-import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, engineScriptApiFor } from "@haptic/object-model";
 import { camelCaseName, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
@@ -72,6 +72,8 @@ export interface CodeIdeGraphClass {
   parent: string | null;
   functions: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[]; async?: boolean }>;
   variables: readonly CodeIdeGraphValue[];
+  /** Its Event Dispatchers, by name, with their inputs. */
+  dispatchers?: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[] }>;
 }
 
 /** A project Script Interface `haptic.d.ts` declares: a TypeScript interface of its functions, and its name as a value. */
@@ -146,6 +148,39 @@ const VALUE_SHAPES: readonly string[] = [
   "interface PaletteColor { paletteId: string; swatchId: string }",
   "interface Transform { location: Vector3; rotation: Rotator; scale: Vector3 }",
 ];
+
+/** What a Code class declares its Event Dispatchers with, and what every dispatcher it reaches is. */
+const EVENT_DISPATCHER: readonly string[] = [
+  "/** An Event Dispatcher: declare one as a field, name = new EventDispatcher<[name: Type, …]>(); its values are the tuple. */",
+  "declare class EventDispatcher<T extends unknown[] = []> {",
+  "  /** Runs every event bound to it, graph and Code, in the order they were bound, with these values. */",
+  "  call(...values: T): void;",
+  "  /** Runs the function with the values on every call, as a call on the object whose method binds it; a function binds once. */",
+  "  bind(handler: (...values: T) => unknown): void;",
+  "  /** Unbinds a function this object bound. */",
+  "  unbind(handler: (...values: T) => unknown): void;",
+  "  /** Unbinds every event, graph and Code. */",
+  "  unbindAll(): void;",
+  "}",
+];
+
+/** A dispatcher's type from its inputs: `EventDispatcher<[killer: any, score: number]>`. */
+function dispatcherType(inputs: readonly Pick<CodeIdeGraphValue, "name" | "typeId" | "container">[]): string {
+  return `EventDispatcher<[${inputs.map((pin) => `${pinFieldName(pin.name)}: ${graphValueType(pin)}`).join(", ")}]>`;
+}
+
+/** A dispatcher member's line, or none when its name is no identifier. */
+function dispatcherLine(dispatcher: { name: string; inputs: readonly Pick<CodeIdeGraphValue, "name" | "typeId" | "container">[] }): string[] {
+  const name = camelCaseName(dispatcher.name);
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? [`readonly ${name}: ${dispatcherType(dispatcher.inputs)};`] : [];
+}
+
+/** The dispatchers the engine declares on a base and not on its parent base (a default actor's component events). */
+function engineDispatcherLines(base: CodeIdeBase): string[] {
+  const inherited = new Set((base.parent ? engineScriptApiFor(base.parent)?.dispatchers ?? [] : []).map((entry) => entry.name));
+  return (engineScriptApiFor(base.id)?.dispatchers ?? []).filter((entry) => !inherited.has(entry.name))
+    .flatMap((entry) => dispatcherLine({ name: entry.name, inputs: entry.pins }));
+}
 
 /** Global names of the ES library a declaration must merge into rather than redeclare. */
 const LIBRARY_GLOBALS = new Set(["Object", "Function", "Array", "Map", "Set", "Promise", "Error", "Date", "Math", "JSON", "Number", "String", "Boolean", "Symbol"]);
@@ -222,6 +257,7 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
     ...(base.ticks && !parentTicks ? TICK_MEMBERS : []),
     ...(base.id === "DebugCommand" ? DEBUG_COMMAND_STATIC : []),
     ...lines,
+    ...engineDispatcherLines(base),
   ];
   const declaration = body.length === 0 ? [`declare class ${base.id}${heritage} {}`] : [`declare class ${base.id}${heritage} {`, ...indent(body), "}"];
   return base.id === "DebugCommand" ? [...DEBUG_COMMAND_INFO, ...declaration] : declaration;
@@ -235,6 +271,7 @@ export interface CodeIdeSection {
 
 export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
   { name: "Value types", render: () => [...VALUE_SHAPES] },
+  { name: "Event Dispatchers", render: () => [...EVENT_DISPATCHER] },
   {
     name: "Script context",
     render: (input) => ["/** `this.ctx`: the script API of the running call. */", "interface ScriptContext {",
@@ -357,6 +394,7 @@ function graphClassDeclarations(input: CodeIdeTypesInput): string[] {
         const name = camelCaseName(variable.name);
         return /^[A-Za-z_$][\w$]*$/.test(name) ? [`${name}: ${graphValueType(variable)};`] : [];
       }),
+      ...(entry.dispatchers ?? []).flatMap(dispatcherLine),
     ];
     return [`declare class ${entry.classId}${heritage} {`, ...indent(members), "}"];
   });
@@ -445,7 +483,14 @@ export function codeIdeGraphClasses(assets: ReadonlyArray<ClassAssetRef & { path
         ...((fn as { async?: unknown }).async === true ? { async: true } : {}),
       };
     });
-    return { classId: classIdFromClassAsset(asset), parent: asset.header.parentClass ?? null, functions, variables: values(payload.variables) };
+    const dispatchers = values(payload.dispatchers).map((dispatcher) => ({
+      name: dispatcher.name,
+      inputs: values((dispatcher as unknown as { pins?: unknown }).pins).filter((pin) => pin.typeId !== "exec" && (pin as { direction?: string }).direction !== "out"),
+    }));
+    return {
+      classId: classIdFromClassAsset(asset), parent: asset.header.parentClass ?? null, functions, variables: values(payload.variables),
+      ...(dispatchers.length > 0 ? { dispatchers } : {}),
+    };
   });
 }
 

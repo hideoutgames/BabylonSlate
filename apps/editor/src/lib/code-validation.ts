@@ -17,6 +17,7 @@
  *   field cannot replace an event, a function, a Code parent's method or an engine member on `this` (it would hide
  *   it), as a graph Class's variable may not take a parent's member's name.
  * - `code.override_constructor` (error): `override` on the constructor, which never overrides.
+ * - `code.dispatcher_override` (error, at the field): `override` on an Event Dispatcher field, which never overrides.
  *
  * What a member overrides: the engine base's events and functions, its Code ancestors' public methods and the engine
  * members the base gives `this` (a method or field of that name replaces the engine's for this class's code).
@@ -51,9 +52,13 @@ export const CODE_OVERRIDE_MISSING = "code.override_missing";
 export const CODE_OVERRIDE_KEYWORD = "code.override_keyword";
 export const CODE_OVERRIDE_CONSTRUCTOR = "code.override_constructor";
 export const CODE_MEMBER_HIDDEN = "code.member_hidden";
+export const CODE_DISPATCHER_OVERRIDE = "code.dispatcher_override";
 
 /** The problems of `analysis`'s methods and `super` calls against the class's Parent. */
-export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "methods" | "superCalls" | "members">, context: CodeMemberContext): CodeSourceDiagnostic[] {
+export function codeMemberDiagnostics(
+  analysis: Pick<CodeSourceAnalysis, "methods" | "superCalls" | "members"> & Partial<Pick<CodeSourceAnalysis, "dispatchers">>,
+  context: CodeMemberContext,
+): CodeSourceDiagnostic[] {
   const diagnostics: CodeSourceDiagnostic[] = [];
   const own = new Map(context.members.map((member) => [member.name, member]));
   const everyBase = engineMembersByName();
@@ -90,6 +95,7 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
   const engineMembers = context.inheritedMembers ?? new Set<string>();
   const overridable = new Set([...own.keys(), ...inherited, ...engineMembers]);
   const commandBase = context.members.some((member) => member.eventType === "flow.event.commandRun");
+  const dispatcherFields = new Set((analysis.dispatchers ?? []).map((dispatcher) => dispatcher.name));
   for (const member of analysis.members) {
     if (member.private) continue;
     const at = { line: member.line, column: member.column, length: member.name.length };
@@ -105,6 +111,8 @@ export function codeMemberDiagnostics(analysis: Pick<CodeSourceAnalysis, "method
         message: `${member.name} hides ${context.parentName}'s ${member.name}; a field cannot replace it, so rename it.`,
         ...at,
       });
+    } else if (member.override && !overrides && member.kind === "field" && dispatcherFields.has(member.name)) {
+      diagnostics.push({ code: CODE_DISPATCHER_OVERRIDE, message: `${member.name} is an Event Dispatcher; it never overrides, so remove override.`, ...at });
     } else if (member.override && !overrides) {
       // A method named after another base's member already says it will never run.
       if (member.kind === "method" && foreignReported.has(member.name)) continue;

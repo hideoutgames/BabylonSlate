@@ -19,7 +19,7 @@ import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-loo
 import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
 import { codeExternalEditorHost, openCodeSourceExternally } from "../lib/code-external-editor";
-import { codeParentMembers, headerCodeMethods } from "../lib/code-parent-members";
+import { codeParentMembers, headerCodeMethods, headerDispatcherNames } from "../lib/code-parent-members";
 import { codeTemplateSource } from "../lib/code-template";
 import type { CodeSourceAnalysis } from "../lib/code-source";
 import { loadCodeTools, type CodeTools } from "../lib/code-tools";
@@ -83,6 +83,7 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
       codeClassIds: new Set(codeAssets.keys()),
       // Code ancestors are not compiled with the tab; their saved headers list their methods.
       headerMethods: (classId) => headerCodeMethods(codeAssets.get(classId)).map((method) => method.name),
+      headerDispatchers: (classId) => headerDispatcherNames(codeAssets.get(classId)),
       parentCatalog: codeParentCatalog(assets),
     });
     const analysis = tools.analyze(source, parentClass);

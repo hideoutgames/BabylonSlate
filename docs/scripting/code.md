@@ -425,7 +425,7 @@ Some nodes have no function, because code already has a way to do it or because 
 - Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods; for the input events, `Engine.Input`'s bindings.
 - Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
 - Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes and **Math Expression**, and nodes that write a variable passed by reference, such as the seeded **Random** nodes. The Save Game field nodes are functions that take the field's name instead ([Save games in code](#save-games-in-code)).
-- Event Dispatcher nodes, Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), **Call Interface** (use `Engine.Interfaces`, see [Interfaces](#interfaces)), **Get** *Subsystem* (use `Engine.Subsystems.get`, see [Subsystems](#subsystems)), Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Event Dispatcher nodes (declare a dispatcher as a field and use its methods, see [Event Dispatchers](#event-dispatchers)), Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), **Call Interface** (use `Engine.Interfaces`, see [Interfaces](#interfaces)), **Get** *Subsystem* (use `Engine.Subsystems.get`, see [Subsystems](#subsystems)), Animation Graph nodes, editor-only nodes and nodes that extensions add.
 - Calls of your project's Function Library functions: call them through the library's name ([Function Libraries](#function-libraries)).
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
@@ -520,7 +520,7 @@ export default class Spawner extends Actor {
 
 Here `Minion` is a Code class with a `health` field and a `hurt` method, and `Door` a graph Class with an **Open By** function.
 
-- **What it has**: the public methods and fields of its Code class and the Code classes that class extends; the functions and variables of its graph Class, by their names in camelCase (**Open By** is `openBy(…)`, **Is Open** is `isOpen`); and the [members you inherit](#members-you-inherit) that a Code class of its kind has on `this` and your project's Code uses, such as `getActorLocation()`.
+- **What it has**: the public methods and fields of its Code class and the Code classes that class extends; the functions and variables of its graph Class, by their names in camelCase (**Open By** is `openBy(…)`, **Is Open** is `isOpen`); its Event Dispatchers ([Another object's dispatcher](#another-objects-dispatcher)); and the [members you inherit](#members-you-inherit) that a Code class of its kind has on `this` and your project's Code uses, such as `getActorLocation()`.
 - **Calls run on that object**: inside `minion.hurt(3)`, `this.self`, `this.ctx` and the engine functions act on the minion, as when a graph calls **Hurt** on it. When the call returns, yours act on your object again, also after an `await`. A child class's override runs, as in any JavaScript.
 - **A graph function** takes its inputs in the order the function shows them. It returns its one output, an object with a field per output when it has several (named in camelCase), or nothing. One that waits, such as one with a **Delay**, returns a Promise: `await door.openSlowly(2)`.
 - **Fields and variables** read and write the object's variable, as **Get** and **Set** do in a graph, so graphs and the **Inspector** see the same value.
@@ -621,6 +621,74 @@ Here `MathLib` is a graph Function Library with **Echo** (input **Value**, outpu
 - **An Editor Function Library** is a value only in an Editor Utility Object or Editor Function Library, as its functions are offered only to editor graphs; elsewhere naming it is an error.
 - In an [external editor](#edit-in-an-external-editor), each library is declared with its functions' parameters and results.
 
+## Event Dispatchers
+
+A Code class declares an [Event Dispatcher](event-dispatchers.md) as a field whose starting value is `new EventDispatcher`, with the values it passes written as a tuple type, and calls it with `call`:
+
+```ts
+export default class Enemy extends Actor {
+  died = new EventDispatcher<[killer: Actor, score: number]>();
+
+  takeDamage(amount: number, from: Actor) {
+    this.died.call(from, 10);
+  }
+}
+```
+
+Another object binds a method or an arrow function to it:
+
+```ts
+export default class Scoreboard extends Actor {
+  enemy: Enemy | null = null;
+
+  override beginPlay() {
+    this.enemy.died.bind(this.onEnemyDied);
+  }
+
+  onEnemyDied(killer: Actor, score: number) {
+    this.log("scored", score);
+  }
+}
+```
+
+- **The dispatcher** is the field's name in Title Case, as graphs show it (`died` is **Died**), and its inputs are the tuple's labels in Title Case (`killer` is **Killer**), typed as [Types of variables and pins](#types-of-variables-and-pins) says. A value without a label is named as a new input in the **Inspector** is: **NewInput**, **NewInput_1**… `new EventDispatcher()` with no type passes no values.
+- **It is no variable**: graphs, the **Inspector** and save games do not list it, and it cannot be assigned. Graphs **Call**, **Bind**, **Unbind** and **Assign** it on the class's objects and add an event for it, as for a graph Class's dispatcher, and a graph Class or Code class extending the class inherits it.
+- **Only a public field of each object** declares one. A static or private field, a field typed `EventDispatcher` with another starting value, a type that is not a tuple written in the field, an optional or rest value, and `new EventDispatcher` anywhere else are errors. A class whose objects no other code holds (a Function Library, a Debug Command, an Editor Utility Object, a Behaviour Tree node) cannot have one.
+- **Names**: a child class cannot declare a field named like a dispatcher its Code parent has, `override` on a dispatcher is an error, and a dispatcher named like a member of the Parent is an error, as for any [field](#override).
+
+### Call, bind and unbind
+
+| Method | What it does |
+| --- | --- |
+| `call(...values)` | Runs every event bound to the dispatcher, graph and Code, in the order they were bound, before it returns, as [Call Event Dispatcher](class/call-event-dispatcher.md) does. A value you leave out, or pass as `undefined`, is its type's default (0, empty text, None…), as an input with nothing connected. |
+| `bind(handler)` | Runs `handler` with the values on every call, as [Bind Event To Event Dispatcher](class/bind-event-to-event-dispatcher.md) does for an event. |
+| `unbind(handler)` | Removes the binding this object made with the same function. |
+| `unbindAll()` | Removes every binding, graph and Code. |
+
+- **The handler** runs as a call on the object whose method bound it, so `this.ctx`, the engine functions and `await` work in it, and a method passed as `this.onEnemyDied` keeps `this`. It receives the values in order, as its parameters.
+- **The same function binds once**: binding `this.onEnemyDied` again does nothing, and `unbind(this.onEnemyDied)` removes it. A new arrow function is a new binding each time; keep it in a field to unbind it later.
+- **Lifetime**: a binding ends when the object that bound it or the dispatcher's object is destroyed, and when your code is reloaded; a graph's binding keeps running its event's new version. A class with no object, such as a Debug Command, cannot bind, and binding in a constructor is not possible: there is no call in progress yet.
+- **Errors**: an error in a handler is reported with the Code asset and line, as a graph event's error is, and the other bound events still run. A dispatcher called again from its own handlers stops after 64 levels with an error, as in graphs.
+
+### Another object's dispatcher
+
+On a reference to another object ([Other objects](#other-objects)), its dispatchers are members with the same four methods: a Code class's by its field's name, a graph Class's by its name in camelCase (**On Damaged** is `onDamaged`), and those the engine declares, such as a [default actor](../scenes/actors.md#default-actors)'s component events:
+
+```ts
+export default class Caption extends Actor {
+  label: Text3DActor | null = null;
+
+  override beginPlay() {
+    this.label.onTextChanged.bind((text: string) => this.log("caption", text));
+  }
+}
+```
+
+- Graph and Code listeners share one list: a Code `call` runs the events graphs bound, a graph's **Call** runs the functions Code bound, and **Unbind All** removes both.
+- A dispatcher the engine declares is called only by the engine: `call` on it throws. A Timeline Clip's Custom Event Track dispatchers are not reachable from Code.
+- On a destroyed object, `call` runs nothing and `bind` binds nothing, without an error.
+- In an [external editor](#edit-in-an-external-editor), a dispatcher is typed `EventDispatcher<[…]>` with its values, so `this.died.call(from, "ten")` is an error there and a handler's parameters take the values' types.
+
 ## Extend it with a graph Class
 
 A graph [Class](classes.md) can choose a Code asset as its **Parent Class**. It inherits the Code class's functions and variables, and its events' **Call Parent** runs the Code class's method for that event. The other way round is not possible: a Code asset extends only engine bases and other Code assets.
@@ -638,7 +706,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
 - If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset`, `Engine.GlobalEvents`, `Engine.Interfaces` and `Engine.Subsystems`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, your graph Classes with their functions and variables as [other objects](#other-objects) have them, your Function Libraries with their functions and your Script Interfaces as TypeScript interfaces, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets, your graph Classes' functions and variables, or your Script Interfaces change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset`, `Engine.GlobalEvents`, `Engine.Interfaces` and `Engine.Subsystems`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, `EventDispatcher`, your graph Classes with their functions, variables and Event Dispatchers as [other objects](#other-objects) have them, your Function Libraries with their functions and your Script Interfaces as TypeScript interfaces, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets, your graph Classes' functions and variables, or your Script Interfaces change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects
