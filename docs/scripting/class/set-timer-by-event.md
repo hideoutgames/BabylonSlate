@@ -35,3 +35,4 @@ Setting the same Event again restarts its timer. Returns a Handle for the other 
 - A **Time** of 0 or less sets no timer, leaves a running one alone and returns an empty handle.
 - The timer ends when the actor that set it, or the event's object, is destroyed, and when Play stops.
 - A looping timer shorter than a frame runs its event several times in that frame, at most 64.
+- In [Code](../code.md#timers), `Engine.Timers.setTimerByEvent` takes a function instead of an Event; passing the same function again restarts its timer.

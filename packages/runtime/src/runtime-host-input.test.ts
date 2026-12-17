@@ -12,6 +12,7 @@ function provider() {
     emit: (command) => commands.push(command),
     requestDeviceMotion: () => {},
     calibrateTilt: () => {},
+    isKeyDown: () => false,
   });
   return { input, commands };
 }

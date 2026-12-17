@@ -431,6 +431,9 @@ describe("the engine object stays the engine's", () => {
       "Line 2: spawnOrder is the engine's own member of every Actor, so other objects cannot reach this one through a reference.",
       "Line 3: getVariable is the engine's own member of every Actor, so other objects cannot reach this one through a reference.",
     ]);
+    // A Behaviour Tree node is no object others hold: its instance runs on the actor of another class.
+    const task = await compileCode([{ name: "Count", parent: "BTTask", source: "export default class Count extends BTTask {\n  spawnOrder = 0;\n}\n" }]);
+    expect(task.diagnostics.filter((d) => d.code === "code.unreachable_member")).toEqual([]);
     const { runtime, logs } = await session(bundles);
     try {
       runtime.spawnScriptedActor({ classId: "Looker" });

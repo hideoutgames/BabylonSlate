@@ -5,6 +5,7 @@
  * its result is accepted where a node function takes a Texture. Generated from the API, so it never
  * drifts; nothing reads it at runtime.
  */
+import { INPUT_KEYS } from "@haptic/core";
 import { pinFieldName, type NodeApi, type NodeApiFunction } from "@haptic/scripting";
 
 const PRIMITIVES: Readonly<Record<string, string>> = {
@@ -21,6 +22,7 @@ const PRIMITIVES: Readonly<Record<string, string>> = {
   Quaternion: "HapticVector4",
   Rotator: "HapticRotator",
   Vector: "HapticVector2 | HapticVector3 | HapticVector4",
+  TimerHandle: "TimerHandle",
   void: "void",
   any: "any",
   T: "T",
@@ -75,6 +77,20 @@ function translate(type: string, assetTypes: ReadonlySet<string>): string {
       return `{ ${fields.join("; ")} }`;
     }
     const name = word();
+    // An Event is a function code passes, run later with the event's values.
+    if (name === "Event") {
+      const inputs: string[] = [];
+      if (peek().startsWith("<")) {
+        expect("<");
+        inputs.push(union());
+        while (peek().startsWith(",")) {
+          expect(",");
+          inputs.push(union());
+        }
+        expect(">");
+      }
+      return `((${inputs.map((input, index) => `value${index}: ${input}`).join(", ")}) => unknown)`;
+    }
     if ((name === "Asset" || name === "Class") && peek().startsWith("<")) {
       // An asset pin's type names its asset type: that type's branded value, or any asset.
       expect("<");
@@ -148,6 +164,50 @@ function jsDoc(fn: NodeApiFunction, docs: EngineFunctionDocs | undefined, indent
   return [`${indent}/**`, ...[summary, ...params].map((line) => `${indent} * ${line}`), `${indent} */`];
 }
 
+/** The types of `Engine.Input`'s hand-written functions (`node-api-input.ts`). */
+const INPUT_DECLARATIONS = [
+  "/** A key, mouse button, gamepad button or gamepad stick direction, as the Key pins name it. */",
+  `type HapticKey = ${INPUT_KEYS.map((entry) => JSON.stringify(entry.key)).join(" | ")};`,
+  "/** An Input Action or Input Axis: its Asset Reference (Copy Asset Reference), or the value an Input pin holds. */",
+  "type HapticInputReference = string | { Name?: string; Asset: string } | { Input: { Name?: string; Asset: string } };",
+  "/** What an input binding's handler receives, as Event Input Action and Event Input Axis give it. */",
+  "interface HapticInputEvent<TValue> {",
+  "  /** True or false for an action; a number, or X and Y, for an axis. */",
+  "  value: TValue;",
+  "  /** How long the current press has lasted, in seconds; 0 once it is released. */",
+  "  heldSeconds: number;",
+  "  /** How long the last finished press lasted, in seconds. */",
+  "  lastHeldSeconds: number;",
+  "}",
+  "/** The phases of an Input Action or Input Axis a binding runs; leave out those you do not need. */",
+  "interface HapticInputPhaseHandlers<TValue> {",
+  "  /** Once when the input becomes active. */",
+  "  started?: (input: HapticInputEvent<TValue>) => void | Promise<void>;",
+  "  /** Every tick while it is active, including the first. */",
+  "  held?: (input: HapticInputEvent<TValue>) => void | Promise<void>;",
+  "  /** Once when it stops. */",
+  "  released?: (input: HapticInputEvent<TValue>) => void | Promise<void>;",
+  "}",
+  "/** An Input Action's or Input Axis's state this tick. */",
+  "interface HapticInputState<TValue> extends HapticInputEvent<TValue> {",
+  "  /** Whether it became active this tick. */",
+  "  started: boolean;",
+  "  /** Whether it is active. */",
+  "  held: boolean;",
+  "  /** Whether it stopped this tick. */",
+  "  released: boolean;",
+  "}",
+  "/** A touch, pen tip or left mouse button press, as the Touch pins give it. */",
+  "interface HapticTouch { Finger: number; Position: HapticVector2; Delta: HapticVector2; Velocity: HapticVector2; StartPosition: HapticVector2; Pressure: number; Phase: string; Type: string }",
+  "/** The touch events a binding runs, once for each touch of that phase in a tick; leave out those you do not need. */",
+  "interface HapticTouchHandlers {",
+  "  began?: (touch: { touch: HapticTouch; finger: number; position: HapticVector2 }) => void | Promise<void>;",
+  "  moved?: (touch: { touch: HapticTouch; finger: number; position: HapticVector2; delta: HapticVector2 }) => void | Promise<void>;",
+  "  /** Also for a cancelled touch, with `cancelled` true. */",
+  "  ended?: (touch: { touch: HapticTouch; finger: number; position: HapticVector2; cancelled: boolean }) => void | Promise<void>;",
+  "}",
+];
+
 /**
  * The declarations, as a script file (no imports or exports): they add the global `Engine`, merge the engine
  * additions into the global `Math`, and declare the asset types. `mathFunctions` are those `Math` gains; `docs` gives
@@ -166,6 +226,8 @@ export function engineApiDeclarations(
     "interface HapticVector3 { x: number; y: number; z: number }",
     "interface HapticVector4 { x: number; y: number; z: number; w: number }",
     "interface HapticRotator { pitch: number; yaw: number; roll: number }",
+    "/** A timer Engine.Timers.setTimerByEvent set, which the other Engine.Timers functions take; Id 0 names no timer. */",
+    "interface TimerHandle { Id: number }",
     "/** A swatch of a Project Settings color palette, by id. */",
     "interface HapticPaletteColor { paletteId: string; swatchId: string }",
     "/** What Engine.Assets.loadAsset gives for an asset of one type, as asset and class pins take it. */",
@@ -174,6 +236,7 @@ export function engineApiDeclarations(
     `type HapticAnyAsset = ${[...types].sort().filter((type) => type !== "Class").join(" | ")};`,
     "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
     "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
+    ...INPUT_DECLARATIONS,
     "/** The engine's functions, by category: each does what its node does in a graph. */",
     "declare const Engine: {",
   ];

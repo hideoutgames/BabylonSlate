@@ -189,6 +189,12 @@ describe("haptic.d.ts", () => {
     // Event Physics Tick is a member of the bases that have it, which `override physicsTick` type-checks against.
     expect(hapticDts(real)).toMatch(/declare class Actor \{[^}]*\n {2}physicsTick\(deltaSeconds: number\): void;/);
     expect(hapticDts(real)).not.toMatch(/declare class GameInstance \{[^}]*physicsTick\(/);
+    // Component events are members of the Actor and Actor Component bases only, typed, the sending component last.
+    for (const base of ["Actor", "ActorComponent"]) {
+      expect(hapticDts(real)).toMatch(new RegExp(`declare class ${base} \\{[^}]*\\n {2}beginOverlap\\(instigator: Actor, component: ActorComponent\\): void;`));
+      expect(hapticDts(real)).toMatch(new RegExp(`declare class ${base} \\{[^}]*\\n {2}hit\\(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent\\): void;`));
+    }
+    expect(hapticDts(real)).not.toMatch(/declare class GameInstance \{[^}]*beginOverlap\(/);
   });
 
   it("writes a tsconfig.json that reads the Code sources and haptic.d.ts and emits nothing", () => {
@@ -281,6 +287,20 @@ describe("an IDE reads Code assets without errors", () => {
     sources["assets/Code/Heal.ts"] = heal;
     sources["assets/Code/HealAll.ts"] = "export default class HealAll extends Heal {\n  static override debugCommand = { category: \"Cheats\" };\n}\n";
     sources["assets/Code/Plain.ts"] = "export default class Plain extends DebugCommand {\n  static override debugCommand = { name: \"plain\" };\n  override run() {}\n}\n";
+    // Component events on an Actor and an Actor Component, overridden as completion writes them; a Game Instance's own click is its own.
+    sources["assets/Code/Sensor.ts"] = [
+      "export default class Sensor extends Actor {",
+      "  override beginOverlap(instigator: Actor, component: ActorComponent) {",
+      "    super.beginOverlap(instigator, component);",
+      "  }",
+      "  override hit(hitResult: HitResult, otherActor: Actor, location: Vector3, normal: Vector3, component: ActorComponent) {",
+      "    super.hit(hitResult, otherActor, location, normal, component);",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    sources["assets/Code/Watcher.ts"] = "export default class Watcher extends ActorComponent {\n  override uiValueChanged(value: number, component: ActorComponent) {\n    this.log(value, component);\n  }\n}\n";
+    sources["assets/Code/Game.ts"] = "export default class Game extends GameInstance {\n  click(times: number): number {\n    return times;\n  }\n}\n";
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("  override beginPlay() {");
     expect(sources["assets/Bases/ActorCode.ts"]).toContain("Engine.Transform.getActorLocation()");
     expect(await typeCheck(sources)).toBe("");
@@ -303,6 +323,32 @@ describe("an IDE reads Code assets without errors", () => {
     // The Scene Layer element's members are not a Game Instance's.
     expect(output).toMatch(/Instance\.ts\(3,10\): error TS2339: Property 'setRenderTransformTranslation' does not exist/);
     expect(output.split("\n").filter((line) => line.includes("error")).length).toBe(1);
+  }, 60_000);
+
+  it("types a function passed for an Event, the TimerHandle it returns, the Save Game field functions and saveMigration", async () => {
+    codeNodeApi();
+    const output = await typeCheck({
+      "assets/Code/Clock.ts": [
+        "export default class Clock extends Actor {",
+        "  timer: TimerHandle = { Id: 0 };",
+        "  override beginPlay() {",
+        "    this.timer = Engine.Timers.setTimerByEvent(() => this.tick2(), 0.5, true);",
+        "    const again: TimerHandle = Engine.Timers.setTimerByEvent(this.tick2, 1);",
+        "    const left: number = Engine.Timers.getTimerRemainingTimeByHandle(again);",
+        "    Engine.Timers.clearTimerByHandle(this.timer);",
+        "    Engine.SaveGame.setSaveField(\"Coins\", Engine.SaveGame.getSaveField<number>(\"Coins\") + left);",
+        "  }",
+        "  tick2() {}",
+        "  override saveMigration(fromVersion: number) {",
+        "    Engine.SaveGame.setMigrationField(\"Coins\", Engine.SaveGame.getMigrationField<number>(\"Coins\") * fromVersion);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+      "assets/Bad/NotAFunction.ts": "export default class NotAFunction extends Actor {\n  override beginPlay() {\n    Engine.Timers.setTimerByEvent(\"tick2\", 1);\n  }\n}\n",
+    });
+    expect(output).toMatch(/NotAFunction\.ts\(3,35\): error TS2345:/);
+    expect(output.split("\n").filter((line) => line.includes("error"))).toHaveLength(1);
   }, 60_000);
 
   it("reports a missing override and an override of nothing, as noImplicitOverride does, engine members on this included", async () => {

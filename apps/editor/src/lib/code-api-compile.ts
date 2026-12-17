@@ -10,8 +10,9 @@
  * (`code-api.ts` in the runtime). Lines never move: the helpers go above the module and every
  * anchor moves down with it, so an error still names the line the user wrote.
  */
-import { findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
-import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
+import { assetReferenceLabel, assetTypeLabel, findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
+import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, INPUT_REFERENCE_CALLS, isNodeApiEventType, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
+import { codeMemberBasesOf } from "@haptic/object-model";
 import type { GlobalEventField } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 import { codeApiMemberNames, codeApiMemberOwner, codeApiMembers, codeApiMembersOf } from "./code-api-members";
@@ -45,6 +46,8 @@ interface CodeApiReferences {
   memberNames: Set<string>;
   /** Where the source first reads a member of `this` by a computed name (`this[name]`). */
   thisDynamic?: { line: number; column: number };
+  /** Each call of an `Engine.Namespace.function`, its arguments' syntax: what an Event parameter is passed. */
+  calls: Array<{ key: string; line: number; column: number; args: AstNode[] }>;
 }
 
 function isNode(value: unknown): value is AstNode {
@@ -105,6 +108,7 @@ function findReferences(program: AstNode): CodeApiReferences {
     forAwaits: [],
     memberNames: new Set(),
     declared: new Set(NAMES.filter((name) => declared.has(name))),
+    calls: [],
   };
   const consumed = new Set<AstNode>();
   const dynamic = (name: ApiName, at: AstNode) => {
@@ -116,6 +120,15 @@ function findReferences(program: AstNode): CodeApiReferences {
     if (node.type === "AwaitExpression") {
       const argument = node.argument as AstNode;
       refs.awaits.push({ start: node.start, end: node.end, argumentStart: argument.start, argumentEnd: argument.end });
+    }
+    if (node.type === "CallExpression" && isNode(node.callee) && node.callee.type === "MemberExpression" && !node.callee.computed) {
+      const outer = node.callee as AstNode;
+      const inner = outer.object;
+      if (isNode(inner) && inner.type === "MemberExpression" && !inner.computed && identifierName(inner.object) === "Engine" && !refs.declared.has("Engine")) {
+        const namespace = identifierName(inner.property);
+        const name = identifierName(outer.property);
+        if (namespace && name) refs.calls.push({ key: `${namespace}.${name}`, line: node.loc.start.line, column: node.loc.start.column + 1, args: node.arguments as AstNode[] });
+      }
     }
     if (node.type === "ForOfStatement" && node.await === true) refs.forAwaits.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
     if (node.type === "MemberExpression") {
@@ -202,6 +215,42 @@ function memberWarnings(refs: CodeApiReferences, fields: readonly { name: string
     }
   }
   return warnings;
+}
+
+/** Syntax that is a value but never a function: what an Event parameter cannot be passed. */
+const NOT_FUNCTION_SYNTAX: ReadonlySet<string> = new Set(["Literal", "TemplateLiteral", "ObjectExpression", "ArrayExpression", "ClassExpression"]);
+
+/**
+ * What a call passes for a parameter that takes an Event: a function, which runs later on the class's object. A class
+ * with no object (a Function Library, a Debug Command) cannot pass one, and a literal that is no function (`"ping"`,
+ * `5`, `{}`) is never one; `null` is left to the node, which reports it as an unwired Event.
+ */
+function eventArgumentProblems(refs: CodeApiReferences, byKey: ReadonlyMap<string, NodeApiFunction>, base: string): CodeSourceDiagnostic[] {
+  const problems: CodeSourceDiagnostic[] = [];
+  const objectless = !codeMemberBasesOf([base]).includes(base);
+  for (const call of refs.calls) {
+    const fn = byKey.get(call.key);
+    const events = fn ? fn.params.flatMap((param, index) => isNodeApiEventType(param.type) ? [index] : []) : [];
+    if (events.length === 0) continue;
+    if (objectless) {
+      problems.push({
+        code: "code.engine_event_no_object",
+        message: `Engine.${call.key} runs the function you pass on this class's object, and a ${engineClassDisplayName(base)} has none.`,
+        line: call.line, column: call.column,
+      });
+      continue;
+    }
+    for (const index of events) {
+      const arg = call.args[index];
+      if (!arg || !NOT_FUNCTION_SYNTAX.has(arg.type) || (arg.type === "Literal" && arg.value === null)) continue;
+      problems.push({
+        code: "code.engine_event_function",
+        message: `Engine.${call.key} takes a function as its event: pass a method (this.ping) or an arrow function (() => this.ping()).`,
+        line: call.line, column: call.column,
+      });
+    }
+  }
+  return problems;
 }
 
 /** How the class compiles, besides its source: as the graphs of the same build compile. */
@@ -321,6 +370,48 @@ function objectLiteralKeys(text: string, parse: CodeApiParse): string[] | null {
 }
 
 
+/**
+ * The `Engine.Input` calls of a source that take a hidden argument (where the call is), and the problems of those that
+ * name an Input Action or Input Axis: a literal reference to no asset or to an asset of another type, and a reference
+ * built at runtime, which an exported game may not hold. All are warnings: the function checks the input when it runs.
+ */
+function inputCalls(
+  stripped: string,
+  functions: readonly NodeApiFunction[],
+  where: (line: number) => string,
+  assetOf: CodeApiCompileOptions["assetOf"],
+): { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } {
+  const diagnostics: CodeSourceDiagnostic[] = [];
+  const edits: LoadAssetEdit[] = [];
+  for (const fn of functions) {
+    if (fn.namespace !== "Input" || !fn.handWritten || !fn.hiddenParams) continue;
+    const callee = `Engine.Input.${fn.name}`;
+    const expected = INPUT_REFERENCE_CALLS[callee];
+    for (const call of findCodeCalls(stripped, callee)) {
+      const warn = (code: string, message: string) => diagnostics.push({ code, severity: "warning", message, line: call.line, column: call.column });
+      const first = call.arguments[0];
+      if (expected && first?.literal !== undefined) {
+        const reference = parseAssetReference(first.literal);
+        const asset = reference ? assetOf?.(reference.guid) : undefined;
+        if (assetOf && !asset) {
+          warn("code.input_missing", `No asset has the reference ${first.literal}, so ${fn.name} fails when it runs.`);
+        } else if (reference && asset && asset.type !== expected) {
+          warn("code.input_kind", `Expected ${assetTypeLabel(expected)}, but ${assetReferenceLabel(reference)} is ${assetTypeLabel(asset.type)}: ${fn.name} fails when it runs.`);
+        }
+      } else if (expected && first) {
+        warn("code.input_dynamic", "This input reference is not a literal, so the input may be missing from an exported game.");
+      }
+      // The written arguments left out are undefined; where the call is follows them.
+      const written = fn.params.length;
+      if (call.arguments.length > written) continue;
+      const parts = [...Array<string>(written - call.arguments.length).fill("undefined"), JSON.stringify(where(call.line))];
+      edits.push({ at: call.close, text: `${call.arguments.length > 0 ? ", " : ""}${parts.join(", ")}` });
+    }
+  }
+  diagnostics.sort((a, b) => a.line - b.line || a.column - b.column);
+  return { diagnostics, edits };
+}
+
 /** What a `loadAsset` call checks at runtime, and the hidden arguments that carry it. */
 type LoadAssetEdit = { at: number; text: string };
 
@@ -409,6 +500,7 @@ export function applyCodeApi(
       });
     }
   }
+  diagnostics.push(...eventArgumentProblems(refs, byKey, options.engineBase ?? "Object"));
   const className = entry.className?.trim() || entry.classId;
   const loads: { diagnostics: CodeSourceDiagnostic[]; edits: LoadAssetEdit[] } = refs.engine.some((ref) => `Engine.${ref.key}` === LOAD_ASSET_CALL)
     ? loadAssetCalls(options.source ?? analysis.stripped, analysis.stripped, (line) => `${className} line ${line}`, options.assetOf)
@@ -418,6 +510,11 @@ export function applyCodeApi(
     : { diagnostics: [], edits: [] };
   loads.diagnostics.push(...globals.diagnostics);
   loads.edits.push(...globals.edits);
+  const inputs = refs.engine.some((ref) => ref.key.startsWith("Input."))
+    ? inputCalls(analysis.stripped, api.functions, (line) => `${className} line ${line}`, options.assetOf)
+    : { diagnostics: [], edits: [] };
+  loads.diagnostics.push(...inputs.diagnostics);
+  loads.edits.push(...inputs.edits);
   diagnostics.push(...loads.diagnostics.filter((entry) => entry.severity !== "warning"));
   const math = codeNodeApiMath();
   const engineKeys = new Set(refs.engine.map((ref) => ref.key));

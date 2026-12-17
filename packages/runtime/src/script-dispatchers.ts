@@ -1,7 +1,14 @@
 import { EVENT_DELEGATE_BRAND } from "@haptic/core";
 import { EngineObject } from "@haptic/object-model";
+import type { ScriptContext } from "./script-context-types";
 
 const NO_ARGS: Record<string, unknown> = Object.freeze({});
+
+/** What a Code function delegate runs: the function, as a call on its object with `ctx` (`CodeClassTable`), and its liveness. */
+export interface CodeDelegateTarget {
+  run(values: readonly unknown[], ctx: ScriptContext): unknown;
+  live(): boolean;
+}
 
 /**
  * A delegate value: runs the custom event or function export `name` on
@@ -14,15 +21,26 @@ export class EventDelegate {
   readonly [EVENT_DELEGATE_BRAND] = true;
   readonly object: EngineObject;
   readonly name: string;
-  readonly kind: "event" | "function";
+  readonly kind: "event" | "function" | "code";
   readonly params: readonly string[];
+  /**
+   * A `code` delegate: a function Code passed for an Event (`CodeDelegates`), run with the event's values as a call on
+   * `object`, and whether it may still run (false once the scripts it came from were replaced).
+   */
+  readonly code?: CodeDelegateTarget;
 
-  constructor(object: EngineObject, name: string, kind: "event" | "function", params: readonly string[]) {
+  constructor(object: EngineObject, name: string, kind: "event" | "function" | "code", params: readonly string[], code?: CodeDelegateTarget) {
     this.object = object;
     this.name = name;
     this.kind = kind;
     this.params = params;
+    if (code) this.code = code;
     Object.freeze(this);
+  }
+
+  /** Whether it can still run: its object is alive and, for a Code function, its scripts were not replaced. */
+  get live(): boolean {
+    return !this.object.destroyed && this.code?.live() !== false;
   }
 
   /** Named arguments for one dispatcher Call. */

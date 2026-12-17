@@ -28,7 +28,7 @@ Controls are alternatives: holding any one keeps the action active.
 
 ## Use it
 
-In a graph, add the action's **Event** node from the **Input** category of **Add Node**, such as **Event Jump**. Its **Started**, **Held** and **Released** pins run as the action begins, continues and ends. See [Input](../input/index.md).
+In a graph, add the action's **Event** node from the **Input** category of **Add Node**, such as **Event Jump**. Its **Started**, **Held** and **Released** pins run as the action begins, continues and ends. See [Input](../input/index.md). In a Code class, use `Engine.Input.bindAction` or `Engine.Input.getActionValue` ([Input in code](../scripting/code.md#input-in-code)).
 
 ## Related
 

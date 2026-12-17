@@ -83,6 +83,32 @@ Engine.GlobalEvents.call<{ Points: number }>("assets/Scored.globalevent.hasset#s
 `)).toEqual([expect.stringMatching(/Type 'string' is not assignable to type 'number'/)]);
   });
 
+  it("type Engine.Input's bindings and reads: each handler's input, the state an axis has, and the key names", () => {
+    expect(check(`
+const stop: () => void = Engine.Input.bindAction("assets/Jump.input.hasset#jump", {
+  started: (input) => { const pressed: boolean = input.value; void pressed; },
+  released: async (input) => { const seconds: number = input.lastHeldSeconds + input.heldSeconds; void seconds; },
+});
+Engine.Input.bindAxis<HapticVector2>({ Name: "Move", Asset: "move" }, { held: (input) => { const x: number = input.value.x; void x; } });
+Engine.Input.bindAnyKey((input) => { const key: HapticKey = input.key; void key; });
+Engine.Input.bindGamepadConnected((pad) => { const index: number = pad.index; void index; });
+Engine.Input.bindTouch({ moved: (touch) => { const dx: number = touch.delta.x + touch.touch.Finger; void dx; }, ended: (touch) => { const c: boolean = touch.cancelled; void c; } });
+const jump = Engine.Input.getActionValue("assets/Jump.input.hasset#jump");
+const flags: boolean = jump.value && jump.started && jump.held && jump.released;
+const steer: number = Engine.Input.getAxisValue<number>("assets/Steer.input.hasset#steer").value;
+const down: boolean = Engine.Input.isKeyDown("Space") || Engine.Input.isKeyDown("Gamepad1Button0");
+const keys: HapticKey[] = Engine.Input.getPressedKeys();
+void stop; void flags; void steer; void down; void keys;
+`)).toEqual([]);
+    expect(check(`
+Engine.Input.isKeyDown("space");
+Engine.Input.bindAction("assets/Jump.input.hasset#jump", { pressed: () => {} });
+`)).toEqual([
+      expect.stringMatching(/Argument of type '"space"' is not assignable to parameter of type 'HapticKey'/),
+      expect.stringMatching(/'pressed' does not exist in type 'HapticInputPhaseHandlers<boolean>'/),
+    ]);
+  });
+
   it("refuse an asset of another type where a node function takes a Texture", () => {
     const problems = check(`
 const click = Engine.Assets.loadAsset<Audio>("assets/Click.audio.hasset#click");
