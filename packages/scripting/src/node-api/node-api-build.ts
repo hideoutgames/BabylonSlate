@@ -68,6 +68,8 @@ export interface NodeApiFunction {
   hiddenParams?: number;
   /** Takes the runtime's `CodeApiScope` as its last argument (a binding needs the call in progress, not just its context). */
   passesScope?: true;
+  /** Takes any number of arguments after its listed parameters (its last listed one is `...name`), passed on as they are. */
+  rest?: true;
   /** Its TypeScript declaration as written, for a hand-written generic the signature types cannot say. */
   declaration?: string;
   /**

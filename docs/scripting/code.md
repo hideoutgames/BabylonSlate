@@ -90,7 +90,7 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 - Where Haptic reads a result, the method returns it: a BT Task's `activate` or `tick` returns `"success"` or `"failure"` to finish the task (`"running"`, or nothing, keeps it running; an `async` method finishes it when it resolves), a BT Decorator's `evaluate` its condition, a Custom Easing Curve's `evaluate` the curve's value, a Rich Text Decorator's `decorate` the markup, and a Debug Command's `run` can return a string as the command's output.
 - `super.<method>(…)` runs the parent class's version, which is how a Code asset that extends another builds on it. For an engine Parent it does what the engine does when a Class does not override the method: nothing for events, `true` for a decorator, `"running"` for a task, Linear for a curve, an empty tag or no markup for a decorator.
 - A Debug Command's `run` parameters are its arguments, and `this.ctx.reportCommand(success, output)` reports a failure. See [Debug Commands](#debug-commands).
-- A Function Library's methods are functions every graph can call, and its fields are shared by every call. An Editor Function Library and an Editor Utility Object run in the editor only, in a trusted project, as their graph versions do.
+- A Function Library's methods are functions every graph can call, and other Code calls them through the library's name ([Function Libraries](#function-libraries)); its fields are shared by every call. An Editor Function Library and an Editor Utility Object run in the editor only, in a trusted project, as their graph versions do.
 - `tick` follows `this.tickEnabled` and `this.tickInterval` ([Tick](#tick)); with an interval, `deltaSeconds` is the time since the last tick. Behaviour Tree ticks follow the tree.
 - `physicsTick` runs before every physics step, as [**Event Physics Tick**](class/event-physics-tick.md) does, with the step's length as `deltaSeconds`; `this.tickEnabled` and `this.tickInterval` do not apply to it. Only a class that writes it runs it, marked `override` like any other.
 
@@ -424,7 +424,8 @@ Some nodes have no function, because code already has a way to do it or because 
 - Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods; for the input events, `Engine.Input`'s bindings.
 - Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
 - Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes and **Math Expression**, and nodes that write a variable passed by reference, such as the seeded **Random** nodes. The Save Game field nodes are functions that take the field's name instead ([Save games in code](#save-games-in-code)).
-- Event Dispatcher nodes, Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Event Dispatcher nodes, Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), **Call Interface** (use `Engine.Interfaces`, see [Interfaces](#interfaces)), **Get** *Subsystem* (use `Engine.Subsystems.get`, see [Subsystems](#subsystems)), Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Calls of your project's Function Library functions: call them through the library's name ([Function Libraries](#function-libraries)).
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
 
@@ -531,12 +532,93 @@ Here `Minion` is a Code class with a `health` field and a `hurt` method, and `Do
 
 ### Classes as values
 
-A project class's name is a value in Code: the class, as a class pin holds it and `Engine.Assets.loadAsset<Class>` gives it. Pass it wherever an engine function takes a class, such as `Engine.Actor.spawnActor(Minion)`, `Engine.Actor.getAllActorsOfClass(Minion)` or `Engine.Casting.castToObject(other, Minion)`. A Code class is named by the name after its `class` keyword, a graph Class by its name in the **Content Browser** (`Door`; a name with spaces has underscores, `Front_Door`).
+A project class's name is a value in Code: the class, as a class pin holds it and `Engine.Assets.loadAsset<Class>` gives it. A Function Library's name is the library ([Function Libraries](#function-libraries)) and a Script Interface's name the interface ([Interfaces](#interfaces)). Pass it wherever an engine function takes a class, such as `Engine.Actor.spawnActor(Minion)`, `Engine.Actor.getAllActorsOfClass(Minion)` or `Engine.Casting.castToObject(other, Minion)`. A Code class is named by the name after its `class` keyword, a graph Class by its name in the **Content Browser** (`Door`; a name with spaces has underscores, `Front_Door`).
 
 - A class named this way is part of your class, as a `loadAsset` reference is: it loads with it in Play and is packed into exported games.
-- A name two classes have, a name your source declares itself (a variable, a parameter or your own class) and your class's Parent are not class values. The Parent's name is its JavaScript class, for `extends` and `super`.
+- A name two classes (or a class and a Script Interface) have, a name your source declares itself (a variable, a parameter or your own class) and your class's Parent are not class values. The Parent's name is its JavaScript class, for `extends` and `super`.
 - The value is the class itself, not a JavaScript class: `other instanceof Minion` does not work, and is reported as a warning. Use `Engine.Casting.castToObject(other, Minion)`, which returns the object or None.
 - In an [external editor](#edit-in-an-external-editor), the result of `spawnActor`, `castToObject` and the other functions that take a class has the type of the class you pass, so `minion.hurt(1)` and `door.openBy(90)` are checked there.
+
+## Interfaces
+
+A Code class implements a [Script Interface](interfaces.md) by naming it after `implements` and writing a method for each of its functions:
+
+```ts
+export default class Door extends Actor implements Interactable {
+  interact(by: string): void {
+    this.log("opened by", by);
+  }
+
+  getWeight(): number {
+    return 40;
+  }
+}
+```
+
+Here `Interactable` is a Script Interface with an **Interact** function (input **By**) and a **Get Weight** function (output **Weight**).
+
+- **The name** after `implements` is the Script Interface's name in the **Content Browser**; a name with spaces has underscores (`Can_Open`). Name several with commas. A name that is no Script Interface is the error **Unknown interface Name.**, as is a name two Script Interfaces share.
+- **Each function** is the public method named after it in camelCase: **Interact** is `interact`, **Take Damage** is `takeDamage`. Its parameters are the function's inputs, in order. It returns the function's one output, an object with a field per output when it has several (named in camelCase, such as `{ text, count }`), or nothing. A function no method implements is an error naming the interface and the function; a method of a Code class it extends counts. A method that takes more required parameters than the function has inputs is a warning: the extra ones are `undefined`.
+- **Graphs** treat the class as a graph Class implementing the interface: [Call Interface Function](class/call-interface-function.md) on one of its objects runs the method, and **Show References** on the Script Interface lists the Code asset. A Class or Code class that extends it inherits the implementation; one that overrides the method runs its own.
+- **Call Interface does not wait**: an `async` method runs, but the caller reads the outputs' defaults, as for a graph implementation that waits.
+- The method is also a function of the class, with the interface function's name and pins: graphs can call it with **Call**, and other Code calls it on the object.
+
+To call an interface from Code on any object, whatever its class:
+
+```ts
+override beginPlay() {
+  const target = Engine.Actor.getActorOfClass(Door);
+  if (Engine.Interfaces.implements(target, Interactable)) {
+    Engine.Interfaces.call(target, Interactable, "interact", "a guard");
+  }
+  this.log(Engine.Interfaces.call(target, Interactable, "getWeight"));
+}
+```
+
+- `Engine.Interfaces.call(target, Interface, "function", ...inputs)` does what **Call Interface** does: it runs the function on an object whose class implements the interface, graph or Code, and returns its result as described above. An object that does not implement it, or none, runs nothing and returns the outputs' defaults (0, empty text, false…).
+- `Engine.Interfaces.implements(target, Interface)` says whether the object's class, or a class it extends, implements the interface; it is false for none and for a destroyed object.
+- When you know the object's class, calling the function on the object also works: `door.interact("a guard")` ([Other objects](#other-objects)).
+- In an [external editor](#edit-in-an-external-editor), each Script Interface is a TypeScript interface, so `implements Interactable` checks your methods' parameters and results, and `Engine.Interfaces.call` checks the function's name and inputs.
+
+## Subsystems
+
+`Engine.Subsystems.get(Class)` gives the [Game or Scene Subsystem](game-instance.md#subsystems) of a class, as **Get** followed by the subsystem's name does in a graph. Its methods, functions and fields are reachable on it:
+
+```ts
+override beginPlay() {
+  Engine.Subsystems.get(ScoreSubsystem)?.addScore(5);
+  this.log(Engine.Subsystems.get(ScoreSubsystem)?.score);
+}
+```
+
+- The class is a [class value](#classes-as-values), Code or graph, or what a class pin holds.
+- It is null while no subsystem of the class is alive (a Scene Subsystem belongs to the main scene that is loaded) and for a class that is no subsystem. A subclass's subsystem answers for its parent's class; when several do, the first is used and a warning is logged once.
+- In an [external editor](#edit-in-an-external-editor), the result has the type of the class you pass.
+- `Engine.GameInstance.getGameInstance()` gives the Game Instance; name your class to type it there: `Engine.GameInstance.getGameInstance<MyGame>()`.
+
+## Function Libraries
+
+A [Function Library](functions.md#function-libraries)'s name is a value in Code whose members are its functions: a graph library's by their names in camelCase, a Code library's by its methods' names.
+
+```ts
+export default class Scorer extends Actor {
+  override async beginPlay() {
+    this.log(MathLib.echo(4));
+    this.log(MathLib.pair("a").second);
+    this.log(await MathLib.slowEcho(6));
+    this.log(Helpers.clamp01(1.5));
+  }
+}
+```
+
+Here `MathLib` is a graph Function Library with **Echo** (input **Value**, output **Result**), **Pair** (input **Text**, outputs **First** and **Second**) and **Slow Echo**, which waits, and `Helpers` a Code Function Library with a `clamp01` method.
+
+- **A call is a graph's Call** of the library function: the inputs in order; its one output, an object with a field per output when it has several (named in camelCase), or nothing; a Promise to `await` when it waits. Pure functions are called the same way. A Code library's method runs on the library's one object, so its fields are shared by every call, from graphs and Code alike.
+- **It runs as part of your call**: nodes in the function that wait, such as **Delay**, or keep state, such as **Do Once**, belong to your object, as they belong to the calling graph's.
+- **Errors** in the function are reported with the library, and the call returns nothing, as in a graph.
+- **A function the library does not have** is a warning; when the code runs it is `undefined`.
+- **An Editor Function Library** is a value only in an Editor Utility Object or Editor Function Library, as its functions are offered only to editor graphs; elsewhere naming it is an error.
+- In an [external editor](#edit-in-an-external-editor), each library is declared with its functions' parameters and results.
 
 ## Extend it with a graph Class
 
@@ -555,7 +637,7 @@ The source is the asset's `<Name>.ts` file beside its `.code.hasset` in the proj
 - Saving the file in your editor updates Haptic, including the assets its literal references name (for **Show References**, Play and packaging): the desktop app notices the change at once; on other devices Haptic looks when you come back to the app. An open Code tab without unsaved edits shows the new text, and the next **Play** uses it.
 - If the `.ts` file is gone, the Code tab says so and **Create From Template** writes a new one at once.
 - If the Code tab has unsaved edits when the file changes, Haptic asks: **Reload From Disk** takes the file, **Keep Edits** keeps yours and the next save writes them over the file. Until you choose, saving (Auto-Save included) leaves the file as your editor wrote it, even when your editor saves at the same moment as Haptic.
-- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset` and `Engine.GlobalEvents`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, and your graph Classes with their functions and variables as [other objects](#other-objects) have them, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets, or your graph Classes' functions and variables, change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
+- Haptic writes two files at the project's top level for code editors: `haptic.d.ts`, the types of every engine base (its events and functions, `tickEnabled` and `tickInterval` where it ticks, and the [members you inherit](#members-you-inherit) on `this`), `this.ctx`, `Engine` with every engine function (each described as its node's page describes it), `Engine.Assets.loadAsset`, `Engine.GlobalEvents`, `Engine.Interfaces` and `Engine.Subsystems`, the engine's `Math` additions, the asset types (`Texture`, `Class`…), the Code classes of your project and its enabled plugins, your graph Classes with their functions and variables as [other objects](#other-objects) have them, your Function Libraries with their functions and your Script Interfaces as TypeScript interfaces, and `tsconfig.json`, with `noImplicitOverride` on, only when the project has none (yours is never changed). Code runs without a browser page, so the types include no DOM: `document`, `window` and the like are not there, and the `Animation` type is the asset type. Haptic rewrites `haptic.d.ts` when your Code assets, your graph Classes' functions and variables, or your Script Interfaces change; do not edit it. The types only help your editor: Haptic never checks them, and games do not include either file.
 - `import` and helper modules are not supported in Code assets, even if your editor accepts them.
 
 ## Trusted projects

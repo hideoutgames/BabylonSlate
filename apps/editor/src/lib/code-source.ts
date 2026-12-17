@@ -124,6 +124,8 @@ export interface CodeSourceAnalysis {
   /** The `extends` identifier and where it is written in the authored source. */
   extendsName: string;
   extendsRange: CodeSourceRange | null;
+  /** The names after `implements` (TypeScript, which the strip removes), each with where it is written. */
+  implementsNames: Array<{ name: string; range: CodeSourceRange }>;
   /** Lines (1-based) of `export default` and of the class's closing brace in the stripped code. */
   exportLine: number;
   classEndLine: number;
@@ -152,7 +154,7 @@ type Node = { type: string; start: number; end: number; loc?: { start: { line: n
 
 function emptyAnalysis(stripped: string, diagnostics: CodeSourceDiagnostic[]): CodeSourceAnalysis {
   return {
-    stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null,
+    stripped, className: "", classNameRange: null, extendsName: "", extendsRange: null, implementsNames: [],
     exportLine: 0, classEndLine: 0, exportOffset: -1, methods: [], fields: [], superCalls: [], members: [], debugCommand: null, diagnostics,
   };
 }
@@ -463,6 +465,7 @@ export function analyzeCodeSource(
     const offset = findOnLine(source, sourceStarts, at(superClass).line, extendsName);
     if (offset >= 0) extendsRange = { start: offset, end: offset + extendsName.length };
   }
+  const implementsNames = extendsRange ? readImplements(source, extendsRange.end) : [];
   const methods: CodeMethod[] = [];
   const fields: CodeField[] = [];
   const superCalls: CodeSuperCall[] = [];
@@ -575,6 +578,7 @@ export function analyzeCodeSource(
     classNameRange: classNameOffset >= 0 ? { start: classNameOffset, end: classNameOffset + className.length } : null,
     extendsName,
     extendsRange,
+    implementsNames,
     exportLine: at(exportNode).line,
     classEndLine: lineOfOffset(strippedStarts, declaration.end - 1),
     exportOffset,
@@ -585,6 +589,22 @@ export function analyzeCodeSource(
     debugCommand,
     diagnostics,
   };
+}
+
+/**
+ * The `implements A, B` clause written from `offset` (after the `extends` name) up to the class body: each name and
+ * where it is. A name with type arguments or a dot is kept as written, which no interface matches.
+ */
+function readImplements(source: string, offset: number): Array<{ name: string; range: CodeSourceRange }> {
+  const clause = /^\s*implements\b([^{]*)\{/.exec(source.slice(offset));
+  if (!clause) return [];
+  const start = offset + clause[0].indexOf(clause[1]!);
+  const names: Array<{ name: string; range: CodeSourceRange }> = [];
+  for (const match of clause[1]!.matchAll(/[^,\s][^,]*/g)) {
+    const name = match[0].trim();
+    names.push({ name, range: { start: start + match.index!, end: start + match.index! + name.length } });
+  }
+  return names;
 }
 
 /**

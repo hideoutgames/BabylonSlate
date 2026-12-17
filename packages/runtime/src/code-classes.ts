@@ -68,6 +68,8 @@ export interface CodeClassHost {
   bindInput?(self: EngineObject, run: (ctx: ScriptContext) => unknown): () => void;
   /** Reports a Code method's failure as a script error (its stack names the Code asset and line). */
   reportError?(error: unknown, owner: EngineObject | null): void;
+  /** Function Library `classId` as a value in Code (`CodeApiScope.library`). */
+  library?(classId: string): unknown;
 }
 
 /** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
@@ -123,6 +125,7 @@ export class CodeClassTable {
     running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
     engineBase: (classId) => this.engineBase(classId),
     constructing: () => this.constructing !== null,
+    library: (classId) => this.host.library?.(classId),
     // A handler bound by a call runs on that call's instance, as a call of its own.
     bindGlobalEvent: (call, guid, handler) => {
       const self = call.ctx.self;

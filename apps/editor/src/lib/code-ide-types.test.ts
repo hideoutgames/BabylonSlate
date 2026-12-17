@@ -155,13 +155,17 @@ describe("haptic.d.ts", () => {
       "  isOpen: boolean;",
       "}",
       "",
+      "// Project Script Interfaces",
+      "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
+      "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
+      "",
     ].join("\n"));
   });
 
   it("keeps its sections in a stable, named order", () => {
     expect(CODE_IDE_SECTIONS.map((section) => section.name)).toEqual([
       "Value types", "Script context", "Engine base classes", "Engine types", "Engine API", "Project Code classes",
-      "Project graph Classes",
+      "Project graph Classes", "Project Script Interfaces",
     ]);
   });
 

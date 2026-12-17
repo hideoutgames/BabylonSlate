@@ -339,6 +339,13 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | `isKeyDown(key: Key)` | `Bool` | Whether a key, mouse button, gamepad button or stick direction is held this tick. Code only: no node. |
 | `getPressedKeys()` | `Key[]` | The keys, buttons and stick directions newly pressed this tick, in the order they were pressed. Code only: no node. |
 
+## Interfaces
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| `call(target: Object, iface: any, method: String, ...args: any)` | `any` | Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults. Code only: no node. |
+| `implements(target: Object, iface: any)` | `Bool` | Whether an object's class implements a Script Interface. Code only: no node. |
+
 ## Light
 
 | Function | Returns | Description |
@@ -761,6 +768,12 @@ This page lists the engine's built-in nodes. It is generated from them, so it al
 | [`padLeft`](class/pad-left.md)`(string: String, length?: Int, padCharacter?: String)` | `String` | Adds characters before a string until it reaches a length. |
 | [`padRight`](class/pad-right.md)`(string: String, length?: Int, padCharacter?: String)` | `String` | Adds characters after a string until it reaches a length. |
 | [`formatFloat`](class/format-float.md)`(value: Float, decimals?: Int)` | `String` | Turns a number into text with a fixed number of decimals. |
+
+## Subsystems
+
+| Function | Returns | Description |
+| --- | --- | --- |
+| `get(classValue: Class)` | `Object` | The Game or Scene Subsystem of a class, as Get &lt;Subsystem> gives it, or null. Code only: no node. |
 
 ## System
 

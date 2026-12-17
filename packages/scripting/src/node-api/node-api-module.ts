@@ -114,6 +114,8 @@ export function nodeApiModule(
   const constant = new Map(functions.map((fn, index) => [fn, `__hapticFn${index}`]));
   const call = (fn: NodeApiFunction) => {
     const names = Array.from({ length: fn.params.length + (fn.hiddenParams ?? 0) }, (_, index) => `a${index}`);
+    // A function with a rest parameter takes every argument code passes after its listed ones.
+    if (fn.rest) names[names.length - 1] = `...${names[names.length - 1]}`;
     const params = names.join(", ");
     // A function that never reads the context (pure math) works outside a call too.
     const args = [fn.usesContext ? "scope.ctx()" : "null", ...names.map((name, index) => passedArgument(fn, index, name)), ...(fn.passesScope ? ["scope"] : [])].join(", ");

@@ -234,6 +234,8 @@ export function engineApiDeclarations(
     "interface HapticAssetOf<Type extends string> { readonly __hapticAsset: Type }",
     ...[...types].sort().map((type) => `type ${type} = string & HapticAssetOf<${JSON.stringify(type)}>;`),
     `type HapticAnyAsset = ${[...types].sort().filter((type) => type !== "Class").join(" | ")};`,
+    "/** A Script Interface as a value in Code (its name): what Engine.Interfaces takes. */",
+    "interface HapticInterface<I> { readonly guid: string; readonly __hapticInterface?: I }",
     ...INPUT_DECLARATIONS,
     "/** The engine's functions, by category: each does what its node does in a graph. */",
     "declare const Engine: {",

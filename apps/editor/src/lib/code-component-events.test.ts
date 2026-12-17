@@ -196,7 +196,7 @@ describe("component events in Code: compile", () => {
 `;
     const { bundles, diagnostics } = await compile([{ name: "Game", parent: "GameInstance", source }]);
     expect(diagnostics).toEqual([]);
-    expect(bundles[0]!.entryPoints.filter((point) => point.name === "Click")).toEqual([{ name: "Click", isAsync: false, title: "Click" }]);
+    expect(bundles[0]!.entryPoints.filter((point) => point.name === "Click")).toEqual([{ name: "Click", isAsync: false, title: "Click", inputs: ["Times"], outputs: ["Return Value"] }]);
     expect(codeHeaderMeta((await loadCodeTools()).analyze(source, "GameInstance"), undefined, "GameInstance").functions.map((fn) => fn.name)).toEqual(["Click"]);
 
     const refused = await compile([{ name: "Game", parent: "GameInstance", source: `export default class Game extends GameInstance {
