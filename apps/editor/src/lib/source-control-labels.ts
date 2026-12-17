@@ -1,3 +1,4 @@
+import { GITHUB_ORIGIN, GITLAB_ORIGIN } from "@haptic/source-control";
 import type { SyncSnapshot } from "../services/source-control-sync";
 
 /** The checked-out branch as the branch menus name it; none while the repository could not open (a detached HEAD). */
@@ -62,4 +63,17 @@ export function transferLabel(snapshot: Pick<SyncSnapshot, "operation" | "ahead"
   if (operation.kind === "switch") return `Switching Branch${bytes}`;
   if (operation.kind === "commit") return "Committing";
   return null;
+}
+
+/**
+ * The status under a repository address whose sign-in details were removed: they are never stored, and the token
+ * goes to this device's sign-in or token for the address's host (`origin`, null when the address names none).
+ */
+export function addressSignInNotice(origin: string | null): string {
+  const where = origin === GITHUB_ORIGIN
+    ? "sign in to GitHub"
+    : origin === GITLAB_ORIGIN
+      ? "sign in to GitLab"
+      : `add a token for ${origin ? new URL(origin).host : "the host"}`;
+  return `Sign-in details in the address are not stored: ${where} in Engine Settings → Source Control.`;
 }

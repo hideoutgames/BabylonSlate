@@ -3,6 +3,7 @@ import {
   decodeProjectZip,
   PROJECT_MANIFEST_FILE,
   readProjectTree,
+  withoutGitRepositoryData,
   type ProjectTreeFile,
 } from "./hproject";
 
@@ -49,9 +50,10 @@ export async function loadTemplateFiles(storage: ProjectStorage, id: string, roo
   const entry = entries.find((candidate) => candidate.name === id);
   if (!entry) throw new Error(`Template not found: ${id}`);
   const path = root ? `${root}/${entry.name}` : entry.name;
-  const files = entry.isDir
+  // A template stored before Git data was left out of templates may still hold some: a new project never gets it.
+  const files = withoutGitRepositoryData(entry.isDir
     ? stripPrefix(await readProjectTree(storage, path), `${path}/`)
-    : isProjectArchive(entry.name) ? decodeProjectZip(await storage.readBinary(path)) : [];
+    : isProjectArchive(entry.name) ? decodeProjectZip(await storage.readBinary(path)) : []);
   if (!files.some((file) => file.path === PROJECT_MANIFEST_FILE)) {
     throw new Error(`Template ${id} is missing ${PROJECT_MANIFEST_FILE}`);
   }

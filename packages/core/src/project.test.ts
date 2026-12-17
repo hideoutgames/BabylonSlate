@@ -493,6 +493,15 @@ describe("project schema", () => {
     ).toBe(expected);
   });
 
+  it("stores a repository address without the sign-in details typed into it", () => {
+    const token = ["fake", "token"].join("-");
+    expect(
+      normalizeProjectSettings({
+        sourceControl: { mode: "manual", repositoryUrl: ` https://someone:${token}@git.example.test/org/repo.git ` },
+      } as unknown as Partial<ProjectSettings>).sourceControl.repositoryUrl,
+    ).toBe("https://git.example.test/org/repo.git");
+  });
+
   it("reads an unknown mode as Off and keeps only the current source control fields", () => {
     const settings = normalizeProjectSettings({
       sourceControl: {

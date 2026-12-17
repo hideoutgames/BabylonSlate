@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { isZipArchive, type ProjectTreeFile } from "@haptic/assets";
+import { isZipArchive, withoutGitRepositoryData, type ProjectTreeFile } from "@haptic/assets";
 
 export const PROJECT_IMPORT_LIMIT = 200 * 1024 * 1024;
 
@@ -25,7 +25,10 @@ export function readProjectArchive(bytes: Uint8Array): ProjectTreeFile[] {
   );
 }
 
-/** Accept either an exported archive or a single containing directory. */
+/**
+ * Accept either an exported archive or a single containing directory. A Git repository's data (`.git` at any depth)
+ * is left out: an imported project or a template brings no history, Large File Storage objects or remote settings.
+ */
 export function normalizeImportedProject(
   files: ProjectTreeFile[],
 ): ProjectTreeFile[] {
@@ -44,7 +47,7 @@ export function normalizeImportedProject(
     )
   )
     throw new Error("The project contains invalid file paths.");
-  let result = files;
+  let result = withoutGitRepositoryData(files);
   if (!result.some(({ path }) => path === "project.json")) {
     const root = result[0]?.path.split("/")[0];
     if (root && result.every(({ path }) => path.startsWith(`${root}/`)))

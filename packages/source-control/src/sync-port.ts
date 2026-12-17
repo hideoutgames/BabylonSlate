@@ -1,3 +1,5 @@
+import { redactUrlCredentials } from "@haptic/core";
+
 /**
  * The working copy's Git sync as Integrated mode uses it. `GitRepository`
  * (subpath `./git`) implements it with isomorphic-git; `FakeSync` (subpath
@@ -311,7 +313,8 @@ export class SyncError extends Error {
   readonly paths?: readonly string[];
 
   constructor(kind: SyncErrorKind, message: string, options: { code?: SyncErrorCode; status?: number; paths?: readonly string[]; cause?: unknown } = {}) {
-    super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    // Messages are shown and logged: an address a failure echoes never carries sign-in details.
+    super(redactUrlCredentials(message), options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "SyncError";
     this.kind = kind;
     if (options.code) this.code = options.code;

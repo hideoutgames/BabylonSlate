@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { zipSync } from "fflate";
 import { createEmptyProject } from "@haptic/core";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { ProjectService } from "./project-service";
@@ -30,6 +31,31 @@ describe("ProjectService web import", () => {
     await service.openProject("folder");
     expect(storage.getCurrentFolder()?.name).toBe("Imported");
     expect(await storage.readText("assets/notes.txt")).toBe("notes");
+  });
+
+  it("imports a ZIP without its Git repository data, with Source Control Off", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    const service = new ProjectService(storage);
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const project = createEmptyProject("Shared");
+    project.settings.sourceControl = { ...project.settings.sourceControl, mode: "integrated", repositoryUrl: "https://git.example.test/team/shared.git" };
+    picker.files = [{
+      name: "Shared.zip",
+      bytes: zipSync({
+        "project.json": encode(JSON.stringify(project)),
+        ".git/config": encode("[remote \"origin\"]\n\turl = https://git.example.test/team/shared.git\n"),
+        ".git/objects/ab/cdef": encode("history"),
+        "plugins/x/.git/HEAD": encode("ref: refs/heads/main\n"),
+        ".gitignore": encode("layout.json\n"),
+      }),
+    }];
+    const { document } = (await service.openProject("zip"))!;
+    expect(document.settings.sourceControl.mode).toBe("off");
+    expect(document.settings.sourceControl.repositoryUrl).toBe("");
+    expect(await storage.exists(".git/config")).toBe(false);
+    expect(await storage.exists(".git/objects/ab/cdef")).toBe(false);
+    expect(await storage.exists("plugins/x/.git/HEAD")).toBe(false);
+    expect(await storage.readText(".gitignore")).toBe("layout.json\n");
   });
 
   it("refuses a picked file that is not a ZIP by name, as an iOS picker offers any file", async () => {

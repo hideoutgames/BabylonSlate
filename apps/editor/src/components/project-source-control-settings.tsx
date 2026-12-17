@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { UploadIcon } from "lucide-react";
-import { LOCK_ON_EDIT_CHOICES, type LockOnEdit, type ProjectDocument, type SourceControlMode, type SourceControlProjectSettings } from "@haptic/core";
+import { LOCK_ON_EDIT_CHOICES, stripRepositoryUrlCredentials, type LockOnEdit, type ProjectDocument, type SourceControlMode, type SourceControlProjectSettings } from "@haptic/core";
+import { parseRepositoryUrl } from "@haptic/source-control";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +32,7 @@ import {
   type SourceControlFolder,
 } from "../lib/source-control-mode";
 import type { SourceControlSyncService } from "../services/source-control-sync";
+import { addressSignInNotice } from "../lib/source-control-labels";
 import { AdoptGitFolderDialog } from "./source-control-adopt-dialog";
 import { SettingsSection } from "./settings-section";
 import type {
@@ -97,6 +99,9 @@ export function ProjectSourceControlSettings({
   const [adoptFor, setAdoptFor] = useState<"mode" | "folder" | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
+  // The Repository field's text while it has focus, and the status shown when sign-in details were taken out of the last address typed.
+  const [typedUrl, setTypedUrl] = useState<string | null>(null);
+  const [credentialsNotice, setCredentialsNotice] = useState<string | null>(null);
   // The sync decides whether Integrated mode runs in this folder (it reads the desktop answer); only these two re-render the page.
   const syncBlocked = useSyncExternalStore(sourceControlSync.subscribe, () => sourceControlSync.getSnapshot().blocked);
   const syncActive = useSyncExternalStore(sourceControlSync.subscribe, () => sourceControlSync.getSnapshot().active);
@@ -199,21 +204,31 @@ export function ProjectSourceControlSettings({
       <FieldLabel htmlFor="settings-source-control-url">Repository</FieldLabel>
       <Input
         id="settings-source-control-url"
-        value={settings.repositoryUrl}
+        value={typedUrl ?? settings.repositoryUrl}
         readOnly={fixed}
         placeholder="https://"
         aria-invalid={sourceControlUrlMissing || undefined}
         aria-describedby={sourceControlUrlMissing ? "settings-source-control-url-error" : undefined}
         onChange={(event) => {
           setSourceControlUrlMissing(false);
-          change({ repositoryUrl: event.target.value });
+          // The field keeps what is typed until it loses focus; the project only ever gets the address without sign-in details.
+          const typed = stripRepositoryUrlCredentials(event.target.value);
+          setTypedUrl(event.target.value);
+          setCredentialsNotice(typed.removed ? addressSignInNotice(parseRepositoryUrl(typed.url)?.origin ?? null) : null);
+          change({ repositoryUrl: typed.url });
         }}
+        onBlur={() => setTypedUrl(null)}
         data-testid="settings-source-control-url"
       />
       {sourceControlUrlMissing ? (
         <FieldError id="settings-source-control-url-error" data-testid="settings-source-control-url-error">
           Enter a repository URL before turning on Source Control.
         </FieldError>
+      ) : null}
+      {credentialsNotice ? (
+        <FieldDescription role="status" data-testid="settings-source-control-url-credentials">
+          {credentialsNotice}
+        </FieldDescription>
       ) : null}
     </Field>
   );

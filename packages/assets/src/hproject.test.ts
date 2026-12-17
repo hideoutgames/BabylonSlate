@@ -165,6 +165,34 @@ describe("hproject codec", () => {
     expect(manifest.name).toBeUndefined();
   });
 
+  it("creates a project from a template without its Git repository data, with Source Control Off and the other settings kept", async () => {
+    const text = (value: string) => new TextEncoder().encode(value);
+    const project = createEmptyProject("Template");
+    project.settings.sourceControl = { ...project.settings.sourceControl, mode: "integrated", repositoryUrl: "https://git.example.test/author/template.git", branch: "art" };
+    project.settings.twoD = { ...project.settings.twoD, pixelsPerUnit: 32 };
+    const template = [
+      ...createEmptyProjectFiles({ guid: "template-guid", name: "Template" }).filter((file) => file.path !== "project.json"),
+      { path: "project.json", data: text(JSON.stringify({ ...project, guid: "template-guid" })) },
+      { path: ".git/config", data: text("[remote \"origin\"]\n\turl = https://git.example.test/author/template.git\n") },
+      { path: ".git/objects/ab/cdef", data: text("history") },
+      { path: "plugins/x/.git/HEAD", data: text("ref: refs/heads/main\n") },
+      // A gitlink: a worktree's `.git` is a file.
+      { path: "plugins/y/.git", data: text("gitdir: ../../.git/modules/y\n") },
+      { path: ".gitignore", data: text("layout.json\n") },
+      { path: ".gitattributes", data: text("*.hasset binary\n") },
+    ];
+    const dest = new MemoryStorageAdapter("documents");
+    await dest.openDocumentsProject("Fresh");
+    await createProjectFromTemplate({ templateFiles: template, destination: dest, guid: "new-guid", name: "Fresh" });
+
+    const tree = await readProjectTree(dest);
+    expect(tree.map((file) => file.path).filter((path) => path.split("/").includes(".git"))).toEqual([]);
+    expect(tree.map((file) => file.path)).toEqual(expect.arrayContaining([".gitignore", ".gitattributes"]));
+    const settings = JSON.parse(new TextDecoder().decode(tree.find((file) => file.path === "project.json")!.data)).settings;
+    expect(settings.sourceControl).toEqual({ mode: "off", repositoryUrl: "", branch: "main", lockOnEdit: "ask", releaseLocksAfterPush: true });
+    expect(settings.twoD.pixelsPerUnit).toBe(32);
+  });
+
   it("rewriteProjectIdentity renames a plugin manifest at its top level and leaves non-manifest files intact", () => {
     const files = [
       {
