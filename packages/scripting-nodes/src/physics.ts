@@ -155,6 +155,43 @@ function velocityWrite(id: string, title: string, inName: string, angular: boole
   };
 }
 
+/** Set Lock Position and Set Lock Rotation: the Rigid Body's three lock properties of one group, in one call. */
+function axisLockWrite(id: string, title: string, group: "position" | "rotation"): NodeDefinition {
+  return {
+    id, title, category: "physics",
+    searchAliases: group === "position" ? ["freeze position", "lock axis", "constrain position"] : ["freeze rotation", "lock axis", "constrain rotation"],
+    pins: () => [
+      ...execPins(),
+      selfActorPin("target", "Target"),
+      pin("x", "X", "in", BOOL, "data", true, false),
+      pin("y", "Y", "in", BOOL, "data", true, false),
+      pin("z", "Z", "in", BOOL, "data", true, false),
+    ],
+    codegen: (ctx) => {
+      ctx.emit(`ctx.setAxisLocks(${ctx.input("target")}, "${group}", ${ctx.input("x")}, ${ctx.input("y")}, ${ctx.input("z")});`);
+    },
+  };
+}
+
+/** Get Lock Position and Get Lock Rotation: the Rigid Body's three lock properties of one group. */
+function axisLockRead(id: string, title: string, group: "position" | "rotation"): NodeDefinition {
+  return {
+    id, title, category: "physics", pure: true,
+    pins: () => [
+      selfActorPin("target", "Target"),
+      pin("x", "X", "out", BOOL),
+      pin("y", "Y", "out", BOOL),
+      pin("z", "Z", "out", BOOL),
+    ],
+    codegen: (ctx) => {
+      // One read of Target serves all three outputs.
+      const read = `ctx.getAxisLocks(${ctx.input("target")}, "${group}")`;
+      const locks = ctx.shared?.(read) ?? read;
+      return { x: `${locks}.x`, y: `${locks}.y`, z: `${locks}.z` };
+    },
+  };
+}
+
 /** A miss reports zero Location and Normal on the struct and on the exploded pins alike, skipping unwired allocations. */
 function emitMappedHit(
   ctx: Parameters<NonNullable<NodeDefinition["codegen"]>>[0],
@@ -416,6 +453,10 @@ export const physicsNodes: NodeDefinition[] = [
       ctx.emit(`ctx.setMotionType(${ctx.input("target")}, ${ctx.input("motionType")});`);
     },
   },
+  axisLockWrite("physics.setLockPosition", "Set Lock Position", "position"),
+  axisLockRead("physics.getLockPosition", "Get Lock Position", "position"),
+  axisLockWrite("physics.setLockRotation", "Set Lock Rotation", "rotation"),
+  axisLockRead("physics.getLockRotation", "Get Lock Rotation", "rotation"),
   {
     id: "physics.setActorEnableCollision",
     title: "Set Actor Enable Collision",

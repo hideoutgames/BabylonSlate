@@ -1131,6 +1131,12 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Motion Type", typeId: "string", propertyKey: "motionType" },
       { name: "Linear Damping", typeId: "float", propertyKey: "linearDamping" },
       { name: "Angular Damping", typeId: "float", propertyKey: "angularDamping" },
+      { name: "Lock Position X", typeId: "bool", propertyKey: "lockPositionX" },
+      { name: "Lock Position Y", typeId: "bool", propertyKey: "lockPositionY" },
+      { name: "Lock Position Z", typeId: "bool", propertyKey: "lockPositionZ" },
+      { name: "Lock Rotation X", typeId: "bool", propertyKey: "lockRotationX" },
+      { name: "Lock Rotation Y", typeId: "bool", propertyKey: "lockRotationY" },
+      { name: "Lock Rotation Z", typeId: "bool", propertyKey: "lockRotationZ" },
     ],
     functions: [
       {

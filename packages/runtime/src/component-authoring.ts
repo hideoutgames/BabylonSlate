@@ -206,8 +206,11 @@ export function defaultComponentAuthoringProperties(
       return { ...createText2DComponent("text").properties };
     case "2DRichTextComponent":
       return { ...createRichText2DComponent("rich").properties };
-    case "RigidBodyComponent":
-      return { ...parseRigidBodyProperties({}) };
+    case "RigidBodyComponent": {
+      // The axis locks stay unset (off) until the user turns one on.
+      const { motionType, mass, linearDamping, angularDamping, gravityScale } = parseRigidBodyProperties({});
+      return { motionType, mass, linearDamping, angularDamping, gravityScale };
+    }
     case "ColliderComponent": {
       const { blocks, affectsNavigation, ...defaults } = parseColliderProperties({}, physicsWorld);
       // New colliders use the project's Default Collision Preset; a missing key (older documents) is Custom.

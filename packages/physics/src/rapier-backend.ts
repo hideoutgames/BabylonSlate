@@ -25,7 +25,7 @@ import type {
   Vec3,
   PhysicsContactEvent,
 } from "./types";
-import { DEFAULT_CHARACTER_GROUND_SNAP } from "./types";
+import { DEFAULT_CHARACTER_GROUND_SNAP, sameAxisLocks } from "./types";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { quatToPlanarAngle } from "./collider-bake";
 import { ownIgnoredActors, queryAdmitsEveryShape, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
@@ -48,6 +48,7 @@ type RapierApi = {
   ActiveCollisionTypes: { ALL: number };
   ActiveHooks: { FILTER_CONTACT_PAIRS: number; FILTER_INTERSECTION_PAIRS: number };
   SolverFlags: { EMPTY: number; COMPUTE_IMPULSE: number };
+  CoefficientCombineRule: { Min: number; Max: number };
   World: new (gravity: { x: number; y: number }) => {
     gravity: { x: number; y: number };
     /** World units per metre, which scales Rapier's length tolerances and sleep thresholds. */
@@ -163,11 +164,14 @@ type RapierBodyDesc = {
   setGravityScale(v: number): RapierBodyDesc;
   setAdditionalMass(v: number): RapierBodyDesc;
   lockRotations(): RapierBodyDesc;
+  enabledTranslations(x: boolean, y: boolean): RapierBodyDesc;
 };
 
 type RapierColliderDesc = {
   setFriction(v: number): RapierColliderDesc;
   setRestitution(v: number): RapierColliderDesc;
+  setFrictionCombineRule(rule: number): RapierColliderDesc;
+  setRestitutionCombineRule(rule: number): RapierColliderDesc;
   setSensor(v: boolean): RapierColliderDesc;
   setTranslation(x: number, y: number): RapierColliderDesc;
   setRotation(angle: number): RapierColliderDesc;
@@ -199,6 +203,7 @@ type RapierRigidBody = {
   setAngularDamping(damping: number): void;
   setAdditionalMass(mass: number, wakeUp: boolean): void;
   lockRotations(locked: boolean, wakeUp: boolean): void;
+  setEnabledTranslations(x: boolean, y: boolean, wakeUp: boolean): void;
   recomputeMassPropertiesFromColliders(): void;
   isSleeping(): boolean;
 };
@@ -265,6 +270,9 @@ function miss(): HitResult {
 /**
  * Rapier 2D backend. Loaded only for scenes that declare `physicsWorld: "2d"`.
  */
+/** Rays longer than this (100 m) are cast again from this far before their first hit, for single-precision accuracy. */
+const LONG_RAY_LENGTH = 100 * UNITS_PER_METRE;
+
 export class Rapier2DPhysicsBackend implements PhysicsBackend {
   readonly kind = "2d" as const;
   readonly supportsConstraints = true;
@@ -379,7 +387,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       .setLinearDamping(desc.linearDamping)
       .setAngularDamping(desc.angularDamping)
       .setGravityScale(desc.gravityScale);
-    if (desc.lockRotation) bodyDesc.lockRotations();
+    if (desc.lockRotation || desc.axisLocks?.rotationZ) bodyDesc.lockRotations();
+    // A plane's own axes: Lock Position X and Y, and Lock Rotation (Z).
+    if (desc.axisLocks?.positionX || desc.axisLocks?.positionY)
+      bodyDesc.enabledTranslations(!desc.axisLocks.positionX, !desc.axisLocks.positionY);
     const body = this.world.createRigidBody(bodyDesc);
     const record: BodyRecord = {
       desc: { ...desc },
@@ -618,9 +629,12 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       record.desc.motionType = tuning.motionType;
       this.setBodyMotionType(bodyId, tuning.motionType);
     }
-    if (typeof tuning.lockRotation === "boolean") {
-      record.desc.lockRotation = tuning.lockRotation;
-      record.body.lockRotations(tuning.lockRotation, true);
+    if (typeof tuning.lockRotation === "boolean" || (tuning.axisLocks && !sameAxisLocks(tuning.axisLocks, record.desc.axisLocks))) {
+      if (typeof tuning.lockRotation === "boolean") record.desc.lockRotation = tuning.lockRotation;
+      if (tuning.axisLocks) record.desc.axisLocks = tuning.axisLocks;
+      const locks = record.desc.axisLocks;
+      record.body.lockRotations(record.desc.lockRotation === true || locks?.rotationZ === true, true);
+      record.body.setEnabledTranslations(locks?.positionX !== true, locks?.positionY !== true, true);
     }
     if (typeof tuning.mass === "number" && Number.isFinite(tuning.mass)) {
       record.desc.mass = tuning.mass;
@@ -707,6 +721,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       colliderDesc
         .setFriction(desc.friction)
         .setRestitution(desc.restitution)
+        // Two colliders touch with the smaller Friction and the larger Restitution, as on Havok.
+        .setFrictionCombineRule(this.RAPIER.CoefficientCombineRule.Min)
+        .setRestitutionCombineRule(this.RAPIER.CoefficientCombineRule.Max)
         .setSensor(desc.isTrigger)
         .setCollisionGroups(custom ? 0xffffffff : this.nativeCollisionGroups(desc))
         .setActiveEvents(this.RAPIER.ActiveEvents.COLLISION_EVENTS)
@@ -865,29 +882,42 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const dy = end.y - start.y;
     const len = Math.hypot(dx, dy);
     if (len < 1e-8) return miss();
-    const ray = new this.RAPIER.Ray(
-      { x: start.x, y: start.y },
-      { x: dx / len, y: dy / len },
-    );
-    const hit = this.world.castRayAndGetNormal(
-      ray,
-      len,
+    const ux = dx / len, uy = dy / len;
+    const filter = this.queryFilter(options);
+    const cast = (from: number, length: number) => this.world.castRayAndGetNormal(
+      new this.RAPIER.Ray({ x: start.x + ux * from, y: start.y + uy * from }, { x: ux, y: uy }),
+      length,
       true,
       undefined,
       undefined,
       undefined,
       undefined,
-      this.queryFilter(options),
+      filter,
     );
+    let hit = cast(0, len);
+    let offset = 0;
+    if (hit && len > LONG_RAY_LENGTH) {
+      // Rapier solves in single precision from the ray's origin, so far from a shape it can miss its surface (a hit
+      // at its centre, with no normal): cast again from just before the hit it found.
+      offset = Math.max(0, hit.timeOfImpact - LONG_RAY_LENGTH);
+      const refined = offset > 0 ? cast(offset, Math.min(len - offset, 2 * LONG_RAY_LENGTH)) : null;
+      if (refined) hit = refined;
+      else offset = 0;
+    }
     if (!hit) return miss();
-    const point = ray.pointAt(hit.timeOfImpact);
     const bodyId = this.bodyIdByHandle.get(hit.collider.parent()?.handle ?? -1);
     const actorId = this.colliderActorId(hit.collider);
+    // A trace that starts inside the collider hits it at its start, facing back along the trace; Rapier's own normal
+    // there is undefined (NaN from the shape's centre).
+    const distance = offset + hit.timeOfImpact;
+    const inside = !(distance > 0);
+    const at = inside ? 0 : distance;
+    const finite = Number.isFinite(hit.normal.x) && Number.isFinite(hit.normal.y) && (hit.normal.x !== 0 || hit.normal.y !== 0);
     return {
       hit: true,
-      location: { x: point.x, y: point.y, z: 0 },
-      normal: { x: hit.normal.x, y: hit.normal.y, z: 0 },
-      distance: hit.timeOfImpact,
+      location: { x: start.x + ux * at, y: start.y + uy * at, z: 0 },
+      normal: inside || !finite ? { x: -ux, y: -uy, z: 0 } : { x: hit.normal.x, y: hit.normal.y, z: 0 },
+      distance: at,
       actorId,
       bodyId: bodyId ?? null,
     };
@@ -1254,6 +1284,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     return a && b ? colliderPairResponse(a, b) : "ignore";
   }
 
+  private isCharacterBody(bodyId: string): boolean {
+    for (const character of this.characters.values()) if (character.desc.bodyId === bodyId) return true;
+    return false;
+  }
+
   private recordCollisionEvent(
     handleA: number,
     handleB: number,
@@ -1283,7 +1318,13 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       idB = swapCollider;
     }
     const key = contactKey(actorAId, idA, actorBId, idB);
-    if (colliderPairResponse(colliderA.desc, colliderB.desc) === "overlap") {
+    const response = colliderPairResponse(colliderA.desc, colliderB.desc);
+    // A character controller stops its capsule a skin short of every surface, so it never touches a Static or
+    // Kinematic body; Rapier's contact margin would still report one once it arrives fast. As on Havok, no hit.
+    if (response !== "overlap" && started &&
+      ((this.isCharacterBody(bodyA.desc.id) && bodyB.desc.motionType !== "dynamic") ||
+        (this.isCharacterBody(bodyB.desc.id) && bodyA.desc.motionType !== "dynamic"))) return;
+    if (response === "overlap") {
       if (started) {
         if (this.triggerPairs.has(key)) {
           // A replaced collider's overlap continues without a second begin.

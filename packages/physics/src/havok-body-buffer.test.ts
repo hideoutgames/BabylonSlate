@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { HavokPhysicsBackend } from "./havok-backend";
 import type { PhysicsTransform } from "./types";
 
@@ -27,7 +28,8 @@ function poses(backend: HavokPhysicsBackend, id: string) {
   const read = backend.getBodyTransform(id)!;
   const dot = read.rotation.x * rotation[0] + read.rotation.y * rotation[1] + read.rotation.z * rotation[2] + read.rotation.w * rotation[3];
   return {
-    native: { x: position[0], y: position[1], z: position[2] },
+    // Havok holds metres; the backend reads world units (centimetres).
+    native: { x: position[0] * UNITS_PER_METRE, y: position[1] * UNITS_PER_METRE, z: position[2] * UNITS_PER_METRE },
     read: read.position,
     sameOrientation: Math.abs(dot),
     length: Math.hypot(read.rotation.x, read.rotation.y, read.rotation.z, read.rotation.w),

@@ -36,15 +36,16 @@ function body(id: string, position: [number, number, number], classId: string | 
 /** A chain of exec nodes from the first to the last, in order. */
 const chain = (ids: string[]): GraphEdge[] => ids.slice(1).map((to, index) => wire(ids[index]!, "execOut", to, "execIn"));
 
-async function play(scripts: CompiledScript[], actors: SerializedActor[], kind: "2d" | "3d" = "3d") {
+async function play(scripts: CompiledScript[], actors: SerializedActor[], kind: "2d" | "3d" = "3d", native = false) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, physicsWorld: kind, playSceneGuid: "scenario-scene",
+    seed: 1, preferSoftwarePhysics: !native, dt: 1 / 60, physicsWorld: kind, playSceneGuid: "scenario-scene",
     onCommand: (command) => commands.push(command),
     playScene: { name: "Physics", viewportMode: kind, settings: { ...createDefaultSceneSettings(), physicsWorld: kind }, folders: [], actors },
   });
   await runtime.loadScripts(scripts);
   await runtime.realizePlayWorld();
+  if (native) await runtime.loadPhysics();
   runtime.start();
   return {
     runtime,
@@ -281,6 +282,50 @@ describe("driving a body that cannot move", () => {
       expect(game.diagnostics().map(({ code, message }) => [code, message])).toEqual([
         "Set Physics Linear Velocity", "Set Physics Angular Velocity In Degrees", "Add Impulse", "Add Force", "Add Torque",
       ].map((node) => ["physics.kinematic_body", `${node} on "Lift" has no effect: its Rigid Body is Kinematic, so it moves only where its location is set.`]));
+    } finally { game.runtime.stop(); }
+  });
+});
+
+describe("Rigid Body axis locks from a graph", () => {
+  it.each(["3d", "2d"] as const)("in %s, Set Lock Position holds a body against gravity, Get Lock Position reads it, and unlocking lets it fall", async (kind) => {
+    // Begin Play: Set Lock Position (Y) > Get Lock Position > store Y. Custom Unlock: Set Lock Position (none).
+    const graph: LogicGraph = {
+      id: "event-graph", kind: "event",
+      nodes: [
+        n("begin", "flow.event.beginPlay"),
+        n("lock", "physics.setLockPosition", { "default:y": true }),
+        n("read", "physics.getLockPosition"),
+        keep("keepY", "LockedY", "bool"),
+        n("unlockEvent", "flow.event.custom", { name: "Unlock", pins: [] }),
+        n("unlock", "physics.setLockPosition"),
+      ],
+      edges: [...chain(["begin", "lock", "keepY"]), wire("read", "y", "keepY", "value"), ...chain(["unlockEvent", "unlock"])],
+    };
+    const box = kind === "3d" ? { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } } : { kind: "box2d", halfExtents: { x: 0.5 * M, y: 0.5 * M } };
+    const crate = body("crate", [0, 3 * M, 0], "Crate", "dynamic", { gravityScale: 1 }, box);
+    const game = await play([compileClassScript({ registry, classId: "Crate", graph, variables: [{ name: "LockedY", type: "bool", defaultValue: false }] as CompiledScript["variables"] })], [crate], kind, true);
+    try {
+      game.tick(60);
+      expect(game.actor("crate").getVariable("LockedY")).toBe(true);
+      expect(game.actor("crate").transform.position.y).toBeCloseTo(3 * M, 0);
+      game.runtime.invokeScriptEvent("Crate", "Unlock", game.actor("crate"), {});
+      game.tick(30);
+      expect(game.actor("crate").transform.position.y).toBeLessThan(2 * M);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("an authored Lock Rotation keeps a body from turning when a push would spin it", async () => {
+    const graph: LogicGraph = {
+      id: "event-graph", kind: "event",
+      nodes: [n("begin", "flow.event.beginPlay"), n("spin", "physics.setAngularVelocity", { "default:velocity": vec(0, 0, 180) })],
+      edges: chain(["begin", "spin"]),
+    };
+    const crate = body("crate", [0, 0, 0], "Crate", "dynamic", { lockRotationZ: true });
+    const game = await play([compileClassScript({ registry, classId: "Crate", graph })], [crate], "3d", true);
+    try {
+      game.tick(30);
+      const q = game.actor("crate").transform.rotation;
+      expect(2 * Math.atan2(q.z, q.w)).toBeCloseTo(0, 3);
     } finally { game.runtime.stop(); }
   });
 });

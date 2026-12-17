@@ -852,6 +852,16 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
     collider: { restitution: 0.2, layer: LAYER.dynamic },
   }));
 
+  // Axis locks: a dynamic box with Lock Position Y and Lock Rotation X and Z hangs where it is placed and never tips.
+  label("locks", -3.5, -4, "Axis Locks");
+  add(rigidActor("ft-phys-axis-lock", "Axis Lock Box", tf(at(-3.5, 2, -4)), {
+    motion: "dynamic",
+    shape: { kind: "box", halfExtents: v3(0.4, 0.4, 0.4) },
+    visuals: [visual("ft-phys-axis-lock-mesh", "box", { scale: fit(0.8), materialGuid: palette.emissive })],
+    body: { lockPositionY: true, lockRotationX: true, lockRotationZ: true },
+    collider: { layer: LAYER.dynamic },
+  }));
+
   // Friction: a 20° static ramp; the frictionless box slides into the bumper, the grippy one stays.
   label("ramp", 0, -7.5, "Friction Ramp");
   const slope = 20;

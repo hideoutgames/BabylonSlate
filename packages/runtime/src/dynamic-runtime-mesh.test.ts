@@ -84,7 +84,8 @@ describe("dynamic runtime mesh component", () => {
       meshes.invoke(component, "updateDynamicMeshVertices", { firstVertex: 0, positions: [0,0,2, 2,0,2, 0,2,2] });
       physics.syncFromWorld(world);
       expect(commit).toHaveBeenCalledTimes(1);
-      expect(trace(4.2, 0.2).location?.z).toBeCloseTo(2);
+      // Havok traces in metres, to within half a millimetre.
+      expect(trace(4.2, 0.2).location?.z).toBeCloseTo(2, 1);
       parent.transform.position.x = 10; physics.syncFromWorld(world);
       expect(trace(4.2, 0.2).hit).toBe(false); expect(trace(10.2, 0.2).hit).toBe(true);
       component.setVariable("enableCollision", false); physics.syncFromWorld(world);
