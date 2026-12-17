@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HP_ShapeId } from "@babylonjs/havok";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { HavokPhysicsBackend } from "./havok-backend";
 import { bakeColliderLocal } from "./collider-bake";
 import type { ColliderDesc, PhysicsTransform } from "./types";
 
 afterEach(() => vi.restoreAllMocks());
+/** A native Havok vector (metres) in world units. */
+const fromNative = (v: readonly number[]) => v.map((value) => value * UNITS_PER_METRE);
+const expectNear = (actual: readonly number[], expected: readonly number[]) =>
+  expected.forEach((value, index) => expect(actual[index]).toBeCloseTo(value, 4));
 const pose = (x = 0, y = 0, z = 0): PhysicsTransform => ({
   position: { x, y, z },
   rotation: { x: 0, y: 0, z: 0, w: 1 },
@@ -31,11 +36,11 @@ function body(
     transform,
   });
 }
-function box(id = "collider", x = 0): ColliderDesc {
+function box(id = "collider", x = 0, half = 0.5): ColliderDesc {
   return {
     id,
     bodyId: "body",
-    shape: { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+    shape: { kind: "box", halfExtents: { x: half, y: half, z: half } },
     translation: { x, y: 0, z: 0 },
     friction: 0.5,
     restitution: 0,
@@ -154,7 +159,7 @@ describe("Havok attachment transactions", () => {
       const [, mass, inertia] = backend.havok.HP_Body_GetMassProperties(handle)[1];
       expect(mass).toBeCloseTo(2);
       expect(inertia[1]).toBeGreaterThan(oldInertia[1]!);
-      expect(backend.havok.HP_Body_GetLinearVelocity(handle)[1]).toEqual([3, -2, 1]);
+      expectNear(fromNative(backend.havok.HP_Body_GetLinearVelocity(handle)[1]), [3, -2, 1]);
     } finally {
       backend.dispose();
     }
@@ -473,7 +478,7 @@ describe("Havok explicit native motion", () => {
         ...pose(8),
         rotation: { x: 0, y: 0, z: 0, w: 3 },
       });
-      expect(havok.HP_Body_GetQTransform(handle)[1][0]).toEqual([8, 0, 0]);
+      expectNear(fromNative(havok.HP_Body_GetQTransform(handle)[1][0]), [8, 0, 0]);
       expect(trace(backend, 8).hit).toBe(true);
       expect(trace(backend).hit).toBe(false);
       expect(havok.HP_Body_GetLinearVelocity(handle)[1]).toEqual(linear);
@@ -529,7 +534,7 @@ describe("Havok explicit native motion", () => {
         .toThrow("native body teleport failed");
       failedMovement.mockRestore();
       expect(backend.getBodyTransform("body")).toEqual(previousPose);
-      expect(havok.HP_Body_GetQTransform(handle)[1][0]).toEqual([
+      expectNear(fromNative(havok.HP_Body_GetQTransform(handle)[1][0]), [
         previousPose.position.x, previousPose.position.y, previousPose.position.z,
       ]);
       expect(backend.moveCharacter("movement", { x: 0, y: 0, z: 0 }, 1 / 60)?.position)
@@ -644,14 +649,16 @@ describe("Havok explicit native motion", () => {
 describe("Havok contact reports", () => {
   it("reports one hit per actor pair per poll window, naming the owner's first collider in transaction order", async () => {
     const backend = await create();
+    // 1 m boxes, as a game builds them.
+    const M = UNITS_PER_METRE;
     try {
       body(backend, "pad");
-      backend.createCollider({ ...box("own"), bodyId: "pad" });
+      backend.createCollider({ ...box("own", 0, 0.5 * M), bodyId: "pad" });
       // A shape hosted for the pad on another body, created after the pad's own.
-      body(backend, "host", "kinematic", pose(50));
-      backend.createCollider({ ...box("hosted"), bodyId: "host", actorId: "pad" });
-      body(backend, "visitor", "dynamic", pose(0, 0.9));
-      backend.createCollider({ ...box("visitor-shape"), bodyId: "visitor" });
+      body(backend, "host", "kinematic", pose(50 * M));
+      backend.createCollider({ ...box("hosted", 0, 0.5 * M), bodyId: "host", actorId: "pad" });
+      body(backend, "visitor", "dynamic", pose(0, 0.9 * M));
+      backend.createCollider({ ...box("visitor-shape", 0, 0.5 * M), bodyId: "visitor" });
       const hits = () =>
         backend
           .pollContacts()
@@ -663,7 +670,7 @@ describe("Havok contact reports", () => {
         { actorAId: "pad", actorBId: "visitor", colliderAId: "own", colliderBId: "visitor-shape" },
       ]);
       // A transaction on the pad's body re-lists "own" behind the host's shape, which the next report names first.
-      backend.createCollider({ ...box("extra", 3), bodyId: "pad" });
+      backend.createCollider({ ...box("extra", 3 * M, 0.5 * M), bodyId: "pad" });
       for (let i = 0; i < 3; i++) backend.step(1 / 60);
       expect(hits()).toEqual([
         { actorAId: "pad", actorBId: "visitor", colliderAId: "hosted", colliderBId: "visitor-shape" },

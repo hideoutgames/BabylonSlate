@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { identityTransform } from "@haptic/core";
+import { identityTransform, UNITS_PER_METRE } from "@haptic/core";
 import { ClassRegistry, World, type Actor } from "@haptic/object-model";
 import { createSoftwarePhysicsBackend } from "@haptic/physics";
 import { HavokPhysicsBackend } from "@haptic/physics/havok-backend";
@@ -103,7 +103,7 @@ describe("authored physics constraints", () => {
     const sync = new PhysicsWorldSync(await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: 0, z: 0 } }));
     try {
       sync.syncFromWorld(world);
-      sync.addImpulse(first.guid, { x: 2, y: 0, z: 0 });
+      sync.addImpulse(first.guid, { x: 2 * UNITS_PER_METRE, y: 0, z: 0 });
       advance(sync, world, 30);
       expect(first.transform.position.x).toBeGreaterThan(0.5);
       const anchor = body(world, "first-anchor", 0);
@@ -114,7 +114,7 @@ describe("authored physics constraints", () => {
       world.destroyActorInstance(anchor);
       world.tick();
       sync.syncFromWorld(world);
-      sync.addImpulse(first.guid, { x: 2, y: 0, z: 0 });
+      sync.addImpulse(first.guid, { x: 2 * UNITS_PER_METRE, y: 0, z: 0 });
       advance(sync, world, 30);
       expect(first.transform.position.x).toBeGreaterThan(0.5);
       body(world, "first-anchor", 4);
@@ -124,7 +124,7 @@ describe("authored physics constraints", () => {
       first.components.splice(first.components.indexOf(firstJoint), 1);
       // Removed membership is authoritative even if an old owner pointer remains.
       sync.syncFromWorld(world);
-      sync.addImpulse(first.guid, { x: 2, y: 0, z: 0 });
+      sync.addImpulse(first.guid, { x: 2 * UNITS_PER_METRE, y: 0, z: 0 });
       advance(sync, world, 30);
       expect(first.transform.position.x).toBeGreaterThan(4.5);
       expect(second.transform.position.x).toBeCloseTo(8, 2);

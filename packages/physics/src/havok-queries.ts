@@ -15,6 +15,7 @@ import type {
   PhysicsTransform,
   Vec3,
 } from "./types";
+import { multiplyQuat, rotateQuatVec } from "./collider-bake";
 import { linearSweepPoses, validateColliderShape } from "./collider-validation";
 import { ownIgnoredActors, queryHitsTriggers } from "./query-filter";
 import {
@@ -28,10 +29,13 @@ import {
 import {
   checked,
   checkedValue,
+  conjugateQuat,
   IDENTITY_HAVOK_QUAT,
   NULL_BODY_ID,
+  fromHavokLength,
+  toHavokLength,
+  toHavokPoint,
   toHavokQuat,
-  toHavokVec3,
   ZERO_HAVOK_VEC3,
 } from "./havok-wasm-memory";
 
@@ -81,9 +85,10 @@ function fillContactPoint(hit: NativeHit, cp: ContactPoint, fraction: number, di
   hit.hasHit = true;
   hit.bodyHpId = cp[0][0];
   hit.shapeHpId = cp[1][0];
-  hit.px = cp[3][0];
-  hit.py = cp[3][1];
-  hit.pz = cp[3][2];
+  // Havok reports metres (`HAVOK_METRES_PER_UNIT`).
+  hit.px = fromHavokLength(cp[3][0]);
+  hit.py = fromHavokLength(cp[3][1]);
+  hit.pz = fromHavokLength(cp[3][2]);
   hit.nx = cp[4][0];
   hit.ny = cp[4][1];
   hit.nz = cp[4][2];
@@ -94,6 +99,38 @@ function fillContactPoint(hit: NativeHit, cp: ContactPoint, fraction: number, di
 
 function shapeOwner(record: BodyRecord, shapeHpId: bigint): string {
   return shapeCollider(record, shapeHpId)?.desc.actorId ?? record.desc.actorId;
+}
+
+/**
+ * Havok builds a cylinder from flat side faces, so a hit on its side reports that face's normal, up to 11° off the
+ * round surface. A side hit gets the radial normal at the hit point instead; the flat ends keep theirs.
+ */
+function cylinderSideNormal(record: BodyRecord, collider: ColliderRecord, location: Vec3, normal: Vec3): Vec3 {
+  const rotation = collider.desc.rotation ? multiplyQuat(record.pose.rotation, collider.desc.rotation) : record.pose.rotation;
+  const offset = collider.desc.translation ? rotateQuatVec(record.pose.rotation, collider.desc.translation) : { x: 0, y: 0, z: 0 };
+  const inverse = conjugateQuat(rotation);
+  const localNormal = rotateQuatVec(inverse, normal);
+  if (Math.abs(localNormal.y) > 0.9) return normal;
+  const local = rotateQuatVec(inverse, {
+    x: location.x - record.pose.position.x - offset.x,
+    y: location.y - record.pose.position.y - offset.y,
+    z: location.z - record.pose.position.z - offset.z,
+  });
+  const radial = Math.hypot(local.x, local.z);
+  if (!(radial > 0)) return normal;
+  return rotateQuatVec(rotation, { x: local.x / radial, y: 0, z: local.z / radial });
+}
+
+/** At most this many shapes a kinematic body touches are reported per step. */
+const TOUCH_HITS = 16;
+
+/** Whether one of the body's solid colliders and `other` block each other (each layer in the other's Block mask). */
+function blocksAnySolid(record: BodyRecord, other: ColliderRecord): boolean {
+  for (const own of record.colliders.values()) {
+    if (own.desc.isTrigger) continue;
+    if ((own.desc.layer & other.desc.mask) !== 0 && (other.desc.layer & own.desc.mask) !== 0) return true;
+  }
+  return false;
 }
 
 /** The collider a query hit named on this body; undefined when it names none and the body has several. */
@@ -115,6 +152,8 @@ export interface HavokQueryHost {
   readonly bodyIdByHpId: ReadonlyMap<number, string>;
   readonly collidersByOwner: ReadonlyMap<string, ReadonlySet<ColliderRecord>>;
   readonly triggerColliders: ReadonlySet<ColliderRecord>;
+  /** Colliders whose Block responses are all off (collide mask 0), which Havok's filter would hide from every query. */
+  readonly queryHiddenColliders: ReadonlySet<ColliderRecord>;
   isDisposed(): boolean;
   assertUsable(): void;
 }
@@ -127,8 +166,14 @@ export interface HavokQueryHost {
 export class HavokQueries {
   private readonly host: HavokQueryHost;
   private readonly collector: HP_CollectorId;
+  /** Collects every shape a kinematic body touches (`kinematicTouches`), up to `TOUCH_HITS` a step. */
+  private readonly touchCollector: HP_CollectorId;
+  private readonly touchPoint: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly touchNormal: Vec3 = { x: 0, y: 0, z: 0 };
   /** Shapes a running query filter masked and their cached `[membership, collide]` masks; empty between queries. */
   private readonly queryMemberships = new Map<HP_ShapeId, { membership: number; collide: number }>();
+  /** Shapes the running query filter masked out (a subset of `queryMemberships`, which also holds revealed shapes). */
+  private readonly maskedShapes = new Set<HP_ShapeId>();
   private peelingIgnores = false;
   private queryIgnoredOwn: ReadonlySet<string> | null = null;
   private queryIgnoredSet: ReadonlySet<string> | null = null;
@@ -152,6 +197,11 @@ export class HavokQueries {
       host.havok.HP_QueryCollector_Create(1),
       "query collector creation",
     );
+    this.touchCollector = checkedValue(
+      host.havok,
+      host.havok.HP_QueryCollector_Create(TOUCH_HITS),
+      "touch collector creation",
+    );
   }
 
   /** Releases the collector, sphere sweeps, and cached query shapes. */
@@ -162,6 +212,54 @@ export class HavokQueries {
     if (this.collector[0] !== 0n) {
       this.host.havok.HP_QueryCollector_Release(this.collector);
     }
+    if (this.touchCollector[0] !== 0n) {
+      this.host.havok.HP_QueryCollector_Release(this.touchCollector);
+    }
+  }
+
+  /**
+   * Havok raises no collision event between two bodies that are not dynamic, so a kinematic body's touches of static
+   * and other kinematic bodies are found here, after the step: every solid shape its own solid shapes touch or
+   * penetrate, whose layers block each other both ways, when either body reports contacts. `touch` gets the other
+   * body's native handle, a point on the touched surface (world units) and its normal. Dynamic bodies are left to the
+   * native events.
+   */
+  kinematicTouches(record: BodyRecord, touch: (otherHpBodyId: number, point: Vec3, normal: Vec3) => void): void {
+    const shape = record.attachedShape;
+    if (!shape || !record.inWorld) return;
+    const havok = this.host.havok;
+    checked(
+      havok,
+      havok.HP_World_ShapeProximityWithCollector(this.host.worldId, this.touchCollector, [
+        shape,
+        toHavokPoint(record.pose.position),
+        toHavokQuat(record.pose.rotation),
+        0,
+        false,
+        record.hpBodyId,
+      ]),
+      "kinematic touch proximity",
+    );
+    const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.touchCollector), "kinematic touch count");
+    for (let i = 0; i < hits; i++) {
+      const [, , hitWorld] = checkedValue(
+        havok,
+        havok.HP_QueryCollector_GetShapeProximityResult(this.touchCollector, i),
+        "kinematic touch result",
+      );
+      const otherId = this.host.bodyIdByHpId.get(Number(hitWorld[0][0]));
+      const other = otherId === undefined ? undefined : this.host.bodies.get(otherId);
+      if (!other || other === record || other.desc.motionType === "dynamic" || !(record.reporting || other.reporting)) continue;
+      const touched = shapeCollider(other, hitWorld[1][0]);
+      if (!touched || touched.desc.isTrigger || !blocksAnySolid(record, touched)) continue;
+      this.touchPoint.x = fromHavokLength(hitWorld[3][0]);
+      this.touchPoint.y = fromHavokLength(hitWorld[3][1]);
+      this.touchPoint.z = fromHavokLength(hitWorld[3][2]);
+      this.touchNormal.x = hitWorld[4][0];
+      this.touchNormal.y = hitWorld[4][1];
+      this.touchNormal.z = hitWorld[4][2];
+      touch(Number(hitWorld[0][0]), this.touchPoint, this.touchNormal);
+    }
   }
 
   lineTrace(start: Vec3, end: Vec3, options?: LineTraceOptions): HitResult {
@@ -169,12 +267,38 @@ export class HavokQueries {
     if (this.host.isDisposed()) return miss();
     const havok = this.host.havok;
     const worldId = this.host.worldId;
-    const from = toHavokVec3(start);
-    const to = toHavokVec3(end);
+    const from = toHavokPoint(start);
+    const to = toHavokPoint(end);
+    const length = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
     return this.withQueryFilter(options, () => {
       const shouldHitTriggers = queryHitsTriggers(options);
       const hit = this.untilAdmitted(options, () => {
         clearNativeHit(this.hitScratch);
+        // Havok's ray passes out of a shape it starts inside; a trace that starts inside a collider hits it at its
+        // start, facing back along the trace, as on the other backends.
+        if (length > 0 && options?.passStartInside !== true) {
+          checked(
+            havok,
+            havok.HP_World_PointProximityWithCollector(worldId, this.collector, [from, 0, ALL_FILTER, shouldHitTriggers, NULL_BODY_ID]),
+            "trace start proximity",
+          );
+          if (checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.collector), "trace start count") > 0) {
+            const [inside, cp] = checkedValue(
+              havok,
+              havok.HP_QueryCollector_GetPointProximityResult(this.collector, 0),
+              "trace start result",
+            );
+            if (inside <= 0) {
+              fillContactPoint(this.hitScratch, cp, 0, 0);
+              const scratch = this.hitScratch;
+              scratch.px = start.x; scratch.py = start.y; scratch.pz = start.z;
+              scratch.nx = -(end.x - start.x) / length;
+              scratch.ny = -(end.y - start.y) / length;
+              scratch.nz = -(end.z - start.z) / length;
+              return scratch;
+            }
+          }
+        }
         checked(
           havok,
           havok.HP_World_CastRayWithCollector(worldId, this.collector, [
@@ -193,7 +317,7 @@ export class HavokQueries {
           havok.HP_QueryCollector_GetCastRayResult(this.collector, 0),
           "raycast result",
         );
-        const dist = Math.hypot(cp[3][0] - start.x, cp[3][1] - start.y, cp[3][2] - start.z);
+        const dist = Math.hypot(fromHavokLength(cp[3][0]) - start.x, fromHavokLength(cp[3][1]) - start.y, fromHavokLength(cp[3][2]) - start.z);
         return fillContactPoint(this.hitScratch, cp, fraction, dist);
       });
       if (!hit?.hasHit) return miss();
@@ -228,24 +352,24 @@ export class HavokQueries {
     const collider = shapeCollider(record, shapeHpId);
     const owner = collider?.desc.actorId ?? record.desc.actorId;
     if (ignoring && (this.queryIgnoredOwn?.has(owner) === true || this.queryIgnoredSet?.has(owner) === true)) {
-      const before = this.queryMemberships.size;
+      const before = this.maskedShapes.size;
       for (const owned of this.host.collidersByOwner.get(owner) ?? []) {
         this.maskColliderShapes(owned);
       }
-      return this.queryMemberships.size > before ? "peeled" : "stop";
+      return this.maskedShapes.size > before ? "peeled" : "stop";
     }
     // Safety net if any Havok collector returns a trigger or overlap proxy despite `shouldHitTriggers = false`.
     if (excludeTriggers && collider && (collider.desc.isTrigger || (collider.proxy !== undefined && collider.proxy[0] === shapeHpId))) {
-      const before = this.queryMemberships.size;
+      const before = this.maskedShapes.size;
       this.maskColliderShapes(collider);
-      return this.queryMemberships.size > before ? "peeled" : "stop";
+      return this.maskedShapes.size > before ? "peeled" : "stop";
     }
     if (!options?.onlyTriggers) return "keep";
     if (!collider) return "stop";
     if (collider.desc.isTrigger) return "keep";
     const alreadyMasked =
-      (shapeHpId !== 0n && [...this.queryMemberships.keys()].some((s) => s[0] === shapeHpId)) ||
-      this.queryMemberships.has(collider.shape);
+      (shapeHpId !== 0n && [...this.maskedShapes].some((s) => s[0] === shapeHpId)) ||
+      this.maskedShapes.has(collider.shape);
     if (alreadyMasked) return "stop";
     this.maskColliderShapes(collider);
     return "peeled";
@@ -254,6 +378,9 @@ export class HavokQueries {
   private withQueryFilter<T>(options: LineTraceOptions | undefined, query: () => T): T {
     const memberships = this.queryMemberships;
     try {
+      // A query finds a collider whatever it blocks: Havok's filter checks the shape's collide mask against the query,
+      // so a collider that blocks nothing is opened to queries for this one, and closed again after it.
+      for (const collider of this.host.queryHiddenColliders) this.revealQueryShape(collider.shape, collider.membershipMask, collider.collideMask);
       const own = options?.ignoreActorIds, kept = options?.ignoreActorSet;
       if ((own?.length || kept?.size) && this.ignoredShapeCount(own, kept) > EAGER_IGNORED_SHAPES) {
         this.peelingIgnores = true;
@@ -274,6 +401,7 @@ export class HavokQueries {
         }
       } finally {
         memberships.clear();
+        this.maskedShapes.clear();
       }
     }
   }
@@ -311,8 +439,15 @@ export class HavokQueries {
   }
 
   private maskQueryShape(shape: HP_ShapeId, membership: number, collide: number): void {
-    if (this.queryMemberships.has(shape)) return;
+    if (this.maskedShapes.has(shape)) return;
+    this.maskedShapes.add(shape);
     setShapeFilterMasks(this.host.havok, shape, 0, collide);
+    if (!this.queryMemberships.has(shape)) this.queryMemberships.set(shape, { membership, collide });
+  }
+
+  private revealQueryShape(shape: HP_ShapeId, membership: number, collide: number): void {
+    if (this.queryMemberships.has(shape)) return;
+    setShapeFilterMasks(this.host.havok, shape, membership, ALL_FILTER[1]);
     this.queryMemberships.set(shape, { membership, collide });
   }
 
@@ -322,7 +457,7 @@ export class HavokQueries {
     if (!this.host.isDisposed() && [center.x, center.y, center.z, radius].every(Number.isFinite) && radius >= 0) {
       const havok = this.host.havok;
       const worldId = this.host.worldId;
-      const centerVec = toHavokVec3(center);
+      const centerVec = toHavokPoint(center);
       const shouldHitTriggers = queryHitsTriggers(options);
       this.withQueryFilter(options, () => {
         const memberships = new Map<HP_ShapeId, { membership: number; collide: number }>();
@@ -332,7 +467,7 @@ export class HavokQueries {
               havok,
               havok.HP_World_PointProximityWithCollector(worldId, this.collector, [
                 centerVec,
-                radius,
+                toHavokLength(radius),
                 ALL_FILTER,
                 shouldHitTriggers,
                 NULL_BODY_ID,
@@ -408,8 +543,8 @@ export class HavokQueries {
     const queryShape = reused ?? createHavokShape(havok, shape);
     try {
       const rotation = toHavokQuat(sweep.start.rotation);
-      const from = toHavokVec3(sweep.start.position);
-      const to = toHavokVec3(sweep.end);
+      const from = toHavokPoint(sweep.start.position);
+      const to = toHavokPoint(sweep.end);
       const castLength = Math.hypot(
         sweep.end.x - sweep.start.position.x,
         sweep.end.y - sweep.start.position.y,
@@ -525,7 +660,7 @@ export class HavokQueries {
     const worldId = this.host.worldId;
     const shape = checkedValue(
       havok,
-      havok.HP_Shape_CreateSphere(ZERO_HAVOK_VEC3, radius),
+      havok.HP_Shape_CreateSphere(ZERO_HAVOK_VEC3, toHavokLength(radius)),
       "sphere sweep shape creation",
     );
     const result = miss();
@@ -546,7 +681,7 @@ export class HavokQueries {
     };
 
     const copyHit = (cp: ContactPoint, distance: number): HitResult => {
-      location.x = cp[3][0]; location.y = cp[3][1]; location.z = cp[3][2];
+      location.x = fromHavokLength(cp[3][0]); location.y = fromHavokLength(cp[3][1]); location.z = fromHavokLength(cp[3][2]);
       normal.x = cp[4][0]; normal.y = cp[4][1]; normal.z = cp[4][2];
       result.hit = true;
       result.location = location;
@@ -570,8 +705,8 @@ export class HavokQueries {
         ) {
           return clear();
         }
-        startVec[0] = sx; startVec[1] = sy; startVec[2] = sz;
-        endVec[0] = ex; endVec[1] = ey; endVec[2] = ez;
+        startVec[0] = toHavokLength(sx); startVec[1] = toHavokLength(sy); startVec[2] = toHavokLength(sz);
+        endVec[0] = toHavokLength(ex); endVec[1] = toHavokLength(ey); endVec[2] = toHavokLength(ez);
         checked(
           havok,
           havok.HP_World_ShapeProximityWithCollector(worldId, this.collector, [
@@ -629,10 +764,15 @@ export class HavokQueries {
   private hitFromNative(hit: NativeHit, distance: number): HitResult {
     if (!hit.hasHit) return miss();
     const { bodyId, actorId } = this.castHitOwner(hit.bodyHpId, hit.shapeHpId);
+    const location = { x: hit.px, y: hit.py, z: hit.pz };
+    const record = bodyId ? this.host.bodies.get(bodyId) : undefined;
+    const collider = record ? shapeCollider(record, hit.shapeHpId) : undefined;
     return {
       hit: true,
-      location: { x: hit.px, y: hit.py, z: hit.pz },
-      normal: { x: hit.nx, y: hit.ny, z: hit.nz },
+      location,
+      normal: record && collider?.desc.shape.kind === "cylinder"
+        ? cylinderSideNormal(record, collider, location, { x: hit.nx, y: hit.ny, z: hit.nz })
+        : { x: hit.nx, y: hit.ny, z: hit.nz },
       distance,
       actorId,
       bodyId,

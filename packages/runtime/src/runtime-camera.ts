@@ -277,7 +277,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     // pose writes and component refreshes. Actors spawned, destroyed or
     // reparented earlier this tick reach the ray after the next step, so a
     // script aiming every tick does not pay a whole-world pass per call.
-    const hit = this.host.physics().main.lineTrace(ray.origin, ray.end, { channel });
+    const hit = this.host.physics().main.lineTrace(ray.origin, ray.end, { channel, passStartInside: true });
     const drawDebug = this.host.traceDebugDraw !== false && options?.drawDebug !== false;
     if (drawDebug) {
       const duration =
@@ -484,7 +484,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
       if (!hit) return LAYER_COMPONENT_MISS();
       if (properties.maxDrawDistance > 0 && hit.distance > properties.maxDrawDistance) return LAYER_COMPONENT_MISS();
       // A nearer body between the camera and the quad hides it there, as world geometry does on screen.
-      const blocked = this.host.physics().kind === "3d" ? this.host.physics().main.lineTrace(ray.origin, hit.location, {}) : null;
+      const blocked = this.host.physics().kind === "3d" ? this.host.physics().main.lineTrace(ray.origin, hit.location, { passStartInside: true }) : null;
       if (blocked?.hit === true && blocked.distance < hit.distance - 1e-3 && blocked.actorId !== component.owner?.guid) return LAYER_COMPONENT_MISS();
       ({ u, v, distance } = hit);
     } else {

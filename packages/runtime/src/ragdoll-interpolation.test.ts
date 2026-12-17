@@ -1,24 +1,25 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultSceneSettings, type RagdollBonePose } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type RagdollBonePose } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
 import { replayTracePayload } from "./testing/trace-replay";
 
 const STEP = 1 / 60;
+const M = UNITS_PER_METRE;
 /** About 3 m/s: the bones' own speed, which Havok sets from the impulse, is measured. */
-const SPEED = 3;
+const SPEED = 3 * M;
 const at = (hz: number, count: number): number[] => Array.from({ length: count }, () => 1 / hz);
 const irregular = (count: number): number[] => Array.from({ length: count }, (_, index) => [16.7, 33.4, 8, 50, 2][index % 5]! / 1000);
 
 /** Hips and head, one metre apart; the actor stands one metre below the hips. */
 const capturedPose: RagdollBonePose[] = [
-  { name: "hips", parentName: null, position: { x: 0, y: 5, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
-  { name: "head", parentName: "hips", position: { x: 0, y: 6, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+  { name: "hips", parentName: null, position: { x: 0, y: 5 * M, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+  { name: "head", parentName: "hips", position: { x: 0, y: 6 * M, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
 ];
 
-/** 60 kg over two bones: an impulse of 180 gives each about 3 m/s. */
+/** 60 kg over two bones: an impulse of 180 kg·m/s gives each about 3 m/s. */
 const launcher: CompiledScript = {
   assetGuid: "launcher", classId: "Hero", parentClassId: "Actor", anchors: [],
   source: `export function launch(ctx) {
@@ -32,7 +33,7 @@ async function session() {
   const commands: CommandMessage[] = [];
   const hero = createActor("hero", "Hero", {
     classId: "Hero",
-    transform: { position: [0, 4, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    transform: { position: [0, 4 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [{ id: "ragdoll", classId: "RagdollComponent", properties: { enabled: true, linearDamping: 0, angularDamping: 0 } }],
   });
   const runtime = createInProcessRuntime({
@@ -83,8 +84,8 @@ function speeds(s: Awaited<ReturnType<typeof session>>, deltas: number[]) {
     stepped.push((s.trueBone(0).x - lastTrue) / delta);
     // Root and limbs are one rigid pose in every frame: the actor stays one metre below the hips, the head above.
     expect(s.actor().transform.position.x).toBeCloseTo(next[0]!, 9);
-    expect(s.actor().transform.position.y).toBeCloseTo(s.shownBone(0).y - 1, 9);
-    expect(next[1]! - next[0]!).toBeCloseTo(0, 6);
+    expect(s.actor().transform.position.y).toBeCloseTo(s.shownBone(0).y - M, 9);
+    expect(next[1]! - next[0]!).toBeCloseTo(0, 4);
     last = next;
     lastTrue = s.trueBone(0).x;
   }
@@ -102,13 +103,13 @@ describe("ragdoll bone display interpolation", () => {
     try {
       s.launch();
       const speed = velocity(s);
-      expect(speed).toBeCloseTo(SPEED, 1);
+      expect(Math.abs(speed / SPEED - 1)).toBeLessThan(0.01);
       // Activation snaps; measure once two steps have given the bones a history.
       let elapsed = 0;
       let index = 0;
       while (elapsed < 2 * STEP) { s.runtime.frame(deltas[index]!); elapsed += deltas[index++]!; }
       const { shown, stepped } = speeds(s, deltas.slice(index));
-      for (const bone of shown) for (const each of bone) expect(Math.abs(each - speed)).toBeLessThan(1e-4);
+      for (const bone of shown) for (const each of bone) expect(Math.abs(each - speed)).toBeLessThan(1e-2);
       // The step poses move 0, 1 or 2 steps a frame: shown as they were, the limbs stutter.
       expect(Math.max(...stepped) - Math.min(...stepped)).toBeGreaterThan(1);
     } finally { s.runtime.stop(); }
@@ -124,7 +125,7 @@ describe("ragdoll bone display interpolation", () => {
       for (let frame = 0; frame < 30; frame++) {
         s.runtime.frame(STEP);
         // Havok keeps positions in single precision.
-        for (const bone of [0, 1]) expect(s.trueBone(bone).x - s.shownBone(bone).x).toBeCloseTo(speed * STEP, 6);
+        for (const bone of [0, 1]) expect(s.trueBone(bone).x - s.shownBone(bone).x).toBeCloseTo(speed * STEP, 4);
       }
       // 1.5 steps a frame: shown = prev + (curr − prev) × accumulator / step.
       let elapsed = 0;
@@ -132,7 +133,7 @@ describe("ragdoll bone display interpolation", () => {
       for (let frame = 0; frame < 12; frame++) {
         s.runtime.frame(1.5 * STEP);
         elapsed += 1.5 * STEP;
-        expect(s.shownBone(0).x - start).toBeCloseTo(speed * elapsed, 5);
+        expect(s.shownBone(0).x - start).toBeCloseTo(speed * elapsed, 3);
         expect(s.actor().transform.position.x).toBeCloseTo(s.shownBone(0).x, 9);
       }
     } finally { s.runtime.stop(); }

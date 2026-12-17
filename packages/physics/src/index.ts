@@ -29,7 +29,9 @@ export type {
   PhysicsContactEvent,
   PhysicsBackendOptions,
   RigidBodyTuning,
+  AxisLocks,
 } from "./types";
+export { NO_AXIS_LOCKS, sameAxisLocks } from "./types";
 export type {
   DebugColliderPrimitive,
   DebugColliderShape,
@@ -49,6 +51,7 @@ export type { HavokPhysicsBackend } from "./havok-backend";
 export type { Rapier2DPhysicsBackend } from "./rapier-backend";
 export {
   parseRigidBodyProperties,
+  parseAxisLocks,
   parseColliderProperties,
   parseConstraintProperties,
   type ConstraintProperties,

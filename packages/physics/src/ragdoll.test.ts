@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { parseRagdollProperties, type RagdollBonePose } from "@haptic/core";
 import { HavokPhysicsBackend } from "./havok-backend";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { RagdollPhysics } from "./ragdoll";
 
 const bones: RagdollBonePose[] = [
@@ -12,20 +13,25 @@ const properties = () => parseRagdollProperties({ enabled: true, totalMass: 3, r
 
 it("builds from the captured pose and keeps limbs connected when a queried bone is struck", async () => {
   const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: 0, z: 0 } });
+  // A ragdoll a person's size: the bone lengths above in metres.
+  const M = UNITS_PER_METRE;
+  const metreBones = bones.map((bone) => ({ ...bone, position: { x: bone.position.x * M, y: bone.position.y * M, z: bone.position.z * M } }));
   try {
-    const ragdoll = new RagdollPhysics(backend, "actor", "ragdoll", bones, properties());
+    const ragdoll = new RagdollPhysics(backend, "actor", "ragdoll", metreBones, parseRagdollProperties({ enabled: true, totalMass: 3, radius: 0.1 * M }));
     const initial = ragdoll.readPose();
-    expect(initial.map((bone) => bone.position)).toEqual(bones.map((bone) => bone.position));
+    expect(initial.map((bone) => bone.position)).toEqual(metreBones.map((bone) => bone.position));
     expect(initial[0]!.rotation.z).toBeCloseTo(Math.SQRT1_2);
-    const hit = backend.lineTrace({ x: -2, y: 0.5, z: 0 }, { x: 2, y: 0.5, z: 0 });
+    const hit = backend.lineTrace({ x: -2 * M, y: 0.5 * M, z: 0 }, { x: 2 * M, y: 0.5 * M, z: 0 });
     expect(hit.actorId).toBe("actor");
     expect(hit.bodyId).not.toBeNull();
-    backend.addImpulse(hit.bodyId!, { x: -2, y: 1, z: 1 });
+    backend.addImpulse(hit.bodyId!, { x: -2 * M, y: 1 * M, z: 1 * M });
     for (let i = 0; i < 90; i++) backend.step(1 / 60);
     const result = ragdoll.readPose();
-    const hip = result.find((bone) => bone.name === "hip")!.position;
-    const knee = result.find((bone) => bone.name === "knee")!.position;
-    const foot = result.find((bone) => bone.name === "foot")!.position;
+    const at = (name: string) => {
+      const p = result.find((bone) => bone.name === name)!.position;
+      return { x: p.x / M, y: p.y / M, z: p.z / M };
+    };
+    const hip = at("hip"), knee = at("knee"), foot = at("foot");
     expect(Math.hypot(hip.x - knee.x, hip.y - knee.y, hip.z - knee.z)).toBeCloseTo(1, 1);
     expect(Math.hypot(foot.x - knee.x, foot.y - knee.y, foot.z - knee.z)).toBeCloseTo(Math.sqrt(0.98), 1);
     expect(hip.x).toBeLessThan(-0.2);
@@ -33,7 +39,7 @@ it("builds from the captured pose and keeps limbs connected when a queried bone 
     ragdoll.dispose();
     expect(backend.numBodies).toBe(0);
     expect(ragdoll.readPose()).toEqual([]);
-    expect(backend.lineTrace({ x: -10, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }).hit).toBe(false);
+    expect(backend.lineTrace({ x: -10 * M, y: 0, z: 0 }, { x: 10 * M, y: 0, z: 0 }).hit).toBe(false);
   } finally { backend.dispose(); }
 });
 

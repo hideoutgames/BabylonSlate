@@ -427,6 +427,13 @@ export interface ScriptContext {
   setMotionType(actor: unknown, motionType: unknown): void;
   /** Get Motion Type: the actor's first Rigid Body's Motion Type as an enum member; Static without one. */
   getMotionType(actor: unknown): string;
+  /**
+   * Set Lock Position / Set Lock Rotation: the actor's first Rigid Body's lock properties for `group`'s X, Y and Z
+   * (`lockPositionX`…, `lockRotationX`…), applied at once.
+   */
+  setAxisLocks(actor: unknown, group: "position" | "rotation", x: unknown, y: unknown, z: unknown): void;
+  /** Get Lock Position / Get Lock Rotation: the actor's first Rigid Body's locks of `group`; all false without one. */
+  getAxisLocks(actor: unknown, group: "position" | "rotation"): { x: boolean; y: boolean; z: boolean };
   /** Set Actor Enable Collision: while off, the actor's shapes block and overlap nothing and queries skip it. */
   setActorCollisionEnabled(actor: unknown, enabled: unknown): void;
   isActorCollisionEnabled(actor: unknown): boolean;
@@ -1027,7 +1034,7 @@ export type HostContextKey =
   | "setCameraShakePaused" | "setCameraShakeScale" | "isCameraShakePlaying" | "isCameraShakePaused"
   | "stopSoundHandle" | "setSoundVolume" | "setSoundPitch" | "fadeInSound" | "fadeOutSound" | "isSoundPlaying" | "getSoundVolume"
   | "easeAlpha" | "physicsVelocity" | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "setActorCollisionEnabled"
-  | "isActorCollisionEnabled"
+  | "isActorCollisionEnabled" | "setAxisLocks" | "getAxisLocks"
   | "clearTimer" | "setTimerPaused" | "timerExists" | "isTimerActive" | "isTimerPaused" | "timerRemaining" | "timerElapsed" | "clampToRange" | "isInRange" | "lerpFloatRange"
   | "mapFloatRange" | "evaluateCurve" | "curveTimeRange" | "floatCurveValueRange" | "getCurveObject"
   | "curveObjectValue" | "curveObjectTimeRange" | "curveObjectValueRange" | "curveObjectKeyCount" | "curveObjectCurve" | "timelineClipControl" | "timelineClipState" | "getTimeline" | "getTimelineClip" | "getLoadedTimelineClips" | "createTimelineClip" | "timelineProxy" | "timelineProxyGet" | "getAllActorsOfClass" | "getActorOfClass" | "attachActor"

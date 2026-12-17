@@ -1,7 +1,7 @@
 import { packCollisionTriangleMesh, parseCollision2DBlocks, UNITS_PER_METRE, type Collision2DBlocks } from "@haptic/core";
 import { validateColliderShape } from "./collider-validation";
 import { parseColliderAffectsNavigation, type ColliderAffectsNavigation } from "./navigation-colliders";
-import type { AuthoredColliderShape, ConstraintDesc, MotionType, Quat, Vec3 } from "./types";
+import { NO_AXIS_LOCKS, sameAxisLocks, type AuthoredColliderShape, type AxisLocks, type ConstraintDesc, type MotionType, type Quat, type Vec3 } from "./types";
 
 export type ConstraintProperties = {
   kind: ConstraintDesc["kind"];
@@ -71,6 +71,8 @@ export type RigidBodyProperties = {
   linearDamping: number;
   angularDamping: number;
   gravityScale: number;
+  /** Lock Position X/Y/Z and Lock Rotation X/Y/Z (2D: Lock Position X/Y and Lock Rotation, stored as rotation Z). */
+  axisLocks: Readonly<AxisLocks>;
 };
 
 export type ColliderProperties = {
@@ -94,6 +96,19 @@ export type ColliderProperties = {
   renderInGame: boolean;
 };
 
+/** The Rigid Body's lock properties; the shared no-locks object when none is on. */
+export function parseAxisLocks(source: Record<string, unknown>): Readonly<AxisLocks> {
+  const locks: AxisLocks = {
+    positionX: source.lockPositionX === true,
+    positionY: source.lockPositionY === true,
+    positionZ: source.lockPositionZ === true,
+    rotationX: source.lockRotationX === true,
+    rotationY: source.lockRotationY === true,
+    rotationZ: source.lockRotationZ === true,
+  };
+  return sameAxisLocks(locks, NO_AXIS_LOCKS) ? NO_AXIS_LOCKS : locks;
+}
+
 export function parseRigidBodyProperties(
   properties: Record<string, unknown> | undefined,
 ): RigidBodyProperties {
@@ -110,6 +125,7 @@ export function parseRigidBodyProperties(
     linearDamping: numberOr(source.linearDamping, 0),
     angularDamping: numberOr(source.angularDamping, 0),
     gravityScale: numberOr(source.gravityScale, 1),
+    axisLocks: parseAxisLocks(source),
   };
 }
 

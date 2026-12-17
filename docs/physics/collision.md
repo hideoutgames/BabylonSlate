@@ -43,6 +43,10 @@ A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overl
 
 To handle these events, add **Event On Hit**, **Event On Begin Overlap** or **Event On End Overlap** to the actor's Class graph. On Hit gives you the other actor, the contact location and the normal.
 
+A Kinematic body that a script moves into a Static or another Kinematic body runs On Hit on both actors too, for every step they touch, though neither stops the other.
+
+An actor whose [Movement](../components/movement.md) moves its own capsule (no Rigid Body, or a Kinematic one) runs no On Hit when it walks into a wall or stands on the floor: Movement stops the capsule just short of every surface, so they never touch. To react when such a character reaches something, give that thing a trigger Collider slightly larger than its solid shape and use **Event On Begin Overlap**.
+
 Each Actor class has **Generate Hit Events** and **Generate Overlap Events** under **Actor Defaults**, shown when you select the Prefab Root in the Class editor. Both are on by default. Turn one off when the actor never needs that event.
 
 ::: tip
@@ -85,6 +89,8 @@ Every query has a **Channel** that limits what it can find. Channels are fixed c
 ## Notes
 
 - **Line Trace** draws its ray for one frame while **Draw Debug** is on (the default). Release exports never draw it.
+- A trace or sweep that starts inside a collider hits it at its start, at distance 0; a Line Trace's Normal then points back along the trace. **Ignore Self** keeps the calling actor's own colliders out of this.
+- Traces and overlaps find a collider whatever it blocks: one set to Overlap or Ignore for every layer is still found, unless the query's Channel leaves it out.
 - From [Event Begin Play](../scripting/class/event-begin-play.md) on, queries find every collider placed in the scene, and the actor's own body already exists, also for an actor spawned while the game runs.
 - A query sees bodies as they were after the last physics step, plus any moves your scripts made since. A moving body is drawn, and read by [Get Actor Location](../scripting/class/get-actor-location.md), between its last two steps, so a trace can find it up to one physics step from the location Get Actor Location reports.
 - Scripts in a Scene Layer query that layer's own physics world. In a layer without **Enable Physics**, every query misses.

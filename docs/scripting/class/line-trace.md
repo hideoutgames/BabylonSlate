@@ -33,6 +33,7 @@ Casts a ray from a start point to an end point and reports the first thing it hi
 ## Notes
 
 - A miss reports Hit as false, zero for Location, Normal and Distance, and an empty Actor.
+- A trace that starts inside a collider hits it at once: Location is **Start**, Distance is 0 and Normal points back along the trace.
 - With **Ignore Self** off, a trace that starts inside the calling actor's own collider hits that actor first. In a graph that does not run on an actor, such as a Scene Layer or Game Instance graph, **Ignore Self** changes nothing.
 - From [**Event Begin Play**](event-begin-play.md) the trace already finds every collider placed in the scene.
 - Debug lines are not drawn in release exports.

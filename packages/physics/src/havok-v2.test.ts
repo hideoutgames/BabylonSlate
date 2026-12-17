@@ -6,6 +6,9 @@ import {
 import { resetLoadedBackendModules } from "./create-backend";
 import { HavokPhysicsBackend } from "./havok-backend";
 import { resetHavokModuleCache } from "./havok-loader";
+import { UNITS_PER_METRE } from "@haptic/core";
+
+const M = UNITS_PER_METRE;
 
 function identity() {
   return {
@@ -78,9 +81,10 @@ function placeBox(
 }
 
 /** Four 1 m boxes, `box0` to `box3`, stacked on a static floor. */
+/** A floor and four 1 m boxes stacked on it, in world units (`M` per metre). */
 function placeStack(backend: PhysicsBackend): void {
-  placeBox(backend, "floor", "static", { x: 0, y: -0.5, z: 0 }, { x: 10, y: 0.5, z: 10 });
-  for (let i = 0; i < 4; i++) placeBox(backend, `box${i}`, "dynamic", { x: 0, y: 0.5 + i, z: 0 }, { x: 0.5, y: 0.5, z: 0.5 });
+  placeBox(backend, "floor", "static", { x: 0, y: -0.5 * M, z: 0 }, { x: 10 * M, y: 0.5 * M, z: 10 * M });
+  for (let i = 0; i < 4; i++) placeBox(backend, `box${i}`, "dynamic", { x: 0, y: (0.5 + i) * M, z: 0 }, { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M });
 }
 
 describe("Havok 3D backend drives Havok WASM directly", () => {
@@ -160,17 +164,19 @@ describe("Havok 3D backend drives Havok WASM directly", () => {
     }
   });
 
-  // Expected values were recorded from the Babylon HavokPlugin path, which made every step's length Havok's ideal step
-  // time and capped a step at 0.1 s; at 1/60 both paths already agreed.
+  // Each step lasts as long as it says (Havok's ideal step time follows it): the stack settles at its resting height,
+  // the top box's centre 3.5 m up, give or take the solver's contact slop.
   it.each([
-    { dt: 1 / 240, steps: 600, top: 3.49985 },
-    { dt: 1 / 30, steps: 600, top: 3.48991 },
-  ])("simulates a stack with steps of $dt s as long as each step is", async ({ dt, steps, top }) => {
-    const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } });
+    { dt: 1 / 240, steps: 600 },
+    { dt: 1 / 30, steps: 600 },
+  ])("simulates a stack with steps of $dt s as long as each step is", async ({ dt, steps }) => {
+    const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
     try {
       placeStack(backend);
       for (let i = 0; i < steps; i++) backend.step(dt);
-      expect(backend.getBodyTransform("box3")!.position.y).toBeCloseTo(top, 4);
+      const top = backend.getBodyTransform("box3")!.position;
+      expect(Math.abs(top.y - 3.5 * M)).toBeLessThan(2);
+      expect(Math.hypot(top.x, top.z)).toBeLessThan(5);
     } finally {
       backend.dispose();
     }
@@ -178,17 +184,19 @@ describe("Havok 3D backend drives Havok WASM directly", () => {
 
   it("simulates at most 0.1 s per step", async () => {
     const fallAfter = async (dt: number) => {
-      const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } });
+      const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
       try {
-        placeBox(backend, "ball", "dynamic", { x: 0, y: 100, z: 0 }, { x: 0.5, y: 0.5, z: 0.5 });
+        placeBox(backend, "ball", "dynamic", { x: 0, y: 100 * M, z: 0 }, { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M });
         for (let i = 0; i < 20; i++) backend.step(dt);
         return backend.getBodyTransform("ball")!.position.y;
       } finally {
         backend.dispose();
       }
     };
+    // Twenty steps of 0.1 s is 2 s of free fall from 100 m: between explicit (18.6 m) and semi-implicit (20.6 m) Euler.
     const capped = await fallAfter(0.1);
-    expect(capped).toBeCloseTo(80.1347, 3);
+    expect(100 * M - capped).toBeGreaterThan(18.6 * M);
+    expect(100 * M - capped).toBeLessThan(20.6 * M);
     expect(await fallAfter(0.2)).toBe(capped);
   });
 
