@@ -309,10 +309,12 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     // A value the field cannot hold is refused at the node that set it; the field keeps its value and the graph goes on.
     setSaveField: (id, value, type, container) => {
       const service = requireSaveGameService(services);
+      // Only a value the field cannot hold is refused here; a field the Save Game does not have still ends the event.
+      const known = service.definition.fields.some((entry) => entry.id === id);
       try {
         service.setField(id, writeField(value, type, container));
       } catch (error) {
-        if (!(error instanceof SaveGameError)) throw error;
+        if (!known || !(error instanceof SaveGameError)) throw error;
         const message = `${error.message} The field keeps its value.`;
         if (services.reportScriptDiagnostic) {
           services.reportScriptDiagnostic({ severity: "error", code: "saveGame.invalid_value", category: "Save Game", message,
