@@ -1,5 +1,4 @@
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -7,6 +6,7 @@ import {
 } from "@haptic/ui/components/dialog";
 import { Button } from "@haptic/ui/components/button";
 import type { NavBakePhase } from "../lib/nav-bake";
+import { ProgressDialog } from "./progress-dialog-parts";
 
 export type NavBakeDialogProps = {
   open: boolean;
@@ -33,7 +33,7 @@ export function NavBakeDialog({
   error,
 }: NavBakeDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={() => {}}>
+    <ProgressDialog open={open} onClose={error ? onDismiss : undefined}>
       <DialogContent
         showCloseButton={false}
         data-testid="nav-bake-dialog"
@@ -71,6 +71,6 @@ export function NavBakeDialog({
           </Button>
         ) : null}
       </DialogContent>
-    </Dialog>
+    </ProgressDialog>
   );
 }

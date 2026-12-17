@@ -46,7 +46,11 @@ export const FALLBACK_PLACE_POSITION: [number, number, number] = [0, 0, 0];
 export type SceneShapeEditTarget = { actorId: string; componentId: string };
 
 export interface SceneEditingContextValue {
-  /** Actor ids selected in the viewport, outliner and details panel. */
+  /**
+   * Actor ids selected in the viewport, outliner and details panel; the first is
+   * the primary selection the Inspector shows. Actors that leave the document
+   * (Undo, Redo, delete, external reload) leave it too.
+   */
   selectedActorIds: string[];
   selectActor: (actorId: string | null, additive?: boolean) => void;
   setSelectedActorIds: (actorIds: string[]) => void;
@@ -136,9 +140,27 @@ export function selectionAfterLockChange(
   return selectedActorIds.filter((id) => id !== actorId);
 }
 
+/**
+ * The selection without the actors that left the document between two of its
+ * versions. Ids the earlier version did not have stay: a placement selects its
+ * actors before they join the document. Returns `selected` itself when nothing
+ * left.
+ */
+export function selectionAfterActorsChange(
+  selected: readonly string[],
+  previousActors: readonly { id: string }[],
+  nextActors: readonly { id: string }[],
+): readonly string[] {
+  if (selected.length === 0) return selected;
+  const remaining = new Set(nextActors.map((actor) => actor.id));
+  const removed = new Set(previousActors.filter((actor) => !remaining.has(actor.id)).map((actor) => actor.id));
+  return selected.some((id) => removed.has(id)) ? selected.filter((id) => !removed.has(id)) : selected;
+}
+
 export function SceneEditingProvider({
   children,
   documentId,
+  documentActors,
   initialViewportMode = "3d",
   initialViewportShadingMode = "pbr",
   documentViewportMode,
@@ -157,6 +179,11 @@ export function SceneEditingProvider({
   documentId?: string;
   initialViewportMode?: ViewportMode;
   initialViewportShadingMode?: ViewportShadingMode;
+  /**
+   * The Scene or Scene Layer document's actors. Whenever a new version drops
+   * selected actors, they leave the selection here, the one place that prunes it.
+   */
+  documentActors?: readonly { id: string }[];
   /** When the scene document's viewportMode changes (undo/redo/load), sync live mode. */
   documentViewportMode?: ViewportMode;
   /** When the scene document's grid.snapEnabled changes, sync the toolbar toggle. */
@@ -167,6 +194,16 @@ export function SceneEditingProvider({
   documentNavmeshVisible?: boolean;
 }) {
   const [selectedActorIds, setSelectedActorIds] = useState<string[]>([]);
+  // Pruned while rendering the new document version, so no panel ever sees a
+  // removed actor as selected (the Inspector shows the first id).
+  const [actorsSeen, setActorsSeen] = useState(documentActors);
+  if (actorsSeen !== documentActors) {
+    setActorsSeen(documentActors);
+    if (actorsSeen && documentActors) {
+      const pruned = selectionAfterActorsChange(selectedActorIds, actorsSeen, documentActors);
+      if (pruned !== selectedActorIds) setSelectedActorIds([...pruned]);
+    }
+  }
   const [shapeEditTarget, setShapeEditTarget] = useState<SceneShapeEditTarget | null>(null);
   const [gizmoTool, setGizmoTool] = useState<GizmoTool>("translate");
   const [gizmoSpace, setGizmoSpace] = useState<GizmoSpace>("world");

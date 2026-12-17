@@ -255,7 +255,7 @@ export function SceneDocumentDocks({ id, kind = "scene", layout }: {
  * document, so a Scene edit (or Undo) of these settings reaches the provider
  * without re-rendering the workspace's other tabs.
  */
-function SceneWorkspaceEditing({
+export function SceneWorkspaceEditing({
   documentId,
   overlayWorkspace,
   children,
@@ -272,6 +272,7 @@ function SceneWorkspaceEditing({
   return (
     <SceneEditingProvider
       documentId={documentId}
+      documentActors={sceneContent?.actors}
       initialViewportMode={
         overlayWorkspace ? "2d" : (sceneContent?.viewportMode ?? "3d")
       }

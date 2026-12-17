@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ViewportPanel } from "./viewport-panel";
+import { KeybindProvider } from "../context/keybind-context";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SceneToolsProvider } from "../context/scene-tools-context";
@@ -231,7 +232,10 @@ vi.mock("../context/scene-editing-context", () => ({
 
 vi.mock("../components/viewport-toolbar", () => ({
   ViewportToolbar: ({ onDrop, dropDisabled }: { onDrop?: () => void; dropDisabled?: boolean }) => (
-    <button type="button" onClick={onDrop} disabled={dropDisabled}>Drop</button>
+    <>
+      <button type="button" onClick={onDrop} disabled={dropDisabled}>Drop</button>
+      <input aria-label="Toolbar Field" />
+    </>
   ),
 }));
 
@@ -1613,5 +1617,78 @@ describe("ViewportPanel engine", () => {
     reindex(asset.header.chunks.map((chunk) => chunk.id === "pixels" ? { ...chunk, sha256: "c".repeat(64) } : chunk));
     refresh();
     await waitFor(() => expect(documents.collectPlayAreaEmissions).toHaveBeenCalledTimes(collects + 2));
+  });
+
+  describe("actor edit keys", () => {
+    const box = createActor("box", "Box");
+    const lamp = createActor("lamp", "Lamp");
+
+    async function renderSceneViewport() {
+      documents.openDocuments = [{
+        id: "scene:S",
+        ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+        content: { ...createDefaultScene(), actors: [box, lamp] },
+      }];
+      selection.actorIds = [box.id];
+      render(
+        <KeybindProvider>
+          <DocumentWorkspaceProvider documentId="scene:S">
+            <ViewportPanel {...({} as IDockviewPanelProps)} />
+          </DocumentWorkspaceProvider>
+        </KeybindProvider>,
+        { wrapper: SceneToolsProvider },
+      );
+      await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
+    }
+
+    /** A pick focuses the canvas: Babylon gives the input canvas a tab index and focuses it on pointer down. */
+    function focusCanvasAfterPick(): HTMLElement {
+      const canvas = screen.getByTestId("viewport-canvas");
+      canvas.tabIndex = 1;
+      canvas.focus();
+      return canvas;
+    }
+
+    function sceneIdsAfter(call: number): string[] {
+      return documents.applySceneChange.mock.calls[call]![1].actors.map((actor: { id: string }) => actor.id);
+    }
+
+    it("deletes, duplicates, copies and pastes the selection with focus in the viewport after a pick", async () => {
+      await renderSceneViewport();
+      const canvas = focusCanvasAfterPick();
+
+      fireEvent.keyDown(canvas, { key: "Delete", code: "Delete" });
+      expect(documents.applySceneChange).toHaveBeenCalledTimes(1);
+      expect(sceneIdsAfter(0)).toEqual(["lamp"]);
+
+      fireEvent.keyDown(canvas, { key: "d", code: "KeyD", ctrlKey: true });
+      expect(documents.applySceneChange).toHaveBeenCalledTimes(2);
+      expect(sceneIdsAfter(1)).toHaveLength(3);
+      expect(sceneIdsAfter(1).slice(0, 2)).toEqual(["box", "lamp"]);
+
+      fireEvent.keyDown(canvas, { key: "c", code: "KeyC", ctrlKey: true });
+      expect(documents.applySceneChange).toHaveBeenCalledTimes(2);
+      fireEvent.keyDown(canvas, { key: "v", code: "KeyV", ctrlKey: true });
+      await waitFor(() => expect(documents.applySceneChange).toHaveBeenCalledTimes(3));
+      expect(sceneIdsAfter(2)).toHaveLength(3);
+      expect(documents.applySceneChange.mock.calls[2]![1].actors[2]).toMatchObject({ name: expect.stringContaining("Box") });
+    });
+
+    it("leaves the keys to a text field in the viewport and ignores them while a pointer is down on it", async () => {
+      await renderSceneViewport();
+      const field = screen.getByRole("textbox", { name: "Toolbar Field" });
+      field.focus();
+      fireEvent.keyDown(field, { key: "Delete", code: "Delete" });
+      fireEvent.keyDown(field, { key: "d", code: "KeyD", ctrlKey: true });
+      expect(documents.applySceneChange).not.toHaveBeenCalled();
+
+      const canvas = focusCanvasAfterPick();
+      dispatchPointerEvent(canvas, "pointerdown", { pointerId: 1, button: 0 });
+      fireEvent.keyDown(canvas, { key: "Delete", code: "Delete" });
+      expect(documents.applySceneChange).not.toHaveBeenCalled();
+      dispatchPointerEvent(canvas, "pointerup", { pointerId: 1, button: 0 });
+      fireEvent.keyDown(canvas, { key: "Delete", code: "Delete" });
+      expect(documents.applySceneChange).toHaveBeenCalledTimes(1);
+    });
   });
 });
