@@ -741,7 +741,7 @@ describe("registry encode pipeline", () => {
     });
     // Byte-identical to the stored pixels, read when each encode started.
     expect(encoded).toEqual([[...pixels(1)], [...pixels(4)]]);
-    expect(dropped).toEqual(["gone", "changed"]);
+    expect(dropped.sort()).toEqual(["changed", "gone"]);
     expect(readHassetHeader(await storage.readBinary("assets/changed.hasset")).payload.compressionState).toBe("pending");
   });
 

@@ -8,6 +8,8 @@ export const GITDIR = "/.git";
 
 const FILE_MODE = 0o100644;
 const DIR_MODE = 0o040000;
+/** Git's mode for a symbolic link. */
+export const LINK_MODE = 0o120000;
 
 /** Storage traffic of one operation, for tests and the benchmark. */
 export interface StorageFsCounters {
@@ -81,6 +83,24 @@ function statsOf(stat: FileStat): StorageStats {
   };
 }
 
+/** The stats checkout records in the index for a link it skipped: a link's mode, the target's length, no time. */
+function skippedLinkStats(size: number): StorageStats {
+  return {
+    type: "file",
+    mode: LINK_MODE,
+    size,
+    ino: 0,
+    dev: 0,
+    uid: 0,
+    gid: 0,
+    mtimeMs: 0,
+    ctimeMs: 0,
+    isFile: () => false,
+    isDirectory: () => false,
+    isSymbolicLink: () => true,
+  };
+}
+
 /**
  * The `fs` isomorphic-git runs on, over project storage, with Git LFS's clean
  * and smudge filters for `.blobs` files:
@@ -98,6 +118,12 @@ function statsOf(stat: FileStat): StorageStats {
  * costs one storage call per directory. Use one instance per operation: the
  * listing cache does not see writes made outside it. Once the operation's
  * signal aborts, every write and remove is refused (checkout stops).
+ *
+ * A committed symbolic link is never created: `symlink` writes nothing and
+ * records the path in `skippedLinks`, and `lstat` answers a link's stats for
+ * it, so checkout records the link in the index as committed and the next
+ * commit keeps it. Nothing is ever read or written through a link, whatever
+ * its target.
  */
 export class StorageFs {
   readonly counters: StorageFsCounters = { workingReads: 0, pointerReads: 0, smudgedPointers: 0 };
@@ -116,10 +142,17 @@ export class StorageFs {
     stat(path: string): Promise<StorageStats>;
     lstat(path: string): Promise<StorageStats>;
     readlink(path: string): Promise<never>;
-    symlink(target: string, path: string): Promise<never>;
+    symlink(target: string, path: string): Promise<void>;
   };
   private readonly storage: ProjectStorage;
   private readonly listed = new Map<string, FileStat>();
+  /** Links a checkout of this operation skipped, with their target's length in bytes. */
+  private readonly links = new Map<string, number>();
+
+  /** Committed links a checkout of this operation left out of the working tree. */
+  get skippedLinks(): ReadonlySet<string> {
+    return new Set(this.links.keys());
+  }
 
   constructor(storage: ProjectStorage, signal?: AbortSignal) {
     this.storage = storage;
@@ -147,12 +180,16 @@ export class StorageFs {
         return this.rmdir(storagePath(path));
       },
       stat: async (path) => this.stat(storagePath(path)),
-      lstat: async (path) => this.stat(storagePath(path)),
+      lstat: async (path) => {
+        const size = this.links.get(storagePath(path));
+        return size === undefined ? this.stat(storagePath(path)) : skippedLinkStats(size);
+      },
       readlink: async (path) => {
         throw fsError("ENOTSUP", path);
       },
-      symlink: async (_target, path) => {
-        throw fsError("ENOTSUP", path);
+      symlink: async (target, path) => {
+        throwIfCancelled(this.signal);
+        this.links.set(storagePath(path), new TextEncoder().encode(target).byteLength);
       },
     };
   }

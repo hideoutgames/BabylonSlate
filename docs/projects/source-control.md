@@ -87,7 +87,7 @@ To put a project that has no repository yet on GitHub or GitLab, open **Project 
 | Repository Name | The new repository's name. |
 | Visibility | **Private** or **Public**. |
 
-The dialog sums up what Publish does: the repository it creates, the Git LFS settings and ignore list it adds, and how many assets and how much data it pushes, with the share stored through Git LFS. Save your documents first. **Publish** creates the empty repository, commits the whole project, pushes it and switches the project to Integrated mode. If Textures are still encoding, Publish waits for them to finish, so the first commit holds them and no change is left over.
+The dialog sums up what Publish does: the repository it creates, the Git LFS settings and ignore list it adds (your window layout, Haptic's temporary files, and the `.DS_Store`, `Thumbs.db` and `desktop.ini` files Finder and Explorer leave in folders), and how many assets and how much data it pushes, with the share stored through Git LFS. Save your documents first. **Publish** creates the empty repository, commits the whole project, pushes it and switches the project to Integrated mode. If Textures are still encoding, Publish waits for them to finish, so the first commit holds them and no change is left over.
 
 On iPad, iPhone and Android, only a project in Haptic's own storage can be published. On desktop, any project folder can.
 
@@ -103,6 +103,7 @@ In Integrated mode the **Source Control** tab opens on **Changes**, with **Histo
 - The status line says how many commits there are to pull and to push, and when Haptic last checked.
 - **Changes** lists each changed asset with its type, folder and a green **+** (added), **M** (modified) or a red **−** (deleted). A lock badge marks locked assets: filled for yours, an outlined red badge with a person for someone else's (a push that sends it is refused). The Content Browser marks the same assets on their tiles and in its folder tree: **+** for added, **M** for modified. An asset's change includes the large data stored with it, and a [Code](../assets/code.md) asset's `.ts` source, so it is always committed whole; a Code asset whose source alone changed shows **M**. **Project Settings** and other project files appear by name.
 - **Incoming** lists the newest commits waiting to be pulled, with their author and age.
+- **Symbolic Links Skipped** lists, by path, any symbolic links the repository holds. Haptic never creates or follows a symbolic link: clone, pull and branch switches leave each one out of your project folder, so a link can never read or change a file outside it. Your commits keep the links in the repository as they are; teammates using other Git apps still get them.
 - Choose an asset or **Project Settings** (anywhere on its row but the checkbox) to see what changed in it: see [Compare versions](#compare-versions).
 
 Haptic reads changes after you save (while a game covers the editor, once you are back) and when you come back to the app, and checks the host when you open the project, come back to the app, choose **Refresh** and after a push.

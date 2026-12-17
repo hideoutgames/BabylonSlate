@@ -12,10 +12,11 @@ export const AUTOMATIC_BLOB_SWEEP_RETRIES = 3;
  * Whether Clean Unused Project Storage may run on its own: only where the
  * host guarantees this editor is the project's one writer, since another
  * writer's saves are invisible to the write-admission lock and the grace
- * window alone cannot protect a blob it reuses. iPad and Android app storage
- * (one app process), and a web tab holding the project's session lock (Web
- * Locks: one tab per project). Never desktop, where two windows may open one
- * project, nor a folder chosen outside app storage, which other apps share.
+ * window alone cannot protect a blob it reuses. iPad, iPhone and Android app
+ * storage (one app process), and a web tab holding the project's session lock
+ * (Web Locks: one tab per project). Never desktop, whose Projects folder is an
+ * ordinary folder other apps (Finder, Explorer, a Git app) also write, nor a
+ * folder chosen outside app storage, which other apps share.
  */
 export function automaticBlobSweepAllowed(platform: HostPlatform, folder: ProjectFolderHandle | null, webLocks: boolean): boolean {
   if (!folder) return false;

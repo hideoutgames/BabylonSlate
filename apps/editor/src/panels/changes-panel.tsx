@@ -385,6 +385,17 @@ export function ChangesPanelContents() {
             ) : null}
           </Alert>
         ) : null}
+        {snapshot.skippedLinks.length > 0 ? (
+          <Alert className="mx-2 mb-2 w-auto shrink-0" data-testid="changes-skipped-links">
+            <AlertTitle>Symbolic Links Skipped</AlertTitle>
+            <AlertDescription>
+              The repository holds symbolic links. Haptic never creates or follows them, and your commits keep them as they are.
+              <ul className="list-disc pl-4">
+                {snapshot.skippedLinks.map((path) => <li key={path}>{path}</li>)}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <SectionHeading>
           <Checkbox
             aria-label="Include All Changes"

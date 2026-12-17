@@ -39,7 +39,7 @@ import { toSyncError } from "./errors";
 import { cancellableFiles, cancellableHttp, gitHttp, type TransferCounters } from "./git-http";
 import { relate, type CommitNode, type Relation } from "./history";
 import { LfsTransfer, type LfsObject } from "./lfs-transfer";
-import { GITDIR, StorageFs, storagePath, WORKTREE, type StorageFsCounters } from "./storage-fs";
+import { GITDIR, LINK_MODE, StorageFs, storagePath, WORKTREE, type StorageFsCounters } from "./storage-fs";
 
 /** Clones fetch one commit; history deepens on demand. */
 export const DEFAULT_CLONE_DEPTH = 1;
@@ -139,6 +139,11 @@ interface PullCheckpoint {
   index: Uint8Array | null;
   /** Each working file the pull may write: its version then (null when absent) and the blob id the pull writes (null: it removes it). */
   files: Array<{ path: string; theirs: string | null; was: null | { oid: string } | { bytes: Uint8Array } }>;
+}
+
+/** A committed link checkout left out (`StorageFs`): an index link with no working file. */
+function skippedLink([path, , workdir]: StatusRow, links: ReadonlySet<string>): boolean {
+  return workdir === 0 && links.has(path);
 }
 
 /** The working file differs from HEAD's. */
@@ -368,10 +373,13 @@ export class GitRepository implements SyncPort {
   status(): Promise<SyncStatus> {
     return this.run(async (op) => {
       const rows = (await git.statusMatrix({ ...op.git })) as StatusRow[];
+      const links = await this.indexLinks(op);
+      const skipped = rows.filter((row) => skippedLink(row, links)).map(([path]) => path);
       return {
         branch: this.current,
         head: await this.resolve(op, this.localRef),
-        changes: rows.map(changeOf).filter((change): change is FileChange => change !== null),
+        changes: rows.filter((row) => !skippedLink(row, links)).map(changeOf).filter((change): change is FileChange => change !== null),
+        ...(skipped.length > 0 ? { skippedLinks: skipped } : {}),
       };
     });
   }
@@ -389,9 +397,11 @@ export class GitRepository implements SyncPort {
       if (selected.length === 0) throw new Error("Choose the files to commit.");
       const head = await this.resolve(op, this.localRef);
       const rows = new Map(((await git.statusMatrix({ ...op.git, filepaths: selected })) as StatusRow[]).map((row) => [row[0], row]));
+      const links = await this.indexLinks(op);
+      // A skipped link is absent from the working tree by design: committing it would delete it.
       const selectedRows = selected.flatMap((path) => {
         const row = rows.get(path);
-        return row ? [row] : [];
+        return row && !skippedLink(row, links) ? [row] : [];
       });
       if (!selectedRows.some(workingChanged)) {
         throw new SyncError("conflict", "The chosen files already match the last commit.", { code: "nothing-to-commit" });
@@ -507,7 +517,8 @@ export class GitRepository implements SyncPort {
       }
 
       const incoming = await this.incoming(op, base, remote, local);
-      const mine = await this.workingOids(op, incoming);
+      const links = await this.indexLinks(op);
+      const mine = await this.workingOids(op, incoming, links);
       const { conflicts, writes, kept, ready } = planPull(incoming.map((entry) => ({ ...entry, mine: mine.get(entry.path) ?? null })), choices);
       if (!ready) return { kind: "conflicts", conflicts };
       const byPath = new Map(incoming.map((entry) => [entry.path, entry]));
@@ -516,12 +527,12 @@ export class GitRepository implements SyncPort {
       const staged = fastForward ? [] : await this.stagedOutside(op, local, (path) => pulled.has(path), "pull");
 
       await this.downloadMissing(op, remote, new Set(writes));
-      const checkpoint = await this.pullCheckpoint(op, writes.map((path) => byPath.get(path)!), mine);
+      const checkpoint = await this.pullCheckpoint(op, writes.map((path) => byPath.get(path)!), mine, links);
       try {
         await this.resetIndexEntries(op, local, staged);
         if (writes.length > 0) await git.checkout({ ...op.git, ref: remote, filepaths: writes, force: true, noUpdateHead: true });
         const theirs = new Map(incoming.map((entry) => [entry.path, entry.theirs]));
-        const changedPaths = writtenPaths(writes, theirs);
+        const changedPaths = writtenPaths(writes, theirs).filter((path) => !op.fs.skippedLinks.has(path));
         // A kept file stays in the working tree. Its index entry takes what the branch records: the remote's version when only
         // the working file differed (the branch never changed it, so the edit stays an uncommitted change against the result), else
         // this branch's committed version (a merge keeps it). A fast-forward has no commits of its own, so always the remote's.
@@ -560,7 +571,7 @@ export class GitRepository implements SyncPort {
    * id, which the object store keeps; only an uncommitted edit the pull
    * replaces (a "theirs" choice) is held as bytes.
    */
-  private async pullCheckpoint(op: Op, writes: readonly Incoming[], mine: ReadonlyMap<string, string | null>): Promise<PullCheckpoint> {
+  private async pullCheckpoint(op: Op, writes: readonly Incoming[], mine: ReadonlyMap<string, string | null>, links: ReadonlySet<string>): Promise<PullCheckpoint> {
     const index = await this.storage.readBinary(".git/index").catch((error: unknown) => {
       if (isStorageNotFound(error)) return null;
       throw error;
@@ -568,7 +579,8 @@ export class GitRepository implements SyncPort {
     const files: PullCheckpoint["files"] = [];
     for (const entry of writes) {
       if (lfsObjectId(entry.path)) continue;
-      const current = mine.get(entry.path) ?? null;
+      // A skipped link has no working file: there was none to put back.
+      const current = links.has(entry.path) ? null : mine.get(entry.path) ?? null;
       if (current === null) files.push({ path: entry.path, theirs: entry.theirs, was: null });
       else if (current === entry.head || current === entry.base) files.push({ path: entry.path, theirs: entry.theirs, was: { oid: current } });
       else files.push({ path: entry.path, theirs: entry.theirs, was: { bytes: (await op.fs.promises.readFile(entry.path)) as Uint8Array } });
@@ -941,7 +953,7 @@ export class GitRepository implements SyncPort {
       if (!target) throw new SyncError("not-found", `There is no branch ${name}.`);
 
       const differing = await this.differing(op, head, target);
-      const working = await this.workingOids(op, differing.map(({ path, from, to }) => ({ path, base: null, theirs: to, head: from })));
+      const working = await this.workingOids(op, differing.map(({ path, from, to }) => ({ path, base: null, theirs: to, head: from })), await this.indexLinks(op));
       const mine = (path: string) => working.get(path) ?? null;
       // A file the switch replaces must hold what one of the branches holds; anything else is work it would lose.
       const blocked = differing.filter(({ path, from, to }) => mine(path) !== from && mine(path) !== to).map(({ path }) => path);
@@ -964,7 +976,8 @@ export class GitRepository implements SyncPort {
       }
       await git.writeRef({ ...op.git, ref: "HEAD", value: `refs/heads/${name}`, symbolic: true, force: true });
       this.current = name;
-      return { head: target, changedPaths: writtenPaths(writes, new Map(differing.map(({ path, to }) => [path, to]))) };
+      const changedPaths = writtenPaths(writes, new Map(differing.map(({ path, to }) => [path, to]))).filter((path) => !op.fs.skippedLinks.has(path));
+      return { head: target, changedPaths };
     }, options.signal, true);
   }
 
@@ -1267,15 +1280,27 @@ export class GitRepository implements SyncPort {
     return result as Incoming[];
   }
 
+  /** Index entries that are symbolic links (`LINK_MODE`). */
+  private async indexLinks(op: Op): Promise<Set<string>> {
+    const found = (await git.walk({
+      ...op.git,
+      trees: [git.STAGE()],
+      map: async (path, [entry]) => (path !== "." && entry && (await entry.mode()) === LINK_MODE ? path : undefined),
+    })) as string[];
+    return new Set(found);
+  }
+
   /** The working tree's blob id for each incoming path (null when absent), hashing only files whose stats changed. */
-  private async workingOids(op: Op, incoming: readonly Incoming[]): Promise<Map<string, string | null>> {
+  private async workingOids(op: Op, incoming: readonly Incoming[], links: ReadonlySet<string>): Promise<Map<string, string | null>> {
     const out = new Map<string, string | null>();
     if (incoming.length === 0) return out;
     const paths = incoming.map((entry) => entry.path);
     const rows = new Map(((await git.statusMatrix({ ...op.git, filepaths: paths })) as StatusRow[]).map((row) => [row[0], row]));
     for (const entry of incoming) {
       const row = rows.get(entry.path);
-      if (!row || row[2] === 0) out.set(entry.path, null);
+      // A skipped link stands as the index records it, so a pull or switch replaces it as an unchanged file.
+      if (row && skippedLink(row, links)) out.set(entry.path, entry.head);
+      else if (!row || row[2] === 0) out.set(entry.path, null);
       else if (row[2] === 1) out.set(entry.path, entry.head);
       else out.set(entry.path, await gitBlobSha1((await op.fs.promises.readFile(entry.path)) as Uint8Array));
     }

@@ -1163,19 +1163,19 @@ describe("AssetRegistry", () => {
 
   it("does not read headers ahead across a subfolder it has yet to walk", async () => {
     const storage = await createStorage();
-    // Directory order: a1, a2, sub/, b1, b2.
+    // Name order (every adapter lists by name): a1, a2, a3-sub/, b1, b2.
     await writeAsset(storage, "assets/a1.hasset", { guid: "a1", type: "Material", name: "A1" });
     await writeAsset(storage, "assets/a2.hasset", { guid: "a2", type: "Material", name: "A2" });
-    await writeAsset(storage, "assets/sub/s1.hasset", { guid: "s1", type: "Material", name: "S1" });
+    await writeAsset(storage, "assets/a3-sub/s1.hasset", { guid: "s1", type: "Material", name: "S1" });
     await writeAsset(storage, "assets/b1.hasset", { guid: "b1", type: "Material", name: "B1" });
     await writeAsset(storage, "assets/b2.hasset", { guid: "b2", type: "Material", name: "B2" });
-    expect((await storage.readdir("assets")).map((entry) => entry.name)).toEqual(["a1.hasset", "a2.hasset", "sub", "b1.hasset", "b2.hasset"]);
+    expect((await storage.readdir("assets")).map((entry) => entry.name)).toEqual(["a1.hasset", "a2.hasset", "a3-sub", "b1.hasset", "b2.hasset"]);
     const read = storage.readBinaryRange.bind(storage);
     const events: string[] = [];
     vi.spyOn(storage, "readBinaryRange").mockImplementation(async (path, ...rest) => {
       events.push(`start ${path}`);
       // The subfolder's file answers slowly, so any read begun meanwhile would show.
-      if (path === "assets/sub/s1.hasset") await new Promise((resolve) => setTimeout(resolve, 30));
+      if (path === "assets/a3-sub/s1.hasset") await new Promise((resolve) => setTimeout(resolve, 30));
       try { return await read(path, ...rest); } finally { events.push(`end ${path}`); }
     });
     const registry = new AssetRegistry(storage);
@@ -1183,7 +1183,7 @@ describe("AssetRegistry", () => {
 
     expect(registry.list().map((asset) => asset.header.guid).sort()).toEqual(["a1", "a2", "b1", "b2", "s1"]);
     const firstStartOfB = events.findIndex((event) => event === "start assets/b1.hasset");
-    const lastEndInSub = events.map((event, index) => event === "end assets/sub/s1.hasset" ? index : -1).reduce((a, b) => Math.max(a, b));
+    const lastEndInSub = events.map((event, index) => event === "end assets/a3-sub/s1.hasset" ? index : -1).reduce((a, b) => Math.max(a, b));
     expect(firstStartOfB).toBeGreaterThan(lastEndInSub);
   });
 

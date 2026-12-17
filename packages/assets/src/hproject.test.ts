@@ -165,6 +165,17 @@ describe("hproject codec", () => {
     expect(manifest.name).toBeUndefined();
   });
 
+  it.each([
+    [["assets/Hero.hasset", "assets/hero.hasset"], '"assets/Hero.hasset" and "assets/hero.hasset"'],
+    [["Assets/a.hasset", "assets/b.hasset"], '"Assets" and "assets"'],
+  ])("writes nothing from a tree holding two paths that differ only by case: %j", async (paths, named) => {
+    const dest = new MemoryStorageAdapter("documents");
+    await dest.openDocumentsProject("Cased");
+    const files = [{ path: "project.json", data: new TextEncoder().encode("{}") }, ...paths.map((path) => ({ path, data: new TextEncoder().encode(path) }))];
+    await expect(writeProjectTree(dest, files)).rejects.toThrow(`${named} differ only by case, so they would be one file on macOS and Windows. Rename one of them, then try again.`);
+    expect(await dest.readdir("")).toEqual([]);
+  });
+
   it("creates a project from a template without its Git repository data, with Source Control Off and the other settings kept", async () => {
     const text = (value: string) => new TextEncoder().encode(value);
     const project = createEmptyProject("Template");

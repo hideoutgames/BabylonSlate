@@ -424,7 +424,7 @@ describe("ScopedStorageAdapter", () => {
 
     await expect(adapter.remove("")).rejects.toThrow("project root");
     await expect(adapter.readText("../outside.txt")).rejects.toThrow("escapes project root");
-    await expect(adapter.writeText("/absolute.txt", "x")).rejects.toThrow("escapes project root");
+    await expect(adapter.writeText("audio\\song.wav", "x")).rejects.toThrow("backslash");
     expect(plugin.deleteFile).not.toHaveBeenCalled();
     expect(plugin.readFile).not.toHaveBeenCalled();
     expect(plugin.writeFile).not.toHaveBeenCalled();

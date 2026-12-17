@@ -13,6 +13,7 @@ import type {
   StorageWriteResult,
 } from "@haptic/core";
 import { checkStorageRevision, checkWriteRevision, validateStorageRange } from "./storage-range";
+import { byName } from "./project-path";
 
 interface PendingEntry {
   readonly bytes: Uint8Array;
@@ -280,7 +281,7 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
         ? { name, isDir: false, size: entry.bytes.byteLength, mtime: entry.mtime }
         : { name, isDir: true, size: null, mtime: null });
     }
-    return merged;
+    return byName(merged);
   }
 
   readText(path: string, options?: StorageReadOptions): Promise<string> {

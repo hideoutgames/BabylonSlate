@@ -12,6 +12,7 @@ import type {
 import { createOpfsFileOps, navigatorOpfsRoot, OpfsFailure, opfsRevision, splitOpfsPath, type OpfsFileOps, type OpfsRangeRead } from "./opfs-file-ops";
 import { opfsWorkerSupported, sharedOpfsWorkerOps } from "./opfs-worker-client";
 import { isTestModeEnabled, TEST_PROJECT_NAME } from "./test-mode";
+import { byName } from "./project-path";
 
 const META_KEY = "haptic:opfs-meta";
 /**
@@ -472,7 +473,7 @@ export class OpfsStorageAdapter implements ProjectStorage {
   }
 
   async readdir(path: string): Promise<DirEntry[]> {
-    return this.run(path, (dirName) => this.files.readdir(dirName, path));
+    return byName(await this.run(path, (dirName) => this.files.readdir(dirName, path)));
   }
 
   async mkdir(path: string, recursive = true): Promise<void> {

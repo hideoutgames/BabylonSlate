@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { isStorageNotFound, SourceRevisionChangedError, type ProjectFolderHandle } from "@haptic/core";
 import { ipcArrayBuffer } from "@haptic/vfs/ipc-bytes";
 import { isLibraryFolder, type LibraryFolder } from "@haptic/vfs/library-folders";
@@ -44,9 +44,29 @@ export const STORAGE_OPERATIONS: Record<FileOperation, StorageOperation> = {
   stat: (storage, path) => storage.stat(String(path)),
 };
 
+/** Shown in the window that asked, when another window already has the project open and is brought to the front. */
+export const OPEN_IN_OTHER_WINDOW_MESSAGE = "This project is open in another window, which is now in front.";
+
 /**
- * Deletes a Projects Folder project for one editor document. Desktop has no
- * cross-window lock, so a project another document has open is refused.
+ * The editor document other than `owner` whose adapter has the project folder at `folder` open (compared
+ * by real path), or null. A project is open in one window at a time: an open of one another window has
+ * focuses that window instead (main), so two windows never write the same project.
+ */
+export async function windowWithProject(
+  documents: ReadonlyMap<number, NodeStorageAdapter>,
+  owner: number,
+  folder: string,
+): Promise<number | null> {
+  const target = await realpath(folder).catch(() => resolve(folder));
+  for (const [other, adapter] of documents) {
+    if (other !== owner && adapter.rootPath() === target) return other;
+  }
+  return null;
+}
+
+/**
+ * Deletes a Projects Folder project for one editor document. A project
+ * another document has open is refused.
  */
 export async function deleteDesktopProject(
   documents: ReadonlyMap<number, NodeStorageAdapter>,

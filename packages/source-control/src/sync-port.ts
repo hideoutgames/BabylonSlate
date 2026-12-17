@@ -170,6 +170,12 @@ export interface SyncStatus {
   head: string | null;
   /** Sorted by path. */
   changes: FileChange[];
+  /**
+   * Committed symbolic links left out of the working tree, sorted; absent when
+   * there are none. A link is never created, followed or written through, and
+   * it stays in the index, so commits keep it as committed.
+   */
+  skippedLinks?: string[];
 }
 
 export interface CommitAuthor {
@@ -346,8 +352,12 @@ export function throwIfCancelled(signal: AbortSignal | undefined): void {
 /** The `.gitattributes` line Publish writes: `.blobs` files are LFS objects. */
 export const GITATTRIBUTES_LFS_RULE = "**/.blobs/** filter=lfs diff=lfs merge=lfs -text";
 
-/** `.gitignore` entries Publish writes: one person's dock layout and storage's temporary files. */
-export const GITIGNORE_ENTRIES = ["layout.json", ".haptic-*.tmp", ".haptic-move-*"] as const;
+/**
+ * `.gitignore` entries Publish writes: one person's dock layout, storage's temporary files, and the files
+ * Finder and Explorer leave in folders they show (as a new project's scaffold ignores them), which Publish
+ * would otherwise commit with everything else.
+ */
+export const GITIGNORE_ENTRIES = ["layout.json", ".haptic-*.tmp", ".haptic-move-*", ".DS_Store", "Thumbs.db", "desktop.ini"] as const;
 
 /** Whether `.gitattributes` text stores `.blobs` files through LFS. */
 export function hasLfsRule(gitattributes: string): boolean {

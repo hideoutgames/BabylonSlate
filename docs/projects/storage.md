@@ -13,7 +13,9 @@ The Homepage status bar names the default location for your platform.
 | Mac, Windows and Linux | **Projects Folder** | A folder inside the app's data folder. |
 | Web | **Browser Storage** | Kept by this browser on this device. Clearing the browser's site data removes it. |
 
-Projects in default storage reopen from the Homepage without asking for a folder. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place.
+Projects in default storage reopen from the Homepage without asking for a folder. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
+
+If you delete or move a project's folder while it's open, saving fails and names the missing folder; Haptic doesn't make the folder again. Put the folder back where it was, or close the project.
 
 Haptic's own working data, such as thumbnails and crash recovery, is kept separately from your projects. On iPad and iPhone it does not appear in the Files app, and on iPad, iPhone and Android it is not included in device backups.
 
@@ -35,6 +37,8 @@ In those two cases the message also offers **Open Here**. It opens the project i
 
 You can also choose **Settings > Project Browser** in the first tab, or close that tab. Reloading or closing a tab also frees its project, even after a crash, and a project that fails to open or create stays free for other tabs. A tab in the background still counts as open. A new tab never takes over a project another tab has open. Different projects can be open in different tabs.
 
+In the desktop app, a project is open in one window at a time too. Opening it in a second window brings the window that has it open to the front instead, and the second window says **This project is open in another window, which is now in front.**
+
 ## Choose your own folder
 
 In the iPad, iPhone, Android and desktop apps you can keep a project anywhere you can pick a folder, such as iCloud Drive, a Git working copy (for example in Working Copy on iPad) or a folder on your computer.
@@ -45,6 +49,15 @@ In the iPad, iPhone, Android and desktop apps you can keep a project anywhere yo
 The project is edited in place; Haptic does not copy it. It stays on the Homepage list, and Haptic remembers its access to the folder.
 
 On the web, **Open** offers **Import Folder** and **Import ZIP** instead. Both copy the project into browser storage; the original stays as it was.
+
+## File and folder names
+
+A project moves between the web, desktop and mobile apps, so every app accepts the same file paths:
+
+- A file or folder name can be up to 255 bytes long, and a path inside the project up to 512 bytes. Most names use one byte per letter; accented letters and emoji use more.
+- A backslash (`\`) can't be part of a name.
+- Folders list their contents in the same order everywhere.
+- Two names that differ only by case, such as `Hero` and `hero`, are one file on macOS and Windows. A template or ZIP that holds such a pair is refused, naming both, and nothing is written; rename one of them and try again.
 
 ## Reconnect a folder
 
@@ -59,7 +72,7 @@ Haptic checks that the folder holds the same project before it reconnects. Picki
 
 Large asset data, such as Texture pixels and Model meshes, is stored in its own files beside the assets. When you change or delete an asset, data no asset uses any more stays behind until Haptic cleans it up:
 
-- On iPad, Android and the web, Haptic cleans it up on its own shortly after a project opens.
+- On iPad, iPhone, Android and the web, Haptic cleans it up on its own shortly after a project opens.
 - On desktop, and for a folder you chose yourself, choose **Project Settings > General > Clean Unused Project Storage**. Close the project in other windows and apps first. You can keep working and saving while it runs, and it says what it removed.
 
 Haptic removes nothing that any asset uses, nothing changed in the last minute, and nothing while an asset can't be read. With Source Control on, or in a Git folder, Git keeps this data: use **Remove Unused Files** in the Source Control tab instead ([Source Control](source-control.md#remove-unused-files)).
