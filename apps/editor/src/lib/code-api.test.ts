@@ -486,7 +486,7 @@ describe("a defaulted parameter a required one follows", () => {
     runtime.start();
     try {
       await ticks(runtime, 2);
-      return commands.flatMap((command) => command.type === "setMaterialParameter"
+      return commands.flatMap((command): unknown[] => command.type === "setMaterialParameter"
         ? [{ componentId: command.componentId, parameterName: command.parameterName, parameter: command.parameter }]
         : command.type === "log" && command.severity === "error" ? [command.message] : []);
     } finally {
