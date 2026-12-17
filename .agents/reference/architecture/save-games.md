@@ -10,7 +10,7 @@ Typed Save Game definitions, the save/load service shared by Play, Preview Build
 - Two alternating checksummed generations per slot; never overwrite the sole valid generation. Missing, corrupt and incompatible are distinct outcomes, and a newer incompatible save is never silently downgraded to an older generation.
 - New Game is not consent to discard data: damaged or incompatible slots need an explicit delete. App exit and backgrounding are not reliable points to finish an async write.
 - Actor persistence targets the active **main world scene** only. Streamed scenes and SceneLayers are excluded until their instance identities give a stable contract; store cross-scene progress in definition fields.
-- The exporter produces only a web player; native host adapters host the editor and do not imply native exported games.
+- Exported desktop, Android and iOS games wrap the web player in a plain web view (no preload, no Capacitor) and use its OPFS storage; the Electron and Capacitor adapters serve only the editor.
 
 ## Ownership
 
@@ -81,7 +81,14 @@ Typed Save Game definitions, the save/load service shared by Play, Preview Build
 | Web editor and exported web player | OPFS (`haptic-game-saves`), separate preview/game namespaces; subject to quota, eviction and user deletion |
 | Electron editor | Dedicated subdirectory of `userData`, through desktop IPC |
 | Capacitor editor | iOS `Library/Application Support`, Android internal files. Capacitor Filesystem removes the destination before moving, so the adapter replaces only the inactive generation and claims no atomic rename |
+| Exported desktop game (Electron, no preload) | The same OPFS folder in Chromium's storage under `userData` = `<appData>/Haptic Games/<projectId>` (`apps/desktop/src/game-host.ts`) |
+| Exported Android game (WebView on `https://appassets.androidplatform.net/game/`) | The same OPFS folder in the app's WebView data |
+| Exported iOS game (WKWebView on `app://game/`, default website data store) | The same OPFS folder in the app's WebKit website data. iOS 17-18 WebKit has OPFS but no `createWritable` (Safari 26): writes take the sync-access-handle path below |
 
 - Preview Build forwards storage requests to the editor host through a scoped bridge, sharing Overlay Play's preview slots and reset controls.
 - `createSessionSaveStorage` is the boundary for disposable Simulation sessions: untouched keys read through to the Preview namespace without copying; writes and deletes stay in a bounded local overlay dropped on dispose. It never writes the backing adapter or requests persistence. Its byte budget counts UTF-16 key/value data, not heap.
+- `createSaveGameStorage` (`save-game-storage.ts`) picks the adapter from the host (`getHostPlatform`: Capacitor, then the Electron save bridge, else web); capability never picks it, so a slot is always read from the backend that wrote it. The player calls it on the main thread (`apps/player/src/boot.ts`, `createSaveStorageServer`); the game worker reaches it through the storage RPC.
+- `WebSaveGameStorage` reads, lists and deletes on the calling thread and writes through `OpfsFileOps.writeBinary` (`opfs-file-ops.ts`; the shared storage worker on a page that can start one): `createWritable` where file handles have it, else a staged `.haptic-*.tmp` file written with a sync access handle (dedicated workers only) and moved over the target. Both write the same files, so a browser gaining `createWritable` reads the same saves. List skips staged names. A staged write is atomic per file; the two checksummed generations cover an interrupted one either way.
+- No IndexedDB or native fallback: the service already needs a secure context (`crypto.subtle`), and every secure WebKit or Chromium context the hosts use has OPFS. Where it does not (no `navigator.storage.getDirectory`, as in a Safari private window) or neither write method exists, every operation fails `unavailable` with the adapter's message; a `QuotaExceededError` keeps its name and maps to `storage-full`. Storage errors reach the node result, never an uncaught exception.
+
 - **Request Persistent Storage** only asks the browser to reduce eviction; export saves that need an independent backup. Import validates before committing as a new generation.

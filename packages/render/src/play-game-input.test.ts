@@ -5,7 +5,7 @@ import type { Joystick2DInput } from "./joystick2d-input";
 import type { OverlayLayoutRenderer } from "./overlay-layout-render";
 import { createPlayGameInput } from "./play-game-input";
 import type { SceneLayerCompositor } from "./scene-layer-compositor";
-import { createOverlayPointerState, type OverlayPointerDispatch } from "./scene-layer-pointer";
+import { applyOverlayPointer, createOverlayPointerState, type OverlayPointerDispatch, type OverlayPointerPhase, type OverlayPointerState } from "./scene-layer-pointer";
 import type { UIControls2DInput } from "./ui-controls2d-input";
 
 /** An event target that records its listeners; the babylon test project runs in Node, without a DOM. */
@@ -29,12 +29,18 @@ class FakeTarget {
   }
 }
 
-const buttonHit: OverlayPointerHit = { layerId: "hud", actorGuid: "button", hasButton: true, hitTest: "block" } as OverlayPointerHit;
+const buttonHit = (actorGuid: string): OverlayPointerHit => ({ layerId: "hud", actorGuid, hasButton: true, hitTest: "block" } as OverlayPointerHit);
+
+/** How many buttons the pointers hold, counting a button once however many pointers hold it. */
+const pressedButtons = (state: OverlayPointerState) =>
+  new Set([...state.pointers.values()].flatMap((pointer) => [...pointer.pressed.keys()])).size;
 
 /**
  * Play's game input over fakes of the collaborators it drives: the stick
  * and control inputs record what they are told, and an overlay press on the
- * left half of the canvas lands on a joystick, on the right half on a button.
+ * left half of the canvas lands on a joystick; on the right half the real 2D
+ * Button state machine runs, over a Jump button (x 50–64) and another button
+ * (x 65–100).
  */
 function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
   const view = new FakeTarget();
@@ -75,12 +81,11 @@ function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
   const overlayEvents: OverlayPointerDispatch[] = [];
   const dispatched: string[] = [];
   let accepting = true;
-  const dispatchOverlayPointer = (phase: string, x: number, _y: number, pointerId?: number) => {
+  const dispatchOverlayPointer = (phase: OverlayPointerPhase, x: number, _y: number, pointerId?: number) => {
     dispatched.push(phase);
-    if (phase === "down" && pointerId !== undefined) {
-      if (x < 50) sticks.add(pointerId);
-      else overlayPointerState.pressed.set("button", buttonHit);
-    }
+    if (phase === "down" && pointerId !== undefined && x < 50) { sticks.add(pointerId); return false; }
+    const hits = x < 50 ? [] : [buttonHit(x < 65 ? "jump" : "button")];
+    overlayEvents.push(...applyOverlayPointer(overlayPointerState, phase, hits, pointerId));
     return false;
   };
   const scrollTarget = { actorId: "list", componentId: "scroll", scroll: { scaleX: 1, scaleY: 1 } };
@@ -107,8 +112,8 @@ function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
     overlayPointerState,
     onRollback: () => {},
   });
-  const pointer = (type: string, pointerId: number, x: number, y = 50) =>
-    canvas.emit(type, { pointerId, clientX: x, clientY: y, pointerType: "touch", buttons: type === "pointerup" ? 0 : 1 });
+  const pointer = (type: string, pointerId: number, x: number, y = 50, pointerType = "touch") =>
+    canvas.emit(type, { pointerId, clientX: x, clientY: y, pointerType, buttons: type === "pointerup" ? 0 : 1 });
   return {
     canvas, view, document, captured, released, joysticks, uiControls, editor, overlayPointerState, overlayEvents, dispatched, scrolls, input, pointer,
     pause: () => { accepting = false; },
@@ -137,10 +142,11 @@ describe("createPlayGameInput", () => {
     pointer("pointerdown", 1, 10);
     pointer("pointerdown", 2, 80);
     expect(input.ownsGamePointer(1)).toBe(true);
-    expect(overlayPointerState.pressed.size).toBe(1);
+    expect(pressedButtons(overlayPointerState)).toBe(1);
     // Paused by a caller that has not reset the view's input.
     pause();
     dispatched.length = 0;
+    overlayEvents.length = 0;
     pointer("pointerup", 1, 10);
     expect(joysticks.release).toHaveBeenCalledWith(1);
     expect(input.ownsGamePointer(1)).toBe(false);
@@ -148,7 +154,7 @@ describe("createPlayGameInput", () => {
     pointer("pointercancel", 2, 80);
     // The button's press ends as a cancel: no click, and no up or move reaches the overlays.
     expect(overlayEvents).toEqual([{ layerId: "hud", actorGuid: "button", event: "onPressEnd" }]);
-    expect(overlayPointerState.pressed.size).toBe(0);
+    expect(pressedButtons(overlayPointerState)).toBe(0);
     expect(dispatched).toEqual([]);
   });
 
@@ -200,5 +206,52 @@ describe("createPlayGameInput", () => {
     expect(released).toEqual([3, 4]);
     input.detach();
     expect(canvas.listenerCount() + view.listenerCount() + document.listenerCount()).toBe(0);
+  });
+
+  const names = (events: readonly OverlayPointerDispatch[]) => events.map((event) => `${event.actorGuid}:${event.event}`);
+
+  it("keeps two fingers on two 2D Buttons apart: each press, release and Click is its own finger's", () => {
+    const { overlayEvents, pointer } = fixture();
+    pointer("pointerdown", 1, 55);
+    pointer("pointerdown", 2, 80);
+    expect(names(overlayEvents)).toEqual(["jump:onMouseEnter", "jump:onPressStart", "button:onMouseEnter", "button:onPressStart"]);
+    overlayEvents.length = 0;
+    pointer("pointerup", 2, 80);
+    expect(names(overlayEvents)).toEqual(["button:onPressEnd", "button:onClick"]);
+    overlayEvents.length = 0;
+    pointer("pointerleave", 2, 80);
+    expect(names(overlayEvents)).toEqual(["button:onMouseLeave"]);
+    overlayEvents.length = 0;
+    pointer("pointerup", 1, 55);
+    expect(names(overlayEvents)).toEqual(["jump:onPressEnd", "jump:onClick"]);
+  });
+
+  it("keeps a mouse's hover while a finger taps another button, and a cancelled or lost pointer ends only its own press", () => {
+    const { overlayEvents, pointer, canvas } = fixture();
+    // A mouse moving with no button held.
+    canvas.emit("pointermove", { pointerId: 1, clientX: 55, clientY: 50, pointerType: "mouse", buttons: 0 });
+    pointer("pointerdown", 2, 80);
+    pointer("pointerup", 2, 80);
+    pointer("pointerleave", 2, 80);
+    expect(names(overlayEvents)).toEqual(["jump:onMouseEnter", "button:onMouseEnter", "button:onPressStart", "button:onPressEnd", "button:onClick", "button:onMouseLeave"]);
+    overlayEvents.length = 0;
+    pointer("pointerdown", 1, 55, 50, "mouse");
+    pointer("pointerdown", 3, 80);
+    pointer("pointercancel", 3, 20);
+    expect(names(overlayEvents)).toEqual(["jump:onPressStart", "button:onMouseEnter", "button:onPressStart", "button:onPressEnd"]);
+    overlayEvents.length = 0;
+    canvas.emit("lostpointercapture", { pointerId: 1 });
+    expect(names(overlayEvents)).toEqual(["jump:onPressEnd"]);
+  });
+
+  it("lets one finger drag a stick while another holds and clicks a button", () => {
+    const { overlayEvents, pointer, input } = fixture();
+    pointer("pointerdown", 1, 10);
+    pointer("pointerdown", 2, 80);
+    pointer("pointermove", 1, 30);
+    expect(input.ownsGamePointer(1)).toBe(true);
+    pointer("pointerup", 2, 80);
+    expect(names(overlayEvents)).toEqual(["button:onMouseEnter", "button:onPressStart", "button:onPressEnd", "button:onClick"]);
+    expect(input.ownsGamePointer(1)).toBe(true);
   });
 });

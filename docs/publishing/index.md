@@ -129,11 +129,11 @@ The app's ID, name, version and build number come from **Project Settings > Expo
 
 In the game, the device's Back button acts as <kbd>Esc</kbd>.
 
-Like desktop games, Android and iOS games can connect to any HTTPS and secure WebSocket (`wss`) server, but load scripts, pages and other files only from the game itself. A link the player follows opens in the browser; the game itself never navigates away. Android backup is off for the game: Android does not copy its saves to the cloud, though moving to a new device with Android's transfer still brings them.
+Like desktop games, Android and iOS games can connect to any HTTPS and secure WebSocket (`wss`) server, but load scripts, pages and other files only from the game itself. A link the player follows opens in the browser; the game itself never navigates away. Both keep the game's saves in the app's own web storage on the device. Android backup is off for the game: Android does not copy its saves to the cloud, though moving to a new device with Android's transfer still brings them.
 
 ## iOS games
 
-The Haptic desktop app on a Mac packages iOS games for iPhone and iPad running iOS 17 or later. The game runs in the system's web view, full screen, and plays as it does on the web. Haptic writes an Xcode project and builds it with Xcode on your Mac, so iOS games cannot be packaged anywhere else.
+The Haptic desktop app on a Mac packages iOS games for iPhone and iPad running iOS 17 or later. The game runs in the system's web view, full screen, and plays as it does on the web. Deleting the app deletes its saves. Haptic writes an Xcode project and builds it with Xcode on your Mac, so iOS games cannot be packaged anywhere else.
 
 You need:
 
