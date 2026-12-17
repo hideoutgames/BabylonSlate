@@ -22,6 +22,14 @@ export interface CodeApiScope {
    */
   bindGlobalEvent(guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
   /**
+   * A function code passes where a node takes an Event (`label` names the engine function, for errors): the delegate
+   * that runs it later as a call on the object of the call in progress, `this` that call's instance, with the event's
+   * values as its arguments. One delegate per function and instance, so passing the same function again is the same
+   * event. `null` and `undefined` pass through (the node reports them as it reports an unwired Event); anything else
+   * that is not a function, or a call with no object, throws.
+   */
+  delegate(value: unknown, label: string): unknown;
+  /**
    * The `Engine.Input` bindings: `listener` runs every tick for the object of the call in progress, in its input phase
    * (where a graph Class's input events run), as a call on that object with the tick's context. Returns the unbind, or
    * null when that call has no object.
@@ -45,6 +53,8 @@ export interface CodeApiCalls {
   running(call: CodeApiCall): boolean;
   /** Binds `handler` for `call`'s object; null when it has none. */
   bindGlobalEvent?(call: CodeApiCall, guid: string, handler: (args: Record<string, unknown>) => unknown): (() => void) | null;
+  /** The delegate running `fn` on `call`'s instance (`CodeApiScope.delegate`); throws when the call has no object. */
+  delegate?(call: CodeApiCall, fn: (...values: unknown[]) => unknown, label: string): unknown;
   /** Binds `listener` to `call`'s object's input phase; null when it has none. */
   bindInput?(call: CodeApiCall, listener: (ctx: ScriptContext) => unknown): (() => void) | null;
   /** The table's base class for an engine class (`CodeClassTable.engineBase`). */
@@ -106,6 +116,14 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
       const call = current();
       if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
       return calls.bindGlobalEvent?.(call, guid, handler) ?? null;
+    },
+    delegate(value, label) {
+      if (value === null || value === undefined) return null;
+      if (typeof value !== "function") throw new TypeError(`${label}: its event is a function, not ${typeof value}.`);
+      const call = current();
+      if (!call) throw new Error(CODE_API_OUTSIDE_CALL);
+      if (!calls.delegate) throw new Error("This script host cannot run functions passed as events.");
+      return calls.delegate(call, value as (...values: unknown[]) => unknown, label);
     },
     bindInput(listener) {
       const call = current();

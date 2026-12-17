@@ -9,7 +9,8 @@ import { nativeEventStubs } from "./class-event-catalog";
  */
 describe("the engine base member table", () => {
   it.each([...ENGINE_BASE_CLASSES])("gives %s the native events a graph Class of it has", (base) => {
-    const events = codeBaseMembersFor(base).members.flatMap((member) => member.eventType && !member.componentEvent ? [member.eventType] : []);
+    // Component events and Event On Save Migration are events a graph Class adds itself, not native stubs.
+    const events = codeBaseMembersFor(base).members.flatMap((member) => member.eventType && !member.componentEvent && member.eventType !== "flow.event.saveMigration" ? [member.eventType] : []);
     expect(events).toEqual(nativeEventStubs({ parentClass: base, assetType: "Class" }).map((stub) => stub.eventType));
   });
 

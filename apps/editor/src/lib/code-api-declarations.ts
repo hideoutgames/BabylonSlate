@@ -22,6 +22,7 @@ const PRIMITIVES: Readonly<Record<string, string>> = {
   Quaternion: "HapticVector4",
   Rotator: "HapticRotator",
   Vector: "HapticVector2 | HapticVector3 | HapticVector4",
+  TimerHandle: "TimerHandle",
   void: "void",
   any: "any",
   T: "T",
@@ -76,6 +77,20 @@ function translate(type: string, assetTypes: ReadonlySet<string>): string {
       return `{ ${fields.join("; ")} }`;
     }
     const name = word();
+    // An Event is a function code passes, run later with the event's values.
+    if (name === "Event") {
+      const inputs: string[] = [];
+      if (peek().startsWith("<")) {
+        expect("<");
+        inputs.push(union());
+        while (peek().startsWith(",")) {
+          expect(",");
+          inputs.push(union());
+        }
+        expect(">");
+      }
+      return `((${inputs.map((input, index) => `value${index}: ${input}`).join(", ")}) => unknown)`;
+    }
     if ((name === "Asset" || name === "Class") && peek().startsWith("<")) {
       // An asset pin's type names its asset type: that type's branded value, or any asset.
       expect("<");
@@ -211,6 +226,8 @@ export function engineApiDeclarations(
     "interface HapticVector3 { x: number; y: number; z: number }",
     "interface HapticVector4 { x: number; y: number; z: number; w: number }",
     "interface HapticRotator { pitch: number; yaw: number; roll: number }",
+    "/** A timer Engine.Timers.setTimerByEvent set, which the other Engine.Timers functions take; Id 0 names no timer. */",
+    "interface TimerHandle { Id: number }",
     "/** A swatch of a Project Settings color palette, by id. */",
     "interface HapticPaletteColor { paletteId: string; swatchId: string }",
     "/** What Engine.Assets.loadAsset gives for an asset of one type, as asset and class pins take it. */",

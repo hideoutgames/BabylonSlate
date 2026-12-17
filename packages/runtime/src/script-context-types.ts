@@ -80,6 +80,12 @@ export interface ScriptContext {
   /** `container` is the field's `"array"` or `"map"`; a Map field reads as a `Map` and is written from one. */
   getSaveField(fieldId: string, type?: string, container?: string): unknown;
   setSaveField(fieldId: string, value: unknown, type?: string, container?: string): void;
+  /**
+   * The default Save Game's field named `name` (as the Save Game shows it), as its Get and Set Save nodes are set up:
+   * the permanent id, type and container Code's `Engine.SaveGame.getSaveField` and its siblings pass on. Null for no
+   * such field; throws `unavailable` without a Save Game.
+   */
+  saveGameFieldNamed(name: unknown): { id: string; type: string; container: "single" | "array" | "map" } | null;
   newGame(): Promise<SaveGameResult<Record<string, SaveGameValue>>>;
   saveGame(options?: SaveGameOptions): Promise<SaveGameResult<SaveGameInfo>>;
   loadGame(options?: SaveGameOptions): Promise<SaveGameResult<SaveGameInfo>>;
@@ -955,7 +961,7 @@ export type LoadedScript = {
  * is a value set per call or a method reading the call from its context (`createScriptContextClass`).
  */
 export type HostContextKey =
-  | "getSaveData" | "getSaveField" | "setSaveField" | "registerSaveActor" | "assetRegistry" | "breakpoints" | "formatValue" | "checkInfiniteLoop" | "loopGuard" | "log" | "nullAccess" | "destroyedAccess" | "holdFrame" | "createObject" | "collectGarbage" | "assertFailed" | "assertEqual" | "print"
+  | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "registerSaveActor" | "assetRegistry" | "breakpoints" | "formatValue" | "checkInfiniteLoop" | "loopGuard" | "log" | "nullAccess" | "destroyedAccess" | "holdFrame" | "createObject" | "collectGarbage" | "assertFailed" | "assertEqual" | "print"
   | "eventDelegate" | "bindDispatcher" | "unbindDispatcher" | "unbindAllDispatcher"
   | "setGlobalFloatParameter" | "setGlobalVector2Parameter" | "setGlobalVector3Parameter" | "setGlobalVector4Parameter" | "setGlobalColorParameter"
   | "getGlobalFloatParameter" | "getGlobalVector2Parameter" | "getGlobalVector3Parameter" | "getGlobalVector4Parameter" | "getGlobalColorParameter"

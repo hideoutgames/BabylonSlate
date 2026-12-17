@@ -321,6 +321,32 @@ describe("an IDE reads Code assets without errors", () => {
     expect(output.split("\n").filter((line) => line.includes("error")).length).toBe(1);
   }, 60_000);
 
+  it("types a function passed for an Event, the TimerHandle it returns, the Save Game field functions and saveMigration", async () => {
+    codeNodeApi();
+    const output = await typeCheck({
+      "assets/Code/Clock.ts": [
+        "export default class Clock extends Actor {",
+        "  timer: TimerHandle = { Id: 0 };",
+        "  override beginPlay() {",
+        "    this.timer = Engine.Timers.setTimerByEvent(() => this.tick2(), 0.5, true);",
+        "    const again: TimerHandle = Engine.Timers.setTimerByEvent(this.tick2, 1);",
+        "    const left: number = Engine.Timers.getTimerRemainingTimeByHandle(again);",
+        "    Engine.Timers.clearTimerByHandle(this.timer);",
+        "    Engine.SaveGame.setSaveField(\"Coins\", Engine.SaveGame.getSaveField<number>(\"Coins\") + left);",
+        "  }",
+        "  tick2() {}",
+        "  override saveMigration(fromVersion: number) {",
+        "    Engine.SaveGame.setMigrationField(\"Coins\", Engine.SaveGame.getMigrationField<number>(\"Coins\") * fromVersion);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+      "assets/Bad/NotAFunction.ts": "export default class NotAFunction extends Actor {\n  override beginPlay() {\n    Engine.Timers.setTimerByEvent(\"tick2\", 1);\n  }\n}\n",
+    });
+    expect(output).toMatch(/NotAFunction\.ts\(3,35\): error TS2345:/);
+    expect(output.split("\n").filter((line) => line.includes("error"))).toHaveLength(1);
+  }, 60_000);
+
   it("reports a missing override and an override of nothing, as noImplicitOverride does, engine members on this included", async () => {
     const output = await typeCheck({
       "assets/Bad/Unmarked.ts": "export default class Unmarked extends Actor {\n  beginPlay(): void {}\n}\n",

@@ -68,12 +68,12 @@ Every new asset starts with a constructor (see [Tick](#tick)).
 
 | Parent | New asset | Also available |
 | --- | --- | --- |
-| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)` and the [component events](#component-events) |
-| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)` and the [component events](#component-events) |
+| Actor, Render Target Capture, Scene Streaming Actor, Actor Component | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
+| Scene Layer Actor | `beginPlay()`, `tick(deltaSeconds: number)`, `destroyed()` | `physicsTick(deltaSeconds: number)`, `scalabilityChanged(settings)`, `sceneLayerActorSwitchedTo(switcher, index: number)`, `sceneLayerActorSwitchedFrom(switcher, index: number)`, `saveMigration(fromVersion: number)` and the [component events](#component-events) |
 | Scene Layer Actor Switcher | As Scene Layer Actor | Also `sceneLayerActorSwitching(previousActor, currentActor, previousIndex: number, index: number)` and `sceneLayerActorSwitched(…)` with the same parameters |
-| Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)` |
-| Scene Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `sceneLoaded(sceneName: string)`, `streamedSceneLoaded(streamingActor, scene)`, `streamedSceneUnloaded(streamingActor, scene)`, `sceneLayerAdded(sceneLayer)`, `sceneLayerRemoved(sceneLayer)`, `sceneActorSpawned(actor)`, `sceneActorDestroyed(actor)` |
-| Object | `init()` | |
+| Game Instance, Game Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `gameLoaded()`, `scalabilityChanged(settings)`, `firstSceneLoaded(sceneName: string)`, `sceneStartLoading(sceneName: string)`, `sceneFinishLoading(sceneName: string)`, `sceneExit(sceneName: string)`, `saveMigration(fromVersion: number)` |
+| Scene Subsystem | `init()`, `tick(deltaSeconds: number)`, `end()` | `sceneLoaded(sceneName: string)`, `streamedSceneLoaded(streamingActor, scene)`, `streamedSceneUnloaded(streamingActor, scene)`, `sceneLayerAdded(sceneLayer)`, `sceneLayerRemoved(sceneLayer)`, `sceneActorSpawned(actor)`, `sceneActorDestroyed(actor)`, `saveMigration(fromVersion: number)` |
+| Object | `init()` | `saveMigration(fromVersion: number)` ([Save games in code](#save-games-in-code)) |
 | Function Library, Editor Function Library | An empty class: its methods are the library's functions | |
 | Debug Command | `run()` | |
 | Editor Utility Object | `editorBeginPlay()`, `editorStartup()`, `sceneOpen()`, `sceneSaved()`, `editorShutdown()` | |
@@ -261,7 +261,7 @@ override async beginPlay() {
 - **Development Only** functions, such as `Engine.Debug.printString` and the Draw Debug functions, do nothing in a packaged game that leaves Development Only nodes out, as those nodes do in graphs.
 - Using `Engine` or `Math` as a value, such as `const all = Engine`, puts every engine function into the class's compiled code, and is reported as a warning.
 
-Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls and in functions those methods call, including after an `await`, not from a timer or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing a name in a Code tab suggests `Engine`, and typing `Engine.` lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
+Engine functions belong to the call Haptic is making, as `this.ctx` does: use them in the methods Haptic calls, in functions those methods call, including after an `await`, and in functions you pass to an engine function to run later ([Timers](#timers)), not from a JavaScript `setTimeout` or a promise callback you keep for later. `for await` loops are not supported in a class that calls engine functions; `await` each value in a plain loop instead. Only a callback that runs right after an `async` method finishes, in the same turn, still reaches that method's call. Typing a name in a Code tab suggests `Engine`, and typing `Engine.` lists the categories, and `Engine.Actor.` the functions with their parameters and what they do. [Engine Functions](engine-functions.md) lists them all.
 
 ### Using assets in code
 
@@ -353,6 +353,66 @@ Reading input works in any method, also in a class with no object, and sees this
 | `isKeyDown(key)` | Whether a key, mouse button, gamepad button or stick direction is held now, as an Input Action bound to it alone would be. Keys are named as the **Key** pins name them, such as `"Space"`, `"KeyW"`, `"MouseLeft"` or `"Gamepad1Button0"`. |
 | `getPressedKeys()` | The keys newly pressed this tick, in the order they were pressed, as **Event On Any Key Pressed** sees them. |
 
+### Timers
+
+Where a node takes an **Event**, such as **Set Timer By Event**, its function takes a function: a method (`this.blink`) or an arrow function (`() => this.blink()`). It runs later as a call on this object, as the graph's custom event would:
+
+```ts
+export default class Blinker extends Actor {
+  blinks: number = 0;
+  timer: TimerHandle = { Id: 0 };
+
+  override beginPlay() {
+    // Every half second, starting half a second from now.
+    this.timer = Engine.Timers.setTimerByEvent(this.blink, 0.5, true);
+  }
+
+  blink() {
+    this.blinks += 1;
+    this.log("blink", this.blinks);
+    if (this.blinks === 3) {
+      Engine.Timers.clearTimerByHandle(this.timer);
+      this.log("done");
+    }
+  }
+}
+```
+
+- `setTimerByEvent(event, time, looping, initialStartDelay)` returns a `TimerHandle`, which the other `Engine.Timers` functions take: `clearTimerByHandle`, `pauseTimerByHandle`, `unpauseTimerByHandle`, `isTimerActiveByHandle`, `isTimerPausedByHandle`, `doesTimerExistByHandle`, `getTimerRemainingTimeByHandle` and `getTimerElapsedTimeByHandle`. They fire, loop, pause and report times exactly as the nodes do.
+- The function runs as a call on this object: `this` is the object, even for a method passed as `this.blink`, and `this.ctx`, the engine functions and `await` work in it.
+- The same function is the same event. Passing it again restarts its timer, as setting a graph event's timer again does. A new arrow function is a new event each time, so `setTimerByEvent(() => this.blink(), …)` twice runs two timers; keep the function in a field or pass a method to restart one.
+- The timer ends when the object is destroyed, without running, and when Play stops. Reloading the code also ends it, as it ends [Global Event](#global-events-in-code) bindings; a graph's timer keeps running its event's new version.
+- A class with no object, such as a Function Library or a Debug Command, cannot pass a function: the Code tab reports it.
+- Passing a value that is not a function, such as `"blink"`, is reported in the Code tab; `null` is reported when it runs, as an Event with nothing connected is.
+
+### Save games in code
+
+Read and write the default [Save Game](save-games.md)'s fields by name, as the **Get Save** and **Set Save** nodes of each field do, and migrate an older save in a `saveMigration` method:
+
+```ts
+export default class Progress extends GameInstance {
+  override async init() {
+    Engine.SaveGame.registerSaveMigration(1);
+    const loaded = await Engine.SaveGame.loadGame();
+    if (loaded.errorCode === "missing") await Engine.SaveGame.newGame();
+    this.log("coins", Engine.SaveGame.getSaveField("Coins"));
+  }
+
+  addCoins(amount: number) {
+    Engine.SaveGame.setSaveField("Coins", Engine.SaveGame.getSaveField<number>("Coins") + amount);
+  }
+
+  // Version 1 counted coins in hundreds.
+  override saveMigration(fromVersion: number) {
+    if (fromVersion === 1) Engine.SaveGame.setMigrationField("Coins", Engine.SaveGame.getMigrationField<number>("Coins") * 100);
+  }
+}
+```
+
+- `getSaveField(name)` and `setSaveField(name, value)` take the field's name as the Save Game shows it. Values are checked and converted as the nodes do: a Map field reads as a `Map`, an Actor Reference field as the actor, and a field the Save Game does not have, or a value of the wrong type, stops the method with the node's error. After renaming a field, change the name in your code too.
+- `Engine.SaveGame.getSaveData()` is the live record of every field, by name, as [Get Save Data](class/get-save-data.md) gives it. Writing to it skips the checks until **Save Game** fails with `invalid`, so write with `setSaveField`.
+- `saveMigration(fromVersion)` runs for each step registered with `Engine.SaveGame.registerSaveMigration`, as [Event On Save Migration](class/event-on-save-migration.md) does. Inside it, `getMigrationField` and `setMigrationField` read and change the staged save, by a field's name, or by its permanent ID for a field you removed. Throwing an error cancels the load and keeps the original save. Any class with an object can have it: Actors, components, the Game Instance, subsystems and Objects. [Override with auto-complete](#override-with-auto-complete) writes it.
+
 ### Math
 
 In code, `Math` is JavaScript's `Math`, unchanged, plus the engine's math: the functions of the **Math**, **Vector**, **Rotator** and **Quaternion** categories. `Math.floor`, `Math.max` and `Math.PI` work as in any JavaScript, and `Math.lerp(0, 10, 0.5)`, `Math.clamp`, `Math.normalizeVector3` and `Math.combineRotators` are the engine's. Where JavaScript already has a member of the same name (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `sign`, `sqrt`, `exp`), `Math` keeps JavaScript's; the engine's version is under `Engine.Math`. They differ where the engine keeps math in numbers: `Math.sqrt(-4)` is `NaN`, and `Engine.Math.sqrt(-4)` is 0.
@@ -363,8 +423,8 @@ Some nodes have no function, because code already has a way to do it or because 
 
 - Flow control and events (**Branch**, loops, **Sequence**, **Select**, **Gate**, **Event** nodes): use `if`, `switch`, loops, `await` and the class's methods; for the input events, `Engine.Input`'s bindings.
 - Variables, function calls, **Make** and **Break** of plain values, and **Execute Script**: use fields, method calls, object literals and code.
-- Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes, **Math Expression** and the Save Game field nodes, and nodes that write a variable passed by reference, such as the seeded **Random** nodes.
-- Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), Animation Graph nodes, editor-only nodes and nodes that extensions add.
+- Nodes set up in the node's details rather than its pins, such as a Structure's or an Enum's nodes and **Math Expression**, and nodes that write a variable passed by reference, such as the seeded **Random** nodes. The Save Game field nodes are functions that take the field's name instead ([Save games in code](#save-games-in-code)).
+- Event Dispatcher nodes, Global Event nodes (use `Engine.GlobalEvents`, above), the input events (use `Engine.Input`'s bindings, above), Animation Graph nodes, editor-only nodes and nodes that extensions add.
 
 If your source declares its own `Engine` or `Math` at the top level, the code uses yours.
 

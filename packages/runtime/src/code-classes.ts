@@ -6,6 +6,7 @@ import { advanceTickInterval, clearTickInterval, tickIntervalPhase, type TickInt
 import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { createCodeApiScope, type CodeApiCall, type CodeApiScope } from "./code-api";
+import { EventDelegate } from "./script-dispatchers";
 import { NOT_A_MEMBER } from "./code-object-members";
 
 /**
@@ -108,6 +109,13 @@ export class CodeClassTable {
   private asyncContexts = new WeakMap<object, ScriptContext[]>();
   /** The object an instance is being constructed for, which the base constructor binds. */
   private constructing: Constructing | null = null;
+  /** What each instance's base constructor bound: its object (`this.self`) and its class's name. */
+  private readonly bindings = new WeakMap<object, Constructing>();
+  /** The delegate of each function code passed for an Event, per instance (`delegate`); dropped by a reload. */
+  private delegates = new WeakMap<object, WeakMap<object, EventDelegate>>();
+  /** Counts reloads: a delegate made before the last one no longer runs (`CodeDelegateTarget.live`). */
+  private generation = 0;
+  private nextDelegate = 1;
   private readonly host: CodeClassHost;
   /** The node API's view of the calls in progress (`code-api.ts`), passed to every `__define`. */
   private readonly api = createCodeApiScope({
@@ -121,6 +129,7 @@ export class CodeClassTable {
       if (!self || !this.host.bindGlobalEvent) return null;
       return this.host.bindGlobalEvent(self, guid, (args, ctx) => this.run(ctx, call.instance, () => handler(args)));
     },
+    delegate: (call, fn, label) => this.delegate(call, fn, label),
     bindInput: (call, listener) => {
       const self = call.ctx.self;
       if (!self || !this.host.bindInput) return null;
@@ -158,6 +167,9 @@ export class CodeClassTable {
       });
     }
     this.entries = entries;
+    // Functions passed as events belong to the classes this replaces: their timers end (`EventDelegate.live`).
+    this.generation++;
+    this.delegates = new WeakMap();
     this.engineMemberNames = new Set(list.flatMap(({ script }) => script.code?.engineMembers ?? []));
     this.classes = new Map();
     this.instances = new WeakMap();
@@ -316,6 +328,32 @@ export class CodeClassTable {
     const fn = instance.tick;
     if (typeof fn !== "function") return undefined;
     return this.run(ctx, instance, () => (fn as (delta: number) => unknown).call(instance, deltaSeconds));
+  }
+
+  /**
+   * `CodeApiScope.delegate`: the delegate running `fn` later on `call`'s object, as a call on its instance (`this` that
+   * instance, so a method passed as `this.fire` keeps it). One per function and instance, so the same function is the
+   * same event (a timer set again for it restarts). A call with no object (a Debug Command, a Function Library) cannot
+   * pass one.
+   */
+  private delegate(call: CodeApiCall, fn: (...values: unknown[]) => unknown, label: string): EventDelegate {
+    const self = call.ctx.self;
+    if (!self) {
+      const className = this.bindings.get(call.instance)?.className ?? "this class";
+      throw new Error(`${label}: only a class with an object can pass a function as an Event, and ${className} has none.`);
+    }
+    const instance = call.instance;
+    let byFunction = this.delegates.get(instance);
+    if (!byFunction) this.delegates.set(instance, byFunction = new WeakMap());
+    const existing = byFunction.get(fn);
+    if (existing && existing.object === self) return existing;
+    const generation = this.generation;
+    const created = new EventDelegate(self, `code:${this.nextDelegate++}`, "code", [], {
+      run: (values, ctx) => this.run(ctx, instance, () => fn.apply(instance, [...values])),
+      live: () => this.generation === generation,
+    });
+    byFunction.set(fn, created);
+    return created;
   }
 
   private run(ctx: ScriptContext, instance: object, call: () => unknown): unknown {
@@ -515,7 +553,7 @@ export class CodeClassTable {
       constructing: () => this.constructing,
       contextFor: (instance: object, className: string) => this.contextFor(instance, className),
     };
-    const instances = new WeakMap<object, Constructing>();
+    const instances = this.bindings;
     class HapticCodeObject {
       constructor() {
         const binding = table.constructing();

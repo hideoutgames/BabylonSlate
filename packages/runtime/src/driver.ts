@@ -964,6 +964,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Render-side clocks (particles) follow the dilation the simulation steps with, and stand still while the game is paused. */
   /** A due timer runs its event or function on the delegate's object, in this step's frame. */
   private fireTimer(delegate: EventDelegate): void {
+    if (delegate.kind === "code") {
+      this.scriptHost.invokeCodeDelegate(delegate, [], this.world.clock.dt, this.world.clock.tickIndex);
+      return;
+    }
     const context = this.scriptHost.createContext(delegate.object, this.world.clock.dt, this.world.clock.tickIndex);
     if (delegate.kind === "function") void context.invokeFunction(delegate.object, delegate.name, {});
     else context.invokeCustomEvent(delegate.object, delegate.name, {});
