@@ -85,7 +85,7 @@ A Function Library holds functions that every Class graph in the project can cal
 2. Add functions as usual. A library has only **Functions** and **Local Variables**: no variables, events or interfaces.
 3. In any other graph, open **Add Node** and choose the function's name.
 
-When you change a library function's inputs or outputs, or make it Pure, its Call nodes in other Classes change with it. Wires to pins that no longer exist are removed, and values you typed into the remaining inputs are kept. Renaming the function renames its Calls too. If you delete it, its Calls keep their pins and **Compiler Results** reports each one, such as **Heal: the function Heal no longer exists on Base. Choose another function or delete the node.**
+When you change a library function's inputs or outputs, or make it Pure, its Call nodes in other Classes change with it. Wires to pins that no longer exist are removed, and values you typed into the remaining inputs are kept. Renaming the function renames its Calls too. If you delete it, its Calls keep their pins and **Compiler Results** reports each one, such as **Base no longer has the function Heal. Choose another function or delete the node.**
 
 An **EditorFunctionLibrary** works the same way, but its functions can be called only from editor tools. See [Editor Scripting](editor-scripting.md).
 

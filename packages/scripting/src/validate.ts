@@ -686,7 +686,7 @@ function validateComponentAndInheritedBindings(
         out.push(
           diagnostic({
             code: "event.missing_inherited",
-            message: `${formatEventTitle(name, "Inherited")} overrides a custom event no parent Class has any more. Delete it, or add a custom event of your own`,
+            message: `No parent Class has the custom event ${name} any more. Delete this override, or add a custom event of your own`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -701,7 +701,7 @@ function validateComponentAndInheritedBindings(
         out.push(
           diagnostic({
             code: "member.missing_event",
-            message: `Call ${name} Parent: no parent Class has the custom event ${name} any more. Delete the node`,
+            message: `No parent Class has the custom event ${name} any more. Delete the node`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -840,10 +840,12 @@ function validateMemberBindings(
 
   const classLabel = (classId: string | undefined) =>
     classId ? (ctx.classDisplayName?.(classId) ?? classId) : "this Class";
-  const missing = (node: GraphNode, code: string, noun: string, name: string, bound: string | undefined, title = name) =>
+  // A message names the member and its Class, never the node: its node's title only repeats the member's name, and
+  // the diagnostic opens the node. The first sentence is the cause, which callers that quote a diagnostic carry.
+  const missing = (node: GraphNode, code: string, noun: string, name: string, bound: string | undefined) =>
     diagnostic({
       code,
-      message: `${stringProp(node.properties, "title") ?? title}: the ${noun} ${name} no longer exists on ${classLabel(bound)}. Choose another ${noun} or delete the node`,
+      message: `${classLabel(bound)} no longer has the ${noun} ${name}. Choose another ${noun} or delete the node`,
       assetGuid: ctx.assetGuid,
       graphId: graph.id,
       nodeId: node.id,
@@ -862,9 +864,8 @@ function validateMemberBindings(
         ? members.find((member) => member.kind === "variable" && member.id === variableId)
         : undefined;
       if (!found) {
-        const access = node.typeId === "variables.set" ? "Set" : node.typeId === "variables.getValidated" ? "Validated Get" : "Get";
         out.push(variableName
-          ? missing(node, "member.missing_variable", "variable", variableName, stringProp(node.properties, "classId") ?? ctx.classId, `${access} ${variableName}`)
+          ? missing(node, "member.missing_variable", "variable", variableName, stringProp(node.properties, "classId") ?? ctx.classId)
           : diagnostic({
             code: "member.missing_variable",
             message: "This node's variable no longer exists. Choose a variable or delete the node.",
@@ -907,7 +908,7 @@ function validateMemberBindings(
       const name = eventBindingName(stringProp(node.properties, "name")) ?? "Custom";
       const bound = stringProp(node.properties, "classId") ?? ctx.classId;
       if (!referencedMember(node, "event", name, bound, members, ctx)) {
-        out.push(missing(node, "member.missing_event", "custom event", name, bound, `Call ${name}`));
+        out.push(missing(node, "member.missing_event", "custom event", name, bound));
       }
       continue;
     }
@@ -1049,7 +1050,7 @@ function validateCreateEvent(
       diagnostic({
         code: "delegate.missing_member",
         message: memberName
-          ? `Create Event: the ${kind === "function" ? "function" : "custom event"} ${memberName} no longer exists on ${classId ? (ctx.classDisplayName?.(classId) ?? classId) : "this Class"}. Choose another one`
+          ? `${classId ? (ctx.classDisplayName?.(classId) ?? classId) : "This Class"} no longer has the ${kind === "function" ? "function" : "custom event"} ${memberName}. Choose another one on Create Event`
           : "Create Event has no function or event chosen",
         ...at,
       }),

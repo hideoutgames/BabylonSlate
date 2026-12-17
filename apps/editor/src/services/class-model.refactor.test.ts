@@ -149,17 +149,17 @@ describe("Class member references by id", () => {
     for (const id of [HEALTH.id, HEAL.id, HIT_ID, DAMAGED.id]) base = removeClassMember(base, id, { classId: "Base" });
     const docs = [{ ...baseDoc(), graph: base }, childDoc(), watcherDoc()];
     expect(errors(validateDoc(docs[1]!, docs)).sort()).toEqual([
-      "event.missing_inherited: Event Hit (Inherited) overrides a custom event no parent Class has any more. Delete it, or add a custom event of your own",
-      "member.missing_dispatcher: Bind Event To On Damaged: the Event Dispatcher On Damaged no longer exists on Base. Choose another Event Dispatcher or delete the node",
-      "member.missing_event: Call Hit Parent: no parent Class has the custom event Hit any more. Delete the node",
-      "member.missing_event: Call Hit: the custom event Hit no longer exists on Base. Choose another custom event or delete the node",
-      "member.missing_function: Heal: the function Heal no longer exists on Base. Choose another function or delete the node",
-      "member.missing_variable: Get Health: the variable Health no longer exists on Base. Choose another variable or delete the node",
+      "event.missing_inherited: No parent Class has the custom event Hit any more. Delete this override, or add a custom event of your own",
+      "member.missing_dispatcher: Base no longer has the Event Dispatcher On Damaged. Choose another Event Dispatcher or delete the node",
+      "member.missing_event: Base no longer has the custom event Hit. Choose another custom event or delete the node",
+      "member.missing_event: No parent Class has the custom event Hit any more. Delete the node",
+      "member.missing_function: Base no longer has the function Heal. Choose another function or delete the node",
+      "member.missing_variable: Base no longer has the variable Health. Choose another variable or delete the node",
     ]);
     expect(errors(validateDoc(docs[2]!, docs)).sort()).toEqual([
-      "member.missing_dispatcher: Bind Event To On Damaged: the Event Dispatcher On Damaged no longer exists on Base. Choose another Event Dispatcher or delete the node",
-      "member.missing_variable: Get Health: the variable Health no longer exists on Base. Choose another variable or delete the node",
-      "member.missing_variable: Set Health: the variable Health no longer exists on Base. Choose another variable or delete the node",
+      "member.missing_dispatcher: Base no longer has the Event Dispatcher On Damaged. Choose another Event Dispatcher or delete the node",
+      "member.missing_variable: Base no longer has the variable Health. Choose another variable or delete the node",
+      "member.missing_variable: Base no longer has the variable Health. Choose another variable or delete the node",
     ]);
   });
 
@@ -176,8 +176,9 @@ describe("Class member references by id", () => {
       exec(watcher.graph.nodes.find((entry) => entry.id === "w-set")!, validated), exec(validated, sayRead, "isValid"),
     ];
     const base = { ...baseDoc(), graph: removeClassMember(baseDoc().graph, HEALTH.id, { classId: "Base" }) };
-    expect(errors(validateDoc(watcher, [base, childDoc(), watcher])).filter((line) => line.startsWith("member.missing_variable")))
-      .toContain("member.missing_variable: Validated Get Health: the variable Health no longer exists on Base. Choose another variable or delete the node");
+    const missing = validateDoc(watcher, [base, childDoc(), watcher]).filter((entry) => entry.code === "member.missing_variable");
+    expect(missing.map((entry) => [entry.nodeId, entry.message])).toContainEqual(
+      ["w-get", "Base no longer has the variable Health. Choose another variable or delete the node"]);
   });
 
   it("rename Base to Hero: Call Parent Event and the inherited event override still run the parent", async () => {

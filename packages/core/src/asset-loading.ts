@@ -43,7 +43,7 @@ export function assetLoadStateName(state: RuntimeAssetLoadState | undefined): As
 export interface RuntimeAssetLoadSource {
   /** The cause's own diagnostic code (`member.missing_function`, `play.missing_asset`). */
   code: string;
-  /** The cause in the user's terms, naming its asset: `Class "Widget" does not compile. Function "Go" is not declared.` */
+  /** The cause in the user's terms, naming its asset: `Class "Widget" does not compile. Widget no longer has the function Go.` */
   message: string;
   /** The asset, by guid or path, as session diagnostics name it. */
   assetGuid: string;

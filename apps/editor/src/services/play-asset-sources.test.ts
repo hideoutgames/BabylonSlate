@@ -480,22 +480,23 @@ describe("Play source ownership", () => {
 
     it("fails an on-demand acquisition whose closure does not compile with every error at its node, naming what was asked for", async () => {
       const { host, loading } = await startupFixture([
-        { path: "assets/script.hasset", message: 'Function "Trigger Appear" is not declared', nodeId: "call-appear" },
-        { path: "assets/script.hasset", message: 'Variable "Speed" is not declared.', nodeId: "get-speed" },
+        { path: "assets/script.hasset", message: "script no longer has the function Trigger Appear. Choose another function or delete the node", nodeId: "call-appear" },
+        { path: "assets/script.hasset", message: "script no longer has the variable Speed. Choose another variable or delete the node.", nodeId: "get-speed" },
       ]);
       const failure = await acquirePlayAssetSources(host, ["scene"], { consumer: "rt-1", signal: new AbortController().signal })
         .catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(PlayAssetPreparationError);
-      const reason = 'Class "script" does not compile. Function "Trigger Appear" is not declared. 1 more compile error.';
+      // Each error carries its cause only; its advice stays with the node it opens.
+      const reason = 'Class "script" does not compile. script no longer has the function Trigger Appear. 1 more compile error.';
       expect(failure).toMatchObject({
         message: `Asset preparation for rt-1 failed: ${reason}`,
         assets: 'Scene "scene"',
         reason,
         diagnostics: [
           { code: "graph.invalid", assetGuid: "assets/script.hasset", graphId: "assets/script.hasset", nodeId: "call-appear",
-            message: 'Class "script" does not compile. Function "Trigger Appear" is not declared.' },
+            message: 'Class "script" does not compile. script no longer has the function Trigger Appear.' },
           { code: "graph.invalid", assetGuid: "assets/script.hasset", graphId: "assets/script.hasset", nodeId: "get-speed",
-            message: 'Class "script" does not compile. Variable "Speed" is not declared.' },
+            message: 'Class "script" does not compile. script no longer has the variable Speed.' },
         ],
       });
       loading.trim({ force: true });
