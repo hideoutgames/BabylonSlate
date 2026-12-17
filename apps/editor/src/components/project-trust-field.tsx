@@ -15,7 +15,7 @@ export function ProjectTrustField({ id, held = [], className = "settings-field" 
   return (
     <Field orientation="horizontal" className={className} data-testid={`${id}-field`}>
       <FieldContent>
-        <LabelHint hint="Lets this project's Extensions, Editor Utilities and Execute Script run code on this computer.">
+        <LabelHint hint="Lets this project's code run with the editor's own access; turning it off does not remove extensions already copied into Engine Extensions.">
           <FieldLabel htmlFor={id}>Trust This Project</FieldLabel>
         </LabelHint>
         {!trusted && held.length > 0 ? <FieldDescription>Not running: {held.join(", ")}</FieldDescription> : null}
