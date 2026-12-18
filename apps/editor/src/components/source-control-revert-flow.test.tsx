@@ -177,8 +177,8 @@ describe("Revert Project Settings", () => {
     });
     const onDone = vi.fn();
     render(<SourceControlRevertFlow request={{ path: PROJECT_FILE, name: "Project Settings", ref: { kind: "head" } }} onDone={onDone} />);
-    // The project reloads, so every unsaved document counts, Project Settings included.
-    const unsaved = screen.getByTestId("source-control-revert-unsaved");
+    // The project reloads, so every unsaved document counts, Project Settings included; asked once the version is read.
+    const unsaved = await screen.findByTestId("source-control-revert-unsaved");
     expect(unsaved.textContent).toContain("Forest");
     expect(unsaved.textContent).toContain("Project Settings");
     expect(unsaved.textContent).toContain("the project reloads afterwards");
@@ -207,7 +207,19 @@ describe("Revert Project Settings", () => {
     await service.refreshStatus();
     state.dirty = [dirtyForest];
     const before = await storage.readText(PROJECT_FILE);
+    // Hold the version's read open: until it is known, nothing may offer to save or discard.
+    const read = service.readFileAt.bind(service);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    vi.spyOn(service, "readFileAt").mockImplementation(async (path, commit) => {
+      await gate;
+      return read(path, commit);
+    });
     render(<SourceControlRevertFlow request={{ path: PROJECT_FILE, name: "Project Settings", ref: { kind: "head" } }} onDone={() => {}} />);
+    await act(async () => {});
+    expect(screen.queryByTestId("source-control-revert-unsaved")).toBeNull();
+    expect(screen.queryByTestId("source-control-revert-confirm")).toBeNull();
+    await act(async () => open());
     const blocked = await screen.findByTestId("source-control-revert-blocked");
     expect(blocked.textContent).toContain("set Source Control to Off, so reverting to them would stop Haptic's Git in this folder.");
     expect(screen.queryByTestId("source-control-revert-unsaved")).toBeNull();

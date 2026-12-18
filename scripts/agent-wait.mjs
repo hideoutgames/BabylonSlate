@@ -327,6 +327,15 @@ export async function runAgentWait(options, context = {}) {
         throw new Error(
           "Select an existing package script other than agent:wait.",
         );
+      // `pnpm test` with nothing selected runs the whole unit suite, which agents must not start by accident
+      // (a file-list variable that expanded to nothing). The full suite stays `pnpm test` itself.
+      if (
+        options.script === "test" &&
+        !(options.args ?? []).some((arg) => !arg.startsWith("-"))
+      )
+        throw new Error(
+          "No test files given: pass explicit paths; an empty list would run the whole suite.",
+        );
       const entry = env.npm_execpath;
       if (!entry || /\.(cmd|bat|ps1)$/i.test(entry))
         throw new Error(
