@@ -8,6 +8,8 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setText2DAppear",
   "setText2DLetterPoses",
   "setOverlayVisualStyle",
+  "setSpriteLook",
+  "setTilemapCells",
   "setBackgroundBlur",
   "setRenderTransforms",
   "setOverlayPaintOrder",

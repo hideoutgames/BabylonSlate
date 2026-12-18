@@ -1,6 +1,6 @@
 import { timelineClipControl, timelineProxyControl } from "./timeline-runtime";
 import type { CommandMessage } from "@haptic/bridge";
-import { createDefaultSceneSettings, DEFAULT_GAME_ENVIRONMENT } from "@haptic/core";
+import { createDefaultSceneSettings, DEFAULT_GAME_ENVIRONMENT, resolvePixelsPerUnit } from "@haptic/core";
 import type { Actor, ClassRegistry, EngineObject } from "@haptic/object-model";
 import { RuntimeAssetCatalog, unpackagedAssetQueryMessage } from "./asset-catalog";
 import { createAudioHostBindings } from "./audio-particle-emitter";
@@ -31,6 +31,9 @@ import { createScenePostProcessHostBindings } from "./scene-post-process";
 import { createSceneStreamHostBindings } from "./scene-streams";
 import { ScriptHost } from "./script-host";
 import { ticksWhilePaused } from "./runtime-game-pause";
+import { setTiles } from "@haptic/assets";
+import { componentAssetGuid } from "./physics-preparation";
+import { componentTilemap, setTilemapCellsCopy } from "./runtime-tilemap-cells";
 
 export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverOptions, registry: ClassRegistry): ScriptHost {
   const projectName = options.project?.name ?? "";
@@ -96,6 +99,31 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     createObject: (classId, values) => rt.createScriptedObject(classId, values),
     collectGarbage: () => rt.objectLifetime.request(),
     notePoseJump: (actor) => rt.snapshots.notePoseJump(actor),
+    tilemapCells: {
+      read: (component) => {
+        const map = componentTilemap(component, componentAssetGuid(component), rt.physics.installedTilemaps);
+        if (!map) return null;
+        // A Scene Layer's world draws one design pixel per unit, as its tiles and colliders do.
+        const unit = component.owner?.sceneLayerId ? 1 : resolvePixelsPerUnit(rt.physics.pixelsPerUnit);
+        return { map, tileWidth: map.tileWidth / unit, tileHeight: map.tileHeight / unit, tilesets: rt.physics.installedTilesets };
+      },
+      write: (component, layerId, x, y, gid) => {
+        const owner = component.owner;
+        const assetGuid = componentAssetGuid(component);
+        const base = componentTilemap(component, assetGuid, rt.physics.installedTilemaps);
+        if (!owner || !assetGuid || !base) return;
+        const next = setTiles(base, layerId, [{ x, y, id: gid }]);
+        if (next === base) return;
+        setTilemapCellsCopy(component, next);
+        const slotId = rt.renderSlots.recordedSlot(owner);
+        if (slotId !== undefined) {
+          rt.emit({ type: "setTilemapCells", slotId, componentId: component.guid, assetGuid, writes: [{ layerId, x, y, gid }] });
+          // Its 2D light shadows follow its cells.
+          rt.renderEmitter.emitActorOccluders2D(owner, slotId);
+        }
+        rt.physics.forActor(owner)?.applyComponent(component);
+      },
+    },
     physicsWorldKindOf: (actor) => (actor.sceneLayerId ? "2d" : rt.physics.kind),
     ...createActorHostBindings({
       world: () => rt.world,

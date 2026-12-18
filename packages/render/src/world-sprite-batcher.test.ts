@@ -20,9 +20,11 @@ import { createPrimitiveMesh } from "./scene-component-mesh";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { MATERIAL_TEXTURE_SAMPLING, ResourceCache } from "./resource-cache";
 import { authoredShadowParticipation } from "./shadow-mesh-policy";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import {
   applyAssignMaterial,
   applyAssignMesh,
+  applySpriteLookCommand,
   applySnapshotToScene,
   createSnapshotSceneBinding,
   disposeSnapshotBinding,
@@ -41,6 +43,7 @@ import {
 } from "./sprite-batch-block";
 import { createSpriteBounds } from "./sprite-batch-handle";
 import { unlitBinding } from "./unlit-material-blocks";
+import { spriteTintOf } from "./sprite-tint";
 import {
   REBASE_DISTANCE,
   batchedSpriteOf,
@@ -793,5 +796,72 @@ describe("WorldSpriteBatcher", () => {
     const texelBuf = active[0]!._userThinInstanceBuffersStorage!.data[SPRITE_BATCH_TEXEL_KIND] as Float32Array;
     expect([texelBuf[0], texelBuf[1], texelBuf[2], texelBuf[3]]).toEqual([-16, -16, 0, 0]);
     expect([texelBuf[4], texelBuf[5], texelBuf[6], texelBuf[7]]).toEqual([-32, -32, 16, 0]);
+  });
+
+  describe("a Sprite component's Tint, Flip X and Flip Y", () => {
+    /** One instance's row of a batch buffer. */
+    const row = (mesh: Mesh, kind: string, slot: number) =>
+      Array.from((mesh._userThinInstanceBuffersStorage!.data[kind] as Float32Array).slice(slot * 4, slot * 4 + 4)).map((value) => Math.round(value * 1000) / 1000);
+    const white = { tint: [1, 1, 1, 1] as [number, number, number, number], flipX: false, flipY: false };
+
+    it("writes the same rows at white and unflipped as a sprite with no look, so default draws are unchanged", () => {
+      assignSprite(scene, binding, 0, "sprite-b");
+      assignSprite(scene, binding, 1, "sprite-b", { primaryComponentId: "sprite", spriteLook: white });
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1 }]));
+      findWorldSpriteBatcher(scene)!.flush();
+      const [batch] = drawingBatches(scene);
+      expect(batch!.thinInstanceCount).toBe(2);
+      for (const kind of [SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_UV_RECT_KIND, SPRITE_BATCH_SIZE_PIVOT_KIND]) {
+        expect(row(batch!, kind, 1)).toEqual(row(batch!, kind, 0));
+      }
+      expect(row(batch!, SPRITE_BATCH_FINISH_KIND, 0)).toEqual([1, 0, 0, 0]);
+      expect(row(batch!, SPRITE_BATCH_UV_RECT_KIND, 0)).toEqual([0, 1, 1, -1]);
+      expect(row(batch!, SPRITE_BATCH_SIZE_PIVOT_KIND, 0)).toEqual([0.64, 1.28, 0.5, 1]);
+    });
+
+    it("tints and mirrors a batched sprite per instance, in the same batch as an untinted one", () => {
+      assignSprite(scene, binding, 0, "sprite-b");
+      assignSprite(scene, binding, 1, "sprite-b", { primaryComponentId: "sprite", spriteLook: { tint: [0.25, 0.5, 1, 1], flipX: true, flipY: true } });
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }, { slotId: 1 }]));
+      findWorldSpriteBatcher(scene)!.flush();
+      const [batch] = drawingBatches(scene);
+      expect(batch!.thinInstanceCount).toBe(2);
+      const slot = batchedSpriteOf(binding.meshes.get(1)!)!.primary.slot;
+      // Alpha in x; what the Tint takes from red, green and blue in yzw.
+      expect(row(batch!, SPRITE_BATCH_FINISH_KIND, slot)).toEqual([1, 0.75, 0.5, 0]);
+      // Mirrored about the pivot: U and V run backwards, and the pivot (0.5, 1) becomes (0.5, 0).
+      expect(row(batch!, SPRITE_BATCH_UV_RECT_KIND, slot)).toEqual([1, 0, -1, 1]);
+      expect(row(batch!, SPRITE_BATCH_SIZE_PIVOT_KIND, slot)).toEqual([0.64, 1.28, 0.5, 0]);
+    });
+
+    it("applies a look sent in Play without a rebuild, and draws a translucent Tint alone and blended", () => {
+      assignSprite(scene, binding, 0, "sprite-b", { primaryComponentId: "sprite" });
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+      const root = binding.meshes.get(0)!;
+      applySpriteLookCommand(binding, { type: "setSpriteLook", slotId: 0, componentId: "sprite", look: { tint: [1, 0, 0, 0.5], flipX: false, flipY: false } });
+      findWorldSpriteBatcher(scene)!.flush();
+      expect(binding.meshes.get(0)).toBe(root);
+      const handle = batchedSpriteOf(root)!;
+      const batch = handle.primary.batch!.mesh;
+      expect(batch.material!.needAlphaBlendingForMesh(batch)).toBe(true);
+      expect(row(batch, SPRITE_BATCH_FINISH_KIND, handle.primary.slot)).toEqual([0.5, 0, 1, 1]);
+    });
+
+    it("mirrors a standalone quad's UVs and corners about its pivot and tints it, and an ejected sprite keeps its look", () => {
+      assignSprite(scene, binding, 0, "sprite-b", { primaryComponentId: "sprite", spriteLook: { tint: [0.5, 0.5, 0.5, 1], flipX: true, flipY: false } });
+      applySnapshotToScene(scene, binding, makeSnapshot(1, [{ slotId: 0 }]));
+      const root = binding.meshes.get(0)! as Mesh;
+      ejectBatchedSprite(root);
+      expect(isSpriteQuad(root)).toBe(true);
+      // Corner order bottom-left, bottom-right, top-right, top-left: U runs from 1 to 0.
+      expect(Array.from(root.getVerticesData(VertexBuffer.UVKind)!)).toEqual([1, 1, 0, 1, 0, 0, 1, 0]);
+      const xs = Array.from(root.getVerticesData(VertexBuffer.PositionKind)!).filter((_, index) => index % 3 === 0).map((x) => Math.round(x * 1000) / 1000);
+      expect(xs).toEqual([-0.32, 0.32, 0.32, -0.32]);
+      expect(spriteTintOf(root)).toEqual([0.5, 0.5, 0.5, 1]);
+      // Back to white and unflipped: the image's own UVs, and no Tint.
+      applySpriteLookCommand(binding, { type: "setSpriteLook", slotId: 0, componentId: "sprite", look: white });
+      expect(Array.from(root.getVerticesData(VertexBuffer.UVKind)!)).toEqual([0, 1, 1, 1, 1, 0, 0, 0]);
+      expect(spriteTintOf(root)).toEqual([1, 1, 1, 1]);
+    });
   });
 });

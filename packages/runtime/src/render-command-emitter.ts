@@ -5,6 +5,9 @@ import {
   light2DBindings,
   LIGHT_2D_CLASS_ID,
   parseSurfaceShadingMode,
+  isDefaultSpriteLook,
+  parseSpriteLook,
+  type SpriteLook,
   deformerBindings,
   DEFORMER_PROPERTY_KEYS,
   fogVolumeBindings,
@@ -407,7 +410,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
           : {}),
         ...(supportsOverlayVisualStyle(primary.classId) ? { overlayStyle: parseOverlayVisualStyle(Object.fromEntries(primary.variables)) } : {}),
         ...(meshKind === "sprite" || meshKind === "tilemap"
-          ? { ...playSortingOf(primary), ...playShadingOf(primary) }
+          ? { ...playSortingOf(primary), ...playShadingOf(primary), ...playSpriteLookOf(primary) }
           : {}),
         ...(actor.sceneLayerId
           ? {
@@ -761,6 +764,18 @@ function playShadingOf(component: ActorComponent): { shadingMode?: "3d" | "unlit
   return mode === "2d" ? {} : { shadingMode: mode };
 }
 
+/** A Sprite's Tint and flips when they are not white and unflipped (`setSpriteLook` sends later changes). */
+function playSpriteLookOf(component: ActorComponent): { spriteLook?: SpriteLook } {
+  if (component.classId !== "SpriteComponent") return {};
+  const look = spriteLookOfComponent(component);
+  return isDefaultSpriteLook(look) ? {} : { spriteLook: look };
+}
+
+/** A Sprite component's Tint, Flip X and Flip Y as it holds them now. */
+export function spriteLookOfComponent(component: ActorComponent): SpriteLook {
+  return parseSpriteLook({ tint: component.getVariable("tint"), flipX: component.getVariable("flipX"), flipY: component.getVariable("flipY") });
+}
+
 function playMeshKindOf(component: ActorComponent): string | null {
   if (isUIControl2DClass(component.classId)) return "2dcontrol";
   if (isOverlayLayoutClass(component.classId)) return "2dlayout";
@@ -978,7 +993,7 @@ function playMeshPartOf(
       : {}),
     ...(component.classId === "SpriteComponent" ||
     component.classId === "TilemapComponent"
-      ? { ...playSortingOf(component), ...playShadingOf(component) }
+      ? { ...playSortingOf(component), ...playShadingOf(component), ...playSpriteLookOf(component) }
       : {}),
     ...(component.classId === SPRING_ARM_COMPONENT_CLASS_ID
       ? { springArm: springArmAssignPayload(component) }

@@ -9,7 +9,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { isWholeTextureUv, WHOLE_TEXTURE_UV, type TileUv } from "@haptic/assets";
-import { UNITS_PER_METRE, type SurfaceShadingMode } from "@haptic/core";
+import { UNITS_PER_METRE, type SpriteLook, type SurfaceShadingMode } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
@@ -43,7 +43,8 @@ import {
   type BatchedSpriteHandle as BaseBatchedSpriteHandle,
   type SpriteLayerState as BaseSpriteLayerState,
 } from "./sprite-batch-handle";
-import { populateSpriteQuadGeometry } from "./sprite-quad";
+import { populateSpriteQuadGeometry, setSpriteQuadFlip } from "./sprite-quad";
+import { setSpriteTint } from "./sprite-tint";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
 
@@ -207,6 +208,9 @@ interface Layer extends BaseSpriteLayerState<SpriteBatch> {
   /** Its texture was not loaded when placed: placed again once it is (texel grid, atlas cell). */
   awaitingTexture: boolean;
 }
+
+/** White and unflipped: a sprite draws as without a look. */
+const DEFAULT_LOOK: SpriteLook = Object.freeze({ tint: [1, 1, 1, 1], flipX: false, flipY: false }) as SpriteLook;
 
 const batchingEnabledScenes = new WeakSet<Scene>();
 const batchers = new WeakMap<Scene, WorldSpriteBatcher>();
@@ -391,6 +395,12 @@ export class WorldSpriteBatcher {
       u1: 1,
       v1: WHOLE_TEXTURE_UV.v1,
       visibility: isOverlay ? 0 : 1,
+      framePivotX: init.pivotX,
+      framePivotY: init.pivotY,
+      frameU0: 0,
+      frameV0: WHOLE_TEXTURE_UV.v0,
+      frameU1: 1,
+      frameV1: WHOLE_TEXTURE_UV.v1,
       textureGuid: null,
       texture: null,
       batch: null,
@@ -410,42 +420,70 @@ export class WorldSpriteBatcher {
     });
     const primary = layer(false);
     const secondary = layer(true);
+    /** Writes a layer's frame with the look's flips: mirrored about its pivot. */
+    const placeFrame = (target: Layer, width: number, height: number) => {
+      const { flipX, flipY } = handle.look;
+      const pivotX = flipX ? 1 - target.framePivotX : target.framePivotX;
+      const pivotY = flipY ? 1 - target.framePivotY : target.framePivotY;
+      const u0 = flipX ? target.frameU1 : target.frameU0;
+      const u1 = flipX ? target.frameU0 : target.frameU1;
+      const v0 = flipY ? target.frameV1 : target.frameV0;
+      const v1 = flipY ? target.frameV0 : target.frameV1;
+      if (
+        target.width !== width || target.height !== height ||
+        target.pivotX !== pivotX || target.pivotY !== pivotY ||
+        target.u0 !== u0 || target.v0 !== v0 || target.u1 !== u1 || target.v1 !== v1
+      ) {
+        // An empty frame draws nowhere: the layer leaves or joins its batch.
+        if ((target.width > 0 && target.height > 0) !== (width > 0 && height > 0)) this.queuePlacement(handle);
+        target.width = width;
+        target.height = height;
+        target.pivotX = pivotX;
+        target.pivotY = pivotY;
+        target.u0 = u0;
+        target.v0 = v0;
+        target.u1 = u1;
+        target.v1 = v1;
+        this.queueWrite(target, MASK_FRAME);
+      }
+    };
     Object.assign(handle, {
       primary,
       secondary,
+      look: DEFAULT_LOOK,
       updateFrame: (layerName: "primary" | "secondary", frame: Parameters<BaseBatchedSpriteHandle["updateFrame"]>[1]) => {
         if (handle.disposed) return;
         const target = layerName === "primary" ? primary : secondary;
         if (frame.assets) handle.assets = frame.assets;
-        const nextW = Math.max(0, frame.width);
-        const nextH = Math.max(0, frame.height);
-        const u0 = frame.uv ? frame.uv.u0 : 0;
-        const v0 = frame.uv ? frame.uv.v0 : WHOLE_TEXTURE_UV.v0;
-        const u1 = frame.uv ? frame.uv.u1 : 1;
-        const v1 = frame.uv ? frame.uv.v1 : WHOLE_TEXTURE_UV.v1;
         if (target.isOverlay && !target.active) {
           target.active = true;
           this.queuePlacement(handle);
         }
-        if (
-          target.width !== nextW || target.height !== nextH ||
-          target.pivotX !== frame.pivotX || target.pivotY !== frame.pivotY ||
-          target.u0 !== u0 || target.v0 !== v0 || target.u1 !== u1 || target.v1 !== v1
-        ) {
-          // An empty frame draws nowhere: the layer leaves or joins its batch.
-          if ((target.width > 0 && target.height > 0) !== (nextW > 0 && nextH > 0)) this.queuePlacement(handle);
-          target.width = nextW;
-          target.height = nextH;
-          target.pivotX = frame.pivotX;
-          target.pivotY = frame.pivotY;
-          target.u0 = u0;
-          target.v0 = v0;
-          target.u1 = u1;
-          target.v1 = v1;
-          this.queueWrite(target, MASK_FRAME);
-        }
+        target.framePivotX = frame.pivotX;
+        target.framePivotY = frame.pivotY;
+        target.frameU0 = frame.uv ? frame.uv.u0 : 0;
+        target.frameV0 = frame.uv ? frame.uv.v0 : WHOLE_TEXTURE_UV.v0;
+        target.frameU1 = frame.uv ? frame.uv.u1 : 1;
+        target.frameV1 = frame.uv ? frame.uv.v1 : WHOLE_TEXTURE_UV.v1;
+        placeFrame(target, Math.max(0, frame.width), Math.max(0, frame.height));
         if (frame.textureGuid !== undefined) {
           this.bindLayerTexture(handle, target, frame.textureGuid, frame.assets ?? handle.assets);
+        }
+      },
+      setLook: (look: SpriteLook) => {
+        if (handle.disposed) return;
+        const previous = handle.look;
+        const [r, g, b, a] = look.tint;
+        const [pr, pg, pb, pa] = previous.tint;
+        if (previous.flipX === look.flipX && previous.flipY === look.flipY && r === pr && g === pg && b === pb && a === pa) return;
+        handle.look = { tint: [r, g, b, a], flipX: look.flipX, flipY: look.flipY };
+        placeFrame(primary, primary.width, primary.height);
+        placeFrame(secondary, secondary.width, secondary.height);
+        // A translucent Tint draws alone, as a fading layer does (`place`).
+        if ((pa < 1) !== (a < 1)) this.queuePlacement(handle);
+        else {
+          this.queueWrite(primary, MASK_FINISH);
+          this.queueWrite(secondary, MASK_FINISH);
         }
       },
       setLayerVisibility: (layerName: "primary" | "secondary", visibility: number) => {
@@ -533,20 +571,22 @@ export class WorldSpriteBatcher {
   eject(root: Mesh): Mesh | undefined {
     const handle = batchedSpriteOf(root) as Handle | undefined;
     if (!handle || handle.disposed) return undefined;
-    const { primary, shadingMode, visible, assets, renderingGroupId, alphaIndex, sortingGroupId } = handle;
-    const uv: TileUv | null = isWholeTextureUv(primary)
-      ? null
-      : { u0: primary.u0, v0: primary.v0, u1: primary.u1, v1: primary.v1 };
+    const { primary, shadingMode, visible, assets, renderingGroupId, alphaIndex, sortingGroupId, look } = handle;
+    // The frame as given: the standalone quad applies the look's flips itself.
+    const frame = { u0: primary.frameU0, v0: primary.frameV0, u1: primary.frameU1, v1: primary.frameV1 };
+    const uv: TileUv | null = isWholeTextureUv(frame) ? null : frame;
     const textureGuid = primary.textureGuid;
     const visibility = primary.visibility;
     const width = primary.width;
     const height = primary.height;
-    const pivot = { x: primary.pivotX, y: primary.pivotY };
+    const pivot = { x: primary.framePivotX, y: primary.framePivotY };
 
     // Detach from the batcher before populating standalone quad geometry so no double-draw can occur.
     handle.dispose();
 
+    setSpriteQuadFlip(root, look.flipX, look.flipY);
     populateSpriteQuadGeometry(root, width, height, pivot, uv);
+    setSpriteTint(root, look.tint);
     applyAlbedoTexture(root, this.scene, textureGuid, assets, { shadingMode });
     applySpriteVisibility(root, visibility);
     root.renderingGroupId = renderingGroupId;
@@ -771,7 +811,7 @@ export class WorldSpriteBatcher {
     layer.lighting = this.resolveLighting(handle.shadingMode, lit2D);
     layer.mirrored = handle.mirrored;
     layer.receiveShadows = layer.lighting === LIGHTING_3D && handle.receiveShadows;
-    if (layer.visibility < 1) {
+    if (layer.visibility * handle.look.tint[3] < 1) {
       this.placeAlone(layer);
       return;
     }
@@ -1151,10 +1191,12 @@ export class WorldSpriteBatcher {
     }
     if (mask & MASK_FINISH) {
       const finishes = data[KIND_FINISH]!;
-      finishes[offset] = layer.visibility;
-      finishes[offset + 1] = 0;
-      finishes[offset + 2] = 0;
-      finishes[offset + 3] = 0;
+      // Alpha with the Tint's; the Tint's colour as how much it takes away (`UnlitFinishBlock`), so white writes zeros.
+      const tint = layer.owner.look.tint;
+      finishes[offset] = layer.visibility * tint[3];
+      finishes[offset + 1] = 1 - tint[0];
+      finishes[offset + 2] = 1 - tint[1];
+      finishes[offset + 3] = 1 - tint[2];
     }
     if (mask & (1 << KIND_TEXEL)) {
       const texels = data[KIND_TEXEL]!;

@@ -632,6 +632,15 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setCaptureNearClip`](class/set-capture-near-clip.md)`(capture: RenderTargetCapture, nearClip: Float)` | `void` | Sets the near clip distance of a capture actor's camera. Also `this.setCaptureNearClip()` in Code classes of RenderTargetCapture. |
 | [`getCaptureFarClip`](class/get-capture-far-clip.md)`(capture: RenderTargetCapture)` | `Float` | Returns the far clip distance of a capture actor's camera. Also `this.getCaptureFarClip()` in Code classes of RenderTargetCapture. |
 | [`setCaptureFarClip`](class/set-capture-far-clip.md)`(capture: RenderTargetCapture, farClip: Float)` | `void` | Sets the far clip distance of a capture actor's camera. Also `this.setCaptureFarClip()` in Code classes of RenderTargetCapture. |
+| [`setSpriteTint`](class/set-sprite-tint.md)`(target: SpriteComponent, tint?: Color)` | `void` | Sets the colour a Sprite component's image is multiplied by, its Tint. |
+| [`getSpriteTint`](class/get-sprite-tint.md)`(target: SpriteComponent)` | `Color` | Returns the Tint a Sprite component's image is multiplied by. |
+| [`setSpriteFlip`](class/set-sprite-flip.md)`(target: SpriteComponent, flipX?: Bool, flipY?: Bool)` | `void` | Mirrors a Sprite component's image left to right, top to bottom, or both. |
+| [`getSpriteFlip`](class/get-sprite-flip.md)`(target: SpriteComponent)` | `{ flipX: Bool, flipY: Bool }` | Returns whether a Sprite component's image is mirrored left to right and top to bottom. |
+| [`worldToTile`](class/world-to-tile.md)`(target: TilemapComponent, location: Vector3)` | `{ x: Int, y: Int, inBounds: Bool }` | Returns the Tilemap cell under a world location. |
+| [`tileToWorld`](class/tile-to-world.md)`(target: TilemapComponent, x: Int, y: Int)` | `{ location: Vector3, inBounds: Bool }` | Returns the world location of a Tilemap cell's centre. |
+| [`getTile`](class/get-tile.md)`(target: TilemapComponent, layer: String \| undefined, x: Int, y: Int)` | `{ tileset: Asset<Tileset>, tileId: Int, hasTile: Bool }` | Returns the tile on one cell of a Tilemap layer. |
+| [`setTile`](class/set-tile.md)`(target: TilemapComponent, layer: String \| undefined, x: Int, y: Int, tileset: Asset<Tileset>, tileId?: Int)` | `Bool` | Places one tile on a cell of an actor's Tilemap while the game runs. |
+| [`clearTile`](class/clear-tile.md)`(target: TilemapComponent, layer: String \| undefined, x: Int, y: Int)` | `Bool` | Empties one cell of an actor's Tilemap while the game runs. |
 
 ## RichText
 

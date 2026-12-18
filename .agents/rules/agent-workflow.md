@@ -3,6 +3,9 @@
 ## Verification
 
 - Run only targeted local checks: explicit test files or cases that protect the changed behaviour, directly affected consumers when there is a concrete regression risk, and scoped lint and typechecks. Pass that set before opening or updating a PR, drafts included.
+- When a change alters shared output (text formatting, diagnostic wording, a stored shape), grep the tests for the old form and run the files that match.
+- When a change can alter what the editor or the player does in a browser, the targeted set includes the browser specs it touches: the specs for the changed feature and those that grep shows using the changed controls or output. Run them with `pnpm test:e2e <spec>...` before opening the PR. This needs Playwright's Chromium on the machine; installing it is a download, so ask the user first when it is missing.
+- Put related fixes in one larger PR instead of several small ones: every ready PR costs a full Verify run.
 - Do not run unfiltered `pnpm test`, `test:editor-unit`, coverage, all browser tests, `pnpm verify`, `pnpm verify:local` or workspace-wide typechecks unless the user explicitly asks. A PR request, a failing CI job, or a lockfile, infrastructure or exported-API change does not count as asking; reproduce the specific failure or check the affected consumers instead.
 - Check what a command actually runs before using it: a "preflight" or related-test runner can expand to broad checks. Never alter CI or weaken assertions to reduce local work.
 - Prose-only and instruction-only edits need a diff and link review, not application tests or a docs rebuild.
