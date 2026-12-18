@@ -24,8 +24,8 @@ import {
 import {
   colliderBakePart,
   mergeNavBakeMeshes,
+  navMeshGenerateSettings,
   parseNavMeshActorSettings,
-  parseNavMeshSettings,
   solidBlockerMesh,
   staticBlockerBakeParts,
   type NavBakeBounds,
@@ -112,17 +112,19 @@ const BAKE_MAX_Y = 2.5;
 const BAKE_MIN_Y = -0.5;
 
 /**
- * Recast values proven on this barrier layout (`packages/navigation/src/cost-volume.test.ts`): Cell Size and Cell
- * Height in world units, the rest in cells.
+ * Cells and shape settings proven on this barrier layout (`packages/navigation/src/cost-volume.test.ts`), with walkable
+ * limits sized for the guards' Nav Agents. Cell sizes and walkable limits are world units, the shape settings cells.
  */
 const NAV_RECAST = {
   cellSize: m(0.25),
   cellHeight: m(0.25),
+  walkableHeight: m(1.6),
+  walkableClimb: m(0.25),
+  walkableRadius: m(0.45),
   maxEdgeLen: 2,
   maxSimplificationError: 0.3,
   minRegionArea: 2,
   mergeRegionArea: 4,
-  walkableRadius: 0.3,
 };
 
 /** What the sentry's Class graph writes to its tree's Reaction Time key at Begin Play (the Blackboard default is 0.5). */
@@ -369,11 +371,7 @@ export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerate
   parts.push(...staticBlockerBakeParts(scene.actors, "3d", bounds));
   return {
     ...mergeNavBakeMeshes(parts),
-    settings: {
-      ...parseNavMeshSettings(navMesh.properties),
-      tiled: settings.tiled,
-      supportDynamicObstacles: settings.supportDynamicObstacles,
-    },
+    settings: navMeshGenerateSettings(navMesh.properties),
   };
 }
 

@@ -2,6 +2,7 @@ import {
   DEFAULT_NAV_MESH_SETTINGS,
   NAV_UNITS_PER_METRE,
   type NavAgentParams,
+  type NavMeshGenerateSettings,
   type NavMeshSettings,
 } from "./types";
 
@@ -132,6 +133,58 @@ export function parseNavMeshSettings(
     detailSampleMaxError: parsed.detailSampleMaxError,
   };
 }
+
+/** What a NavMesh component bakes with: its settings plus the Generate and Support Dynamic Obstacles choices. */
+export function navMeshGenerateSettings(properties: Record<string, unknown>): NavMeshGenerateSettings {
+  const parsed = parseNavMeshActorSettings(properties);
+  return {
+    ...parseNavMeshSettings(properties),
+    tiled: parsed.tiled,
+    supportDynamicObstacles: parsed.supportDynamicObstacles,
+  };
+}
+
+/** Recast rejects a Walkable Height under three cell heights. */
+export const NAV_MIN_WALKABLE_HEIGHT_CELLS = 3;
+
+/** Keeps a whole number of centimetres from flipping a cell count through float error (0.3 m cells are 30.000000000000004). */
+const CELL_EPSILON = 1e-6;
+
+/** `length` in cells of `cell`, rounded up: never less than the length asked for. */
+function cellsUp(length: number, cell: number): number {
+  return Math.max(0, Math.ceil(length / cell - CELL_EPSILON));
+}
+
+/** `length` in cells of `cell`, rounded down: never more than the length asked for. */
+function cellsDown(length: number, cell: number): number {
+  return Math.max(0, Math.floor(length / cell + CELL_EPSILON));
+}
+
+/**
+ * The Recast config for `settings`, the one conversion every bake uses. Walkable Height and Climb become cell heights
+ * and Walkable Radius cells, rounded as Recast's own sample converts agent sizes: height and radius up, so an agent is
+ * never given less room than it needs, and climb down, so it never steps higher than allowed. Walkable Height is at
+ * least `NAV_MIN_WALKABLE_HEIGHT_CELLS`. The other settings are already in Recast's units and pass through.
+ */
+export function navMeshRecastConfig(settings: NavMeshSettings) {
+  return {
+    cs: settings.cellSize,
+    ch: settings.cellHeight,
+    walkableSlopeAngle: settings.walkableSlopeAngle,
+    walkableHeight: Math.max(NAV_MIN_WALKABLE_HEIGHT_CELLS, cellsUp(settings.walkableHeight, settings.cellHeight)),
+    walkableClimb: cellsDown(settings.walkableClimb, settings.cellHeight),
+    walkableRadius: cellsUp(settings.walkableRadius, settings.cellSize),
+    maxEdgeLen: settings.maxEdgeLen,
+    maxSimplificationError: settings.maxSimplificationError,
+    minRegionArea: settings.minRegionArea,
+    mergeRegionArea: settings.mergeRegionArea,
+    maxVertsPerPoly: settings.maxVertsPerPoly,
+    detailSampleDist: settings.detailSampleDist,
+    detailSampleMaxError: settings.detailSampleMaxError,
+  };
+}
+
+export type NavMeshRecastConfig = ReturnType<typeof navMeshRecastConfig>;
 
 export type NavMeshBlockerProperties = {
   dynamic: boolean;
