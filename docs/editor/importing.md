@@ -27,7 +27,8 @@ On iPhone and iPad the file picker shows every file, including types iOS does no
 
 Pick a `.zip` to import everything in it at once, such as an asset pack you downloaded.
 
-- Haptic makes a folder named after the ZIP in the current folder (`Props.zip` makes **Props**) and keeps the folders inside the ZIP. If a folder of that name exists, the new one is **Props_1**, then **Props_2**, and so on.
+- Haptic makes a folder named after the ZIP in the current folder (`Props.zip` makes **Props**) and keeps the folders inside the ZIP. If a folder of that name exists, the new one is **Props_2**, then **Props_3**, and so on. Folder names follow the same rule as [asset file names](content-browser.md#asset-names), so `Kenney Pack.zip` makes **Kenney_Pack**.
+- Each imported asset shows its file's name and is written under a plain file name made from it, as for [every asset](content-browser.md#asset-names).
 - When everything in the ZIP is inside one folder, as when you compress a folder on a Mac, Haptic leaves that folder out: `Props.zip` holding `Props/Chair/chair.glb` imports as **Props/Chair**, not **Props/Props/Chair**.
 - Models find their companion files by their paths inside the ZIP, so a `.gltf` with its `.bin` and textures, or an `.obj` with its `.mtl` and textures, imports complete.
 - The **Importing** window shows **Unzipping** while it reads the ZIP. **Cancel** removes the new folder and everything in it.

@@ -546,8 +546,8 @@ export function createEmptyLayouts(): ProjectLayouts {
 }
 
 /**
- * An asset's file name without its folders and type suffix, exactly as named (`main`, `Player Sprite`): the
- * asset's name. New Asset, Rename and Save keep the header name equal to it.
+ * An asset's file name without its folders and type suffix (`main`, `Player_Sprite`): the label of a
+ * document whose asset has no display name to give (a trace, a file the index does not hold).
  */
 export function labelFromPath(path: string): string {
   const base =
@@ -564,20 +564,23 @@ export function labelFromPath(path: string): string {
 }
 
 /**
- * A document's ref, labelled with its asset's name as the Content Browser shows it: the file name
- * (`labelFromPath`), which New Asset, Rename and Save keep equal to the header name, with no type
- * suffix and no reformatting. A payload's own `name` never titles the tab. The one exception is a
- * plugin's settings document, whose header name is its Display Name (`content.displayName`).
- * The type is the tab icon's to show.
+ * A document's ref, labelled with its asset's display name as the Content Browser shows it: `name` (the
+ * asset's header name, which New Asset, Rename, Duplicate and Import set from what was typed), else the
+ * file stem (`labelFromPath`). A payload's own `name` never titles the tab. A plugin's settings
+ * document is labelled by its Display Name (`content.displayName`), which Save writes as its header
+ * name. The type is the tab icon's to show.
  */
 export function createDocumentRef(
   kind: AssetDocumentKind,
   path: string,
   content?: unknown,
+  name?: string | null,
 ): DocumentRef {
   const displayName = kind === "plugin-settings" && content && typeof content === "object"
     ? (content as { displayName?: unknown }).displayName
     : undefined;
-  const label = typeof displayName === "string" && displayName.trim() !== "" ? displayName.trim() : labelFromPath(path);
+  const label = typeof displayName === "string" && displayName.trim() !== ""
+    ? displayName.trim()
+    : name?.trim() || labelFromPath(path);
   return { kind, path, label };
 }

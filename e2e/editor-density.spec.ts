@@ -270,8 +270,8 @@ test.describe("Editor density and IA", () => {
     "Delete confirm lists selected folder path and asset name",
     async ({ page }) => {
       await openTestProject(page);
-      await createContentBrowserFolder(page, "qa-folder");
-      const folderTile = page.getByTestId("content-folder-assets/qa-folder");
+      await createContentBrowserFolder(page, "qa_folder");
+      const folderTile = page.getByTestId("content-folder-assets/qa_folder");
       const sceneTile = page.locator(
         '[data-asset-path="assets/main.scene.hasset"]',
       );
@@ -294,7 +294,7 @@ test.describe("Editor density and IA", () => {
       const rows = list.locator("li");
       await expect(rows).toHaveCount(2);
       await expect(rows.nth(0)).toHaveText(
-        /^qa-folder\s*assets\/qa-folder\s*0 Assets$/,
+        /^qa_folder\s*assets\/qa_folder\s*0 Assets$/,
       );
       await expect(rows.nth(1)).toHaveText(
         /^Main\s*assets\/main\.scene\.hasset$/,
@@ -303,7 +303,7 @@ test.describe("Editor density and IA", () => {
     },
   );
 
-  test("New Asset refuses a name that already exists; Duplicate uses stem_N", async ({
+  test("New Asset refuses a name that already exists; Duplicate names the copy after the shown name", async ({
     page,
   }) => {
     await openTestProject(page);
@@ -329,12 +329,13 @@ test.describe("Editor density and IA", () => {
     );
     await sceneTile.click({ button: "right" });
     await page.getByTestId("context-menu-item-duplicate").click();
+    // The minimal project's Scene shows "Main" (its file is main.scene.hasset): the copy is "Main 2" in Main_2.
     await expect(
-      page.locator('[data-asset-path="assets/main_1.scene.hasset"]'),
+      page.locator('[data-asset-path="assets/Main_2.scene.hasset"]'),
     ).toBeVisible();
   });
 
-  test("multi-select Duplicate copies every asset; mixed menu hides Show References", async ({
+  test("multi-select Duplicate copies every asset as Name 2; mixed menu hides Show References", async ({
     page,
   }) => {
     await openTestProject(page);
@@ -365,10 +366,10 @@ test.describe("Editor density and IA", () => {
     ).toHaveCount(0);
     await page.getByTestId("context-menu-item-duplicate").click();
     await expect(
-      page.locator('[data-asset-path="assets/Alpha_1.hasset"]'),
+      page.locator('[data-asset-path="assets/Alpha_2.hasset"]'),
     ).toBeVisible();
     await expect(
-      page.locator('[data-asset-path="assets/Beta_1.hasset"]'),
+      page.locator('[data-asset-path="assets/Beta_2.hasset"]'),
     ).toBeVisible();
 
     await createContentBrowserFolder(page, "fx");

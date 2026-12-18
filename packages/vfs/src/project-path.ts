@@ -1,5 +1,7 @@
-/** The longest file or folder name every host's disk keeps (APFS, NTFS, ext4: 255), in UTF-8 bytes. */
-export const MAX_PROJECT_NAME_BYTES = 255;
+import { MAX_PROJECT_NAME_BYTES } from "@haptic/core";
+
+/** The longest file or folder name every host's disk keeps (APFS, NTFS, ext4: 255), in UTF-8 bytes; the asset file-name rule caps by it. */
+export { MAX_PROJECT_NAME_BYTES };
 /**
  * The longest project path (below the project folder) every adapter accepts, in UTF-8 bytes. The disk's
  * own limit is on the whole path (macOS and iOS: 1,024 bytes), so this leaves room for the project

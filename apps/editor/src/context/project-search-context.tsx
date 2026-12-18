@@ -141,7 +141,7 @@ export function ProjectSearchProvider({ children }: { children: ReactNode }) {
           await openDocument({
             kind: dest.kind,
             path: dest.path,
-            label: labelFromPath(dest.path),
+            label: latestRef.current.assetRegistry?.getByPath(dest.path)?.header.name ?? labelFromPath(dest.path),
           });
         }
         return;
