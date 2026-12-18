@@ -329,7 +329,7 @@ describe("InputResolver", () => {
       key(1, "KeyW", "down"),
       key(1, "KeyD", "down"),
     ]);
-    expect(keyboard.axes2D.Move).toEqual({ x: 1, y: 1 });
+    expect(keyboard.axes2D.Move).toEqual({ x: expect.closeTo(Math.SQRT1_2, 9), y: expect.closeTo(Math.SQRT1_2, 9) });
 
     resolver.resolve([key(1, "KeyW", "up"), key(1, "KeyD", "up")]);
     const stick = resolver.resolve([
@@ -552,6 +552,141 @@ describe("InputResolver", () => {
 
     const idle = resolver.resolve([]);
     expect(idle.cursor).toEqual({ x: 131, y: 51, pressed: false });
+  });
+});
+
+describe("InputResolver input rules", () => {
+  const pad = (tick: number, axes: number[]): RawInputEvent => ({ kind: "gamepad", tick, gamepadIndex: 0, buttons: [], axes });
+  /** Walk on W alone and Sprint on W with `modifier`: two bindings on one key. */
+  const walkAndSprint = (modifier: string): InputMappings => ({
+    actions: [
+      { id: "walk", name: "Walk", bindings: [{ device: "key", code: "KeyW" }] },
+      { id: "sprint", name: "Sprint", bindings: [{ device: "key", code: "KeyW", modifiers: { [modifier]: true } }] },
+    ],
+    axes: [],
+  });
+
+  it.each([
+    ["shift", "ShiftLeft"], ["shift", "ShiftRight"],
+    ["ctrl", "ControlLeft"], ["ctrl", "ControlRight"],
+    ["alt", "AltLeft"], ["alt", "AltRight"],
+    ["meta", "MetaLeft"], ["meta", "MetaRight"],
+  ])("a binding with no modifier yields to one on its key that requires %s while %s is held", (modifier, code) => {
+    const resolver = new InputResolver(walkAndSprint(modifier));
+    const states = (resolved: ReturnType<InputResolver["resolve"]>) => [resolved.actions.Walk, resolved.actions.Sprint];
+    const off = { held: false, pressed: false, released: false };
+    // W alone walks; the modifier switches to Sprint in one tick; releasing it walks again.
+    expect(states(resolver.resolve([key(0, "KeyW", "down")]))).toEqual([{ held: true, pressed: true, released: false }, off]);
+    expect(states(resolver.resolve([key(1, code, "down")])))
+      .toEqual([{ held: false, pressed: false, released: true }, { held: true, pressed: true, released: false }]);
+    expect(states(resolver.resolve([]))).toEqual([off, { held: true, pressed: false, released: false }]);
+    expect(states(resolver.resolve([key(3, code, "up")])))
+      .toEqual([{ held: true, pressed: true, released: false }, { held: false, pressed: false, released: true }]);
+    // The modifier pressed first: only Sprint starts, and Walk never runs.
+    expect(states(resolver.resolve([key(4, "KeyW", "up")]))).toEqual([{ held: false, pressed: false, released: true }, off]);
+    expect(states(resolver.resolve([key(5, code, "down"), key(5, "KeyW", "down")])))
+      .toEqual([off, { held: true, pressed: true, released: false }]);
+    // The key itself is still down, whatever the bindings say.
+    expect(resolver.isKeyDown("KeyW")).toBe(true);
+  });
+
+  it("keeps a binding with no modifier firing while a modifier no other binding on its key uses is held", () => {
+    const resolver = new InputResolver({
+      actions: [...walkAndSprint("shift").actions, { id: "jump", name: "Jump", bindings: [{ device: "key", code: "Space" }] }],
+      axes: [],
+    });
+    const resolved = resolver.resolve([key(0, "ControlLeft", "down"), key(0, "KeyW", "down"), key(0, "ShiftLeft", "down"), key(0, "Space", "down")]);
+    // Shift is used on W, so Walk yields to Sprint; nothing on Space uses Shift or Control.
+    expect([resolved.actions.Walk!.held, resolved.actions.Sprint!.held, resolved.actions.Jump!.held]).toEqual([false, true, true]);
+    // With only Control held, nothing else on W uses it, so Walk runs.
+    expect(resolver.resolve([key(1, "ShiftLeft", "up")]).actions.Walk).toEqual({ held: true, pressed: true, released: false });
+  });
+
+  it("applies across actions and axes, and a binding that requires fewer of the held modifiers yields too", () => {
+    const resolver = new InputResolver({
+      actions: [
+        { id: "dash", name: "Dash", bindings: [{ device: "key", code: "KeyW", modifiers: { shift: true } }] },
+        { id: "roll", name: "Roll", bindings: [{ device: "key", code: "KeyW", modifiers: { shift: true, ctrl: true } }] },
+      ],
+      axes: [{ id: "throttle", name: "Throttle", kind: "1d", bindings: [{ device: "key", code: "KeyW", digitalValue: 1 }] }],
+    });
+    const read = (resolved: ReturnType<InputResolver["resolve"]>) =>
+      [resolved.axes.Throttle, resolved.actions.Dash!.held, resolved.actions.Roll!.held];
+    expect(read(resolver.resolve([key(0, "KeyW", "down")]))).toEqual([1, false, false]);
+    expect(read(resolver.resolve([key(1, "ShiftLeft", "down")]))).toEqual([0, true, false]);
+    expect(read(resolver.resolve([key(2, "ControlRight", "down")]))).toEqual([0, false, true]);
+    // Control alone is still a modifier Roll uses on W, so Throttle waits until it is released too.
+    expect(read(resolver.resolve([key(3, "ShiftLeft", "up")]))).toEqual([0, false, false]);
+    expect(read(resolver.resolve([key(4, "ControlRight", "up")]))).toEqual([1, false, false]);
+  });
+
+  it("follows bindings added and removed while the game runs", () => {
+    const resolver = new InputResolver({
+      actions: [
+        { id: "walk", name: "Walk", bindings: [{ device: "key", code: "KeyW" }] },
+        { id: "sprint", name: "Sprint", bindings: [] },
+      ],
+      axes: [],
+    });
+    expect(resolver.resolve([key(0, "ShiftLeft", "down"), key(0, "KeyW", "down")]).actions.Walk!.held).toBe(true);
+    expect(resolver.bindings.addInputActionBinding({ Name: "Sprint", Asset: "sprint" }, "KeyW", { Shift: true })).toBe(true);
+    const added = resolver.resolve([]);
+    expect([added.actions.Walk, added.actions.Sprint]).toEqual([
+      { held: false, pressed: false, released: true }, { held: true, pressed: true, released: false },
+    ]);
+    expect(resolver.bindings.removeInputActionBinding({ Name: "Sprint", Asset: "sprint" }, "KeyW")).toBe(true);
+    expect(resolver.resolve([]).actions.Walk).toEqual({ held: true, pressed: true, released: false });
+  });
+
+  it("clamps a 2D axis to length 1, adding keys and sticks before clamping", () => {
+    const resolver = new InputResolver(createDefaultInputMappings());
+    const move = (events: RawInputEvent[]) => {
+      const resolved = resolver.resolve(events);
+      return [resolved.inputs.Move!.value, resolved.axes2D.Move] as Array<{ x: number; y: number }>;
+    };
+    expect(move([key(0, "KeyW", "down")])[0]).toEqual({ x: 0, y: 1 });
+    // W+D: as fast as W alone, not √2 times faster.
+    for (const value of move([key(1, "KeyD", "down")])) {
+      expect(value.x).toBeCloseTo(0.7071067812, 9);
+      expect(value.y).toBeCloseTo(0.7071067812, 9);
+    }
+    // D (1, 0) plus the left stick half up (0, 0.5): (1, 0.5) has length 1.118, so it becomes (2, 1) / √5.
+    const [mixed] = move([key(2, "KeyW", "up"), pad(2, [0, -0.575])]);
+    expect(mixed!.x).toBeCloseTo(0.894427191, 6);
+    expect(mixed!.y).toBeCloseTo(0.4472135955, 6);
+  });
+
+  it("applies a stick's dead zone to its length on a 2D axis and rescales from its edge to full tilt", () => {
+    const resolver = new InputResolver(createDefaultInputMappings());
+    const move = (axes: number[]) => resolver.resolve([pad(0, axes)]).axes2D.Move!;
+    // Default Move: Left Stick, Dead Zone 0.15, Y inverted.
+    expect(move([0.1, -0.1])).toEqual({ x: 0, y: 0 });
+    // Length 0.198 is past the dead zone, though each axis alone is inside it.
+    const small = move([0.14, -0.14]);
+    expect(small.x).toBeCloseTo(0.0399, 4);
+    expect(small.y).toBeCloseTo(0.0399, 4);
+    // Mostly right with a little up keeps its direction instead of snapping to the X axis.
+    const angled = move([0.6, -0.1]);
+    expect(angled.x).toBeCloseTo(0.5318, 4);
+    expect(angled.y).toBeCloseTo(0.0886, 4);
+    expect(move([0.575, 0])).toEqual({ x: expect.closeTo(0.5, 9), y: 0 });
+    expect(move([0.8, -0.6])).toEqual({ x: expect.closeTo(0.8, 9), y: expect.closeTo(0.6, 9) });
+    // A pad that reports square corners still reads length 1.
+    const corner = move([1, -1]);
+    expect(Math.hypot(corner.x, corner.y)).toBeCloseTo(1, 9);
+  });
+
+  it("keeps the dead zone per axis on a 1D axis and for a stick axis bound without its partner", () => {
+    const resolver = new InputResolver({
+      actions: [],
+      axes: [
+        { name: "Look", kind: "1d", bindings: [{ device: "gamepadAxis", code: "0:2", deadZone: 0.15 }] },
+        { name: "Strafe", kind: "2d", bindings: [{ device: "gamepadAxis", code: "0:0", component: "x", deadZone: 0.15 }] },
+      ],
+    });
+    const resolved = resolver.resolve([pad(0, [0.1, 0.9, 0.1, 0.9])]);
+    expect(resolved.axes.Look).toBe(0);
+    expect(resolved.axes2D.Strafe).toEqual({ x: 0, y: 0 });
   });
 });
 

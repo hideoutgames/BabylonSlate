@@ -23,11 +23,11 @@ For an Input Axis, set **Value** to **1D · Number** or **2D · X And Y**. **Add
 
 | Setting | Description |
 | --- | --- |
-| Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard only. The control counts only while that modifier is held, on either side of the keyboard. |
+| Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard only. The control counts only while that modifier is held, on either side of the keyboard. A control on the same key without it stands aside while it is held ([How controls combine](#how-controls-combine)). |
 | Direction | 2D axes. Whether the control drives **X · Horizontal** or **Y · Vertical**. |
 | Value When Held | Axes, for keys and buttons. The value while held, such as -1 for left and 1 for right. |
 | Scale | Axes, for sticks and Touch controls. Multiplies the stick value. |
-| Dead Zone | Axes, for sticks and Touch controls. Small movements below this are ignored. |
+| Dead Zone | Axes, for sticks and Touch controls. Small movements below this are ignored. On a 2D axis, a stick bound with both its axes uses it on how far the stick is pushed in any direction ([How controls combine](#how-controls-combine)). |
 | Sensitivity | Axes, for sticks and Touch controls. An extra multiplier, useful for look controls. |
 | Invert | Axes. Flips the sign. |
 
@@ -50,13 +50,21 @@ In **Add Node**, the **Input** category has [Event Input Action](../scripting/cl
 | Held Seconds | How long the current press has lasted. |
 | Last Held Seconds | How long the last press lasted. |
 
-When several controls are active at once, an action stays held until all are released, and axis values add up and are clamped to -1 to 1. A quick tap between two ticks still runs both **Started** and **Released**.
+When several controls are active at once, an action stays held until all are released, and axis values add up. A quick tap between two ticks still runs both **Started** and **Released**.
+
+### How controls combine
+
+- **1D axes** add their controls and clamp the total to -1 to 1.
+- **2D axes** add their controls and clamp the total to a length of 1, so moving diagonally is as fast as moving straight: <kbd>W</kbd> and <kbd>D</kbd> together give X 0.71 and Y 0.71, not 1 and 1. Keys and a stick on the same axis are added first, then clamped: <kbd>D</kbd> with the stick half up gives X 0.89 and Y 0.45.
+- **Stick dead zone:** on a 2D axis, a gamepad stick bound with both of its axes, one to X and one to Y as the **Left Stick** and **Right Stick** presets do, applies its **Dead Zone** to how far the stick is pushed in any direction, not to each axis on its own. A small diagonal push moves, and a push mostly to the right with a little up keeps its upward part. Past the dead zone the value rises smoothly from 0 to 1 at full tilt. If the two controls have different dead zones, the larger is used. On a 1D axis, or for a stick axis bound without its partner, the dead zone applies to that axis alone.
+- **Modifiers:** a control that needs no modifier stands aside while you hold a modifier that another control on the same key needs. With **Walk** on <kbd>W</kbd> and **Sprint** on <kbd>Shift</kbd>+<kbd>W</kbd>, holding <kbd>W</kbd> walks; pressing <kbd>Shift</kbd> runs Walk's **Released** and Sprint's **Started** in the same tick, and letting go of <kbd>Shift</kbd> switches back the same way. Pressing <kbd>Shift</kbd> first and then <kbd>W</kbd> only sprints. Holding <kbd>Shift</kbd> with <kbd>Space</kbd> still jumps, as long as nothing uses <kbd>Shift</kbd>+<kbd>Space</kbd>. The same goes for a control that needs some of the held modifiers but not all: with <kbd>Shift</kbd>+<kbd>W</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> both bound, holding all three keys runs only the second.
+- The modifier rule looks at every Input Action and Input Axis in the game, including controls added or removed while it runs, and at axes as well as actions: if **Move** uses <kbd>W</kbd> and **Dash** uses <kbd>Shift</kbd>+<kbd>W</kbd>, holding <kbd>Shift</kbd> stops <kbd>W</kbd> from moving. Modifiers are <kbd>Shift</kbd>, <kbd>Ctrl</kbd>, <kbd>Alt</kbd> and <kbd>Command</kbd> or <kbd>Windows</kbd>, on either side of the keyboard.
 
 When the game's window loses focus or goes to the background, every held key, button, touch and stick runs **Released**. A gamepad button you are still holding when you come back counts again only after you let it go; a stick, once it returns to the centre or moves well away from where it was. When a published game resumes after a pause that kept its window in front, such as the console's `pause`, a stick you are holding moves the game again straight away, while a held button, like a held key, counts again only after you press it again. On a Mac, releasing Command also releases the other keys held with it, because macOS does not report their release while Command is down.
 
 Input events work in the event graphs of classes that tick, such as Actors. They do not work in functions or Animation Graphs.
 
-To read an input from anywhere else, such as [Event Tick](../scripting/class/event-tick.md) or a function, poll it: [Is Input Action Held](../scripting/class/is-input-action-held.md) returns whether an action is held, and [Get Input Axis Value](../scripting/class/get-input-axis-value.md) returns an axis's value. Both read the input the events run with in the same tick, so a polled action is held from the tick **Started** runs until the tick **Released** runs, and both read nothing while the game is paused for an object that does not tick on pause.
+To read an input from anywhere else, such as [Event Tick](../scripting/class/event-tick.md) or a function, poll it: [Is Input Action Held](../scripting/class/is-input-action-held.md) returns whether an action is held, and [Get Input Axis Value](../scripting/class/get-input-axis-value.md) returns an axis's value. Both read the input the events run with in the same tick, by the same rules, so a polled action is held from the tick **Started** runs until the tick **Released** runs, and both read nothing while the game is paused for an object that does not tick on pause.
 
 ## Respond to input in code
 
