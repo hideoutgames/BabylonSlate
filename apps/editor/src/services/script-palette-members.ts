@@ -96,7 +96,7 @@ export type ScriptPaletteOptions = ClassEventOptions & {
   functionLibraries?: Array<{
     classId: string;
     parentClass?: string | null;
-    functions: Array<{ name: string; pins?: GraphClassMemberPin[]; pure?: boolean }>;
+    functions: Array<{ id?: string; name: string; pins?: GraphClassMemberPin[]; pure?: boolean }>;
   }>;
   scriptInterfaces?: Array<{
     guid: string;
@@ -213,6 +213,7 @@ export function callCustomEventPaletteNodes(
   }
   return rows.map(({ classId, event, implicitSelf }) => {
     const defaultData: Record<string, unknown> = {
+      memberId: event.id,
       name: event.name,
       classId,
       implicitSelf,
@@ -232,6 +233,8 @@ export function callCustomEventPaletteNodes(
 }
 
 type FunctionRow = {
+  /** A Class's function: its member id, which its Calls store. Engine functions (`runtime`) have none. */
+  id?: string;
   name: string;
   description?: string;
   searchAliases?: readonly string[];
@@ -268,6 +271,7 @@ export function functionRows(graph?: SerializedGraph): FunctionRow[] {
   for (const member of graph?.members ?? []) {
     if (member.kind !== "function" || !member.name) continue;
     byName.set(member.name, {
+      id: member.id,
       name: member.name,
       pins: member.pins ?? [],
       ...(member.pure === true ? { pure: true } : {}),
@@ -415,7 +419,7 @@ export function callFunctionPaletteNodes(
     for (const fn of library.functions) {
       pushRow(
         library.classId,
-        { name: fn.name, pins: fn.pins ?? [], ...(fn.pure === true ? { pure: true } : {}) },
+        { ...(fn.id ? { id: fn.id } : {}), name: fn.name, pins: fn.pins ?? [], ...(fn.pure === true ? { pure: true } : {}) },
         true,
         true,
       );
@@ -423,6 +427,7 @@ export function callFunctionPaletteNodes(
   }
   return rows.map(({ classId, fn, implicitSelf, staticCall }) => {
     const defaultData: Record<string, unknown> = {
+      ...(fn.id && !fn.runtime ? { memberId: fn.id } : {}),
       functionName: fn.name,
       classId,
       implicitSelf,
@@ -1008,6 +1013,8 @@ function timelineProxyPaletteNodes(nodeRegistry: NodeRegistry, clip: TimelineScr
 
 type DispatcherRow = {
   classId: string;
+  /** A Class's dispatcher: its member id, which its nodes store. Engine-owned ones have none. */
+  memberId?: string;
   name: string;
   pins: GraphClassMemberPin[];
   implicitSelf: boolean;
@@ -1030,7 +1037,7 @@ function dispatcherRows(options?: ScriptPaletteOptions): DispatcherRow[] {
       if (seen.has(key)) continue;
       seen.add(key);
       // Game code fires an extension class's events, so graphs Bind to them but never Call them.
-      rows.push({ classId, name: member.name, pins: member.pins ?? [], implicitSelf, ...(member.external ? { engine: true } : {}) });
+      rows.push({ classId, memberId: member.id, name: member.name, pins: member.pins ?? [], implicitSelf, ...(member.external ? { engine: true } : {}) });
     }
   };
   push(localClassId, options?.graph, true);
@@ -1123,7 +1130,7 @@ function dispatcherRowPaletteNodes(
   const graph = options?.graph ?? { nodes: [], edges: [] };
   const nodes: PaletteNode[] = [];
   for (const row of rows) {
-    const member = { name: row.name, pins: row.pins };
+    const member = { ...(row.memberId ? { id: row.memberId } : {}), name: row.name, pins: row.pins };
     const spawn = { classId: row.classId, implicitSelf: row.implicitSelf };
     // A default actor's forwarded event on another actor: listed from a pin dragged into its Target, or on Self in a
     // Class extending that actor, never in the plain list, as its wrapper functions and variables (`defaultActorMemberOutOfContext`).

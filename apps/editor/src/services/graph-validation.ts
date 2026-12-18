@@ -22,7 +22,7 @@ import {
   type ScriptBodyTransform,
   type SerializedGraph,
 } from "@haptic/core";
-import { walkAncestry } from "@haptic/editor-kit";
+import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import {
   validateGraphs,
   hasBlockingErrors,
@@ -52,7 +52,8 @@ import {
   type SubsystemClassHierarchy,
 } from "@haptic/object-model";
 import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
-import { collectParentEventNames } from "../lib/overridable-functions";
+import { collectParentEventIds } from "../lib/overridable-functions";
+import { stampMemberReferences } from "./member-reference-stamp";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
 import {
   CREATE_OBJECT_NODE_ID,
@@ -138,7 +139,7 @@ export type ValidateSerializedGraphOptions = {
   otherClassGraphs?: Record<string, SerializedGraph>;
   attachedComponents?: ReadonlyArray<{ id: string; classId: string }>;
   eventTypeClassIds?: Readonly<Record<string, readonly string[]>>;
-  parentEventNames?: ReadonlySet<string>;
+  parentEventIds?: ReadonlySet<string>;
   /**
    * Every project subsystem class; enables the Get <Subsystem> instance
    * checks (no instantiable class, more than one).
@@ -328,6 +329,25 @@ function saveFieldDiagnostics(
     }
   }
   return out;
+}
+
+/**
+ * A Class whose parent is neither an engine Class nor a project Class (deleted, renamed away, or failed to load): the
+ * runtime would run it as a plain Actor, its Call Parent Event calling nothing. Checked only with the project's Class
+ * graphs to look the parent up in.
+ */
+function missingParentDiagnostics(options: ValidateSerializedGraphOptions, graphId: string): Diagnostic[] {
+  const classId = options.classId;
+  const classes = options.otherClassGraphs;
+  if (!classId || !classes) return [];
+  const parent = options.parentOf?.(classId)?.trim();
+  if (!parent || parent in classes || isLockedEngineClassId(parent) || engineParentOf(parent) !== undefined) return [];
+  return [diagnostic({
+    code: "class.missing_parent",
+    message: `${classId}'s parent Class ${parent} is missing. Choose another parent Class`,
+    assetGuid: options.assetGuid,
+    graphId,
+  })];
 }
 
 function joinClassIds(classIds: readonly string[]): string {
@@ -579,9 +599,13 @@ function namedSlotDiagnostics(content: SerializedGraph, options: ValidateSeriali
 }
 
 export function validateSerializedGraph(
-  content: SerializedGraph | LogicGraph,
+  authored: SerializedGraph | LogicGraph,
   options: ValidateSerializedGraphOptions,
 ): Diagnostic[] {
+  // Every check reads the document as the compiler does: with the current names of the members its nodes reference.
+  const content = isLogicGraphPayload(authored)
+    ? authored
+    : stampMemberReferences(authored, { classId: options.classId, otherClassGraphs: options.otherClassGraphs, parentOf: options.parentOf });
   const serialized = isLogicGraphPayload(content) ? undefined : content;
   const ctx = {
     assetGuid: options.assetGuid,
@@ -609,10 +633,10 @@ export function validateSerializedGraph(
       ? attachedComponentsForGraph(serialized, options)
       : options.attachedComponents,
     eventTypeClassIds: options.eventTypeClassIds ?? engineEventTypeClassIds(),
-    parentEventNames:
-      options.parentEventNames ??
+    parentEventIds:
+      options.parentEventIds ??
       (options.otherClassGraphs
-        ? collectParentEventNames({
+        ? collectParentEventIds({
             classId: options.classId,
             parentOf: options.parentOf,
             parentGraphs: options.otherClassGraphs,
@@ -676,6 +700,7 @@ export function validateSerializedGraph(
   return [
     ...bodyParseDiagnostics(validateGraphs(graphs, ctx, validateGraphsOptions(options)), options),
     ...pureLatentDiagnostics(content, options),
+    ...missingParentDiagnostics(options, eventGraph.id),
     ...hostLineageDiagnostics(collapsed, options),
     ...dataGraphDiagnostics(collapsed, options),
     ...globalEventDiagnostics(collapsed, options),

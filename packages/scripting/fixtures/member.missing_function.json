@@ -50,6 +50,7 @@
         }
       ],
       "properties": {
+        "memberId": "jump",
         "functionName": "Jump",
         "classId": "Hero",
         "implicitSelf": true

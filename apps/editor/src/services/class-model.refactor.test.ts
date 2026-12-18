@@ -1,0 +1,244 @@
+import { describe, expect, it } from "vitest";
+import type { GraphClassMember } from "@haptic/core";
+import { replaceClassAssetReferences } from "@haptic/assets";
+import { patchClassMember, removeClassMember } from "../lib/class-members";
+import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-validation";
+import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
+import {
+  beginPlay, callEvent, callFn, callParent, chain, customEvent, dispatcherNode, errors, exec, fnGraph, fnMember, FLOAT,
+  getVar, inheritedEvent, link, node, parentLookup, runLogs, say, sayIn, setVar, validateDoc, type ClassDoc,
+} from "../testing/class-model-kit";
+
+const HEALTH: GraphClassMember = { id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 };
+const HEAL = fnMember("fn-heal", "Heal", [{ name: "Amount", typeId: "float", direction: "in" }]);
+const DAMAGED: GraphClassMember = { id: "disp-damaged", kind: "dispatcher", name: "On Damaged", pins: [{ name: "Damage", typeId: "float", direction: "in" }] };
+const HIT_ID = "ev-hit";
+
+/** Base declares Health, Heal(Amount), a Hit custom event and On Damaged, which its Tick fires once with 4. */
+function baseDoc(): ClassDoc {
+  const heal = fnGraph(HEAL);
+  const healSay = say("heal-say", "heal", [["v", FLOAT]]);
+  heal.nodes.push(healSay);
+  heal.edges.push(exec(heal.input, healSay), exec(healSay, heal.output), link(heal.input, "Amount", healSay, sayIn("v")));
+  const hit = customEvent(HIT_ID, "Hit"), hitSay = say("hit-say", "Base.hit");
+  const tick = node("tick", "flow.event.tick"), once = node("once", "flow.doOnce", {});
+  const fire = dispatcherNode("fire", DAMAGED, "call", "Base", { "default:Damage": 4 });
+  return { name: "Base", parent: "Actor", graph: {
+    nodes: [hit, hitSay, tick, once, fire], edges: [...chain(hit, hitSay), ...chain(tick, once, fire)],
+    members: [HEALTH, HEAL, { id: HIT_ID, kind: "event", name: "Hit", pins: [] }, DAMAGED],
+    functionGraphs: { [HEAL.id]: { nodes: heal.nodes, edges: heal.edges } },
+  } };
+}
+
+/** Child : Base reads Health, calls Heal(5), binds On Damaged, calls Hit, and overrides Hit with a Call Parent. */
+function childDoc(): ClassDoc {
+  const begin = beginPlay("c-begin");
+  const getHealth = getVar("c-get-health", HEALTH, "Base");
+  const sayHealth = say("c-say-health", "health", [["v", FLOAT]]);
+  const heal = callFn("c-heal", HEAL, "Base", { "default:Amount": 5 });
+  const handler = customEvent("c-on-damaged", "Handle Damage", [{ name: "Damage", typeId: "float", direction: "out" }]);
+  const sayDamage = say("c-say-damage", "damaged", [["v", FLOAT]]);
+  const bind = dispatcherNode("c-bind", DAMAGED, "bind", "Base");
+  const hit = callEvent("c-call-hit", HIT_ID, "Hit", "Base");
+  const overrideHit = inheritedEvent("c-hit", "Hit", HIT_ID);
+  const overrideSay = say("c-hit-say", "Child.hit");
+  const hitParent = callParent("c-hit-parent", "flow.event.custom", { eventId: HIT_ID, eventName: "Hit" });
+  return { name: "Child", parent: "Base", graph: {
+    nodes: [begin, getHealth, sayHealth, heal, handler, sayDamage, bind, hit, overrideHit, overrideSay, hitParent],
+    edges: [
+      ...chain(begin, sayHealth, heal, bind, hit), link(getHealth, "Health", sayHealth, sayIn("v")),
+      link(handler, "Output Delegate", bind, "Event"), ...chain(handler, sayDamage), link(handler, "Damage", sayDamage, sayIn("v")),
+      ...chain(overrideHit, overrideSay, hitParent),
+    ],
+    members: [{ id: "c-on-damaged", kind: "event", name: "Handle Damage", pins: [{ name: "Damage", typeId: "float", direction: "out" }] }],
+  } };
+}
+
+/** Watcher : Actor finds the Child, casts it to Base, sets Health to 25 through the Cast, reads it back and binds On Damaged. */
+function watcherDoc(): ClassDoc {
+  const begin = beginPlay("w-begin");
+  const find = node("w-find", "actor.getOfClass", { "default:classId": "Child" });
+  const cast = node("w-cast", "casting.cast", { "default:class": "Base" });
+  const set = setVar("w-set", HEALTH, "Base", { implicitSelf: false, "default:value": 25 });
+  const get = getVar("w-get", HEALTH, "Base", { implicitSelf: false });
+  const sayRead = say("w-say", "watched", [["v", FLOAT]]);
+  const bind = dispatcherNode("w-bind", DAMAGED, "bind", "Base", { implicitSelf: false });
+  const handler = customEvent("w-on-damaged", "Heard Damage", [{ name: "Damage", typeId: "float", direction: "out" }]);
+  const heard = say("w-heard", "heard", [["v", FLOAT]]);
+  return { name: "Watcher", parent: "Actor", graph: {
+    members: [{ id: "w-on-damaged", kind: "event", name: "Heard Damage", pins: [{ name: "Damage", typeId: "float", direction: "out" }] }],
+    nodes: [begin, find, cast, set, get, sayRead, bind, handler, heard],
+    edges: [
+      exec(begin, cast), link(find, "Out", cast, "object"),
+      exec(cast, set, "success"), link(cast, "result", set, "target"),
+      exec(set, sayRead), link(cast, "result", get, "target"), link(get, "Health", sayRead, sayIn("v")),
+      exec(sayRead, bind), link(cast, "result", bind, "target"), link(handler, "Output Delegate", bind, "Event"),
+      exec(handler, heard), link(handler, "Damage", heard, sayIn("v")),
+    ],
+  } };
+}
+
+const BEGIN_LOGS = ["health=[100]", "heal=[5]", "Child.hit", "Base.hit", "watched=[25]"];
+
+async function playAll(docs: ClassDoc[]): Promise<string[]> {
+  const logs = await runLogs(docs, ["Child", "Watcher"], 2);
+  // The two handlers of On Damaged run in bind order; only that both ran matters here.
+  return [...logs.slice(0, BEGIN_LOGS.length), ...logs.slice(BEGIN_LOGS.length).sort()];
+}
+
+function renamed(memberId: string, name: string): ClassDoc[] {
+  const base = baseDoc();
+  return [{ ...base, graph: patchClassMember(base.graph, memberId, { name }, "Base") }, childDoc(), watcherDoc()];
+}
+
+/** The titles the canvas shows for `ids` in `doc`, hydrated against every Class. */
+function titles(doc: ClassDoc, docs: ClassDoc[], ids: string[]): string[] {
+  const hydrated = hydrateSerializedGraphForEditor(doc.graph, defaultNodeRegistry(), {
+    classId: doc.name,
+    otherClassGraphs: Object.fromEntries(docs.map((entry) => [entry.name, entry.graph])),
+    parentOf: parentLookup(docs),
+  });
+  return ids.map((id) => String(hydrated.nodes.find((entry) => entry.id === id)?.data.title));
+}
+
+describe("Class member references by id", () => {
+  it("baseline: a child and another Class use every member and validate clean", async () => {
+    const docs = [baseDoc(), childDoc(), watcherDoc()];
+    for (const doc of docs) expect(errors(validateDoc(doc, docs)), doc.name).toEqual([]);
+    expect(await playAll(docs)).toEqual([...BEGIN_LOGS, "damaged=[4]", "heard=[4]"]);
+  });
+
+  it("rename a parent variable: the child's Get and another Class's Set follow, their documents unchanged", async () => {
+    const docs = renamed(HEALTH.id, "HP");
+    expect(docs[1]!.graph).toEqual(childDoc().graph);
+    expect(docs[2]!.graph).toEqual(watcherDoc().graph);
+    for (const doc of docs) expect(errors(validateDoc(doc, docs)), doc.name).toEqual([]);
+    expect(titles(docs[1]!, docs, ["c-get-health"])).toEqual(["Get HP"]);
+    expect(titles(docs[2]!, docs, ["w-set", "w-get"])).toEqual(["Set HP", "Get HP"]);
+    expect(await playAll(docs)).toEqual([...BEGIN_LOGS, "damaged=[4]", "heard=[4]"]);
+  });
+
+  it("rename a parent function: the child's Call follows", async () => {
+    const docs = renamed(HEAL.id, "Restore");
+    expect(docs[1]!.graph).toEqual(childDoc().graph);
+    expect(errors(validateDoc(docs[1]!, docs))).toEqual([]);
+    expect(titles(docs[1]!, docs, ["c-heal"])).toEqual(["Restore"]);
+    expect(await playAll(docs)).toEqual([...BEGIN_LOGS, "damaged=[4]", "heard=[4]"]);
+  });
+
+  it("rename a parent custom event: Call Custom Event, the override and Call Parent Event follow", async () => {
+    const docs = renamed(HIT_ID, "Strike");
+    expect(docs[1]!.graph).toEqual(childDoc().graph);
+    expect(errors(validateDoc(docs[1]!, docs))).toEqual([]);
+    expect(titles(docs[1]!, docs, ["c-call-hit", "c-hit", "c-hit-parent"]))
+      .toEqual(["Call Strike", "Event Strike (Inherited)", "Call Strike Parent"]);
+    expect(await playAll(docs)).toEqual([...BEGIN_LOGS, "damaged=[4]", "heard=[4]"]);
+  });
+
+  it("rename a parent dispatcher: Bind in the child and in another Class follow", async () => {
+    const docs = renamed(DAMAGED.id, "On Hurt");
+    expect(docs[2]!.graph).toEqual(watcherDoc().graph);
+    for (const doc of docs) expect(errors(validateDoc(doc, docs)), doc.name).toEqual([]);
+    expect(titles(docs[1]!, docs, ["c-bind"])).toEqual(["Bind Event To On Hurt"]);
+    expect(titles(docs[2]!, docs, ["w-bind"])).toEqual(["Bind Event To On Hurt"]);
+    expect(await playAll(docs)).toEqual([...BEGIN_LOGS, "damaged=[4]", "heard=[4]"]);
+  });
+
+  it("delete a parent's members: every referrer in the child and another Class is reported by name", () => {
+    let base = baseDoc().graph;
+    for (const id of [HEALTH.id, HEAL.id, HIT_ID, DAMAGED.id]) base = removeClassMember(base, id, { classId: "Base" });
+    const docs = [{ ...baseDoc(), graph: base }, childDoc(), watcherDoc()];
+    expect(errors(validateDoc(docs[1]!, docs)).sort()).toEqual([
+      "event.missing_inherited: No parent Class has the custom event Hit any more. Delete this override, or add a custom event of your own",
+      "member.missing_dispatcher: Base no longer has the Event Dispatcher On Damaged. Choose another Event Dispatcher or delete the node",
+      "member.missing_event: Base no longer has the custom event Hit. Choose another custom event or delete the node",
+      "member.missing_event: No parent Class has the custom event Hit any more. Delete the node",
+      "member.missing_function: Base no longer has the function Heal. Choose another function or delete the node",
+      "member.missing_variable: Base no longer has the variable Health. Choose another variable or delete the node",
+    ]);
+    expect(errors(validateDoc(docs[2]!, docs)).sort()).toEqual([
+      "member.missing_dispatcher: Base no longer has the Event Dispatcher On Damaged. Choose another Event Dispatcher or delete the node",
+      "member.missing_variable: Base no longer has the variable Health. Choose another variable or delete the node",
+      "member.missing_variable: Base no longer has the variable Health. Choose another variable or delete the node",
+    ]);
+  });
+
+  it("a Validated Get of a deleted variable is reported", () => {
+    const watcher = watcherDoc();
+    watcher.graph.nodes = watcher.graph.nodes.map((entry) => entry.id === "w-get"
+      ? { ...entry, type: "variables.getValidated", data: { ...entry.data, title: "Validated Get Health" } }
+      : entry);
+    // Set runs on into the Validated Get, whose Is Valid runs the read.
+    const validated = watcher.graph.nodes.find((entry) => entry.id === "w-get")!;
+    const sayRead = watcher.graph.nodes.find((entry) => entry.id === "w-say")!;
+    watcher.graph.edges = [
+      ...watcher.graph.edges.filter((edge) => !(edge.source === "w-set" && edge.target === "w-say")),
+      exec(watcher.graph.nodes.find((entry) => entry.id === "w-set")!, validated), exec(validated, sayRead, "isValid"),
+    ];
+    const base = { ...baseDoc(), graph: removeClassMember(baseDoc().graph, HEALTH.id, { classId: "Base" }) };
+    const missing = validateDoc(watcher, [base, childDoc(), watcher]).filter((entry) => entry.code === "member.missing_variable");
+    expect(missing.map((entry) => [entry.nodeId, entry.message])).toContainEqual(
+      ["w-get", "Base no longer has the variable Health. Choose another variable or delete the node"]);
+  });
+
+  it("rename Base to Hero: Call Parent Event and the inherited event override still run the parent", async () => {
+    const bBegin = beginPlay("b-begin"), bSay = say("b-say", "Base.begin");
+    const bHit = customEvent(HIT_ID, "Hit"), bHitSay = say("b-hit-say", "Base.hit");
+    const hero: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+      nodes: [bBegin, bSay, bHit, bHitSay], edges: [...chain(bBegin, bSay), ...chain(bHit, bHitSay)],
+      members: [{ id: HIT_ID, kind: "event", name: "Hit", pins: [] }],
+    } };
+    const cBegin = beginPlay("c-begin"), cParent = callParent("c-parent", "flow.event.beginPlay");
+    const cCall = callEvent("c-call", HIT_ID, "Hit", "Base");
+    const cHit = inheritedEvent("c-hit", "Hit", HIT_ID), cHitSay = say("c-hit-say", "Child.hit");
+    const cHitParent = callParent("c-hit-parent", "flow.event.custom", { eventId: HIT_ID, eventName: "Hit" });
+    const childGraph = { nodes: [cBegin, cParent, cCall, cHit, cHitSay, cHitParent], edges: [...chain(cBegin, cParent, cCall), ...chain(cHit, cHitSay, cHitParent)] };
+    const replacements = [{ guid: "g-base", classId: "Base", replacement: { guid: "g-base", classId: "Hero" } }];
+    const child: ClassDoc = { name: "Child", parent: "Hero", graph: replaceClassAssetReferences(childGraph, replacements).value as never };
+    const docs = [hero, child];
+    expect(errors(validateDoc(child, docs))).toEqual([]);
+    expect(await runLogs(docs, ["Child"])).toEqual(["Base.begin", "Child.hit", "Base.hit"]);
+  });
+
+  it("a child member named like a parent's is reported; an override is not", () => {
+    const docs = [baseDoc(), childDoc()];
+    docs[1]!.graph.members = [
+      ...docs[1]!.graph.members!,
+      { id: "c-health", kind: "variable", name: "Health", typeId: "float" },
+      fnMember("c-heal-fn", "Heal"),
+      fnMember("c-describe", "Heal Override", [], { overrides: { classId: "Base", name: "Heal" } }),
+    ];
+    expect(errors(validateDoc(docs[1]!, docs)).filter((line) => line.startsWith("member.name_shadows_parent")).sort()).toEqual([
+      "member.name_shadows_parent: Heal has the same name as a function of Base. Rename it, or override Base's Heal from Add Function",
+      "member.name_shadows_parent: Health has the same name as a variable of Base. Rename it",
+    ]);
+  });
+
+  it("a Class whose parent Class is missing is reported", () => {
+    const orphan: ClassDoc = { name: "Orphan", parent: "Ghost", graph: { nodes: [beginPlay()], edges: [] } };
+    expect(errors(validateDoc(orphan, [orphan]))).toEqual([
+      "class.missing_parent: Orphan's parent Class Ghost is missing. Choose another parent Class",
+    ]);
+  });
+
+  it("retyping a variable resets its default", () => {
+    const retyped = patchClassMember(baseDoc().graph, HEALTH.id, { typeId: "string" }, "Base");
+    expect(retyped.members!.find((member) => member.id === HEALTH.id)).toEqual({ id: HEALTH.id, kind: "variable", name: "Health", typeId: "string" });
+  });
+
+  it("renaming a parent variable compiles its referrers again (the compile cache key reads the current name)", () => {
+    const cache = new GraphScriptCompileCache();
+    const compile = (docs: ClassDoc[]) => compileGraphDocuments(
+      docs.map((doc) => ({ path: `assets/${doc.name}.class.hasset`, content: doc.graph, parentClassId: doc.parent })),
+      { cache, throwOnError: true },
+    );
+    const before = compile([baseDoc(), childDoc(), watcherDoc()]);
+    expect(before.find((entry) => entry.classId === "Watcher")!.source).toContain('"Health"');
+    const compiles = cache.compiles;
+    const after = compile(renamed(HEALTH.id, "HP"));
+    expect(cache.compiles - compiles).toBe(3);
+    const watcher = after.find((entry) => entry.classId === "Watcher")!.source;
+    expect(watcher).toContain('"HP"');
+    expect(watcher).not.toContain('"Health"');
+  });
+});

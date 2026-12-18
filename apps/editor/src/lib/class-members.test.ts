@@ -116,13 +116,13 @@ describe("addClassMember", () => {
     let graph = addClassMember(emptyGraph(), "function", "Jump", () => "fn-1");
     graph = addCallFunctionNode(graph, graph.members![0]!, { idFactory: () => "call-self" });
     graph = addCallFunctionNode(graph, graph.members![0]!, { classId: "Hero", idFactory: () => "call-hero" });
-    graph = addCallFunctionNode(graph, { name: "Jump" }, {
+    graph = addCallFunctionNode(graph, { id: "other-jump", name: "Jump" }, {
       classId: "OtherActor",
       implicitSelf: false,
       idFactory: () => "call-other",
     });
     // A Function Library static Call of the same name, as the palette stamps it.
-    graph = addCallFunctionNode(graph, { name: "Jump" }, { classId: "MathLib", idFactory: () => "call-library" });
+    graph = addCallFunctionNode(graph, { id: "math-jump", name: "Jump" }, { classId: "MathLib", idFactory: () => "call-library" });
     graph.nodes.find((node) => node.id === "call-library")!.data.static = true;
     graph = {
       ...graph,
@@ -138,10 +138,10 @@ describe("addClassMember", () => {
     expect(graph.edges.map((edge) => edge.id)).toEqual(["e2"]);
   });
 
-  it("points this Class's Calls at the parent function when a function of the parent's name is removed", () => {
+  it("never hands a removed function's Calls to a parent's function of the same name: they named this one", () => {
     let graph = addClassMember(emptyGraph(), "function", "Jump", () => "fn-1");
     graph = addCallFunctionNode(graph, graph.members![0]!, { classId: "Hero", idFactory: () => "call-hero" });
-    graph = addCallFunctionNode(graph, graph.members![0]!, { classId: "BaseHero", idFactory: () => "call-parent" });
+    graph = addCallFunctionNode(graph, { id: "base-fn", name: "Jump" }, { classId: "BaseHero", idFactory: () => "call-parent" });
     const parentGraphs = { BaseHero: addClassMember(emptyGraph(), "function", "Jump", () => "base-fn") };
     const next = removeClassMember(graph, "fn-1", {
       classId: "Hero",
@@ -149,13 +149,7 @@ describe("addClassMember", () => {
       parentOf: (id) => (id === "BaseHero" ? "Actor" : null),
       parentGraphs,
     });
-    expect(next.nodes.map((node) => [node.id, node.data.classId])).toEqual([
-      ["call-hero", "BaseHero"],
-      ["call-parent", "BaseHero"],
-    ]);
-    // A declared override names its parent even when that parent's graph is not loaded.
-    graph.members = [{ ...graph.members![0]!, overrides: { classId: "BaseHero", name: "Jump" } }];
-    expect(removeClassMember(graph, "fn-1", { classId: "Hero" }).nodes).toEqual(next.nodes);
+    expect(next.nodes.map((node) => [node.id, node.data.memberId])).toEqual([["call-parent", "base-fn"]]);
   });
 
   it("drops the Get and Set nodes bound to a removed variable in every graph", () => {
@@ -224,6 +218,7 @@ describe("addClassMember", () => {
           position: { x: 200, y: 80 },
           data: {
             title: "Call Event On Hit",
+            memberId: "evt-1",
             name: "Event On Hit",
             __nodeType: "flow.event.call",
           },
@@ -235,18 +230,16 @@ describe("addClassMember", () => {
     expect(graph.members?.[0]?.pins).toEqual(pins);
     expect(graph.nodes[0]?.data.pins).toEqual(pins);
     expect(graph.nodes[1]?.data.pins).toEqual(pins);
-    expect(graph.nodes[1]?.data.name).toBe("On Hit");
-    expect(graph.nodes[1]?.data.title).toBe("Call On Hit");
   });
 
-  it("renames a custom event and its local calls without changing links or foreign bindings", () => {
+  it("renames a custom event's node and member; its Calls name it by id, so their documents are not rewritten", () => {
     let graph = addClassMember(emptyGraph(), "event", "On Hit", () => "evt-1");
-    graph = addCallEventNode(graph, { name: "On Hit" }, { idFactory: () => "local" });
-    graph = addCallEventNode(graph, { name: "On Hit" }, {
+    graph = addCallEventNode(graph, { id: "evt-1", name: "On Hit" }, { idFactory: () => "local" });
+    graph = addCallEventNode(graph, { id: "other-hit", name: "On Hit" }, {
       idFactory: () => "foreign", classId: "Other", implicitSelf: false,
     });
     graph.functionGraphs = { "fn-1": { nodes: [], edges: [] } };
-    graph = addCallEventNode(graph, { name: "On Hit" }, {
+    graph = addCallEventNode(graph, { id: "evt-1", name: "On Hit" }, {
       idFactory: () => "function-call", functionId: "fn-1",
     });
     const functionNode = { id: "evt-1", type: "debug.log", position: { x: 0, y: 0 }, data: { title: "Log" } };
@@ -255,10 +248,9 @@ describe("addClassMember", () => {
     const next = patchClassMember(graph, "evt-1", { name: "onDamage" });
     expect(next.members?.[0]?.name).toBe("On Damage");
     expect(next.nodes[0]).toMatchObject({ id: "evt-1", data: { name: "On Damage", title: "Event On Damage" } });
-    expect(next.nodes[1]).toMatchObject({ id: "local", data: { name: "On Damage", title: "Call On Damage" } });
+    expect(next.nodes[1]).toEqual(graph.nodes[1]);
     expect(next.nodes[2]).toEqual(graph.nodes[2]);
-    expect(next.functionGraphs?.["fn-1"]?.nodes[0]?.data.name).toBe("On Damage");
-    expect(next.functionGraphs?.["fn-1"]?.nodes[1]).toEqual(functionNode);
+    expect(next.functionGraphs).toEqual(graph.functionGraphs);
     expect(next.edges).toEqual(graph.edges);
     expect(graph.nodes[0]?.data.name).toBe("On Hit");
   });
@@ -273,14 +265,11 @@ describe("addClassMember", () => {
     expect(patchClassMember(graph, "evt-1", { name: "Different" })).toBe(graph);
   });
 
-  it("renames legacy node declarations and explicit calls to their class", () => {
-    let graph = addClassMember(emptyGraph(), "event", "On Hit", () => "evt-1");
+  it("renames a custom event placed without a member", () => {
+    const graph = addClassMember(emptyGraph(), "event", "On Hit", () => "evt-1");
     delete graph.members;
-    graph = addCallEventNode(graph, { name: "On Hit" }, {
-      idFactory: () => "target-call", classId: "Hero", implicitSelf: false,
-    });
-    const next = renameCustomEvent(graph, "evt-1", "On Damage", "Hero");
-    expect(next.nodes.map((node) => node.data.name)).toEqual(["On Damage", "On Damage"]);
+    const next = renameCustomEvent(graph, "evt-1", "On Damage");
+    expect(next.nodes.map((node) => node.data.name)).toEqual(["On Damage"]);
     expect(next.members).toBeUndefined();
   });
 
@@ -294,14 +283,16 @@ describe("addClassMember", () => {
     expect(next.members).toEqual([]);
   });
 
-  it("drops the Call Parent node of a removed inherited custom event", () => {
-    let graph = addClassMember(emptyGraph(), "event", "On Hit", () => "evt-1");
-    graph = addClassMember(graph, "event", "On Land", () => "evt-2");
-    for (const [eventNodeId, eventName] of [["evt-1", "On Hit"], ["evt-2", "On Land"]] as const) {
+  it("drops the Call Parent node of a removed inherited custom event override", () => {
+    const override = (id: string, name: string, eventId: string) =>
+      ({ id, type: "flow.event.custom", position: { x: 0, y: 0 }, data: { name, eventQualifier: "Inherited", eventId } });
+    let graph: SerializedGraph = { nodes: [override("evt-1", "On Hit", "base-hit"), override("evt-2", "On Land", "base-land")], edges: [] };
+    for (const [eventNodeId, eventName, parentEventId] of [["evt-1", "On Hit", "base-hit"], ["evt-2", "On Land", "base-land"]] as const) {
       graph = ensureCallParentForEvent(graph, {
         eventNodeId,
         eventType: "flow.event.custom",
         eventName,
+        parentEventId,
         parentClassId: "BaseHero",
       });
     }
@@ -596,6 +587,7 @@ describe("addClassMember", () => {
       position: { x: 40, y: 60 },
       data: {
         title: "Jump",
+        memberId: "fn-1",
         functionName: "Jump",
         classId: "Hero",
         implicitSelf: true,
@@ -1049,6 +1041,7 @@ describe("addClassMember", () => {
       position: { x: 200, y: 80 },
       data: {
         title: "Jump",
+        memberId: "fn-1",
         functionName: "Jump",
         classId: "Hero",
         implicitSelf: true,
@@ -1079,7 +1072,7 @@ describe("addClassMember", () => {
     }
   });
 
-  it("retargets self Call Function nodes in every graph when a function is renamed", () => {
+  it("renames a function without rewriting a Call: each names it by id", () => {
     let graph = addClassMember(emptyGraph(), "function", "Jump", () => "fn-1");
     graph = addClassMember(graph, "function", "Land", () => "fn-2");
     graph = addCallFunctionNode(graph, graph.members![0]!, { idFactory: () => "self-call", classId: "Hero" });
@@ -1088,16 +1081,10 @@ describe("addClassMember", () => {
       idFactory: () => "target-call", classId: "Enemy", implicitSelf: false,
     });
     graph = addCallFunctionNode(graph, graph.members![0]!, { idFactory: () => "library-call", classId: "MathLib" });
-    graph = patchClassMember(graph, "fn-1", { name: "Leap" }, "Hero");
-    const nested = graph.functionGraphs?.["fn-2"]?.nodes.find((node) => node.id === "nested-call");
-    for (const node of [graph.nodes.find((entry) => entry.id === "self-call"), nested]) {
-      expect(node?.data).toMatchObject({ functionName: "Leap", title: "Leap" });
-    }
-    for (const id of ["target-call", "library-call"]) {
-      expect(graph.nodes.find((node) => node.id === id)?.data).toMatchObject({
-        functionName: "Jump", title: "Jump",
-      });
-    }
+    const renamed = patchClassMember(graph, "fn-1", { name: "Leap" }, "Hero");
+    expect(renamed.members?.[0]?.name).toBe("Leap");
+    expect(renamed.nodes).toEqual(graph.nodes);
+    expect(renamed.functionGraphs?.["fn-2"]).toEqual(graph.functionGraphs?.["fn-2"]);
   });
 });
 
@@ -1391,10 +1378,10 @@ describe("patchClassMember Pure", () => {
   function classWithCalls(): SerializedGraph {
     let graph = addClassMember(emptyGraph(), "function", "Measure", () => "fn-1");
     graph = addCallFunctionNode(graph, graph.members![0]!, { idFactory: () => "call" });
-    graph = addCallFunctionNode(graph, graph.members![0]!, {
+    graph = addCallFunctionNode(graph, { id: "other-measure", name: "Measure" }, {
       idFactory: () => "foreign", classId: "Other", implicitSelf: false,
     });
-    graph.functionGraphs = { "fn-2": { nodes: [node("inner", "functions.call", { functionName: "Measure", pins: [] })], edges: [] } };
+    graph.functionGraphs = { "fn-2": { nodes: [node("inner", "functions.call", { memberId: "fn-1", functionName: "Measure", pins: [] })], edges: [] } };
     graph.nodes.push(node("begin", "flow.event.beginPlay"), node("log", "debug.log"), node("other-log", "debug.log"));
     graph.edges = [
       exec("into", "begin", "execOut", "call", "exec"),

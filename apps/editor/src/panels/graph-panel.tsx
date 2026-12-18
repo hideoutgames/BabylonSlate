@@ -774,12 +774,13 @@ export function GraphPanel(
             const rows = matchingRows();
             if (kind === "event") {
               const name = freeDispatcherEventName(graphContent, baseName);
+              const eventNodeId = crypto.randomUUID();
               const withEvent: SerializedGraph = {
                 ...graphContent,
                 nodes: [
                   ...graphContent.nodes,
                   {
-                    id: crypto.randomUUID(),
+                    id: eventNodeId,
                     type: "flow.event.custom",
                     position: { x: 80, y: 80 + graphContent.nodes.length * 80 },
                     data: dispatcherEventNodeData({ pins: rows }, name),
@@ -787,7 +788,7 @@ export function GraphPanel(
                 ],
               };
               commitNodeData(withEvent, nodeId, createEventPickData({
-                id: name, kind: "event", name, classId: classId ?? "Object", implicitSelf: true, pins: rows,
+                id: name, memberId: eventNodeId, kind: "event", name, classId: classId ?? "Object", implicitSelf: true, pins: rows,
               }));
               return;
             }
@@ -796,8 +797,9 @@ export function GraphPanel(
             const withFunction = addClassMember(graphContent, "function", name, undefined, {
               pins: [...DEFAULT_FUNCTION_PINS, ...rows],
             });
+            const functionId = withFunction.members?.find((member) => member.kind === "function" && member.name === name)?.id ?? name;
             commitNodeData(withFunction, nodeId, createEventPickData({
-              id: name, kind: "function", name, classId: classId ?? "Object", implicitSelf: true, pins: rows,
+              id: name, memberId: functionId, kind: "function", name, classId: classId ?? "Object", implicitSelf: true, pins: rows,
             }));
           }}
         />
@@ -851,9 +853,9 @@ export function GraphPanel(
     setRenamingNodeId(null);
     const current = graphContentRef.current;
     if (!doc || !current) return;
-    const next = renameCustomEvent(current, nodeId, name, classId);
+    const next = renameCustomEvent(current, nodeId, name);
     if (next !== current) applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, next));
-  }, [classId, doc, documentActions, documentId]);
+  }, [doc, documentActions, documentId]);
   const onNodeRenameCancel = useCallback(() => setRenamingNodeId(null), []);
   // A custom event's title starts the same rename when double-clicked or double-tapped.
   const onNodeTitleDoubleClick = useCallback((nodeId: string) => {

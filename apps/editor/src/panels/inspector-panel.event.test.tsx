@@ -71,6 +71,7 @@ vi.mock("../context/document-context", async () => {
             position: { x: 280, y: 80 },
             data: {
               title: "Call On Hit",
+              memberId: "evt-1",
               name: "On Hit",
               classId: "Hero",
               implicitSelf: true,
@@ -144,7 +145,7 @@ describe("Inspector custom event details", () => {
     expect(screen.queryByRole("button", { name: "Rename Event" })).toBeNull();
   });
 
-  it("renames an event, its member and its call inline in the node header from its graph node menu", async () => {
+  it("renames an event and its member inline in the node header from its graph node menu; its Call names it by id", async () => {
     render(
       <GraphEditingProvider>
         <GraphPanel {...panelProps} />
@@ -159,7 +160,8 @@ describe("Inspector custom event details", () => {
     const next = applyGraphChange.mock.calls[0]![1];
     expect(next.members?.[0]?.name).toBe("On Damage");
     expect(next.nodes[0]?.data).toMatchObject({ name: "On Damage", title: "Event On Damage" });
-    expect(next.nodes[1]?.data).toMatchObject({ name: "On Damage", title: "Call On Damage" });
+    // Its Call is not rewritten: it names the event by id, and shows the new name when it is drawn.
+    expect(next.nodes[1]?.data).toMatchObject({ memberId: "evt-1", name: "On Hit" });
     expect(screen.queryByTestId("graph-node-rename")).toBeNull();
   });
 

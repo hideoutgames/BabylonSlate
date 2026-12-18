@@ -40,14 +40,16 @@ When the Game Instance and subsystem events fire is described in [Game Instance 
 
 1. Choose **Create New Custom Event…** in **Add Node**: the new node's title opens for editing, so type a name and press <kbd>Enter</kbd>. Or tap **+** next to **Events** in the **Class** window and choose **New Event**: its name opens for editing there.
 2. With the event selected, add **Outputs** in the **Inspector** for the values it receives. Integer, Float and Vector outputs can have a **Unit**, shown on the Call node's value field.
-3. To rename the event together with its calls in this class, double-click or double-tap the node's title, or choose **Rename Event** in its node menu (<kbd>F2</kbd>) or the **Inspector**: the title opens for editing on the node. <kbd>Enter</kbd> renames it and <kbd>Esc</kbd> keeps the old name. You can also double-click the event in the **Class** window to rename it there.
+3. To rename the event, double-click or double-tap the node's title, or choose **Rename Event** in its node menu (<kbd>F2</kbd>) or the **Inspector**: the title opens for editing on the node. <kbd>Enter</kbd> renames it and <kbd>Esc</kbd> keeps the old name. You can also double-click the event in the **Class** window to rename it there.
 4. To run it, drag the event from the **Class** window onto the graph, or choose **Call** followed by its name in **Add Node**. This places a [Call Custom Event](class/call-custom-event.md) node with one input per output. Select several entries to drop a node for each.
+
+Renaming an event renames every node that uses it: its Call nodes, a child class's override and its Call Parent Event, in this class and every other. If you delete the event, those nodes stay and **Compiler Results** reports each one.
 
 Two custom events of a class never share a name. A new event whose name is taken gets the first free number, so **New Event** adds **NewEvent**, then **NewEvent_1** and **NewEvent_2**; events added for an [Event Dispatcher](event-dispatchers.md) and pasted events are numbered the same way. A rename to a name another custom event has is refused.
 
 To run a custom event on another object, drag from a pin that holds that object and choose its Call entry; the node gets a **Target** pin. For an event of this class the pin shows **Self** while it is unconnected, so the event runs on the running object; connect another object of the class to run it there. The caller continues straight away and does not wait for latent nodes inside the event.
 
-A child class can override an inherited custom event by adding it from **Add Event**. It comes wired to [Call Parent Event](class/call-parent-event.md), which runs the parent's version.
+A child class can override an inherited custom event by adding it from **Add Event**. It comes wired to [Call Parent Event](class/call-parent-event.md), which runs the parent's version. A child class cannot declare a custom event, function or variable of its own with the name of one its parent has: **Compiler Results** reports it, so rename it or override the parent's.
 
 To let other objects run their events when something happens here, without this class naming them, declare an [Event Dispatcher](event-dispatchers.md). A custom event's square **Output Delegate** pin, at the right end of its title bar, binds it to one.
 

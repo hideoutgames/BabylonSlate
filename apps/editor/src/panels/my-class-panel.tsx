@@ -705,9 +705,9 @@ function ClassMembersView({
   const finishRename = (id: string, name: string | null) => {
     setRenamingId(null);
     if (!graph || !name) return;
-    // An event row is its node: the rename reaches its member and this Class's calls.
+    // An event row is its node: the rename reaches its member; every Call names it by id.
     if (graph.nodes.some((node) => node.id === id && node.type === "flow.event.custom")) {
-      const next = renameCustomEvent(graph, id, name, classId);
+      const next = renameCustomEvent(graph, id, name);
       if (next !== graph) onGraphChange(next);
       return;
     }
@@ -851,12 +851,13 @@ function ClassMembersView({
             pins: row.pins,
             parentClassId: row.parentClassId,
             eventQualifier: row.eventQualifier ?? "Inherited",
+            eventId: row.eventId,
           });
     onGraphChange(next);
     const node = next.nodes.find((entry) => {
       if (entry.type !== row.eventType) return false;
       if (row.eventType !== "flow.event.custom") return true;
-      return entry.data.name === row.name;
+      return row.eventId ? entry.data.eventId === row.eventId : entry.data.name === row.name;
     });
     if (node) onFocusEventNode?.(node.id, row.name);
   };

@@ -37,7 +37,7 @@ export function isVariableAccessNode(
   return node.data.variableId === member.id;
 }
 
-function stampVariableTypeOnData(
+export function stampVariableTypeOnData(
   data: Record<string, unknown>,
   member: Pick<
     GraphClassMember,
@@ -139,18 +139,12 @@ export function dropGraphNodes(
   };
 }
 
-/**
- * A Call Function node bound to this Class's own function `name`. Function
- * Library, parent and other-class Calls of the same name carry that class's id.
- */
-export function isOwnFunctionCall(
+/** A Call Function or Create Event node naming the function `memberId`, in whichever Class it sits. */
+export function isFunctionCallOf(
   node: SerializedGraph["nodes"][number],
-  name: string,
-  classId: string | undefined,
+  memberId: string,
 ): boolean {
-  if (node.type !== "functions.call" || node.data.functionName !== name) return false;
-  const bound = typeof node.data.classId === "string" ? node.data.classId.trim() : "";
-  return !bound || bound === classId;
+  return node.type === "functions.call" && node.data.memberId === memberId;
 }
 
 export function syncVariableAccessNodes(
@@ -365,13 +359,14 @@ export function addVariableAccessNode(
 /** Spawn a Call Custom Event node bound to a class event. */
 export function addCallEventNode(
   graph: SerializedGraph,
-  member: Pick<GraphClassMember, "name" | "pins">,
+  member: Pick<GraphClassMember, "id" | "name" | "pins">,
   options?: GraphSpawnOptions,
 ): SerializedGraph {
   const type = "flow.event.call";
   const bodyName = formatEventMemberName(member.name);
   const data: Record<string, unknown> = {
     title: `Call ${bodyName}`,
+    memberId: member.id,
     name: bodyName,
     implicitSelf: options?.implicitSelf ?? true,
     pins: member.pins ?? [],
@@ -393,12 +388,14 @@ export function addCallEventNode(
 /** Spawn a Call Function node bound to a class function. */
 export function addCallFunctionNode(
   graph: SerializedGraph,
-  member: Pick<GraphClassMember, "name" | "pins" | "runtime" | "pure">,
+  member: Pick<GraphClassMember, "id" | "name" | "pins" | "runtime" | "pure">,
   options?: GraphSpawnOptions,
 ): SerializedGraph {
   const type = "functions.call";
   const data: Record<string, unknown> = {
     title: member.name,
+    // An engine function (`runtime`) keeps its name; a Class's function is referenced by id.
+    ...(member.runtime ? {} : { memberId: member.id }),
     functionName: member.name,
     implicitSelf: options?.implicitSelf ?? true,
     pins: member.pins ?? [],
@@ -445,15 +442,19 @@ export function freeDispatcherEventName(
   );
 }
 
-/** Node data of a Call, Bind, Unbind or Unbind All node for `member`. */
+/**
+ * Node data of a Call, Bind, Unbind or Unbind All node for `member`: a Class's dispatcher by its id, an engine-owned
+ * one (an engine Class's, a Timeline's: no `id`) by its name.
+ */
 export function dispatcherNodeData(
-  member: Pick<GraphClassMember, "name" | "pins">,
+  member: Pick<GraphClassMember, "name" | "pins"> & { id?: string },
   action: DispatcherNodeAction,
   options?: Pick<GraphSpawnOptions, "classId" | "implicitSelf">,
 ): Record<string, unknown> {
   const type = DISPATCHER_NODE_TYPE_IDS[action];
   const data: Record<string, unknown> = {
     title: dispatcherNodeTitle(action, member.name),
+    ...(member.id ? { memberId: member.id } : {}),
     name: member.name,
     implicitSelf: options?.implicitSelf ?? true,
     pins: (member.pins ?? []).filter((pin) => pin.typeId !== "exec"),
@@ -484,7 +485,7 @@ export function dispatcherEventNodeData(
  */
 export function addDispatcherNodes(
   graph: SerializedGraph,
-  member: Pick<GraphClassMember, "name" | "pins">,
+  member: Pick<GraphClassMember, "name" | "pins"> & { id?: string },
   action: DispatcherDropAction,
   options?: GraphSpawnOptions,
 ): SerializedGraph {

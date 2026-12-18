@@ -61,10 +61,18 @@ export function editorLatentFunctions(
 }
 
 export type CustomEventRow = {
+  /** The custom event's id: its member's id, or the event node's when it was placed without a member. */
+  id: string;
   name: string;
   pins: GraphClassMemberPin[];
 };
 
+/** An event node that overrides a parent's custom event (`eventId` names the parent's), not a declaration. */
+export function isInheritedEventOverrideNode(node: { type: string; data: Record<string, unknown> }): boolean {
+  return node.type === "flow.event.custom" && node.data.eventQualifier === "Inherited";
+}
+
+/** The custom events a Class graph declares: its event members, then the custom event nodes placed without one. */
 export function customEventRows(graph?: SerializedGraph): CustomEventRow[] {
   const byName = new Map<string, CustomEventRow>();
   for (const member of graph?.members ?? []) {
@@ -72,12 +80,13 @@ export function customEventRows(graph?: SerializedGraph): CustomEventRow[] {
     const name = formatEventMemberName(member.name);
     if (!name) continue;
     byName.set(name, {
+      id: member.id,
       name,
       pins: member.pins ?? [],
     });
   }
   for (const node of graph?.nodes ?? []) {
-    if (node.type !== "flow.event.custom") continue;
+    if (node.type !== "flow.event.custom" || isInheritedEventOverrideNode(node)) continue;
     const raw =
       typeof node.data.name === "string"
         ? node.data.name
@@ -89,7 +98,7 @@ export function customEventRows(graph?: SerializedGraph): CustomEventRow[] {
     const pins = Array.isArray(node.data.pins)
       ? (node.data.pins as GraphClassMemberPin[])
       : [];
-    byName.set(name, { name, pins });
+    byName.set(name, { id: node.id, name, pins });
   }
   return [...byName.values()];
 }
@@ -158,7 +167,7 @@ export function classMemberSymbolsFromGraphs(
     for (const event of customEventRows(graph)) {
       if (declaredEvents.has(event.name)) continue;
       symbols.push({
-        id: `node-event:${classId}:${event.name}`,
+        id: event.id,
         kind: "event",
         name: event.name,
         classId,
@@ -190,6 +199,7 @@ export function classMemberSymbolsFromGraphs(
         kind: "dispatcher",
         classId: api.classId,
         pins: dispatcher.pins.map((pin) => ({ ...pin })),
+        nameKeyed: true,
       });
     }
     for (const variable of api.variables ?? []) {
@@ -203,6 +213,7 @@ export function classMemberSymbolsFromGraphs(
         propertyKey: variable.propertyKey,
         container: variable.container,
         ...(variable.getOnly ? { getOnly: true } : {}),
+        nameKeyed: true,
       });
     }
     for (const fn of api.functions ?? []) {
@@ -212,6 +223,7 @@ export function classMemberSymbolsFromGraphs(
         kind: "function",
         classId: api.classId,
         runtime: fn.runtime,
+        nameKeyed: true,
         pins: fn.pins.map((pin) => ({
           ...(pin.container ? { container: pin.container } : {}),
           name: pin.name,

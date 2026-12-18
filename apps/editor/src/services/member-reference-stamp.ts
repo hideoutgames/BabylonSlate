@@ -1,0 +1,235 @@
+/**
+ * The hydrate step for member references. Graph documents store the id of every Class member a node
+ * names (`variableId`, `memberId`, an inherited override's or Call Parent Event's `eventId`); the name,
+ * title, pins and type stored beside it are a snapshot. Before the editor draws a node, before
+ * validation and before every compile, `applyMemberReference` resolves the id (`resolveMember`) and
+ * writes the member's current name, pins and type onto the node, so a rename anywhere reaches every
+ * referrer without rewriting its document, and codegen keeps reading names. A reference whose id no
+ * longer resolves keeps its snapshot; validation reports it.
+ */
+import type { GraphClassMember, GraphClassMemberPin, SerializedGraph } from "@haptic/core";
+import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
+import { isLockedEngineClassId } from "@haptic/object-model";
+import { resolveMember, type MemberLineage, type MemberReferenceKind } from "@haptic/scripting";
+import {
+  CREATE_EVENT_NODE_TYPE_ID,
+  DISPATCHER_NODE_TYPE_IDS,
+  dispatcherNodeTitle,
+  type DispatcherNodeAction,
+} from "@haptic/scripting-nodes";
+import { stampVariableTypeOnData } from "../lib/class-member-nodes";
+import { customEventRows, parentLookup } from "./graph-class-symbols";
+
+/** A declaration a reference can resolve to. */
+export type StampMember = {
+  id: string;
+  kind: MemberReferenceKind;
+  name: string;
+  pins?: GraphClassMemberPin[];
+  /** The full declaration, for variables (their type) and functions (Pure). */
+  declaration?: GraphClassMember;
+};
+
+/** What the stamp resolves against: the Class being edited or compiled, every project Class, the hierarchy. */
+export type MemberStampContext = {
+  classId?: string;
+  otherClassGraphs?: Record<string, SerializedGraph>;
+  parentOf?: (id: string) => string | null | undefined;
+};
+
+const VARIABLE_ACCESS_TITLES: Readonly<Record<string, string>> = {
+  "variables.get": "Get",
+  "variables.set": "Set",
+  "variables.getValidated": "Validated Get",
+};
+
+const DISPATCHER_ACTIONS: Readonly<Record<string, DispatcherNodeAction>> = Object.fromEntries(
+  Object.entries(DISPATCHER_NODE_TYPE_IDS).map(([action, type]) => [type, action as DispatcherNodeAction]),
+);
+
+function stringOf(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function declarationsOf(graph: Partial<Pick<SerializedGraph, "members" | "nodes">>, extraNodes?: SerializedGraph["nodes"]): StampMember[] {
+  const out: StampMember[] = [];
+  for (const member of graph.members ?? []) {
+    if (member.kind === "variable" || member.kind === "function" || member.kind === "dispatcher") {
+      out.push({ id: member.id, kind: member.kind, name: member.name, pins: member.pins, declaration: member });
+    }
+  }
+  const ids = new Set<string>();
+  for (const event of customEventRows({ nodes: [...(graph.nodes ?? []), ...(extraNodes ?? [])], edges: [], members: graph.members })) {
+    if (ids.has(event.id)) continue;
+    ids.add(event.id);
+    out.push({ id: event.id, kind: "event", name: event.name, pins: event.pins });
+  }
+  return out;
+}
+
+/**
+ * The lineage `resolveMember` walks: the Class being hydrated reads `ownGraph` (the live document, or the function
+ * slice shown with its members) and every other Class `context.otherClassGraphs`; an engine Class has no ids.
+ */
+export function memberStampLineage(
+  ownGraph: Partial<Pick<SerializedGraph, "members" | "nodes">> | undefined,
+  context: MemberStampContext,
+): MemberLineage<StampMember> & { parentOf: (id: string) => string | null | undefined } {
+  const parentOf = parentLookup(context.parentOf);
+  const cache = new Map<string, StampMember[] | null | undefined>();
+  return {
+    parentOf,
+    membersOf(classId) {
+      if (cache.has(classId)) return cache.get(classId);
+      let members: StampMember[] | null | undefined;
+      if (isLockedEngineClassId(classId)) members = null;
+      else if (classId === context.classId && ownGraph?.members) {
+        // A function slice shows its own nodes; the Class's canvas-only custom events are on its saved Event Graph.
+        members = declarationsOf(ownGraph, context.otherClassGraphs?.[classId]?.nodes);
+      } else {
+        const graph = context.otherClassGraphs?.[classId];
+        members = graph ? declarationsOf(graph) : undefined;
+      }
+      cache.set(classId, members);
+      return members;
+    },
+  };
+}
+
+type StampOptions = {
+  classId?: string;
+  /** Compile and validation only: Call Parent Event runs the owning Class's parent, never a stored Class. */
+  stampParentClass?: boolean;
+};
+
+/**
+ * Writes the current name (and pins, purity or variable type) of the member a node names onto its properties. Engine
+ * members (`runtime`, `propertyKey`, `engine:` ids), component bindings and nodes of other types are left alone.
+ */
+export function applyMemberReference(
+  typeId: string,
+  properties: Record<string, unknown>,
+  lineage: ReturnType<typeof memberStampLineage>,
+  options: StampOptions,
+): void {
+  const bound = stringOf(properties.classId) ?? options.classId;
+  const resolve = (kind: MemberReferenceKind, id: unknown, from = bound) => {
+    const result = resolveMember(lineage, from, kind, stringOf(id));
+    return result.status === "resolved" ? result.member : undefined;
+  };
+  const access = VARIABLE_ACCESS_TITLES[typeId];
+  if (access) {
+    if (properties.componentId || properties.propertyKey) return;
+    const variableId = stringOf(properties.variableId);
+    if (!variableId || variableId.startsWith("engine:")) return;
+    // A local variable is a member of the Class that owns its function.
+    const member = resolve("variable", variableId, properties.scope === "local" ? options.classId : bound);
+    if (!member) return;
+    properties.variableName = member.name;
+    properties.title = `${access} ${member.name}`;
+    if (member.declaration) stampVariableTypeOnData(properties, member.declaration);
+    return;
+  }
+  if (typeId === "functions.call") {
+    if (stringOf(properties.runtime)) return;
+    const member = resolve("function", properties.memberId);
+    if (!member) return;
+    properties.functionName = member.name;
+    properties.title = member.name;
+    properties.pins = member.pins ?? [];
+    if (member.declaration?.pure === true) properties.pure = true;
+    else delete properties.pure;
+    return;
+  }
+  if (typeId === "flow.event.call") {
+    if (stringOf(properties.componentId)) return;
+    const member = resolve("event", properties.memberId);
+    if (!member) return;
+    properties.name = member.name;
+    properties.title = `Call ${member.name}`;
+    properties.pins = member.pins ?? [];
+    return;
+  }
+  const action = DISPATCHER_ACTIONS[typeId];
+  if (action) {
+    const member = resolve("dispatcher", properties.memberId);
+    if (!member) return;
+    properties.name = member.name;
+    properties.title = dispatcherNodeTitle(action, member.name);
+    properties.pins = (member.pins ?? []).filter((pin) => pin.typeId !== "exec");
+    return;
+  }
+  if (typeId === CREATE_EVENT_NODE_TYPE_ID) {
+    const member = resolve(properties.memberKind === "function" ? "function" : "event", properties.memberId);
+    if (member) properties.memberName = member.name;
+    return;
+  }
+  const parentClassId = options.classId ? lineage.parentOf(options.classId) ?? undefined : undefined;
+  if (typeId === "flow.event.custom" && properties.eventQualifier === "Inherited") {
+    const member = parentClassId ? resolve("event", properties.eventId, parentClassId) : undefined;
+    if (!member) return;
+    properties.name = member.name;
+    properties.title = formatEventTitle(member.name, "Inherited");
+    return;
+  }
+  if (typeId === "flow.event.callParent") {
+    if (options.stampParentClass && parentClassId) properties.parentClassId = parentClassId;
+    if (properties.eventType !== "flow.event.custom") return;
+    const member = parentClassId ? resolve("event", properties.eventId, parentClassId) : undefined;
+    if (!member) return;
+    const name = formatEventMemberName(member.name);
+    properties.eventName = name;
+    properties.title = `Call ${name} Parent`;
+  }
+}
+
+const MEMBER_REFERENCE_TYPES: ReadonlySet<string> = new Set([
+  ...Object.keys(VARIABLE_ACCESS_TITLES),
+  ...Object.keys(DISPATCHER_ACTIONS),
+  "functions.call",
+  "flow.event.call",
+  "flow.event.custom",
+  "flow.event.callParent",
+  CREATE_EVENT_NODE_TYPE_ID,
+]);
+
+/** The node types `applyMemberReference` stamps a title on, so hydration shows it rather than the stored one. */
+export function stampsMemberTitle(typeId: string, properties: Record<string, unknown>): boolean {
+  return typeId in VARIABLE_ACCESS_TITLES || typeId in DISPATCHER_ACTIONS ||
+    (typeId === "flow.event.custom" && properties.eventQualifier === "Inherited");
+}
+
+/**
+ * Every node of a Class document (its Event Graph and function graphs) with its member references stamped, as
+ * validation and the compiler read it. Returns `graph` itself when nothing changed, so cache keys built from it stay
+ * equal while no referenced member changes.
+ */
+export function stampMemberReferences(graph: SerializedGraph, context: MemberStampContext): SerializedGraph {
+  const lineage = memberStampLineage(graph, context);
+  const stampNodes = (nodes: SerializedGraph["nodes"]) => {
+    let changed = false;
+    const next = nodes.map((node) => {
+      const data = (node.data ?? {}) as Record<string, unknown>;
+      const typeId = typeof data.__nodeType === "string" ? data.__nodeType : node.type;
+      if (!MEMBER_REFERENCE_TYPES.has(typeId)) return node;
+      const properties = { ...data };
+      applyMemberReference(typeId, properties, lineage, { classId: context.classId });
+      if (Object.keys(properties).length === Object.keys(data).length &&
+        Object.entries(properties).every(([key, value]) => value === data[key] ||
+          JSON.stringify(value) === JSON.stringify(data[key]))) {
+        return node;
+      }
+      changed = true;
+      return { ...node, data: properties };
+    });
+    return changed ? next : nodes;
+  };
+  const nodes = stampNodes(graph.nodes);
+  let functionGraphs = graph.functionGraphs;
+  for (const [id, slice] of Object.entries(graph.functionGraphs ?? {})) {
+    const stamped = stampNodes(slice.nodes);
+    if (stamped !== slice.nodes) functionGraphs = { ...functionGraphs, [id]: { ...slice, nodes: stamped } };
+  }
+  if (nodes === graph.nodes && functionGraphs === graph.functionGraphs) return graph;
+  return { ...graph, nodes, ...(functionGraphs ? { functionGraphs } : {}) };
+}

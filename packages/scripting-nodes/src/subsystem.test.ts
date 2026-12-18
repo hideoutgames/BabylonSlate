@@ -115,6 +115,7 @@ describe("Get <Subsystem>", () => {
         }),
         node(registry, "call", "functions.call", {
           classId: "InventoryBase",
+          memberId: "fn",
           functionName: "Add Item",
           implicitSelf: false,
           pins: addItemPins,

@@ -249,13 +249,13 @@ function placeClassMemberDrop(options: {
       height = dropNodeHeight(access, undefined);
     } else if (row.kind === "function") {
       const declared = (graph.members ?? []).find(
-        (entry) => entry.kind === "function" && (entry.id === row.id || entry.name === row.name),
+        (entry) => entry.kind === "function" && entry.id === row.id,
       );
       graph = addCallFunctionNode(graph, declared ?? row, spawn);
       height = dropNodeHeight(null, (declared ?? row).pins);
     } else if (row.kind === "dispatcher") {
       const declared = (graph.members ?? []).find(
-        (entry) => entry.kind === "dispatcher" && (entry.id === row.id || entry.name === row.name),
+        (entry) => entry.kind === "dispatcher" && entry.id === row.id,
       );
       const action = options.dispatcherAction ?? "call";
       graph = addDispatcherNodes(graph, declared ?? row, action, spawn);
@@ -263,7 +263,7 @@ function placeClassMemberDrop(options: {
       height = dropNodeHeight(null, (declared ?? row).pins) + (action === "assign" ? 200 : 0);
     } else if (canDropClassMember(row)) {
       const declared = (graph.members ?? []).find(
-        (entry) => entry.kind === "event" && (entry.id === row.id || entry.name === row.name),
+        (entry) => entry.kind === "event" && entry.id === row.id,
       );
       graph = addCallEventNode(graph, declared ?? row, spawn);
       height = dropNodeHeight(null, (declared ?? row).pins);
