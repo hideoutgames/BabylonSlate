@@ -236,6 +236,9 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   get gravity(): Vec3Tuple { return this.currentGravity; }
   get preferSoftware(): boolean { return this.preferSoftwarePhysics; }
   get pixelsPerUnit(): number { return this._pixelsPerUnit; }
+  /** The installed Tilemap and Tileset payloads (`registerTileContent`), by asset guid. */
+  get installedTilemaps(): ReadonlyMap<string, TilemapPayload> { return this.tilemaps; }
+  get installedTilesets(): ReadonlyMap<string, TilesetPayload> { return this.tilesets; }
 
   /** The project Collision Preset with this id, if any. */
   collisionPreset(id: unknown): Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask"> | undefined {

@@ -84,7 +84,7 @@ export function defaultComponentAuthoringProperties(
         collisionPreset: DEFAULT_COLLISION_PRESET_ID,
       };
     case "SpriteComponent":
-      return { assetGuid: null, sortingLayer: "Default", orderInLayer: 0, shadingMode: "2d" };
+      return { assetGuid: null, sortingLayer: "Default", orderInLayer: 0, shadingMode: "2d", tint: [1, 1, 1, 1], flipX: false, flipY: false };
     case "TilemapComponent":
       return { assetGuid: null, sortingLayer: "Default", orderInLayer: 0, shadingMode: "2d" };
     case "AnimationGraphComponent":

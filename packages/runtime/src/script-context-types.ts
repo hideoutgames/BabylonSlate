@@ -959,6 +959,19 @@ export interface ScriptContext {
   setCameraOrthographicSize(target: unknown, size: number): void;
   /** Set Collider Box / Sphere / Capsule Shape: the Collider's shape and size, its 2D kind in a 2D world. */
   setColliderShape(target: unknown, kind: "box" | "sphere" | "capsule", size: { halfExtents?: unknown; radius?: unknown; halfHeight?: unknown }): void;
+  /** Set Sprite Tint / Set Sprite Flip: the Sprite component's `tint` or `flipX` and `flipY`, as its Inspector rows write them. */
+  setSpriteTint(target: unknown, tint: unknown): void;
+  setSpriteFlip(target: unknown, flipX: unknown, flipY: unknown): void;
+  /** Get Sprite Tint / Get Sprite Flip: white and unflipped without a Sprite component. */
+  getSpriteTint(target: unknown): Vec4;
+  getSpriteFlip(target: unknown): { flipX: boolean; flipY: boolean };
+  /** World To Tile / Tile To World: a Tilemap's cell at a world location, and a cell's centre in the world. */
+  worldToTile(target: unknown, location: unknown): { x: number; y: number; inBounds: boolean };
+  tileToWorld(target: unknown, x: unknown, y: unknown): { location: Vec3; inBounds: boolean };
+  /** Get Tile: the Tileset and its tile id (1 up; 0 empty) on a layer's cell. */
+  getTile(target: unknown, layer: unknown, x: unknown, y: unknown): { tileset: string; tileId: number; hasTile: boolean };
+  /** Set Tile (`tileset` and `tileId`) / Clear Tile (`null`, 0): one cell of the Tilemap component's session copy; false when nothing could be written. */
+  setTile(target: unknown, layer: unknown, x: unknown, y: unknown, tileset: unknown, tileId: unknown): boolean;
   setLightEnabled(target: unknown, enabled: boolean): void;
   setLightColor(
     target: unknown,
@@ -1095,7 +1108,7 @@ export type HostContextKey =
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "convertTextureToSprite" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"
-  | "setCameraOrthographicSize" | "setColliderShape" | "setLightEnabled" | "setLightColor" | "setLightIntensity" | "isLightEnabled" | "getLightColor" | "getLightIntensity" | "findPathTo"
+  | "setCameraOrthographicSize" | "setColliderShape" | "setSpriteTint" | "setSpriteFlip" | "getSpriteTint" | "getSpriteFlip" | "worldToTile" | "tileToWorld" | "getTile" | "setTile" | "setLightEnabled" | "setLightColor" | "setLightIntensity" | "isLightEnabled" | "getLightColor" | "getLightIntensity" | "findPathTo"
   | "isPathValid" | "getClosestNavigablePoint" | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
   | "codeInvoke" | "codeTick";
 export type HostContextMembers = Pick<ScriptContext, HostContextKey>;

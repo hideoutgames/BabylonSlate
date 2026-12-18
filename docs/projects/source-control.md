@@ -148,6 +148,8 @@ If a pull fails or you cancel it partway, Haptic puts back the files it had repl
 
 Open documents whose files the pull changed reload before you can edit again, as after any change on disk (the whole project reloads when project settings or many assets changed; if anything is still unsaved, Haptic asks first instead of replacing it). An asset you kept stays as an uncommitted change, ready to commit and push.
 
+If Haptic can't load some of the changed files, **Files Not Reloaded** says what happened (for example "Pulled from main, but 2 files could not be reloaded") and lists the files. The files on disk are the new ones, but open documents may still show the old content, so documents stay read-only and nothing is saved until the files load: saving then would write the old content over them. Choose **Retry** to load them again, or **Close Project** and open it again. The same applies after **Switch Branch** and **Revert**.
+
 While a pull, branch switch or revert is open, including while Pull Conflicts waits in the corner, another **Pull**, **Switch Branch** or **Revert** doesn't start.
 
 ### Branches

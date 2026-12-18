@@ -1,0 +1,35 @@
+---
+node: tilemap.setTile
+---
+
+# Set Tile
+
+Places one tile on a cell of an actor's Tilemap while the game runs.
+
+## Inputs
+
+| Pin | Type | Description |
+| --- | --- | --- |
+| In | Exec |  |
+| Target | TilemapComponent Reference | The Tilemap component, or a Tilemap actor. |
+| Layer | String | The layer's name, as the Tilemap asset's Layers list shows it. Empty is the first layer. |
+| X | Integer | The cell's column. |
+| Y | Integer | The cell's row, counting up. |
+| Tileset | Tileset Asset | One of the Tilesets the Tilemap uses. |
+| Tile ID | Integer | The tile's number in that Tileset, counting from 1. 0 empties the cell. Defaults to 1. |
+
+## Outputs
+
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec |  |
+| Success | Boolean | False when nothing was written: a cell outside a bounded map, a Tile ID the Tileset does not have, or the problems below. |
+
+## Notes
+
+- The tile draws from the next frame, and its collision and 2D light shadows change with it: a solid tile placed blocks, one removed stops blocking.
+- It writes exactly the tile given. Autotile terrains are not resolved again, so neighbouring tiles keep theirs.
+- Changes belong to this actor for the session only. The Tilemap asset and the Scene are never changed, other actors drawing the same Tilemap keep their tiles, an actor made again (Play started again, or its Scene streamed out and back in) starts from the painted tiles, and Save Games do not keep them.
+- A **Tileset** the Tilemap does not use writes nothing, and Play warns once for each node and actor.
+- A **Layer** name the map does not have writes nothing, with the same warning.
+- A **Target** actor without a Tilemap component changes nothing: Play warns once for each node and actor, naming the actor, in the **Output Log** and the **Preview Session Report**. An empty **Target** logs an error.

@@ -24,7 +24,7 @@ import {
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RagdollWorldSync } from "./ragdoll-sync";
-import type { RenderCommandEmitter } from "./render-command-emitter";
+import { spriteLookOfComponent, type RenderCommandEmitter } from "./render-command-emitter";
 import type { RenderSlots } from "./render-slots";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import type { RuntimeNavigation } from "./runtime-navigation";
@@ -155,6 +155,12 @@ export class RuntimePropertyWrites {
       const slotId = this.host.renderSlots().recordedSlot(owner);
       if (slotId !== undefined) this.host.emit({ type: "setOverlayVisualStyle", slotId, componentId: component.guid,
         style: parseOverlayVisualStyle(Object.fromEntries(component.variables)) });
+      return;
+    }
+    // A Sprite's Tint and flips change only how its quad draws: no rebuild, no collider change.
+    if (component.classId === "SpriteComponent" && (propertyName === "tint" || propertyName === "flipX" || propertyName === "flipY")) {
+      const slotId = this.host.renderSlots().recordedSlot(owner);
+      if (slotId !== undefined) this.host.emit({ type: "setSpriteLook", slotId, componentId: component.guid, look: spriteLookOfComponent(component) });
       return;
     }
     // Blur Strength and Corner Radius change only how the quad draws: no layout, no rebuild.

@@ -8,6 +8,7 @@ import { updateText2DAppear, updateText2DLetterPoses } from "./text2d-mesh";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
 import { updatePainter2DMesh } from "./painter2d-mesh";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { applySpriteLook } from "./sprite-look";
 import { backgroundBlurSettingsOf, setBackgroundBlurSettings } from "./overlay-background-blur";
 import {
   attachmentParentFor,
@@ -249,6 +250,23 @@ export function applyOverlayVisualStyleCommand(binding: SnapshotSceneBinding, co
   for (const root of prepared && prepared !== live ? [live, prepared] : [live]) {
     const mesh = root && playVisualComponents.get(root)?.get(command.componentId);
     if (mesh && !mesh.isDisposed()) applyOverlayVisualStyle(mesh, style);
+  }
+}
+
+/** A Sprite's new Tint or flips (`setSpriteLook`): its live and prepared visuals draw with them, unrebuilt. */
+export function applySpriteLookCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setSpriteLook" }>): void {
+  let looks = binding.spriteLooks.get(command.slotId);
+  if (!looks) binding.spriteLooks.set(command.slotId, looks = new Map());
+  looks.set(command.componentId, command.look);
+  const assignment = visualAssignments.get(binding)?.get(command.slotId);
+  if (assignment?.primaryComponentId === command.componentId) assignment.spriteLook = command.look;
+  const part = binding.meshParts.get(command.slotId)?.find((entry) => entry.componentId === command.componentId);
+  if (part) part.spriteLook = command.look;
+  const live = binding.meshes.get(command.slotId);
+  const prepared = pendingVisualReplacements.get(binding)?.get(command.slotId);
+  for (const root of prepared && prepared !== live ? [live, prepared] : [live]) {
+    const mesh = root && playVisualComponents.get(root)?.get(command.componentId);
+    if (mesh && !mesh.isDisposed()) applySpriteLook(mesh, command.look);
   }
 }
 

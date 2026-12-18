@@ -9,6 +9,7 @@ import {
   parseText3DProperties,
   parseOverlayVisualStyle,
   type OverlayVisualStyle,
+  type SpriteLook,
 } from "@haptic/core";
 import {
   ownedVisualTexturePreparation,
@@ -325,6 +326,11 @@ function beginAssignMesh(
   for (const part of command.parts ?? []) if (overlayVisualKinds.has(part.meshKind ?? "")) styles.set(part.componentId, parseOverlayVisualStyle(part.overlayStyle));
   if (primaryId && overlayVisualKinds.has(command.meshKind ?? "") && !styles.has(primaryId)) styles.set(primaryId, parseOverlayVisualStyle(command.overlayStyle));
   binding.overlayStyles.set(command.slotId, styles);
+  const looks = new Map<string, SpriteLook>();
+  for (const part of command.parts ?? []) if (part.spriteLook) looks.set(part.componentId, part.spriteLook);
+  if (primaryId && command.spriteLook && !looks.has(primaryId)) looks.set(primaryId, command.spriteLook);
+  if (looks.size > 0) binding.spriteLooks.set(command.slotId, looks);
+  else binding.spriteLooks.delete(command.slotId);
   const componentIds = command.parts?.length
     ? new Set(command.parts.map((part) => part.componentId))
     : primaryId

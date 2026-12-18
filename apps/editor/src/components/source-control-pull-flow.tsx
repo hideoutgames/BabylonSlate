@@ -32,15 +32,18 @@ import {
 import { commitsLabel } from "../lib/source-control-labels";
 import { conflictChoices, groupConflicts, registryChangeLookup, type ConflictRow } from "../lib/source-control-changes";
 import { REMOTE, WORKING_COPY } from "../services/source-control-diff";
+import type { PulledReloadFailure } from "../context/document-context-types";
 import type { DiffRequest } from "./source-control-actions";
-import { RewriteProgress, useRewriteFlow } from "./source-control-rewrite";
+import { ReloadFailedDialog, RewriteProgress, useRewriteFlow } from "./source-control-rewrite";
 import { UnsavedDocumentsDialog } from "./source-control-unsaved-dialog";
 
 type Step =
   | { kind: "pulling" }
   | { kind: "conflicts"; conflicts: PullConflict[] }
   /** Pull Conflicts set aside while the tab shows one asset's diff; the hold and the choices stay. */
-  | { kind: "comparing"; conflicts: PullConflict[]; name: string };
+  | { kind: "comparing"; conflicts: PullConflict[]; name: string }
+  /** Pulled, but some of the files that changed could not be loaded. */
+  | { kind: "reload-failed"; failure: PulledReloadFailure };
 
 /** While comparing, Pull Conflicts waits in the bottom right corner, above the status bar. */
 const COMPARING_PLACEMENT = { top: "auto", left: "auto", right: "calc(var(--safe-right) + 0.5rem)", bottom: "calc(var(--safe-bottom) + 2.5rem)", translate: "none" } as const;
@@ -61,7 +64,8 @@ function sideLabel(row: ConflictRow): string {
  * asset changed on both sides (Pull Conflicts). From the confirmation until
  * the pulled files are reloaded (as after an external change), documents are
  * read-only, so no edit, Play or Simulation meets a half-pulled project, and
- * the modal Pulling step covers the editor.
+ * the modal Pulling step covers the editor. A pull whose files could not all
+ * be loaded says so, with Retry (`ReloadFailedDialog`).
  */
 export default function SourceControlPullFlow({ onDone, onCompare }: {
   onDone: () => void;
@@ -71,8 +75,8 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
   const sync = useIntegratedSync();
   const snapshot = useIntegratedSyncState();
   const { assetRegistry } = useRegistryState();
-  const { withProjectWrites, applyPulledChanges } = useDocumentActions();
-  const { step, setStep, busy, setBusy, done, hold, allowed, unsavedDialog } = useRewriteFlow<Step>({ reason: PULLING_REASON, onDone });
+  const { withProjectWrites } = useDocumentActions();
+  const { step, setStep, busy, setBusy, done, hold, allowed, unsavedDialog, reload, retryReload, closeProjectAfterReload } = useRewriteFlow<Step>({ reason: PULLING_REASON, onDone });
   const [choices, setChoices] = useState<ReadonlyMap<string, PullChoice>>(new Map());
   const branch = snapshot.branch;
   const lookup = useMemo(() => registryChangeLookup(assetRegistry), [assetRegistry]);
@@ -90,18 +94,19 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
     setBusy(true);
     // Applying choices keeps Pull Conflicts open (disabled) until the pull settles.
     if (!chosen) setStep({ kind: "pulling" });
-    const held = hold();
+    hold();
     let result: PullResult | null = null;
+    let failure: PulledReloadFailure | null = null;
     try {
       result = await withProjectWrites(async () => {
         const pulled = await sync.pull(chosen ? conflictChoices(rows, chosen) : undefined);
-        // In the same write-queue turn: a save queued behind the pull finds the reloaded documents.
-        if (pulled && (pulled.kind === "fast-forward" || pulled.kind === "merged")) await applyPulledChanges(pulled.changedPaths, held);
+        // In the same write-queue turn: a save queued behind the pull finds the reloaded documents,
+        // or is refused while they could not be loaded.
+        if (pulled && (pulled.kind === "fast-forward" || pulled.kind === "merged")) failure = await reload(pulled.changedPaths);
         return pulled;
       });
-    } catch (error) {
-      // The pull itself reports through the sync snapshot; a reload that failed leaves its changes to the next foreground rescan.
-      console.warn("[editor] Could not reload the pulled files", error);
+    } catch {
+      // The pull reports its own failure through the sync snapshot; the reload never throws.
     } finally {
       setBusy(false);
     }
@@ -110,13 +115,28 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
       setStep({ kind: "conflicts", conflicts: result.conflicts });
       return;
     }
-    done();
+    settle(failure);
   };
+
+  /** Done once every pulled file is loaded; otherwise the failure stays on screen. */
+  const settle = (failure: PulledReloadFailure | null) => {
+    if (failure) setStep({ kind: "reload-failed", failure });
+    else done();
+  };
+  const failure = step.kind === "reload-failed" ? step.failure : null;
 
   const missing = rows.find((row) => !choices.has(row.id));
 
   return (
     <>
+      <ReloadFailedDialog
+        summary={`Pulled from ${branch}`}
+        failure={failure}
+        busy={busy}
+        onRetry={() => { if (failure) void retryReload(failure.paths).then(settle); }}
+        onCloseProject={() => { if (failure) void closeProjectAfterReload(failure.paths).then(settle); }}
+        testId="source-control-pull-reload-failed"
+      />
       <AlertDialog open={step.kind === "blocked"} onOpenChange={(open) => { if (!open) done(); }}>
         <AlertDialogContent data-testid="source-control-pull-blocked">
           <AlertDialogHeader>

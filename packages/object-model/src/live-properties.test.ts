@@ -26,6 +26,8 @@ describe("isTimelineAnimatableComponentProperty", () => {
     expect(animatable("AudioComponent")).toEqual(["volume"]);
     // A Collider rebuilds rather than changing live.
     expect(animatable("ColliderComponent")).toEqual([]);
+    // A Sprite's Tint and flips draw live; its Sprite, sorting and Shading Mode rebuild it.
+    expect(animatable("SpriteComponent")).toEqual(["tint", "flipX", "flipY"]);
   });
 
   it("offers a Mesh's Material but no other asset", () => {

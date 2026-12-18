@@ -14,15 +14,18 @@ import {
 } from "@haptic/ui/components/alert-dialog";
 import { Progress } from "@haptic/ui/components/progress";
 import { useDocumentActions, useIntegratedSync, useIntegratedSyncState } from "../context/document-context";
+import type { PulledReloadFailure } from "../context/document-context-types";
 import { revertSettingsRefusal } from "../lib/project-settings-revert";
 import { refCommit, refLabel } from "../services/source-control-diff";
 import type { RevertRequest } from "./source-control-actions";
-import { useRewriteFlow } from "./source-control-rewrite";
+import { ReloadFailedDialog, useRewriteFlow } from "./source-control-rewrite";
 import { UnsavedDocumentsDialog } from "./source-control-unsaved-dialog";
 
 type Step =
   | { kind: "reverting" }
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; message: string }
+  /** Reverted, but some of the files it wrote could not be loaded. */
+  | { kind: "reload-failed"; failure: PulledReloadFailure };
 
 /** Why documents are read-only while a revert writes; Play and Simulation name it when they refuse to start. */
 const REVERTING_REASON = "Read-only while reverting";
@@ -40,14 +43,15 @@ type Version = { present: boolean; refusal: string | null };
  * blobs, in the project write queue, and reloaded as a pull's files are: the
  * whole project, for Project Settings. Project Settings are refused for a
  * version without them, or one the project could not reopen from
- * (`revertSettingsRefusal`).
+ * (`revertSettingsRefusal`). A revert whose files could not all be loaded
+ * says so, with Retry (`ReloadFailedDialog`).
  */
 export default function SourceControlRevertFlow({ request, onDone }: { request: RevertRequest; onDone: () => void }) {
   const sync = useIntegratedSync();
   const snapshot = useIntegratedSyncState();
-  const { withProjectWrites, applyPulledChanges } = useDocumentActions();
+  const { withProjectWrites } = useDocumentActions();
   const project = request.path === PROJECT_FILE;
-  const { step, setStep, done, hold, release, allowed, unsavedDialog } = useRewriteFlow<Step>({
+  const { step, setStep, busy, done, hold, release, allowed, unsavedDialog, reload, retryReload, closeProjectAfterReload } = useRewriteFlow<Step>({
     ...(project ? {} : { path: request.path }),
     reason: REVERTING_REASON,
     onDone,
@@ -86,25 +90,41 @@ export default function SourceControlRevertFlow({ request, onDone }: { request: 
     // A lock that arrived since the flow opened (Play, a pull) refuses it.
     if (!allowed()) return;
     setStep({ kind: "reverting" });
-    const holding = hold();
+    hold();
+    let failure: PulledReloadFailure | null;
     try {
-      await withProjectWrites(async () => {
+      failure = await withProjectWrites(async () => {
         const written = await sync.revert(request.path, refCommit(request.ref, sync.getSnapshot()));
         // A written project.json reloads the project (nothing is unsaved: the flow saved or discarded it all).
-        await applyPulledChanges(written, holding);
+        return reload(written);
       });
     } catch (error) {
+      release();
       setStep({ kind: "failed", message: error instanceof Error ? error.message : String(error) });
       return;
-    } finally {
-      release();
     }
-    done();
+    settle(failure);
   };
+
+  /** Done once every reverted file is loaded; otherwise the failure stays on screen. */
+  const settle = (failure: PulledReloadFailure | null) => {
+    if (failure) setStep({ kind: "reload-failed", failure });
+    else done();
+  };
+  const failure = step.kind === "reload-failed" ? step.failure : null;
 
   const blocked = step.kind === "blocked" || step.kind === "failed" || refusal !== null;
   return (
     <>
+      <ReloadFailedDialog
+        summary={present === false ? `Deleted ${request.name}` : `Reverted ${request.name}`}
+        failure={failure}
+        busy={busy}
+        onRetry={() => { if (failure) void retryReload(failure.paths).then(settle); }}
+        onCloseProject={() => { if (failure) void closeProjectAfterReload(failure.paths).then(settle); }}
+        testId="source-control-revert-reload-failed"
+      />
+
       <AlertDialog open={blocked} onOpenChange={(open) => { if (!open) done(); }}>
         <AlertDialogContent data-testid="source-control-revert-blocked">
           <AlertDialogHeader>

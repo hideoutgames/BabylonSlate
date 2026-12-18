@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { createActor, type SerializedActor } from "@haptic/core";
+import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type TilemapPayload } from "@haptic/assets";
+import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { compileClassScript, graphNode, startGraphScenario, wire, type GraphScenario } from "./testing/graph-scenario";
+
+const registry = createDefaultNodeRegistry();
+
+/** 16 px tiles at 16 px per unit (one unit per cell); tile 1 is a full solid box. */
+const tileset = normalizeTilesetPayload({
+  tileWidth: 16,
+  tileHeight: 16,
+  tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }],
+});
+
+/** A 64 × 64 map whose Ground layer holds tile 1 at cells (0..3, 0). */
+function groundMap(): TilemapPayload {
+  let map: TilemapPayload = { ...createDefaultTilemapPayload(), tilesets: [{ guid: "tileset-1", firstGid: 1, tileCount: 1 }], tileWidth: 16, tileHeight: 16 };
+  for (let x = 0; x < 4; x++) map = setTile(map, "layer-1", x, 0, 1);
+  return map;
+}
+
+const tilemapActor = (id: string, x: number, classId = "Probe"): SerializedActor => createActor(id, id, {
+  classId,
+  transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+  components: [{ id: `${id}-tiles`, classId: "TilemapComponent", properties: { assetGuid: "map-1" } }],
+});
+
+/** Begin Play runs `steps` in order, each followed by a Print of `[nodeId, pinId]` outputs listed after it. */
+function beginPlay(steps: Array<GraphNode | [string, string]>, sources: GraphNode[], wires: GraphEdge[] = []): LogicGraph {
+  const nodes: GraphNode[] = [graphNode(registry, "begin", "flow.event.beginPlay"), ...sources];
+  const edges: GraphEdge[] = [...wires];
+  let previous = "begin";
+  steps.forEach((step, index) => {
+    const node = Array.isArray(step) ? graphNode(registry, `print${index}`, "debug.print") : step;
+    nodes.push(node);
+    edges.push(wire(previous, "execOut", node.id, "execIn"));
+    if (Array.isArray(step)) edges.push(wire(step[0], step[1], node.id, "value"));
+    previous = node.id;
+  });
+  return { id: "event-graph", kind: "event", nodes, edges };
+}
+
+async function play(logic: LogicGraph): Promise<GraphScenario> {
+  return startGraphScenario({
+    scripts: [
+      compileClassScript({ registry, classId: "Probe", graph: logic }),
+      compileClassScript({ registry, classId: "Other", graph: { id: "event-graph", kind: "event", nodes: [], edges: [] } }),
+      compileClassScript({ registry, classId: "Plain", graph: { id: "event-graph", kind: "event", nodes: [], edges: [] } }),
+    ],
+    actors: [tilemapActor("probe", 100), tilemapActor("other", -100, "Other"), createActor("plain", "plain", { classId: "Plain" })],
+    runtime: { physicsWorld: "2d", pixelsPerUnit: 16, tilemaps: { "map-1": groundMap() }, tilesets: { "tileset-1": tileset } },
+  });
+}
+
+const printed = (scenario: GraphScenario) => scenario.commands.flatMap((command) => command.type === "print" ? [command.message] : []);
+const self = () => graphNode(registry, "self", "actor.getSelf");
+const targets = (...ids: string[]) => ids.map((id) => wire("self", "out", id, "target"));
+
+describe("World To Tile and Tile To World", () => {
+  it("convert between world locations and cells through the actor's transform, out of bounds included", async () => {
+    const scenario = await play(beginPlay([["inside", "x"], ["inside", "y"], ["inside", "inBounds"], ["outside", "x"], ["outside", "inBounds"], ["centre", "location"], ["centre", "inBounds"]], [
+      self(),
+      graphNode(registry, "inside", "tilemap.worldToTile", { "default:location": { x: 102.5, y: 0.5, z: 0 } }),
+      graphNode(registry, "outside", "tilemap.worldToTile", { "default:location": { x: 99, y: 0, z: 0 } }),
+      graphNode(registry, "centre", "tilemap.tileToWorld", { "default:x": 2, "default:y": 0 }),
+    ], targets("inside", "outside", "centre")));
+    scenario.stop();
+    expect(printed(scenario)).toEqual(["2", "0", "true", "-1", "false", "{x: 102.5, y: 0.5, z: 0}", "true"]);
+  });
+});
+
+describe("Get Tile, Set Tile and Clear Tile", () => {
+  it("read and write the actor's own cells only, rebuild its collision and send the cells to the renderer", async () => {
+    const scenario = await play(beginPlay([
+      ["solid", "tileset"], ["solid", "tileId"], ["solid", "hasTile"], ["empty", "hasTile"],
+      graphNode(registry, "clear", "tilemap.clearTile", { "default:x": 1, "default:y": 0 }),
+      ["clear", "success"], ["solid", "hasTile"],
+      graphNode(registry, "place", "tilemap.setTile", { "default:x": 1, "default:y": 2, "default:tileset": "tileset-1", "default:tileId": 1 }),
+      ["place", "success"],
+      graphNode(registry, "outside", "tilemap.setTile", { "default:x": 64, "default:y": 0, "default:tileset": "tileset-1" }),
+      ["outside", "success"],
+      ["othersSolid", "hasTile"],
+    ], [
+      self(),
+      graphNode(registry, "solid", "tilemap.getTile", { "default:layer": "Ground", "default:x": 1, "default:y": 0 }),
+      graphNode(registry, "empty", "tilemap.getTile", { "default:x": 1, "default:y": 1 }),
+      graphNode(registry, "others", "actor.getOfClass", { "default:classId": "Other" }),
+      graphNode(registry, "othersSolid", "tilemap.getTile", { "default:x": 1, "default:y": 0 }),
+    ], [...targets("solid", "empty", "clear", "place", "outside"), wire("others", "out", "othersSolid", "target")]));
+    const chains = () => scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders()
+      .filter((collider) => collider.id.startsWith("tilemap:probe:")).length;
+    await scenario.tick(1);
+    // (0, 0), (2..3, 0) and (1, 2): the cleared cell splits the row in two, and the new tile stands alone.
+    expect(chains()).toBe(3);
+    expect(scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders()
+      .filter((collider) => collider.id.startsWith("tilemap:other:"))).toHaveLength(1);
+    scenario.stop();
+    expect(printed(scenario)).toEqual(["tileset-1", "1", "true", "false", "true", "false", "true", "false", "true"]);
+    expect(scenario.commands.flatMap((command) => command.type === "setTilemapCells" ? [command.writes] : [])).toEqual([
+      [{ layerId: "layer-1", x: 1, y: 0, gid: 0 }],
+      [{ layerId: "layer-1", x: 1, y: 2, gid: 1 }],
+    ]);
+  });
+
+  it("report a Tileset the map does not use, a layer it does not have and an actor without a Tilemap", async () => {
+    const scenario = await play(beginPlay([
+      graphNode(registry, "foreign", "tilemap.setTile", { "default:x": 0, "default:y": 0, "default:tileset": "tileset-2" }),
+      ["foreign", "success"], ["missingLayer", "hasTile"], ["noTilemap", "hasTile"],
+    ], [
+      self(),
+      graphNode(registry, "missingLayer", "tilemap.getTile", { "default:layer": "Sky" }),
+      graphNode(registry, "plain", "actor.getOfClass", { "default:classId": "Plain" }),
+      graphNode(registry, "noTilemap", "tilemap.getTile"),
+    ], [...targets("foreign", "missingLayer"), wire("plain", "out", "noTilemap", "target")]));
+    scenario.stop();
+    expect(printed(scenario)).toEqual(["false", "false", "false"]);
+    expect(scenario.diagnostics().map((diagnostic) => diagnostic.message)).toEqual([
+      'Set Tile has no effect on "probe": its Tilemap does not use that Tileset.',
+      'Get Tile has no effect on "probe": its Tilemap has no layer named "Sky".',
+      'Get Tile has no effect on "plain": it has no Tilemap component.',
+    ]);
+  });
+});

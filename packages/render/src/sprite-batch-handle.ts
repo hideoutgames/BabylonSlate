@@ -6,7 +6,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import type { TileUv } from "@haptic/assets";
-import type { SurfaceShadingMode } from "@haptic/core";
+import type { SpriteLook, SurfaceShadingMode } from "@haptic/core";
 import type { LayerImageCell } from "./layer-image-atlas";
 import type { MeshAssetContext } from "./mesh-assets";
 import type { ResourceLease } from "./resource-cache";
@@ -34,6 +34,13 @@ export interface SpriteLayerState<TBatch extends SpriteBatchRef = SpriteBatchRef
   u1: number;
   v1: number;
   visibility: number;
+  /** The frame as `updateFrame` gave it, before the component's flips (`width`... `v1` above carry them). */
+  framePivotX: number;
+  framePivotY: number;
+  frameU0: number;
+  frameV0: number;
+  frameU1: number;
+  frameV1: number;
   textureGuid: string | null;
   texture: Texture | CubeTexture | null;
   lease?: ResourceLease<Texture | CubeTexture>;
@@ -88,6 +95,13 @@ export interface BatchedSpriteHandle<TBatch extends SpriteBatchRef = SpriteBatch
       pivotY: number;
     },
   ): void;
+  /**
+   * The Sprite component's Tint and flips: Tint multiplies both layers' colour and alpha, and the flips mirror every
+   * frame about its pivot, the frame showing now included.
+   */
+  setLook(look: SpriteLook): void;
+  /** The look `setLook` gave, white and unflipped until then. */
+  look: SpriteLook;
   /** Set per-layer visibility weight (e.g. Sprite Animation crossfade weights); 0 hides the overlay layer. */
   setLayerVisibility(layer: "primary" | "secondary", visibility: number): void;
   /** Update actor/component sorting, shadow reception and shading. */
