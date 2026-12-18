@@ -34,6 +34,7 @@ function contextValues(
 }
 
 function valueSuggestions(param: CommandParameter): string[] {
+  if (param.keywords?.length) return [...param.keywords];
   if (param.type === "enum" && param.enumValues) {
     return [...param.enumValues];
   }

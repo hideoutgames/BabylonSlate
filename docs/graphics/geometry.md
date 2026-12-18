@@ -29,12 +29,12 @@ A Cable is a simulated tube between its start (the component) and an end point.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| **Cable Length** | 4 | Rest length. Longer than the gap between the ends makes it sag. |
+| **Cable Length** | 400 | Rest length in centimetres. Longer than the gap between the ends makes it sag. |
 | **Segments**, **Sides** | 16, 6 | Simulation detail and tube roundness. More of either costs more. |
-| **Cable Width** | 0.05 | Tube diameter. |
+| **Cable Width** | 5 | Tube diameter in centimetres. |
 | **Material**, **Tile Material** | None, 1 | The tube's Material and how often its texture repeats. |
 | **Attach Start**, **Attach End** | On, On | Pin each end. Turn one off to let that end fall free. |
-| **Target Actor**, **Target Component**, **End Position** | Self, none, (3, 0, 0) | Where the end attaches, as an offset in the target's space. |
+| **Target Actor**, **Target Component**, **End Position** | Self, none, (300, 0, 0) | Where the end attaches, as an offset in the target's space. |
 | **Gravity Scale**, **Cable Force**, **Damping** | 1, 0, 0.03 | Forces on the cable and how quickly it settles. |
 | **Enable Collision**, **Collision Friction** | Off, 0.2 | Lets the cable rest on colliders in Play. |
 

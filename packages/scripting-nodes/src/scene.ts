@@ -14,6 +14,7 @@ export const sceneNodes: NodeDefinition[] = [
   {
     id: "scene.change",
     title: "Change Scene",
+    searchAliases: ["load level", "open level"],
     category: "scene",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

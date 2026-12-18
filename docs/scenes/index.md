@@ -53,7 +53,7 @@ In a narrow viewport the toolbar first drops its labels (**World**, the snap ste
 
 A selected 3D actor is outlined around its shape. A selected 2D element is outlined by its box instead, the rectangle it takes up, whatever its transparent parts: a sprite by its whole image, a 2D Text by its text box rather than its letters, and a Scene Layer element placed by its parent by the space its parent gives it. The box turns and scales with the element. With several actors selected, each has its own outline. An actor with both 2D and 3D parts is outlined around its shape. The outline stays one pixel wide at any zoom.
 
-**Grid Settings** holds **Grid Size** (visible cell spacing), **Grid Snap** (move increment), **Rotation Snap** and **Scale Snap**. From **Viewport Settings** it opens beside the menu; from **Snap Grid** or the arrow beside it, it opens as a small popup under the button. Changes apply when you press Enter or close it by tapping outside. New scenes use 1, 1, 15 and 0.25.
+**Grid Settings** holds **Grid Size** (visible cell spacing), **Grid Snap** (move increment), **Rotation Snap** and **Scale Snap**. From **Viewport Settings** it opens beside the menu; from **Snap Grid** or the arrow beside it, it opens as a small popup under the button. Changes apply when you press Enter or close it by tapping outside. New scenes use 100 (1 m), 100, 15 and 0.25.
 
 As you zoom out, the grid fades its finest lines and adds coarser ones every 10, 100 and 1,000 cells, so it stays readable from up close to far above the scene. The red line is the X axis and the blue line the Z axis (green Y in 2D).
 

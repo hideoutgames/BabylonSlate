@@ -22,20 +22,16 @@ export function formatDumpActors(snapshot: DebugInspectSnapshot): string {
     .join("\n");
 }
 
+/**
+ * The `inspect` text for the snapshot node `id` (an actor's GUID, or another object the Play Inspector selects), or
+ * undefined when the snapshot has no such node.
+ */
 export function formatInspectActor(
   snapshot: DebugInspectSnapshot,
-  query: string,
-  selection?: string | null,
-): string {
-  const target = query.trim() || selection?.trim() || "";
-  if (!target) return "inspect <name|guid>";
-  const lower = target.toLowerCase();
-  const node = snapshot.nodes.find(
-    (candidate) =>
-      candidate.id.toLowerCase() === lower ||
-      candidate.label.toLowerCase() === lower,
-  );
-  if (!node) return `inspect: no actor matching '${target}'`;
+  id: string,
+): string | undefined {
+  const node = snapshot.nodes.find((candidate) => candidate.id === id);
+  if (!node) return undefined;
   const position = node.transform?.position;
   const lines = [`${node.label} ${node.classId} ${node.id}`];
   if (position) lines.push(`  position ${formatPosition(position, ", ")}`);

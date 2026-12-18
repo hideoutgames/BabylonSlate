@@ -133,6 +133,7 @@ export const mapNodes: NodeDefinition[] = [
   {
     id: "map.make",
     title: "Make Map",
+    searchAliases: ["dictionary"],
     category: "map",
     pure: true,
     pins: (properties) => {

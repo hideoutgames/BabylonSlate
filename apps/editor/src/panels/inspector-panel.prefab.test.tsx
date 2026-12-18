@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import type { SerializedGraph } from "@haptic/core";
 import { createMeshComponent } from "@haptic/core";
@@ -489,6 +489,25 @@ describe("Inspector prefab component details", () => {
     const next = applyGraphChange.mock.calls.at(-1)![1];
     expect(next.gameInstanceDefaults).toEqual({ tickOnPause: true });
     expect(next.actorDefaults).toBeUndefined();
+  });
+
+  it("offers a Game Instance class only Game Instance parents, and an actor class only actor parents", async () => {
+    classState.parentClass = "GameInstance";
+    const view = renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    fireEvent.click(screen.getByTestId("inspector-parent-class"));
+    const picker = await screen.findByTestId("inspector-parent-class-picker");
+    expect(within(picker).queryByTestId("search-item-GameInstance")).not.toBeNull();
+    expect(within(picker).queryByTestId("search-item-Actor")).toBeNull();
+    expect(within(picker).queryByTestId("search-item-Base")).toBeNull();
+    view.unmount();
+    classState.parentClass = "Actor";
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    fireEvent.click(screen.getByTestId("inspector-parent-class"));
+    const actorPicker = await screen.findByTestId("inspector-parent-class-picker");
+    expect(within(actorPicker).queryByTestId("search-item-Base")).not.toBeNull();
+    expect(within(actorPicker).queryByTestId("search-item-SceneLayerActor")).not.toBeNull();
+    expect(within(actorPicker).queryByTestId("search-item-GameInstance")).toBeNull();
+    expect(within(actorPicker).queryByTestId("search-item-Hero")).toBeNull();
   });
 
   it("shows an actor class's Parent Class and Actor Defaults when nothing is selected", () => {

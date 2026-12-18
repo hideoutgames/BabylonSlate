@@ -4698,3 +4698,43 @@ describe("2D Named Slots", () => {
     expect(codes([slot("a", "Content"), slot("b", "Footer")])).toEqual([]);
   });
 });
+
+describe("Add Node search over the Actor Class catalog", () => {
+  const nodes = scriptPaletteNodes(registry, { parentClass: "Actor", classId: "Rig" });
+  const first = (query: string) => searchPaletteNodes(nodes, query)[0]?.nodeType ?? searchPaletteNodes(nodes, query)[0]?.id;
+
+  // The audit's queries, and the alias each common name from other engines and languages needs.
+  it.each([
+    ["if", "flow.branch"],
+    ["else", "flow.branch"],
+    ["print", "debug.print"],
+    ["printf", "debug.printString"],
+    ["console", "debug.printString"],
+    ["to int", "string.parseInt"],
+    ["string to int", "string.parseInt"],
+    ["wait", "timers.delay"],
+    ["sleep", "timers.delay"],
+    ["kill", "actor.destroy"],
+    ["raycast", "physics.lineTrace"],
+    ["uppercase", "string.toUpper"],
+    ["mouse position", "input.getCursorPosition"],
+    ["size", "array.length"],
+    ["load level", "scene.change"],
+    ["open level", "scene.change"],
+    ["exit game", "system.quitGame"],
+    ["null", "actor.isValid"],
+    ["dictionary", "map.make"],
+    ["pathfind", "navigation.findPathTo"],
+    ["times", "math.mul"],
+  ])("puts the node for %s first", (query, nodeType) => {
+    expect(first(query)).toBe(nodeType);
+  });
+
+  it("matches an alias by its words, so print never finds a node through \"footprint\"", () => {
+    expect(searchPaletteNodes(nodes, "print").map((node) => node.nodeType ?? node.id)).not.toContain("decals.spawn");
+  });
+
+  it("finds both Has Substring and Has Array Item for contains", () => {
+    expect(searchPaletteNodes(nodes, "contains").slice(0, 2).map((node) => node.nodeType ?? node.id).sort()).toEqual(["array.contains", "string.contains"]);
+  });
+});

@@ -16,10 +16,10 @@ export function waterBodyPropertyRows(
   const rows: PropertyRow[] = [
     assetRow(actorId, component, "assetGuid", "Water", ["Water"], update, context, "Pick Water"),
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: body.enabled, onChange: (value) => update("enabled", value) },
-    ...(waterKind !== "global" ? [numeric(["width", "Width", 0.1, 10000])] : []),
-    ...(waterKind !== "river" && waterKind !== "global" ? [numeric(["length", "Length", 0.1, 10000])] : []),
-    numeric(["depth", "Depth", 0.01, 10000]), numeric(["waveScale", "Wave Scale", 0, 10]),
-    numeric(["flowSpeed", "Flow Speed", -100, 100]),
+    ...(waterKind !== "global" ? [numeric(["width", "Width", 0.1 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE])] : []),
+    ...(waterKind !== "river" && waterKind !== "global" ? [numeric(["length", "Length", 0.1 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE])] : []),
+    numeric(["depth", "Depth", 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE]), numeric(["waveScale", "Wave Scale", 0, 10]),
+    numeric(["flowSpeed", "Flow Speed", -100 * UNITS_PER_METRE, 100 * UNITS_PER_METRE]),
     ...(waterKind !== "river" ? [numeric(["flowDirection", "Flow Direction", -360, 360])] : []),
     numeric(["resolution", "Surface Resolution", 8, 128]),
   ];
@@ -50,9 +50,9 @@ export function waterRemovalPropertyRows(
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled", value: v.enabled, onChange: (value) => update("enabled", value) },
     { kind: "enum", id: rowId(actorId, component.id, "shape"), label: "Shape", value: v.shape, options: WATER_REMOVAL_SHAPES.map((shape) => ({ value: shape, label: humanizePropertyLabel(shape) })), description: "Water inside this shape is removed from every water component, for rendering, queries and buoyancy.", onChange: (value) => update("shape", value) },
-    size(["width", round ? "Diameter" : "Width", round ? "Metres across the round shape." : "Metres along local X."]),
-    ...(v.shape === "sphere" ? [] : [size(["height", "Height", v.shape === "box" ? "Metres along local Y." : "Total metres along local Y, including rounded ends."])]),
-    ...(v.shape === "box" ? [size(["length", "Length", "Metres along local Z."])] : []),
+    size(["width", round ? "Diameter" : "Width", round ? "Across the round shape." : "Along local X."]),
+    ...(v.shape === "sphere" ? [] : [size(["height", "Height", v.shape === "box" ? "Along local Y." : "Along local Y, including the rounded ends."])]),
+    ...(v.shape === "box" ? [size(["length", "Length", "Along local Z."])] : []),
   ];
 }
 

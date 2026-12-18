@@ -6,6 +6,8 @@ import { GraphKeybindsContext } from "@haptic/graph-ui";
 import { Button } from "@haptic/ui/components/button";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "@haptic/ui/components/alert-dialog";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@haptic/ui/components/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { Sheet, SheetContent, SheetTitle } from "@haptic/ui/components/sheet";
 import { defaultEngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
@@ -444,6 +446,57 @@ describe("KeybindProvider", () => {
     expect(document.activeElement).toBe(query);
     expect(fireEvent.keyDown(query, engineSettingsChord)).toBe(false);
     expect(settings).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a toolbar Select trigger", "select-trigger"],
+    ["an open menu's item", "menu-item"],
+    ["a listbox option", "listbox-option"],
+    ["a combobox", "combobox"],
+    ["a native select", "native-select"],
+  ])("runs Save All, Engine Settings and Search Project from %s, and leaves its plain keys to it", async (_name, testId) => {
+    const save = vi.fn();
+    const settings = vi.fn();
+    const search = vi.fn();
+    const selectTool = vi.fn();
+    render(
+      <KeybindProvider>
+        <Command id="editor.saveAll" run={save} />
+        <Command id="editor.engineSettings" run={settings} />
+        <Command id="editor.search" run={search} />
+        <Command id="viewport.select" run={selectTool} />
+        <Select defaultValue="perspective">
+          <SelectTrigger data-testid="select-trigger">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="perspective">Perspective</SelectItem>
+          </SelectContent>
+        </Select>
+        <DropdownMenu open>
+          <DropdownMenuTrigger render={<Button type="button">Window</Button>} />
+          <DropdownMenuContent>
+            <DropdownMenuItem data-testid="menu-item">Outliner</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <div role="listbox" aria-label="Kinds">
+          <div role="option" aria-selected="false" tabIndex={-1} data-testid="listbox-option">Quad</div>
+        </div>
+        <div role="combobox" aria-expanded="false" aria-controls="none" tabIndex={0} data-testid="combobox" />
+        <select aria-label="Mode" data-testid="native-select"><option>Lit</option></select>
+      </KeybindProvider>,
+    );
+    const target = await screen.findByTestId(testId);
+    target.focus();
+    expect(fireEvent.keyDown(target, ctrl("S"))).toBe(false);
+    expect(fireEvent.keyDown(target, { key: ",", code: "Comma", ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(target, ctrl("K"))).toBe(false);
+    // A plain letter stays the control's typeahead (a menu may claim it itself).
+    fireEvent.keyDown(target, { key: "q", code: "KeyQ" });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(selectTool).not.toHaveBeenCalled();
   });
 
   it("hands graph canvases every node-menu chord, customized or not", async () => {

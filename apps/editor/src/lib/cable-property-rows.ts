@@ -1,4 +1,4 @@
-import { DEFAULT_CABLE_PROPERTIES, parseCableProperties, type SerializedComponent } from "@haptic/core";
+import { DEFAULT_CABLE_PROPERTIES, parseCableProperties, UNITS_PER_METRE, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
 
@@ -66,9 +66,9 @@ export function cablePropertyRows(
   const selectedComponent = targetComponents.find((entry) => entry.sourceId === properties.targetComponentId)?.id ?? properties.targetComponentId;
   return [
     boolean("enabled", "Enabled", "Simulate and display this cable. It also simulates gently in editor viewports, without collision."),
-    number("cableLength", "Cable Length", 0.01, 10000, "Rest length in world units. A length longer than the endpoint separation lets the cable sag."),
+    number("cableLength", "Cable Length", 0.01 * UNITS_PER_METRE, 10000 * UNITS_PER_METRE, "Rest length in world units. A length longer than the endpoint separation lets the cable sag."),
     number("numSegments", "Segments", 1, 64, "Simulation segments. More segments increase both solver and rendering work.", true),
-    number("cableWidth", "Cable Width", 0.001, 10, "Rendered cable diameter in world units."),
+    number("cableWidth", "Cable Width", 0.001 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, "Rendered cable diameter in world units."),
     number("numSides", "Sides", 3, 12, "Sides around the cable's tube. Fewer sides reduce vertex updates.", true),
     number("tileMaterial", "Tile Material", 0.01, 1000, "Number of texture repeats along the cable."),
     boolean("attachStart", "Attach Start", "Pin the start to this component. Disable to release the start during simulation."),
@@ -112,7 +112,7 @@ export function cablePropertyRows(
     number("maxSubsteps", "Max Substeps", 1, 8, "Maximum catch-up steps per frame, bounding work after a slow frame.", true),
     boolean("enableCollision", "Enable Collision", "Opt into scene collision during Play. Disabled by default to keep large cable counts inexpensive. Editor viewports never collide."),
     { ...number("collisionFriction", "Collision Friction", 0, 1, "Tangential velocity removed when contacting scene geometry."), disabled: !properties.enableCollision },
-    number("sleepThreshold", "Sleep Threshold", 0, 1, "Particle speed in world units per second below which the cable can sleep. 0 disables sleeping; endpoint or setting changes wake it."),
+    number("sleepThreshold", "Sleep Threshold", 0, UNITS_PER_METRE, "Particle speed in world units per second below which the cable can sleep. 0 disables sleeping; endpoint or setting changes wake it."),
     number("sleepDelay", "Sleep Delay", 0, 10, "Seconds of low motion before sleeping."),
   ];
 }

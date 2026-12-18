@@ -934,7 +934,7 @@ export class AudioService {
         });
         return;
       }
-      this.sessionGlobalVolume = clampAudioGain(command.volume);
+      this.sessionGlobalVolume = command.volume === null ? null : clampAudioGain(command.volume);
       this.refreshVoiceGains();
       return;
     }

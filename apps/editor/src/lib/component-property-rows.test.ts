@@ -2116,3 +2116,54 @@ describe("component row Reset after a change", () => {
     expect(update).toHaveBeenCalledWith(key, reset);
   });
 });
+
+describe("centimetre limits on water, Cable and Render Target Capture rows", () => {
+  const numberRow = (classId: string, label: string, properties: Record<string, unknown> = defaultPropertiesFor(classId)) => {
+    const { rows } = rowsFor({ id: "c", classId, properties, parentId: null } as unknown as SerializedComponent);
+    const row = rows.find((each) => each.label === label);
+    if (row?.kind !== "number") throw new Error(`no number row ${label} on ${classId}`);
+    return row;
+  };
+
+  // The schema clamps (normalizeWaterBody, normalizeWaterRemoval, parseCableProperties, Render Target Capture), in centimetres.
+  it.each([
+    ["WaterLakeComponent", "Width", 10, 1_000_000],
+    ["WaterLakeComponent", "Length", 10, 1_000_000],
+    ["WaterLakeComponent", "Depth", 1, 1_000_000],
+    ["WaterRiverComponent", "Flow Speed", -10_000, 10_000],
+    ["WaterRemovalVolumeComponent", "Width", 1, 1_000_000],
+    ["CableComponent", "Cable Length", 1, 1_000_000],
+    ["CableComponent", "Cable Width", 0.1, 1000],
+    ["CableComponent", "Sleep Threshold", 0, 100],
+    ["RenderTargetCaptureComponent", "Near Clip", 0.1, 99_999_900],
+    ["RenderTargetCaptureComponent", "Far Clip", 0.2, 100_000_000],
+  ])("%s %s spans %d to %d", (classId, label, min, max) => {
+    const row = numberRow(classId, label);
+    expect([row.min, row.max]).toEqual([min, max]);
+  });
+
+  it.each([
+    ["WaterOceanComponent", "Width", 25_600],
+    ["WaterOceanComponent", "Depth", 100_000],
+    ["WaterRiverComponent", "Flow Speed", 150],
+  ])("%s's default %s of %d lies inside its row", (classId, label, value) => {
+    const row = numberRow(classId, label);
+    expect(row.value).toBe(value);
+    expect(value).toBeLessThanOrEqual(row.max!);
+  });
+
+  it("keeps a typed Cable Length past a metre-sized limit", () => {
+    const { rows, update } = rowsFor({ id: "c", classId: "CableComponent", properties: defaultPropertiesFor("CableComponent"), parentId: null } as unknown as SerializedComponent);
+    const row = rows.find((each) => each.label === "Cable Length") as { onChange: (value: number) => void };
+    row.onChange(25_000);
+    expect(update).toHaveBeenCalledWith("cableLength", 25_000);
+  });
+
+  it("resets a Water Removal Volume's size to 400 cm and never calls it metres", () => {
+    for (const label of ["Width", "Height", "Length"]) {
+      const row = numberRow("WaterRemovalVolumeComponent", label);
+      expect(row.defaultValue).toBe(400);
+      expect(row.description ?? "").not.toMatch(/metre/i);
+    }
+  });
+});

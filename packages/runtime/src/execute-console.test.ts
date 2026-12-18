@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { GameInstance } from "@haptic/object-model";
 import { createActor, createDefaultScene } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
+import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
+import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
 describe("RuntimeDriver.executeConsoleCommand", () => {
   it("registers command metadata without loading source and prepares only the invoked Class", async () => {
@@ -329,6 +332,93 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     runtime.stop();
   });
 
+  it("pauses after a step taken while the game runs, and says so to the host", () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
+    runtime.start();
+    try {
+      const before = runtime.getWorld().clock.tickIndex;
+      expect(runtime.executeConsoleCommand("step")).toEqual({ success: true, output: "step" });
+      expect(runtime.getWorld().clock.tickIndex).toBe(before + 1);
+      runtime.tick();
+      expect(runtime.getWorld().clock.tickIndex).toBe(before + 1);
+      expect(commands.filter((command) => command.type === "sessionPaused")).toEqual([{ type: "sessionPaused", paused: true }]);
+    } finally { runtime.stop(); }
+  });
+
+  it("reports inspect of no actor, an ambiguous or differently cased name, or no name as a failure", () => {
+    const scene = createDefaultScene();
+    scene.actors = [createActor("a1", "Crate"), createActor("a2", "Crate"), createActor("hero", "Hero Ship")];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene });
+    runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      expect(runtime.executeConsoleCommand("inspect ghost")).toEqual({ success: false, output: "no live actor matches 'ghost'" });
+      expect(runtime.executeConsoleCommand("inspect Crate")).toEqual({ success: false, output: "actor name 'Crate' is ambiguous; use its GUID" });
+      expect(runtime.executeConsoleCommand('inspect "hero ship"')).toEqual({ success: false, output: "no live actor matches 'hero ship'" });
+      expect(runtime.executeConsoleCommand("inspect")).toEqual({ success: false, output: "an actor GUID or unique exact name is required" });
+      const byName = runtime.executeConsoleCommand('inspect "Hero Ship"');
+      expect(byName.success).toBe(true);
+      expect(byName.output.split("\n")[0]).toBe("Hero Ship Actor hero");
+      expect(runtime.executeConsoleCommand("inspect a2").output.split("\n")[0]).toBe("Crate Actor a2");
+    } finally { runtime.stop(); }
+  });
+
+  it("refuses extra arguments instead of dropping them", () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
+    runtime.start();
+    try {
+      expect(runtime.executeConsoleCommand("slomo 0.5 2")).toEqual({ success: false, output: 'unexpected argument "2"' });
+      expect(runtime.executeConsoleCommand("pause now")).toEqual({ success: false, output: 'unexpected argument "now"' });
+      expect(runtime.executeConsoleCommand("possess Hero Ship")).toEqual({
+        success: false,
+        output: 'unexpected argument "Ship"; put a name with spaces in quotes: "Hero Ship"',
+      });
+      expect(runtime.executeConsoleCommand("slomo").output).toBe("slomo 1");
+    } finally { runtime.stop(); }
+  });
+
+  it("resets the frame cap and the master volume to the session's own with reset", () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, includeDebugCommands: false, onCommand: (command) => commands.push(command) });
+    try {
+      expect(runtime.executeConsoleCommand("framecap 30").output).toBe("framecap 30");
+      expect(runtime.executeConsoleCommand("framecap reset")).toEqual({ success: true, output: "framecap 0 (display refresh rate)" });
+      expect(runtime.executeConsoleCommand("framecap").output).toBe("framecap 0 (display refresh rate)");
+      expect(runtime.executeConsoleCommand("volume 0.5").output).toBe("volume 0.5");
+      expect(runtime.executeConsoleCommand("volume reset")).toEqual({ success: true, output: "volume follows the Audio Mixer" });
+      expect(runtime.executeConsoleCommand("volume").output).toBe("volume follows the Audio Mixer");
+      expect(commands.filter((command) => command.type === "setGlobalVolume")).toEqual([
+        { type: "setGlobalVolume", volume: 0.5 },
+        { type: "setGlobalVolume", volume: null },
+      ]);
+    } finally { runtime.stop(); }
+  });
+
+  it("prints the master volume Set Global Volume set", async () => {
+    const registry = createDefaultNodeRegistry();
+    const nodes: GraphNode[] = [
+      graphNode(registry, "begin", "flow.event.beginPlay"),
+      graphNode(registry, "setVolume", "audio.setGlobalVolume", { "default:volume": 0.25 }),
+      graphNode(registry, "query", "debug.executeConsoleCommand", { "default:command": "volume" }),
+      graphNode(registry, "print", "debug.print"),
+    ];
+    const edges: GraphEdge[] = [
+      wire("begin", "execOut", "setVolume", "execIn"),
+      wire("setVolume", "execOut", "query", "execIn"),
+      wire("query", "completed", "print", "execIn"),
+      wire("query", "output", "print", "value"),
+    ];
+    const graph: LogicGraph = { id: "event-graph", kind: "event", nodes, edges };
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Probe", graph })],
+      actors: [createActor("probe", "Probe", { classId: "Probe" })],
+    });
+    await scenario.tick(2);
+    scenario.stop();
+    expect(scenario.commands.flatMap((command) => command.type === "print" ? [command.message] : [])).toEqual(["volume 0.25"]);
+  });
+
   it("emits apply commands for core setters and prints current with no args", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
@@ -581,9 +671,10 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     expect(runtime.executeConsoleCommand("inspect Drifted").output).toContain(
       "  position 0, 0, 12.3457",
     );
-    expect(runtime.executeConsoleCommand("inspect").output).toBe(
-      "inspect <name|guid>",
-    );
+    expect(runtime.executeConsoleCommand("inspect")).toEqual({
+      success: false,
+      output: "an actor GUID or unique exact name is required",
+    });
     runtime.stop();
   });
 });
