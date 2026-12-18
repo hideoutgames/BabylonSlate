@@ -36,8 +36,25 @@ for (const images of ["filtered", "nearest"] as const) {
     });
     await page.goto("/?test=1&sceneLayerBatchingProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __sceneLayerBatchingProof?: unknown }).__sceneLayerBatchingProof === "function");
-    const result = await page.evaluate((images) =>
-      (window as unknown as { __sceneLayerBatchingProof: Proof }).__sceneLayerBatchingProof(images), images);
+    // The images stay in the page and come over one at a time: the browser drops the page's context on a single
+    // answer that carries all of them (about 40 MB as numbers).
+    const result = await page.evaluate(async (images) => {
+      const proof = await (window as unknown as { __sceneLayerBatchingProof: Proof }).__sceneLayerBatchingProof(images);
+      const held: number[][] = [];
+      for (const entry of proof.cases) held.push(entry.batched.pixels, entry.unbatched.pixels);
+      Object.assign(window, { __sceneLayerBatchingImages: held });
+      return { ...proof, cases: proof.cases.map((entry) => ({ ...entry, batched: { ...entry.batched, pixels: [] as number[] }, unbatched: { ...entry.unbatched, pixels: [] as number[] } })) };
+    }, images);
+    const imageAt = async (index: number) => Array.from(Buffer.from(await page.evaluate((at) => {
+      const bytes = (window as unknown as { __sceneLayerBatchingImages: number[][] }).__sceneLayerBatchingImages[at];
+      let binary = "";
+      for (let start = 0; start < bytes.length; start += 0x8000) binary += String.fromCharCode(...bytes.slice(start, start + 0x8000));
+      return btoa(binary);
+    }, index), "base64"));
+    for (const [index, entry] of result.cases.entries()) {
+      entry.batched.pixels = await imageAt(index * 2);
+      entry.unbatched.pixels = await imageAt(index * 2 + 1);
+    }
     const report = result.cases.map(({ name, batched, unbatched, pages, ownTextures }) => ({
       name, draws: { batched: batched.draws, ownTextures, unbatched: unbatched.draws }, pages, differences: differences(unbatched.pixels, batched.pixels, result.width),
       drawn: unbatched.pixels.filter((value, index) => index % 4 === 0 && value > 40).length,

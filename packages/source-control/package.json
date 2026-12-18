@@ -22,7 +22,7 @@
   "dependencies": {
     "@haptic/core": "workspace:*",
     "buffer": "6.0.3",
-    "isomorphic-git": "1.44.9"
+    "isomorphic-git": "1.45.14"
   },
   "devDependencies": {
     "@haptic/vfs": "workspace:*",
