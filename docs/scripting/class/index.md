@@ -191,7 +191,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Bitwise Or](bitwise-or.md) | Returns the bits set in either of two integers. |
 | [Bitwise Xor](bitwise-xor.md) | Returns the bits set in exactly one of two integers. |
 | [And Bool](and-bool.md) | Returns true only when both inputs are true. |
+| [Equal Bool](equal-bool.md) | Returns true when two Boolean values are the same. |
+| [Get PI](get-pi.md) | Returns the number PI, about 3.14159. |
 | [Not Bool](not-bool.md) | Returns the opposite of the input: true becomes false and false becomes true. |
+| [Not Equal Bool](not-equal-bool.md) | Returns true when two Boolean values differ. |
 | [Or Bool](or-bool.md) | Returns true when at least one input is true. |
 | [Xor Bool](xor-bool.md) | Returns true when exactly one of two booleans is true. |
 | [Ceil](ceil.md) | Rounds the input up to the nearest whole number. |
@@ -261,10 +264,16 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Dot Vector2](dot-vector2.md) | Returns the dot product of two vectors. |
 | [Dot Vector3](dot-vector3.md) | Returns the dot product of two vectors. |
 | [Dot Vector4](dot-vector4.md) | Returns the dot product of two vectors. |
+| [Equal Vector2](equal-vector2.md) | Returns true when two Vector2 values are exactly the same. |
+| [Equal Vector3](equal-vector3.md) | Returns true when two Vector3 values are exactly the same. |
+| [Equal Vector4](equal-vector4.md) | Returns true when two Vector4 values are exactly the same. |
 | [Get Unit Direction](get-unit-direction.md) | Returns the one-unit direction from one point to another. |
 | [Lerp Vector2](lerp-vector2.md) | Blends between two vectors using a factor from 0 to 1. |
 | [Lerp Vector3](lerp-vector3.md) | Blends between two vectors using a factor from 0 to 1. |
 | [Lerp Vector4](lerp-vector4.md) | Blends between two vectors using a factor from 0 to 1. |
+| [Not Equal Vector2](not-equal-vector2.md) | Returns true when two Vector2 values are not exactly the same. |
+| [Not Equal Vector3](not-equal-vector3.md) | Returns true when two Vector3 values are not exactly the same. |
+| [Not Equal Vector4](not-equal-vector4.md) | Returns true when two Vector4 values are not exactly the same. |
 | [Vector2 To Vector3](vector2-to-vector3.md) | Turns a Vector2 into a Vector3 with the same X and Y and the Z you give it. |
 | [Vector3 To Vector2](vector3-to-vector2.md) | Turns a Vector3 into a Vector2 with the same X and Y, dropping Z. |
 | [Make Vector2](make-vector2.md) | Builds a Vector2 from X and Y numbers. |
@@ -297,6 +306,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Break Rotator](break-rotator.md) | Splits a rotator into its pitch, yaw and roll angles in degrees. |
 | [Combine Rotators](combine-rotators.md) | Combines two rotators into a single rotation. |
 | [Delta Rotator](delta-rotator.md) | Returns the rotation that turns one rotator into another. |
+| [Equal Rotator](equal-rotator.md) | Returns true when two rotators turn to exactly the same angles. |
 | [Find Look At Rotation](find-look-at-rotation.md) | Returns the rotation that makes forward point from one location toward another. |
 | [Get Forward Vector](get-forward-vector.md) | Returns the forward direction of a rotator as a unit vector. |
 | [Get Right Vector](get-right-vector.md) | Returns the right direction of a rotator as a unit vector. |
@@ -306,6 +316,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Make Rotator](make-rotator.md) | Builds a rotator from pitch, yaw and roll angles in degrees. |
 | [Interp To Rotator](interp-to-rotator.md) | Turns a rotator smoothly toward a target, slowing as it arrives. |
 | [Nearly Equal Rotator](nearly-equal-rotator.md) | Returns true when two rotators are equal within a small tolerance. |
+| [Not Equal Rotator](not-equal-rotator.md) | Returns true when two rotators do not turn to exactly the same angles. |
 
 ## Quaternion
 
@@ -374,6 +385,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Break Color](break-color.md) | Splits a colour into its red, green, blue and alpha values. |
+| [Color To HSV](color-to-hsv.md) | Splits a colour into hue, saturation and value. |
+| [HSV To Color](hsv-to-color.md) | Builds a colour from hue, saturation and value. |
 | [Nearly Equal Color](nearly-equal-color.md) | Returns true when two colours are equal within a small tolerance. |
 | [Lerp Color](lerp-color.md) | Returns a colour blended between two colours, using Alpha as the mix amount. |
 | [Make Color](make-color.md) | Builds a colour from red, green, blue and alpha values. |
@@ -470,10 +483,14 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
+| [Select Asset](select-asset.md) | Returns one of two Asset values, chosen by a Boolean condition. |
 | [Select Bool](select-bool.md) | Returns one of two Boolean values, chosen by a Boolean condition. |
+| [Select Class](select-class.md) | Returns one of two Object Class values, chosen by a Boolean condition. |
 | [Select Color](select-color.md) | Returns one of two Color values, chosen by a Boolean condition. |
 | [Select Float](select-float.md) | Returns one of two Float values, chosen by a Boolean condition. |
 | [Select Int](select-int.md) | Returns one of two Integer values, chosen by a Boolean condition. |
+| [Select Object](select-object.md) | Returns one of two Object Reference values, chosen by a Boolean condition. |
+| [Select Quaternion](select-quaternion.md) | Returns one of two Quaternion values, chosen by a Boolean condition. |
 | [Select Rotator](select-rotator.md) | Returns one of two Rotator values, chosen by a Boolean condition. |
 | [Select String](select-string.md) | Returns one of two String values, chosen by a Boolean condition. |
 | [Select Tag](select-tag.md) | Returns one of two Tag values, chosen by a Boolean condition. |
@@ -650,10 +667,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Attach To Bone](attach-to-bone.md) | Attaches an actor to a named bone of another actor's model so it follows that bone. |
 | [Destroy Actor](destroy-actor.md) | Removes an actor, and all of its components, from the game. |
 | [Detach Actor](detach-actor.md) | Removes an actor's parent so it no longer follows another actor. |
+| [Find Nearest Actor](find-nearest-actor.md) | Returns the actor of a list that is nearest a location, and its distance. |
 | [Finish Deferred Spawn Actor](finish-deferred-spawn-actor.md) | Puts an actor created by **Spawn Actor Deferred** into the game, running its **Event Begin Play**. |
 | [Get Actor Name](get-actor-name.md) | Returns the name of an actor as text. |
 | [Get Actor Of Class](get-actor-of-class.md) | Returns one actor of a Class, or an empty reference when none exists. |
 | [Get All Actors Of Class](get-all-actors-of-class.md) | Returns every actor in the game that is an instance of a Class. |
+| [Get Direction To Actor](get-direction-to-actor.md) | Returns the one-unit direction from one actor's world location toward another's. |
 | [Get Distance To](get-distance-to.md) | Returns the distance between the two actors' world locations, or 0 when either is missing. |
 | [Get Owner](get-owner.md) | Returns the actor that owns another actor. |
 | [Get Parent](get-parent.md) | Returns the actor that another actor is attached to. |
@@ -672,8 +691,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Class Is Child Of](class-is-child-of.md) | True when Test Class is Parent Class or one of its child Classes. |
 | [Collect Garbage](collect-garbage.md) | Collects the objects made by **Create Object** that nothing refers to any more, at the end of the current tick. |
 | [Create Object](create-object.md) | Creates an object of a Class whose parent is Object, runs its **Event On Init**, and returns it. |
+| [Equal Object](equal-object.md) | Returns true when two references point to the same object. |
 | [Get Class](get-class.md) | Returns the object's Class, or None for a missing object. |
 | [Get Display Name](get-display-name.md) | Returns an actor's or component's name, or the Class of any other object. |
+| [Not Equal Object](not-equal-object.md) | Returns true when two references point to different objects. |
 
 ## Component
 
@@ -686,6 +707,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get First Component Of Type](get-first-component-of-type.md) | Returns the first component of a type found on any actor in the game. |
 | [Has Component](has-component.md) | Returns true when an actor has a component of a given type. |
 | [Is Visible](is-visible.md) | True while the component draws, unless Set Visibility turned it off. |
+| [Remove Component](remove-component.md) | Destroys a component and takes it off its actor. |
 | [Set Visibility](set-visibility.md) | Shows or hides what the component draws. |
 
 ## Camera
@@ -744,6 +766,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Sample Water Surface](sample-water-surface.md) | Samples the rendered water surface at a world position, including wave motion. |
 | [Set Actor Enable Collision](set-actor-enable-collision.md) | Turns all of an actor's collision off, or back on. |
 | [Get Motion Type](get-motion-type.md) | Returns how an actor's Rigid Body moves: Dynamic, Kinematic or Static. |
+| [Set Collider Box Shape](set-collider-box-shape.md) | Makes a Collider component a box of the size you give. |
+| [Set Collider Capsule Shape](set-collider-capsule-shape.md) | Makes a Collider component an upright capsule of the radius and height you give. |
+| [Set Collider Sphere Shape](set-collider-sphere-shape.md) | Makes a Collider component a sphere of the radius you give. |
 | [Set Motion Type](set-motion-type.md) | Changes how an actor's Rigid Body moves, such as turning physics simulation on or off. |
 | [Get Lock Position](get-lock-position.md) | Returns which world axes an actor's Rigid Body cannot move along. |
 | [Set Lock Position](set-lock-position.md) | Locks or frees an actor's Rigid Body along the world X, Y and Z axes, so it cannot move along a locked axis. |
@@ -799,10 +824,16 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Fade In Sound](fade-in-sound.md) | Raises a sound from silent to a volume over time. |
 | [Fade Out Sound](fade-out-sound.md) | Lowers a sound to silent over time, then stops it. |
+| [Get Channel Volume](get-channel-volume.md) | Returns the volume an Audio Channel plays at in the current session. |
+| [Get Global Volume](get-global-volume.md) | Returns the master volume sounds play at in the current session. |
+| [Get Sound Pitch](get-sound-pitch.md) | Returns the pitch multiplier of a playing sound. |
 | [Get Sound Volume](get-sound-volume.md) | Returns the volume of a playing sound. |
+| [Is Sound Paused](is-sound-paused.md) | Returns true while Pause Sound holds a playing sound. |
 | [Is Sound Playing](is-sound-playing.md) | Returns whether a sound is still playing. |
+| [Pause Sound](pause-sound.md) | Holds a playing sound where it is, until Resume Sound plays it on. |
 | [Play Sound](play-sound.md) | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
 | [Play Sound At Location](play-sound-at-location.md) | Plays an Audio asset at a fixed point in the world. |
+| [Resume Sound](resume-sound.md) | Plays on a sound that Pause Sound holds, from where it stopped. |
 | [Set Channel Volume](set-channel-volume.md) | Sets the volume of an Audio Channel for the current session. |
 | [Set Global Volume](set-global-volume.md) | Sets the master volume of the selected Audio Mixer for the current session. |
 | [Set Sound Pitch](set-sound-pitch.md) | Changes the pitch of a playing sound. |
@@ -1037,9 +1068,13 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
+| [Add Days To Date](add-days-to-date.md) | Returns the calendar date a number of days after, or before, a date. |
+| [Days Between Dates](days-between-dates.md) | Returns how many calendar days lie from one date to another. |
+| [Format Time](format-time.md) | Shows a number of seconds as clock text, such as 1:05 or 1:02:03. |
 | [Get Current Frame Count](get-current-frame-count.md) | Returns how many logic frames the game has finished since Play started. |
 | [Get Date Now](get-date-now.md) | Returns today's date in UTC. |
 | [Get Delta Seconds](get-delta-seconds.md) | Returns the length of the current frame in seconds, scaled by time dilation. |
+| [Get Frames Per Second](get-frames-per-second.md) | Returns how many frames the game showed per second, over the last second. |
 | [Get Game Time In Seconds](get-game-time-in-seconds.md) | Returns the game time since Play started, scaled by time dilation. |
 | [Get Local Date Now](get-local-date-now.md) | Returns today's date in the device's time zone. |
 | [Get Local Time Now](get-local-time-now.md) | Returns the current time of day in the device's time zone. |

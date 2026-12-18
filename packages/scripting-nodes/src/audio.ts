@@ -32,6 +32,16 @@ function volumeExpr(ctx: Parameters<NodeDefinition["codegen"]>[0]): string {
 }
 
 const volumePin = () => pin("volume", "Volume", "in", FLOAT, "data", true, 1);
+const pitchPin = () => pin("pitch", "Pitch Multiplier", "in", FLOAT, "data", true, 1);
+
+/** A pure read of a playing sound by its handle. */
+function soundRead(id: string, title: string, output: GraphPin, member: string): NodeDefinition {
+  return {
+    id, title, category: "audio", pure: true,
+    pins: () => [handleIn(), output],
+    codegen: (ctx) => ({ [output.id]: `ctx.${member}(${ctx.input("handle")})` }),
+  };
+}
 
 export const audioNodes: NodeDefinition[] = [
   {
@@ -43,11 +53,12 @@ export const audioNodes: NodeDefinition[] = [
       pin("execOut", "then", "out", EXEC),
       pin("asset", "Asset", "in", assetRef("Audio")),
       volumePin(),
+      pitchPin(),
       pin("handle", "Handle", "out", SOUND_HANDLE),
     ],
     codegen: (ctx) => {
       ctx.emit(
-        `${ctx.output("handle")} = ctx.playSound(${ctx.input("asset")}, ${volumeExpr(ctx)});`,
+        `${ctx.output("handle")} = ctx.playSound(${ctx.input("asset")}, ${volumeExpr(ctx)}, ${ctx.input("pitch")});`,
       );
     },
   },
@@ -60,7 +71,7 @@ export const audioNodes: NodeDefinition[] = [
       pin("asset", "Sound", "in", assetRef("Audio")),
       pin("location", "Location", "in", VEC3),
       volumePin(),
-      pin("pitch", "Pitch Multiplier", "in", FLOAT, "data", true, 1),
+      pitchPin(),
       pin("handle", "Handle", "out", SOUND_HANDLE),
     ],
     codegen: (ctx) => {
@@ -71,9 +82,10 @@ export const audioNodes: NodeDefinition[] = [
     (ctx) => `ctx.stopSoundHandle(${ctx.input("handle")})`),
   soundAction("audio.setSoundVolume", "Set Sound Volume", () => [volumePin()],
     (ctx) => `ctx.setSoundVolume(${ctx.input("handle")}, ${ctx.input("volume")})`),
-  soundAction("audio.setSoundPitch", "Set Sound Pitch",
-    () => [pin("pitch", "Pitch Multiplier", "in", FLOAT, "data", true, 1)],
+  soundAction("audio.setSoundPitch", "Set Sound Pitch", () => [pitchPin()],
     (ctx) => `ctx.setSoundPitch(${ctx.input("handle")}, ${ctx.input("pitch")})`),
+  soundAction("audio.pauseSound", "Pause Sound", () => [], (ctx) => `ctx.pauseSound(${ctx.input("handle")})`),
+  soundAction("audio.resumeSound", "Resume Sound", () => [], (ctx) => `ctx.resumeSound(${ctx.input("handle")})`),
   soundAction("audio.fadeIn", "Fade In Sound",
     () => [pin("duration", "Fade In Duration", "in", FLOAT, "data", true, 1), volumePin()],
     (ctx) => `ctx.fadeInSound(${ctx.input("handle")}, ${ctx.input("duration")}, ${ctx.input("volume")})`),
@@ -88,6 +100,8 @@ export const audioNodes: NodeDefinition[] = [
     pins: () => [handleIn(), pin("volume", "Volume", "out", FLOAT)],
     codegen: (ctx) => ({ volume: `ctx.getSoundVolume(${ctx.input("handle")})` }),
   },
+  soundRead("audio.getSoundPitch", "Get Sound Pitch", pin("pitch", "Pitch Multiplier", "out", FLOAT), "getSoundPitch"),
+  soundRead("audio.isSoundPaused", "Is Sound Paused", pin("paused", "Paused", "out", BOOL), "isSoundPaused"),
   {
     id: "audio.isSoundPlaying",
     title: "Is Sound Playing",
@@ -111,6 +125,22 @@ export const audioNodes: NodeDefinition[] = [
         `ctx.setChannelVolume(${ctx.input("channel")}, ${volumeExpr(ctx)});`,
       );
     },
+  },
+  {
+    id: "audio.getChannelVolume",
+    title: "Get Channel Volume",
+    category: "audio",
+    pure: true,
+    pins: () => [pin("channel", "Channel", "in", assetRef("AudioChannel")), pin("volume", "Volume", "out", FLOAT)],
+    codegen: (ctx) => ({ volume: `ctx.getChannelVolume(${ctx.input("channel")})` }),
+  },
+  {
+    id: "audio.getGlobalVolume",
+    title: "Get Global Volume",
+    category: "audio",
+    pure: true,
+    pins: () => [pin("volume", "Volume", "out", FLOAT)],
+    codegen: () => ({ volume: "ctx.getGlobalVolume()" }),
   },
   {
     id: "audio.setGlobalVolume",

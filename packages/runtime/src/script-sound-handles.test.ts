@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { Actor } from "@haptic/object-model";
 import { createAudioHostBindings } from "./audio-particle-emitter";
+import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeVoices } from "./runtime-voices";
 import { ScriptHost } from "./script-host";
 
 /** A script context over the runtime's real audio bindings, whose commands the voice tracker observes as the driver does. */
-function soundContext() {
+function soundContext(heldByGamePause: (voiceId: string) => boolean = () => false) {
   const voices = new RuntimeVoices(() => 1);
   const commands: CommandMessage[] = [];
   const emit = (command: CommandMessage) => {
@@ -16,7 +17,7 @@ function soundContext() {
   const ctx = new ScriptHost({
     log: () => {}, print: () => {}, destroyActor: () => {}, reportError: () => {}, delay: async () => {},
     executeConsoleCommand: () => ({ success: true, output: "" }),
-    ...createAudioHostBindings({ frameId: () => 7, scriptVoiceId: () => voices.scriptVoiceId(), emit, voices }),
+    ...createAudioHostBindings({ frameId: () => 7, scriptVoiceId: () => voices.scriptVoiceId(), emit, voices, heldByGamePause }),
   }).createContext(new Actor({ classId: "Hero", guid: "hero" }), 0, 0);
   return { ctx, voices, commands, emit };
 }
@@ -75,5 +76,85 @@ describe("Sound Handle nodes", () => {
       ctx.fadeOutSound(handle, 1);
     }
     expect(commands).toEqual([]);
+  });
+
+  it("plays at the Pitch Multiplier given and reads it back as the voice plays it, 0 once it has stopped", () => {
+    const { ctx, commands } = soundContext();
+    const plain = ctx.playSound("clip", 1);
+    const raised = ctx.playSound("clip", 1, 2);
+    expect(commands.map((command) => command.type === "playSound" ? command.pitch : null)).toEqual([undefined, 2]);
+    expect([ctx.getSoundPitch(plain), ctx.getSoundPitch(raised)]).toEqual([1, 2]);
+    // The host plays a pitch multiplier between 0.25 and 4.
+    ctx.setSoundPitch(raised, 9);
+    expect(ctx.getSoundPitch(raised)).toBe(4);
+    ctx.stopSoundHandle(raised);
+    expect([ctx.getSoundPitch(raised), ctx.getSoundPitch({ Id: 0 }), ctx.getSoundPitch(null)]).toEqual([0, 0, 0]);
+  });
+
+  it("pauses and resumes a playing sound where it is, its fade waiting with it", () => {
+    const { ctx, voices, commands, emit } = soundContext();
+    const sound = ctx.playSound("clip", 1);
+    ctx.fadeOutSound(sound, 2);
+    commands.length = 0;
+    ctx.pauseSound(sound);
+    ctx.pauseSound(sound);
+    expect(commands).toEqual([{ type: "setVoicePaused", voiceId: "script:1", paused: true }]);
+    expect([ctx.isSoundPaused(sound), ctx.isSoundPlaying(sound)]).toEqual([true, true]);
+    for (const command of voices.advance(1)) emit(command);
+    expect(ctx.getSoundVolume(sound)).toBe(1);
+
+    commands.length = 0;
+    ctx.resumeSound(sound);
+    ctx.resumeSound(sound);
+    expect(commands).toEqual([{ type: "setVoicePaused", voiceId: "script:1", paused: false }]);
+    expect(ctx.isSoundPaused(sound)).toBe(false);
+    for (const command of voices.advance(1)) emit(command);
+    expect(ctx.getSoundVolume(sound)).toBe(0.5);
+
+    // A stopped, empty or foreign handle sends nothing and reads not paused.
+    ctx.stopSoundHandle(sound);
+    commands.length = 0;
+    for (const handle of [sound, { Id: 0 }, null]) {
+      ctx.pauseSound(handle);
+      ctx.resumeSound(handle);
+      expect(ctx.isSoundPaused(handle)).toBe(false);
+    }
+    expect(commands).toEqual([]);
+  });
+
+  it("leaves a sound the game pause holds held on Resume Sound, and the game pause's end leaves a paused sound paused", () => {
+    const held = new Set<string>(["script:1"]);
+    const { ctx, voices, commands } = soundContext((voiceId) => held.has(voiceId));
+    const sound = ctx.playSound("clip", 1);
+    ctx.pauseSound(sound);
+    ctx.resumeSound(sound);
+    expect(commands.filter((command) => command.type === "setVoicePaused")).toEqual([]);
+
+    const pause = new GamePauseVoices();
+    const world = { gamePaused: false, findActor: () => undefined, gameInstance: null, findSceneLayer: () => undefined, getActors: () => [] };
+    const sent: CommandMessage[] = [];
+    const host = { world, gamePaused: true, timeDilation: 1, liveVoiceOwners: () => voices.liveVoiceOwners(),
+      voicePausedByScript: (voiceId: string) => voices.isPaused(voiceId), emit: (command: CommandMessage) => sent.push(command) };
+    pause.sync(host as never);
+    ctx.pauseSound(sound);
+    pause.sync({ ...host, gamePaused: false } as never);
+    expect(sent.filter((command) => command.type === "setVoicePaused")).toEqual([{ type: "setVoicePaused", voiceId: "script:1", paused: true }]);
+    expect(ctx.isSoundPaused(sound)).toBe(true);
+  });
+
+  it("reads the master and channel volumes as the host applies them: the session's, else the Audio Mixer's", () => {
+    const { ctx, voices } = soundContext();
+    // No Audio Mixer: nothing scales the sound.
+    ctx.setGlobalVolume(0.3);
+    expect([ctx.getGlobalVolume(), ctx.getChannelVolume("music")]).toEqual([1, 1]);
+
+    voices.setMixer({ globalVolume: 0.8, channels: [{ channelGuid: "music", volume: 0.5 }] });
+    voices.observe({ type: "setGlobalVolume", volume: null });
+    expect([ctx.getGlobalVolume(), ctx.getChannelVolume("music"), ctx.getChannelVolume("sfx"), ctx.getChannelVolume("")]).toEqual([0.8, 0.5, 1, 1]);
+    ctx.setGlobalVolume(0.3);
+    ctx.setChannelVolume("music", 0.2);
+    // The host skips a channel the mixer does not list.
+    ctx.setChannelVolume("sfx", 0.1);
+    expect([ctx.getGlobalVolume(), ctx.getChannelVolume("music"), ctx.getChannelVolume("sfx")]).toEqual([0.3, 0.2, 1]);
   });
 });

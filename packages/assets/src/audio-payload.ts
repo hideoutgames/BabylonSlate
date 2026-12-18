@@ -195,6 +195,12 @@ export function clampAudioGain(value: unknown, fallback = 1): number {
   return n;
 }
 
+/** A play call's pitch multiplier as voices play it: 0.25 to 4, 1 when not a finite number. */
+export function clampPitchMultiplier(value: unknown): number {
+  const pitch = Number(value);
+  return Number.isFinite(pitch) ? Math.min(4, Math.max(0.25, pitch)) : 1;
+}
+
 function nullableGuid(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();

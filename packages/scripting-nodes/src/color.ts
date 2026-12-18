@@ -49,7 +49,61 @@ function colorMultiplyUnboxed(ctx: Ctx): UnboxedVector | undefined {
   return bindUnboxedComponents(ctx, "color", exprs, joinSetups([a.setup, b.setup]));
 }
 
+/** Color To HSV's helper: Hue in degrees 0 to 360 (0 for a grey), Saturation and Value as the channels give them. */
+const RGB_TO_HSV_BODY =
+  "{ const r = Number(c?.x) || 0, g = Number(c?.y) || 0, b = Number(c?.z) || 0; " +
+  "const max = Math.max(r, g, b), d = max - Math.min(r, g, b); " +
+  "let h = d === 0 ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; " +
+  "h *= 60; if (h < 0) h += 360; " +
+  "return { h, s: max > 0 ? d / max : 0, v: max, a: c?.w ?? 1 }; }";
+
+/** HSV To Color's helper: Hue wraps to one turn, Saturation and Value are held to 0..1. */
+const HSV_TO_RGB_BODY =
+  "{ const hh = ((((Number(h) || 0) % 360) + 360) % 360) / 60; " +
+  "const ss = Math.min(1, Math.max(0, Number(s) || 0)), vv = Math.min(1, Math.max(0, Number(v) || 0)); " +
+  "const c = vv * ss, x = c * (1 - Math.abs((hh % 2) - 1)), m = vv - c; " +
+  "const [r, g, b] = hh < 1 ? [c, x, 0] : hh < 2 ? [x, c, 0] : hh < 3 ? [0, c, x] : hh < 4 ? [0, x, c] : hh < 5 ? [x, 0, c] : [c, 0, x]; " +
+  "return { x: r + m, y: g + m, z: b + m, w: Number(a) }; }";
+
 export const colorNodes: NodeDefinition[] = [
+  {
+    id: "color.toHsv",
+    title: "Color To HSV",
+    category: "color",
+    searchAliases: ["rgb to hsv", "hue", "saturation"],
+    pure: true,
+    pins: () => [
+      pin("color", "Color", "in", COLOR),
+      pin("hue", "Hue", "out", FLOAT),
+      pin("saturation", "Saturation", "out", FLOAT),
+      pin("value", "Value", "out", FLOAT),
+      pin("alpha", "Alpha", "out", FLOAT),
+    ],
+    codegen: (ctx) => {
+      ctx.hoist(`var __color_toHsv = (c) => ${RGB_TO_HSV_BODY};`);
+      const call = `__color_toHsv(${ctx.input("color")})`;
+      const hsv = ctx.shared?.(call) ?? call;
+      return { hue: `(${hsv}).h`, saturation: `(${hsv}).s`, value: `(${hsv}).v`, alpha: `(${hsv}).a` };
+    },
+  },
+  {
+    id: "color.fromHsv",
+    title: "HSV To Color",
+    category: "color",
+    searchAliases: ["hsv to rgb", "hue", "make color from hue"],
+    pure: true,
+    pins: () => [
+      pin("hue", "Hue", "in", FLOAT),
+      pin("saturation", "Saturation", "in", FLOAT, "data", true, 1),
+      pin("value", "Value", "in", FLOAT, "data", true, 1),
+      pin("alpha", "Alpha", "in", FLOAT, "data", true, 1),
+      pin("color", "Color", "out", COLOR),
+    ],
+    codegen: (ctx) => ({
+      color: hoistedCall(ctx, "__color_fromHsv", "h, s, v, a", HSV_TO_RGB_BODY,
+        [ctx.input("hue"), ctx.input("saturation"), ctx.input("value"), ctx.input("alpha")]),
+    }),
+  },
   {
     id: "color.lerp",
     searchAliases: ["mix","mix(a,b,t)","lerp(a,b,t)"],

@@ -986,6 +986,20 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           }
           return services.addComponent?.(target, id, transform) ?? null;
         },
+        removeComponent(component) {
+          // The subject guard reports an empty or destroyed reference before this runs.
+          if (component instanceof ActorComponent) {
+            services.removeComponent?.(component);
+            return;
+          }
+          if (!(component instanceof EngineObject) || component.destroyed) return;
+          const name = component.getVariable("name");
+          const message = `Remove Component has no effect on "${typeof name === "string" && name.trim() ? name : component.classId}": it is not a component.`;
+          if (services.reportScriptDiagnostic) {
+            services.reportScriptDiagnostic({ severity: "warning", code: "script.missing_component", category: "Script", message,
+              location: services.locateScriptNode?.() ?? null });
+          } else services.log("warning", "Script", message);
+        },
         spawnActor(classId, transform) {
           const { self } = this;
           return services.spawnActor?.(String(classId), transform, self) ?? null;
@@ -1318,9 +1332,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             offset,
           );
         },
-        playSound(asset, volume) {
+        playSound(asset, volume, pitch) {
           const { self } = this;
-          return playScriptSound(self, asset, volume, {});
+          const multiplier = Number(pitch ?? 1);
+          return playScriptSound(self, asset, volume, { pitch: Number.isFinite(multiplier) ? multiplier : 1 });
         },
         playSoundAtLocation(asset, location, volume, pitch) {
           const { self } = this;
