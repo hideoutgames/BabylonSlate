@@ -52,7 +52,7 @@ test("several selected actors, Class nodes and Material nodes share their Inspec
   const rowA = page.getByTestId("tree-row-actor:a");
   const rowB = page.getByTestId("tree-row-actor:b");
   await rowA.click();
-  await rowB.click({ modifiers: ["Control"] });
+  await rowB.click({ modifiers: ["ControlOrMeta"] });
   const x = page.getByTestId("property-actor-position-x");
   await expect(x).toHaveValue("Mixed Values");
   await expect(page.getByTestId("property-actor-name")).toHaveAttribute("placeholder", "Mixed Values");
@@ -80,7 +80,7 @@ test("several selected actors, Class nodes and Material nodes share their Inspec
   const classNode = (id: string) => page.getByTestId("graph-panel").locator(`.react-flow__node[data-id="${id}"]`);
   await expect(classNode("add2")).toBeVisible({ timeout: 15_000 });
   await classNode("add1").click({ position: { x: 24, y: 10 } });
-  await classNode("add2").click({ position: { x: 24, y: 10 }, modifiers: ["Control"] });
+  await classNode("add2").click({ position: { x: 24, y: 10 }, modifiers: ["ControlOrMeta"] });
   await expect(page.getByText("2 Nodes").filter({ visible: true }).first()).toBeVisible();
   await expect(page.locator('input[value="Mixed Values"]').filter({ visible: true }).first()).toBeVisible();
   await shot(page, "class-nodes-mixed", testInfo);
@@ -90,7 +90,7 @@ test("several selected actors, Class nodes and Material nodes share their Inspec
   const materialNode = (id: string) => page.getByTestId("material-graph-editor").locator(`.react-flow__node[data-id="${id}"]`);
   await expect(materialNode("add2")).toBeVisible({ timeout: 15_000 });
   await materialNode("add1").click({ position: { x: 24, y: 10 } });
-  await materialNode("add2").click({ position: { x: 24, y: 10 }, modifiers: ["Control"] });
+  await materialNode("add2").click({ position: { x: 24, y: 10 }, modifiers: ["ControlOrMeta"] });
   await expect(page.getByText("2 Nodes").filter({ visible: true }).first()).toBeVisible();
   await expect(page.locator('input[value="Mixed Values"]').filter({ visible: true }).first()).toBeVisible();
   await shot(page, "material-nodes-mixed", testInfo);
@@ -106,7 +106,7 @@ test("several selected Prefab components share their Inspector rows", async ({ p
   const rows = tree.locator('[data-testid^="tree-row-"]');
   await expect.poll(() => rows.count()).toBeGreaterThan(2);
   await rows.nth(1).click();
-  await rows.nth(2).click({ modifiers: ["Control"] });
+  await rows.nth(2).click({ modifiers: ["ControlOrMeta"] });
   await expect(page.getByTestId("inspector-prefab-multi").filter({ visible: true })).toContainText("2 Components");
   await shot(page, "prefab-components-mixed", testInfo);
 });

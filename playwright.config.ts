@@ -22,6 +22,17 @@ export function globalTimeoutBefore(
   return Math.max(1_000, end - now);
 }
 
+/**
+ * The desktop project's user agent for a browser running on `host`. Playwright's Desktop Chrome device claims Windows,
+ * but Chromium keeps its host's own behaviour (on a Mac, Ctrl+click opens a context menu and text fields use Mac keys)
+ * and `ControlOrMeta` presses Command there. On a Mac the page is told it runs on a Mac, so the editor's Mod shortcuts,
+ * the graph's multi-select and CodeMirror's keymap all agree with the browser and the test's keys.
+ */
+export function desktopChromeUserAgent(host: NodeJS.Platform = process.platform): string {
+  const agent = devices["Desktop Chrome"].userAgent;
+  return host === "darwin" ? agent.replace("Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7") : agent;
+}
+
 export default defineConfig({
   testDir: "./e2e",
   // Performance and profiling routes run only through playwright.perf.config.ts.
@@ -44,7 +55,7 @@ export default defineConfig({
   projects: [
     {
       name: "desktop-chrome",
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Desktop Chrome"], userAgent: desktopChromeUserAgent() },
     },
     {
       name: "ipad-landscape",

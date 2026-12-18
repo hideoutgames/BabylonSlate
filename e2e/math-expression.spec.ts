@@ -147,8 +147,8 @@ test.describe("Math Expression", () => {
 
     const title = (id: string) => editor.locator(`.react-flow__node[data-id="${id}"] [data-node-title]`);
     await title("mul").click();
-    await title("add").click({ modifiers: ["Control"] });
-    await title("neg").click({ modifiers: ["Control"] });
+    await title("add").click({ modifiers: ["ControlOrMeta"] });
+    await title("neg").click({ modifiers: ["ControlOrMeta"] });
     await title("neg").click({ button: "right" });
     await page.getByTestId("graph-convert-math-expression").click();
     const expression = editor.locator('[data-node-kind="math-expression"]');
