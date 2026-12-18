@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CONTEXT_MENU_LONG_PRESS_MS, DOUBLE_TAP_MS, doubleTapWindowMs, setGestureTiming } from "@haptic/editor-kit";
 import {
   classHeaderMeta, createActor, expandSceneLayerNestedPreview, resolveOverlayLayout, type SerializedActor, type SerializedComponent,
   type SerializedGraph,
@@ -7,7 +8,7 @@ import { classGraphFromHeaderPayload } from "./logic-graph-document";
 import { overlayLaidOut } from "./overlay-laid-out";
 import { PREFAB_ROOT_ID, previewSceneFor } from "./prefab-preview";
 import {
-  NESTED_PREVIEW_DOUBLE_TAP_MS, nestedPreviewDoubleTaps, nestedPreviewExpander, nestedPreviewKey, prefabPreviewSwitcherRoot, previewPickOwner,
+  nestedPreviewDoubleTaps, nestedPreviewExpander, nestedPreviewKey, prefabPreviewSwitcherRoot, previewPickOwner,
   sceneLayerPreviewClasses, sceneWithNestedPreview, stableNestedPreview, withoutPreviewActors,
 } from "./scene-layer-nested-preview";
 
@@ -158,13 +159,31 @@ describe("Scene Layer nested preview in the editor", () => {
     const preview = expandSceneLayerNestedPreview([list(), menu()], { classOf: sceneLayerPreviewClasses(graphs, parentOf) });
     const taps = nestedPreviewDoubleTaps();
     const item = "list:preview:items@0";
+    const window = doubleTapWindowMs();
     expect(taps(preview, item, 1000)).toBeNull();
-    expect(taps(preview, item, 1000 + NESTED_PREVIEW_DOUBLE_TAP_MS)).toBe("Row");
+    expect(taps(preview, item, 1000 + window)).toBe("Row");
     // A third tap starts again; a slow second tap, another actor or an authored actor never opens anything.
-    expect(taps(preview, item, 1100 + NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
-    expect(taps(preview, item, 1200 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
-    expect(taps(preview, "list:preview:items@1", 1210 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
-    expect(taps(preview, "menu", 1220 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
-    expect(taps(preview, "menu", 1230 + 3 * NESTED_PREVIEW_DOUBLE_TAP_MS)).toBeNull();
+    expect(taps(preview, item, 1100 + window)).toBeNull();
+    expect(taps(preview, item, 1101 + 2 * window)).toBeNull();
+    expect(taps(preview, "list:preview:items@1", 1210 + 3 * window)).toBeNull();
+    expect(taps(preview, "menu", 1220 + 3 * window)).toBeNull();
+    expect(taps(preview, "menu", 1230 + 3 * window)).toBeNull();
+  });
+
+  it("takes its window from the Double-Tap Time setting", () => {
+    const preview = expandSceneLayerNestedPreview([list(), menu()], { classOf: sceneLayerPreviewClasses(graphs, parentOf) });
+    const item = "list:preview:items@0";
+    setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 600 });
+    try {
+      const slow = nestedPreviewDoubleTaps();
+      expect(slow(preview, item, 1000)).toBeNull();
+      expect(slow(preview, item, 1550)).toBe("Row");
+      setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: 200 });
+      const quick = nestedPreviewDoubleTaps();
+      expect(quick(preview, item, 1000)).toBeNull();
+      expect(quick(preview, item, 1250)).toBeNull();
+    } finally {
+      setGestureTiming({ holdMs: CONTEXT_MENU_LONG_PRESS_MS, doubleTapMs: DOUBLE_TAP_MS });
+    }
   });
 });

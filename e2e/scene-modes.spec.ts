@@ -176,6 +176,8 @@ test.describe("Scene modes", () => {
   test("switches Scene modes without reloading the scene or replacing the Viewport", async ({ page }) => {
     test.setTimeout(120_000);
     await openMinimalTestProject(page, await minimalProjectFiles()); await openMainScene(page);
+    // The opening load's dialog plays its exit animation after the view is ready; the probe starts once it is gone.
+    await expect(page.getByTestId("scene-loading-dialog")).toHaveCount(0);
     // Remember this Viewport, its last load and whether a Scene Loading dialog ever opens from here on.
     await page.evaluate(() => {
       const host = globalThis as unknown as { __hapticEditorLoadTimings?: unknown; __modeSwitch?: { panel: Element | null; timings: unknown; dialogs: number } };

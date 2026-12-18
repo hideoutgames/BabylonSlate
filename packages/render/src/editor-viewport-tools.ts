@@ -543,12 +543,21 @@ export function createEditorViewportTools({
   });
   const navigationActive = () => !previewGameCamera || pilot.active();
 
-  let tapPickSequence = 0;
+  /**
+   * Tap picks read back one after another, each reported in order, so both taps of a double-click reach `onPickActor`
+   * however long a read-back takes, and the last tap's pick is the last reported.
+   */
+  let tapPicks: Promise<unknown> = Promise.resolve();
+  let tapInputClosed = false;
   const gestures = attachViewportGestures(canvas, navigation, {
     scheduler,
     editorCameraActive: navigationActive,
     blockLook: (x, y) =>
       gizmos.isDragging() || waterHandles.isDragging() || splineHandles.isDragging() || deformerHandles.isDragging() || gizmos.hitTest(x, y, pointerCanvas()),
+    // A press inside the 2D box released in place selects what is under it; moved, it drags the box.
+    tapsThrough: (x, y) =>
+      !gizmos.isDragging() && !waterHandles.isDragging() && !splineHandles.isDragging() && !deformerHandles.isDragging() &&
+      gizmos.tapsThrough(x, y, pointerCanvas()),
     dragSelectActive: () => options.dragSelectActive?.() === true,
     onPointer:
       options.sharedEngine || presentRtt
@@ -563,14 +572,15 @@ export function createEditorViewportTools({
       splineHandles.clearSelection();
       deformerHandles.clearSelection();
       const mapped = mapCanvasPointer(scene, x, y, pointerCanvas());
-      const sequence = ++tapPickSequence;
-      void pickActorMeshName(scene, mapped.x, mapped.y).then((meshName) => {
-        // A later tap or scene disposal supersedes this asynchronous read-back.
-        if (sequence !== tapPickSequence || scene.isDisposed) return;
+      const pick = tapPicks.then(() => pickActorMeshName(scene, mapped.x, mapped.y));
+      tapPicks = pick.catch(() => undefined);
+      void pick.then((meshName) => {
+        // A disposed handle or scene drops a read-back still in flight.
+        if (tapInputClosed || scene.isDisposed) return;
         const picked = meshName ? editorSync.actorForMesh(meshName) : null;
         // A 2D overlay selects by the drawn rectangles too, whatever the visual's opacity.
         const actorId = options.overlayTransformBox ? overlayTapActor(scene, editorSync, mapped.x, mapped.y, picked) : picked;
-        options.onPickActor?.(actorId, { additive: tap?.additive === true });
+        options.onPickActor?.(actorId, { additive: tap?.additive === true, at: tap?.at ?? performance.now() });
       });
     },
     onMarqueeMove: options.onMarqueeMove,
@@ -630,7 +640,7 @@ export function createEditorViewportTools({
     zoomDrive.dispose();
     pilot.flush();
     pilot.dispose();
-    tapPickSequence += 1;
+    tapInputClosed = true;
   };
 
   const editor: EditorTools = {

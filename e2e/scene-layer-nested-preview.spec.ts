@@ -152,6 +152,24 @@ test("a Scene Layer draws its Switcher's entry and its list's items as Play star
   await waitForSceneViewportReady(page);
   // The double-click's taps selected the list.
   await expect(workspace.getByTestId("tree-row-actor:list")).toHaveAttribute("aria-selected", "true");
+  // At a person's pace, with the selected list's 2D box drawn under the pointer, two clicks still open the Class: a
+  // click released in place inside the box selects what is under it. The clicks carry their input times, 150 ms apart,
+  // as a person's do however busy the page is; each pick reads back later, and the double-click is timed by the clicks.
+  const input = await page.context().newCDPSession(page);
+  const itemX = canvas.x + itemAt.x * canvas.width, itemY = canvas.y + itemAt.y * canvas.height;
+  const clickedAt = Date.now() / 1000;
+  for (const at of [clickedAt, clickedAt + 0.15]) {
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      await input.send("Input.dispatchMouseEvent", {
+        type, x: itemX, y: itemY, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, timestamp: at + (type === "mousePressed" ? 0 : 0.03),
+      });
+    }
+  }
+  await expect(graphTabs.filter({ hasText: "Item" })).toHaveCount(1);
+  await graphTabs.filter({ hasText: "Item" }).getByRole("button", { name: /^Close/ }).click();
+  await expect(graphTabs).toHaveCount(0);
+  await layerTab(page).click();
+  await waitForSceneViewportReady(page);
   await workspace.getByTestId("tree-row-actor:switcher").click();
 
   // Back on the Play-start entry, an unsaved edit of its Class in its own tab reaches the layer.

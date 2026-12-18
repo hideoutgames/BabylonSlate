@@ -4,6 +4,7 @@ import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { PointerDragBehavior } from "@babylonjs/core/Behaviors/Meshes/pointerDragBehavior";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Ray } from "@babylonjs/core/Culling/ray";
 import { Scene } from "@babylonjs/core/scene";
 import { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
@@ -492,6 +493,29 @@ describe("createOverlayTransformBox", () => {
       box.dispose();
       layer.dispose();
     });
+  });
+
+  // A press right after a new selection, before the next frame draws, must hit the box where it now is: picks read
+  // world matrices, which Babylon keeps for the rest of the render they were computed in.
+  it("is picked where it was attached last, before the next frame draws", () => {
+    const { scene } = createHandle();
+    const layer = new UtilityLayerRenderer(scene);
+    const util = layer.utilityLayerScene;
+    const first = MeshBuilder.CreatePlane("first", { size: 1 }, scene);
+    first.position.x = -5;
+    const second = MeshBuilder.CreatePlane("second", { size: 1 }, scene);
+    second.position.x = 5;
+    const box = createOverlayTransformBox(layer, scene);
+    box.attachTo(first);
+    // The frame that draws the first box computes its world matrices.
+    util.incrementRenderId();
+    for (const mesh of util.meshes) mesh.computeWorldMatrix();
+    box.attachTo(second);
+    const pickedAt = (x: number) => util.pickWithRay(new Ray(new Vector3(x, 0, -10), Vector3.Forward(), 100))?.pickedMesh?.name ?? null;
+    expect(pickedAt(-5)).toBeNull();
+    expect(pickedAt(5)).toBe("overlay-box-interior");
+    box.dispose();
+    layer.dispose();
   });
 
   it("moves the attached mesh when the interior is dragged", () => {

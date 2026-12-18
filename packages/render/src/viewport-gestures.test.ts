@@ -102,6 +102,15 @@ describe("attachViewportGestures", () => {
     expect(canvas.capturedPointers).toEqual([1]);
   });
 
+  // A double-tap is timed by when the person released, not by when a busy page got round to the release.
+  it("reports a tap at its release event's time", () => {
+    const taps: Array<number | undefined> = [];
+    attach("3d", { onTap: (_x, _y, options) => taps.push(options?.at) });
+    canvas.emit("pointerdown", { ...pointer(1, 120, 90), timeStamp: 4200 });
+    canvas.emit("pointerup", { ...pointer(1, 120, 90), timeStamp: 4321 });
+    expect(taps).toEqual([4321]);
+  });
+
   it("marks a Ctrl Meta or Shift tap as additive", () => {
     const taps: Array<{ x: number; y: number; additive: boolean }> = [];
     attach("3d", {
@@ -616,6 +625,64 @@ describe("attachViewportGestures", () => {
       },
     };
   }
+
+  /** A press on the 2D box's interior: it blocks look and pan and is held from the gizmo until it moves. */
+  function interiorPress(mode: "2d" | "3d" = "2d") {
+    const gizmo = fakeGizmo();
+    const taps: Array<{ x: number; y: number; additive: boolean }> = [];
+    const points: Array<[string, number, number]> = [];
+    const { controller } = attach(mode, {
+      onPointer: (type, x, y, pointerId) => { points.push([type, x, y]); gizmo.onPointer(type, x, y, pointerId); },
+      blockLook: () => true,
+      tapsThrough: () => true,
+      onTap: (x, y, options) => taps.push({ x, y, additive: options?.additive === true }),
+    });
+    return { gizmo, taps, points, controller };
+  }
+
+  it("taps through the 2D box's interior when the press is released in place, and gives the gizmo nothing", () => {
+    const { gizmo, taps } = interiorPress();
+    canvas.emit("pointerdown", pointer(1, 120, 90, { shiftKey: true }));
+    canvas.emit("pointermove", pointer(1, 124, 93));
+    canvas.emit("pointerup", pointer(1, 124, 93));
+    expect(taps).toEqual([{ x: 124, y: 93, additive: true }]);
+    expect(gizmo.forwarded).toEqual([]);
+  });
+
+  it("drags the 2D box from the press point once the press moves past the tap tolerance, with no tap and no pan", () => {
+    const { gizmo, taps, points, controller } = interiorPress();
+    const before = controller.camera.target.clone();
+    canvas.emit("pointerdown", pointer(1, 120, 90));
+    canvas.emit("pointermove", pointer(1, 124, 90));
+    expect(points).toEqual([]);
+    canvas.emit("pointermove", pointer(1, 140, 90));
+    canvas.emit("pointermove", pointer(1, 160, 90));
+    canvas.emit("pointerup", pointer(1, 160, 90));
+    expect(points).toEqual([["down", 120, 90], ["move", 140, 90], ["move", 160, 90], ["up", 160, 90]]);
+    expect(gizmo.isDragging()).toBe(false);
+    expect(taps).toEqual([]);
+    expect(controller.camera.target.equals(before)).toBe(true);
+  });
+
+  it("gives a held interior press no tap and no gizmo events when a second finger turns it into a pinch", () => {
+    const { gizmo, taps } = interiorPress();
+    canvas.emit("pointerdown", pointer(1, 120, 90));
+    canvas.emit("pointerdown", pointer(2, 300, 300));
+    canvas.emit("pointerup", pointer(2, 300, 300));
+    canvas.emit("pointerup", pointer(1, 120, 90));
+    expect(taps).toEqual([]);
+    expect(gizmo.forwarded).toEqual([]);
+  });
+
+  it("keeps a handle's press: released in place it is no tap, and the gizmo gets its down and up", () => {
+    const gizmo = fakeGizmo();
+    const taps: Array<[number, number]> = [];
+    attach("2d", { onPointer: gizmo.onPointer, blockLook: () => true, tapsThrough: () => false, onTap: (x, y) => taps.push([x, y]) });
+    canvas.emit("pointerdown", pointer(1, 120, 90));
+    canvas.emit("pointerup", pointer(1, 120, 90));
+    expect(taps).toEqual([]);
+    expect(gizmo.forwarded.filter(([type]) => type !== "move")).toEqual([["down", 1], ["up", 1]]);
+  });
 
   it("ends a gizmo drag when its finger lifts first during a pinch, so one-finger pan keeps working", () => {
     const gizmo = fakeGizmo();

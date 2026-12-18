@@ -329,12 +329,12 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
       ktx2BasePath: editorKtx2PublicBase(),
       dracoBasePath: editorDracoPublicBase(),
       meshoptBasePath: editorMeshoptPublicBase(),
-      onPickActor: (actorId) => {
+      onPickActor: (actorId, pick) => {
         const ids = new Set(
           componentsRef.current.map((component) => component.id),
         );
         selectPickedRef.current(prefabSelectedIdFromPick(previewPickOwner(nestedPreviewRef.current, actorId), ids));
-        const nestedClass = nestedDoubleTaps(nestedPreviewRef.current, actorId, performance.now());
+        const nestedClass = nestedDoubleTaps(nestedPreviewRef.current, actorId, pick?.at ?? performance.now());
         if (nestedClass) openNestedClassRef.current?.(nestedClass);
       },
       onGizmoDragEnd: () => {
