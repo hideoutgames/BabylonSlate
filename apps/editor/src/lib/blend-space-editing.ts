@@ -80,14 +80,16 @@ export function blendSpaceAxisCentre(axis: BlendSpaceAxisPayload): number {
 
 /**
  * One axis drops the second (samples keep their X); two adds the default Direction axis with samples at its centre,
- * where the one-axis Grid draws them.
+ * where the one-axis Grid draws them, or the default Speed axis when the first is already Direction (a Sprite Blend
+ * Space's).
  */
 export function setBlendSpaceAxisCount<P extends Layout>(payload: P, count: 1 | 2): P {
   if (payload.axes.length === count) return payload;
   if (count === 1) {
     return { ...payload, axes: [payload.axes[0]], samples: payload.samples.map((sample) => ({ ...sample, y: 0 })) };
   }
-  const yAxis = defaultBlendSpaceAxis(1);
+  const direction = defaultBlendSpaceAxis(1);
+  const yAxis = payload.axes[0].name === direction.name ? defaultBlendSpaceAxis(0) : direction;
   const y = blendSpaceAxisCentre(yAxis);
   return { ...payload, axes: [payload.axes[0], yAxis], samples: payload.samples.map((sample) => ({ ...sample, y })) };
 }

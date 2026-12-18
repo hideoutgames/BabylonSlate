@@ -27,7 +27,7 @@ Double-tap an Enum to open it.
 ## Notes
 
 - Choose **Enum** as a variable or pin type, then pick the Enum under **Enum Type**.
-- For each Enum, **Add Node** lists nodes named after it. For an Enum called Weapon: **Make Weapon**, **Equal Weapon**, **Not Equal Weapon**, **Weapon to String** and **Switch On Weapon**, plus **Select**.
+- For each Enum, **Add Node** lists nodes named after it. For an Enum called Weapon: **Make Weapon**, **Equal Weapon**, **Not Equal Weapon**, **Weapon to String**, **Switch On Weapon**, **Select Weapon**, **Weapon To Int**, **Int To Weapon**, **String To Weapon**, **Get Weapon Count** and **For Each Weapon**.
 - When you remove a member, Switch and Select nodes lose that member's pin and its wires. If stored values use it, a **Delete** dialog asks first; the values are then set to the first member left, in every asset that uses the Enum, and this cannot be undone. See [Structures and Enums](../scripting/structures-and-enums.md).
 - When you rename a member, stored values that held its old name follow to the new name in every asset that uses the Enum. This cannot be undone, and clears the Enum tab's Undo history.
 - The first member is the default: an Enum input, function input or variable you have not set uses it.

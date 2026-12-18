@@ -17,7 +17,7 @@ Choose **Enum** as a variable or pin type, then pick the Enum under **Enum Type*
 | **Make** *Name* | Returns one member, chosen on the node. See [Make Enum](class/make-enum.md). |
 | **Equal** *Name*, **Not Equal** *Name* | Compares two values. See [Equal Enum](class/equal-enum.md) and [Not Equal Enum](class/not-equal-enum.md). |
 | *Name* **to String** | Returns the member's name as text. See [To String (Enum)](class/to-string-enum.md). |
-| **Switch on** *Name* | Runs one execution output per member, plus **Default**. See [Switch On Enum](class/switch-on-enum.md). |
+| **Switch On** *Name* | Runs one execution output per member, plus **Default**. See [Switch On Enum](class/switch-on-enum.md). |
 | **Select** *Name* | Returns the value wired to the matching member. See [Select](class/select.md). |
 | *Name* **To Int**, **Int To** *Name*, **String To** *Name* | Converts between a member and its **Value** or its name. See [Enum To Int](class/enum-to-int.md), [Int To Enum](class/int-to-enum.md) and [String To Enum](class/string-to-enum.md). |
 | **Get** *Name* **Count**, **For Each** *Name* | Counts the members, or runs a loop over them in order. See [Get Enum Count](class/get-enum-count.md) and [For Each Enum](class/for-each-enum.md). |

@@ -21,7 +21,7 @@ Double-tap a curve asset to open it.
   - On a **Vector Curve**, each axis can have its own keys: drag one axis's handle sideways to move it on its own.
   - The bar under the plot edits the selected key: step between keys with the arrows, then set its **Time**, each channel's value and its **Interpolation**. With several keys selected it shows how many, and a value you set applies to all of them.
   - A **Color Curve** shows its gradient in a strip above the plot, on the same time axis. Each stop in the strip is a key: tap one to select it, or drag it to change its time. The key bar adds a colour swatch and hex code.
-- **Details**:
+- **Inspector**:
   - **Curve**: the type, the number of keys, the time range and the value range.
   - **Extrapolation**: **Before** and **After** set what the curve does outside its keys: **Constant** holds the end value, **Linear** continues the end slope, **Cycle** repeats the keys and **Oscillate** repeats them back and forth. The plot hatches these ranges and draws them dashed.
 

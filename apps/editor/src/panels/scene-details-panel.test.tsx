@@ -1646,7 +1646,7 @@ describe("SceneDetailsPanel authoring", () => {
   it("keeps the Inspector searches and Add Component as compact as the Outliner header in the tablet touch layout", () => {
     harness.selectedActorIds = ["actor-1"];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    // The Outliner's Search actors field and Add actor button: 28px, a hit area rather than a 44px control.
+    // The Outliner's Search actors field and Add Actor button: 28px, a hit area rather than a 44px control.
     for (const search of [screen.getByRole("textbox", { name: "Filter Properties" }), screen.getByTestId("details-component-search")]) {
       expect(search.className).toContain("h-7");
       expect(search.className).not.toMatch(/\bh-(8|11)\b|pointer-coarse:h-/);

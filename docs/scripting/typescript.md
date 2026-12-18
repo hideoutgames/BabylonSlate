@@ -33,7 +33,7 @@ died = newHealth <= 0;
 - Outputs start at their type's default value, such as 0, false or an empty string, and keep whatever you assign.
 - An early `return` ends the body; outputs keep the values assigned so far.
 - Arrays arrive as JavaScript arrays and Maps as JavaScript `Map` objects. Objects keep their identity, so you can pass them on to other pins.
-- The body runs in strict mode. Assign outputs directly; declaring one again with `let` or `const` is an error.
+- The body runs in strict mode. Assign outputs directly: declaring one again with `let` or `const` makes a new variable of the same name inside the body, and the output keeps its default.
 - The body runs straight through: **Out** continues as soon as it finishes, so `await` is not available.
 
 ## Types
@@ -50,7 +50,7 @@ chance = extensions.weather.rainChance(humidity);
 
 ## Pin names
 
-Pin names are case-sensitive variable names. Each must be a valid identifier, must not be a reserved word or `extensions`, and must be unique across **Inputs** and **Outputs**. The **Inspector** shows an error under the lists when a name is not allowed, and the node fails when it runs.
+Pin names are case-sensitive variable names. Each must be a valid identifier, must not be a reserved word, `ctx` or `extensions`, and must be unique across **Inputs** and **Outputs**. The **Inspector** shows an error under the lists when a name is not allowed, and the node fails when it runs.
 
 ## Errors
 

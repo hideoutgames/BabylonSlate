@@ -102,13 +102,15 @@ describe("KeybindSettings", () => {
 
   it("warns when a chord is shared with another command or the fly keys", () => {
     const view = render(
-      <Harness initial={{ "edit.rename": ["Mod+Z"], "viewport.translate": ["W"] }} />,
+      <Harness initial={{ "edit.rename": ["Mod+Z"], "viewport.translate": ["W"], "scene.modeDesign": ["A"] }} />,
     );
     expect(view.getByTestId("keybind-conflict-edit.rename").textContent).toContain("Undo");
     expect(view.getByTestId("keybind-conflict-editor.undo").textContent).toContain("Rename");
     expect(view.getByTestId("keybind-conflict-viewport.translate").textContent).toContain(
       "Viewport Fly",
     );
+    // Scene modes are Viewport commands too.
+    expect(view.getByTestId("keybind-conflict-scene.modeDesign").textContent).toContain("Viewport Fly");
   });
 
   it("lists the Tilemap Paint tools in their own section, rebinds them, and warns only for keys shared where they act", () => {

@@ -18,7 +18,7 @@ Double-tap a Scene Layer to open it.
 - **Outliner**: the layer's actors. Tap **+** to place them; **Place Actors** lists the built-in 2D elements by group ([Create and edit a layer](../scenes/scene-layers.md#create-and-edit-a-layer)).
 - **Inspector**: the selected actor, or the layer's settings when nothing is selected.
 - **Output Log** and **Compiler Results**: messages and script errors.
-- **Scene Mode** picker: **Design** or **Script**. Script edits the layer's own [Scene Layer Script](../scripting/scene-scripts.md).
+- **Scene Mode** picker: **Design**, **Script** or **Timeline**. Script edits the layer's own [Scene Layer Script](../scripting/scene-scripts.md); [Timeline](../scenes/timeline.md) edits its Timeline Clips.
 
 Overlay components, such as 2D Text and 2D Button, work only in Scene Layers.
 
@@ -30,6 +30,7 @@ Clear the selection to show **Scene Settings** in the **Inspector**.
 | --- | --- |
 | Name | The layer's display name. |
 | Enable Physics | Off by default. When on, each copy of the layer simulates its Rigid Bodies and Colliders in its own 2D world. |
+| Tick On Pause | Off by default. When on, every actor in the layer and its Scene Layer Script keep ticking while the game is paused, whatever their own Tick On Pause. |
 | Gravity | Gravity for that 2D world. |
 | Canvas Size | **Fullscreen** (the default: the project's Custom Resolution, or 1920 × 1080 without one), **Desired** (the bounds of the content) or **Custom** (**Custom Size** in pixels). |
 | Root Pivot | The point of the canvas on the layer's origin and on the matching point of the screen, picked on a grid of nine points; elements without anchors follow it. Default **Center**. |

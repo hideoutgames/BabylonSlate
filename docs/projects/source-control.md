@@ -14,7 +14,7 @@ Only one Git app may work in a project folder at a time. Integrated projects com
 
 ## Link your accounts
 
-Accounts belong to this device, not to a project: each person signs in once on each device, and every project on that host uses it. Open **Engine Settings > Source Control**, from the Homepage or the editor.
+Accounts belong to this device, not to a project: each person signs in once on each device, and every project on that host uses it. Open **Engine Settings > Source Control**, from the Project Browser or the editor.
 
 | Section | What it holds |
 | --- | --- |
@@ -53,7 +53,7 @@ Your sign-ins stay on this device when the app updates. When you open a project 
 
 ## Clone a project
 
-On the Homepage, choose **Clone** next to **New Project**.
+In the Project Browser, choose **Clone** next to **New Project**.
 
 1. Choose **GitHub**, **GitLab** or **URL**. For GitHub and GitLab, the dialog shows who you are signed in as, or **Sign In**.
 2. Pick a repository from the list (search it by name), or type its address under **URL**. A host other than GitHub or GitLab needs a token in **Engine Settings > Source Control** first. A user name or token typed into the address is removed and never stored: the dialog says so and where to sign in or add the token instead.
@@ -63,7 +63,7 @@ Haptic clones the branch into its own storage (the Projects folder on desktop, t
 
 ## Create a Remote project
 
-To start a new project with its own repository, choose **New Project** on the Homepage and set **Hosting** to **Remote** ([Your First Project](../start/first-project.md#create-a-project)). Haptic creates the project, opens it and then publishes it to a new repository, as [Publish](#publish-a-project) does.
+To start a new project with its own repository, choose **New Project** in the Project Browser and set **Hosting** to **Remote** ([Your First Project](../start/first-project.md#create-a-project)). Haptic creates the project, opens it and then publishes it to a new repository, as [Publish](#publish-a-project) does.
 
 | Field | Description |
 | --- | --- |
