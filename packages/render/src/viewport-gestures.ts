@@ -7,7 +7,8 @@ export interface ViewportGestureOptions {
   onTap?: (
     canvasX: number,
     canvasY: number,
-    options?: { additive?: boolean },
+    /** `at`: the release event's time (`performance.now()` clock), which double-tap detection measures. */
+    options?: { additive?: boolean; at?: number },
   ) => void;
   /** Hold ~250ms then drag in 2D mode: marquee select. Immediate drag pans. */
   onMarquee?: (rect: CanvasRect) => void;
@@ -370,8 +371,8 @@ export function attachViewportGestures(
     lastSpread = currentSpread;
   };
 
-  const endPointer = (event: PointerEvent, cancelled = false) => endPointerId(event.pointerId, cancelled);
-  const endPointerId = (pointerId: number, cancelled: boolean) => {
+  const endPointer = (event: PointerEvent, cancelled = false) => endPointerId(event.pointerId, cancelled, event.timeStamp);
+  const endPointerId = (pointerId: number, cancelled: boolean, releasedAt?: number) => {
     const point = pointers.get(pointerId);
     if (heldDown?.id === pointerId) heldDown = null;
     pointers.delete(pointerId);
@@ -413,7 +414,8 @@ export function attachViewportGestures(
     clearMarqueeTimer();
     const wasDragSelect = dragSelectGesture;
     if (!cancelled && !moved && !skipTap) {
-      options.onTap?.(point.x, point.y, { additive: tapAdditive });
+      // When the person released, not when a busy page got round to the event.
+      options.onTap?.(point.x, point.y, { additive: tapAdditive, at: releasedAt || performance.now() });
     } else if (
       !cancelled && options.onMarquee &&
       (wasDragSelect ||

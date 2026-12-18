@@ -220,7 +220,7 @@ export function useViewportEngine({
           meshoptBasePath: editorMeshoptPublicBase(),
           onPickActor: (actorId, pick) => {
             selectActorRef.current(previewPickOwner(nestedPreviewRef.current, actorId), pick?.additive === true);
-            const nestedClass = nestedDoubleTaps(nestedPreviewRef.current, actorId, performance.now());
+            const nestedClass = nestedDoubleTaps(nestedPreviewRef.current, actorId, pick?.at ?? performance.now());
             if (nestedClass) openNestedClassRef.current?.(nestedClass);
           },
           onMarqueeSelect: (actorIds) => setSelectedActorIdsRef.current(withoutPreviewActors(nestedPreviewRef.current, actorIds)),

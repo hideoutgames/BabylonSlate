@@ -395,10 +395,13 @@ export interface CreateEngineOptions {
   viewportMode?: ViewportMode;
   /** Navigation debug geometry follows the physics world, independently of the camera view. */
   physicsWorld?: PhysicsWorldKind;
-  /** Actor id under an explicit tap, or null when the tap missed. */
+  /**
+   * Actor id under an explicit tap, or null when the tap missed. Reported after the pick reads back; `at` is when the
+   * tap was released (`performance.now()` clock), for double-tap timing.
+   */
   onPickActor?: (
     actorId: string | null,
-    options?: { additive?: boolean },
+    options?: { additive?: boolean; at?: number },
   ) => void;
   /** Actors inside a one-finger marquee drag (2D hold, or Drag Select). */
   onMarqueeSelect?: (actorIds: string[]) => void;

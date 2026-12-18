@@ -102,6 +102,15 @@ describe("attachViewportGestures", () => {
     expect(canvas.capturedPointers).toEqual([1]);
   });
 
+  // A double-tap is timed by when the person released, not by when a busy page got round to the release.
+  it("reports a tap at its release event's time", () => {
+    const taps: Array<number | undefined> = [];
+    attach("3d", { onTap: (_x, _y, options) => taps.push(options?.at) });
+    canvas.emit("pointerdown", { ...pointer(1, 120, 90), timeStamp: 4200 });
+    canvas.emit("pointerup", { ...pointer(1, 120, 90), timeStamp: 4321 });
+    expect(taps).toEqual([4321]);
+  });
+
   it("marks a Ctrl Meta or Shift tap as additive", () => {
     const taps: Array<{ x: number; y: number; additive: boolean }> = [];
     attach("3d", {

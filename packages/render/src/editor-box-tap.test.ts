@@ -27,8 +27,8 @@ class PointerCanvas {
   getBoundingClientRect() {
     return { left: 0, top: 0, width: 256, height: 256 };
   }
-  emit(type: string, x: number, y: number): void {
-    const event = { pointerId: 1, isPrimary: true, clientX: x, clientY: y, button: 0, preventDefault: () => {} } as unknown as Event;
+  emit(type: string, x: number, y: number, timeStamp = 0): void {
+    const event = { pointerId: 1, isPrimary: true, clientX: x, clientY: y, button: 0, timeStamp, preventDefault: () => {} } as unknown as Event;
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 }
@@ -52,13 +52,14 @@ const CANVAS = { width: 256, height: 256 };
  */
 function layerView() {
   const picks: Array<string | null> = [];
+  const pickTimes: Array<number | undefined> = [];
   const drags: string[] = [];
   const engine = adaptNullEngineFrameGraph(new NullEngine());
   engines.push(engine);
   const canvas = new PointerCanvas();
   const handle = createEngine(canvas as unknown as HTMLCanvasElement, {
     sharedEngine: engine, editor: true, viewportMode: "2d", overlayTransformBox: true,
-    onPickActor: (actorId) => picks.push(actorId),
+    onPickActor: (actorId, pick) => { picks.push(actorId); pickTimes.push(pick?.at); },
     onGizmoDragStart: () => drags.push("start"),
     onGizmoDragEnd: () => drags.push("end"),
   });
@@ -78,7 +79,7 @@ function layerView() {
   badge.computeWorldMatrix(true);
   const press = toCanvas(badge.getBoundingInfo().boundingBox.centerWorld);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { handle, editor, canvas, picks, drags, press, toCanvas, settle };
+  return { handle, editor, canvas, picks, pickTimes, drags, press, toCanvas, settle };
 }
 
 describe("a press inside the selected actor's 2D transform box", () => {
@@ -110,6 +111,18 @@ describe("a press inside the selected actor's 2D transform box", () => {
     }
     await settle();
     expect(picks).toEqual(["badge", "badge"]);
+  });
+
+  // However late each pick reads back, it carries its tap's release time, which double-tap detection measures.
+  it("reports each pick with its tap's release time, not the time its read-back finished", async () => {
+    const { canvas, picks, pickTimes, press, settle } = layerView();
+    for (const at of [1000, 1150, 1750]) {
+      canvas.emit("pointerdown", press.x, press.y, at - 40);
+      canvas.emit("pointerup", press.x, press.y, at);
+    }
+    await settle();
+    expect(picks).toEqual(["badge", "badge", "badge"]);
+    expect(pickTimes).toEqual([1000, 1150, 1750]);
   });
 
   it("moved past the tap tolerance drags the selected actor from where it was pressed, and picks nothing", async () => {

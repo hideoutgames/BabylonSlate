@@ -580,7 +580,7 @@ export function createEditorViewportTools({
         const picked = meshName ? editorSync.actorForMesh(meshName) : null;
         // A 2D overlay selects by the drawn rectangles too, whatever the visual's opacity.
         const actorId = options.overlayTransformBox ? overlayTapActor(scene, editorSync, mapped.x, mapped.y, picked) : picked;
-        options.onPickActor?.(actorId, { additive: tap?.additive === true });
+        options.onPickActor?.(actorId, { additive: tap?.additive === true, at: tap?.at ?? performance.now() });
       });
     },
     onMarqueeMove: options.onMarqueeMove,

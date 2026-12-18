@@ -2,7 +2,7 @@ import {
   expandSceneLayerNestedPreview, type SceneLayerNestedPreview, type SceneLayerNestedPreviewOptions, type SceneLayerPreviewClass, type SceneLayerPreviewRoot,
   type RootScale, type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
-import { walkAncestry } from "@haptic/editor-kit";
+import { doubleTapWindowMs, walkAncestry } from "@haptic/editor-kit";
 import { plainDataEqual } from "./component-overrides";
 import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
 import { PREFAB_ROOT_ID, type PrefabComponentView } from "./prefab-preview";
@@ -122,19 +122,17 @@ export function nestedPreviewKey(preview: Pick<SceneLayerNestedPreview, "generat
   }).join(",");
 }
 
-/** How soon a second tap on the same nested preview actor counts as a double tap, which opens its Class. */
-export const NESTED_PREVIEW_DOUBLE_TAP_MS = 400;
-
 /**
  * Follows a viewport's taps: answers the Class of the nested preview actor a tap lands on when it is the second tap on
- * that actor within `NESTED_PREVIEW_DOUBLE_TAP_MS`, else null. Each tap still selects the actor's owner.
+ * that actor within the Double-Tap Time (`doubleTapWindowMs()`), else null. Each tap still selects the actor's owner.
+ * `now` is when the tap was released (`onPickActor`'s `at`), not when its pick read back.
  */
 export function nestedPreviewDoubleTaps(): (preview: Pick<SceneLayerNestedPreview, "generated"> | null, actorId: string | null, now: number) => string | null {
   let last: { actorId: string; at: number } | null = null;
   return (preview, actorId, now) => {
     const actor = actorId ? preview?.generated.find((entry) => entry.id === actorId) : undefined;
     if (!actor) { last = null; return null; }
-    const double = last?.actorId === actor.id && now - last.at <= NESTED_PREVIEW_DOUBLE_TAP_MS;
+    const double = last?.actorId === actor.id && now - last.at <= doubleTapWindowMs();
     last = double ? null : { actorId: actor.id, at: now };
     return double ? actor.classId : null;
   };
