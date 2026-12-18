@@ -422,17 +422,17 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Add Unique Array Item](add-unique-array-item.md) | Adds an item to a copy of an array unless it is already there. |
-| [Append Array](append-array.md) | Returns a copy of an array with the items of a second array added to the end. |
-| [Append Array Item](append-array-item.md) | Returns a copy of an array with one item added to the end. |
-| [Clear Array](clear-array.md) | Returns an empty array, leaving the input array unchanged. |
+| [Add Unique Array Item](add-unique-array-item.md) | Adds an item to the end of the array variable connected to **Target Array**, unless the array already holds it. |
+| [Append Array](append-array.md) | Adds the items of a second array to the end of the array variable connected to **Target Array**. |
+| [Append Array Item](append-array-item.md) | Adds an item to the end of the array variable connected to **Target Array**. |
+| [Clear Array](clear-array.md) | Removes every item from the array variable connected to **Target Array**. |
 | [Has Array Item](has-array-item.md) | Returns true when an array holds an item equal to the given item. |
 | [Get First Array Item](get-first-array-item.md) | Returns the first item of an array. |
 | [Get Array Item](get-array-item.md) | Returns the item at an index, and whether that index exists. |
-| [Insert Array Item](insert-array-item.md) | Returns a copy of an array with an item inserted at an index. |
+| [Insert Array Item](insert-array-item.md) | Inserts an item at an index of the array variable connected to **Target Array**. |
 | [Get Last Array Item](get-last-array-item.md) | Returns the last item of an array. |
 | [Get Array Length](get-array-length.md) | Returns how many items an array holds. |
-| [Reverse Array](reverse-array.md) | Returns a copy of an array with its items in reverse order. |
+| [Reverse Array](reverse-array.md) | Puts the items of the array variable connected to **Target Array** in reverse order. |
 | [Slice Array](slice-array.md) | Returns a new array holding the items from a start index up to an end index. |
 | [Find Array Item](find-array-item.md) | Returns the index of the first item equal to the given item. |
 | [Is Array Empty](is-array-empty.md) | Returns true when an array has no items. |
@@ -443,12 +443,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Max Of Int Array](max-of-int-array.md) | Returns the largest integer in an array and its index. |
 | [Min Of Float Array](min-of-float-array.md) | Returns the smallest number in an array and its index. |
 | [Min Of Int Array](min-of-int-array.md) | Returns the smallest integer in an array and its index. |
-| [Remove Array Item At](remove-array-item-at.md) | Returns a copy of an array with the item at an index removed. |
-| [Remove Array Item](remove-array-item.md) | Returns a copy of an array with the first matching item removed. |
-| [Resize Array](resize-array.md) | Returns a copy of an array cut or extended to a size. |
-| [Set Array Item](set-array-item.md) | Returns a copy of an array with the item at an index replaced. |
-| [Sort Array](sort-array.md) | Returns a copy of an array in ascending or descending order. |
-| [Swap Array Items](swap-array-items.md) | Returns a copy of an array with two items swapped. |
+| [Remove Array Item At](remove-array-item-at.md) | Removes the item at an index of the array variable connected to **Target Array**. |
+| [Remove Array Item](remove-array-item.md) | Removes the first item equal to **Item** from the array variable connected to **Target Array**. |
+| [Resize Array](resize-array.md) | Cuts or extends the array variable connected to **Target Array** to a number of items. |
+| [Set Array Item](set-array-item.md) | Replaces the item at an index of the array variable connected to **Target Array**. |
+| [Sort Array](sort-array.md) | Puts the items of the array variable connected to **Target Array** in ascending or descending order. |
+| [Swap Array Items](swap-array-items.md) | Swaps two items of the array variable connected to **Target Array**. |
 
 ## Map
 
@@ -457,12 +457,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Break Map](break-map.md) | Splits a map into an array of keys and an array of values. |
 | [Is Map Empty](is-map-empty.md) | Returns true when a map has no entries. |
 | [Make Map](make-map.md) | Builds a map from key and value pairs. |
-| [Clear Map](clear-map.md) | Returns an empty map, leaving the input map unchanged. |
+| [Clear Map](clear-map.md) | Removes every key and value from the map variable connected to **Target Map**. |
 | [Get Map Value](get-map-value.md) | Returns the value stored for a key, and whether the key exists. |
 | [Has Map Key](has-map-key.md) | Returns true when a map contains a key. |
 | [Get Map Keys](get-map-keys.md) | Returns all keys of a map as an array. |
-| [Remove Map Key](remove-map-key.md) | Returns a copy of a map without the given key. |
-| [Set Map Value](set-map-value.md) | Returns a copy of a map with a key set to a value. |
+| [Remove Map Key](remove-map-key.md) | Removes a key and its value from the map variable connected to **Target Map**. |
+| [Set Map Value](set-map-value.md) | Sets a key of the map variable connected to **Target Map** to a value, adding the key when it is missing. |
 | [Get Map Size](get-map-size.md) | Returns how many key and value pairs a map holds. |
 | [Get Map Values](get-map-values.md) | Returns all values of a map as an array. |
 
@@ -544,9 +544,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Seeded Random Unit Vector](seeded-random-unit-vector.md) | Returns a random direction of length 1, drawn from **Seed**. |
 | [Seeded Random Vector2 In Range](seeded-random-vector2-in-range.md) | Returns a random Vector2 between **Min** and **Max**, drawn from **Seed**. |
 | [Seeded Random Vector3 In Range](seeded-random-vector3-in-range.md) | Returns a random vector between **Min** and **Max**, drawn from **Seed**. |
-| [Seeded Shuffle Array](seeded-shuffle-array.md) | Returns the Array's items in a random order, drawn from **Seed**. |
+| [Seeded Shuffle Array](seeded-shuffle-array.md) | Puts the items of the array variable connected to **Target Array** in a random order drawn from **Seed**. |
 | [Set Global Randomization Seed](set-global-randomization-seed.md) | Makes the normal Random nodes continue from **Seed**. |
-| [Shuffle Array](shuffle-array.md) | Returns the Array's items in a random order. |
+| [Shuffle Array](shuffle-array.md) | Puts the items of the array variable connected to **Target Array** in a random order. |
 
 ## Curve
 
@@ -602,10 +602,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Actor Has Tag](actor-has-tag.md) | True when one of the actor's Tags is Tag or, unless Exact Match is on, a child of it. |
 | [Add Actor Tag](add-actor-tag.md) | Gives the actor Tag for the rest of its life, unless removed. |
-| [Add Tag](add-tag.md) | Returns a new TagContainer with a Tag added. |
+| [Add Tag](add-tag.md) | Adds a Tag to the TagContainer variable connected to **Target Tags**. |
 | [Assign Tag](assign-tag.md) | Assigns a Tag to a variable and returns the assigned Tag. |
 | [Assign TagContainer](assign-tagcontainer.md) | Assigns a TagContainer to a variable and returns the assigned TagContainer. |
-| [Clear TagContainer](clear-tagcontainer.md) | Returns a new, empty TagContainer, whatever the input holds. |
+| [Clear TagContainer](clear-tagcontainer.md) | Removes every Tag from the TagContainer variable connected to **Target Tags**. |
 | [Difference Tags](difference-tags.md) | Returns a TagContainer with the Tags from the first that are not in the second. |
 | [Equal Tag](equal-tag.md) | Returns true when two Tags are the same Tag. |
 | [Equal TagContainer](equal-tagcontainer.md) | Returns true when two TagContainers hold exactly the same Tags. |
@@ -624,7 +624,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Matches Tag](matches-tag.md) | Returns true when a Tag is the same as, or a child of, a query Tag. |
 | [Not Equal Tag](not-equal-tag.md) | Returns true when two Tags are different Tags. |
 | [Remove Actor Tag](remove-actor-tag.md) | Takes Tag off the actor; its child Tags stay. |
-| [Remove Tag](remove-tag.md) | Returns a new TagContainer without a given Tag. |
+| [Remove Tag](remove-tag.md) | Removes a Tag from the TagContainer variable connected to **Target Tags**. |
 | [Select By Tag](select-by-tag.md) | Returns the value that belongs to the case matching a Tag. |
 | [Switch On Tag](switch-on-tag.md) | Runs the output for the case that matches a Tag. |
 | [Get Tag Count](get-tag-count.md) | Returns how many Tags a TagContainer holds. |

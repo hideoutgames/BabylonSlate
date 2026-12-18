@@ -33,7 +33,11 @@ export type CodegenContext = {
    * Returns undefined when the input must be read as a boxed object.
    */
   inputUnboxed?(pinName: string): UnboxedVector | undefined;
-  /** Resolve a writable variable input without evaluating its current value. */
+  /**
+   * Resolve a writable variable input without evaluating its current value: an expression for the
+   * variable's reference (`{ get, peek, set }`, see `CONTAINER_REFERENCE_HELPERS`), or `null` when none
+   * is wired or the object holding it is gone.
+   */
   reference?(pinName: string): string;
   /** Run this node's outgoing execution chain only when this expression is true. */
   continueIf?(expression: string): void;
@@ -78,12 +82,6 @@ export type CodegenContext = {
   poolConstant?(literal: string): string;
   /** Allocate a function-local scalar temporary name (`__u0`, …), declared only when used. */
   allocTemp?(): string;
-  /**
-   * True when this container mutator is statically proven to be a linear
-   * self-update (`Set Variable(v, Mutate(Get Variable(v), ...))`) so it may
-   * mutate uniquely owned containers in place via copy-on-write.
-   */
-  isLinearSelfUpdate?: boolean;
   /**
    * True when this `variables.get` reads a container (`array` or `map`) whose
    * reference escapes to a non-observer consumer and must be marked shared.

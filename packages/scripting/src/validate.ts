@@ -369,7 +369,7 @@ function validatePinTyping(
       if (requiresReference && (!isWritableVariableOutput(source, sp, ctx.members) || !pinTypeEquals(from, to))) {
         out.push(diagnostic({
           code: "pin.invalid_reference",
-          message: `${pinPlace(tp, target, registry)} changes the variable wired to it, so it takes a ${pinTypeDisplayName(to, typeNames(ctx))} variable's Get node; a value or a read-only property cannot be changed.`,
+          message: `${pinPlace(tp, target, registry)} changes the variable wired to it, so it takes ${article(pinTypeDisplayName(to, typeNames(ctx)))} variable's Get node; a value or a read-only property cannot be changed.`,
           assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: target.id,
           pinId: tp.id, relatedNodeId: source.id,
         }));
@@ -533,6 +533,33 @@ function validatePinTyping(
   }
 
   out.push(...sortArrayDiagnostics(graph, ctx, registry, wildcards.resolved));
+  out.push(...outdatedReferenceDiagnostics(graph, ctx, registry));
+  return out;
+}
+
+/**
+ * A node saved before its catalog gained an input that takes a variable (an Array, Map or Tag node that
+ * now changes the variable wired in) keeps its old pins: it would run nothing, so it is an error until
+ * Refresh Node rebuilds it.
+ */
+function outdatedReferenceDiagnostics(
+  graph: LogicGraph,
+  ctx: TypeContext,
+  registry: ValidateOptions["registry"],
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const node of graph.nodes) {
+    const missing = registry?.get(node.typeId)?.pins(node.properties)
+      .find((pin) => pin.direction === "in" && pin.reference === "required" && !pinById(node, pin.id));
+    if (!missing) continue;
+    out.push(diagnostic({
+      code: "node.outdated_pins",
+      message: `${nodeTitle(node, registry)} has changed since this graph was saved and has no "${humanizePropertyLabel(missing.name)}" input. Right-click it, choose Refresh Node, then connect "${humanizePropertyLabel(missing.name)}" to the variable to change.`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+    }));
+  }
   return out;
 }
 
@@ -550,7 +577,7 @@ function sortArrayDiagnostics(
   const out: Diagnostic[] = [];
   for (const node of graph.nodes) {
     if (node.typeId !== "array.sort") continue;
-    const pin = pinById(node, "array");
+    const pin = pinById(node, "target");
     if (!pin) continue;
     const type = resolved.get(pinTypeKey(node.id, pin.id)) ?? pin.type;
     const item = type.kind === "array" ? type.element : undefined;
@@ -558,7 +585,7 @@ function sortArrayDiagnostics(
     out.push(diagnostic({
       severity: "warning",
       code: "array.sort_not_comparable",
-      message: `${nodeTitle(node, registry)} cannot order ${pinTypeDisplayName(item, typeNames(ctx))} items, so its Out keeps the Array's order. Sort numbers, strings, Booleans, Enums or Tags.`,
+      message: `${nodeTitle(node, registry)} cannot order ${pinTypeDisplayName(item, typeNames(ctx))} items, so it leaves the array in its order. Sort numbers, strings, Booleans, Enums or Tags.`,
       assetGuid: ctx.assetGuid,
       graphId: graph.id,
       nodeId: node.id,
