@@ -10,6 +10,7 @@ import {
   structRef,
   ENGINE_SOUND_HANDLE_STRUCT_ID,
 } from "@haptic/scripting";
+import { withPick } from "./picked-input";
 
 const SOUND_HANDLE = structRef(ENGINE_SOUND_HANDLE_STRUCT_ID);
 const execPins = (): GraphPin[] => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
@@ -117,13 +118,12 @@ export const audioNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("channel", "Channel", "in", assetRef("AudioChannel")),
+      // With no Channel the node changes nothing: the mixer would skip it as unknown.
+      { ...pin("channel", "Channel", "in", assetRef("AudioChannel")), whenEmpty: "changes nothing" },
       volumePin(),
     ],
     codegen: (ctx) => {
-      ctx.emit(
-        `ctx.setChannelVolume(${ctx.input("channel")}, ${volumeExpr(ctx)});`,
-      );
+      ctx.emit(withPick(ctx, "channel", "changed nothing", (channel) => `ctx.setChannelVolume(${channel}, ${volumeExpr(ctx)});`));
     },
   },
   {
@@ -131,7 +131,7 @@ export const audioNodes: NodeDefinition[] = [
     title: "Get Channel Volume",
     category: "audio",
     pure: true,
-    pins: () => [pin("channel", "Channel", "in", assetRef("AudioChannel")), pin("volume", "Volume", "out", FLOAT)],
+    pins: () => [{ ...pin("channel", "Channel", "in", assetRef("AudioChannel")), whenEmpty: "reads 1" }, pin("volume", "Volume", "out", FLOAT)],
     codegen: (ctx) => ({ volume: `ctx.getChannelVolume(${ctx.input("channel")})` }),
   },
   {

@@ -11,7 +11,7 @@ Plays a Particle System once at a place in the world, without an actor class of 
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| System | Particle System | The Particle System to play. |
+| System | Particle System | The Particle System to play. Required: with none chosen, **Compiler Results** shows an error. A wired Particle System that is None when the node runs spawns nothing, leaves **Effect** None and is reported once in the **Output Log**. |
 | Location | Vector | Where the effect plays, in world space. |
 | Rotation | Rotator | The effect's rotation. |
 | Scale | Vector | The effect's scale. Default (1, 1, 1). |

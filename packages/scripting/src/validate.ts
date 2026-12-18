@@ -541,7 +541,7 @@ function validatePinTyping(
             type: valueType,
             interfaceOutput,
           });
-          out.push(
+          if (report) out.push(
             diagnostic({
               severity: report.severity,
               code: "pin.missing_input",

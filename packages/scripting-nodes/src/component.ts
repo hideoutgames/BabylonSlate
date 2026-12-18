@@ -8,7 +8,7 @@ import {
   BOOL,
   TRANSFORM,
 } from "@haptic/scripting";
-import { withClass } from "./class-input";
+import { withPick } from "./picked-input";
 import { selfActorPin, selfPin, subject } from "./self-pin";
 import { pinDefaultClassId } from "./selector-typed-output";
 
@@ -114,8 +114,8 @@ export const componentNodes: NodeDefinition[] = [
     ],
     codegen: (ctx) => {
       const out = ctx.output("out");
-      ctx.emit(withClass(ctx, "classId", "added nothing", out, "Out", (classId) =>
-        `${out} = ctx.addComponent(${ctx.input("actor")}, ${classId}, ${ctx.input("transform")});`));
+      ctx.emit(withPick(ctx, "classId", "added nothing", (classId) =>
+        `${out} = ctx.addComponent(${ctx.input("actor")}, ${classId}, ${ctx.input("transform")});`, { name: out, label: "Out" }));
     },
   },
   {

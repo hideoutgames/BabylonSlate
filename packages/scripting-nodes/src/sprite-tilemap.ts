@@ -9,6 +9,7 @@ import {
   VEC3,
   assetRef,
 } from "@haptic/scripting";
+import { withPick } from "./picked-input";
 import { componentTargetPin } from "./self-pin";
 
 const execPins = () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
@@ -134,12 +135,16 @@ export const spriteTilemapNodes: NodeDefinition[] = [
       tilemapTarget(),
       layerPin(),
       ...cellPins(),
-      pin("tileset", "Tileset", "in", assetRef("Tileset")),
+      // With no Tileset the node changes nothing (Clear Tile empties a cell).
+      { ...pin("tileset", "Tileset", "in", assetRef("Tileset")), whenEmpty: "changes nothing" },
       pin("tileId", "Tile ID", "in", INT, "data", true, 1),
       pin("success", "Success", "out", BOOL),
     ],
     codegen: (ctx) => {
-      ctx.emit(`${ctx.output("success")} = ctx.setTile(${ctx.input("target")}, ${ctx.input("layer")}, ${ctx.input("x")}, ${ctx.input("y")}, ${ctx.input("tileset")}, ${ctx.input("tileId")});`);
+      const success = ctx.output("success");
+      ctx.emit(withPick(ctx, "tileset", "changed nothing", (tileset) =>
+        `${success} = ctx.setTile(${ctx.input("target")}, ${ctx.input("layer")}, ${ctx.input("x")}, ${ctx.input("y")}, ${tileset}, ${ctx.input("tileId")});`,
+      { name: success, label: "Success", value: "false" }));
     },
   },
   {

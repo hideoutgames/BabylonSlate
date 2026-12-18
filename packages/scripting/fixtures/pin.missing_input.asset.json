@@ -1,0 +1,79 @@
+{
+  "code": "pin.missing_input",
+  "id": "missing-asset",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "set",
+      "typeId": "variables.set",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "value",
+          "name": "Sound",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "assetRef",
+            "assetType": "Audio"
+          }
+        }
+      ],
+      "properties": {
+        "title": "Set Sound"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry.execOut->set.execIn",
+      "sourceNodeId": "entry",
+      "sourcePinId": "execOut",
+      "targetNodeId": "set",
+      "targetPinId": "execIn"
+    }
+  ],
+  "message": "\"Sound\" on Set Sound has no asset chosen, so the node reads None. Choose one or wire one in.",
+  "severity": "warning"
+}

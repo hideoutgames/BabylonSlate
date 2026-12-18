@@ -1,7 +1,7 @@
 import { EXEC, classRef, objectRef, pin, type NodeDefinition } from "@haptic/scripting";
 import { pinDefaultClassId } from "./selector-typed-output";
 import { spawnVariablePin, spawnVariableRows, spawnVariableValues } from "./actor";
-import { withClass } from "./class-input";
+import { withPick } from "./picked-input";
 
 export const CREATE_OBJECT_NODE_ID = "object.create";
 const COLLECT_GARBAGE_NODE_ID = "object.collectGarbage";
@@ -25,8 +25,8 @@ export const objectNodes: NodeDefinition[] = [
     codegen: (ctx) => {
       const values = spawnVariableValues(ctx);
       const out = ctx.output("object");
-      ctx.emit(withClass(ctx, "class", "created nothing", out, "Object", (classId) =>
-        `${out} = ctx.createObject(${[classId, ...(values ? [values] : [])].join(", ")});`));
+      ctx.emit(withPick(ctx, "class", "created nothing", (classId) =>
+        `${out} = ctx.createObject(${[classId, ...(values ? [values] : [])].join(", ")});`, { name: out, label: "Object" }));
     },
   },
   {

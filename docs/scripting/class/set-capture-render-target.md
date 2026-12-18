@@ -8,11 +8,11 @@ Changes the Render Target that a Render Target Capture actor draws into.
 
 ## Inputs
 
-| Pin | Type |
-| --- | --- |
-| Exec | Exec |
-| Capture | RenderTargetCapture Reference |
-| Render Target | RenderTarget Asset |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Exec | Exec |  |
+| Capture | RenderTargetCapture Reference |  |
+| Render Target | RenderTarget Asset | Leave it empty to clear the capture's Render Target. |
 
 ## Outputs
 

@@ -26,6 +26,7 @@ import {
   assetRef,
   objectRef,
 } from "@haptic/scripting";
+import { withPick } from "./picked-input";
 import { SCENE_LAYER_ELEMENT_CLASSES, selfActorPin, selfPin, subject } from "./self-pin";
 import { pinDefaultSceneLayerClassId } from "./selector-typed-output";
 
@@ -112,16 +113,15 @@ export const sceneLayerNodes: NodeDefinition[] = [
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      // With no asset the layer cannot be prepared: the node throws and stops its event.
-      { ...pin("asset", "Asset", "in", SCENE_LAYER_ASSET), requiredToRun: "create a Scene Layer: it fails and stops its event" },
+      // With no asset the node creates nothing and its Layer is None.
+      { ...pin("asset", "Asset", "in", SCENE_LAYER_ASSET), requiredToRun: "create a Scene Layer" },
       pin("zOrder", "Z-Order", "in", INT),
       pin("out", "Layer", "out", objectRef(pinDefaultSceneLayerClassId(properties, "asset"))),
     ],
     codegen: (ctx) => {
       const out = ctx.output("out");
-      ctx.emit(
-        `${out} = (yield ctx.createSceneLayerAsync(${ctx.input("asset")}, ${ctx.input("zOrder")}));`,
-      );
+      ctx.emit(withPick(ctx, "asset", "created nothing", (asset) =>
+        `${out} = (yield ctx.createSceneLayerAsync(${asset}, ${ctx.input("zOrder")}));`, { name: out, label: "Layer" }));
     },
   },
   {
@@ -156,13 +156,13 @@ export const sceneLayerNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("material", "Material", "in", MATERIAL_ASSET),
+      { ...pin("material", "Material", "in", MATERIAL_ASSET), requiredToRun: "register a pass" },
       pin("pass", "Pass", "out", objectRef("MaterialObject")),
     ],
     codegen: (ctx) => {
-      ctx.emit(
-        `${ctx.output("pass")} = ctx.registerSceneLayerPostProcess(${ctx.input("material")});`,
-      );
+      const pass = ctx.output("pass");
+      ctx.emit(withPick(ctx, "material", "registered nothing", (material) => `${pass} = ctx.registerSceneLayerPostProcess(${material});`,
+        { name: pass, label: "Pass" }));
     },
   },
   {
@@ -172,7 +172,7 @@ export const sceneLayerNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("material", "Material", "in", MATERIAL_ASSET),
+      { ...pin("material", "Material", "in", MATERIAL_ASSET), whenEmpty: "removes nothing" },
     ],
     codegen: (ctx) => {
       ctx.emit(

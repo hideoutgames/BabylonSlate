@@ -21,6 +21,7 @@ function makeLiteral(
   id: string,
   title: string,
   type: PinType,
+  whenEmpty?: string,
 ): NodeDefinition {
   return {
     id,
@@ -29,7 +30,7 @@ function makeLiteral(
     pure: true,
     referentiallyTransparent: true,
     pins: () => [
-      pin("in", "In", "in", type),
+      { ...pin("in", "In", "in", type), ...(whenEmpty ? { whenEmpty } : {}) },
       pin("out", "Out", "out", type),
     ],
     codegen: (ctx) => ({ out: ctx.input("in") }),
@@ -74,7 +75,7 @@ export const literalNodes: NodeDefinition[] = [
     ],
     codegen: (ctx) => ({ out: ctx.input("in") }),
   },
-  makeLiteral("literal.makeAsset", "Make Asset", assetRef("")),
+  makeLiteral("literal.makeAsset", "Make Asset", assetRef(""), "outputs None"),
   makeLiteral("literal.makeQuat", "Make Quaternion (Literal)", QUAT),
   toStringNode("literal.toStringBool", "To String (Bool)", BOOL),
   toStringNode("literal.toStringInt", "To String (Int)", INT),

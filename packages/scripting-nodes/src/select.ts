@@ -32,12 +32,16 @@ export function selectOptionPinId(memberId: string): string {
   return `${SELECT_OPTION_PIN_PREFIX}${encodeURIComponent(memberId)}`;
 }
 
-/** `optional`: an unwired value is None (object references, which take no typed value) instead of a required input. */
+/**
+ * `optional`: an unwired value is None (object references, which take no typed value) instead of a required input.
+ * `emptyIsValue`: an empty pick is a value to select, so it reports nothing.
+ */
 function typedSelect(
   id: string,
   title: string,
   type: PinType,
   optional = false,
+  emptyIsValue = false,
 ): NodeDefinition {
   return {
     id,
@@ -47,8 +51,8 @@ function typedSelect(
     pure: true,
     pins: () => [
       pin("index", "Index", "in", BOOL),
-      pin("false", "False", "in", type, "data", optional),
-      pin("true", "True", "in", type, "data", optional),
+      { ...pin("false", "False", "in", type, "data", optional), ...(emptyIsValue ? { emptyIsValue } : {}) },
+      { ...pin("true", "True", "in", type, "data", optional), ...(emptyIsValue ? { emptyIsValue } : {}) },
       pin("out", "Out", "out", type),
     ],
     codegen: (ctx) => ({
@@ -108,7 +112,8 @@ export const selectNodes: NodeDefinition[] = [
   typedSelect("select.quat", "Select Quaternion", QUAT),
   typedSelect("select.object", "Select Object", objectRef("Object"), true),
   typedSelect("select.class", "Select Class", classRef("Object")),
-  typedSelect("select.asset", "Select Asset", assetRef("")),
+  // None is an asset to select: an empty pick reports nothing.
+  typedSelect("select.asset", "Select Asset", assetRef(""), false, true),
   {
     id: "enum.select",
     title: "Select",

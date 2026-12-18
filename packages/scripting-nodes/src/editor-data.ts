@@ -11,7 +11,8 @@ const resultPins = () => [
   pin("completed", "Completed", "out", EXEC), pin("failed", "Failed", "out", EXEC),
   pin("error", "Error", "out", STRING),
 ];
-const treePin = () => pin("tree", "Data Tree", "in", TREE);
+// With no Data Tree the editor finds no tree to read or change: the node runs Failed.
+const treePin = () => ({ ...pin("tree", "Data Tree", "in", TREE), whenEmpty: "runs Failed" });
 const pathPin = (id = "entryPath", label = "Entry Path", root = false) => pin(id, label, "in", STRING, "data", root, root ? "" : undefined);
 const definitionGuid = (properties: Record<string, unknown>): string =>
   typeof properties.definitionGuid === "string" ? properties.definitionGuid.trim() : "";

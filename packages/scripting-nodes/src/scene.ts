@@ -5,6 +5,7 @@ import {
   assetRef,
   objectRef,
 } from "@haptic/scripting";
+import { withPick } from "./picked-input";
 
 const SCENE_ASSET = assetRef("Scene");
 const MATERIAL_ASSET = assetRef("Material");
@@ -19,10 +20,11 @@ export const sceneNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("scene", "scene", "in", SCENE_ASSET),
+      // A change to no Scene means nothing: with none the node changes nothing.
+      { ...pin("scene", "scene", "in", SCENE_ASSET), requiredToRun: "change the Scene" },
     ],
     codegen: (ctx) => {
-      ctx.emit(`ctx.changeScene(${ctx.input("scene")});`);
+      ctx.emit(withPick(ctx, "scene", "changed nothing", (scene) => `ctx.changeScene(${scene});`));
     },
   },
   {
@@ -32,11 +34,13 @@ export const sceneNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("material", "Material", "in", MATERIAL_ASSET),
+      { ...pin("material", "Material", "in", MATERIAL_ASSET), requiredToRun: "register a pass" },
       pin("pass", "Pass", "out", MATERIAL_OBJECT),
     ],
     codegen: (ctx) => {
-      ctx.emit(`${ctx.output("pass")} = ctx.registerScenePostProcess(${ctx.input("material")});`);
+      const pass = ctx.output("pass");
+      ctx.emit(withPick(ctx, "material", "registered nothing", (material) => `${pass} = ctx.registerScenePostProcess(${material});`,
+        { name: pass, label: "Pass" }));
     },
   },
   {
@@ -46,7 +50,7 @@ export const sceneNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("material", "Material", "in", MATERIAL_ASSET),
+      { ...pin("material", "Material", "in", MATERIAL_ASSET), whenEmpty: "removes nothing" },
     ],
     codegen: (ctx) => {
       ctx.emit(`ctx.unregisterScenePostProcess(${ctx.input("material")});`);

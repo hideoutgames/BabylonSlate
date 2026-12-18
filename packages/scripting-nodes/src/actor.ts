@@ -18,7 +18,7 @@ import { shareIfContainerType } from "./cow-helpers";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { selfActorPin, subject } from "./self-pin";
 import { liveReferenceCall } from "./live-reference";
-import { withClass } from "./class-input";
+import { withPick } from "./picked-input";
 import { pinDefaultClassId } from "./selector-typed-output";
 
 /** The Actor Class picked on the Class pin, or Actor; Out is typed as it. */
@@ -131,8 +131,9 @@ function spawnNode(
     codegen: (ctx) => {
       const values = spawnVariableValues(ctx);
       const out = ctx.output("out");
-      ctx.emit(withClass(ctx, "classId", "spawned nothing", out, "Out", (classId) =>
-        `${out} = (yield ctx.${call}(${[classId, ctx.input("transform"), ...(values ? [values] : [])].join(", ")}));`));
+      ctx.emit(withPick(ctx, "classId", "spawned nothing", (classId) =>
+        `${out} = (yield ctx.${call}(${[classId, ctx.input("transform"), ...(values ? [values] : [])].join(", ")}));`,
+      { name: out, label: "Out" }));
     },
   };
 }
