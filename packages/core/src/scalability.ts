@@ -224,6 +224,14 @@ export class ScalabilitySession {
     } else return this.rejected("unsupported", "Unknown scalability request.");
     return this.publish(before, "Waiting for the renderer.", previousOverrides);
   }
+  /** `framecap reset`: drop the session's frame cap, so the one the session started with applies again. */
+  resetFrameCap(): void {
+    if (this.frameCapOverride === undefined) return;
+    const before = this.requested;
+    const previous = this.overrides;
+    this.frameCapOverride = undefined;
+    this.publish(before, "Waiting for the renderer.", previous);
+  }
   /**
    * Console parsing stays here; graph nodes call request() directly. `quality geometry occlusion on|off` overrides the
    * project's Occlusion Culling for the session; `quality reset` (and `quality geometry reset`) drops that override, and

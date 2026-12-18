@@ -14,6 +14,8 @@ export type CommandParameter = {
   complete?: ConsoleCompleteKind;
   /** Last parameter only: also takes the remaining positional tokens, joined by spaces. */
   rest?: boolean;
+  /** Words accepted besides a value of `type` (any case), passed on as written here: `framecap reset`. */
+  keywords?: readonly string[];
 };
 
 export type ConsoleCompletionContext = {
@@ -34,9 +36,13 @@ export type ConsoleCommandHost = {
   /** `antialiasing method`: the session's Anti-Aliasing Method over the project's (`msaa`, `fxaa`, `off` or `reset`); bare, a query. */
   antiAliasingMethod(method?: string): CommandResult;
   setFrameCap(fps: number): void;
-  setVolume(volume: number): void;
+  /** `framecap reset`: drop the session's frame cap, back to the one the session started with. */
+  resetFrameCap?(): void;
+  /** The session's master volume over the Audio Mixer's; null drops it, back to the Audio Mixer's. */
+  setVolume(volume: number | null): void;
   getFrameCap?(): number;
-  getVolume?(): number;
+  /** The session's master volume, null while the Audio Mixer's own applies. */
+  getVolume?(): number | null;
   quit(): void;
   setShowFps?(enabled: boolean): void;
   setStat?(name: string, enabled: boolean): void;
@@ -84,7 +90,8 @@ export type ConsoleCommandHost = {
   /** Store whether the next project Engine keeps its drawing buffer (applies after an editor reload). */
   setPreserveDrawingBuffer?(enabled: boolean): void;
   dumpActors?(): string;
-  inspectActor?(query: string): string;
+  /** `inspect`: an actor's position and variables by GUID or unique exact name, or why none matches. */
+  inspectActor?(query: string): CommandResult;
   possessActorCamera?(query: string): CommandResult;
   destroyActor?(query: string): CommandResult;
   pause?(): void;

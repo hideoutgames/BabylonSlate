@@ -14,6 +14,7 @@ import {
   VEC3,
   ENGINE_SEED_STRUCT_ID,
 } from "@haptic/scripting";
+import { arrayMutator } from "./array-map";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { minMaxPins, RANDOM_RANGE_NODES } from "./curves-ranges";
 
@@ -125,28 +126,25 @@ function seededDrawNode(spec: DrawSpec): NodeDefinition {
   };
 }
 
-const SHUFFLE_INPUT = (): GraphPin => pin("array", "Array", "in", arrayOf(T));
-const SHUFFLE_OUTPUT = (): GraphPin => pin("out", "Out", "out", arrayOf(T));
+/** Puts the shuffled copy `draw` returns back into the variable's array, in place. */
+const SHUFFLE_BODY = (draw: string) => `{ const __s = ${draw}; for (let __k = 0; __k < __s.length; __k++) __c[__k] = __s[__k]; }`;
 
 export const randomNodes: NodeDefinition[] = [
   ...DRAWS.filter((spec) => NEW_PLAIN_DRAWS.has(spec.id)).map(plainDrawNode),
-  {
+  arrayMutator({
     id: "random.shuffleArray",
     title: "Shuffle Array",
     category: "random",
-    pure: true,
-    pins: () => [SHUFFLE_INPUT(), SHUFFLE_OUTPUT()],
-    codegen: (ctx) => ({ out: `ctx.randomDraw("shuffle", ${ctx.input("array")})` }),
-  },
+    body: () => SHUFFLE_BODY(`ctx.randomDraw("shuffle", __c)`),
+  }),
   ...DRAWS.map(seededDrawNode),
-  {
+  arrayMutator({
     id: "random.seededShuffleArray",
     title: "Seeded Shuffle Array",
     category: "random",
-    pure: true,
-    pins: () => [seedPin(), SHUFFLE_INPUT(), SHUFFLE_OUTPUT()],
-    codegen: (ctx) => ({ out: seededCall(ctx, "shuffle", [ctx.input("array")]) }),
-  },
+    inputs: [seedPin()],
+    body: (ctx) => SHUFFLE_BODY(seededCall(ctx, "shuffle", ["__c"])),
+  }),
   {
     id: "random.setGlobalSeed",
     title: "Set Global Randomization Seed",

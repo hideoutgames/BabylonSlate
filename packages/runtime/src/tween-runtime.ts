@@ -11,6 +11,8 @@ export type TweenReference = {
   property: string;
   /** Current stored value; variable references have it, so reference inputs can read before they write. */
   get?(): unknown;
+  /** The stored value without taking a second ownership of an array or Map: for a node that changes it and stores it back. */
+  peek?(): unknown;
   set(value: unknown): void | boolean;
   owner?: EngineObject;
   /** Compound writes claim the same channels as their individual property writers. */

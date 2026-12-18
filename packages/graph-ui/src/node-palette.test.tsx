@@ -153,7 +153,7 @@ describe("NodePalette", () => {
     expect(getByTestId("node-palette-item-a.second").getAttribute("data-active")).toBe("true");
   });
 
-  it("orders matches by tier: exact title, prefix, title word prefixes, words in the title, alias, description", () => {
+  it("orders matches by tier: exact title, prefix, title word prefixes, alias words, words in the title, description", () => {
     const node = (id: string, title: string, extra: Partial<PaletteNode> = {}): PaletteNode => ({
       id,
       title,
@@ -175,7 +175,7 @@ describe("NodePalette", () => {
     );
     fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "text" } });
     expect(itemIds()).toEqual(
-      ["exact", "prefix", "words", "inside", "alias", "detail"].map((id) => `node-palette-item-${id}`),
+      ["exact", "prefix", "words", "alias", "inside", "detail"].map((id) => `node-palette-item-${id}`),
     );
   });
 
@@ -236,12 +236,9 @@ describe("NodePalette", () => {
     expect(getByTestId("node-palette-category-Debug").getAttribute("aria-expanded")).toBe("false");
     expect(itemIds()).toEqual(["node-palette-item-flow.event.beginPlay"]);
 
-    // Event Begin Play starts with "e"; Log only matches through its category.
-    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "e" } });
-    expect(itemIds()).toEqual([
-      "node-palette-item-flow.event.beginPlay",
-      "node-palette-item-debug.log",
-    ]);
+    // Only Log's Debug category holds "deb": searching shows it although Debug is collapsed.
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "deb" } });
+    expect(itemIds()).toEqual(["node-palette-item-debug.log"]);
     fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "log" } });
     expect(queryByTestId("node-palette-category-Flow")).toBeNull();
     expect(getByTestId("node-palette-category-Debug").textContent).toBe("Debug1");
@@ -1018,12 +1015,12 @@ describe("NodePalette Suggested category", () => {
     const { getByPlaceholderText } = render(
       <NodePalette open onOpenChange={() => {}} paletteNodes={palette} learnedScores={learnedScores} onAddNode={() => {}} />,
     );
-    // Divide, Multiply and Voronoi hold "i" inside the title (one tier, in catalog order Voronoi,
-    // Multiply, Divide); Ddx only in its category, a lower tier.
-    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "i" } });
+    // Clamp, Multiply and Divide match "math" only through their category (one tier, in catalog order Clamp,
+    // Multiply, Divide): learned Divide first, then by weight.
+    fireEvent.change(getByPlaceholderText("Search nodes"), { target: { value: "math" } });
     expect(suggested()).toEqual([]);
     expect(categories()).not.toContain("Suggested");
-    expect(testIds()).toEqual(["divide", "multiply", "voronoi", "ddx"].map((id) => `node-palette-item-${id}`));
+    expect(testIds()).toEqual(["divide", "multiply", "clamp"].map((id) => `node-palette-item-${id}`));
   });
 
   it("is absent with nothing learned and no staples, and from the flat list of a dragged pin", () => {

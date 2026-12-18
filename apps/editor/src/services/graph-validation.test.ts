@@ -1164,6 +1164,35 @@ describe("validateSerializedGraph", () => {
     ).toBe(true);
   });
 
+  it("reports an Array node saved in its old pure form, with no Target Array, by name until Refresh Node rebuilds it", () => {
+    const items = { variableName: "Items", typeId: "int", container: "array", implicitSelf: true };
+    const old = [
+      { id: "array", name: "Array", kind: "data", direction: "in", type: arrayOf({ kind: "int" }) },
+      { id: "item", name: "Item", kind: "data", direction: "in", type: { kind: "int" } },
+      { id: "out", name: "Out", kind: "data", direction: "out", type: arrayOf({ kind: "int" }) },
+    ];
+    const diags = validateSerializedGraph(
+      {
+        nodes: [
+          { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: { __pins: registry.get("flow.event.beginPlay")!.pins({}) } },
+          { id: "get", type: "variables.get", position: { x: 0, y: 80 }, data: { ...items, __pins: registry.get("variables.get")!.pins(items) } },
+          { id: "append", type: "array.append", position: { x: 200, y: 80 }, data: { "default:item": 3, __pins: old } },
+          { id: "set", type: "variables.set", position: { x: 400, y: 0 }, data: { ...items, __pins: registry.get("variables.set")!.pins(items) } },
+        ],
+        edges: [
+          { id: "exec", source: "begin", target: "set", sourceHandle: "execOut", targetHandle: "execIn" },
+          { id: "read", source: "get", target: "append", sourceHandle: "value", targetHandle: "array" },
+          { id: "write", source: "append", target: "set", sourceHandle: "out", targetHandle: "value" },
+        ],
+      } as unknown as SerializedGraph,
+      { assetGuid: "g1", graphId: "event-graph" },
+    );
+    expect(diags.filter((d) => d.code === "node.outdated_pins").map((d) => [d.severity, d.nodeId, d.message])).toEqual([[
+      "error", "append",
+      "Append Array Item has changed since this graph was saved and has no \"Target Array\" input. Right-click it, choose Refresh Node, then connect \"Target Array\" to the variable to change.",
+    ]]);
+  });
+
   it("does not report a pure cycle when Line Trace location feeds back through Add", () => {
     const beginPins = registry.get("flow.event.beginPlay")!.pins({});
     const tracePins = registry.get("physics.lineTrace")!.pins({});
@@ -4696,5 +4725,45 @@ describe("2D Named Slots", () => {
     expect(codes([slot("a", "Content"), slot("b", "Content"), slot("c", "Content"), slot("d", "Footer"), slot("e", ""), slot("f", "")]))
       .toEqual(["Several 2D Named Slots are named 'Content'. Content for it goes into the first one"]);
     expect(codes([slot("a", "Content"), slot("b", "Footer")])).toEqual([]);
+  });
+});
+
+describe("Add Node search over the Actor Class catalog", () => {
+  const nodes = scriptPaletteNodes(registry, { parentClass: "Actor", classId: "Rig" });
+  const first = (query: string) => searchPaletteNodes(nodes, query)[0]?.nodeType ?? searchPaletteNodes(nodes, query)[0]?.id;
+
+  // The audit's queries, and the alias each common name from other engines and languages needs.
+  it.each([
+    ["if", "flow.branch"],
+    ["else", "flow.branch"],
+    ["print", "debug.print"],
+    ["printf", "debug.printString"],
+    ["console", "debug.printString"],
+    ["to int", "string.parseInt"],
+    ["string to int", "string.parseInt"],
+    ["wait", "timers.delay"],
+    ["sleep", "timers.delay"],
+    ["kill", "actor.destroy"],
+    ["raycast", "physics.lineTrace"],
+    ["uppercase", "string.toUpper"],
+    ["mouse position", "input.getCursorPosition"],
+    ["size", "array.length"],
+    ["load level", "scene.change"],
+    ["open level", "scene.change"],
+    ["exit game", "system.quitGame"],
+    ["null", "actor.isValid"],
+    ["dictionary", "map.make"],
+    ["pathfind", "navigation.findPathTo"],
+    ["times", "math.mul"],
+  ])("puts the node for %s first", (query, nodeType) => {
+    expect(first(query)).toBe(nodeType);
+  });
+
+  it("matches an alias by its words, so print never finds a node through \"footprint\"", () => {
+    expect(searchPaletteNodes(nodes, "print").map((node) => node.nodeType ?? node.id)).not.toContain("decals.spawn");
+  });
+
+  it("finds both Has Substring and Has Array Item for contains", () => {
+    expect(searchPaletteNodes(nodes, "contains").slice(0, 2).map((node) => node.nodeType ?? node.id).sort()).toEqual(["array.contains", "string.contains"]);
   });
 });

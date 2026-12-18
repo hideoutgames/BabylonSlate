@@ -1,3 +1,4 @@
+import { clampAudioGain } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { createSeededRng, type Rng } from "@haptic/core";
 import type { TraceAudioState, TraceVoice } from "@haptic/debugger";
@@ -30,6 +31,8 @@ export class RuntimeVoices {
   private nextScriptVoice = 1;
   /** The load of the active Scene (`activeScene`'s `sceneLoadId`), once one is active. */
   private activeSceneLoadId: number | undefined;
+  /** The last `setGlobalVolume` (Set Global Volume or the console's `volume`), null while the Audio Mixer's applies. */
+  private sessionGlobalVolume: number | null = null;
 
   /** `seed` is read at the first draw: the session seed. */
   constructor(seed: () => number) {
@@ -91,6 +94,11 @@ export class RuntimeVoices {
     return this.live.get(voiceId)?.volume ?? 0;
   }
 
+  /** The session's master volume over the Audio Mixer's, as the host applies it; null while the Audio Mixer's own applies. */
+  globalVolume(): number | null {
+    return this.sessionGlobalVolume;
+  }
+
   /** Gives a `playSound` that names an asset but no clip or pitch draws its draws. */
   prepare(command: CommandMessage): CommandMessage {
     if (command.type !== "playSound" || !command.assetGuid) return command;
@@ -135,12 +143,16 @@ export class RuntimeVoices {
     } else if (command.type === "setVoiceGain") {
       const voice = this.live.get(command.voiceId);
       if (voice) voice.volume = command.volume;
+    } else if (command.type === "setGlobalVolume") {
+      // As the host applies it.
+      this.sessionGlobalVolume = command.volume === null ? null : clampAudioGain(command.volume);
     } else if (command.type === "activeScene") {
       // Hosts reset their audio session for every Scene load after the boot Scene's, the same Scene loaded again
       // (a level restart) included.
       if (this.activeSceneLoadId !== undefined && command.sceneLoadId !== this.activeSceneLoadId) {
         this.live.clear();
         this.fades.clear();
+        this.sessionGlobalVolume = null;
       }
       this.activeSceneLoadId = command.sceneLoadId;
     }

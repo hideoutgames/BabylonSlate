@@ -151,7 +151,7 @@ export const systemNodes: NodeDefinition[] = [
     id: "system.quitGame",
     title: "Quit Game",
     category: "system",
-    searchAliases: ["exit", "quit", "close", "end game", "stop"],
+    searchAliases: ["exit", "quit", "close", "end game", "stop", "exit game"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),

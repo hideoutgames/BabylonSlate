@@ -10,7 +10,7 @@ import {
   textFontPixelSize,
 } from "../lib/play-fonts";
 import { collectEnumMemberNames } from "../lib/graph-inspector";
-import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
+import { classParentLookup } from "../lib/content-browser-helpers";
 import {
   collectGraphTypeAssets,
   typeAssetPickerEntries,
@@ -70,17 +70,10 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
         path: asset.path,
       })),
       objectClassEntries: subclassClassEntries("Object", assets, { editorGraph }),
-      projectClasses: assets
-        .filter((asset) => isClassAssetType(asset.header.type))
-        .map((asset) => ({
-          id: classIdFromClassAsset(asset),
-          name: asset.header.name,
-          group: "Project",
-          parentClass: asset.header.parentClass,
-        })),
+      classAssets: assets.filter((asset) => isClassAssetType(asset.header.type)),
     };
   }, [assetRegistry, editorGraph, registryEpoch]);
-  const { pickerAssets, objectClassEntries, projectClasses } = registryViews;
+  const { pickerAssets, objectClassEntries, classAssets } = registryViews;
   const interfaceAssets = useMemo(
     () => [...engineScriptInterfaceAssets(parentClass, parentOf), ...registryViews.interfaceAssets],
     [parentClass, parentOf, registryViews.interfaceAssets],
@@ -154,7 +147,7 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
     interfaceAssets,
     pickerAssets,
     objectClassEntries,
-    projectClasses,
+    classAssets,
     dataAssets,
     enumMembers,
     typeCatalog,

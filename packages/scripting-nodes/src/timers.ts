@@ -40,6 +40,7 @@ export const timerNodes: NodeDefinition[] = [
   {
     id: "timers.delay",
     title: "Delay",
+    searchAliases: ["wait", "sleep"],
     category: "timers",
     latent: true,
     pins: () => [

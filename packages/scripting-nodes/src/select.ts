@@ -20,7 +20,7 @@ import {
 import { enumGuidOf, enumMemberPinName, enumMembersOf } from "./enum";
 
 const SELECT_OPTION_PIN_PREFIX = "option:";
-const SELECT_SEARCH_ALIASES = ["?:", "condition ? a : b"] as const;
+const SELECT_SEARCH_ALIASES = ["?:", "condition ? a : b", "ternary"] as const;
 
 export function selectOptionPinId(memberName: string): string {
   return `${SELECT_OPTION_PIN_PREFIX}${encodeURIComponent(memberName)}`;

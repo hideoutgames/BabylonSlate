@@ -29,7 +29,7 @@ export const mathExpressionNode: NodeDefinition = {
   id: MATH_EXPRESSION_NODE_ID,
   title: "Math Expression",
   category: "math",
-  searchAliases: ["expression", "formula", "equation", "math formula", "calculate"],
+  searchAliases: ["expression", "formula", "equation", "math formula", "calculate", "pi"],
   pure: true,
   referentiallyTransparent: true,
   pins: (properties) => mathExpressionPins(properties),

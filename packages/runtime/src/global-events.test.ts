@@ -238,8 +238,8 @@ function receiverClass(classId: string, parentClassId = "Actor"): CompiledScript
 }
 
 /**
- * The caller: Begin Play calls Global Ping with Items plus "c" (a new array, owned by nobody yet), then logs its own
- * Items length. It also receives Ping.
+ * The caller: Begin Play calls Global Ping with a Make Array of "a", "b", "c" (a new array, owned by nobody yet), then
+ * logs its own Items length. It also receives Ping.
  */
 function callerClass(): CompiledScript {
   const own = receiverNodes("self", "Caller");
@@ -249,8 +249,9 @@ function callerClass(): CompiledScript {
     variables: [{ name: "Items", type: "string", container: "array", defaultValue: ["a", "b"] }],
     graph: graph([
       graphNode(registry, "begin", "flow.event.beginPlay"),
-      graphNode(registry, "items", "variables.get", { variableName: "Items", typeId: "string", container: "array", implicitSelf: true }),
-      graphNode(registry, "plus", "array.append", { "default:item": "c" }),
+      graphNode(registry, "plus", "array.make", {
+        count: 3, itemType: { kind: "string" }, "default:item0": "a", "default:item1": "b", "default:item2": "c",
+      }),
       pingNode("call", "call", { "default:Points": 3, "default:Range": { Min: 1, Max: 5 } }),
       graphNode(registry, "items-after", "variables.get", { variableName: "Items", typeId: "string", container: "array", implicitSelf: true }),
       graphNode(registry, "count-after", "array.length"),
@@ -258,7 +259,6 @@ function callerClass(): CompiledScript {
       ...own.nodes,
     ], [
       wire("begin", "execOut", "call", "execIn"),
-      wire("items", "value", "plus", "array"),
       wire("plus", "out", "call", "Tags"),
       wire("call", "execOut", "after", "execIn"),
       wire("items-after", "value", "count-after", "array"),
@@ -268,7 +268,7 @@ function callerClass(): CompiledScript {
   });
 }
 
-/** Global Ping → Set Mine = Tags → Set Mine = Append(Mine, "z") → log the Mine length. */
+/** Global Ping → Set Mine = Tags → Append Array Item adds "z" to Mine → log the Mine length. */
 function mutatorClass(): CompiledScript {
   const mine = own("Mine", "string", { container: "array" });
   return compileClassScript({
@@ -279,8 +279,7 @@ function mutatorClass(): CompiledScript {
       pingNode("ping", "event"),
       graphNode(registry, "keep", "variables.set", mine),
       graphNode(registry, "get", "variables.get", mine),
-      graphNode(registry, "append", "array.append", { "default:item": "z" }),
-      graphNode(registry, "grow", "variables.set", mine),
+      graphNode(registry, "grow", "array.append", { "default:item": "z" }),
       graphNode(registry, "get-after", "variables.get", mine),
       graphNode(registry, "count", "array.length"),
       logNode("log", "Mutator"),
@@ -288,8 +287,7 @@ function mutatorClass(): CompiledScript {
       wire("ping", "execOut", "keep", "execIn"),
       wire("ping", "Tags", "keep", "value"),
       wire("keep", "execOut", "grow", "execIn"),
-      wire("get", "value", "append", "array"),
-      wire("append", "out", "grow", "value"),
+      wire("get", "value", "grow", "target"),
       wire("grow", "execOut", "log", "execIn"),
       wire("get-after", "value", "count", "array"),
       wire("count", "out", "log", "message"),

@@ -115,6 +115,8 @@ describe("suggestConsoleCompletions", () => {
     expect(
       suggestConsoleCompletions("quality resolution scale ", registry.list()),
     ).toContain("value=");
+    expect(suggestConsoleCompletions("framecap ", registry.list())).toContain("reset");
+    expect(suggestConsoleCompletions("volume r", registry.list())).toContain("reset");
   });
 
   it("suggests scene names, actor ids, and command names from context", () => {

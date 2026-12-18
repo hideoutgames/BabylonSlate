@@ -40,9 +40,19 @@ describe("documentOpenForTarget", () => {
       documentOpenForTarget({
         kind: "scene-actor",
         scenePath: "assets/main.scene.hasset",
+        sceneType: "Scene",
         actorId: "actor-1",
       }),
     ).toEqual({ kind: "scene", path: "assets/main.scene.hasset" });
+    expect(
+      documentOpenForTarget({
+        kind: "scene-component",
+        scenePath: "assets/hud.layer.hasset",
+        sceneType: "SceneLayer",
+        actorId: "bar",
+        componentId: "fill",
+      }),
+    ).toEqual({ kind: "scene-layer", path: "assets/hud.layer.hasset" });
     expect(
       documentOpenForTarget({
         kind: "graph-node",
@@ -153,6 +163,7 @@ describe("revealAssetFromTarget", () => {
       revealAssetFromTarget({
         kind: "scene-actor",
         scenePath: "assets/main.scene.hasset",
+        sceneType: "Scene",
         actorId: "actor-1",
       }),
     ).toBeNull();
@@ -186,6 +197,7 @@ describe("groupSearchEntries", () => {
         target: {
           kind: "scene-actor",
           scenePath: "assets/main.scene.hasset",
+          sceneType: "Scene",
           actorId: "a1",
         },
       }),
