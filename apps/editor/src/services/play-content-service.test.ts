@@ -25,7 +25,7 @@ function logGraph(message: string): SerializedGraph {
   };
 }
 
-type Asset = { guid: string; type: string; name: string; path: string; content: unknown; header?: Record<string, unknown> };
+type Asset = { guid: string; type: string; name: string; path: string; content: unknown; header?: Record<string, unknown>; parentClass?: string };
 
 /** A project with the given saved assets and an editor that can open them in tabs. */
 function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: string, chunkId: string) => Promise<Uint8Array | null> = async () => null,
@@ -34,7 +34,7 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
   const files = new Map(assets.map((asset) => [asset.path, asset.content]));
   const indexed = assets.map((asset) => ({
     path: asset.path, rootId: "project",
-    header: { guid: asset.guid, type: asset.type, name: asset.name, payload: asset.header ?? {} },
+    header: { guid: asset.guid, type: asset.type, name: asset.name, payload: asset.header ?? {}, ...(asset.parentClass ? { parentClass: asset.parentClass } : {}) },
   }));
   const project = {
     guid: "project-guid",
@@ -154,6 +154,25 @@ describe("createPlayContentService", () => {
       assetGuid: "Broken.class.hasset",
       graphId: "graph:Broken.class.hasset",
     }]);
+  });
+
+  it("warns at Play about stored Class variable values whose variable is gone or no longer takes them, by display names", async () => {
+    const base: SerializedGraph = { ...logGraph("base"), members: [{ id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 }] };
+    const child: SerializedGraph = { ...logGraph("child"), classDefaults: { "var-gone": 2, "var-health": "lots" } };
+    const arena = { ...createDefaultScene(), actors: [createActor("a0", "Hero 1", { classId: "Base", variables: { "var-gone": 1, "var-health": true } })] };
+    const { playContent } = createPlayContent([
+      { guid: "base", type: "Class", name: "Base", path: "Base.hasset", content: base },
+      { guid: "child", type: "Class", name: "Child", path: "Child.hasset", content: child, parentClass: "Base" },
+      { guid: "arena", type: "Scene", name: "Arena", path: "Arena.hasset", content: arena },
+    ]);
+    const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["base", "child", "arena"]));
+    expect(diagnostics.filter((entry) => entry.code === "member.missing_variable" || entry.code === "member.value_type_mismatch")
+      .map((entry) => [entry.severity, entry.assetGuid, entry.actorId ?? null, entry.message])).toEqual([
+      ["warning", "Arena.hasset", "a0", "Hero 1 holds a value for a variable Base no longer has. Remove it in the Inspector"],
+      ["warning", "Arena.hasset", "a0", "Hero 1's Health value true is not a Float any more; it uses the default"],
+      ["warning", "Child.hasset", null, "Child holds a value for a variable Base no longer has. Remove it in the Inspector"],
+      ["warning", "Child.hasset", null, 'Child\'s Health value "lots" is not a Float any more; it uses the default'],
+    ]);
   });
 
   it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {

@@ -51,7 +51,7 @@ async function session(doc: ClassDoc, storage: MemoryStorage) {
   return {
     service,
     actor: () => runtime.getWorld().findActor("a0")!,
-    diagnostics: () => runtime.getDiagnostics().entries().map((entry) => entry.message),
+    diagnostics: () => runtime.getDiagnostics().entries().map((entry) => `${entry.severity} ${entry.code}: ${entry.message}`),
     stop: () => runtime.stop(),
   };
 }
@@ -89,7 +89,7 @@ describe("Save Game by Class member id", () => {
       expect(result.ok).toBe(true);
       expect(next.actor().getVariable("Health")).toBe(42);
       expect(next.actor().getVariable("Score")).toBe("none");
-      expect(next.diagnostics()).toEqual([expect.stringContaining("Hero's Score saved value 7 is not a String any more; it uses the default.")]);
+      expect(next.diagnostics()).toEqual([expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Score saved value 7 is not a String any more; it uses the default\./)]);
     } finally { next.stop(); }
   });
 
@@ -100,7 +100,7 @@ describe("Save Game by Class member id", () => {
       expect(result.ok).toBe(true);
       expect(next.actor().getVariable("Health")).toBe(42);
       expect(next.actor().getVariable("Score")).toBeUndefined();
-      expect(next.diagnostics()).toEqual([expect.stringContaining(`Hero no longer has the variable a saved value was for (${SCORE.id}); the value is ignored.`)]);
+      expect(next.diagnostics()).toEqual([expect.stringMatching(new RegExp(`^warning save\\.values_not_restored: .*Hero no longer has the variable a saved value was for \\(${SCORE.id}\\); the value is ignored\\.`))]);
     } finally { next.stop(); }
   });
 

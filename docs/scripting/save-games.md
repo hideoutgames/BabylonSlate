@@ -55,7 +55,7 @@ Saved actors belong to the scene that is active when you save; switch to that sc
 
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 
-- A saved value whose variable you deleted is ignored. The load succeeds and reports it once as an error.
+- A saved value whose variable you deleted is ignored. The load succeeds and reports it once as a warning in the Session Report.
 - A saved value the variable's new type cannot hold, such as text after you change the variable to an Integer, is not restored: the variable takes its default value, and the load reports it.
 - A variable you add, or select after saving, keeps its current value when an older save loads.
 - If you turn off a variable's checkbox in the Save Game component after saving, older saves that hold its value fail to load with `incompatible`.

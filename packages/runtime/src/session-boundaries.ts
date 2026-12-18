@@ -58,6 +58,8 @@ interface SessionBoundariesHost {
   resetInputState(): void;
   commandRevision(): number;
   reportError(error: unknown): void;
+  /** A Session Report warning (not an error) under the current Scene. */
+  reportWarning(code: string, message: string): void;
 }
 
 /**
@@ -160,6 +162,7 @@ export class SessionBoundaries {
       },
       copyTruePose: (actor, out) => this.host.physicsInterpolation().copyTruePose(actor, out),
       reportError: (error) => { this.host.reportError(error); },
+      reportWarning: (code, message) => { this.host.reportWarning(code, message); },
     });
     this.saveGameWorld = state;
     for (const actor of world.getActors()) state.register(actor, this.savedActors.has(actor));

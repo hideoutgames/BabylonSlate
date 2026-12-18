@@ -74,6 +74,8 @@ export interface SaveGameWorldHost {
    */
   copyTruePose?(actor: Actor, out: PhysicsPose): boolean;
   reportError(error: unknown): void;
+  /** A Session Report warning: a load that succeeded but did not restore every saved value as saved. */
+  reportWarning(code: string, message: string): void;
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
@@ -562,7 +564,7 @@ export class SaveGameWorld {
     this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), []));
     // One report per load: the load succeeded, but these saved values were not restored as saved.
     if (problems.length) {
-      this.finishCommit(() => { throw new SaveGameError("incompatible", `The loaded save has values the game no longer takes. ${problems.join(" ")}`); });
+      this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${problems.join(" ")}`));
     }
   }
 
