@@ -118,4 +118,18 @@ export const componentNodes: NodeDefinition[] = [
       );
     },
   },
+  {
+    id: "component.remove",
+    title: "Remove Component",
+    searchAliases: ["destroy component", "delete component"],
+    category: "component",
+    pins: () => [
+      pin("execIn", "exec", "in", EXEC),
+      pin("execOut", "then", "out", EXEC),
+      subject(pin("target", "Target", "in", objectRef("ActorComponent"))),
+    ],
+    codegen: (ctx) => {
+      ctx.emit(`ctx.removeComponent(${ctx.input("target")});`);
+    },
+  },
 ];

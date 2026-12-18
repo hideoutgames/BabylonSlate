@@ -37,6 +37,7 @@ export function runTick(rt: RuntimeComposition): void {
   // Game time and the frame water clock hold while the game is paused; real time does not.
   if (!gamePaused) rt.gameTimeSeconds += simDt;
   rt.realTimeSeconds += realDt;
+  rt.frameRate.record(realDt);
   if (!gamePaused) rt.waterClock.advance(simDt);
   // Voices play in real time, so their age follows the undilated frame delta.
   for (const command of rt.voices.advance(realDt)) rt.emit(command);

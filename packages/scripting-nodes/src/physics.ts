@@ -25,7 +25,7 @@ import {
   type TypeContext,
   type LogicGraph,
 } from "@haptic/scripting";
-import { selfActorPin } from "./self-pin";
+import { componentTargetPin, selfActorPin } from "./self-pin";
 import { enumGuidOf, enumValueOf } from "./enum";
 
 const HIT_RESULT = structRef(ENGINE_HIT_RESULT_STRUCT_ID);
@@ -48,6 +48,27 @@ const orientationPin = () => pin("orientation", "Orientation", "in", ROTATOR, "d
 const halfSizePin = () => pin("halfSize", "Half Size", "in", VEC3, "data", true, { x: 0.5 * UNITS_PER_METRE, y: 0.5 * UNITS_PER_METRE, z: 0.5 * UNITS_PER_METRE });
 const radiusPin = (value: number) => pin("radius", "Radius", "in", FLOAT, "data", true, value);
 const halfHeightPin = () => pin("halfHeight", "Half Height", "in", FLOAT, "data", true, 0.5 * UNITS_PER_METRE);
+/**
+ * Set Collider <Kind> Shape: replaces a Collider component's shape and size, as its Inspector Shape rows do. `size`
+ * builds the size fields from the node's inputs; the host picks the 2D shape of the kind in a 2D world.
+ */
+function colliderShapeNode(
+  id: string,
+  title: string,
+  kind: "box" | "sphere" | "capsule",
+  inputs: () => ReturnType<typeof pin>[],
+  size: (ctx: Parameters<NodeDefinition["codegen"]>[0]) => string,
+): NodeDefinition {
+  return {
+    id, title, category: "physics",
+    searchAliases: ["collider size", "collision shape"],
+    pins: () => [...execPins(), componentTargetPin("target", "Target", "ColliderComponent"), ...inputs()],
+    codegen: (ctx) => {
+      ctx.emit(`ctx.setColliderShape(${ctx.input("target")}, ${JSON.stringify(kind)}, ${size(ctx)});`);
+    },
+  };
+}
+
 const hitPins = () => [
   pin("hitResult", "Hit Result", "out", HIT_RESULT),
   pin("hit", "Hit", "out", BOOL),
@@ -479,6 +500,15 @@ export const physicsNodes: NodeDefinition[] = [
     pins: () => [selfActorPin("target", "Target"), pin("enabled", "Enabled", "out", BOOL)],
     codegen: (ctx) => ({ enabled: `ctx.isActorCollisionEnabled(${ctx.input("target")})` }),
   },
+  colliderShapeNode("physics.setColliderBoxShape", "Set Collider Box Shape", "box",
+    () => [pin("halfExtents", "Half Extents", "in", VEC3, "data", true, { x: 0.5 * UNITS_PER_METRE, y: 0.5 * UNITS_PER_METRE, z: 0.5 * UNITS_PER_METRE })],
+    (ctx) => `{ halfExtents: ${ctx.input("halfExtents")} }`),
+  colliderShapeNode("physics.setColliderSphereShape", "Set Collider Sphere Shape", "sphere",
+    () => [radiusPin(0.5 * UNITS_PER_METRE)],
+    (ctx) => `{ radius: ${ctx.input("radius")} }`),
+  colliderShapeNode("physics.setColliderCapsuleShape", "Set Collider Capsule Shape", "capsule",
+    () => [radiusPin(0.25 * UNITS_PER_METRE), halfHeightPin()],
+    (ctx) => `{ radius: ${ctx.input("radius")}, halfHeight: ${ctx.input("halfHeight")} }`),
   shapeTraceNode("physics.boxTrace", "Box Trace", () => [halfSizePin()], boxShape),
   shapeTraceNode("physics.capsuleTrace", "Capsule Trace", () => [radiusPin(0.5 * UNITS_PER_METRE), halfHeightPin()], capsuleShape),
   multiTraceNode("physics.multiLineTrace", "Multi Line Trace", () => [], () => "null"),

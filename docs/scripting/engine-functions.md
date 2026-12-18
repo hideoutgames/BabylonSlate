@@ -30,6 +30,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setActorHiddenInGame`](class/set-actor-hidden-in-game.md)`(target?: Actor, newHidden?: Bool)` | `void` | Hides or shows the actor and all its components. Actors attached to it keep their own visibility; collision is unchanged. Also `this.setActorHiddenInGame()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`isActorHiddenInGame`](class/is-actor-hidden-in-game.md)`(target?: Actor)` | `Bool` | True while the actor is hidden. Also `this.isActorHiddenInGame()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`getDistanceTo`](class/get-distance-to.md)`(target: Actor \| undefined, otherActor: Actor)` | `Float` | Returns the distance between the two actors' world locations, or 0 when either is missing. Also `this.getDistanceTo()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`getDirectionToActor`](class/get-direction-to-actor.md)`(target: Actor \| undefined, otherActor: Actor)` | `Vector3` | Returns the one-unit direction from one actor's world location toward another's. Also `this.getDirectionToActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`findNearestActor`](class/find-nearest-actor.md)`(origin: Vector3, actors: Actor[])` | `{ actor: Actor, distance: Float }` | Returns the actor of a list that is nearest a location, and its distance. |
 
 ## Animation
 
@@ -102,16 +104,22 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`playSound`](class/play-sound.md)`(asset: Asset<Audio>, volume?: Float)` | `SoundHandle` | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
+| [`playSound`](class/play-sound.md)`(asset: Asset<Audio>, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
 | [`playSoundAtLocation`](class/play-sound-at-location.md)`(sound: Asset<Audio>, location: Vector3, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays an Audio asset at a fixed point in the world. |
 | [`stopSound`](class/stop-sound.md)`(handle: SoundHandle)` | `void` | Stops a playing sound at once. |
 | [`setSoundVolume`](class/set-sound-volume.md)`(handle: SoundHandle, volume?: Float)` | `void` | Changes the volume of a playing sound. |
 | [`setSoundPitch`](class/set-sound-pitch.md)`(handle: SoundHandle, pitchMultiplier?: Float)` | `void` | Changes the pitch of a playing sound. |
+| [`pauseSound`](class/pause-sound.md)`(handle: SoundHandle)` | `void` | Holds a playing sound where it is, until Resume Sound plays it on. |
+| [`resumeSound`](class/resume-sound.md)`(handle: SoundHandle)` | `void` | Plays on a sound that Pause Sound holds, from where it stopped. |
 | [`fadeInSound`](class/fade-in-sound.md)`(handle: SoundHandle, fadeInDuration?: Float, volume?: Float)` | `void` | Raises a sound from silent to a volume over time. |
 | [`fadeOutSound`](class/fade-out-sound.md)`(handle: SoundHandle, fadeOutDuration?: Float)` | `void` | Lowers a sound to silent over time, then stops it. |
 | [`getSoundVolume`](class/get-sound-volume.md)`(handle: SoundHandle)` | `Float` | Returns the volume of a playing sound. |
+| [`getSoundPitch`](class/get-sound-pitch.md)`(handle: SoundHandle)` | `Float` | Returns the pitch multiplier of a playing sound. |
+| [`isSoundPaused`](class/is-sound-paused.md)`(handle: SoundHandle)` | `Bool` | Returns true while Pause Sound holds a playing sound. |
 | [`isSoundPlaying`](class/is-sound-playing.md)`(handle: SoundHandle)` | `Bool` | Returns whether a sound is still playing. |
 | [`setChannelVolume`](class/set-channel-volume.md)`(channel: Asset<AudioChannel>, volume?: Float)` | `void` | Sets the volume of an Audio Channel for the current session. |
+| [`getChannelVolume`](class/get-channel-volume.md)`(channel: Asset<AudioChannel>)` | `Float` | Returns the volume an Audio Channel plays at in the current session. |
+| [`getGlobalVolume`](class/get-global-volume.md)`()` | `Float` | Returns the master volume sounds play at in the current session. |
 | [`setGlobalVolume`](class/set-global-volume.md)`(volume?: Float)` | `void` | Sets the master volume of the selected Audio Mixer for the current session. |
 
 ## BehaviourTree
@@ -174,6 +182,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
+| [`colorToHsv`](class/color-to-hsv.md)`(color: Color)` | `{ hue: Float, saturation: Float, value: Float, alpha: Float }` | Splits a colour into hue, saturation and value. |
+| [`hsvToColor`](class/hsv-to-color.md)`(hue: Float, saturation?: Float, value?: Float, alpha?: Float)` | `Color` | Builds a colour from hue, saturation and value. |
 | [`lerpColor`](class/lerp-color.md)`(a: Color, b: Color, alpha: Float)` | `Color` | Returns a colour blended between two colours, using Alpha as the mix amount. |
 | [`multiplyColor`](class/multiply-color.md)`(a: Color, b: Color)` | `Color` | Multiplies two colours channel by channel. |
 | [`nearlyEqualColor`](class/nearly-equal-color.md)`(a: Color, b: Color, tolerance?: Float)` | `Bool` | Returns true when two colours are equal within a small tolerance. |
@@ -199,6 +209,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`getComponent`](class/get-component.md)`(actor: Actor \| undefined, classId: Class<ActorComponent>)` | `ActorComponent` | Returns the component of a given type on one actor. Also `this.getComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`hasComponent`](class/has-component.md)`(actor: Actor \| undefined, classId: Class<ActorComponent>)` | `Bool` | Returns true when an actor has a component of a given type. Also `this.hasComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`addComponent`](class/add-component.md)`(actor: Actor \| undefined, classId: Class<ActorComponent>, transform?: Transform)` | `ActorComponent` | Adds a new component of a chosen type to an actor and returns it. Also `this.addComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`removeComponent`](class/remove-component.md)`(target: ActorComponent)` | `void` | Destroys a component and takes it off its actor. Also `this.removeComponent()` in Code classes of ActorComponent. |
 | [`setVisibility`](class/set-visibility.md)`(target: ActorComponent, newVisibility?: Bool, propagateToChildren?: Bool)` | `void` | Shows or hides what the component draws. It keeps its place, so attached components follow it; Propagate To Children applies the same to them. Also `this.setVisibility()` in Code classes of ActorComponent. |
 | [`isVisible`](class/is-visible.md)`(target: ActorComponent)` | `Bool` | True while the component draws, unless Set Visibility turned it off. Also `this.isVisible()` in Code classes of ActorComponent. |
 
@@ -414,6 +425,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`modulo`](class/modulo.md)`(a: Float, b: Float)` | `Float` | Returns the remainder after dividing one number by another. |
 | [`negate`](class/negate.md)`(value: Float \| Vector)` | `Float \| Vector` | Flips the sign of a number, or points a vector the opposite way. |
 | [`abs`](class/abs.md)`(value: Float)` | `Float` | Returns the input with any negative sign removed. |
+| [`getPi`](class/get-pi.md)`()` | `Float` | Returns the number PI, about 3.14159. |
 | [`nearlyEqual`](class/nearly-equal.md)`(a: Float, b: Float, tolerance?: Float)` | `Bool` | Returns true when two numbers are almost the same. |
 | [`equal`](class/equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are exactly equal. |
 | [`notEqual`](class/not-equal.md)`(a: Float, b: Float)` | `Bool` | Returns true when two numbers are not exactly equal. |
@@ -450,6 +462,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`sign`](class/sign.md)`(value: Float)` | `Float` | Returns -1, 0 or 1 depending on the sign of the input. |
 | [`power`](class/power.md)`(base: Float, exp: Float)` | `Float` | Raises a base number to the power of an exponent. |
 | [`sqrt`](class/sqrt.md)`(value: Float)` | `Float` | Returns the square root of the input. |
+| [`equalBool`](class/equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Boolean values are the same. |
+| [`notEqualBool`](class/not-equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Boolean values differ. |
 | [`exp`](class/exp.md)`(value: Float)` | `Float` | Returns e raised to a power. |
 | [`naturalLog`](class/natural-log.md)`(value: Float)` | `Float` | Returns the natural logarithm of a number. |
 | [`logarithm`](class/logarithm.md)`(value: Float, base?: Float)` | `Float` | Returns the logarithm of a number to a chosen base. |
@@ -493,6 +507,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
+| [`equalObject`](class/equal-object.md)`(a?: Object, b?: Object)` | `Bool` | Returns true when two references point to the same object. |
+| [`notEqualObject`](class/not-equal-object.md)`(a?: Object, b?: Object)` | `Bool` | Returns true when two references point to different objects. |
 | [`createObject`](class/create-object.md)`(classValue: Class<Object>)` | `Object` | Creates an object of a Class whose parent is Object, runs its **Event On Init**, and returns it. |
 | [`collectGarbage`](class/collect-garbage.md)`()` | `void` | Collects the objects made by **Create Object** that nothing refers to any more, at the end of the current tick. |
 | [`getClass`](class/get-class.md)`(object: Object)` | `Class<Object>` | Returns the object's Class, or None for a missing object. |
@@ -528,6 +544,9 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`getLockRotation`](class/get-lock-rotation.md)`(target?: Actor)` | `{ x: Bool, y: Bool, z: Bool }` | Returns which world axes an actor's Rigid Body cannot turn about. Also `this.getLockRotation()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`setActorEnableCollision`](class/set-actor-enable-collision.md)`(target?: Actor, enabled?: Bool)` | `void` | Turns all of an actor's collision off, or back on. Also `this.setActorEnableCollision()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`getActorEnableCollision`](class/get-actor-enable-collision.md)`(target?: Actor)` | `Bool` | Returns whether an actor's collision is on. Also `this.getActorEnableCollision()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`setColliderBoxShape`](class/set-collider-box-shape.md)`(target: ColliderComponent, halfExtents?: Vector3)` | `void` | Makes a Collider component a box of the size you give. |
+| [`setColliderSphereShape`](class/set-collider-sphere-shape.md)`(target: ColliderComponent, radius?: Float)` | `void` | Makes a Collider component a sphere of the radius you give. |
+| [`setColliderCapsuleShape`](class/set-collider-capsule-shape.md)`(target: ColliderComponent, radius?: Float, halfHeight?: Float)` | `void` | Makes a Collider component an upright capsule of the radius and height you give. |
 | [`boxTrace`](class/box-trace.md)`(start: Vector3, end: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[], ignoreSelf?: Bool)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a box from a start point to an end point and reports the first hit. |
 | [`capsuleTrace`](class/capsule-trace.md)`(start: Vector3, end: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel, actorsToIgnore?: Actor[], ignoreSelf?: Bool)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor }` | Sweeps a capsule from a start point to an end point and reports the first hit. |
 | [`multiLineTrace`](class/multi-line-trace.md)`(start: Vector3, end: Vector3, channel?: CollisionChannel, actorsToIgnore?: Actor[], ignoreSelf?: Bool)` | `{ hits: HitResult[], hit: Bool }` | Casts a ray from a start point to an end point and reports every actor it passes through. |
@@ -624,6 +643,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
+| [`equalRotator`](class/equal-rotator.md)`(a: Rotator, b: Rotator)` | `Bool` | Returns true when two rotators turn to exactly the same angles. |
+| [`notEqualRotator`](class/not-equal-rotator.md)`(a: Rotator, b: Rotator)` | `Bool` | Returns true when two rotators do not turn to exactly the same angles. |
 | [`interpToRotator`](class/interp-to-rotator.md)`(current: Rotator, target: Rotator, deltaTime: Float, interpSpeed?: Float)` | `Rotator` | Turns a rotator smoothly toward a target, slowing as it arrives. |
 | [`combineRotators`](class/combine-rotators.md)`(a: Rotator, b: Rotator)` | `Rotator` | Combines two rotators into a single rotation. |
 | [`deltaRotator`](class/delta-rotator.md)`(from: Rotator, to: Rotator)` | `Rotator` | Returns the rotation that turns one rotator into another. |
@@ -830,6 +851,10 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`getGameTimeInSeconds`](class/get-game-time-in-seconds.md)`()` | `Float` | Returns the game time since Play started, scaled by time dilation. |
 | [`getRealTimeInSeconds`](class/get-real-time-in-seconds.md)`()` | `Float` | Returns the time since Play started, ignoring time dilation. |
 | [`getTimeInMilliseconds`](class/get-time-in-milliseconds.md)`()` | `Float` | Returns the current Unix time in milliseconds. |
+| [`getFramesPerSecond`](class/get-frames-per-second.md)`()` | `Float` | Returns how many frames the game showed per second, over the last second. |
+| [`formatTime`](class/format-time.md)`(seconds: Float)` | `String` | Shows a number of seconds as clock text, such as 1:05 or 1:02:03. |
+| [`addDaysToDate`](class/add-days-to-date.md)`(date: Date, days?: Int)` | `Date` | Returns the calendar date a number of days after, or before, a date. |
+| [`daysBetweenDates`](class/days-between-dates.md)`(from: Date, to: Date)` | `Int` | Returns how many calendar days lie from one date to another. |
 
 ## Timeline
 
@@ -949,6 +974,12 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
+| [`equalVector2`](class/equal-vector2.md)`(a: Vector2, b: Vector2)` | `Bool` | Returns true when two Vector2 values are exactly the same. |
+| [`notEqualVector2`](class/not-equal-vector2.md)`(a: Vector2, b: Vector2)` | `Bool` | Returns true when two Vector2 values are not exactly the same. |
+| [`equalVector3`](class/equal-vector3.md)`(a: Vector3, b: Vector3)` | `Bool` | Returns true when two Vector3 values are exactly the same. |
+| [`notEqualVector3`](class/not-equal-vector3.md)`(a: Vector3, b: Vector3)` | `Bool` | Returns true when two Vector3 values are not exactly the same. |
+| [`equalVector4`](class/equal-vector4.md)`(a: Vector4, b: Vector4)` | `Bool` | Returns true when two Vector4 values are exactly the same. |
+| [`notEqualVector4`](class/not-equal-vector4.md)`(a: Vector4, b: Vector4)` | `Bool` | Returns true when two Vector4 values are not exactly the same. |
 | [`vector2ToVector3`](class/vector2-to-vector3.md)`(value: Vector2, z: Float)` | `Vector3` | Turns a Vector2 into a Vector3 with the same X and Y and the Z you give it. |
 | [`vector3ToVector2`](class/vector3-to-vector2.md)`(value: Vector3)` | `Vector2` | Turns a Vector3 into a Vector2 with the same X and Y, dropping Z. |
 | [`dotVector3`](class/dot-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | Returns the dot product of two vectors. |

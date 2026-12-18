@@ -221,6 +221,8 @@ export function playLoadControl(options: {
   gravity?: [number, number, number];
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
   colorPalettes?: readonly import("@haptic/core").ColorPalette[];
+  /** The selected Audio Mixer's volumes (`selectedAudioMixerVolumes`). */
+  audioMixer?: { globalVolume: number; channels: Array<{ channelGuid: string; volume: number }> } | null;
   gameInstanceClass?: string;
   scenes?: Array<{ guid: string; scene: SerializedScene }>;
   sceneNavmeshBytes?: Record<string, Uint8Array>;
@@ -289,6 +291,7 @@ export function playLoadControl(options: {
     gravity: physics.gravity,
     ...(options.collisionPresets ? { collisionPresets: options.collisionPresets.map((preset) => ({ ...preset })) } : {}),
     ...(options.colorPalettes ? { colorPalettes: structuredClone([...options.colorPalettes]) } : {}),
+    ...(options.audioMixer ? { audioMixer: options.audioMixer } : {}),
     havokWasmUrl: editorHavokWasmUrl(),
     gameInstanceClass: options.gameInstanceClass,
     scenes: options.scenes,

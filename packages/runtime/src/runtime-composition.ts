@@ -114,10 +114,12 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly gamePaused: boolean;
   readonly gamePauseVoices: GamePauseVoices;
   liveVoiceOwners(): Iterable<[voiceId: string, ownerGuid: string | null]>;
+  voicePausedByScript(voiceId: string): boolean;
   /** Get Game Time In Seconds: the dilated frame deltas since the session started, advanced by the tick phases. */
   gameTimeSeconds: number;
   /** Get Real Time In Seconds: the same frame deltas without time dilation. */
   realTimeSeconds: number;
+  readonly frameRate: import("./frame-rate").FrameRateMeter;
   /** The running frame's physics step length: the fixed step × the time dilation the frame captured. */
   physicsStepSeconds: number;
   /** Reset by the Scene realizer's `startWorld`, advanced by the tick phases; the driver's `registerTileContent` re-sends it. */

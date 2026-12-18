@@ -20,6 +20,7 @@ import { snapshotVerificationRequested } from "../lib/snapshot-verification-sett
 import type { GameWorkerHost } from "./game-worker-host";
 import { deviceEnvironment } from "@haptic/vfs";
 import { newSessionSeed } from "@haptic/core";
+import { selectedAudioMixerVolumes } from "@haptic/render";
 import { playLoadControl } from "./play-physics";
 import { resolvePlayFrameCap } from "./play-session-helpers";
 import type { PlaySessionOptions } from "./play-session-types";
@@ -215,6 +216,7 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     pixelMatchedCameras: options.pixelMatchedCameras,
     collisionPresets: options.collisionPresets,
     colorPalettes: options.colorPalettes,
+    audioMixer: selectedAudioMixerVolumes(options.audioLibrary),
     texturePixelSizes: Object.fromEntries(options.texturePixelSizes ?? []),
     audioAssetGuids: options.audioAssetGuids ?? [...(options.audioLibrary?.audio.keys() ?? [])],
     materialParameterCatalog: buildMaterialParameterCatalogCached(options.materialDocuments ?? new Map(), options.materialFunctions),

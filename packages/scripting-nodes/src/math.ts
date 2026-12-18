@@ -92,6 +92,15 @@ export const mathNodes: NodeDefinition[] = [
     codegen: (ctx) => ({ out: `Math.abs(${ctx.input("in")})` }),
   },
   {
+    id: "math.pi",
+    searchAliases: ["pi", "π", "3.14"],
+    title: "Get PI",
+    category: "math",
+    pure: true,
+    pins: () => [pin("out", "Out", "out", FLOAT)],
+    codegen: () => ({ out: "Math.PI" }),
+  },
+  {
     id: "math.compare",
     searchAliases: ["≈","~=","approximately equal"],
     title: "Nearly Equal",
