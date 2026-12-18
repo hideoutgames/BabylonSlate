@@ -16,8 +16,8 @@ Select an actor, then choose **Add Component > General > Save Game**.
 | --- | --- |
 | Save Transform | Saves and restores the actor's position, rotation and scale. Default on. |
 | Persist Destruction | Keeps the actor destroyed when a later checkpoint loads. Default on. |
-| Save (variable) | One checkbox for each script variable on the actor's Class, including inherited variables. Default off. |
-| Save (component) (variable) | One checkbox for each script variable on the actor's other components. Default off. |
+| Save (variable) | One checkbox for each variable of the actor's Class, including inherited variables. Default off. |
+| Save (component) (variable) | One checkbox for each variable of the Class of each of the actor's other components. Default off. |
 
 ## Notes
 
@@ -26,6 +26,7 @@ Select an actor, then choose **Add Component > General > Save Game**.
 - Actors you spawn in a script are saved only after you register them with [Register Save Actor](../scripting/class/register-save-actor.md).
 - Actors in streamed scenes and in Scene Layers are not saved. Store progress that spans scenes in the [Save Game](../assets/save-game.md) asset's fields.
 - A save can only be loaded into the scene it was made in.
+- Each checkbox follows its variable: renaming the variable keeps it selected, and saved games keep its value. If you delete a selected variable, its row shows **Unknown Variable** with an error; choose **Remove** to clear it. Until then it saves nothing.
 
 ## Related
 

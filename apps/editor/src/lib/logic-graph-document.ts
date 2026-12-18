@@ -540,6 +540,9 @@ export function classGraphFromHeaderPayload(
     // A Class that authored components keeps its list, even an empty one: it is an empty template, not a new Class.
     ...(components.length > 0 || payload?.componentsAuthored === true ? { components } : {}),
     ...(Object.keys(actorDefaults).length > 0 ? { actorDefaults } : {}),
+    // A closed Class's own defaults for inherited variables, by member id.
+    ...(payload?.classDefaults && typeof payload.classDefaults === "object" && !Array.isArray(payload.classDefaults)
+      ? { classDefaults: structuredClone(payload.classDefaults as Record<string, unknown>) } : {}),
   };
 }
 

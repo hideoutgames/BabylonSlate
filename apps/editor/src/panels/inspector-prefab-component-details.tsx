@@ -40,7 +40,7 @@ import {
 } from "@haptic/editor-kit";
 import { useRegistryState } from "../context/document-context";
 import { useAreaEmissionStatus } from "../lib/use-area-emission-status";
-import { saveGameVariableNames } from "../lib/save-game-property-rows";
+import { saveGameVariables } from "../lib/save-game-property-rows";
 import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
@@ -185,8 +185,8 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
         : undefined,
       // A component's stand-in is an actor carrying its blocks; a layout box is that actor's root box.
       componentClipping: laidOut ? (_targetId, component) => laidOut.clipping(component.id, isOverlayLayoutClass(component.classId) ? component.id : undefined) : undefined,
-      actorVariableNames: () => saveGameVariableNames(actorClassId, classGraphs, parentOf),
-      componentVariableNames: (classId) => saveGameVariableNames(classId, classGraphs, parentOf),
+      actorSaveVariables: () => saveGameVariables(actorClassId, classGraphs, parentOf),
+      componentSaveVariables: (classId) => saveGameVariables(classId, classGraphs, parentOf),
       sceneLayerClasses: sceneLayerClasses,
       ...layerRows,
       classAssetGuid,

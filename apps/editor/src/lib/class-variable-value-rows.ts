@@ -42,6 +42,10 @@ export function lineageVariables(
   return [...out.values()];
 }
 
+function sameValue(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
 /** Whether a stored value can be the value of a variable of `typeId` (single values only; containers are not checked). */
 export function valueFitsVariable(variable: Pick<LineageVariable, "typeId" | "container">, value: unknown): boolean {
   if (variable.container === "array") return Array.isArray(value);
@@ -74,7 +78,7 @@ export function danglingValueMessage(className: string): string {
 /**
  * Rows for `stored` values of `variables`: every variable when `showAll`, else only those with a stored value, then
  * one row per stored value whose id names none of them. `update(memberId, value)` writes a value; `undefined` removes
- * it, so the Class's value applies.
+ * it, so the Class's value applies, and is what a value equal to the variable's default writes (Reset included).
  */
 export function classVariableValueRows(input: {
   idPrefix: string;
@@ -92,7 +96,9 @@ export function classVariableValueRows(input: {
     if (!has && !input.showAll) continue;
     const fits = !has || valueFitsVariable(variable, stored[variable.id]);
     const value = has && fits ? stored[variable.id] : variable.defaultValue;
-    const built = variableDefaultPropertyRows(variable.typeId ?? "float", value, (next) => input.update(variable.id, next), {
+    // A value equal to what the object would get anyway is not stored, so it keeps following the Class.
+    const write = (next: unknown) => input.update(variable.id, sameValue(next, variable.defaultValue) ? undefined : next);
+    const built = variableDefaultPropertyRows(variable.typeId ?? "float", value, write, {
       label: variable.name, pinId: variable.id,
       ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
       ...(variable.container ? { container: variable.container } : {}),

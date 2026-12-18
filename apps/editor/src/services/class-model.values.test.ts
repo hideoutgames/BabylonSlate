@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import {
-  actorPropertyReferences, createActor, createDefaultScene, normalizeScene, variableOverrideKey,
+  actorPropertyReferences, classHeaderMeta, createActor, createDefaultScene, normalizeScene, variableOverrideKey,
   type GraphClassMember, type SerializedActor, type SerializedComponent,
 } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
@@ -9,6 +9,8 @@ import { declaredClassMemberIds, remapClassMemberIds } from "@haptic/assets";
 import { patchClassMember } from "../lib/class-members";
 import { countMemberReferences } from "../lib/member-references";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
+import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
 import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
 import {
@@ -181,5 +183,44 @@ describe("Call Parent Function: a plain Call of the same function inside its ove
     } finally {
       runtime.stop();
     }
+  });
+});
+
+describe("Class variable values: Details, headers and Compiler Results", () => {
+  it("a placed actor's Details lists every variable of its lineage, and a value equal to the default is not stored", () => {
+    const writes: Array<[string, unknown]> = [];
+    const rows = classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Child",
+      variables: lineageVariables("Child", { Base: base().graph, Child: child({ [HEALTH.id]: 75 }).graph }, (id) => (id === "Child" ? "Base" : null)),
+      stored: undefined, showAll: true, update: (id, value) => writes.push([id, value]),
+    });
+    expect(rows.map((row) => [row.label, "value" in row ? row.value : null, "defaultValue" in row ? row.defaultValue : null])).toEqual([["Health", 75, 75]]);
+    const health = rows[0]! as { onChange: (value: unknown) => void };
+    health.onChange(40);
+    health.onChange(75);
+    expect(writes).toEqual([[HEALTH.id, 40], [HEALTH.id, undefined]]);
+  });
+
+  it("a closed Class's header carries its Class Defaults, so a grandchild's rows start at them", () => {
+    const header = classGraphFromHeaderPayload(classHeaderMeta(child({ [HEALTH.id]: 75 }).graph) as unknown as Record<string, unknown>);
+    expect(header.classDefaults).toEqual({ [HEALTH.id]: 75 });
+    const graphs = { Base: base().graph, Child: header, Leaf: { nodes: [], edges: [] } };
+    const parentOf = (id: string) => ({ Leaf: "Child", Child: "Base" } as Record<string, string>)[id] ?? null;
+    expect(lineageVariables("Child", graphs, parentOf).map((variable) => [variable.name, variable.defaultValue])).toEqual([["Health", 75]]);
+  });
+
+  it("Compiler Results warn, by display names and cause first, about a value whose variable is gone or no longer takes it", () => {
+    const graphs = { Base: base().graph, Child: child({ "var-gone": 1, [HEALTH.id]: "lots" }).graph };
+    const parentOf = (id: string) => (id === "Child" ? "Base" : null);
+    const anchor = { assetGuid: "assets/Arena.scene.hasset", graphId: "scene:Arena" };
+    const actors = [createActor("a0", "Hero 1", { classId: "Child", variables: { "var-gone": 3, [HEALTH.id]: true } })];
+    expect(classVariableValueDiagnostics(actors, { graphs, parentOf }, anchor).map((d) => [d.severity, d.code, d.message, d.actorId])).toEqual([
+      ["warning", "member.missing_variable", "Hero 1 holds a value for a variable Child no longer has. Remove it in the Inspector", "a0"],
+      ["warning", "member.value_type_mismatch", "Hero 1's Health value true is not a Float any more; it uses the default", "a0"],
+    ]);
+    expect(classDefaultsDiagnostics(graphs.Child, "Child", "Base", { graphs, parentOf }, anchor).map((d) => [d.code, d.message])).toEqual([
+      ["member.missing_variable", "Child holds a value for a variable Base no longer has. Remove it in the Inspector"],
+      ["member.value_type_mismatch", 'Child\'s Health value "lots" is not a Float any more; it uses the default'],
+    ]);
   });
 });

@@ -53,6 +53,13 @@ To save an actor's position and selected variables, add a [Save Game](../compone
 
 Saved actors belong to the scene that is active when you save; switch to that scene before loading. Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
 
+Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
+
+- A saved value whose variable you deleted is ignored. The load succeeds and reports it once as an error.
+- A saved value the variable's new type cannot hold, such as text after you change the variable to an Integer, is not restored: the variable takes its default value, and the load reports it.
+- A variable you add, or select after saving, keeps its current value when an older save loads.
+- If you turn off a variable's checkbox in the Save Game component after saving, older saves that hold its value fail to load with `incompatible`.
+
 ## Change the format
 
 Renaming a field or adding one with a default needs no extra work. A save from a lower **Schema Version** loads without a migration as long as its values still fit: fields keep their saved values, new fields take their defaults and removed fields are dropped. The stored save is not changed by the load. The next **Save Game** to that slot writes the current Schema Version and keeps the older save beside it until you delete the save.
@@ -62,6 +69,8 @@ For changes that need converted values, such as new units, raise **Advanced > Sc
 1. In **Event On Init**, before **Load Game**, call [Register Save Migration](class/register-save-migration.md) with **From Version** set to the old version.
 2. Handle [Event On Save Migration](class/event-on-save-migration.md) and convert values with the **Get Migration** and **Set Migration** field nodes, or [Get Migration Field](class/get-migration-field.md) and [Set Migration Field](class/set-migration-field.md).
 3. Register a step for every version up to the current one. Once any step is registered, a missing step stops the load with `incompatible`.
+
+A migration sees only the Save Game's fields. It cannot read or convert the variable values that Save Game components saved on actors; renaming those variables needs no migration.
 
 ## Test saves in the editor
 

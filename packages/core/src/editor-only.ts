@@ -243,6 +243,11 @@ export type ClassHeaderMeta = {
    * absent when it sets none and so inherits its parent's.
    */
   rootScale?: RootScale;
+  /**
+   * The Class's own defaults for variables it inherits, by member id (`SerializedGraph.classDefaults`), so a closed
+   * Class's Class Default shows as the inherited default in its subclasses' rows; absent when it sets none.
+   */
+  classDefaults?: Record<string, unknown>;
 };
 
 export type ClassHeaderSwitcherDefaults = { sceneLayerActors?: unknown[]; initialIndex?: number };
@@ -310,6 +315,7 @@ export function classHeaderMeta(graph: {
   }>;
   components?: Array<Partial<ClassHeaderComponent>>;
   actorDefaults?: { properties?: Record<string, unknown>; rootScale?: unknown };
+  classDefaults?: Record<string, unknown>;
 }): ClassHeaderMeta {
   const functions: ClassHeaderFunction[] = [];
   const variables: ClassHeaderVariable[] = [];
@@ -417,5 +423,6 @@ export function classHeaderMeta(graph: {
     ...(dispatchers.length > 0 ? { dispatchers } : {}),
     ...(switcherDefaults ? { switcherDefaults } : {}),
     ...(rootScale ? { rootScale } : {}),
+    ...(graph.classDefaults && Object.keys(graph.classDefaults).length > 0 ? { classDefaults: structuredClone(graph.classDefaults) } : {}),
   };
 }

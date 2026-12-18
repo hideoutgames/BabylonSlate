@@ -2083,7 +2083,7 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
   const components = [
     scaledMesh("prefab-mesh", "box", 0.6, materialGuid),
     textLabel("prefab-label", "Save Probe", font, [0, 1, 0]),
-    comp("prefab-save", "SaveGameComponent", { actorVariables: [visits.name] }),
+    comp("prefab-save", "SaveGameComponent", { actorVariables: [visits.id] }),
   ];
   const graph = classGraph({
     members: [visits, savedRange, savedCurve],

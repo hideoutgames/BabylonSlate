@@ -1,7 +1,7 @@
 import { usePlaySimulationDocumentId } from "../context/play-context";
 import { SimulationInspector } from "./simulation-inspector";
 import { useSimulationInspectionStore } from "../context/simulation-inspection-context";
-import { saveGameVariableNames } from "../lib/save-game-property-rows";
+import { saveGameVariables } from "../lib/save-game-property-rows";
 import { SceneLayerSwitcherFields } from "../components/scene-layer-switcher-fields";
 import { sameActorTags, useInheritedActorTags, withActorTags } from "./actor-defaults-grid";
 
@@ -147,7 +147,7 @@ const PREFAB_KINDS = ["prefab"] as const;
 const MODEL_KINDS = ["model"] as const;
 
 /** Transform-independent slice of a selected actor that component cards depend on. */
-type ComponentOwner = Pick<SerializedActor, "id" | "classId" | "prefabGuid" | "components">;
+type ComponentOwner = Pick<SerializedActor, "id" | "name" | "classId" | "prefabGuid" | "components">;
 /** One selected actor's component that a component card edits. */
 type ComponentTarget = { owner: ComponentOwner; component: SerializedComponent };
 
@@ -421,6 +421,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         const candidate = selectedActors[idx]!;
         return (
           entry.id === candidate.id &&
+          entry.name === candidate.name &&
           entry.classId === candidate.classId &&
           entry.prefabGuid === candidate.prefabGuid &&
           entry.components === candidate.components
@@ -429,7 +430,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     ) {
       return prev;
     }
-    const next: ComponentOwner[] = selectedActors.map(({ id, classId, prefabGuid, components }) => ({
+    const next: ComponentOwner[] = selectedActors.map(({ id, name, classId, prefabGuid, components }) => ({
+      name,
       id,
       classId,
       prefabGuid,
@@ -678,8 +680,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           ?? cableTargetComponents.get(targetId)
           ?? sceneRef.current?.actors.find((candidate) => candidate.id === targetId)?.components
           ?? [],
-      actorVariableNames: () => saveGameVariableNames(owner.classId, classSaveGraphs, parentOf),
-      componentVariableNames: (classId) => saveGameVariableNames(classId, classSaveGraphs, parentOf),
+      actorSaveVariables: () => saveGameVariables(owner.classId, classSaveGraphs, parentOf),
+      componentSaveVariables: (classId) => saveGameVariables(classId, classSaveGraphs, parentOf),
       sceneLayerClasses,
       ...layerRows,
       classAssetGuid,
@@ -714,7 +716,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         ...applyPrefabPropertyDefaults(sections.own, template),
         ...classVariableValueRows({
           idPrefix: `${owner.id}-${component.id}`,
-          ownerLabel: actorsById.get(owner.id)?.name ?? owner.id,
+          ownerLabel: owner.name,
           className: component.classId,
           variables: classVariables,
           stored: component.variables,
@@ -827,7 +829,6 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           entry.showExtras,
       );
   }, [
-    actorsById,
     selectedComponentOwners,
     hasScene,
     overlay,
@@ -1069,14 +1070,15 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       },
     },
     ...(tagsRow ? [tagsRow] : []),
-    // The placed actor's own values of its Class's variables (by member id), and any whose variable is gone.
+    // Every variable of the placed actor's Class lineage, with its own value where it has one (by member id), and any
+    // value whose variable is gone.
     ...(multiSelection ? [] : classVariableValueRows({
       idPrefix: `actor-${actor.id}`,
       ownerLabel: actor.name,
       className: actor.classId,
       variables: lineageVariables(actor.classId, classSaveGraphs, parentOf),
       stored: actor.variables,
-      showAll: false,
+      showAll: true,
       update: (memberId, value) => updateActor((entry) => {
         const variables = { ...(entry.variables ?? {}) };
         if (value === undefined) delete variables[memberId];
