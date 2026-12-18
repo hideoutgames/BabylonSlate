@@ -1,7 +1,6 @@
 import {
   pin,
   type NodeDefinition,
-  EXEC,
   INT,
   BOOL,
   arrayOf,
@@ -12,6 +11,7 @@ import {
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { hoistedCall } from "./hoisted-helper";
 import { MAKE_MAP_KEY_TYPE, MAKE_MAP_VALUE_TYPE, readContainerItemType } from "./container-item-type";
+import { containerMutator, type ContainerMutatorSpec } from "./container-mutator";
 
 const K: PinType = { kind: "resolvingWildcard", group: "K" };
 const V: PinType = { kind: "resolvingWildcard", group: "V" };
@@ -121,12 +121,9 @@ function valueFallback(ctx: Parameters<NodeDefinition["codegen"]>[0]) {
   return defaultValueLiteral(outPin?.type ?? V);
 }
 
-function mapCloneOrCow(ctx: Codegen, mapExpr: string): string {
-  hoistCowHelpers(ctx);
-  if (ctx.isLinearSelfUpdate) {
-    return hoistedCall(ctx, "__map_cow", "m", "(m != null && __cowUnique.has(m) ? m : __cowOwn(m != null ? new Map(m) : new Map()))", [mapExpr]);
-  }
-  return hoistedCall(ctx, "__map_clone", "m", "__cowOwn(m != null ? new Map(m) : new Map())", [mapExpr]);
+/** A node that changes the Map held by the variable wired to its Target Map (`containerMutator`). */
+function mapMutator(spec: Omit<ContainerMutatorSpec, "container" | "targetName" | "targetType" | "category">): NodeDefinition {
+  return containerMutator({ ...spec, category: "map", container: "map", targetName: "Target Map", targetType: mapOf(K, V) });
 }
 
 export const mapNodes: NodeDefinition[] = [
@@ -218,31 +215,14 @@ export const mapNodes: NodeDefinition[] = [
       };
     },
   },
-  {
+  mapMutator({
     id: "map.set",
     title: "Set Map Value",
-    category: "map",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("map", "Map", "in", mapOf(K, V)),
-      pin("key", "Key", "in", K),
-      pin("value", "Value", "in", V),
-      pin("out", "Out", "out", mapOf(K, V)),
-    ],
-    codegen: (ctx) => {
-      const out = ctx.output("out");
-      const mapExpr = mapCloneOrCow(ctx, ctx.input("map"));
-      const key = ctx.input("key");
-      const value = ctx.input("value");
-      if (hasValueTypePin(ctx, "key")) {
-        const setVal = valueHelper(ctx, "__mapSetVal");
-        ctx.emit(`${out} = ${mapExpr}; ${setVal}(${out}, ${key}, ${value});`);
-      } else {
-        ctx.emit(`${out} = ${mapExpr}; ${out}.set(${key}, ${value});`);
-      }
-    },
-  },
+    inputs: [pin("key", "Key", "in", K), pin("value", "Value", "in", V)],
+    body: (ctx, input) => hasValueTypePin(ctx, "key")
+      ? `${valueHelper(ctx, "__mapSetVal")}(__c, ${input("key")}, ${input("value")});`
+      : `__c.set(${input("key")}, ${input("value")});`,
+  }),
   {
     id: "map.has",
     title: "Has Map Key",
@@ -267,32 +247,15 @@ export const mapNodes: NodeDefinition[] = [
       };
     },
   },
-  {
+  mapMutator({
     id: "map.remove",
     title: "Remove Map Key",
-    category: "map",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("map", "Map", "in", mapOf(K, V)),
-      pin("key", "Key", "in", K),
-      pin("out", "Out", "out", mapOf(K, V)),
-      pin("removed", "Removed", "out", BOOL),
-    ],
-    codegen: (ctx) => {
-      const out = ctx.output("out");
-      const removed = ctx.output("removed");
-      const mapExpr = mapCloneOrCow(ctx, ctx.input("map"));
-      const key = ctx.input("key");
-      ctx.emit(`${out} = ${mapExpr};`);
-      if (hasValueTypePin(ctx, "key")) {
-        const delVal = valueHelper(ctx, "__mapDelVal");
-        ctx.emit(`${removed} = ${delVal}(${out}, ${key});`);
-      } else {
-        ctx.emit(`${removed} = ${out}.delete(${key});`);
-      }
-    },
-  },
+    inputs: [pin("key", "Key", "in", K)],
+    outputs: [{ pin: pin("removed", "Removed", "out", BOOL), unchanged: "false" }],
+    body: (ctx, input) => hasValueTypePin(ctx, "key")
+      ? `${ctx.output("removed")} = ${valueHelper(ctx, "__mapDelVal")}(__c, ${input("key")});`
+      : `${ctx.output("removed")} = __c.delete(${input("key")});`,
+  }),
   {
     id: "map.size",
     title: "Get Map Size",
@@ -319,21 +282,11 @@ export const mapNodes: NodeDefinition[] = [
       out: `(((${ctx.input("map")})?.size ?? 0) === 0)`,
     }),
   },
-  {
+  mapMutator({
     id: "map.clear",
     title: "Clear Map",
-    category: "map",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("map", "Map", "in", mapOf(K, V)),
-      pin("out", "Out", "out", mapOf(K, V)),
-    ],
-    codegen: (ctx) => {
-      hoistCowHelpers(ctx);
-      ctx.emit(`${ctx.output("out")} = __cowOwn(new Map());`);
-    },
-  },
+    body: () => "__c.clear();",
+  }),
   {
     id: "map.keys",
     title: "Get Map Keys",

@@ -506,17 +506,15 @@ describe("structured flow compile + runtime", () => {
         node(registry, "loop", "flow.forEach"),
         node(registry, "get2", "variables.get", listProp),
         node(registry, "append", "array.append"),
-        node(registry, "set", "variables.set", listProp),
         node(registry, "log", "debug.log"),
       ],
       edges: [
         edge("e1", "entry", "execOut", "loop", "execIn"),
         edge("e2", "get1", "value", "loop", "array"),
-        edge("e3", "loop", "loopBody", "set", "execIn"),
-        edge("e4", "get2", "value", "append", "array"),
+        edge("e3", "loop", "loopBody", "append", "execIn"),
+        edge("e4", "get2", "value", "append", "target"),
         edge("e5", "loop", "element", "append", "item"),
-        edge("e6", "append", "out", "set", "value"),
-        edge("e7", "set", "execOut", "log", "execIn"),
+        edge("e7", "append", "execOut", "log", "execIn"),
         edge("e8", "loop", "element", "log", "message"),
       ],
     };
@@ -528,7 +526,7 @@ describe("structured flow compile + runtime", () => {
       stubCtx({
         logs: mutLogs,
         getVariable: () => stored,
-        setVariable: (_k: string, v: unknown) => { stored = v; },
+        variableReference: () => ({ peek: () => stored, get: () => stored, set: (v: unknown) => { stored = v; } }),
       }),
     );
     expect(mutLogs).toEqual(["1", "2"]);
@@ -538,7 +536,7 @@ describe("structured flow compile + runtime", () => {
   it("snapshots For Each when a Pure Call read in the body can update the iterated array in place", () => {
     const registry = createDefaultNodeRegistry();
     const listProp = { variableName: "Items", typeId: "int", container: "array", implicitSelf: true };
-    // The called function: Items = Remove Array Item At(Items, 0), a linear in-place update.
+    // The called function: Remove Array Item At(Items, 0), which changes the array Items alone holds in place.
     const calleeGraph: LogicGraph = {
       id: "dropFirst",
       kind: "event",
@@ -546,25 +544,21 @@ describe("structured flow compile + runtime", () => {
         node(registry, "entry", "flow.entry"),
         node(registry, "get", "variables.get", listProp),
         node(registry, "remove", "array.removeIndex", { "default:index": 0 }),
-        node(registry, "set", "variables.set", listProp),
       ],
       edges: [
         edge("e1", "entry", "execOut", "remove", "execIn"),
-        edge("e2", "remove", "execOut", "set", "execIn"),
-        edge("e3", "get", "value", "remove", "array"),
-        edge("e4", "remove", "out", "set", "value"),
+        edge("e3", "get", "value", "remove", "target"),
       ],
     };
     const callee = compileGraph(calleeGraph, { assetGuid: "a", registry });
-    expect(callee.source).toContain("__arr_cow");
-    // Items = Append([1, 2, 3], 4) is uniquely owned; For Each Items logs the element, then a Pure Call's result.
+    expect(callee.source).toContain("__refArray(");
+    // Items = Make Array [1, 2, 3, 4] is uniquely owned; For Each Items logs the element, then a Pure Call's result.
     const loopGraph: LogicGraph = {
       id: "pureCallBody",
       kind: "event",
       nodes: [
         node(registry, "entry", "flow.entry"),
-        node(registry, "make", "array.make", { count: 3, "default:item0": 1, "default:item1": 2, "default:item2": 3 }),
-        node(registry, "append", "array.append", { "default:item": 4 }),
+        node(registry, "make", "array.make", { count: 4, "default:item0": 1, "default:item1": 2, "default:item2": 3, "default:item3": 4 }),
         node(registry, "set", "variables.set", listProp),
         node(registry, "get", "variables.get", listProp),
         node(registry, "loop", "flow.forEach"),
@@ -577,8 +571,7 @@ describe("structured flow compile + runtime", () => {
       ],
       edges: [
         edge("e1", "entry", "execOut", "set", "execIn"),
-        edge("e2", "make", "out", "append", "array"),
-        edge("e3", "append", "out", "set", "value"),
+        edge("e3", "make", "out", "set", "value"),
         edge("e4", "set", "execOut", "loop", "execIn"),
         edge("e5", "get", "value", "loop", "array"),
         edge("e6", "loop", "loopBody", "logElement", "execIn"),
@@ -595,6 +588,7 @@ describe("structured flow compile + runtime", () => {
       self: { guid: "actor", destroyed: false },
       getVariable: (k: string) => vars.get(k),
       setVariable: (k: string, v: unknown) => vars.set(k, v),
+      variableReference: (_t: unknown, k: string) => ({ peek: () => vars.get(k), get: () => vars.get(k), set: (v: unknown) => vars.set(k, v) }),
       invokeFunction: () => {
         (loadModule(callee.source).run as (c: unknown) => void)(ctx);
         return { r: 0 };

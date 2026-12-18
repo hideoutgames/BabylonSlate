@@ -96,7 +96,7 @@ A small diamond, smaller than an execution pin, is a reference pin. It takes a v
 
 - Connect a Get node of a writable variable: a class variable, a local variable or a function's [Pass-By-Reference](functions.md#pass-by-reference) input. A value from any other node, such as **Make Seed**, is an error in **Compiler Results**, and so is leaving the pin unconnected.
 - The variable must have exactly the pin's type. [Set By-Ref Var](class/set-by-ref-var.md) takes a variable of any type.
-- Examples are the **Seed** of the [Seeded Random](random-numbers.md#seeded-random-nodes) nodes, the **Target** of [Assign Tag](class/assign-tag.md) and the **Target** of the value tweens such as [Tween Float](class/tween-float.md).
+- Examples are the **Seed** of the [Seeded Random](random-numbers.md#seeded-random-nodes) nodes, the **Target** of [Assign Tag](class/assign-tag.md), the **Target** of the value tweens such as [Tween Float](class/tween-float.md), and the **Target Array**, **Target Map** and **Target Tags** of the nodes that change an array, map or TagContainer, such as [Append Array Item](class/append-array-item.md), [Set Map Value](class/set-map-value.md) and [Add Tag](class/add-tag.md) (see [Arrays and maps](variables.md#arrays-and-maps)).
 - A Get node's output turns into the same diamond while it is connected to a reference pin, because it passes its variable rather than a copy.
 
 ## Inline values

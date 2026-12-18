@@ -1,7 +1,6 @@
 import {
   pin,
   type NodeDefinition,
-  EXEC,
   INT,
   BOOL,
   RESOLVING_WILDCARD,
@@ -12,6 +11,7 @@ import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-help
 import { hoistedCall } from "./hoisted-helper";
 import { hasValueTypePin, MAKE_CONTAINER_MAX_COUNT, valueIndexOf } from "./map";
 import { MAKE_ARRAY_ITEM_TYPE, readContainerItemType } from "./container-item-type";
+import { containerMutator, type ContainerMutatorSpec } from "./container-mutator";
 
 const T = RESOLVING_WILDCARD;
 const ARR_MISS_SENTINEL = "var __ARR_MISS={};";
@@ -42,13 +42,17 @@ function lazyOrFallback(ctx: Ctx, lookupExpr: string, fallback: string): string 
   return hoistedCall(ctx, "__arr_or", "v, d", "(v !== __ARR_MISS ? v : d)", [lookupExpr, fallback]);
 }
 
-function arrayCloneOrCow(ctx: Ctx, arrayExpr: string): string {
-  hoistCowHelpers(ctx);
-  if (ctx.isLinearSelfUpdate) {
-    return hoistedCall(ctx, "__arr_cow", "a", "(a != null && __cowUnique.has(a) ? a : __cowOwn(a != null ? a.slice() : []))", [arrayExpr]);
-  }
-  return hoistedCall(ctx, "__arr_clone", "a", "__cowOwn(a != null ? a.slice() : [])", [arrayExpr]);
+/** The Target Array input's type: an Array of the node's item type. */
+const TARGET_ARRAY = arrayOf(T);
+
+/** A node that changes the array held by the variable wired to its Target Array (`containerMutator`). */
+export function arrayMutator(spec: Omit<ContainerMutatorSpec, "container" | "targetName" | "targetType" | "category"> & { category?: string }): NodeDefinition {
+  return containerMutator({ category: "array", ...spec, container: "array", targetName: "Target Array", targetType: TARGET_ARRAY });
 }
+
+/** True when `__i` is a whole index inside `__c`, or up to its length when `allowEnd` is set. */
+const indexInside = (index: string, allowEnd = false) =>
+  `Number.isInteger(${index}) && ${index} >= 0 && ${index} ${allowEnd ? "<=" : "<"} __c.length`;
 
 /** Item inputs of a new Make Array node, and of one whose `count` is missing. */
 export const MAKE_ARRAY_DEFAULT_ITEMS = 1;
@@ -210,211 +214,72 @@ export const arrayMapNodes: NodeDefinition[] = [
       out: itemIndexExpr(ctx, ctx.input("array"), ctx.input("item")),
     }),
   },
-  {
+  arrayMutator({
     id: "array.append",
     title: "Append Array Item",
-    category: "array",
-    pure: true,
-    pins: () => [
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("item", "Item", "in", T),
-      pin("out", "Out", "out", arrayOf(T)),
-    ],
-    codegen: (ctx) => {
-      hoistCowHelpers(ctx);
-      const args = [ctx.input("array"), ctx.input("item")];
-      if (ctx.isLinearSelfUpdate) {
-        return {
-          out: hoistedCall(
-            ctx,
-            "__arr_append_cow",
-            "a, v",
-            "{ if (a != null && __cowUnique.has(a)) { a.push(v); return a; } const r = a != null ? a.slice() : []; r.push(v); return __cowOwn(r); }",
-            args,
-          ),
-        };
-      }
-      return {
-        out: hoistedCall(
-          ctx,
-          "__arr_append",
-          "a, v",
-          "{ const r = a != null ? a.slice() : []; r.push(v); return __cowOwn(r); }",
-          args,
-        ),
-      };
-    },
-  },
-  {
+    inputs: [pin("item", "Item", "in", T)],
+    outputs: [{ pin: pin("index", "Index", "out", INT), unchanged: "-1" }],
+    body: (ctx, input) => `${ctx.output("index")} = __c.push(${input("item")}) - 1;`,
+  }),
+  arrayMutator({
     id: "array.appendArray",
     title: "Append Array",
-    category: "array",
-    pure: true,
-    pins: () => [
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("other", "Other", "in", arrayOf(T)),
-      pin("out", "Out", "out", arrayOf(T)),
-    ],
-    codegen: (ctx) => {
-      hoistCowHelpers(ctx);
-      const args = [ctx.input("array"), ctx.input("other")];
-      if (ctx.isLinearSelfUpdate) {
-        return {
-          out: hoistedCall(
-            ctx,
-            "__arr_concat_cow",
-            "a, b",
-            "{ const r = a != null && __cowUnique.has(a) ? a : __cowOwn(a != null ? a.slice() : []); if (b != null) { const n = b.length; for (let i = 0; i < n; i++) r.push(b[i]); } return r; }",
-            args,
-          ),
-        };
-      }
-      return {
-        out: hoistedCall(
-          ctx,
-          "__arr_concat",
-          "a, b",
-          "{ const r = a != null ? a.slice() : []; if (b != null) { const n = b.length; for (let i = 0; i < n; i++) r.push(b[i]); } return __cowOwn(r); }",
-          args,
-        ),
-      };
-    },
-  },
-  {
+    inputs: [pin("other", "Other", "in", arrayOf(T))],
+    // Other is read whole before the change, so appending an array to itself doubles it once.
+    body: (_ctx, input) => `{ const __o = ${input("other")}; if (Array.isArray(__o)) { const __n = __o.length; for (let __k = 0; __k < __n; __k++) __c.push(__o[__k]); } }`,
+  }),
+  arrayMutator({
     id: "array.set",
     title: "Set Array Item",
-    category: "array",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("index", "Index", "in", INT),
-      pin("item", "Item", "in", T),
-      pin("out", "Out", "out", arrayOf(T)),
-      pin("success", "Success", "out", BOOL),
-    ],
-    codegen: (ctx) => {
-      const out = ctx.output("out");
+    inputs: [pin("index", "Index", "in", INT), pin("item", "Item", "in", T)],
+    outputs: [{ pin: pin("success", "Success", "out", BOOL), unchanged: "false" }],
+    body: (ctx, input) => {
       const success = ctx.output("success");
-      const array = arrayCloneOrCow(ctx, ctx.input("array"));
-      const index = ctx.input("index");
-      const item = ctx.input("item");
-      ctx.emit(`${out} = ${array};`);
-      // Read the index once so the bounds check and the write use one value.
-      ctx.emit(
-        `{ const __i = ${index}; ${success} = Number.isInteger(__i)&&__i>=0&&__i<${out}.length; if (${success}) { ${out}[__i] = ${item}; } }`,
-      );
+      return `${success} = ${indexInside(input("index"))}; if (${success}) { __c[${input("index")}] = ${input("item")}; }`;
     },
-  },
-  {
+  }),
+  arrayMutator({
     id: "array.insert",
     title: "Insert Array Item",
-    category: "array",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("index", "Index", "in", INT),
-      pin("item", "Item", "in", T),
-      pin("out", "Out", "out", arrayOf(T)),
-      pin("success", "Success", "out", BOOL),
-    ],
-    codegen: (ctx) => {
-      const out = ctx.output("out");
+    inputs: [pin("index", "Index", "in", INT), pin("item", "Item", "in", T)],
+    outputs: [{ pin: pin("success", "Success", "out", BOOL), unchanged: "false" }],
+    // Index may be the length, which appends; anything else outside the array inserts nothing.
+    body: (ctx, input) => {
       const success = ctx.output("success");
-      const index = ctx.input("index");
-      ctx.emit(`${out} = ${arrayCloneOrCow(ctx, ctx.input("array"))};`);
-      // Read the index once. Index may be the length, which appends; anything else outside the array inserts nothing.
-      ctx.emit(
-        `{ const __i = ${index}; ${success} = Number.isInteger(__i)&&__i>=0&&__i<=${out}.length; if (${success}) { ${out}.splice(__i, 0, ${ctx.input("item")}); } }`,
-      );
+      return `${success} = ${indexInside(input("index"), true)}; if (${success}) { __c.splice(${input("index")}, 0, ${input("item")}); }`;
     },
-  },
-  {
+  }),
+  arrayMutator({
     id: "array.removeIndex",
     title: "Remove Array Item At",
-    category: "array",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("index", "Index", "in", INT),
-      pin("out", "Out", "out", arrayOf(T)),
-      pin("success", "Success", "out", BOOL),
-    ],
-    codegen: (ctx) => {
-      const out = ctx.output("out");
+    inputs: [pin("index", "Index", "in", INT)],
+    outputs: [{ pin: pin("success", "Success", "out", BOOL), unchanged: "false" }],
+    body: (ctx, input) => {
       const success = ctx.output("success");
-      const index = ctx.input("index");
-      ctx.emit(`${out} = ${arrayCloneOrCow(ctx, ctx.input("array"))};`);
-      // Read the index once so the bounds check and the removal use one value.
-      ctx.emit(
-        `{ const __i = ${index}; ${success} = Number.isInteger(__i)&&__i>=0&&__i<${out}.length; if (${success}) { ${out}.splice(__i, 1); } }`,
-      );
+      return `${success} = ${indexInside(input("index"))}; if (${success}) { __c.splice(${input("index")}, 1); }`;
     },
-  },
-  {
+  }),
+  arrayMutator({
     id: "array.removeItem",
     title: "Remove Array Item",
-    category: "array",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("item", "Item", "in", T),
-      pin("out", "Out", "out", arrayOf(T)),
-      pin("success", "Success", "out", BOOL),
-    ],
-    codegen: (ctx) => {
-      const out = ctx.output("out");
+    inputs: [pin("item", "Item", "in", T)],
+    outputs: [{ pin: pin("success", "Success", "out", BOOL), unchanged: "false" }],
+    // The first equal item only.
+    body: (ctx, input) => {
       const success = ctx.output("success");
-      const item = ctx.input("item");
-      ctx.emit(`${out} = ${arrayCloneOrCow(ctx, ctx.input("array"))};`);
-      ctx.emit(`{ const __i = ${itemIndexExpr(ctx, out, item)}; ${success} = __i>=0; if (${success}) { ${out}.splice(__i, 1); } }`);
+      return `{ const __i = ${itemIndexExpr(ctx, "__c", input("item"))}; ${success} = __i >= 0; if (${success}) { __c.splice(__i, 1); } }`;
     },
-  },
-  {
+  }),
+  arrayMutator({
     id: "array.clear",
     title: "Clear Array",
-    category: "array",
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("out", "Out", "out", arrayOf(T)),
-    ],
-    codegen: (ctx) => {
-      hoistCowHelpers(ctx);
-      ctx.emit(`${ctx.output("out")} = __cowOwn([]);`);
-    },
-  },
-  {
+    body: () => "__c.length = 0;",
+  }),
+  arrayMutator({
     id: "array.reverse",
     title: "Reverse Array",
-    category: "array",
-    pure: true,
-    pins: () => [
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("out", "Out", "out", arrayOf(T)),
-    ],
-    codegen: (ctx) => {
-      hoistCowHelpers(ctx);
-      if (ctx.isLinearSelfUpdate) {
-        return {
-          out: hoistedCall(
-            ctx,
-            "__arr_reverse_cow",
-            "a",
-            "(a != null && __cowUnique.has(a) ? a.reverse() : __cowOwn(a != null ? a.slice().reverse() : []))",
-            [ctx.input("array")],
-          ),
-        };
-      }
-      return {
-        out: hoistedCall(ctx, "__arr_reverse", "a", "__cowOwn(a != null ? a.slice().reverse() : [])", [ctx.input("array")]),
-      };
-    },
-  },
+    body: () => "__c.reverse();",
+  }),
   {
     id: "array.slice",
     title: "Slice Array",

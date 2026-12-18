@@ -48,7 +48,7 @@ The next value drawn is the one that would have come next in the saved game, bec
 | [Random Unit Vector](class/random-unit-vector.md) | A random direction of length 1. |
 | [Random Int In Range](class/random-int-in-range.md), [Random Float In Range](class/random-float-in-range.md), [Random Vector2 In Range](class/random-vector2-in-range.md), [Random Vector3 In Range](class/random-vector3-in-range.md), [Random Rotator In Range](class/random-rotator-in-range.md) | A value between **Min** and **Max**; whole numbers include both. To draw from a range variable, break it into **Min** and **Max**; see [Curves and ranges](curves-and-ranges.md#use-a-range-in-range-nodes). |
 | [Random Array Item](class/random-array-item.md) | A random item of an Array and its index. |
-| [Shuffle Array](class/shuffle-array.md) | The Array's items in a random order. |
+| [Shuffle Array](class/shuffle-array.md) | Nothing: it puts the items of the Array variable wired to it in a random order. |
 | [Set Global Randomization Seed](class/set-global-randomization-seed.md), [Get Global Randomization Seed](class/get-global-randomization-seed.md) | Set or read the global seed. |
 | [Get Step Count](class/get-step-count.md) | How many values have been drawn from a Seed. |
 

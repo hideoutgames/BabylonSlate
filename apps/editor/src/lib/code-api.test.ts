@@ -270,25 +270,24 @@ describe("compiled Code with the node API", () => {
 });
 
 describe("containers passed to node functions", () => {
-  it("are never changed in place, and results leave shared: a node returns a changed copy", async () => {
+  it("are never changed in place, and results leave shared: a node returns a new container", async () => {
     const { bundles, diagnostics } = await compile("Lists", `export default class Lists extends Actor {
   override beginPlay() {
     const items = [3, 1, 2];
-    const more = Engine.Array.appendArrayItem(items, 4);
-    const sorted = Engine.Array.sortArray(items);
-    const scores = new Map([["a", 1]]);
-    const updated = Engine.Map.setMapValue(scores, "b", 2);
-    this.log(items.join(","), more.join(","), sorted.join(","), scores.size, updated.size, updated === scores);
-    // A result leaves shared: code may keep it, so no graph's Set Variable may later change it in place.
+    const first = Engine.Array.sliceArray(items, 0, 2);
+    const scores = new Map([["a", 1], ["b", 2]]);
+    const keys = Engine.Map.getMapKeys(scores);
+    this.log(items.join(","), first.join(","), scores.size, keys.join(","));
+    // A result leaves shared: code may keep it, so no graph node may later change it in place.
     const unique = globalThis[Symbol.for("haptic.cow.unique")];
-    this.log(unique.has(more), unique.has(updated));
+    this.log(unique.has(first), unique.has(keys));
   }
 }`);
     expect(diagnostics).toEqual([]);
     const { runtime, logs } = await session(bundles);
     try {
       runtime.spawnScriptedActor({ classId: "Lists" });
-      expect(logs()).toEqual(["3,1,2 3,1,2,4 1,2,3 1 2 false", "false false"]);
+      expect(logs()).toEqual(["3,1,2 3,1 2 a,b", "false false"]);
     } finally {
       runtime.stop();
     }
@@ -323,11 +322,11 @@ const PARITY: readonly ParityCase[] = [
   { id: "string.split", args: ["a,b,c", ","] },
   { id: "string.replace", args: ["hello world", "o", "0"] },
   { id: "string.padLeft", args: ["7", 3, "0"] },
-  { id: "array.sort", args: [[3, 1, 2], true] },
+  { id: "array.find", args: [[3, 1, 2], 2] },
   // Two outputs: the result is { out, success }.
   { id: "array.get", args: [[5, 6, 7], 1] },
   { id: "array.get", args: [[5, 6, 7], 9] },
-  { id: "array.append", args: [[1, 2], 3] },
+  { id: "array.slice", args: [[1, 2, 3], 0, 2] },
   // Random draws from the session's seed, in call order, so the same seed gives the same values.
   { id: "range.randomInt", args: [1, 1000] },
   { id: "range.randomInt", args: [1, 1000] },

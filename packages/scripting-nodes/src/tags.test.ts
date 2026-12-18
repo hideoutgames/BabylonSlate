@@ -214,12 +214,11 @@ describe("compiled Tags", () => {
     expect(f.run()).toEqual({ same: true, ancestor: false, different: true, valid: true, empty: false, unknown: false });
   });
 
-  it("normalizes container literals and edits detached containers without changing the source", () => {
+  it("normalizes container literals, and Add Tag, Remove Tag and Clear TagContainer change the wired variable", () => {
     const f = fixture();
     const source = { Tags: [3, 4] };
-    const input = f.add("input", "variables.get", {
-      variableName: "CurrentTags", typeId: "struct", typeClassId: "engine:TagContainer", implicitSelf: true,
-    });
+    const stored = new Map<string, unknown>([["CurrentTags", source]]);
+    const tags = { variableName: "CurrentTags", typeId: "struct", typeClassId: "engine:TagContainer", implicitSelf: true };
     f.capture(f.add("normalized", "tags.makeContainer", {
       "default:value": { Tags: [3, 3, 0, 4, -1, 1.25, "3"] },
     }));
@@ -229,32 +228,39 @@ describe("compiled Tags", () => {
       ["removed", "tags.remove", 3],
       ["parentRemoved", "tags.remove", 1],
       ["cleared", "tags.clear", undefined],
-      ["count", "tags.count", undefined],
-      ["empty", "tags.isEmpty", undefined],
     ] as const) {
       const operation = f.add(id, typeId, { "default:tag": tag });
-      f.wire(input, "value", operation, "container");
-      f.capture(operation);
+      f.wire(f.add(`${id}-target`, "variables.get", tags), "value", operation, "target");
+      f.chain(operation);
+      // A fresh read of the variable after the node ran.
+      f.capture(f.add(`${id}-read`, "variables.get", tags), "value");
     }
-    f.capture(f.add("defaultEmpty", "tags.isEmpty"));
-    const values = f.run({ getVariable: () => source });
+    const values = f.run({
+      getVariable: (name: string) => stored.get(name),
+      variableReference: (_owner: unknown, name: string) => ({
+        get: () => stored.get(name), set: (value: unknown) => { stored.set(name, value); },
+      }),
+    });
 
     expect(values).toEqual({
       normalized: { Tags: [3, 4] },
-      added: { Tags: [3, 4, 6] },
-      duplicate: { Tags: [3, 4] },
-      removed: { Tags: [4] },
-      parentRemoved: { Tags: [3, 4] },
-      cleared: { Tags: [] },
-      count: 2,
-      empty: false,
-      defaultEmpty: true,
+      "added-read": { Tags: [3, 4, 6] },
+      "duplicate-read": { Tags: [3, 4, 6] },
+      "removed-read": { Tags: [4, 6] },
+      "parentRemoved-read": { Tags: [4, 6] },
+      "cleared-read": { Tags: [] },
     });
+    // The variable holds a new container each time; the one it held first keeps its Tags.
     expect(source).toEqual({ Tags: [3, 4] });
-    for (const key of ["added", "duplicate", "removed", "parentRemoved", "cleared"]) {
-      expect(values[key]).not.toBe(source);
-      expect((values[key] as { Tags: number[] }).Tags).not.toBe(source.Tags);
+  });
+
+  it("reads a container's count and emptiness without changing it", () => {
+    const f = fixture();
+    for (const [id, typeId] of [["count", "tags.count"], ["empty", "tags.isEmpty"]] as const) {
+      f.capture(f.add(id, typeId, { "default:container": { Tags: [3, 4] } }));
     }
+    f.capture(f.add("defaultEmpty", "tags.isEmpty"));
+    expect(f.run()).toEqual({ count: 2, empty: false, defaultEmpty: true });
   });
 
   it("evaluates exact and hierarchical container queries, including empty query sets", () => {

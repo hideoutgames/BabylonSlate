@@ -260,7 +260,7 @@ function referenceExpr(s: CodegenState, node: GraphNode, pinName: string): strin
   if (source.properties.scope === "local") {
     const local = localVariableIdent(name);
     const reference = `__ref_${local}`;
-    s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${local}, set: value => { ${local} = value; } };`);
+    s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${local}, peek: () => ${local}, set: value => { ${local} = value; } };`);
     return reference;
   }
   const property = typeof source.properties.propertyKey === "string" && source.properties.propertyKey
@@ -348,7 +348,6 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     },
     poolConstant(literal) { return poolFrozenConstant(s, literal); },
     allocTemp() { return allocScalarTemp(s); },
-    isLinearSelfUpdate: s.linearSelfUpdates.has(node.id),
     mustShareContainer: s.sharedContainerReads.has(node.id),
     reference(pinName) { return referenceExpr(s, node, pinName); },
     shared(expression) {
