@@ -58,7 +58,7 @@ Merge to `main` automatically when every gate passes; do not ask first. Complete
 
 - The task is complete, not exploratory or waiting on the user.
 - Targeted local checks cover the current changes and pass (prose-only changes: diff and link review).
-- The latest Verify run for the head (`.github/workflows/verify.yml`) passes `static`, `unit` and all five `e2e` shards, and every other required check passes. Draft skips, missing, pending, cancelled or superseded runs are not a pass. A pull-request run tests the head merged with the base branch as it was when each job started, not GitHub's cached merge. A base that moves afterwards needs no new run unless GitHub reports a conflict: Verify on `main` catches a break between merged PRs, and a red `main` is fixed forward first.
+- The latest Verify run for the head (`.github/workflows/verify.yml`) passes `static`, `unit` and all six `e2e` shards, and every other required check passes. Branch protection does not yet require `e2e (6)`, so a merge button that GitHub enables is not enough: `agent:wait ci` waits for it. Draft skips, missing, pending, cancelled or superseded runs are not a pass. A pull-request run tests the head merged with the base branch as it was when each job started, not GitHub's cached merge. A base that moves afterwards needs no new run unless GitHub reports a conflict: Verify on `main` catches a break between merged PRs, and a red `main` is fixed forward first.
 - No merge conflicts, no user hold ("PR only", "don't merge", "keep it draft"), and the session is not read-only.
 - Branch protection and required reviews are satisfied; never admin-merge.
 
