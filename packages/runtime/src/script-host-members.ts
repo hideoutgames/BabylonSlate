@@ -259,8 +259,32 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
    * Writes a camera or light property and re-sends its actor to the renderer. A graph that sets the
    * value it already has, as one driven from Event Tick does, sends nothing.
    */
-  const writeIllumination = (target: unknown, component: ActorComponent | null | undefined, name: string, value: number | boolean | readonly number[]): void => {
-    if (!component) return;
+  /** Objects each node already reported as lacking its component, by node location. */
+  const missingComponentReports = new WeakMap<object, Set<string>>();
+  /**
+   * A node got a live object without the component it acts on: a warning at the node, once per node and object.
+   * An empty or destroyed reference is left to the null and destroyed access reports.
+   */
+  const reportMissingComponent = (target: unknown, sentence: string): void => {
+    if (!(target instanceof EngineObject) || target.destroyed) return;
+    const location = services.locateScriptNode?.() ?? null;
+    const key = location ? `${location.assetGuid}|${location.graphId}|${location.nodeId}|${sentence}` : sentence;
+    let reported = missingComponentReports.get(target);
+    if (!reported) missingComponentReports.set(target, reported = new Set());
+    if (reported.has(key)) return;
+    reported.add(key);
+    const owner = target instanceof ActorComponent ? target.owner : target;
+    const name = owner?.getVariable("name");
+    const message = sentence.replace("{name}", typeof name === "string" && name.trim() ? name : (owner ?? target).classId);
+    if (services.reportScriptDiagnostic) {
+      services.reportScriptDiagnostic({ severity: "warning", code: "script.missing_component", category: "Script", message, location });
+    } else services.log("warning", "Script", message);
+  };
+  const writeIllumination = (target: unknown, component: ActorComponent | null | undefined, name: string, value: number | boolean | readonly number[], node: string): void => {
+    if (!component) {
+      reportMissingComponent(target, `${node} has no effect on "{name}": it has no ${node.includes("Light") ? "Light" : "Camera"} component.`);
+      return;
+    }
     const current = component.getVariable(name);
     const unchanged = Array.isArray(value)
       ? Array.isArray(current) && current.length === value.length && value.every((entry, index) => current[index] === entry)
@@ -706,7 +730,10 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     getAnimGraphVariable: (target, name) => {
       const component = animationGraphComponentOf(target);
-      if (!component) return undefined;
+      if (!component) {
+        reportMissingComponent(target, 'Get Anim Graph Variable reads nothing from "{name}": it is not an Animation Graph component.');
+        return undefined;
+      }
       const key = String(name ?? "");
       const declared = services.animGraphs?.variableNames?.(component);
       if (declared && !declared.names.includes(key)) {
@@ -724,10 +751,12 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       return component.getVariable(key);
     },
     setAnimGraphVariable: (target, name, value) => {
-      animationGraphComponentOf(target)?.setVariable(
-        String(name ?? ""),
-        value,
-      );
+      const component = animationGraphComponentOf(target);
+      if (!component) {
+        reportMissingComponent(target, 'Set Anim Graph Variable has no effect on "{name}": it is not an Animation Graph component.');
+        return;
+      }
+      component.setVariable(String(name ?? ""), value);
     },
     getAnimGraphCurrentState: (target) =>
       services.animGraphs?.getCurrentState(target) ?? null,
@@ -855,20 +884,21 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     getCameraFieldOfView: (target) =>
       Number(cameraComponentOf(target)?.getVariable("fieldOfView") ?? 60),
-    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", Number(fov)),
+    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", Number(fov), "Set Field Of View"),
     // The view's half-height as drawn: with pixel-matched cameras, the whole ratio the authored size picks.
     getCameraOrthographicSize: (target) => {
       const size = Number(cameraComponentOf(target)?.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
       return services.cameraViewHalfHeight?.(size) ?? size;
     },
-    setCameraOrthographicSize: (target, size) => writeIllumination(target, cameraComponentOf(target), "orthographicSize", Number(size)),
-    setLightEnabled: (target, enabled) => writeIllumination(target, lightComponentOf(target), "enabled", Boolean(enabled)),
+    setCameraOrthographicSize: (target, size) =>
+      writeIllumination(target, cameraComponentOf(target), "orthographicSize", Number(size), "Set Orthographic Size"),
+    setLightEnabled: (target, enabled) => writeIllumination(target, lightComponentOf(target), "enabled", Boolean(enabled), "Set Light Enabled"),
     setLightColor: (target, color) => writeIllumination(target, lightComponentOf(target), "color", [
       Number(color?.x ?? 1),
       Number(color?.y ?? 1),
       Number(color?.z ?? 1),
-    ]),
-    setLightIntensity: (target, intensity) => writeIllumination(target, lightComponentOf(target), "intensity", Number(intensity)),
+    ], "Set Light Color"),
+    setLightIntensity: (target, intensity) => writeIllumination(target, lightComponentOf(target), "intensity", Number(intensity), "Set Light Intensity"),
     isLightEnabled: (target) => {
       const light = lightComponentOf(target);
       return !!light && light.getVariable("enabled") !== false;

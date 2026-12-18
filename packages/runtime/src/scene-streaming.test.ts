@@ -374,6 +374,25 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("refuses to stream in the played scene, from the scene itself or from a scene it streamed in", async () => {
+    const child = { ...createDefaultScene(), name: "Child", actors: [marker("back", 0, "parent")] };
+    const { runtime, world, left } = await setup({ child, deferred: false, scenes: { parent: { ...createDefaultScene(), actors: [] } } });
+    try {
+      const self = world.findActor("left")!;
+      self.components.find((component) => component.classId === "SceneStreamingComponent")!.setVariable("sceneGuid", "parent");
+      await expect(runtime.loadSceneStream(self)).rejects.toThrow("Recursive scene streaming is not supported.");
+      expect(runtime.getSceneState(self)).toBe("Unloaded");
+
+      const right = world.findActor("right")!;
+      await runtime.loadSceneStream(right);
+      const back = world.getActors().find((actor) => actor.classId === "SceneStreamingActor" && ![left, right].includes(actor))!;
+      expect(back).toBeDefined();
+      const before = world.getActors().length;
+      await expect(runtime.loadSceneStream(back)).rejects.toThrow("Recursive scene streaming is not supported.");
+      expect(world.getActors()).toHaveLength(before);
+    } finally { runtime.stop(); }
+  });
+
   it("does not resume or spawn from a destroyed caller after a sibling blocking load completes", async () => {
     const caller: CompiledScript = { classId: "ChildActor", parentClassId: "Actor", assetGuid: "caller", anchors: [],
       source: `export async function begin(ctx) {

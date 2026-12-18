@@ -109,6 +109,73 @@ describe("ScriptHost Object receivers", () => {
     expect(second.getVariable("flag")).toBe("wired");
   });
 
+  it("warns once per node and object when a Light, Camera or Anim Graph Variable node gets an object without that component", () => {
+    const crate = new Actor({ classId: "Crate" });
+    crate.setVariable("name", "Crate");
+    const lamp = new Actor({ classId: "Lamp" });
+    lamp.setVariable("name", "Lamp");
+    lamp.attachComponent(new ActorComponent({ classId: "LightComponent" }));
+    const reports: Array<{ severity: string; code: string; message: string; nodeId: string | undefined }> = [];
+    let nodeId = "n1";
+    const ctx = new ScriptHost(stubServices({
+      locateScriptNode: () => ({ assetGuid: "crate-class", graphId: "event-graph", nodeId }),
+      reportScriptDiagnostic: ({ severity, code, message, location }) => { reports.push({ severity, code, message, nodeId: location?.nodeId }); },
+    })).createContext(crate, 0, 0);
+
+    ctx.setLightIntensity(crate, 3);
+    ctx.setLightIntensity(crate, 4);
+    ctx.setLightColor(crate, { x: 1, y: 0, z: 0 });
+    ctx.setLightEnabled(crate, false);
+    ctx.setCameraFieldOfView(crate, 90);
+    ctx.setCameraOrthographicSize(lamp, 500);
+    ctx.setAnimGraphVariable(crate, "speed", 1);
+    expect(ctx.getAnimGraphVariable(crate, "speed")).toBeUndefined();
+    // A light that exists is set without a report; an empty reference is the null-access report's job.
+    ctx.setLightIntensity(lamp, 2);
+    ctx.setLightIntensity(null, 2);
+    nodeId = "n2";
+    ctx.setLightIntensity(crate, 5);
+
+    const warning = (message: string, at = "n1") => ({ severity: "warning", code: "script.missing_component", message, nodeId: at });
+    expect(reports).toEqual([
+      warning('Set Light Intensity has no effect on "Crate": it has no Light component.'),
+      warning('Set Light Color has no effect on "Crate": it has no Light component.'),
+      warning('Set Light Enabled has no effect on "Crate": it has no Light component.'),
+      warning('Set Field Of View has no effect on "Crate": it has no Camera component.'),
+      warning('Set Orthographic Size has no effect on "Lamp": it has no Camera component.'),
+      warning('Set Anim Graph Variable has no effect on "Crate": it is not an Animation Graph component.'),
+      warning('Get Anim Graph Variable reads nothing from "Crate": it is not an Animation Graph component.'),
+      warning('Set Light Intensity has no effect on "Crate": it has no Light component.', "n2"),
+    ]);
+  });
+
+  it("reports Add Component of a component the actor's context cannot hold at the node, and adds nothing", () => {
+    const hero = new Actor({ classId: "Hero" });
+    hero.setVariable("name", "Hero");
+    const panel = new Actor({ classId: "Panel" });
+    panel.setVariable("name", "Panel");
+    panel.sceneLayerId = "hud-layer";
+    const added: string[] = [];
+    const reports: Array<{ severity: string; code: string; message: string }> = [];
+    const ctx = new ScriptHost(stubServices({
+      addComponent: (_actor, classId) => { added.push(classId); return null; },
+      locateScriptNode: () => ({ assetGuid: "hero-class", graphId: "event-graph", nodeId: "add" }),
+      reportScriptDiagnostic: ({ severity, code, message }) => { reports.push({ severity, code, message }); },
+    })).createContext(hero, 0, 0);
+
+    expect(ctx.addComponent(panel, "CameraComponent")).toBeNull();
+    expect(ctx.addComponent(hero, "2DVerticalBoxComponent")).toBeNull();
+    ctx.addComponent(hero, "MeshComponent");
+
+    expect(added).toEqual(["MeshComponent"]);
+    expect(reports).toEqual([
+      { severity: "warning", code: "script.component_context",
+        message: 'Add Component cannot add a Camera to "Panel": a Scene Layer actor cannot hold it.' },
+      { severity: "warning", code: "script.component_context",
+        message: 'Add Component cannot add a 2D Vertical Box to "Hero": it works only on Scene Layer actors.' },
+    ]);
+  });
+
   it("warns once per component and name when Get Anim Graph Variable reads a name its Animation Graph does not declare", () => {
     const actor = new Actor({ classId: "Hero" });
     actor.setVariable("name", "Knight");

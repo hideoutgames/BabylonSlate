@@ -48,6 +48,30 @@ function constraintEndpoint(
   return frame ? { bodyActor: host, frame } : null;
 }
 
+/**
+ * Why an enabled constraint with a Target Actor joins nothing: it targets its own actor, its target is not in the
+ * scene, or one of its two actors has no physics body.
+ */
+export type UnjoinedConstraint =
+  | { reason: "self" }
+  | { reason: "missingTarget" }
+  | { reason: "ownerWithoutBody" }
+  | { reason: "targetWithoutBody"; target: Actor };
+
+/** The Session Report text for an unjoined constraint; `name` is an actor's display name. */
+export function unjoinedConstraintMessage(owner: Actor, problem: UnjoinedConstraint, name: (actor: Actor) => string): string {
+  const prefix = `The Physics Constraint on "${name(owner)}" joins nothing:`;
+  switch (problem.reason) {
+    case "self": return `${prefix} its Target Actor is "${name(owner)}" itself. Pick another actor with a Rigid Body as its Target Actor.`;
+    case "missingTarget": return `${prefix} its Target Actor is not in the scene. Pick an existing actor as its Target Actor.`;
+    case "ownerWithoutBody": return `${prefix} "${name(owner)}" has no physics body. Give it a Rigid Body.`;
+    case "targetWithoutBody": {
+      const target = name(problem.target);
+      return `${prefix} its Target Actor "${target}" has no physics body. Give "${target}" a Rigid Body, or pick another Target Actor.`;
+    }
+  }
+}
+
 interface AppliedConstraint {
   owner: Actor;
   target: Actor;
@@ -68,13 +92,20 @@ export class PhysicsConstraintSync {
     descriptor: readonly unknown[];
     value: ConstraintProperties;
   }>();
+  private readonly onUnjoined: ((owner: Actor, problem: UnjoinedConstraint) => void) | undefined;
+  /** The last unjoined problem told per component, so each is told once. */
+  private readonly toldUnjoined = new WeakMap<ActorComponent, string>();
+  /** Components whose joint was applied once: a target destroyed afterwards is not a mistake. */
+  private readonly everJoined = new WeakSet<ActorComponent>();
 
   constructor(
     backend: PhysicsBackend,
     deferUnsupported = false,
+    onUnjoined?: (owner: Actor, problem: UnjoinedConstraint) => void,
   ) {
     this.backend = backend;
     this.deferUnsupported = deferUnsupported;
+    this.onUnjoined = onUnjoined;
   }
 
   sync(options: {
@@ -87,6 +118,8 @@ export class PhysicsConstraintSync {
     bodies: ReadonlyMap<string, string>;
     bodyOwners: ReadonlyMap<string, Actor>;
     eligible: (actor: Actor) => boolean;
+    /** Whether the actor has a component that gives it a body; one without is told as unjoined. */
+    hasBodySource: (actor: Actor) => boolean;
     hosting?: ConstraintHosting;
   }): void {
     const owners = options.world ? componentOwners(options.world, "PhysicsConstraintComponent") : [];
@@ -123,7 +156,11 @@ export class PhysicsConstraintSync {
             throw new Error("Constraints require a native physics backend");
           }
           const target = options.findActor(props.targetActorId);
-          if (target === owner) throw new Error("A constraint must connect two different actors");
+          if (target === owner) {
+            this.remove(id);
+            this.tellUnjoined(owner, component, { reason: "self" }, props.targetActorId);
+            continue;
+          }
           if (target && !target.destroyed && !options.eligible(target)) {
             throw new Error("Connected actors must belong to the same physics world");
           }
@@ -138,6 +175,13 @@ export class PhysicsConstraintSync {
             // Targets and their bodies may be spawned after the constraint
             // owner. A hosted actor joined to its own host shares its body.
             this.remove(id);
+            if (!target) {
+              if (!this.everJoined.has(component)) this.tellUnjoined(owner, component, { reason: "missingTarget" }, props.targetActorId);
+            } else if (a && !bodyAId && !options.hasBodySource(a.bodyActor)) {
+              this.tellUnjoined(owner, component, { reason: "ownerWithoutBody" }, props.targetActorId);
+            } else if (b && !bodyBId && !target.destroyed && !options.hasBodySource(b.bodyActor)) {
+              this.tellUnjoined(owner, component, { reason: "targetWithoutBody", target }, props.targetActorId);
+            }
             continue;
           }
           const scaleA = a.frame?.scale ?? options.worldScale(owner);
@@ -162,6 +206,7 @@ export class PhysicsConstraintSync {
           // Backend upsert prepares the replacement before releasing a usable joint.
           this.backend.createConstraint(constraint);
           this.applied.set(id, { owner, target, component, descriptor: descriptor.slice(), constraint });
+          this.everJoined.add(component);
         } catch (error) {
           if (failure) continue;
           const detail = error instanceof Error ? error.message : String(error);
@@ -181,6 +226,14 @@ export class PhysicsConstraintSync {
 
   dispose(): void {
     for (const id of this.applied.keys()) this.remove(id);
+  }
+
+  private tellUnjoined(owner: Actor, component: ActorComponent, problem: UnjoinedConstraint, targetActorId: string): void {
+    if (!this.onUnjoined) return;
+    const key = `${problem.reason}:${targetActorId}`;
+    if (this.toldUnjoined.get(component) === key) return;
+    this.toldUnjoined.set(component, key);
+    this.onUnjoined(owner, problem);
   }
 
   private remove(id: string): void {
