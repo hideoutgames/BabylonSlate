@@ -109,7 +109,8 @@ function storedTarget(actor: SerializedActor, track: TimelinePropertyTrack): unk
         : target.property === "rotation" ? actor.transform.rotation
         : target.property === "scale" ? actor.transform.scale : undefined;
     case "visible": return [actor.visible, actor.visibility];
-    case "variable": return actor.properties?.[target.property];
+    // A Class variable's value is stored by member id, which the track names.
+    case "variable": return actor.variables?.[target.property];
     default: return actor.components.find((entry) => entry.id === target.componentId)?.properties[target.property];
   }
 }
@@ -131,10 +132,13 @@ function withStoredTarget(actor: SerializedActor, from: SerializedActor, track: 
       return next;
     }
     case "variable": {
-      const properties = { ...actor.properties };
-      if (from.properties && Object.hasOwn(from.properties, target.property)) properties[target.property] = from.properties[target.property];
-      else delete properties[target.property];
-      return { ...actor, properties };
+      const variables = { ...actor.variables };
+      if (from.variables && Object.hasOwn(from.variables, target.property)) variables[target.property] = from.variables[target.property];
+      else delete variables[target.property];
+      if (Object.keys(variables).length > 0) return { ...actor, variables };
+      const { variables: _dropped, ...rest } = actor;
+      void _dropped;
+      return rest;
     }
     default: {
       const source = from.components.find((entry) => entry.id === target.componentId);

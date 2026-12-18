@@ -168,7 +168,7 @@ describe("scanMemberReferences after the project is reopened", () => {
       fields: [{ id: "pace", name: "Pace", type: "enum", enumId: guids.speed, defaultValue: "Fast" }] });
     await created.saveDocument("timeline-clip-3d", paths.cutscene, { length: 2, frameRate: 30, playRate: 1, loopMode: "once", autoPlay: false,
       whenFinished: "keep", eventTracks: [], proxies: [{ id: "p", name: "Spinner", represents: "actor", classId: "Spinner",
-        tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "Fast", Interpolation: "constant" }] }] }] });
+        tracks: [{ id: "t", target: { kind: "variable", property: "mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "Fast", Interpolation: "constant" }] }] }] });
     reopened = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
     await reopened.loadCurrentProject();
   }, 120_000);

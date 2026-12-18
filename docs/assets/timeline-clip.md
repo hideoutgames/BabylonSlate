@@ -86,6 +86,6 @@ Drag from an instance's **Timeline Clip** pin for each proxy's nodes, titled wit
 - **Error**: the clip has no Timeline Asset, or it was deleted.
 - **Error**: two proxies share a name, or a proxy's Class was deleted.
 - **Warning**: a Component proxy's Class does not suit the clip, such as a 2D component in a 3D clip.
-- **Warning**: a track's property can no longer be animated or changed type, or a component an Actor proxy's Class defined is gone. The Timeline draws such tracks in red.
+- **Warning**: a track's property can no longer be animated or changed type (a deleted Class variable, or one whose type changed), or a component an Actor proxy's Class defined is gone. The Timeline draws such tracks in red and Play skips them. A track follows a Class variable through a rename.
 
 In scripts, a Bind, Unbind or Get node whose proxy was removed, or that picks none, shows an error, as does a Bind Actor node on a Component proxy or the other way round.

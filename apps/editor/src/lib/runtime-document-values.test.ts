@@ -12,18 +12,20 @@ const context = runtimeValueContextFromAssets([
 ], classGraphFromHeaderPayload);
 
 describe("documentValuesForRuntime", () => {
-  it("translates a Scene Layer's Actor Switcher spawn defaults and a Scene's Timeline Enum keys and event values", () => {
-    const layer = { actors: [{ id: "switch", classId: "Switcher", properties: {}, components: [{ id: "c", classId: "SceneLayerActorSwitcherComponent",
-      properties: { sceneLayerActors: [{ classId: "Hero", defaults: { Side: "m-blue" } }] } }] }] };
-    expect(documentValuesForRuntime("SceneLayer", layer, context)).toMatchObject({ actors: [{ components: [{ properties: { sceneLayerActors: [{ defaults: { Side: "Navy" } }] } }] }] });
+  it("translates a Scene Layer's Actor Switcher entry values and a Scene's Timeline Enum keys and event values", () => {
+    const layer = { actors: [{ id: "switch", classId: "SceneLayerActorSwitcher", components: [], properties: {
+      sceneLayerActors: ["Hero", { classId: "Hero", defaults: { name: "Scout" }, variables: { side: "m-blue" } }] } }] };
+    // The game spawns an entry with its `defaults`: the engine's keys and the Class variables' values by name.
+    expect(documentValuesForRuntime("SceneLayer", layer, context)).toEqual({ actors: [{ id: "switch", classId: "SceneLayerActorSwitcher", components: [], properties: {
+      sceneLayerActors: ["Hero", { classId: "Hero", defaults: { name: "Scout", Side: "Navy" } }] } }] });
     const scene = {
       actors: [{ id: "a", classId: "Hero", properties: {}, variables: { side: "m-red" }, components: [] }],
-      timelineClips: [{ id: "clip", objects: [{ id: "o", actorId: "a", tracks: [{ id: "t", target: { kind: "variable", property: "Side" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "m-blue" }] }] }],
+      timelineClips: [{ id: "clip", objects: [{ id: "o", actorId: "a", tracks: [{ id: "t", target: { kind: "variable", property: "side" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "m-blue" }] }] }],
         eventTracks: [{ id: "e", name: "On Turn", inputs: [{ name: "To", typeId: "enum", typeClassId: "team", direction: "in" }], keys: [{ id: "ek", time: 0, values: { To: "m-blue" } }] }] }],
     };
     const translated = documentValuesForRuntime("Scene", scene, context) as typeof scene;
     expect(translated.actors[0]!.variables).toEqual({ side: "Red" });
-    expect(translated.timelineClips[0]!.objects[0]!.tracks[0]!.keys[0]!.Value).toBe("Navy");
+    expect(translated.timelineClips[0]!.objects[0]!.tracks[0]).toMatchObject({ target: { kind: "variable", property: "Side" }, keys: [{ Value: "Navy" }] });
     expect(translated.timelineClips[0]!.eventTracks[0]!.keys[0]!.values).toEqual({ To: "Navy" });
     // The input is never changed.
     expect(scene.actors[0]!.variables).toEqual({ side: "m-red" });
@@ -51,13 +53,20 @@ describe("documentValuesForDocument", () => {
     const captured = { actors: [{ id: "a", classId: "Hero", properties: {}, variables: { side: "Navy" }, components: [] }] };
     expect(documentValuesForDocument("Scene", captured, context)).toEqual({ actors: [{ id: "a", classId: "Hero", properties: {}, variables: { side: "m-blue" }, components: [] }] });
   });
+
+  it("stores an Actor Switcher entry the game holds (values by name in its defaults) with its Class variables' values by member id", () => {
+    const captured = { actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
+      sceneLayerActors: [{ classId: "Hero", defaults: { name: "Scout", Side: "Navy" } }] } }] };
+    expect(documentValuesForDocument("Scene", captured, context)).toEqual({ actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
+      sceneLayerActors: [{ classId: "Hero", defaults: { name: "Scout" }, variables: { side: "m-blue" } }] } }] });
+  });
 });
 
 describe("Timeline Clip assets", () => {
   /** A clip asset whose Hero proxy keys Side and whose event track passes a Team value. */
   const clip = {
     id: "clip", name: "Clip", length: 2, proxies: [{ id: "hero", name: "Hero", represents: "actor", classId: "Hero",
-      tracks: [{ id: "t", target: { kind: "variable", property: "Side" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "m-blue" }, { id: "k2", Time: 1, Value: "m-gone" }] }] }],
+      tracks: [{ id: "t", target: { kind: "variable", property: "side" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "m-blue" }, { id: "k2", Time: 1, Value: "m-gone" }] }] }],
     eventTracks: [{ id: "e", name: "On Turn", inputs: [{ name: "To", typeId: "enum", typeClassId: "team", direction: "in" }], keys: [{ id: "ek", time: 0, values: { To: "m-red" } }] }],
   };
 
@@ -89,6 +98,19 @@ describe("capturedDocumentValues (Keep Simulation Changes)", () => {
       { id: "ann", classId: "Hero", properties: {}, variables: { side: "m-gone" }, components: [] },
       { id: "bob", classId: "Hero", properties: {}, variables: { side: "m-red" }, components: [] },
     ] });
+  });
+
+  it("keeps Timeline tracks and Actor Switcher entries as stored, by member id, a deleted variable's included", () => {
+    const scene = {
+      actors: [{ id: "hero", classId: "Hero", properties: {}, components: [] },
+        { id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: { sceneLayerActors: [{ classId: "Hero", defaults: {}, variables: { side: "m-blue", gone: 2 } }] } }],
+      timelineClips: [{ id: "clip", objects: [{ id: "o", actorId: "hero", tracks: [
+        { id: "t", target: { kind: "variable", property: "side" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "m-blue" }] },
+        { id: "gone", target: { kind: "variable", property: "gone" }, valueType: "float", keys: [] }] }], eventTracks: [] }],
+    };
+    // The game got names and no track or value for the deleted variable, and changed none of it.
+    const captured = documentValuesForRuntime("Scene", scene, context);
+    expect(capturedDocumentValues("Scene", captured, scene, context)).toEqual(scene);
   });
 
   it("writes a value the simulation really changed, also where a dangling id was stored", () => {

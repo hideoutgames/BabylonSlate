@@ -12,7 +12,8 @@ describe("actorPropertyReferences", () => {
         { id: "variants", kind: "variable", name: "Variants", typeId: "asset", container: "map", keyTypeId: "class" },
       ] },
     };
-    const value = { classId: "SceneLayerActorSwitcher", properties: { sceneLayerActors: [{ classId: "Screen", defaults: { Artwork: ["texture"], Caption: "unrelated-asset", Variants: [{ key: "Popup", value: "material" }] } }] } };
+    const value = { classId: "SceneLayerActorSwitcher", properties: { sceneLayerActors: [{ classId: "Screen", defaults: { name: "Inventory" },
+      variables: { art: ["texture"], caption: "unrelated-asset", variants: [{ key: "Popup", value: "material" }] } }] } };
     expect(actorPropertyReferences(value, id => schemas[id])).toEqual({ assetGuids: ["texture", "material"], classIds: ["Popup"] });
   });
   it("handles cyclic class ancestry and subtype variable replacement", () => {

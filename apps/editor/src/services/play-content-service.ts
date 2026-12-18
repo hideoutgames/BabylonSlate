@@ -1,6 +1,6 @@
 import { assetLocations } from "../lib/asset-locations";
 import type { SerializedActor } from "@haptic/core";
-import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { classDefaultsDiagnostics, classVariableValueDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import { TYPE_VALUE_DIAGNOSTIC_TYPES, storedTypeValueDiagnostics } from "../lib/type-value-diagnostics";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
@@ -796,10 +796,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       diagnostics.push(...classVariableValueDiagnostics(set.actors, valueContext, { assetGuid: set.path, graphId: documentId({ kind: set.kind, path: set.path }) }));
     }
     for (const doc of classDocuments) {
-      if (!doc.content.classDefaults) continue;
+      const switcher = doc.content.actorDefaults?.properties;
+      if (!doc.content.classDefaults && !switcher) continue;
       const classId = doc.classId ?? classIdForGraphPath(doc.path);
-      diagnostics.push(...classDefaultsDiagnostics(doc.content, projectService.registry?.getByPath(doc.path)?.header.name ?? classId, doc.parentClassId ?? parentOf(classId), valueContext,
-        { assetGuid: doc.path, graphId: documentId({ kind: "graph", path: doc.path }) }));
+      const className = projectService.registry?.getByPath(doc.path)?.header.name ?? classId;
+      const anchor = { assetGuid: doc.path, graphId: documentId({ kind: "graph", path: doc.path }) };
+      diagnostics.push(...classDefaultsDiagnostics(doc.content, className, doc.parentClassId ?? parentOf(classId), valueContext, anchor));
+      // A Switcher Class's own entries (its Prefab Root's Scene Layer Actors).
+      diagnostics.push(...switcherEntryValueDiagnostics(switcher, className, valueContext, anchor));
     }
     // Stored Enum values naming a deleted member in the raw documents Play read (Data, Blackboards, Behaviour Trees,
     // Timeline Clip assets, Save Games): warnings, the game reads the first member.

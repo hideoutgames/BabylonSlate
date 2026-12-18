@@ -1362,7 +1362,7 @@ describe("collectExportReachability subsystem roots", () => {
 
 it("exports virtual item classes, switcher default references and control visuals transitively", () => {
   const scene = { ...createDefaultScene(), actors: [createActor("switch", "Switcher", {
-    classId: "SceneLayerActorSwitcher", properties: { sceneLayerActors: [{ classId: "Screen", defaults: { Artwork: "override", Caption: "unused" } }, "Popup"] },
+    classId: "SceneLayerActorSwitcher", properties: { sceneLayerActors: [{ classId: "Screen", defaults: {}, variables: { art: "override", caption: "unused" } }, "Popup"] },
     components: [{ id: "grid", classId: "2DVirtualizedGridComponent", properties: { itemClassId: "Tile" } }],
   })] };
   const graphs: Record<string, SerializedGraph> = {

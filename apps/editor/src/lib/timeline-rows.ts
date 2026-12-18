@@ -104,7 +104,8 @@ export function timelinePropertyLabels(actor: SerializedActor | undefined, conte
 
 /** A track's label: the property, after the component's name for component tracks. */
 export function timelineTrackLabel(actor: SerializedActor | undefined, track: TimelinePropertyTrack, labels: ReadonlyMap<string, string>): string {
-  const property = labels.get(timelineTargetKey(track.target)) ?? track.target.property;
+  // A Class variable named by an id its Class no longer has: the variable was deleted.
+  const property = labels.get(timelineTargetKey(track.target)) ?? (track.target.kind === "variable" ? "Unknown Variable" : track.target.property);
   if (track.target.kind !== "component") return property;
   const component = actor?.components.find((entry) => entry.id === track.target.componentId);
   return `${component ? timelineComponentLabel(component) : "Missing Component"} › ${property}`;

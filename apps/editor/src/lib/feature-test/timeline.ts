@@ -198,6 +198,8 @@ export function placeTimelinePavilion(ctx: FeatureTestContext, scene: Serialized
  * (Asset Type Timeline, FT_Timeline), Bind Event To On Door Open (Door Loop),
  * and assert Get Loaded Timeline Clips holds only Door Loop (FT_World loads
  * no other clip of FT_Timeline). The handler asserts the Angle and the clip.
+ * Door Loop also keys its Float variable `Openness` (a Class-variable track,
+ * which names the variable by member id) as the door opens and shuts.
  */
 export async function placeTimelineListener(ctx: FeatureTestContext, scene: SerializedScene, worldGuid: string, position: Vec3): Promise<void> {
   const timelineGuid = requireRef(ctx.assets.timeline, "FT_Timeline");
@@ -208,12 +210,13 @@ export async function placeTimelineListener(ctx: FeatureTestContext, scene: Seri
     { name: TIMELINE_REFIRED_CLIP_INPUT, typeId: "object", typeClassId: clipClassId, direction: "in" },
   ];
   const story = varMember("ft-timeline-listener-story", "Story", "asset", timelineGuid, { typeClassId: "Timeline" });
+  const openness = varMember("ft-timeline-listener-openness", "Openness", "float", 0);
   const event: GraphClassMember = {
     id: "ft-timeline-listener-door-opened", kind: "event", name: "Door Opened",
     pins: pins.map((pin) => ({ ...pin, direction: "out" as const })),
   };
   const graph = classGraph({
-    members: [story, event],
+    members: [story, openness, event],
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
       getVar("get-story", story, 0, 200),
@@ -226,6 +229,9 @@ export async function placeTimelineListener(ctx: FeatureTestContext, scene: Seri
       gNode(event.id, "flow.event.custom", 0, 500, { title: `Event ${event.name}`, name: event.name, pins: event.pins }),
       gNode("assert-angle", "debug.assertEqual", 260, 500, { "default:expected": -DOOR.openYaw, "default:message": "On Door Open (Door Loop) carried the wrong Angle" }),
       gNode("assert-clip", "debug.assertIsValid", 520, 500, { "default:message": "On Door Open (Door Loop) came without its Timeline Clip" }),
+      // Door Loop's Openness track has reached its open key (1 s) when the event at 1 s fires.
+      getVar("get-openness", openness, 520, 700),
+      gNode("assert-openness", "debug.assertEqual", 780, 700, { "default:expected": 1, "default:message": "Door Loop's Openness track did not reach 1 by On Door Open" }),
       printString("heard", 780, 500, "FT_TimelineListener heard On Door Open (Door Loop)"),
     ],
     edges: [
@@ -236,13 +242,20 @@ export async function placeTimelineListener(ctx: FeatureTestContext, scene: Seri
       gWire("loaded", "clips", "loaded-count", "array"),
       gWire("loaded-count", "out", "assert-loaded", "actual"),
       gWire(event.id, "OutputDelegate", "bind", "event"),
-      ...gChain(event.id, "assert-angle", "assert-clip", "heard"),
+      ...gChain(event.id, "assert-angle", "assert-clip", "assert-openness", "heard"),
+      gWire("get-openness", "value", "assert-openness", "actual"),
       gWire(event.id, ANGLE_INPUT, "assert-angle", "actual"),
       gWire(event.id, TIMELINE_REFIRED_CLIP_INPUT, "assert-clip", "object"),
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: FEATURE_TEST_TIMELINE_LISTENER, parentClass: "Actor", graph });
-  ctx.addActor(actor("ft-world-timeline-listener", "Timeline Listener", tf(position), [], { classId: ref.classId }), { scene });
+  const listener = ctx.addActor(actor("ft-world-timeline-listener", "Timeline Listener", tf(position), [], { classId: ref.classId }), { scene });
+  scene.timelineClips = (scene.timelineClips ?? []).map((clip) => clip.id !== CLIP_ID ? clip : { ...clip, objects: [...clip.objects, {
+    id: "ft-timeline-object-listener", actorId: listener.id, tracks: [{
+      id: "ft-timeline-track-listener-openness", target: { kind: "variable", property: openness.id }, valueType: "float",
+      keys: [key("open-0", 0, 0), key("open-1", 1, 1), key("open-2", 2.5, 1), key("open-3", 3.5, 0)],
+    }],
+  }] });
 }
 
 /**

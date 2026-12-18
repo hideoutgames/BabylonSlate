@@ -11,15 +11,24 @@ import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
 import { collectEnumMembers, variableDefaultPropertyRows } from "../lib/graph-inspector";
+import { danglingVariableValueRows, valueFitsVariable, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 
 /** Open type tabs override saved Structures, Enums and Data Definitions. */
 const TYPE_KINDS = ["structure", "enum", "data-definition"] as const;
 const CLASS_KINDS = ["graph"] as const;
 
-type SwitcherEntry = { classId: string; defaults: Record<string, unknown> };
+/** An entry as documents store it: engine values in `defaults`, its Class variables' values in `variables` by member id. */
+type SwitcherEntry = { classId: string; defaults: Record<string, unknown>; variables?: Record<string, unknown> };
+const recordOf = (value: unknown): Record<string, unknown> | undefined => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 function entriesFrom(value: unknown): SwitcherEntry[] {
-  return Array.isArray(value) ? value.flatMap(entry => typeof entry === "string" ? [{ classId: entry, defaults: {} }] : entry && typeof entry === "object" && typeof entry.classId === "string" ? [{ classId: entry.classId, defaults: entry.defaults && typeof entry.defaults === "object" && !Array.isArray(entry.defaults) ? entry.defaults : {} }] : []) : [];
+  return Array.isArray(value) ? value.flatMap((entry): SwitcherEntry[] => {
+    if (typeof entry === "string") return [{ classId: entry, defaults: {} }];
+    const record = recordOf(entry);
+    if (!record || typeof record.classId !== "string") return [];
+    const variables = recordOf(record.variables);
+    return [{ classId: record.classId, defaults: recordOf(record.defaults) ?? {}, ...(variables && Object.keys(variables).length ? { variables } : {}) }];
+  }) : [];
 }
 
 /** Where a Switcher's Preview Entry is kept: its document and its id there (a Scene Layer actor's, or a Class's Prefab Root). */
@@ -83,17 +92,40 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
       renderItemHeader={({ item, index }) => <PropertyGrid density="compact" rows={[{ kind: "asset", id: `switcher-class-${index}`, label: `Actor ${index + 1} Class`, value: item.classId, openGuid: classGuids.get(item.classId) ?? null, ...classRowIdentity({ id: item.classId, name: className(item.classId) }), onPick: () => setPicking(index), onChange: () => {} }]} />}
       renderItem={({ item, index, onChange: update }) => {
         const variables = new Map<string, GraphClassMember>();
-        for (const id of walkAncestry(item.classId, parentOf).reverse()) for (const member of graphs[id]?.members ?? []) if (member.kind === "variable" && !member.functionId) variables.set(member.propertyKey ?? member.name, member);
-        return <SwitcherDefaults index={index} defaults={item.defaults} members={[...variables.values()]} schemas={schemas} enumMembers={enumMembers} classes={subclassClassEntries("Object", assets)} assets={assets.map(asset => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }))} onChange={defaults => update({ ...item, defaults })} />;
+        for (const id of walkAncestry(item.classId, parentOf).reverse()) for (const member of graphs[id]?.members ?? []) if (member.kind === "variable" && !member.functionId) variables.set(member.propertyKey ?? member.id, member);
+        return <SwitcherDefaults index={index} entry={item} className={className(item.classId)} loaded={walkAncestry(item.classId, parentOf).some(id => graphs[id])} members={[...variables.values()]} schemas={schemas} enumMembers={enumMembers} classes={subclassClassEntries("Object", assets)} assets={assets.map(asset => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }))} onChange={update} />;
       }} />
     {error ? <FieldError>{error}</FieldError> : null}
     {entries.length === 0 ? <FieldDescription>Add the Scene Layer Actor classes available to this switcher.</FieldDescription> : null}
-    <ClassPicker open={picking !== null} onOpenChange={open => { if (!open) setPicking(null); }} classes={classes} createBaseClass="SceneLayerActor" allowNone={false} title="Pick Scene Layer Actor Class" onPick={classId => { if (!classId || picking === null) return; const next = [...entries]; next[picking] = { classId, defaults: entries[picking]?.classId === classId ? entries[picking]!.defaults : {} }; changeEntries(next); setPicking(null); }} data-testid="switcher-class-picker" />
+    <ClassPicker open={picking !== null} onOpenChange={open => { if (!open) setPicking(null); }} classes={classes} createBaseClass="SceneLayerActor" allowNone={false} title="Pick Scene Layer Actor Class" onPick={classId => { if (!classId || picking === null) return; const next = [...entries]; next[picking] = entries[picking]?.classId === classId ? entries[picking]! : { classId, defaults: {} }; changeEntries(next); setPicking(null); }} data-testid="switcher-class-picker" />
   </Field></DocumentationOwnerContext.Provider>;
 }
 
-function SwitcherDefaults({ index, defaults, members, schemas, enumMembers, classes, assets, onChange }: { index: number; defaults: Record<string, unknown>; members: GraphClassMember[]; schemas: ReturnType<typeof typeSchemasFromGraphAssets>; enumMembers: EnumMemberChoices; classes: ClassPickerEntry[]; assets: Array<{ guid: string; name: string; type: string; path: string }>; onChange: (defaults: Record<string, unknown>) => void }) {
+/**
+ * An entry's Defaults: its Name and Visibility (engine values, `defaults`) and its Class variables' values, stored by
+ * member id in `variables` (an engine variable by its property key in `defaults`). A value whose variable was deleted is
+ * kept and shown as **Unknown Variable**; one its retyped variable no longer takes is flagged, and the game uses the
+ * default.
+ */
+function SwitcherDefaults({ index, entry, className, loaded, members, schemas, enumMembers, classes, assets, onChange }: { index: number; entry: SwitcherEntry; className: string; loaded: boolean; members: GraphClassMember[]; schemas: ReturnType<typeof typeSchemasFromGraphAssets>; enumMembers: EnumMemberChoices; classes: ClassPickerEntry[]; assets: Array<{ guid: string; name: string; type: string; path: string }>; onChange: (entry: SwitcherEntry) => void }) {
   const [open, setOpen] = useState(false);
+  const { defaults } = entry;
+  const stored = entry.variables ?? {};
+  const withEntry = (next: Partial<SwitcherEntry>): SwitcherEntry => {
+    const merged = { ...entry, ...next };
+    if (!merged.variables || Object.keys(merged.variables).length === 0) delete merged.variables;
+    return merged;
+  };
+  const setDefaults = (next: Record<string, unknown>) => onChange(withEntry({ defaults: next }));
+  /** A member's stored value, and how to write it: by member id, or an engine variable by its property key. */
+  const valueOf = (member: GraphClassMember) => member.propertyKey
+    ? (Object.hasOwn(defaults, member.propertyKey) ? defaults[member.propertyKey] : member.defaultValue)
+    : (Object.hasOwn(stored, member.id) && valueFitsVariable(member, stored[member.id]) ? stored[member.id] : member.defaultValue);
+  const write = (member: GraphClassMember) => (value: unknown) => member.propertyKey
+    ? setDefaults({ ...defaults, [member.propertyKey]: value })
+    : onChange(withEntry({ variables: { ...stored, [member.id]: value } }));
+  const misfit = (member: GraphClassMember) => !member.propertyKey && Object.hasOwn(stored, member.id) && !valueFitsVariable(member, stored[member.id])
+    ? valueTypeMismatchMessage(`Actor ${index + 1}`, member, stored[member.id]) : undefined;
   const [pick, setPick] = useState<{ kind: "asset" | "class"; constraint: string; change: (value: string | null) => void } | null>(null);
   const scalarRows = (member: GraphClassMember, value: unknown, change: (value: unknown) => void, suffix = ""): PropertyRow[] => {
     // A pick writes through the row that asked, so a Structure field keeps the rest of the value.
@@ -109,29 +141,34 @@ function SwitcherDefaults({ index, defaults, members, schemas, enumMembers, clas
     return built;
   };
   const rows: PropertyRow[] = [
-    { kind: "text", id: `switcher-default-name-${index}`, label: "Name", value: typeof defaults.name === "string" ? defaults.name : "", onChange: name => onChange({ ...defaults, name }) },
+    { kind: "text", id: `switcher-default-name-${index}`, label: "Name", value: typeof defaults.name === "string" ? defaults.name : "", onChange: name => setDefaults({ ...defaults, name }) },
     // The Visibility its actor starts with, stored only when it is not Visible, as an actor's own.
     overlayVisibilityRow(`switcher-default-visibility-${index}`, [normalizeOverlayVisibility(defaults.visibility)], (state) => {
       const rest = { ...defaults };
       delete rest.visibility;
       delete rest.visible;
       const stored = storedOverlayVisibility(state);
-      onChange(stored ? { ...rest, visibility: stored } : rest);
+      setDefaults(stored ? { ...rest, visibility: stored } : rest);
     }),
     ...members.filter(member => !member.container || member.container === "single").flatMap(member => {
-      const key = member.propertyKey ?? member.name;
-      return scalarRows(member, Object.hasOwn(defaults, key) ? defaults[key] : member.defaultValue, value => onChange({ ...defaults, [key]: value })).map(row => ({ ...row, defaultValue: member.defaultValue } as PropertyRow));
+      const error = misfit(member);
+      return scalarRows(member, valueOf(member), write(member)).map(row => ({ ...row, defaultValue: member.defaultValue, ...(error ? { error } : {}) } as PropertyRow));
     }),
+    // Values of deleted variables, once the entry's Class is read (before that every id would look unknown).
+    ...(loaded ? danglingVariableValueRows({ idPrefix: `switcher-${index}`, className, variables: members, stored, update: (memberId) => {
+      const rest = { ...stored };
+      delete rest[memberId];
+      onChange(withEntry({ variables: rest }));
+    } }) : []),
   ];
   return <DisclosureSection data-testid={`switcher-defaults-${index}`} title="Defaults" open={open} onOpenChange={setOpen}>
     <PropertyGrid density="compact" rows={rows} />
     {members.filter(member => member.container === "array").map(member => {
-      const key = member.propertyKey ?? member.name, raw = Object.hasOwn(defaults, key) ? defaults[key] : member.defaultValue, items = Array.isArray(raw) ? raw : [];
-      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} items={items} onChange={value => onChange({ ...defaults, [key]: value })} onCreate={() => member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : ""} addLabel="Add Default Item" renderItem={({ item, index: itemIndex, onChange: update }) => <PropertyGrid density="compact" rows={scalarRows(member, item, update, `-${itemIndex}`)} />} />;
+      const raw = valueOf(member), items = Array.isArray(raw) ? raw : [];
+      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} items={items} onChange={write(member)} onCreate={() => member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : ""} addLabel="Add Default Item" renderItem={({ item, index: itemIndex, onChange: update }) => <PropertyGrid density="compact" rows={scalarRows(member, item, update, `-${itemIndex}`)} />} />;
     })}
     {members.filter(member => member.container === "map").map(member => {
-      const key = member.propertyKey ?? member.name;
-      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} items={parseMapDefaultEntries(Object.hasOwn(defaults, key) ? defaults[key] : member.defaultValue)} onChange={value => onChange({ ...defaults, [key]: value })} onCreate={() => ({ key: "", value: member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : "" })} addLabel="Add Default Entry" renderItem={({ item, index: entryIndex, onChange: update }) => <PropertyGrid density="compact" rows={[
+      return <EntryListEditor key={member.id} title={humanizePropertyLabel(member.name)} items={parseMapDefaultEntries(valueOf(member))} onChange={write(member)} onCreate={() => ({ key: "", value: member.typeId === "bool" ? false : member.typeId === "int" || member.typeId === "float" ? 0 : "" })} addLabel="Add Default Entry" renderItem={({ item, index: entryIndex, onChange: update }) => <PropertyGrid density="compact" rows={[
         ...scalarRows({ ...member, name: "Key", typeId: member.keyTypeId ?? "string", typeClassId: member.keyTypeClassId }, item.key, value => update({ ...item, key: value }), `-${entryIndex}-key`),
         ...scalarRows({ ...member, name: "Value" }, item.value, value => update({ ...item, value }), `-${entryIndex}-value`),
       ]} />} />;

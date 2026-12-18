@@ -64,7 +64,28 @@ function storedValueDiagnostics(
   return out;
 }
 
-/** Warnings for the values placed actors and their components hold, for Classes `context.graphs` knows. */
+/**
+ * Warnings for the values an Actor Switcher's entries start their actors with (`sceneLayerActors` entries' `variables`,
+ * by member id), for entry Classes `context.graphs` knows. `owner` names the Switcher (a placed actor or a Class).
+ */
+export function switcherEntryValueDiagnostics(
+  properties: Readonly<Record<string, unknown>> | undefined,
+  owner: string,
+  context: ClassVariableValueContext,
+  anchor: { assetGuid: string; graphId: string; actorId?: string },
+): Diagnostic[] {
+  const entries = properties?.sceneLayerActors;
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const { classId, variables } = entry as { classId?: unknown; variables?: unknown };
+    if (typeof classId !== "string" || !context.graphs[classId] || !variables || typeof variables !== "object" || Array.isArray(variables)) return [];
+    return storedValueDiagnostics(variables as Record<string, unknown>, lineageVariables(classId, context.graphs, context.parentOf),
+      { owner: `${owner}'s Actor ${index + 1}`, className: classId }, anchor, context.schemas);
+  });
+}
+
+/** Warnings for the values placed actors, their components and their Switcher entries hold, for Classes `context.graphs` knows. */
 export function classVariableValueDiagnostics(
   actors: readonly SerializedActor[],
   context: ClassVariableValueContext,
@@ -72,6 +93,7 @@ export function classVariableValueDiagnostics(
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const actor of actors) {
+    out.push(...switcherEntryValueDiagnostics(actor.properties, actor.name, context, { ...anchor, actorId: actor.id }));
     if (actor.variables && context.graphs[actor.classId]) {
       out.push(...storedValueDiagnostics(actor.variables, lineageVariables(actor.classId, context.graphs, context.parentOf),
         { owner: actor.name, className: actor.classId }, { ...anchor, actorId: actor.id }, context.schemas));

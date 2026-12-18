@@ -6,6 +6,7 @@ import {
   quaternionToEulerDegrees,
   supportsOverlayOpacity,
   timelineValueTypeFor,
+  type GraphClassMember,
   type SerializedActor,
   type SerializedComponent,
   type SerializedGraph,
@@ -63,21 +64,36 @@ const ACTOR_ENTRIES: readonly TimelinePropertyEntry[] = [
   { target: { kind: "visible", property: "visible" }, valueType: "bool", displayType: "bool", label: "Visible" },
 ];
 
+/** A Class variable as a track names it: its member id, else (an engine variable) its name. */
+export function timelineVariableKey(member: Pick<GraphClassMember, "id" | "name" | "propertyKey">): string {
+  return member.propertyKey || !member.id ? member.name : member.id;
+}
+
 function classVariables(classId: string, context: TimelinePropertyContext) {
   const seen = new Set<string>();
-  const variables: Array<{ name: string; valueType: TimelineValueType; defaultValue: unknown }> = [];
-  // Nearest class first, so a child's variable wins over an ancestor's of the same name.
+  const variables: Array<{ key: string; name: string; valueType: TimelineValueType; defaultValue: unknown }> = [];
+  // Nearest class first, so a child's Class Default would win over an ancestor's declaration.
   for (const id of walkAncestry(classId, context.parentOf)) {
     for (const member of context.graphs[id]?.members ?? []) {
-      if (member.kind !== "variable" || member.functionId || seen.has(member.name)) continue;
+      const key = timelineVariableKey(member);
+      if (member.kind !== "variable" || member.functionId || seen.has(key)) continue;
       if ((member.container ?? "single") !== "single") continue;
       const valueType = timelineValueTypeFor(member.typeId);
       if (!valueType) continue;
-      seen.add(member.name);
-      variables.push({ name: member.name, valueType, defaultValue: member.defaultValue });
+      seen.add(key);
+      variables.push({ key, name: member.name, valueType, defaultValue: member.defaultValue });
     }
   }
   return variables;
+}
+
+/** The Class variable (of any type) a variable track names, nearest Class first; undefined when it was deleted. */
+export function timelineTrackVariable(classId: string, property: string, context: TimelinePropertyContext): GraphClassMember | undefined {
+  for (const id of walkAncestry(classId, context.parentOf)) {
+    const member = context.graphs[id]?.members?.find((entry) => entry.kind === "variable" && !entry.functionId && timelineVariableKey(entry) === property);
+    if (member) return member;
+  }
+  return undefined;
 }
 
 /** The label a component shows in Add Track and the track list: its name, or its class. */
@@ -107,7 +123,7 @@ export function timelinePropertyGroups(actor: SerializedActor, context: Timeline
       kind: "variables",
       label: `${context.classLabel ?? humanizePropertyLabel(actor.classId)} (Class Variables)`,
       entries: variables.map((variable) => ({
-        target: { kind: "variable", property: variable.name },
+        target: { kind: "variable", property: variable.key },
         valueType: variable.valueType,
         displayType: variable.valueType,
         label: humanizePropertyLabel(variable.name),
@@ -216,9 +232,9 @@ export function authoredTimelineValue(
       // A Scene Layer actor's Visible track reads its Visibility: drawn or not.
       return actor.visible !== false && overlayVisibilityDrawn(overlayActorVisibility(actor));
     case "variable": {
-      const stored = actor.properties?.[target.property];
+      const stored = actor.variables?.[target.property];
       if (stored !== undefined) return timelineKeyValue(valueType, stored);
-      const variable = classVariables(actor.classId, context).find((entry) => entry.name === target.property);
+      const variable = classVariables(actor.classId, context).find((entry) => entry.key === target.property);
       return timelineKeyValue(valueType, variable?.defaultValue);
     }
     case "component": {
