@@ -304,7 +304,7 @@ export function AccessibilitySettingsFields({
         <SwitchField
           id="setting-graph-assistant"
           label="Node Connection Assistant"
-          hint="Dragging a node near another previews wires to their free matching pins and connects them on release."
+          hint="Dragging a node near another previews wires to their matching pins, even ones already wired, and connects them on release."
           checked={settings.graphAssistantEnabled}
           onChange={(graphAssistantEnabled) => void onChange({ graphAssistantEnabled })}
         />

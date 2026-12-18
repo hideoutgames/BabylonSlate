@@ -21,7 +21,7 @@ With a keyboard attached, editor commands have shortcuts. You can change any of 
 | Project Browser | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> |
 | Content Browser | <kbd>Alt</kbd>+<kbd>B</kbd> |
 
-**Project Browser** closes the project and returns to the Homepage.
+**Project Browser** closes the project and returns to the Project Browser, the screen Haptic shows when no project is open.
 
 ### Documents
 

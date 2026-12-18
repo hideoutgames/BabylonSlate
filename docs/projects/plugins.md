@@ -43,7 +43,7 @@ Choose **Open** on a plugin to edit its settings in the **Inspector**.
 | Experimental, Beta | Maturity flags shown as badges. |
 | Enabled By Default | Whether new projects turn it on. |
 | Editor Utility Objects | Classes from the plugin that run in the editor while it is enabled. See [Editor Scripting](../scripting/editor-scripting.md). |
-| Plugin Dependencies | Other plugins this one needs. **Add Dependency** records their current version. |
+| Plugin Dependencies | Other plugins this one needs. **Add Dependency** records their current version. A dependency that is not in the project shows its GUID and **Missing Plugin**. |
 
 A plugin whose dependency is missing, disabled or circular stays off, and its row shows **Missing Dependency**, **Blocked Dependency** or **Dependency Cycle**. A changed engine or dependency version shows only a warning.
 

@@ -1319,7 +1319,7 @@ export function listDockWindows(
   ];
   if (kind === "float-curve" || kind === "vector-curve" || kind === "color-curve") return [
     { id: "curve-asset-editor", component: "curve-asset-editor", title: "Curve Editor" },
-    { id: "curve-asset-details", component: "curve-asset-details", title: "Details", defaultPosition: { referencePanelId: "curve-asset-editor", direction: "right", initialWidth: 300 } },
+    { id: "curve-asset-details", component: "curve-asset-details", title: "Inspector", defaultPosition: { referencePanelId: "curve-asset-editor", direction: "right", initialWidth: 300 } },
   ];
   if (kind === "data-tree") return [
     { id: "data-tree-entries", component: "data-tree-entries", title: "Entries" },

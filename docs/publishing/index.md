@@ -15,13 +15,13 @@
 2. In the platform list, select a platform under **Available**. Platforms under **Unavailable** can't be packaged with this copy of Haptic.
 3. Check the summary: the output file, **Startup Scene**, **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
 4. Choose **Package**.
-5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project, with underscores for spaces, and native packages end in `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
+5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and native packages end in `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
 
 The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the project name. For desktop ZIPs, see [Desktop games](#desktop-games).
 
 If packaging fails, the reason appears in the **Packaging** window.
 
-Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **Packaged With N Warnings**, and each one also goes to the **Output Log**.
+Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **N Packaging Warnings**, and each one also goes to the **Output Log**.
 
 ## App icon
 
@@ -79,7 +79,7 @@ Which platforms you can package depends on where you run Haptic:
 
 | Haptic | Can package |
 | --- | --- |
-| Browser, iPad and Android | Web, Windows, Linux |
+| Browser, iPad, iPhone and Android | Web, Windows, Linux |
 | Windows and Linux desktop apps | Web, Windows, Linux, Android |
 | macOS desktop app | Web, Windows, Linux, macOS, Android, iOS |
 

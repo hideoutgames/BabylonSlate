@@ -456,13 +456,13 @@ describe("Inspector prefab component details", () => {
     expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults?.generateOverlapEvents).toBe(false);
   });
 
-  it.each(["Object", "GameInstance", "ActorComponent"])(
-    "does not show Actor Defaults for %s classes",
-    (parentClass) => {
+  it.each([["Object", "Object"], ["GameInstance", "Game Instance"], ["ActorComponent", "Actor Component"]])(
+    "does not show Actor Defaults for %s classes, and names the parent as the editor does",
+    (parentClass, parentName) => {
       classState.parentClass = parentClass;
       renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
       expect(screen.queryByTestId("inspector-actor-defaults")).toBeNull();
-      expect(screen.getByTestId("inspector-parent-class").textContent).toContain(parentClass);
+      expect(screen.getByTestId("inspector-parent-class").textContent).toBe(parentName);
     },
   );
 
@@ -482,7 +482,7 @@ describe("Inspector prefab component details", () => {
   it("shows Game Instance Defaults with Tick On Pause beside a Game Instance class's Parent Class", () => {
     classState.parentClass = "GameInstance";
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
-    expect(screen.getByTestId("inspector-parent-class").textContent).toContain("GameInstance");
+    expect(screen.getByTestId("inspector-parent-class").textContent).toBe("Game Instance");
     const tickOnPause = screen.getByTestId("property-tickOnPause");
     expect(tickOnPause.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(tickOnPause);

@@ -19,7 +19,7 @@ Copying an event never breaks this rule; see [Copy and duplicate events](#copy-a
 
 | Parent class | Events |
 | --- | --- |
-| **Actor**, **ActorComponent** | [Event Begin Play](class/event-begin-play.md), [Event Tick](class/event-tick.md), [Event On Actor Destroyed](class/event-on-actor-destroyed.md) (called **Event Destroyed** on components) |
+| **Actor**, **ActorComponent** | [Event Begin Play](class/event-begin-play.md), [Event Tick](class/event-tick.md), [Event Physics Tick](class/event-physics-tick.md), [Event On Actor Destroyed](class/event-on-actor-destroyed.md) (called **Event Destroyed** on components) |
 | **SceneLayerActor** | The Actor events, [Event On Scalability Changed](class/event-on-scalability-changed.md), [Event On Scene Layer Actor Switched To](class/event-on-scene-layer-actor-switched-to.md), [Event On Scene Layer Actor Switched From](class/event-on-scene-layer-actor-switched-from.md) |
 | **GameInstance**, **GameSubsystem** | [Event On Init](class/event-on-init.md), Tick, [Event On End](class/event-on-end.md), [Event On Game Loaded](class/event-on-game-loaded.md), Scalability Changed, [Event On First Scene Loaded](class/event-on-first-scene-loaded.md), [Event On Scene Start Loading](class/event-on-scene-start-loading.md), [Event On Scene Finish Loading](class/event-on-scene-finish-loading.md), [Event On Scene Exit](class/event-on-scene-exit.md) |
 | **SceneSubsystem** | On Init, Tick, On End, [Event On Scene Loaded](class/event-on-scene-loaded.md), [Event On Streamed Scene Loaded](class/event-on-streamed-scene-loaded.md), [Event On Streamed Scene Unloaded](class/event-on-streamed-scene-unloaded.md), [Event On Scene Layer Added](class/event-on-scene-layer-added.md), [Event On Scene Layer Removed](class/event-on-scene-layer-removed.md), [Event On Scene Actor Spawned](class/event-on-scene-actor-spawned.md), [Event On Scene Actor Destroyed](class/event-on-scene-actor-destroyed.md) |
@@ -32,7 +32,7 @@ Copying an event never breaks this rule; see [Copy and duplicate events](#copy-a
 | **RichText2DAppearMode** | [Event On Letter Appear](class/event-on-letter-appear.md) |
 | **RichText2DLetterEffect** | [Event On Update Letters](class/event-on-update-letters.md) |
 
-A [Scene Script](scene-scripts.md) has Begin Play, Tick and Destroyed; a Scene Layer Script also has Scalability Changed.
+A [Scene Script](scene-scripts.md) has Begin Play, Tick, Physics Tick and Destroyed; a Scene Layer Script also has Scalability Changed.
 
 When the Game Instance and subsystem events fire is described in [Game Instance and Subsystems](game-instance.md). Input events such as [Event Input Action](class/event-input-action.md) come from **Add Node**; see [Input](../input/index.md).
 
@@ -80,5 +80,5 @@ For actor classes, **Actor Defaults** in the **Inspector** controls which events
 ## Notes
 
 - **Event Tick** runs once per frame and passes **Delta Seconds**, the time since the previous tick, which varies with the frame rate.
-- If an event is still waiting on a latent node such as [Delay](class/delay.md), new runs of that event on the same object are skipped until it finishes. This keeps **Event Tick** from piling up.
+- A run waiting on a latent node such as [Delay](class/delay.md) does not stop the event from running again: each run goes on by itself, so a Delay in **Event Tick** starts a new wait every frame. To start one wait over instead, use [Retriggerable Delay](class/retriggerable-delay.md).
 - Collision events need a [Collider](../components/collider.md); see [Collision](../physics/collision.md).
