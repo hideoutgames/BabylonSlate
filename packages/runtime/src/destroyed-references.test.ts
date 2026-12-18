@@ -209,3 +209,84 @@ describe("an ordinary scene change", () => {
     } finally { runtime.stop(); }
   });
 });
+
+/**
+ * A Lamp's Event On Actor Destroyed: Is Valid (Self), Get Actor Name, its Note variable, Has Component (Light), then
+ * Destroy Actor on itself again and a Delay before one last log. A Hero destroys the Lamp in its Begin Play.
+ */
+const lamp = compileClassScript({
+  registry,
+  classId: "Lamp",
+  variables: [{ name: "Note", type: "string", defaultValue: "still lit" }],
+  graph: {
+    id: "event-graph",
+    kind: "event",
+    nodes: [
+      graphNode(registry, "end", "flow.event.destroyed"),
+      graphNode(registry, "self", "actor.getSelf"),
+      graphNode(registry, "valid", "actor.isValid"),
+      graphNode(registry, "branch", "flow.branch"),
+      log("yes", "self valid"),
+      log("no", "self not valid"),
+      graphNode(registry, "name", "actor.getName"),
+      graphNode(registry, "nameLog", "debug.log", { category: "Name" }),
+      graphNode(registry, "note", "variables.get", { variableName: "Note", typeId: "string", implicitSelf: true }),
+      graphNode(registry, "noteLog", "debug.log", { category: "Note" }),
+      graphNode(registry, "has", "component.has", { "default:classId": "LightComponent" }),
+      graphNode(registry, "hasLog", "debug.log", { category: "Light" }),
+      graphNode(registry, "again", "actor.destroy"),
+      graphNode(registry, "delay", "timers.delay", { "default:duration": 0.05 }),
+      log("late", "after delay"),
+    ],
+    edges: [
+      wire("end", "execOut", "branch", "execIn"),
+      wire("self", "out", "valid", "target"),
+      wire("valid", "out", "branch", "condition"),
+      wire("branch", "true", "yes", "execIn"),
+      wire("branch", "false", "no", "execIn"),
+      wire("yes", "execOut", "nameLog", "execIn"),
+      wire("no", "execOut", "nameLog", "execIn"),
+      wire("name", "out", "nameLog", "message"),
+      wire("nameLog", "execOut", "noteLog", "execIn"),
+      wire("note", "value", "noteLog", "message"),
+      wire("noteLog", "execOut", "hasLog", "execIn"),
+      wire("has", "out", "hasLog", "message"),
+      wire("hasLog", "execOut", "again", "execIn"),
+      wire("again", "execOut", "delay", "execIn"),
+      wire("delay", "execOut", "late", "execIn"),
+    ],
+  },
+});
+const lampDestroyer = compileClassScript({
+  registry,
+  classId: "Hero",
+  graph: {
+    id: "event-graph",
+    kind: "event",
+    nodes: [
+      graphNode(registry, "begin", "flow.event.beginPlay"),
+      graphNode(registry, "find", "actor.getOfClass", { "default:classId": "Lamp" }),
+      graphNode(registry, "destroy", "actor.destroy"),
+    ],
+    edges: [wire("begin", "execOut", "destroy", "execIn"), wire("find", "out", "destroy", "target")],
+  },
+});
+
+describe("an actor inside its own Event On Actor Destroyed", () => {
+  it("is valid and readable there, destroying it again does nothing, and a Delay started there never resumes", async () => {
+    scenario = await startGraphScenario({
+      scripts: [lampDestroyer, lamp],
+      actors: [
+        createActor("hero-1", "Hero", { classId: "Hero" }),
+        createActor("lamp-1", "Desk Lamp", { classId: "Lamp", components: [{ id: "bulb", classId: "LightComponent", properties: {} }] }),
+      ],
+    });
+    await scenario.tick(10);
+    expect(scenario.runtime.getWorld().findActor("lamp-1")).toBeUndefined();
+    expect(scenario.logs("Scenario")).toEqual(["self valid"]);
+    expect(scenario.logs("Name")).toEqual(["Desk Lamp"]);
+    expect(scenario.logs("Note")).toEqual(["still lit"]);
+    expect(scenario.logs("Light")).toEqual(["true"]);
+    expect(scenario.diagnostics()).toEqual([]);
+  });
+});
