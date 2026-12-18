@@ -14,6 +14,7 @@ import {
   ENGINE_HIT_RESULT_STRUCT_ID,
   ENGINE_TOUCH_PHASE_ENUM_ID,
   ENGINE_TOUCH_STRUCT_ID,
+  ENGINE_INPUT_MODE_ENUM_ID,
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
 import { inputBindingNodes } from "./input-bindings";
@@ -25,6 +26,7 @@ const HIT_RESULT = structRef(ENGINE_HIT_RESULT_STRUCT_ID);
 const COLLISION_CHANNEL = enumRef(ENGINE_COLLISION_CHANNEL_ENUM_ID);
 const TOUCH = structRef(ENGINE_TOUCH_STRUCT_ID);
 const TOUCH_PHASE = enumRef(ENGINE_TOUCH_PHASE_ENUM_ID);
+const INPUT_MODE = enumRef(ENGINE_INPUT_MODE_ENUM_ID);
 
 /** Event On Touch Began / Moved / Ended: compiled as one gated run per matching touch record this tick. */
 function touchEventPins(extra: ReturnType<typeof pin>[] = []) {
@@ -396,6 +398,29 @@ export const inputNodes: NodeDefinition[] = [
         `ctx.projectCursorToScene(${ctx.input("channel")}, { drawDebug: ${ctx.input("drawDebug")}, duration: ${ctx.input("duration")} })`,
       );
     },
+  },
+  {
+    id: "input.setInputMode",
+    title: "Set Input Mode",
+    category: "input",
+    searchAliases: ["ui only", "game only", "game and ui", "block input", "pause menu", "input focus"],
+    pins: () => [
+      pin("execIn", "exec", "in", EXEC),
+      pin("execOut", "then", "out", EXEC),
+      pin("mode", "Mode", "in", INPUT_MODE, "data", true, "Scene & Layers"),
+    ],
+    codegen: (ctx) => {
+      ctx.emit(`ctx.setInputMode(${ctx.input("mode")});`);
+    },
+  },
+  {
+    id: "input.getInputMode",
+    title: "Get Input Mode",
+    category: "input",
+    searchAliases: ["ui only", "game only", "input focus"],
+    pure: true,
+    pins: () => [pin("mode", "Mode", "out", INPUT_MODE)],
+    codegen: () => ({ mode: "ctx.getInputMode()" }),
   },
   {
     id: "input.showCursor",

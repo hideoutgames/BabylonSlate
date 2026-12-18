@@ -371,43 +371,35 @@ describe("SceneLayerCompositor", () => {
     expect([bounds.minX, bounds.maxX, bounds.minY, bounds.maxY].map((value) => Number(value.toFixed(6)))).toEqual([-0.5, 0.5, -0.5, 0.5]);
   });
 
-  it("sorts overlay draw order by zOrder and stable layer id on ties", () => {
+  it("draws a higher Z-Order above, and at an equal Z-Order the layer created later on top, whatever their ids", () => {
     const { compositor } = world();
-    compositor.create({
-      type: "sceneLayerCreate",
-      layerId: "b",
-      assetGuid: "hud",
-      zOrder: 1,
-      ownerSceneGuid: null,
-      canvas: layerCanvas(32, 18),
-    });
-    compositor.create({
-      type: "sceneLayerCreate",
-      layerId: "a",
-      assetGuid: "hud",
-      zOrder: 1,
-      ownerSceneGuid: null,
-      canvas: layerCanvas(32, 18),
-    });
-    compositor.create({
-      type: "sceneLayerCreate",
-      layerId: "front",
-      assetGuid: "hud",
-      zOrder: 4,
-      ownerSceneGuid: null,
-      canvas: layerCanvas(32, 18),
-    });
-    expect(compositor.sortedLayers().map((layer) => layer.layerId)).toEqual([
-      "a",
-      "b",
-      "front",
-    ]);
-    // Set Scene Layer Z-Order (`sceneLayerZOrder`) re-sorts the layers; ties still fall back to the layer id.
-    compositor.setZOrder("b", 9);
-    expect(compositor.sortedLayers().map((layer) => layer.layerId)).toEqual(["a", "front", "b"]);
+    const create = (layerId: string, zOrder: number) =>
+      compositor.create({ type: "sceneLayerCreate", layerId, assetGuid: "hud", zOrder, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    // Runtime ids count up, so "rt-10" sorts before "rt-9" as text but was created after it.
+    create("rt-9", 1);
+    create("rt-10", 1);
+    create("front", 4);
+    expect(compositor.sortedLayers().map((layer) => layer.layerId)).toEqual(["rt-9", "rt-10", "front"]);
+    // Set Scene Layer Z-Order (`sceneLayerZOrder`) re-sorts the layers; ties still go by creation, not by the last move.
+    compositor.setZOrder("rt-9", 9);
+    expect(compositor.sortedLayers().map((layer) => layer.layerId)).toEqual(["rt-10", "front", "rt-9"]);
     compositor.setZOrder("front", -3);
-    compositor.setZOrder("a", 9);
-    expect(compositor.sortedLayers().map((layer) => [layer.layerId, layer.zOrder])).toEqual([["front", -3], ["a", 9], ["b", 9]]);
+    compositor.setZOrder("rt-10", 9);
+    expect(compositor.sortedLayers().map((layer) => [layer.layerId, layer.zOrder])).toEqual([["front", -3], ["rt-9", 9], ["rt-10", 9]]);
+  });
+
+  it("gives a tap to the layer created later when two layers at the same Z-Order overlap", () => {
+    const { engine, compositor } = world();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(256);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(256);
+    for (const layerId of ["rt-9", "rt-10"]) {
+      const layer = compositor.create({ type: "sceneLayerCreate", layerId, assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(2, 2) });
+      const button = MeshBuilder.CreatePlane(`${layerId}-button`, { size: 1 }, layer.scene);
+      button.metadata = { overlayActorGuid: `${layerId}:button`, overlayHitTest: "block", overlayHasButton: true };
+      button.computeWorldMatrix(true);
+    }
+    // Hits come top layer first; the pointer walk stops at the first Block hit, the newer layer's button.
+    expect(compositor.pickHits(128, 128).map((hit) => hit.layerId)).toEqual(["rt-10", "rt-9"]);
   });
 
   it("maps spawned slots onto the overlay scene and drops them on remove", () => {

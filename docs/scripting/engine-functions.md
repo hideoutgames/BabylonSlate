@@ -332,6 +332,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`getDeviceMotion`](class/get-device-motion.md)`()` | `{ available: Bool, tilt: Vector2, acceleration: Vector3, rotationRate: Vector3 }` | Returns how the phone or tablet is tilted, moving and turning. |
 | [`calibrateTilt`](class/calibrate-tilt.md)`()` | `void` | Makes the device's current pose the zero point for tilt. |
 | [`projectCursorToScene`](class/project-cursor-to-scene.md)`(channel?: CollisionChannel, drawDebug?: Bool, duration?: Float)` | `{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }` | Casts a ray from the active camera through the cursor and returns what it hits. |
+| [`setInputMode`](class/set-input-mode.md)`(mode?: InputMode)` | `void` | Chooses whether the game, its Scene Layers or both receive pointer, key, touch and gamepad input. |
+| [`getInputMode`](class/get-input-mode.md)`()` | `InputMode` | Returns whether the game, its Scene Layers or both receive input. |
 | [`showCursor`](class/show-cursor.md)`()` | `void` | Shows the mouse pointer over the game view. On touch, it draws a ring at the last touch point instead. |
 | [`hideCursor`](class/hide-cursor.md)`()` | `void` | Hides the mouse pointer over the game view, and on touch the ring at the last touch point. |
 | `bindAction(action: String \| InputType, handlers: any)` | `() => void` | Runs started, held and released on this object as Event Input Action does; returns the function that unbinds them. In graphs: [Event Input Action](class/event-input-action.md). |

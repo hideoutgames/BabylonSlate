@@ -120,6 +120,8 @@ function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
   };
 }
 
+const names = (events: readonly OverlayPointerDispatch[]) => events.map((event) => `${event.actorGuid}:${event.event}`);
+
 describe("createPlayGameInput", () => {
   it("gives a focused 2D control every key in the exported player, but Escape only to close something in editor Play", () => {
     const exported = fixture();
@@ -172,6 +174,88 @@ describe("createPlayGameInput", () => {
     expect(input.ownsGamePointer(1)).toBe(false);
   });
 
+  it("scrolls a Scroll Box under a left mouse drag only past 8 px, where it cancels the press it started on a child", () => {
+    const { canvas, input, overlayEvents, scrolls } = fixture();
+    const mouse = (type: string, x: number, y: number, button = 0) =>
+      canvas.emit(type, { pointerId: 1, clientX: x, clientY: y, pointerType: "mouse", button, buttons: type === "pointerup" ? 0 : button === 2 ? 2 : 1 });
+    // Under the threshold the press stays the button's: it clicks, and nothing scrolls.
+    mouse("pointerdown", 80, 50);
+    mouse("pointermove", 80, 44);
+    expect(input.ownsGamePointer(1)).toBe(false);
+    mouse("pointerup", 80, 44);
+    expect(names(overlayEvents)).toEqual(["button:onMouseEnter", "button:onPressStart", "button:onPressEnd", "button:onClick"]);
+    expect(scrolls).toEqual([]);
+    // Past it the drag scrolls and owns the pointer, the button's press ends with no Click.
+    overlayEvents.length = 0;
+    mouse("pointerdown", 80, 50);
+    mouse("pointermove", 80, 40);
+    expect(input.ownsGamePointer(1)).toBe(true);
+    expect(scrolls).toHaveLength(1);
+    mouse("pointerup", 80, 40);
+    expect(names(overlayEvents)).toEqual(["button:onPressStart", "button:onPressEnd"]);
+    expect(input.ownsGamePointer(1)).toBe(false);
+    // Another mouse button never drags a Scroll Box.
+    mouse("pointerdown", 80, 50, 2);
+    mouse("pointermove", 80, 30, 2);
+    expect(scrolls).toHaveLength(1);
+    expect(input.ownsGamePointer(1)).toBe(false);
+  });
+
+  it("in Scene Only lets go of what Scene Layers held and gives them no pointer, wheel or key, leaving the game's pointer and the editor's Escape alone", () => {
+    const { canvas, document, captured, joysticks, uiControls, overlayEvents, dispatched, scrolls, input, pointer } = fixture({ hostOwnsEscape: true });
+    const exitPointerLock = vi.fn();
+    Object.assign(document, { pointerLockElement: canvas, exitPointerLock });
+    pointer("pointerdown", 1, 10);
+    pointer("pointerdown", 2, 80);
+    expect(input.ownsGamePointer(1)).toBe(true);
+    overlayEvents.length = 0;
+    input.setInputMode("sceneOnly");
+    // The stick and the button let go as a cancel: Press End, no Click.
+    expect(joysticks.reset).toHaveBeenCalledTimes(1);
+    expect(uiControls.reset).toHaveBeenCalledTimes(1);
+    expect(names(overlayEvents)).toEqual(["button:onPressEnd", "button:onMouseLeave"]);
+    expect(input.ownsGamePointer(1)).toBe(false);
+    // Pointers still press, capture and reach the game, but no Scene Layer: no press, scroll, wheel or key.
+    overlayEvents.length = 0;
+    dispatched.length = 0;
+    pointer("pointerdown", 3, 80);
+    pointer("pointermove", 3, 80, 20);
+    pointer("pointerup", 3, 80, 20);
+    canvas.emit("wheel", { clientX: 80, clientY: 50, deltaY: 40, deltaMode: 0 });
+    let escapePrevented = false;
+    canvas.emit("keydown", { key: "Escape", code: "Escape", preventDefault: () => { escapePrevented = true; } });
+    canvas.emit("keydown", { key: "Enter", code: "Enter" });
+    expect([dispatched, overlayEvents, scrolls]).toEqual([[], [], []]);
+    expect(uiControls.keyDown).not.toHaveBeenCalled();
+    expect(escapePrevented).toBe(false);
+    expect(captured.has(2)).toBe(true);
+    expect(exitPointerLock).not.toHaveBeenCalled();
+    // Back in Scene & Layers, a press reaches the button again.
+    input.setInputMode("sceneAndLayers");
+    pointer("pointerdown", 4, 80);
+    expect(names(overlayEvents)).toEqual(["button:onMouseEnter", "button:onPressStart"]);
+  });
+
+  it("keeps a pointer and a key held when Scene Only ends away from Scene Layers until they are released", () => {
+    const { canvas, uiControls, dispatched, input, pointer } = fixture();
+    input.setInputMode("sceneOnly");
+    pointer("pointerdown", 5, 80);
+    canvas.emit("keydown", { key: "Enter", code: "Enter" });
+    input.setInputMode("sceneAndLayers");
+    // The finger that went down during Scene Only moves and lifts over a button: no hover, press or click.
+    pointer("pointermove", 5, 82);
+    pointer("pointerup", 5, 82);
+    canvas.emit("keydown", { key: "Enter", code: "Enter", repeat: true });
+    expect(dispatched).toEqual([]);
+    expect(uiControls.keyDown).not.toHaveBeenCalled();
+    // Fresh presses reach them again.
+    pointer("pointerdown", 6, 80);
+    canvas.emit("keyup", { key: "Enter", code: "Enter" });
+    canvas.emit("keydown", { key: "Enter", code: "Enter" });
+    expect(dispatched).toEqual(["down"]);
+    expect(uiControls.keyDown).toHaveBeenCalledTimes(1);
+  });
+
   it("releases the sticks, and their fingers, when a 2D Text Input's editor takes focus", () => {
     const { canvas, joysticks, uiControls, released, dispatched, input, pointer, editor } = fixture();
     pointer("pointerdown", 1, 10);
@@ -207,8 +291,6 @@ describe("createPlayGameInput", () => {
     input.detach();
     expect(canvas.listenerCount() + view.listenerCount() + document.listenerCount()).toBe(0);
   });
-
-  const names = (events: readonly OverlayPointerDispatch[]) => events.map((event) => `${event.actorGuid}:${event.event}`);
 
   it("keeps two fingers on two 2D Buttons apart: each press, release and Click is its own finger's", () => {
     const { overlayEvents, pointer } = fixture();

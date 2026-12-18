@@ -116,6 +116,7 @@ import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import { RuntimeVoices } from "./runtime-voices";
 import { GamePauseVoices } from "./runtime-game-pause";
+import { RuntimeInputMode } from "./runtime-input-mode";
 import { FrameRateMeter } from "./frame-rate";
 import { RuntimeGlobalParameters } from "./runtime-global-parameters";
 import { RuntimeParticles } from "./runtime-particles";
@@ -243,6 +244,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   timeDilation = 1;
   gamePaused = false;
   readonly gamePauseVoices = new GamePauseVoices();
+  readonly inputMode = new RuntimeInputMode();
   gameTimeSeconds = 0;
   realTimeSeconds = 0;
   physicsStepSeconds = 0;
@@ -705,6 +707,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   applySceneLayerScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
+    // Scene Only: Scene Layers take no input, even what the host sent before it heard of the mode.
+    if (!this.inputMode.layersTakeInput()) return;
     this.overlay.applyScroll(layerId, actorId, componentId, deltaX, deltaY);
   }
 
@@ -749,6 +753,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   applySceneLayerFocusNavigate(reverse: boolean): void {
+    if (!this.inputMode.layersTakeInput()) return;
     this.overlay.focusNavigate(reverse);
   }
 
@@ -775,12 +780,14 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   applySceneLayerControl(message: Extract<ControlMessage, { type: "sceneLayerControl" }>): void {
+    if (!this.inputMode.layersTakeInput()) return;
     this.overlay.control(message);
   }
 
   applySceneLayerPointer(
     message: Extract<ControlMessage, { type: "sceneLayerPointer" }>,
   ): void {
+    if (!this.inputMode.layersTakeInput()) return;
     this.overlay.pointer(message);
   }
 

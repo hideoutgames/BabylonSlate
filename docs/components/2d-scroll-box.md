@@ -27,8 +27,8 @@ Add the content as child actors or child components of the box. It stacks them a
 ## Notes
 
 - Scene Layers only.
-- Players scroll with the mouse wheel (hold <kbd>Shift</kbd> to scroll sideways) or by dragging with touch or pen.
-- A touch or pen drag that starts scrolling cancels the button press underneath it: On Press End fires and On Click does not.
+- Players scroll with the mouse wheel (hold <kbd>Shift</kbd> to scroll sideways) or by dragging with touch, pen or the left mouse button.
+- A drag starts scrolling once it has moved 8 pixels. A shorter press still clicks the button underneath it; a drag that starts scrolling cancels that press: On Press End fires and On Click does not.
 - Clipping applies to drawing and to clicks. Hidden or disabled boxes do not scroll.
 - Keyboard and gamepad focus scrolls an offscreen target into view.
 - Animate the offset with [Tween Scroll Offset](../scripting/class/tween-scroll-offset.md), or resize the window with [Tween Layout Size](../scripting/class/tween-layout-size.md).

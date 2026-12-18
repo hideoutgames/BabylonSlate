@@ -88,6 +88,29 @@ describe("Movement Vector 2D", () => {
     } finally { runtime.stop(); }
   });
 
+  it("reads centred in Scene Only, whatever the renderer last sent, and the stick again once controls take input", async () => {
+    const modes: CompiledScript = {
+      ...reader,
+      source: `${reader.source}
+      export function sceneOnly(ctx) { ctx.setInputMode("Scene Only"); }
+      export function both(ctx) { ctx.setInputMode("Scene & Layers"); }`,
+      entryPoints: [...reader.entryPoints, { name: "sceneOnly", event: "SceneOnly", isAsync: false }, { name: "both", event: "Both", isAsync: false }],
+    };
+    const { runtime, actor, push, vector } = await joystickRuntime({}, modes);
+    try {
+      push(0.8, -0.2);
+      expect(vector()).toEqual({ x: 0.8, y: -0.2 });
+      runtime.invokeScriptEvent("StickReader", "SceneOnly", actor);
+      runtime.tick();
+      expect(vector()).toEqual({ x: 0, y: 0 });
+      push(0.6, 0.6);
+      expect(vector()).toEqual({ x: 0, y: 0 });
+      runtime.invokeScriptEvent("StickReader", "Both", actor);
+      push(0.6, 0.6);
+      expect(vector()).toEqual({ x: 0.6, y: 0.6 });
+    } finally { runtime.stop(); }
+  });
+
   it("reads its own Horizontal and Vertical Axis and stays inside the unit circle", async () => {
     const { runtime, push, vector } = await joystickRuntime({ horizontalControl: "dpad-x", verticalControl: "dpad-y" });
     try {
