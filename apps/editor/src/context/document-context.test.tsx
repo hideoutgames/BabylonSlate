@@ -627,8 +627,11 @@ describe("DocumentProvider actions and route", () => {
     act(() => actions.closeDocument(documentId(goneRef)));
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     const scene = openScene(MAIN_SCENE_ID);
-    // An Object Class authors no components; the Basic 2D starter's Class authored its Sprite.
-    const sidekick = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Sidekick", parentClass: "Object" }));
+    // An Actor Class created under a parent Class whose lineage authored components authors none of its own, as New
+    // Asset does; reparenting keeps a Class's kind, so Sidekick is an Actor Class like Gone.
+    await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Base", parentClass: "Actor" }));
+    const sidekick = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Sidekick", parentClass: "Base",
+      parentGraphs: { Base: { nodes: [], edges: [], components: [] } } }));
     act(() => actions.noteAssetsCreated());
     const mainClassId = classIdForGraphPath(sidekick.path);
     // The instance also has a component of its own, which no Class sync touches.

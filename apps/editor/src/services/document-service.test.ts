@@ -287,24 +287,26 @@ describe("DocumentService", () => {
     expect(service.getDocument(id)?.dirty).toBe(true);
   });
 
-  it("writes a renamed asset's new name into its payload, keeps unsaved edits unsaved, and titles the tab from the moved path", async () => {
+  it("titles a tab by the asset's display name, not its file, and follows a rename into the tab and the payload", async () => {
     const service = new DocumentService();
-    const saved = { name: "Shiny", roughness: 0.5 };
-    const project = createMockProjectService({ loadDocument: vi.fn(async () => structuredClone(saved)) });
-    const path = "assets/Shiny.material.hasset";
-    const id = await service.openDocument(project, { kind: "material", path, label: "Shiny Material" });
+    const saved = { name: "Shiny Paint", roughness: 0.5 };
+    const path = "assets/Shiny_Paint.material.hasset";
+    const project = {
+      ...createMockProjectService({ loadDocument: vi.fn(async () => structuredClone(saved)) }),
+      registry: { getByPath: (at: string) => (at === path ? { rootId: "project", header: { name: "Shiny Paint" } } : undefined) },
+    } as unknown as ProjectService;
+    const id = await service.openDocument(project, { kind: "material", path, label: "Shiny_Paint" });
+    expect(service.getDocument(id)?.ref.label).toBe("Shiny Paint");
 
-    // The payload follows the rename; the tab is titled by the file, which has not moved yet.
-    service.applyAssetRename(id, "Glossy");
-    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy", roughness: 0.5 }, ref: { label: "Shiny" } });
+    service.applyAssetRename(id, "Glossy Paint");
+    expect(service.getDocument(id)).toMatchObject({ dirty: false, content: { name: "Glossy Paint", roughness: 0.5 }, ref: { label: "Glossy Paint" } });
     const content = service.getDocument(id)!.content as Record<string, unknown>;
     service.updateAssetDocument(id, { ...content, roughness: 0.9 });
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Shiny" } });
+    expect(service.getDocument(id)).toMatchObject({ dirty: true, ref: { label: "Glossy Paint" } });
 
-    service.applyAssetRename(id, "Matte");
-    expect(service.getDocument(id)).toMatchObject({ dirty: true, content: { name: "Matte", roughness: 0.9 }, ref: { label: "Shiny" } });
-    const moved = service.repathDocument("material", path, "assets/Matte.material.hasset")!;
-    expect(service.getDocument(moved.newId)?.ref.label).toBe("Matte");
+    // The file follows by the file-name rule; moving it keeps the shown name.
+    const moved = service.repathDocument("material", path, "assets/Glossy_Paint.material.hasset")!;
+    expect(service.getDocument(moved.newId)).toMatchObject({ dirty: true, content: { name: "Glossy Paint", roughness: 0.9 }, ref: { label: "Glossy Paint" } });
   });
 
   it("leaves scenes and payloads without a name alone when an asset is renamed", async () => {

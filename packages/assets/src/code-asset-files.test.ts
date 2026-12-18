@@ -152,15 +152,15 @@ describe("registry: a Code asset's .ts travels with it", () => {
     expect(await text(disk, "assets/Moved/Walker.ts")).toBe(SOURCE);
 
     const copy = await registry.duplicateAsset("mover", "project", "Moved");
-    expect(copy.path).toBe("assets/Moved/Walker_1.code.hasset");
+    expect(copy.path).toBe("assets/Moved/Walker_2.code.hasset");
     expect(copy.header.guid).not.toBe("mover");
-    expect(await text(disk, "assets/Moved/Walker_1.ts")).toBe(SOURCE);
+    expect(await text(disk, "assets/Moved/Walker_2.ts")).toBe(SOURCE);
 
     await registry.deleteAsset("mover");
     expect(await disk.exists("assets/Moved/Walker.code.hasset")).toBe(false);
     expect(await disk.exists("assets/Moved/Walker.ts")).toBe(false);
-    expect(await disk.exists("assets/Moved/Walker_1.ts")).toBe(true);
-    expect([...registry.sourceFilePaths()]).toEqual(["assets/Moved/Walker_1.ts"]);
+    expect(await disk.exists("assets/Moved/Walker_2.ts")).toBe(true);
+    expect([...registry.sourceFilePaths()]).toEqual(["assets/Moved/Walker_2.ts"]);
   });
 
   it("keeps an unsaved asset's .ts unsaved through rename and move, and drops it on delete", async () => {
@@ -202,7 +202,10 @@ describe("registry: a Code asset's .ts travels with it", () => {
     expect(await text(disk, "assets/Code/Mover.ts")).toBe("// a helper the user keeps here\n");
 
     await registry.createAsset("project", "Code/Walker.code.hasset", codeResult("walker", "Walker"));
-    await expect(registry.renameAsset("walker", "Mover")).rejects.toThrow("Target path already exists: assets/Code/Mover.ts");
+    // Rename names the file by the file-name rule, which numbers past the stray `.ts`.
+    const renamed = await registry.renameAsset("walker", "Mover");
+    expect([renamed.path, renamed.header.name]).toEqual(["assets/Code/Mover_2.code.hasset", "Mover"]);
+    expect(await text(disk, "assets/Code/Mover.ts")).toBe("// a helper the user keeps here\n");
   });
 
   it("imports a .code.hasset with the .ts beside it in the batch", async () => {

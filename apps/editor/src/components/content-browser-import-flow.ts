@@ -1,3 +1,4 @@
+import { safeFolderName } from "@haptic/core";
 import { useCallback, useRef, useState } from "react";
 import { useExecuteScriptReview } from "./execute-script-import-dialog";
 import type { ExecuteScriptAsset } from "@haptic/core";
@@ -366,7 +367,8 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
                 try {
                   const created = await assetRegistry.importFile(
                     selectedRoot.rootId,
-                    joinFolder(selectedRoot.relative, path.slice(0, Math.max(0, slash))),
+                    // Folders inside a ZIP are named by the file-name rule folders follow.
+                    joinFolder(selectedRoot.relative, path.slice(0, Math.max(0, slash)).split("/").filter(Boolean).map(safeFolderName).join("/")),
                     path.slice(slash + 1),
                     file.bytes,
                     {

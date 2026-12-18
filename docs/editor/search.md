@@ -17,9 +17,9 @@ Results are grouped:
 | Group | What matches | Choosing a result |
 | --- | --- | --- |
 | Assets | Asset names, types (such as `material instance`) and paths; each result shows its type and path | Opens the asset, or selects it in the Content Browser if it has no editor. |
-| Actors | Actor names and classes in every scene | Opens the scene and selects the actor. |
-| Components | Components on actors, and their short text settings | Opens the scene and selects the actor. |
-| Graph Nodes | Node titles in Class graphs | Opens the Class and focuses the node. |
+| Actors | Actor names and classes in every scene and Scene Layer | Opens the scene or Scene Layer and selects the actor. |
+| Components | Components on actors, and their short text settings | Opens the scene or Scene Layer and selects the actor. |
+| Graph Nodes | Node titles in a Class's Event Graph and functions | Opens the Class, and the function the node is in, and focuses the node. |
 | Classes | Your Classes and the engine's built-in classes | Opens your Class. Built-in classes are listed for reference. |
 | Variables | Get and Set nodes for a variable | Opens the graph at that node. |
 

@@ -48,10 +48,6 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`sortArray`](class/sort-array.md)`(array: any[], descending?: Bool)` | `any[]` | Returns a copy of an array in ascending or descending order. |
-| [`addUniqueArrayItem`](class/add-unique-array-item.md)`(array: any[], item: any)` | `{ out: any[], index: Int }` | Adds an item to a copy of an array unless it is already there. |
-| [`swapArrayItems`](class/swap-array-items.md)`(array: any[], firstIndex: Int, secondIndex?: Int)` | `{ out: any[], success: Bool }` | Returns a copy of an array with two items swapped. |
-| [`resizeArray`](class/resize-array.md)`(array: any[], size: Int)` | `any[]` | Returns a copy of an array cut or extended to a size. |
 | [`maxOfFloatArray`](class/max-of-float-array.md)`(array: Float[])` | `{ index: Int, value: Float }` | Returns the largest number in an array and its index. |
 | [`minOfFloatArray`](class/min-of-float-array.md)`(array: Float[])` | `{ index: Int, value: Float }` | Returns the smallest number in an array and its index. |
 | [`maxOfIntArray`](class/max-of-int-array.md)`(array: Int[])` | `{ index: Int, value: Int }` | Returns the largest integer in an array and its index. |
@@ -63,14 +59,6 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`isValidArrayIndex`](class/is-valid-array-index.md)`(array: any[], index: Int)` | `Bool` | Returns true when an index points at an item in an array. |
 | [`hasArrayItem`](class/has-array-item.md)`(array: any[], item: any)` | `Bool` | Returns true when an array holds an item equal to the given item. |
 | [`findArrayItem`](class/find-array-item.md)`(array: any[], item: any)` | `Int` | Returns the index of the first item equal to the given item. |
-| [`appendArrayItem`](class/append-array-item.md)`(array: any[], item: any)` | `any[]` | Returns a copy of an array with one item added to the end. |
-| [`appendArray`](class/append-array.md)`(array: any[], other: any[])` | `any[]` | Returns a copy of an array with the items of a second array added to the end. |
-| [`setArrayItem`](class/set-array-item.md)`(array: any[], index: Int, item: any)` | `{ out: any[], success: Bool }` | Returns a copy of an array with the item at an index replaced. |
-| [`insertArrayItem`](class/insert-array-item.md)`(array: any[], index: Int, item: any)` | `{ out: any[], success: Bool }` | Returns a copy of an array with an item inserted at an index. |
-| [`removeArrayItemAt`](class/remove-array-item-at.md)`(array: any[], index: Int)` | `{ out: any[], success: Bool }` | Returns a copy of an array with the item at an index removed. |
-| [`removeArrayItem`](class/remove-array-item.md)`(array: any[], item: any)` | `{ out: any[], success: Bool }` | Returns a copy of an array with the first matching item removed. |
-| [`clearArray`](class/clear-array.md)`(array: any[])` | `any[]` | Returns an empty array, leaving the input array unchanged. |
-| [`reverseArray`](class/reverse-array.md)`(array: any[])` | `any[]` | Returns a copy of an array with its items in reverse order. |
 | [`sliceArray`](class/slice-array.md)`(array: any[], start: Int, end: Int)` | `any[]` | Returns a new array holding the items from a start index up to an end index. |
 | [`getFirstArrayItem`](class/get-first-array-item.md)`(array: any[])` | `any` | Returns the first item of an array. |
 | [`getLastArrayItem`](class/get-last-array-item.md)`(array: any[])` | `any` | Returns the last item of an array. |
@@ -382,12 +370,9 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`getMapValue`](class/get-map-value.md)`(map: Map<any, any>, key: any)` | `{ value: any, found: Bool }` | Returns the value stored for a key, and whether the key exists. |
-| [`setMapValue`](class/set-map-value.md)`(map: Map<any, any>, key: any, value: any)` | `Map<any, any>` | Returns a copy of a map with a key set to a value. |
 | [`hasMapKey`](class/has-map-key.md)`(map: Map<any, any>, key: any)` | `Bool` | Returns true when a map contains a key. |
-| [`removeMapKey`](class/remove-map-key.md)`(map: Map<any, any>, key: any)` | `{ out: Map<any, any>, removed: Bool }` | Returns a copy of a map without the given key. |
 | [`getMapSize`](class/get-map-size.md)`(map: Map<any, any>)` | `Int` | Returns how many key and value pairs a map holds. |
 | [`isMapEmpty`](class/is-map-empty.md)`(map: Map<any, any>)` | `Bool` | Returns true when a map has no entries. |
-| [`clearMap`](class/clear-map.md)`(map: Map<any, any>)` | `Map<any, any>` | Returns an empty map, leaving the input map unchanged. |
 | [`getMapKeys`](class/get-map-keys.md)`(map: Map<any, any>)` | `any[]` | Returns all keys of a map as an array. |
 | [`getMapValues`](class/get-map-values.md)`(map: Map<any, any>)` | `any[]` | Returns all values of a map as an array. |
 | [`breakMap`](class/break-map.md)`(map: Map<any, any>)` | `{ keys: any[], values: any[] }` | Splits a map into an array of keys and an array of values. |
@@ -582,7 +567,6 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`randomBoolWithWeight`](class/random-bool-with-weight.md)`(weight?: Float)` | `Bool` | Returns true with the chance **Weight**. |
 | [`randomUnitVector`](class/random-unit-vector.md)`()` | `Vector3` | Returns a random direction of length 1. |
 | [`randomArrayItem`](class/random-array-item.md)`(array: any[])` | `{ item: any, index: Int }` | Returns a random item of the Array and its index. |
-| [`shuffleArray`](class/shuffle-array.md)`(array: any[])` | `any[]` | Returns the Array's items in a random order. |
 | [`setGlobalRandomizationSeed`](class/set-global-randomization-seed.md)`(seed: Seed)` | `void` | Makes the normal Random nodes continue from **Seed**. |
 | [`getGlobalRandomizationSeed`](class/get-global-randomization-seed.md)`()` | `Seed` | Returns the global seed. |
 | [`getStepCount`](class/get-step-count.md)`(seed: Seed)` | `Int` | Returns how many values have been drawn from **Seed**. |
@@ -824,9 +808,6 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`hasTag`](class/has-tag.md)`(container?: TagContainer, tag?: Tag, exactMatch?: Bool)` | `Bool` | Returns true when a TagContainer holds a Tag, or a child of that Tag. |
 | [`hasAnyTags`](class/has-any-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | Returns true when a TagContainer matches at least one Tag in a second TagContainer. |
 | [`hasAllTags`](class/has-all-tags.md)`(container?: TagContainer, queries?: TagContainer, exactMatch?: Bool)` | `Bool` | Returns true when a TagContainer matches every Tag in a second TagContainer. |
-| [`addTag`](class/add-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Returns a new TagContainer with a Tag added. |
-| [`removeTag`](class/remove-tag.md)`(container?: TagContainer, tag?: Tag)` | `TagContainer` | Returns a new TagContainer without a given Tag. |
-| [`clearTagContainer`](class/clear-tagcontainer.md)`(container?: TagContainer)` | `TagContainer` | Returns a new, empty TagContainer, whatever the input holds. |
 | [`getTagCount`](class/get-tag-count.md)`(container?: TagContainer)` | `Int` | Returns how many Tags a TagContainer holds. |
 | [`isTagContainerEmpty`](class/is-tagcontainer-empty.md)`(container?: TagContainer)` | `Bool` | Returns true when a TagContainer holds no Tags. |
 | [`equalTagContainer`](class/equal-tagcontainer.md)`(a?: TagContainer, b?: TagContainer)` | `Bool` | Returns true when two TagContainers hold exactly the same Tags. |

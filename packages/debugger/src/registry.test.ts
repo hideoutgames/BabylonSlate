@@ -59,7 +59,7 @@ function recordingHost(): ConsoleCommandHost & { calls: string[] } {
       calls.push(`showaudiodebug:${enabled}`);
     },
     dumpActors: () => "actor-dump",
-    inspectActor: (query) => `inspect:${query || "(selection)"}`,
+    inspectActor: (query) => query ? { success: true, output: `inspect:${query}` } : { success: false, output: "inspect:(no name)" },
     pause: () => {
       calls.push("pause");
     },
@@ -408,8 +408,8 @@ describe("createCommandRegistry", () => {
       output: "inspect:Cube",
     });
     expect(registry.execute("inspect", host)).toEqual({
-      success: true,
-      output: "inspect:(selection)",
+      success: false,
+      output: "inspect:(no name)",
     });
     expect(host.calls).toEqual(["shownav:true"]);
   });
@@ -453,7 +453,7 @@ describe("createCommandRegistry", () => {
     const registry = createCommandRegistry();
     expect(registry.execute("framecap nope", recordingHost())).toEqual({
       success: false,
-      output: 'parameter "fps" expects int, got "nope"',
+      output: 'parameter "fps" expects int or reset, got "nope"',
     });
     expect(registry.execute("quality invalid", recordingHost()).success).toBe(false);
     expect(registry.execute("quality shadows budget -1", recordingHost()).success).toBe(false);

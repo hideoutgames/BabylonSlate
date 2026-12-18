@@ -21,6 +21,8 @@ interface ContentBrowserNameDialogProps {
   nameDialog: NameEntry | null;
   setNameDialog: Dispatch<SetStateAction<NameEntry | null>>;
   nameDialogError: string | null;
+  /** The name a folder gets when the file-name rule changes the text. */
+  nameDialogNote?: string | null;
   operationError: string | null;
   busy: boolean;
   confirmNameDialog: () => void;
@@ -31,6 +33,7 @@ export function ContentBrowserNameDialog({
   nameDialog,
   setNameDialog,
   nameDialogError,
+  nameDialogNote = null,
   operationError,
   busy,
   confirmNameDialog,
@@ -84,6 +87,11 @@ export function ContentBrowserNameDialog({
               role="alert"
           >
             {nameDialogError}
+          </p>
+        ) : null}
+        {nameDialogNote ? (
+          <p className="text-sm text-muted-foreground" data-testid="content-browser-name-adjusted" role="status">
+            {nameDialogNote}
           </p>
         ) : null}
         {operationError ? (

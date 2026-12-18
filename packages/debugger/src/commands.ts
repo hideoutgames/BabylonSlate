@@ -172,12 +172,17 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "framecap",
       tier: "core",
       category: "engine",
-      description: "Set frame cap (0 follows the display's refresh rate)",
-      parameters: [{ name: "fps", type: "int", optional: true }],
+      description: "Set frame cap (0 follows the display's refresh rate; reset returns to the session's)",
+      parameters: [{ name: "fps", type: "int", optional: true, keywords: ["reset"] }],
       run(args, host) {
         // 0 is the display's refresh rate; the number stays first so scripts can read it back.
         const show = (fps: number) => `framecap ${fps}${fps > 0 ? "" : " (display refresh rate)"}`;
         if (args.fps === undefined) {
+          return ok(show(host.getFrameCap?.() ?? 0));
+        }
+        if (args.fps === "reset") {
+          if (!host.resetFrameCap) return fail("framecap reset is unavailable here");
+          host.resetFrameCap();
           return ok(show(host.getFrameCap?.() ?? 0));
         }
         const fps = Number(args.fps);
@@ -189,11 +194,17 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "volume",
       tier: "core",
       category: "engine",
-      description: "Set master volume",
-      parameters: [{ name: "volume", type: "float", optional: true }],
+      description: "Set master volume (reset returns to the Audio Mixer's)",
+      parameters: [{ name: "volume", type: "float", optional: true, keywords: ["reset"] }],
       run(args, host) {
+        // The number stays first so scripts can read it back; with none set the Audio Mixer's own applies.
+        const show = (volume: number | null | undefined) => volume === null || volume === undefined ? "volume follows the Audio Mixer" : `volume ${volume}`;
         if (args.volume === undefined) {
-          return ok(`volume ${host.getVolume?.() ?? 1}`);
+          return ok(show(host.getVolume?.()));
+        }
+        if (args.volume === "reset") {
+          host.setVolume(null);
+          return ok(show(null));
         }
         const volume = Number(args.volume);
         if (!(volume >= 0 && volume <= 1)) {
@@ -385,9 +396,7 @@ export function builtinCommands(): RegisteredCommand[] {
       run(args, host) {
         const query =
           typeof args.query === "string" ? args.query : "";
-        return ok(
-          host.inspectActor?.(query) ?? "inspect <name|guid>",
-        );
+        return host.inspectActor?.(query) ?? fail("actor inspection is unavailable");
       },
     },
     {
@@ -447,7 +456,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "step",
       tier: "debug",
       category: "engine",
-      description: "Step one tick",
+      description: "Step one tick and stay paused",
       parameters: [],
       run(_args, host) {
         host.step?.();

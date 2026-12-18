@@ -171,6 +171,7 @@ export const stringNodes: NodeDefinition[] = [
   {
     id: "string.contains",
     title: "Has Substring",
+    searchAliases: ["contains"],
     category: "string",
     pure: true,
     pins: () => [
@@ -297,6 +298,7 @@ export const stringNodes: NodeDefinition[] = [
   {
     id: "string.toUpper",
     title: "To Upper",
+    searchAliases: ["uppercase"],
     category: "string",
     pure: true,
     pins: () => [
@@ -308,6 +310,7 @@ export const stringNodes: NodeDefinition[] = [
   {
     id: "string.parseInt",
     title: "Parse Int",
+    searchAliases: ["to int", "string to int"],
     category: "string",
     pure: true,
     pins: () => [

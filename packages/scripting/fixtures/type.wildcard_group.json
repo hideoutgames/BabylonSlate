@@ -54,18 +54,15 @@
           "kind": "data",
           "direction": "in",
           "type": {
-            "kind": "array",
-            "element": {
-              "kind": "resolvingWildcard"
-            }
+            "kind": "bool"
           }
         }
       ],
       "properties": {}
     },
     {
-      "id": "append",
-      "typeId": "array.append",
+      "id": "contains",
+      "typeId": "array.contains",
       "position": {
         "x": 2400,
         "y": 0
@@ -73,7 +70,7 @@
       "pins": [
         {
           "id": "array",
-          "name": "array",
+          "name": "Array",
           "kind": "data",
           "direction": "in",
           "type": {
@@ -85,7 +82,7 @@
         },
         {
           "id": "item",
-          "name": "item",
+          "name": "Item",
           "kind": "data",
           "direction": "in",
           "type": {
@@ -94,14 +91,11 @@
         },
         {
           "id": "out",
-          "name": "out",
+          "name": "Out",
           "kind": "data",
           "direction": "out",
           "type": {
-            "kind": "array",
-            "element": {
-              "kind": "resolvingWildcard"
-            }
+            "kind": "bool"
           }
         }
       ],
@@ -160,24 +154,24 @@
       "targetPinId": "execIn"
     },
     {
-      "id": "append.out->log.message",
-      "sourceNodeId": "append",
+      "id": "contains.out->log.message",
+      "sourceNodeId": "contains",
       "sourcePinId": "out",
       "targetNodeId": "log",
       "targetPinId": "message"
     },
     {
-      "id": "float.out->append.item",
+      "id": "float.out->contains.item",
       "sourceNodeId": "float",
       "sourcePinId": "out",
-      "targetNodeId": "append",
+      "targetNodeId": "contains",
       "targetPinId": "item"
     },
     {
-      "id": "strings.out->append.array",
+      "id": "strings.out->contains.array",
       "sourceNodeId": "strings",
       "sourcePinId": "out",
-      "targetNodeId": "append",
+      "targetNodeId": "contains",
       "targetPinId": "array"
     }
   ]

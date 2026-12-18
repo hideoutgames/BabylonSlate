@@ -148,11 +148,4 @@ describe("sibling nodes every number and vector type has", () => {
   ] as const)("Negate of a %s", (inType, value, expected) => {
     expect(evaluate("math.negate", { in: value }, "out", { inType })).toEqual(expected);
   });
-
-  it("sorts a copy as a pure node, ascending or descending", () => {
-    const array = [3, 1, 2];
-    expect(evaluate("array.sort", { array })).toEqual([1, 2, 3]);
-    expect(evaluate("array.sort", { array, descending: true })).toEqual([3, 2, 1]);
-    expect(array).toEqual([3, 1, 2]);
-  });
 });

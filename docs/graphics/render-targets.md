@@ -41,7 +41,7 @@ Depth Pass and World Normal skip lighting and post-processing, and leave out tra
 | **Update Rate** | Every Frame | In Play, how often Capture Every Frame captures: every frame, every 2nd or every 4th frame. Skipped frames keep the last image. See [Update rate](../components/render-target-capture.md#update-rate). |
 | **Capture Only Actors** | Off | Captures only the actors in **Capture Actors**. An empty list captures nothing. |
 | **Field Of View** | 60 | Lens angle in degrees, 1 to 179. |
-| **Near Clip**, **Far Clip** | 0.1, 1000 | Capture range. |
+| **Near Clip**, **Far Clip** | 10, 100,000 | Capture range in centimetres. |
 
 Captures never include editor helpers.
 

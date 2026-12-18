@@ -1,5 +1,4 @@
 import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
-import { isLockedEngineClassId } from "@haptic/object-model";
 import {
   documentKindForAssetType,
   PROJECT_FILE,
@@ -15,7 +14,6 @@ import {
   createReadAhead,
   fallbackParentClass,
   isTracePath,
-  renamedAssetPath,
   replaceClassAssetReferences,
   type AssetRegistry,
   type ClassAssetReplacement,
@@ -23,7 +21,7 @@ import {
   type PluginDescriptor,
 } from "@haptic/assets";
 import { validateClassDeletionReplacements } from "../lib/class-deletion";
-import { classIdFromClassAsset } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, isEngineClassId } from "../lib/class-asset-lookup";
 import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import type { ProjectService } from "./project-service";
 
@@ -183,26 +181,18 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const registry = host.registry();
   const before = registry?.getByGuid(guid);
   if (!registry || !before) throw new Error("The asset is unavailable.");
-  const nextPath = renamedAssetPath(before.path, newName);
-  if (nextPath !== before.path && registry.getByPath(nextPath)) {
-    throw new Error(`Target path already exists: ${nextPath}`);
-  }
+  // The file-name rule picks the path; a Class's class id (its stem) is unique among project and engine classes.
+  const rename = { classIdTaken: isEngineClassId };
+  const nextPath = registry.renamedAssetPath(guid, newName, rename);
   if (!isClassAssetType(before.header.type)) {
     await options?.beforeWrite?.([before.path, nextPath]);
-    return registry.renameAsset(guid, newName);
+    return registry.renameAsset(guid, newName, rename);
   }
   const classId = classIdFromClassAsset(before);
   const nextClassId = classIdFromClassAsset({ ...before, path: nextPath });
   if (classId === nextClassId) {
     await options?.beforeWrite?.([before.path, nextPath]);
-    return registry.renameAsset(guid, newName);
-  }
-  if (isLockedEngineClassId(nextClassId)) {
-    throw new Error(`"${nextClassId}" is an engine class name. Choose another Class name.`);
-  }
-  if (registry.list().some((asset) => asset.header.guid !== guid &&
-    isClassAssetType(asset.header.type) && classIdFromClassAsset(asset) === nextClassId)) {
-    throw new Error("A Class with that name already exists.");
+    return registry.renameAsset(guid, newName, rename);
   }
   const replacements = [{ guid, classId, replacement: { guid, classId: nextClassId } }];
   const plans = await planClassReferenceReplacements(host, replacements, new Set());
@@ -212,7 +202,7 @@ export async function renameAsset(host: ReferenceRepairHost, guid: string, newNa
   const project = JSON.parse(projectText) as ProjectDocument;
   const settings = replaceClassAssetReferences(project.settings, replacements);
   await options?.beforeWrite?.([before.path, nextPath, ...plans.map((plan) => plan.path), ...(settings.changed ? [PROJECT_FILE] : [])]);
-  const renamed = await registry.renameAsset(guid, newName);
+  const renamed = await registry.renameAsset(guid, newName, rename);
   try {
     for (const plan of plans) {
       await host.saveDocument(plan.kind, plan.path === before.path ? renamed.path : plan.path, plan.content, { parentClass: plan.parentClass });

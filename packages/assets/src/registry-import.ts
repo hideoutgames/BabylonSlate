@@ -1,5 +1,5 @@
 import { CODE_REFERENCES_META, codeAssetReferences, codeHeaderWithSourceReferences } from "./code-asset-references";
-import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, nextAssetCopyName, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
 import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
@@ -12,7 +12,7 @@ import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput } from ".
 import { animationHeaderSummary } from "./animation-payload";
 import { modelHeaderSummary } from "./model-payload";
 import { remapImportResultGuids, type ImportOptions, type ImportResult } from "./importers";
-import { joinRelative, joinRootPath, parentPath, sanitizeFileName } from "./registry-paths";
+import { joinRelative, joinRootPath, parentPath } from "./registry-paths";
 import { alignCreatedTextures, maybeEnqueueTextureEncode } from "./registry-texture-encoding";
 import type { AssetImportControl, IndexedAsset, RegistryHost } from "./registry-types";
 import { DEFAULT_THUMBNAIL_MAX_EDGE, generateThumbnailBytes } from "./thumbnails";
@@ -189,11 +189,12 @@ export async function importFile(
         await attachToExistingAsset(host, result.attachToGuid, result);
         continue;
       }
-      // A Code asset's file keeps its suffix, which names its `.ts` source and its class id. The asset's
-      // name is its file stem, as New Asset, Rename and Save keep it.
-      const stem = sanitizeFileName(result.name);
-      const relativePath = joinRelative(folderRelative, `${stem}${result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset"}`);
-      created.push({ asset: await host.createAsset(rootId, relativePath, { ...result, name: stem }), result });
+      // The imported name is the display name (a second `Rock` in the folder is `Rock 2`); the file takes its
+      // safe stem by the rule New Asset uses (`newAssetPath`). A Code asset's suffix names its `.ts` and class id.
+      const suffix = result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset";
+      const name = nextAssetCopyName(result.name.trim() || "Asset", (candidate) => host.isAssetNameTaken(rootId, folderRelative, candidate, suffix));
+      const relativePath = host.newAssetPath(rootId, folderRelative, name, suffix, { classAsset: isClassAssetType(result.type) });
+      created.push({ asset: await host.createAsset(rootId, relativePath, { ...result, name }), result });
       signal?.throwIfAborted();
     }
   } catch (error) {

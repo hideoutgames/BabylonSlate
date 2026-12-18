@@ -44,9 +44,14 @@ const EMPTY_BINDINGS = resolveKeybinds();
 
 const KeybindContext = createContext<KeybindContextValue | null>(null);
 
-/** Menus, pickers, and selects keep their own arrow/letter navigation. */
-function blockedTarget(target: EventTarget | null): boolean {
+/**
+ * Menus, pickers, and selects keep their own arrow/letter navigation. Their
+ * navigation never uses Ctrl/Cmd, so command-modifier chords (Save All,
+ * Engine Settings, Search Project) still run from them.
+ */
+function blockedTarget(target: EventTarget | null, chord: KeyChord): boolean {
   return (
+    !chordHasCommandModifier(chord) &&
     target instanceof Element &&
     target.closest('select, [role="menu"], [role="listbox"], [role="combobox"]') !== null
   );
@@ -129,7 +134,7 @@ export function KeybindProvider({
       const allowed = (command: EditorCommandDefinition, chord: KeyChord) => {
         if (event.repeat && !command.repeat) return false;
         if (typing) return Boolean(command.allowInTextInput) && chordHasCommandModifier(chord);
-        return !blockedTarget(event.target) && !activatedByKey(event.target, chord);
+        return !blockedTarget(event.target, chord) && !activatedByKey(event.target, chord);
       };
       for (const chord of candidates) {
         for (const [commandId, chords] of state.current.bindings) {

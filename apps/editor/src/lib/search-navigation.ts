@@ -33,7 +33,7 @@ export function documentOpenForTarget(target: SearchOpenTarget): SearchDocumentO
     }
     case "scene-actor":
     case "scene-component":
-      return { kind: "scene", path: target.scenePath };
+      return { kind: target.sceneType === "SceneLayer" ? "scene-layer" : "scene", path: target.scenePath };
     case "graph-node":
     case "variable":
       return { kind: "graph", path: target.graphPath };

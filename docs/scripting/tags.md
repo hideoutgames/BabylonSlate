@@ -43,9 +43,9 @@ Turn on **Exact Match** on a node to ignore parent categories. On **Switch On Ta
 
 ## Change containers
 
-[Add Tag](class/add-tag.md), [Remove Tag](class/remove-tag.md), [Clear TagContainer](class/clear-tagcontainer.md), [Union Tags](class/union-tags.md), [Intersect Tags](class/intersect-tags.md) and [Difference Tags](class/difference-tags.md) return a new container and leave their input unchanged.
+[Add Tag](class/add-tag.md), [Remove Tag](class/remove-tag.md) and [Clear TagContainer](class/clear-tagcontainer.md) change a TagContainer variable: run them from an execution pin and wire the variable's Get node into **Target Tags**. Every later read of the variable sees the change, as for the [array and map nodes](variables.md#arrays-and-maps).
 
-To keep the result, write it back to the variable: wire the variable's Get node into [Assign TagContainer](class/assign-tagcontainer.md) (or [Assign Tag](class/assign-tag.md) for a single tag), or use **Set**.
+[Union Tags](class/union-tags.md), [Intersect Tags](class/intersect-tags.md) and [Difference Tags](class/difference-tags.md) return a new container and leave their inputs unchanged. To keep the result, write it to the variable: wire the variable's Get node into [Assign TagContainer](class/assign-tagcontainer.md) (or [Assign Tag](class/assign-tag.md) for a single tag), or use **Set**.
 
 ## Actor tags
 

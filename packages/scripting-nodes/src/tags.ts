@@ -1,8 +1,9 @@
 import {
   BOOL, EXEC, INT, RESOLVING_WILDCARD, STRING, TAG, TAG_CONTAINER,
   arrayOf, pin, tagCasePinId, tagCasesConstant, tagCasesOf, tagOptionPinId,
-  type NodeDefinition, type PinType,
+  type GraphPin, type NodeDefinition, type PinType,
 } from "@haptic/scripting";
+import { containerMutator } from "./container-mutator";
 
 export { tagCasePinId, tagCasesOf, tagOptionPinId } from "@haptic/scripting";
 
@@ -33,6 +34,14 @@ function binaryContainer(id: string, title: string, operation: string, type = TA
     pins: () => [input("a", "A", TAG_CONTAINER), input("b", "B", TAG_CONTAINER), pin("out", "Out", "out", type)],
     codegen: (ctx) => ({ out: `__tags.${operation}(${ctx.input("a")}, ${ctx.input("b")})` }),
   };
+}
+
+/** A node that changes the TagContainer held by the variable wired to its Target Tags (`containerMutator`). */
+function tagsMutator(id: string, title: string, inputs: GraphPin[], body: (value: (pinId: string) => string) => string): NodeDefinition {
+  return containerMutator({
+    id, title, category: "tags", container: "tags", targetName: "Target Tags", targetType: TAG_CONTAINER, inputs,
+    body: (_ctx, value) => body(value),
+  });
 }
 
 function assign(id: string, title: string, type: PinType, normalize: string): NodeDefinition {
@@ -102,16 +111,11 @@ export const tagNodes: NodeDefinition[] = [
     pins: () => [input("container", "Container", TAG_CONTAINER), input("queries", "Queries", TAG_CONTAINER), exactPin(), pin("out", "Out", "out", BOOL)],
     codegen: (ctx) => ({ out: `__tags.${quantifier.toLowerCase()}(${ctx.input("container")}, ${ctx.input("queries")}, ${ctx.input("exact")})` }),
   })),
-  ...(["Add", "Remove"] as const).map((operation): NodeDefinition => ({
-    id: `tags.${operation.toLowerCase()}`, title: `${operation} Tag`, category: "tags", pure: true,
-    pins: () => [input("container", "Container", TAG_CONTAINER), input("tag", "Tag", TAG), pin("out", "Container", "out", TAG_CONTAINER)],
-    codegen: (ctx) => ({ out: `__tags.${operation.toLowerCase()}(${ctx.input("container")}, ${ctx.input("tag")})` }),
-  })),
-  {
-    id: "tags.clear", title: "Clear TagContainer", category: "tags", pure: true,
-    pins: () => [input("container", "Container", TAG_CONTAINER), pin("out", "Container", "out", TAG_CONTAINER)],
-    codegen: () => ({ out: "({ Tags: [] })" }),
-  },
+  ...(["Add", "Remove"] as const).map((operation) => tagsMutator(
+    `tags.${operation.toLowerCase()}`, `${operation} Tag`, [input("tag", "Tag", TAG)],
+    (value) => `__c = __tags.${operation.toLowerCase()}(__c, ${value("tag")});`,
+  )),
+  tagsMutator("tags.clear", "Clear TagContainer", [], () => "__c = { Tags: [] };"),
   {
     id: "tags.count", title: "Get Tag Count", category: "tags", pure: true,
     pins: () => [input("container", "Container", TAG_CONTAINER), pin("out", "Count", "out", INT)],

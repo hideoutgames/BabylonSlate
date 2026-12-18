@@ -84,7 +84,48 @@ When a script gives a component an asset that has not loaded, such as a Material
 
 Work with containers through the **Array** and **Map** nodes, such as [Get Array Item](class/get-array-item.md), [Get Map Value](class/get-map-value.md) and [For Each](class/for-each.md). [Make Array](class/make-array.md) and [Make Map](class/make-map.md) build one from wired values.
 
-Arrays and maps are copied by value. Setting a variable from another one, storing one in a Structure or passing one to a function gives the receiver its own copy, so changing one never changes the other. A [Pass-By-Reference](functions.md#pass-by-reference) function input is the exception: the function changes the caller's variable itself.
+### Reading and changing
+
+Nodes that read a container are pure: [Get Array Item](class/get-array-item.md), [Get Array Length](class/get-array-length.md), [Has Array Item](class/has-array-item.md), [Find Array Item](class/find-array-item.md), [Slice Array](class/slice-array.md), [Get Map Value](class/get-map-value.md), [Has Map Key](class/has-map-key.md), [Get Map Keys](class/get-map-keys.md), [Join](class/join.md) and the others that return a value. They never change what you wire in.
+
+Nodes that change a container run from an execution pin and change the variable wired to their **Target Array**, **Target Map** or **Target Tags**:
+
+- Arrays: [Append Array Item](class/append-array-item.md), [Append Array](class/append-array.md), [Add Unique Array Item](class/add-unique-array-item.md), [Insert Array Item](class/insert-array-item.md), [Set Array Item](class/set-array-item.md), [Remove Array Item](class/remove-array-item.md), [Remove Array Item At](class/remove-array-item-at.md), [Swap Array Items](class/swap-array-items.md), [Resize Array](class/resize-array.md), [Sort Array](class/sort-array.md), [Reverse Array](class/reverse-array.md), [Clear Array](class/clear-array.md), [Shuffle Array](class/shuffle-array.md) and [Seeded Shuffle Array](class/seeded-shuffle-array.md).
+- Maps: [Set Map Value](class/set-map-value.md), [Remove Map Key](class/remove-map-key.md) and [Clear Map](class/clear-map.md).
+- TagContainers: [Add Tag](class/add-tag.md), [Remove Tag](class/remove-tag.md) and [Clear TagContainer](class/clear-tagcontainer.md).
+
+To add an item to an **Inventory** array, drag **Inventory** onto the graph as a Get node, wire its output into **Target Array** on **Append Array Item**, and run **Append Array Item** from an event. Every later read of **Inventory** sees the new item. There is no result to store back.
+
+The Target is a [reference pin](pin-types.md#reference-pins). It takes the Get node of:
+
+- a variable of this Class or a parent Class;
+- a variable of another object, through the Get node's **Target** (for example an actor from [Get All Actors Of Class](class/get-all-actors-of-class.md));
+- a local variable;
+- a function's [Pass-By-Reference](functions.md#pass-by-reference) input, which changes the caller's variable.
+
+Anything else is an error in **Compiler Results**, because there would be no variable to change: an array that a node returns, such as **Make Array** or **Slice Array**, a Structure's field from **Break Structure**, a value read out of a Map or array, a Get-only variable, or nothing at all.
+
+A node changes nothing, and its outputs read their defaults, when the object holding the variable has been destroyed.
+
+### Copied by value
+
+Arrays, maps and TagContainers are copied by value. Setting a variable from another one, storing one in a Structure, passing one to a function or an Event Dispatcher, or saving one in a Save Game or Blackboard gives the receiver its own copy, so changing one never changes the other. A [Pass-By-Reference](functions.md#pass-by-reference) function input is the exception: the function changes the caller's variable itself.
+
+For example, with **Items** holding `a, b`:
+
+1. **Set Backup** from **Get Items**: **Backup** holds `a, b`.
+2. **Append Array Item** with **Get Items** as Target Array and `c` as Item: **Items** holds `a, b, c`, **Backup** still holds `a, b`.
+3. **Remove Array Item At** with **Get Backup** and index 0: **Backup** holds `b`, **Items** still holds `a, b, c`.
+
+Each object starts with its own copy of a variable's default, so changing one actor's array leaves every other actor of the Class alone.
+
+### Loops over a container you change
+
+[For Each](class/for-each.md) and [For Each Map](class/for-each-map.md) visit the items the container held when the loop started. Items you add, remove or change inside the loop body do not change which items the loop visits, and the variable keeps every change. For example, a For Each over **Items** (`a, b, c`) whose body appends `added` visits `a`, `b` and `c` once each, and **Items** ends with three more items.
+
+### Save Game fields and Blackboard values
+
+A Save Game field or a Blackboard value is not a variable, so a node that changes a container cannot take it as its Target. Read it into a variable, change the variable, then write it back: wire [Get Save Field](class/get-save-field.md) (or [Get Blackboard](class/get-blackboard.md) in a Behaviour Tree node) into **Set** of a variable, run the array, map or tag nodes on that variable, then wire the variable's Get node into [Set Save Field](class/set-save-field.md) (or [Set Blackboard](class/set-blackboard.md)).
 
 ## Component variables
 
