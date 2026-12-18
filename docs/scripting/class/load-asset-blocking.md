@@ -11,7 +11,7 @@ Loads an asset at High priority and pauses the game until loading finishes.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Asset | Asset |  |
+| Asset | Asset | With none chosen or connected, the node loads nothing and runs **Failed**, and **Compiler Results** shows a warning. |
 | Session Wide | Boolean | When on, the load belongs to the session instead of the calling object. |
 
 ## Outputs

@@ -11,7 +11,7 @@ Leaves the current Scene and loads another one.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Scene | Scene Asset | The Scene asset to load. |
+| Scene | Scene Asset | The Scene asset to load. Required: with none chosen, **Compiler Results** shows an error. A wired Scene that is None when the node runs changes nothing and is reported once in the **Output Log**. |
 
 ## Outputs
 

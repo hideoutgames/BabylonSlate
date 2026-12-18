@@ -128,7 +128,7 @@ function curveObjectNodes(spec: CurveSpec): NodeDefinition[] {
       title: `Get ${spec.title} Curve Object`,
       category: "curve",
       pure: true,
-      pins: () => [pin("curveAsset", "Curve Asset", "in", spec.asset), pin("object", "Object", "out", spec.object)],
+      pins: () => [{ ...pin("curveAsset", "Curve Asset", "in", spec.asset), whenEmpty: "outputs None" }, pin("object", "Object", "out", spec.object)],
       codegen: (ctx) => ({ object: `ctx.getCurveObject(${kind}, ${ctx.input("curveAsset")})` }),
     },
     read("valueAtTime", `Get Value At Time (${spec.title} Curve)`, () => [target(), pin("time", "Time", "in", FLOAT), pin("value", "Value", "out", spec.value)],

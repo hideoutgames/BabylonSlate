@@ -1,0 +1,80 @@
+{
+  "code": "pin.missing_input",
+  "id": "missing-asset-when-empty",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "volume",
+      "typeId": "audio.setChannelVolume",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "channel",
+          "name": "Channel",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "assetRef",
+            "assetType": "AudioChannel"
+          },
+          "whenEmpty": "changes nothing"
+        }
+      ],
+      "properties": {
+        "title": "Set Channel Volume"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry.execOut->volume.execIn",
+      "sourceNodeId": "entry",
+      "sourcePinId": "execOut",
+      "targetNodeId": "volume",
+      "targetPinId": "execIn"
+    }
+  ],
+  "message": "\"Channel\" on Set Channel Volume has no asset chosen, so the node changes nothing. Choose one or wire one in.",
+  "severity": "warning"
+}

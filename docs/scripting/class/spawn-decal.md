@@ -11,7 +11,7 @@ Projects a pooled runtime decal of a Decal Material onto opaque world surfaces a
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Material | Material Asset | A Material or Material Instance of the **Decal** domain, which decides the decal's look. |
+| Material | Material Asset | A Material or Material Instance of the **Decal** domain, which decides the decal's look. Required: with none chosen, **Compiler Results** shows an error. A wired Material that is None when the node runs spawns nothing and is reported once in the **Output Log**. |
 | Location | Vector | World position of the decal box centre. |
 | Rotation | Rotator | Orientation of the decal volume. Projection runs along local -Y. |
 | Size | Vector | Local projection extents (X width, Y depth, Z height). Default (100, 100, 100), a metre on each side. |
@@ -33,5 +33,5 @@ Projects a pooled runtime decal of a Decal Material onto opaque world surfaces a
 - **Lifetime** and **Fade Out Duration** count game time: they stop while the game is paused and are scaled by [time dilation](get-time-dilation.md).
 - Spawned decals stay until they expire, the pool recycles them, or the scene changes.
 - A **Material** that has not loaded yet (a Soft reference) loads first, and the decal spawns once it has, with its full **Lifetime**. A warning names the Material the first time. If the calling object is destroyed first, or the Material fails to load or is not in the game, no decal is spawned. See [Soft and Hard assets](../variables.md#soft-and-hard-assets).
-- If **Material** is empty, nothing is spawned. A Material of another domain draws nothing.
+- A Material of another domain draws nothing.
 - For decals placed in the scene editor, use the [Decal](../../components/decal.md) component.

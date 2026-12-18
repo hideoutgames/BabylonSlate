@@ -87,7 +87,7 @@ export const timelineAssetNodes: NodeDefinition[] = [
     category: TIMELINE_CLIP_CATEGORY,
     pure: true,
     pins: (properties) => [
-      pin("timelineAsset", "Timeline Asset", "in", assetRef("Timeline")),
+      { ...pin("timelineAsset", "Timeline Asset", "in", assetRef("Timeline")), whenEmpty: "outputs None" },
       pin("timeline", "Timeline", "out", objectRef(timelineClass(timelineFromAssetGuid(properties)))),
     ],
     codegen: (ctx) => ({ timeline: `ctx.getTimeline(${ctx.input("timelineAsset")})` }),

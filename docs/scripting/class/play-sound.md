@@ -11,7 +11,7 @@ Plays an Audio asset, positioned at the actor running the graph when the sound i
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Asset | Audio Asset |  |
+| Asset | Audio Asset | With none chosen or connected, the node plays nothing and **Handle** names no sound; **Compiler Results** shows a warning. |
 | Volume | Float | Level from 0 to 1, multiplied with the Audio asset's own volume. Defaults to 1, and other values are clamped. |
 | Pitch Multiplier | Float | Multiplies the Audio asset's own pitch. Defaults to 1, and is kept between 0.25 and 4. |
 

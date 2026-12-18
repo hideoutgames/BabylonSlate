@@ -1,7 +1,7 @@
 import type { GraphPin } from "./ir";
 import type { PinType } from "./types";
 
-/** What `pin.missing_input` reports for one empty required input: how bad it is, and the Compiler Results text. */
+/** What `pin.missing_input` reports for one empty required input: how bad it is, and the Compiler Results text; null when it reports nothing. */
 export type MissingInputReport = { severity: "error" | "warning"; message: string };
 
 export type MissingInputFacts = {
@@ -23,12 +23,14 @@ export type MissingInputFacts = {
  * Errors, each declared on the pin or node: an input that changes the variable wired to it (`reference: "required"`;
  * with none wired there is nothing to change), an Interface function Output (the caller reads it), an extension
  * Class's required property (`mustBeSet`), and an input the node cannot do its work without (`requiredToRun`: the
- * Class a spawn or create node makes, an asset the node throws without).
+ * Class or asset a spawn, create or register node makes something from, or a Scene to change to).
  * Warnings: a `subject` the null guard skips (reported once per node in Play as `runtime.nullAccess`), an input that
- * declares what the node does without it (`whenEmpty`), any other Object, Event or Class input (read as None), an
- * Asset input (none), and any other value (its type's default).
+ * declares what the node does without it (`whenEmpty`), any other Object, Event, Class or Asset input (read as None),
+ * and any other value (its type's default). Nothing: an input where an empty pick is a value to set (`emptyIsValue`).
  */
-export function missingInputReport({ place, pin, type, interfaceOutput }: MissingInputFacts): MissingInputReport {
+export function missingInputReport({ place, pin, type, interfaceOutput }: MissingInputFacts): MissingInputReport | null {
+  // None is a value to set there: Select Asset's choices, a Material or Render Target cleared.
+  if (pin.emptyIsValue === true && !interfaceOutput) return null;
   const kind = type.kind;
   const empty = kind === "classRef" ? "has no Class chosen" : kind === "assetRef" ? "has no asset chosen" : "is not connected";
   const fix = kind === "classRef"
@@ -58,9 +60,8 @@ function emptyReading(type: PinType): string {
     case "objectRef":
     case "delegate":
     case "classRef":
-      return "reads None";
     case "assetRef":
-      return "runs without one";
+      return "reads None";
     case "array":
       return "reads an empty Array";
     case "map":

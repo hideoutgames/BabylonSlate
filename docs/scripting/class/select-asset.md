@@ -11,8 +11,8 @@ Returns one of two Asset values, chosen by a Boolean condition.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Index | Boolean | When true, **Out** is the **True** value; otherwise it is the **False** value. |
-| False | Asset |  |
-| True | Asset |  |
+| False | Asset | Leave it empty to select no asset. |
+| True | Asset | Leave it empty to select no asset. |
 
 ## Outputs
 

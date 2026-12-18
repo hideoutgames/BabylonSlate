@@ -11,7 +11,7 @@ Sets the volume of an Audio Channel for the current session.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Channel | AudioChannel Asset |  |
+| Channel | AudioChannel Asset | With none chosen, **Compiler Results** shows a warning. A Channel that is None when the node runs changes nothing and is reported once in the **Output Log**. |
 | Volume | Float | Level from 0 to 1. Defaults to 1, and other values are clamped. |
 
 ## Outputs

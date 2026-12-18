@@ -11,7 +11,7 @@ Loads a Class, with its scripts and required resources, in the background while 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Class | Object Class | A Class from the project. Engine Classes have nothing to load and complete at once. |
+| Class | Object Class | A Class from the project. Engine Classes have nothing to load and complete at once. With no Class chosen or connected, the node loads nothing and runs **Failed**, and **Compiler Results** shows a warning. |
 | Priority | AssetLoadPriority | How urgent the load is: Low, Normal or High. Normal by default. |
 | Session Wide | Boolean | When on, the load belongs to the session instead of the calling object. |
 

@@ -9,6 +9,7 @@ import {
   assetRef,
   objectRef,
 } from "@haptic/scripting";
+import { withPick } from "./picked-input";
 
 /**
  * Particle nodes that need no Particle component: one-off effects at a location or attached to
@@ -24,7 +25,8 @@ export const particleNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("system", "System", "in", assetRef("ParticleSystem")),
+      // The Particle System decides what is spawned: with none the node spawns nothing (never an empty effect).
+      { ...pin("system", "System", "in", assetRef("ParticleSystem")), requiredToRun: "spawn an effect" },
       pin("location", "Location", "in", VEC3),
       pin("rotation", "Rotation", "in", ROTATOR),
       pin("scale", "Scale", "in", VEC3, "data", true, { x: 1, y: 1, z: 1 }),
@@ -32,7 +34,10 @@ export const particleNodes: NodeDefinition[] = [
       pin("effect", "Effect", "out", objectRef("Actor")),
     ],
     codegen: (ctx) => {
-      ctx.emit(`${ctx.output("effect")} = ctx.spawnParticlesAtLocation(${ctx.input("system")}, ${ctx.input("location")}, ${ctx.input("rotation")}, ${ctx.input("scale")}, ${ctx.input("autoDestroy")});`);
+      const effect = ctx.output("effect");
+      ctx.emit(withPick(ctx, "system", "spawned nothing", (system) =>
+        `${effect} = ctx.spawnParticlesAtLocation(${system}, ${ctx.input("location")}, ${ctx.input("rotation")}, ${ctx.input("scale")}, ${ctx.input("autoDestroy")});`,
+      { name: effect, label: "Effect" }));
     },
   },
   {
@@ -43,7 +48,7 @@ export const particleNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("system", "System", "in", assetRef("ParticleSystem")),
+      { ...pin("system", "System", "in", assetRef("ParticleSystem")), requiredToRun: "spawn an effect" },
       pin("attachTo", "Attach To", "in", objectRef("Actor")),
       pin("bone", "Bone", "in", STRING, "data", true, ""),
       pin("locationOffset", "Location Offset", "in", VEC3),
@@ -52,7 +57,10 @@ export const particleNodes: NodeDefinition[] = [
       pin("effect", "Effect", "out", objectRef("Actor")),
     ],
     codegen: (ctx) => {
-      ctx.emit(`${ctx.output("effect")} = ctx.spawnParticlesAttached(${ctx.input("system")}, ${ctx.input("attachTo")}, ${ctx.input("bone")}, ${ctx.input("locationOffset")}, ${ctx.input("rotationOffset")}, ${ctx.input("autoDestroy")});`);
+      const effect = ctx.output("effect");
+      ctx.emit(withPick(ctx, "system", "spawned nothing", (system) =>
+        `${effect} = ctx.spawnParticlesAttached(${system}, ${ctx.input("attachTo")}, ${ctx.input("bone")}, ${ctx.input("locationOffset")}, ${ctx.input("rotationOffset")}, ${ctx.input("autoDestroy")});`,
+      { name: effect, label: "Effect" }));
     },
   },
 ];
