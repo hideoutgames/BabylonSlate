@@ -22,7 +22,7 @@ import { requireSaveGameDefinition } from "../lib/save-game-catalog";
 import { useDataCatalog } from "../lib/use-data-catalog";
 
 function resultValue<T>(result: SaveGameResult<T>): T {
-  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+  if (!result.ok) throw new Error(result.error.message);
   return result.value;
 }
 
@@ -118,7 +118,7 @@ export function ProjectSaveGamesSettings() {
     if (service) void service.listSaves({ profile }).then((result) => {
       if (cancelled) return;
       if (result.ok) { setSaves(result.value); setError(null); }
-      else setError(`${result.error.code}: ${result.error.message}`);
+      else setError(result.error.message);
     });
     return () => { cancelled = true; };
   }, [service, profile]);
@@ -179,7 +179,7 @@ export function ProjectSaveGamesSettings() {
             if (inspectionGeneration.current !== generation) return;
             setInspection(loaded.ok
               ? { slot: save.slot, values: structuredClone(service.getSaveData()) }
-              : { slot: save.slot, error: `${loaded.error.code}: ${loaded.error.message}` });
+              : { slot: save.slot, error: loaded.error.message });
           })}>Inspect</Button>
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled || save.status === "corrupt"} aria-label={`Export ${save.slot}`} onClick={() => void run(async () => { if (service) setNotice(savedFileNotice(`Save ${save.slot}`, await saveExportedSave(resultValue(await service.exportSave(save)), save.slot))); })}>Export Save</Button>
           <Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={disabled} aria-label={`Delete ${save.slot}`} onClick={() => setDeleteTarget(save)}>Delete Save</Button>

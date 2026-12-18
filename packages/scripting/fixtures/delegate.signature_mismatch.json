@@ -50,5 +50,6 @@
         "signature": []
       }
     ]
-  }
+  },
+  "message": "Delegate \"Callback\" copies the inputs of On Hit of Hero, which have changed. Choose its Signature again."
 }

@@ -2531,7 +2531,7 @@ describe("class name in null-access errors", () => {
   it("names a class with a space as the Content Browser shows it, not by its class id", () => {
     const script = compileGraphDocument(destroysEmptyReference, { path: "assets/My Hero.class.hasset" });
     expect(script?.classId).toBe("My_Hero");
-    expect(script?.source).toContain('"My Hero: Destroy Actor (Target) tried to access null."');
+    expect(script?.source).toContain('"My Hero: \\"Target\\" on Destroy Actor is empty, so the node did nothing.');
     expect(script?.source).not.toContain("My_Hero:");
   });
 
@@ -2540,6 +2540,6 @@ describe("class name in null-access errors", () => {
       path: "guid-1234", classId: "My_Hero", className: classDisplayNameForGraphPath("assets/My Hero.class.hasset"),
       content: destroysEmptyReference,
     }]);
-    expect(script?.source).toContain('"My Hero: Destroy Actor (Target) tried to access null."');
+    expect(script?.source).toContain('"My Hero: \\"Target\\" on Destroy Actor is empty, so the node did nothing.');
   });
 });

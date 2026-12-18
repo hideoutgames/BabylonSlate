@@ -129,13 +129,14 @@ export interface ScriptContext {
   loopGuard?: InfiniteLoopCounter;
   log(severity: LogSeverity, category: string, message: string): void;
   /**
-   * A compiled node found null on an input it acts on and skipped itself. Logs `message` as an error
-   * ("Hero: Destroy Actor (Target) tried to access null.") every time, and never throws.
+   * A compiled node found null on an input it acts on and skipped itself: reports `message`
+   * (`Hero: "Target" on Destroy Actor is empty, so the node did nothing. …`) as `runtime.nullAccess` at `location`
+   * (null: the node on the stack), once per node with a count. Never throws.
    */
-  nullAccess(message: string): void;
+  nullAccess(location: ScriptAccessLocation | null, message: string): void;
   /**
-   * A compiled node found its subject destroyed and skipped itself: reports `Tried to access "<member>" from null
-   * of type "<Class>"` (or set / call) once per node and member, at `location`. Never throws.
+   * A compiled node found its subject destroyed and skipped itself: reports `Tried to read "<member>" of a destroyed
+   * <Class>, …` (or set / call) at `location`, once per node and member with a count. Never throws.
    */
   destroyedAccess(location: ScriptAccessLocation, target: unknown): void;
   /**

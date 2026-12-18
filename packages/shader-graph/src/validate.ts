@@ -26,6 +26,20 @@ function unknownPinLabel(pinId: string): string {
   return humanizePropertyLabel(pinId);
 }
 
+/** What a device must support for a node, as a message names it. */
+const CAPABILITY_LABELS: Record<keyof MaterialCapabilities, string> = {
+  derivatives: "screen-space derivative",
+  textureLod: "texture mip level",
+  sceneDepth: "Scene Depth",
+  sceneNormal: "Scene Normal",
+  vertexTexture: "vertex texture",
+};
+
+/** A Material Function loop by function names, back to the first so it reads closed. */
+function functionLoopLabel(recursion: readonly string[], functions: Record<string, MaterialFunctionDocument>): string {
+  return recursion.map((guid) => functions[guid]?.name.trim() || "a missing Material Function").join(" → ");
+}
+
 function materialTerminalTitle(domain: MaterialDomain): string {
   if (domain === "text") return "Text Output";
   if (domain === "ui") return "User Interface Output";
@@ -246,7 +260,7 @@ function validateGraph(
     if (!definition) {
       diagnostics.push({
         code: "material.unknownNode",
-        message: `Node type "${node.type}" is not in the material catalog`,
+        message: "This node is not in the Material catalog: it comes from a newer editor or an extension that is off. Delete the node.",
         severity: "error",
         nodeId: node.id,
       });
@@ -265,7 +279,7 @@ function validateGraph(
         code: "material.domainMismatch",
         message: `"${definition.title}" cannot be used in a ${materialDomainLabel(
           options.domain,
-        )} material`,
+        )} Material. Delete it, or change the Material's Domain.`,
         severity: "error",
         nodeId: node.id,
       });
@@ -275,7 +289,7 @@ function validateGraph(
       if (capabilities[capability] === false) {
         diagnostics.push({
           code: "material.capability",
-          message: `"${definition.title}" needs ${capability} support, which this device does not report`,
+          message: `"${definition.title}" needs ${CAPABILITY_LABELS[capability] ?? capability} support, which this device does not report. Use another node.`,
           severity: "error",
           nodeId: node.id,
         });
@@ -304,14 +318,14 @@ function validateGraph(
       if (typeof guid !== "string" || guid === "") {
         diagnostics.push({
           code: "material.function.missing",
-          message: "Material Function node has no function selected",
+          message: "Material Function node has no function selected. Choose one in the Inspector.",
           severity: "error",
           nodeId: node.id,
         });
       } else if (options.functions && !options.functions[guid]) {
         diagnostics.push({
           code: "material.function.missing",
-          message: `Material Function "${guid}" is not in this project`,
+          message: "The Material Function this node calls is no longer in this project. Choose another one in the Inspector.",
           severity: "error",
           nodeId: node.id,
         });
@@ -327,7 +341,7 @@ function validateGraph(
     ) {
       diagnostics.push({
         code: "material.missingTexture",
-        message: `Texture "${textureGuid}" is not in this project`,
+        message: `The Texture chosen on "${definition.title}" is no longer in this project. Choose another Texture.`,
         severity: "error",
         nodeId: node.id,
       });
@@ -340,7 +354,7 @@ function validateGraph(
     if (!source || !target) {
       diagnostics.push({
         code: "material.danglingEdge",
-        message: "Connection points at a node that is no longer in the graph",
+        message: "A wire leads to a node that is no longer in the graph. Delete the wire.",
         severity: "error",
         edgeId: edge.id,
         nodeId: source?.id ?? target?.id,
@@ -353,7 +367,7 @@ function validateGraph(
     if (!findPin(sourceDefinition.outputs, edge.sourcePinId)) {
       diagnostics.push({
         code: "material.unknownPin",
-        message: `"${sourceDefinition.title}" has no output pin "${unknownPinLabel(edge.sourcePinId)}"`,
+        message: `"${sourceDefinition.title}" has no output pin "${unknownPinLabel(edge.sourcePinId)}". Delete the wire.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: source.id,
@@ -363,7 +377,7 @@ function validateGraph(
     if (!findPin(targetDefinition.inputs, edge.targetPinId)) {
       diagnostics.push({
         code: "material.unknownPin",
-        message: `"${targetDefinition.title}" has no input pin "${unknownPinLabel(edge.targetPinId)}"`,
+        message: `"${targetDefinition.title}" has no input pin "${unknownPinLabel(edge.targetPinId)}". Delete the wire.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: target.id,
@@ -383,7 +397,7 @@ function validateGraph(
         code: "material.duplicateConnection",
         message: `Input "${pinName}" on "${
           targetDefinition?.title ?? target?.type ?? "node"
-        }" already has a connection`,
+        }" already has a connection. Remove one of the wires.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: edge.targetNodeId,
@@ -398,7 +412,7 @@ function validateGraph(
     diagnostics.push({
       code: "material.cycle",
       // By node title (a parameter, having no input, is never on a loop), back to the first so the loop reads closed.
-      message: `Nodes form a loop: ${[...cycle, cycle[0]!].map((id) => definitions.get(id)?.title ?? nodesById.get(id)?.type ?? id).join(" → ")}`,
+      message: `Nodes form a loop: ${[...cycle, cycle[0]!].map((id) => definitions.get(id)?.title ?? "an unknown node").join(" → ")}. Remove a wire to break the loop.`,
       severity: "error",
       nodeId: cycle[0],
     });
@@ -416,8 +430,8 @@ function validateGraph(
       diagnostics.push({
         code: "material.genericConflict",
         message: `"${
-          definitions.get(nodeId)?.title ?? nodeId
-        }" requires numeric inputs`,
+          definitions.get(nodeId)?.title ?? "A node"
+        }" requires numeric inputs. Connect numbers or vectors to it.`,
         severity: "error",
         nodeId,
       });
@@ -448,7 +462,7 @@ function validateGraph(
           sourceDefinition.title
         }" cannot connect to ${materialTypeLabel(to)} on "${
           targetDefinition.title
-        }"`,
+        }". Delete the wire, or convert the value first.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: target.id,
@@ -479,7 +493,7 @@ function validateGraph(
       }
       diagnostics.push({
         code: "material.missingInput",
-        message: `"${definition.title}" needs a value on "${pin.name}"`,
+        message: `"${definition.title}" needs a value on "${pin.name}". Wire a value into it.`,
         severity: "error",
         nodeId: node.id,
         pinId: pin.id,
@@ -520,7 +534,7 @@ export function checkMaterialDocument(
     if (node.type !== "function.input" && node.type !== "function.output") continue;
     diagnostics.push({
       code: "material.function.misplaced",
-      message: `"${materialNodeDefinition(node.type)?.title ?? node.type}" can only be used in a Material Function`,
+      message: `"${materialNodeDefinition(node.type)?.title ?? node.type}" can only be used in a Material Function. Delete it.`,
       severity: "error",
       nodeId: node.id,
     });
@@ -530,7 +544,7 @@ export function checkMaterialDocument(
   if (terminals.length === 0) {
     diagnostics.push({
       code: "material.noOutput",
-      message: `Material needs a ${materialTerminalTitle(doc.domain)} node`,
+      message: `Material needs a ${materialTerminalTitle(doc.domain)} node. Add one.`,
       severity: "error",
     });
   } else {
@@ -540,7 +554,7 @@ export function checkMaterialDocument(
     for (const extra of terminals.slice(1)) {
       diagnostics.push({
         code: "material.multipleOutputs",
-        message: "A material can only have one output node",
+        message: "A Material can only have one output node. Delete this one.",
         severity: "error",
         nodeId: extra.id,
       });
@@ -552,9 +566,7 @@ export function checkMaterialDocument(
   if (dependencies.recursion) {
     diagnostics.push({
       code: "material.function.recursive",
-      message: `Material Functions call each other in a loop: ${dependencies.recursion.join(
-        " → ",
-      )}`,
+      message: `Material Functions call each other in a loop: ${functionLoopLabel(dependencies.recursion, functions)}. Remove one of the calls.`,
       severity: "error",
     });
   }
@@ -745,7 +757,7 @@ function walkWorldPositionOffsetNode(
   ) {
     diagnostics.push({
       code: "material.stageMismatch",
-      message: `"${definition.title}" cannot feed World Position Offset because it only runs in the fragment stage`,
+      message: `"${definition.title}" cannot feed World Position Offset because it only runs in the fragment stage. Use another node for the offset.`,
       severity: "error",
       nodeId: `${frame.prefix}${node.id}`,
     });
@@ -788,7 +800,7 @@ export function validateMaterialFunctionDocument(
   if (dependencies.recursion) {
     diagnostics.push({
       code: "material.function.recursive",
-      message: `Material Functions call each other in a loop: ${dependencies.recursion.join(" → ")}`,
+      message: `Material Functions call each other in a loop: ${functionLoopLabel(dependencies.recursion, context.functions ?? {})}. Remove one of the calls.`,
       severity: "error",
     });
   }
@@ -839,7 +851,7 @@ function validateFunctionInterface(fn: MaterialFunctionDocument): MaterialDiagno
   if (fn.outputs.length === 0) {
     diagnostics.push({
       code: "material.function.noOutputs",
-      message: "Material Function needs at least one output",
+      message: "Material Function needs at least one output. Add one in its Outputs.",
       severity: "error",
     });
   }
@@ -855,7 +867,7 @@ function validateFunctionInterface(fn: MaterialFunctionDocument): MaterialDiagno
     if (wired) continue;
     diagnostics.push({
       code: "material.function.unboundOutput",
-      message: `Output "${pin.name}" has nothing wired into it`,
+      message: `Output "${pin.name}" has nothing wired into it. Wire a value into it on Function Output.`,
       severity: "error",
       nodeId: outputNode?.id,
       pinId: pin.id,
@@ -867,7 +879,7 @@ function validateFunctionInterface(fn: MaterialFunctionDocument): MaterialDiagno
     if (seen.has(pin.id)) {
       diagnostics.push({
         code: "material.function.duplicatePin",
-        message: `Two pins share the id "${pin.id}"`,
+        message: `Pin "${pin.name}" is listed twice in the Inputs and Outputs. Delete one of them.`,
         severity: "error",
         pinId: pin.id,
       });

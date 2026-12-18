@@ -10,6 +10,7 @@ import {
   disconnectedPinLiteral,
   disconnectedVectorComponents,
   guardPureExpression,
+  nullAccessCall,
   pooledDefaultValueLiteral,
   subjectPinsOf,
 } from "./compile-pin-values";
@@ -210,7 +211,7 @@ function ensurePureUnboxed(s: CodegenState, node: GraphNode, pinId: string): Unb
       const report = subjects
         .map((subject, i) => {
           const g = guardNames[i];
-          return `(${g} == null ? ctx.nullAccess(${JSON.stringify(subject.message)}) : ${g}.destroyed === true && ctx.destroyedAccess(${location}, ${g}))`;
+          return `(${g} == null ? ${nullAccessCall(subject, location)} : ${g}.destroyed === true && ctx.destroyedAccess(${location}, ${g}))`;
         })
         .join(", ");
       const anyDead = guardNames.map((g) => deadReference(g)).join(" || ");

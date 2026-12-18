@@ -108,6 +108,9 @@ describe("particle graph validation", () => {
       [["a", "out", "b", "a"], ["b", "out", "a", "a"]],
     );
     expect(codes(loop)).toContain("particle.cycle");
+    // By node titles, never node ids.
+    expect(diagnostics(loop).find((entry) => entry.code === "particle.cycle")?.message)
+      .toBe("Nodes form a loop: Add → Add → Add. Remove a wire to break the loop.");
   });
 
   it("enforces value types, splats and Babylon's Color4 exclusions", () => {
@@ -421,7 +424,10 @@ describe("particle graph validation", () => {
   it("checks the Material slot against the project", () => {
     const doc = withSpine();
     expect(codes(doc, { materialDomain: () => "surface" })).toEqual(["particle.materialDomain"]);
-    expect(codes(doc, { materialDomain: () => null })).toEqual(["particle.missingMaterial"]);
+    expect(diagnostics(doc, { materialDomain: () => null }).map((entry) => [entry.code, entry.message])).toEqual([[
+      "particle.missingMaterial",
+      "The Material chosen for the emitter is no longer in this project, so it will not render. Choose another particle Material in the Inspector.",
+    ]]);
     expect(codes(doc, { materialDomain: () => "particle" })).toEqual([]);
     expect(codes(build(SPINE_NODES, SPINE_EDGES, { materialGuid: null }))).toEqual(["particle.missingMaterial"]);
   });

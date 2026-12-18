@@ -69,7 +69,7 @@ describe("Remove Component", () => {
       components: [component("light", "LightComponent"), component("audio", "AudioComponent")],
     }), 0);
     expect(prints).toEqual(["false", "false", "true"]);
-    expect(logs.filter((line) => line.includes("Remove Component"))).toEqual(["Probe: Remove Component (Target) tried to access null."]);
+    expect(logs.filter((line) => line.includes("Remove Component"))).toEqual(["Probe: \"Target\" on Remove Component is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
   });
 });
 

@@ -146,7 +146,7 @@ describe("default actor wrappers in Play", () => {
     // A 3D Text Actor whose 3D Text was deleted in the editor: an allowed edit.
     const bare = createActor("label", "Label", { classId: "Text3DActor" });
     const scenario = await startGraphScenario({ scripts: [director(graph)], actors: [bare, directorActor()] });
-    expect(scenario.logs().some((message) => message.includes("this 3D Text Actor has no 3D Text component"))).toBe(true);
+    expect(scenario.logs().some((message) => message.includes("\"Target\" of Set Text has no 3D Text component, so the node did nothing. Connect a 3D Text Actor that has one."))).toBe(true);
     expect(scenario.runtime.getWorld().findActor("label")?.components).toEqual([]);
     scenario.stop();
   });

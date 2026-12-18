@@ -381,7 +381,7 @@ describe("another Code object's members, on its reference", () => {
       await ticks(runtime, 8);
       // Destroy Actor finishes at the end of the frame: until then the minion still runs its calls.
       expect(logs()).toEqual(['in hurt true {"x":0,"y":0,"z":0}', "pending 9", "gone undefined"]);
-      expect(errors()).toEqual(['Tried to call "Hurt" on null of type "Minion"']);
+      expect(errors()).toEqual(['Tried to call "Hurt" on a destroyed Minion, so nothing happened. Check the object with Is Valid before using it.']);
     } finally {
       runtime.stop();
     }

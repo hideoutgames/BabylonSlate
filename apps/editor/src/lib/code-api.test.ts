@@ -209,7 +209,7 @@ async function tweenOutcome(scripts: ScriptBundleEntry[], classId: string) {
       done: logs().includes("done"),
       reports: commands.flatMap((command) => command.type === "diagnostic" ? [`${command.code}: ${command.message}`]
         : command.type === "log" && command.severity === "error" ? [`error: ${command.message}`] : [])
-        .map((text) => text.replace(/: [^:]*: Tween /, ": Tween ")),
+        .map((text) => text.replace(/: [^:]*: "Target"/, ': "Target"')),
     };
   } finally {
     runtime.stop();
@@ -220,7 +220,7 @@ describe("tween functions and Tween nodes", () => {
   it.each([
     ["an empty Target: the null access report, and the tween never completes",
       "tween.textFontSize", "Engine.Tween.tweenTextFontSize(null, 10, 20, 0.05)", { a: 10, b: 20, duration: 0.05 },
-      { done: false, reports: ["error: Tween Text Font Size (Target) tried to access null.", "runtime.log: Tween Text Font Size (Target) tried to access null."] }],
+      { done: false, reports: ["error: \"Target\" on Tween Text Font Size is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.", "runtime.nullAccess: \"Target\" on Tween Text Font Size is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."] }],
     ["a Target it cannot tween (Self, a world Actor, for a Render Transform): reported once, and cancelled",
       "tween.renderTransformRotation", "Engine.Tween.tweenRenderTransformRotation(undefined, 0, 90, 0.05)", { a: 0, b: 90, duration: 0.05 },
       { done: false, reports: ["tween.unsupported_target: Tween cancelled: \"Mover\" is not a Scene Layer actor or one of its components."] }],
@@ -676,7 +676,7 @@ describe("engine functions in classes of every base", () => {
       expect(runtime.executeConsoleCommand("cmd")).toEqual({ success: true, output: "" });
       expect(commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : [])).toEqual(["5 CMD", "after 0 0 0"]);
       expect(commands.flatMap((command) => command.type === "log" && command.severity === "error" ? [command.message] : []))
-        .toEqual(["Engine.Transform.getActorLocation: Get Actor Location (Target) tried to access null."]);
+        .toEqual(["Engine.Transform.getActorLocation: \"Target\" on Get Actor Location is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
     } finally {
       runtime.stop();
     }

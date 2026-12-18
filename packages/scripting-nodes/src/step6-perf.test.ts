@@ -121,7 +121,7 @@ describe("zero-closure unboxing and frozen constants", () => {
     const destroyedLogs: unknown[] = [];
     loadEntry(compiled.source, "onTick")({
       self: { guid: "dead", destroyed: true },
-      nullAccess: (m: string) => nullLogs.push(m),
+      nullAccess: (_location: unknown, m: string) => nullLogs.push(m),
       destroyedAccess: (loc: unknown, target: unknown) => destroyedLogs.push([loc, target]),
       setActorLocationXYZ: () => { throw new Error("should skip dead target"); },
     });

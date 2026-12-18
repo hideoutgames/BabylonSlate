@@ -39,5 +39,6 @@
         "typeClassId": "RemovedClass"
       }
     ]
-  }
+  },
+  "message": "\"Target\" uses a Class that is not in this project. Choose another Class for it."
 }

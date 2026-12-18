@@ -19,7 +19,7 @@ import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
-  classRowIdentity, pinPickerColorVar, primeSoftKeyboard, useAssetOpen, useTouchUi, type PropertyRow,
+  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, useTouchUi, type PropertyRow,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
@@ -55,10 +55,10 @@ const FIELD_PICKER_TYPES = [
 type FieldPickerType = (typeof FIELD_PICKER_TYPES)[number];
 /** Map key choices: values that identify an entry. Data Definitions may link others; Actor references never. */
 const MAP_KEY_PICKER_TYPES = ["int", "float", "string", "tag", "enum", "class", "asset"] as const;
+/** The pin type menu's names (`Bool`, `Int`), except the reference types a save holds by what they name. */
 const FIELD_PICKER_LABELS: Record<FieldPickerType, string> = {
-  bool: "Boolean", int: "Integer", float: "Float", string: "String", tag: "Tag", tagContainer: "TagContainer", enum: "Enum",
-  vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", rotator: "Rotator", quat: "Quaternion", color: "Color", paletteColor: "Palette Color", transform: "Transform",
-  actor: "Actor Reference", class: "Class Reference", asset: "Asset Reference", struct: "Structure",
+  ...Object.fromEntries(FIELD_PICKER_TYPES.map((type) => [type, pinPickerLabel(type)])) as Record<FieldPickerType, string>,
+  actor: "Actor Reference", class: "Class Reference", asset: "Asset Reference",
 };
 const FIELD_TYPES_BY_PICKER: Partial<Record<FieldPickerType, SaveGameFieldType>> = { vec2: "vector2", vec3: "vector3", vec4: "vector4", tagContainer: "struct" };
 const NEW_FIELD_NAME = "NewField";

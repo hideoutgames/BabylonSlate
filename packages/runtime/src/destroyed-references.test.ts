@@ -90,15 +90,20 @@ describe("a stored reference to a destroyed actor", () => {
     // Get Actor Name skipped the destroyed actor: its output is the empty default, not "Rook".
     expect(scenario.logs("Name")).toEqual([""]);
     // Is Valid, Validated Get and Cast report nothing; only the node that used the object does, at its node.
-    expect(scenario.logs("Script")).toEqual(['Tried to call "Get Actor Name" on null of type "Victim"']);
+    expect(scenario.logs("Script")).toEqual(['Tried to call "Get Actor Name" on a destroyed Victim, so nothing happened. Check the object with Is Valid before using it.']);
     expect(scenario.diagnostics()).toEqual([expect.objectContaining({
-      code: "runtime.destroyedAccess", severity: "error", message: 'Tried to call "Get Actor Name" on null of type "Victim"',
+      code: "runtime.destroyedAccess", severity: "error", message: 'Tried to call "Get Actor Name" on a destroyed Victim, so nothing happened. Check the object with Is Valid before using it.',
       assetGuid: hero.assetGuid, graphId: "event-graph", nodeId: "name",
     })]);
-    // The same access every tick reports once.
+    // The same access every tick logs once; each later tick reaches the diagnostics, so its Session Report entry
+    // counts it.
     await scenario.tick(3);
     expect(scenario.logs("Name")).toEqual(["", "", "", ""]);
-    expect(scenario.diagnostics()).toHaveLength(1);
+    expect(scenario.logs("Script")).toHaveLength(1);
+    expect(scenario.diagnostics().map((diagnostic) => [diagnostic.code, diagnostic.nodeId])).toEqual(
+      Array.from({ length: 4 }, () => ["runtime.destroyedAccess", "name"]));
+    expect(scenario.runtime.getDiagnostics().entries().map((entry) => [entry.code, entry.nodeId, entry.count]))
+      .toEqual([["runtime.destroyedAccess", "name", 4]]);
   });
 });
 
@@ -153,10 +158,13 @@ describe("script calls on a destroyed object", () => {
     expect(victimActor.getVariable("health")).toBeUndefined();
     expect(toucherActor.getVariable("read")).toBeNull();
     expect(toucherActor.getVariable("called")).toEqual({});
-    expect(scenario.diagnostics().map((diagnostic) => [diagnostic.code, diagnostic.message, diagnostic.nodeId])).toEqual([
-      ["runtime.destroyedAccess", 'Tried to access "health" from null of type "Victim Pawn"', "touch"],
-      ["runtime.destroyedAccess", 'Tried to set "health" on null of type "Victim Pawn"', "touch"],
-      ["runtime.destroyedAccess", 'Tried to call "Heal" on null of type "Victim Pawn"', "touch"],
+    // Each access is logged once, however many ticks repeat it.
+    const reported = new Set(scenario.diagnostics().map((diagnostic) => JSON.stringify([diagnostic.code, diagnostic.message, diagnostic.nodeId])));
+    expect(scenario.logs("Script")).toHaveLength(3);
+    expect([...reported].map((entry) => JSON.parse(entry) as unknown)).toEqual([
+      ["runtime.destroyedAccess", 'Tried to read "health" of a destroyed Victim Pawn, so nothing happened. Check the object with Is Valid before using it.', "touch"],
+      ["runtime.destroyedAccess", 'Tried to set "health" on a destroyed Victim Pawn, so nothing happened. Check the object with Is Valid before using it.', "touch"],
+      ["runtime.destroyedAccess", 'Tried to call "Heal" on a destroyed Victim Pawn, so nothing happened. Check the object with Is Valid before using it.', "touch"],
     ]);
   });
 });

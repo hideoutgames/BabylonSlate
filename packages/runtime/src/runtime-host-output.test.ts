@@ -3,6 +3,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import { compileGraph, type GraphNode, type LogicGraph, type NodeRegistry } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
+import { SessionDiagnosticAggregator } from "./diagnostics";
 import { createOutputHostBindings } from "./runtime-host-output";
 
 function node(registry: NodeRegistry, id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode {
@@ -52,7 +53,7 @@ describe("output commands are detached from script state at emit", () => {
     }
   });
 
-  it("logs a wired empty reference as an error on every tick, anchored to the node that met it, and skips the node", async () => {
+  it("reports a wired empty reference once, at the node that met it, counts each later tick in one Session Report entry, and skips the node", async () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "event-graph",
@@ -77,17 +78,28 @@ describe("output commands are detached from script state at emit", () => {
       runtime.start();
       runtime.tick();
       runtime.tick();
-      const message = "Painter: Destroy Actor (Target) tried to access null.";
-      // Not Self: the running actor survives, and each tick reports again.
+      runtime.tick();
+      const message = "Painter: \"Target\" on Destroy Actor is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.";
+      // Not Self: the running actor survives. The Output Log gets one line; every tick still reaches the diagnostics,
+      // so the editor's Session Report entry counts it.
       expect(actor.destroyed).toBe(false);
       expect(commands.filter((command) => command.type === "log")).toEqual([
         expect.objectContaining({ severity: "error", category: "Script", message }),
-        expect.objectContaining({ severity: "error", category: "Script", message }),
       ]);
-      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([
-        expect.objectContaining({ message, nodeId: "destroy" }),
-        expect.objectContaining({ message, nodeId: "destroy" }),
+      const reports = commands.flatMap((command) => command.type === "diagnostic" ? [command] : []);
+      expect(reports.map((command) => [command.code, command.nodeId, command.message])).toEqual([
+        ["runtime.nullAccess", "destroy", message],
+        ["runtime.nullAccess", "destroy", message],
+        ["runtime.nullAccess", "destroy", message],
       ]);
+      // The editor's Session Report merges the reports it receives as the runtime's does.
+      const report = new SessionDiagnosticAggregator();
+      for (const { code, assetGuid, nodeId, severity, frameId } of reports) {
+        report.push({ code, message, assetGuid, nodeId, severity: severity ?? "error", frameId: frameId ?? 0 });
+      }
+      expect(report.entries().map((entry) => [entry.code, entry.nodeId, entry.count])).toEqual([["runtime.nullAccess", "destroy", 3]]);
+      expect(runtime.getDiagnostics().entries().map((entry) => [entry.code, entry.nodeId, entry.count]))
+        .toEqual([["runtime.nullAccess", "destroy", 3]]);
     } finally {
       runtime.stop();
     }

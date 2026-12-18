@@ -445,6 +445,13 @@ describe("validateAnimGraph", () => {
       ["anim.duplicateTransition", "idle", "machine"],
       ["anim.badTransition", "c", "machine"],
     ]);
+    // States and transitions are named by the names the canvas shows, never by their ids.
+    expect(validateAnimGraph(doc, []).filter((row) => row.code !== "anim.duplicateStateName").map((row) => row.message)).toEqual([
+      "The State Machine has no entry state. Select a state and turn on Entry State.",
+      'The transition from "Idle" to "idle" has no Enter State or Exit State node in its rule. Open the rule and add the missing node.',
+      'There are two transitions from "Idle" to "idle"; the canvas shows one, and Priority decides which runs. Delete one under Transitions in "Idle"\'s Inspector.',
+      'A transition from "Idle" joins a state that no longer exists. Delete the transition.',
+    ]);
   });
 
   it("checks that transition ids are unique and each state graph has its output", () => {
@@ -453,6 +460,10 @@ describe("validateAnimGraph", () => {
     expect(codes(doc)).toEqual([
       ["anim.duplicateTransitionId", "run", "machine"],
       ["anim.missingOutput", "idle", "machine"],
+    ]);
+    expect(validateAnimGraph(doc, []).map((row) => row.message)).toEqual([
+      'The transition from "Run" to "Idle" has the same id as another transition. Delete it and add it again.',
+      'State "Idle" needs exactly one Output Pose node. Add one.',
     ]);
   });
 

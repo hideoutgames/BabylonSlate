@@ -220,7 +220,7 @@ describe("Class member references by id", () => {
   it("a Class whose parent Class is missing is reported", () => {
     const orphan: ClassDoc = { name: "Orphan", parent: "Ghost", graph: { nodes: [beginPlay()], edges: [] } };
     expect(errors(validateDoc(orphan, [orphan]))).toEqual([
-      "class.missing_parent: Orphan's parent Class Ghost is missing. Choose another parent Class",
+      "class.missing_parent: This Class's parent Class Ghost is no longer in the project. Choose another parent Class.",
     ]);
   });
 

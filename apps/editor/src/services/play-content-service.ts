@@ -692,10 +692,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }
     const typeSchemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
     const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas);
-    const sceneClassIds = collectSceneDocumentsForPalette({
+    const sceneDocuments = collectSceneDocumentsForPalette({
       assets,
       openDocuments,
-    }).map((scene) => sceneAssetClassId(scene.guid));
+    });
+    const sceneClassIds = sceneDocuments.map((scene) => sceneAssetClassId(scene.guid));
     const subsystemClasses = collectSubsystemClassesForPalette({
       assets,
       openDocuments,
@@ -712,6 +713,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...ownedTimelineClipDispatcherSymbols(ownedClips),
       ...timelineScriptSymbols(timelineAssets),
     ].filter((symbol) => !seenSymbols.has(symbol.id) && Boolean(seenSymbols.add(symbol.id)));
+    // A Scene's or Timeline Asset's Class is named by its asset in messages.
+    const classNames: Record<string, string> = Object.fromEntries([
+      ...sceneDocuments.map((scene) => [sceneAssetClassId(scene.guid), scene.name]),
+      ...timelineAssets.map((asset) => [asset.classId, asset.name]),
+    ]);
     const knownClassIds = knownClassIdSet(parentOf, [
       ...Object.keys(classGraphs),
       ...sceneClassIds,
@@ -726,6 +732,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       members: memberSymbols,
       scriptInterfaces,
       knownClassIds: [...knownClassIds].sort(),
+      classNames,
       inputAssets,
       globalEvents,
       saveGameDefinition,
@@ -757,6 +764,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         hierarchy,
         members: memberSymbols,
         knownClassIds,
+        classNames,
         scriptInterfaces,
         inputAssets,
         globalEvents,

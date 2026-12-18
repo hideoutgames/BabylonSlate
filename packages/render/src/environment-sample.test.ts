@@ -143,7 +143,11 @@ it("rejects unsupported explicit mip sampling before acquiring any cube", () => 
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error("Unsupported sampler compiled");
   expect(result.diagnostics).toContainEqual(
-    expect.objectContaining({ code: "material.capability", nodeId: "sample" }),
+    expect.objectContaining({
+      code: "material.capability",
+      nodeId: "sample",
+      message: "Environment Sample needs cube mip sampling, which this device does not support. Use another node.",
+    }),
   );
   expect(upload).not.toHaveBeenCalled();
   expect(scene.environmentTexture).toBeNull();
