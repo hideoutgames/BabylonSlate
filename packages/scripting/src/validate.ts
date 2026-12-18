@@ -454,6 +454,23 @@ function validatePinTyping(
       return catalogPins.find((entry) => entry.id === pinId);
     };
     for (const pin of node.pins) {
+      if (pin.direction === "in" && pin.kind === "data" && incoming(node.id, pin.id) === undefined) {
+        // An unwired pin reading Self acts on nothing when Self is not of its class.
+        const selfPin = catalogPinOf(pin.id) ?? pin;
+        const selfClass = selfPin.selfWhenUnwired === true ? selfOutsidePinClass(selfPin, ctx) : null;
+        if (selfClass) {
+          out.push(
+            diagnostic({
+              code: "pin.self_not_target",
+              message: `${pinPlace(pin, node, registry)} reads Self while unwired, but Self here is not ${article(selfClass)}. Wire ${article(selfClass)} into it.`,
+              assetGuid: ctx.assetGuid,
+              graphId: graph.id,
+              nodeId: node.id,
+              pinId: pin.id,
+            }),
+          );
+        }
+      }
       if (pin.direction !== "in" || pin.kind !== "data" || pin.optional) {
         continue;
       }
@@ -479,7 +496,7 @@ function validatePinTyping(
         );
       }
       if (!connected && pin.type.kind !== "exec") {
-        // A pin that reads Self while unwired always has an object to act on.
+        // A pin that reads Self while unwired always has an object to act on (`pin.self_not_target` above).
         const readsSelf = (catalogPin ?? pin).selfWhenUnwired === true;
         // A catalog default is as authored as a stored one: compile and the
         // editor both fall back to it before the type default.
@@ -1523,6 +1540,21 @@ function typeNames(ctx: TypeContext): Record<string, string> {
   for (const [guid, entry] of Object.entries(ctx.enums ?? {})) names[guid] = entry.name;
   for (const [guid, entry] of Object.entries(ctx.structs ?? {})) names[guid] = entry.name;
   return names;
+}
+
+/**
+ * The class display name of a Self-reading pin whose class the graph's own class is not, so that leaving it unwired
+ * acts on nothing (an Actor node in an Object, Game Instance or Function Library graph); null when Self fits. Judged
+ * only when the graph's class and the pin's class both reach Object in the hierarchy; Object pins always fit.
+ */
+function selfOutsidePinClass(pin: GraphPin, ctx: TypeContext): string | null {
+  const { classId, hierarchy } = ctx;
+  if (!classId || !hierarchy || pin.type.kind !== "objectRef") return null;
+  const accepted = [pin.type.classId, ...(pin.accepts ?? []).flatMap((type) => type.kind === "objectRef" ? [type.classId] : [])];
+  if (accepted.includes("Object") || !hierarchy.isSubclassOf(classId, "Object")) return null;
+  const known = accepted.filter((accepts) => hierarchy.isSubclassOf(accepts, "Object"));
+  if (known.length === 0 || known.some((accepts) => hierarchy.isSubclassOf(classId, accepts))) return null;
+  return humanizePropertyLabel(known[0]!);
 }
 
 /** "a Vector2", "an Int". */

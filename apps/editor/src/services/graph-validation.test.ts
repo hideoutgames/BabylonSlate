@@ -3318,6 +3318,21 @@ describe("Add Node from a dragged pin", () => {
     expect(suggested(nodes, output({ kind: "objectRef", classId: "Actor" }))).toContain("actor.attachToBone");
   });
 
+  it.each([
+    ["an Object class", "Object"],
+    ["a Game Instance class", "GameInstance"],
+    ["a Function Library", "FunctionLibrary"],
+  ])("lists an Actor node whose Target reads Self only from a pin dragged into its Target in %s", (_, parentClass) => {
+    const nodes = scriptPaletteNodes(registry, { parentClass, classId: "Gadget", parentOf, graph: { nodes: [], edges: [] } });
+    const destroy = nodes.find((node) => node.id === "actor.destroy");
+    expect(destroy?.pins?.find((pin) => pin.id === "target")?.selfWhenUnwired).toBeUndefined();
+    expect(suggested(nodes, execOut)).not.toContain("actor.destroy");
+    expect(suggested(nodes, execOut)).not.toContain("transform.setLocation");
+    expect(suggested(nodes, output({ kind: "objectRef", classId: "Actor" }))).toContain("actor.destroy");
+    // In an Actor class the same rows read Self, so an exec drag lists them.
+    expect(suggested(myDoor(), execOut)).toEqual(expect.arrayContaining(["actor.destroy", "transform.setLocation"]));
+  });
+
   it("ranks the dragged object's own members first, then rows whose Target it reaches through a parent class", () => {
     const ids = suggested(myDoor(), output({ kind: "objectRef", classId: "CableComponent" }));
     const own = ids.filter((id) => id.includes(":CableComponent:"));

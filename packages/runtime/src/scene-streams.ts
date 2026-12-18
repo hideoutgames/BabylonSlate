@@ -236,6 +236,8 @@ export class SceneStreams implements RuntimeSubsystem {
         return Promise.reject(new Error("The containing scene is unloading."));
       if (ancestor.assetGuid === guid) return Promise.reject(new Error("Recursive scene streaming is not supported."));
     }
+    // The played scene contains every stream, so it is above them all.
+    if (this.host.world().currentScene?.assetGuid === guid) return Promise.reject(new Error("Recursive scene streaming is not supported."));
     const loadId = ++this.loadId;
     let resolve!: () => void;
     let reject!: (error: unknown) => void;

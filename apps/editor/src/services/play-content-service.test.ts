@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
 import { createActor, createDefaultScene, type DocumentRef, type ProjectDocument, type SaveGameDefinition, type SerializedGraph } from "@haptic/core";
+import { EXEC, pin } from "@haptic/scripting";
+import { defaultNodeRegistry } from "./graph-validation";
 import { DocumentService } from "./document-service";
 import { createPlayContentService } from "./play-content-service";
 import { GraphScriptCompileCache } from "./script-compiler";
@@ -121,6 +123,37 @@ describe("createPlayContentService", () => {
     expect(playContent.graphSignature(undefined)).toBe(compiledSignature);
     documents.updateAssetDocument(saveId, { ...progress, fields: [{ ...progress.fields[0]!, type: "float" }] });
     expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
+  });
+
+  it("reports a Class whose code generation fails as a Play compile error naming the Class, instead of leaving it out", async () => {
+    if (!defaultNodeRegistry().get("test.playCodegenFailure")) {
+      defaultNodeRegistry().register({
+        id: "test.playCodegenFailure",
+        title: "Codegen Failure",
+        category: "debug",
+        pins: () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
+        codegen: () => { throw new Error("codegen exploded"); },
+      });
+    }
+    const broken: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "broken", type: "test.playCodegenFailure", position: { x: 200, y: 0 }, data: {} },
+      ],
+      edges: [{ id: "exec", source: "begin", target: "broken", sourceHandle: "execOut", targetHandle: "execIn" }],
+    };
+    const { playContent } = createPlayContent([
+      { guid: "broken", type: "Class", name: "Broken Door", path: "Broken.class.hasset", content: broken, header: { className: "Broken Door" } },
+      { guid: "hero", type: "Class", name: "Hero", path: "Hero.class.hasset", content: logGraph("hi") },
+    ]);
+    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["broken", "hero"]));
+    expect(bundles.map((bundle) => bundle.classId)).toEqual(["Hero"]);
+    expect(diagnostics.filter((entry) => entry.severity === "error").map(({ code, message, assetGuid, graphId }) => ({ code, message, assetGuid, graphId }))).toEqual([{
+      code: "compile.codegen_failed",
+      message: 'Class "Broken Door" could not be compiled: codegen exploded. Fix or remove the node that causes it, then Play again.',
+      assetGuid: "Broken.class.hasset",
+      graphId: "graph:Broken.class.hasset",
+    }]);
   });
 
   it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {
