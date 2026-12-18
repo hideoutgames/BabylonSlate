@@ -105,7 +105,7 @@ test("a 2D Rich Text's Text opens in a Text Editor tab that completes tags at th
   await page.getByTestId("text2d-text-rich-open-tab").click();
   const source = page.getByTestId("document-workspace-text-editor").getByTestId("text-editor-workspace-editor").locator(".cm-content");
   await expect(source).toBeFocused();
-  await page.keyboard.press("Control+End");
+  await page.keyboard.press("ControlOrMeta+End");
   // Running text opens no list; an open tag does, narrowed by its name.
   await page.keyboard.type("[co");
   const list = page.locator(".cm-tooltip-autocomplete");

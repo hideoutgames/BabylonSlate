@@ -111,7 +111,8 @@ test("Open Documentation is offered on Inspector rows and assets, and its click 
   await page.getByTestId("engine-settings-modal-category-keybinds").click();
   const record = page.getByTestId("keybind-record-help.openDocumentation");
   await record.scrollIntoViewIfNeeded();
-  await expect(record).toContainText(/Alt/);
+  // The page reports the host's platform (playwright.config.ts): Alt is labelled Option on a Mac.
+  await expect(record).toContainText(process.platform === "darwin" ? "Option+Click" : "Alt+Click");
   await expect(page.getByTestId("keybind-record-help.openDocumentationForSelection")).toContainText("F1");
   await shot(page, "keybinds-open-documentation");
 

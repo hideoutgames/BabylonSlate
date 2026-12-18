@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import verifyConfig, { globalTimeoutBefore } from "./playwright.config";
+import { devices } from "@playwright/test";
+import verifyConfig, { desktopChromeUserAgent, globalTimeoutBefore } from "./playwright.config";
 import webkitConfig from "./playwright.webkit.config";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -161,6 +162,20 @@ describe("Playwright global timeout", () => {
     // Seconds, or anything not epoch milliseconds, must not silently become a limit.
     expect(() => globalTimeoutBefore("17.5e11x", now)).toThrow(/epoch milliseconds/);
     expect(() => globalTimeoutBefore("1766023200.5", now)).toThrow(/epoch milliseconds/);
+  });
+});
+
+describe("Playwright desktop project platform", () => {
+  it("reports the host's platform, so the page, the browser's own keys and ControlOrMeta agree on Command or Control", () => {
+    // Chromium on a Mac turns Ctrl+click into a context menu and gives text fields Mac keys whatever the user agent says.
+    expect(desktopChromeUserAgent("darwin")).toBe(
+      devices["Desktop Chrome"].userAgent.replace("Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7"),
+    );
+    expect(desktopChromeUserAgent("darwin")).toMatch(/^Mozilla\/5\.0 \(Macintosh; Intel Mac OS X 10_15_7\) .*Chrome\//);
+    expect(desktopChromeUserAgent("linux")).toBe(devices["Desktop Chrome"].userAgent);
+    expect(desktopChromeUserAgent("win32")).toBe(devices["Desktop Chrome"].userAgent);
+    const desktop = verifyConfig.projects?.find((project) => project.name === "desktop-chrome");
+    expect(desktop?.use?.userAgent).toBe(desktopChromeUserAgent(process.platform));
   });
 });
 
