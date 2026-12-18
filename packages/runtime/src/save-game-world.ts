@@ -487,7 +487,7 @@ export class SaveGameWorld {
         problems.push(`${label}'s ${resolved.name} saved value ${JSON.stringify(value)} is not ${typeLabel(resolved.def!)} any more; it uses the default.`);
         continue;
       }
-      const loaded = resolved.def ? typedValuesFromSaved(variableSlot(resolved.def), value, this.savedValueSchemas()) : { value, missing: null, droppedFields: [] };
+      const loaded = resolved.def ? typedValuesFromSaved(variableSlot(resolved.def), value, this.savedValueSchemas()) : { value, missing: null, droppedFields: [], misfitFields: [] };
       if (loaded.missing !== null) {
         delete values[key];
         staged.defaults.push([resolved.name, resolved.def!]);
@@ -496,6 +496,9 @@ export class SaveGameWorld {
       }
       if (loaded.droppedFields.length) {
         problems.push(`${label}'s ${resolved.name} saved value has fields its Structure no longer has (${loaded.droppedFields.join(", ")}); they are ignored.`);
+      }
+      if (loaded.misfitFields.length) {
+        problems.push(`${label}'s ${resolved.name} saved value has fields that no longer take their saved values (${loaded.misfitFields.join(", ")}); they use their defaults.`);
       }
       staged.values.push([resolved.name, loaded.value as SaveGameValue]);
     }

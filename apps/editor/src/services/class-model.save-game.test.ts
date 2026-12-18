@@ -221,6 +221,19 @@ describe("Save Game by Class member id", () => {
     } finally { next.stop(); }
   });
 
+  it("a saved Structure field value its retyped field no longer takes loads as the field's default and is reported", async () => {
+    const { next, result } = await saveStatsThenLoad([{ ...POWER, typeId: "string", defaultValue: "none" }, LUCK]);
+    try {
+      expect(result.ok).toBe(true);
+      expect(next.actor().getVariable("Stats")).toEqual({ Power: "none", Luck: 2 });
+      expect(next.service.getSaveData().Best).toEqual({ Power: "none", Luck: 1 });
+      expect(next.diagnostics()).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Stats saved value has fields that no longer take their saved values \(Stats\.Power\); they use their defaults\./),
+        expect.stringMatching(/^warning save\.values_not_restored: .*Saved field “Best” has fields that no longer take their saved values \(Stats\.Power\); they use their defaults\./),
+      ]));
+    } finally { next.stop(); }
+  });
+
   it("delete an Enum member: a saved value naming it loads as the default and is reported", async () => {
     const { next, result } = await saveModeThenLoad([SLOW]);
     try {

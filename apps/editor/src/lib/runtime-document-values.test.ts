@@ -121,9 +121,10 @@ describe("Structure values by field id", () => {
       .toEqual(placed({ Power: 0, Team: "Navy" }));
   });
 
-  it("Keep Simulation Changes stores what the game wrote by field id, and keeps a record the game left as it was", () => {
+  it("Keep Simulation Changes stores what the game wrote by field id, keeps a record the game left as it was, and keeps a dangling key", () => {
     const stored = placed({ "f-power": 2, "f-team": "m-red", "f-gone": 1 });
     expect(capturedDocumentValues("Scene", placed({ Power: 2, Team: "Red" }), stored, typed)).toEqual(stored);
-    expect(capturedDocumentValues("Scene", placed({ Power: 5, Team: "Navy" }), stored, typed)).toEqual(placed({ "f-power": 5, "f-team": "m-blue" }));
+    // A changed record keeps the deleted field's key the game never saw.
+    expect(capturedDocumentValues("Scene", placed({ Power: 5, Team: "Navy" }), stored, typed)).toEqual(placed({ "f-power": 5, "f-team": "m-blue", "f-gone": 1 }));
   });
 });

@@ -35,13 +35,15 @@ export function declaredClassMemberIds(document: Json): string[] {
 }
 
 /**
- * The member ids an Enum document or the field ids a Structure document declares. A member or field without one (name
+ * The member ids an Enum document or the field ids a Structure or Data Definition document declares. A member or field without one (name
  * identity) has none to renew. These ids are UUIDs, so a folder copy's values naming a copied Enum's members or keyed by
- * a copied Structure's fields follow through `remapClassMemberIds`.
+ * a copied Structure's or Data Definition's fields (Data Tree entry values and their `schema` snapshots included) follow
+ * through `remapClassMemberIds`.
  */
 export function declaredTypeMemberIds(document: Json): string[] {
   if (!isRecord(document)) return [];
-  const rows = Array.isArray(document.members) ? document.members : document.kind === "structure" && Array.isArray(document.fields) ? document.fields : [];
+  const rows = Array.isArray(document.members) ? document.members
+    : (document.kind === "structure" || document.kind === "dataDefinition") && Array.isArray(document.fields) ? document.fields : [];
   return rows.flatMap((row) => isRecord(row) && typeof row.id === "string" && row.id && !row.id.startsWith("engine:") ? [row.id] : []);
 }
 

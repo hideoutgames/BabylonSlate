@@ -200,37 +200,42 @@ export function documentValuesForDocument(type: string, payload: unknown, contex
 
 /**
  * A document the running game wrote (Keep Simulation Changes), as the document stores it: `captured`'s member names
- * become member ids (`documentValuesForDocument`), except where the game left a value as Play handed it: there the
- * stored value stays, so a dangling id the game read as the Enum's first member is not turned into that member.
+ * become member ids and its records are keyed by field id (`documentValuesForDocument`), except where the game left a
+ * value as Play handed it: there the stored value stays, so a dangling id the game read as the Enum's first member is
+ * not turned into that member. Compared in the document's form: `stored` as Play handed it and back. A stored record key
+ * that translation left out (a deleted field's, which the game never saw) is kept in a record the game changed.
  * Arrays of records with an `id` (actors, components) are matched by id, others by index.
  */
 export function capturedDocumentValues(type: string, captured: unknown, stored: unknown, context: RuntimeValueContext): unknown {
   const translated = documentValuesForDocument(type, captured, context);
   if (translated === captured) return captured;
-  const handed = documentValuesForRuntime(type, stored, context);
+  const handed = documentValuesForDocument(type, documentValuesForRuntime(type, stored, context), context);
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
   const keyOf = (entry: unknown) => isRecord(entry) && typeof entry.id === "string" ? entry.id : undefined;
-  const merge = (game: unknown, next: unknown, original: unknown, before: unknown, depth: number): unknown => {
-    if (same(game, original)) return before;
+  const merge = (next: unknown, original: unknown, before: unknown, depth: number): unknown => {
+    if (same(next, original)) return before;
     if (depth > 64) return next;
-    if (Array.isArray(game) && Array.isArray(next) && Array.isArray(original) && Array.isArray(before)) {
-      const byId = game.every((entry) => keyOf(entry) !== undefined);
-      return game.map((entry, index) => {
+    if (Array.isArray(next) && Array.isArray(original) && Array.isArray(before)) {
+      const byId = next.every((entry) => keyOf(entry) !== undefined);
+      return next.map((entry, index) => {
         const at = byId ? original.findIndex((candidate) => keyOf(candidate) === keyOf(entry)) : index;
-        return at < 0 || at >= original.length ? next[index] : merge(entry, next[index], original[at], before[at], depth + 1);
+        return at < 0 || at >= original.length ? entry : merge(entry, original[at], before[at], depth + 1);
       });
     }
-    if (isRecord(game) && isRecord(next) && isRecord(original) && isRecord(before)) {
+    if (isRecord(next) && isRecord(original) && isRecord(before)) {
       const out: Record<string, unknown> = {};
       for (const key of Object.keys(next)) {
-        out[key] = Object.hasOwn(original, key) && Object.hasOwn(before, key)
-          ? merge(game[key], next[key], original[key], before[key], depth + 1) : next[key];
+        out[key] = Object.hasOwn(original, key) && Object.hasOwn(before, key) ? merge(next[key], original[key], before[key], depth + 1) : next[key];
+      }
+      // Keys the game never saw: translation for Play left them out.
+      for (const key of Object.keys(before)) {
+        if (!Object.hasOwn(out, key) && !Object.hasOwn(original, key)) out[key] = before[key];
       }
       return out;
     }
     return next;
   };
-  return merge(captured, translated, handed, stored, 0);
+  return merge(translated, handed, stored, 0);
 }
 
 function translateDocumentValues(type: string, payload: unknown, context: RuntimeValueContext, direction: Direction): unknown {

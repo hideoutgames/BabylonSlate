@@ -1592,6 +1592,34 @@ describe("AssetRegistry", () => {
     expect(side).toMatchObject({ typeClassId: copiedTeam.header.guid, defaultValue: copiedBlue });
   });
 
+  it("duplicate a Data Definition: the copy's fields get their own ids, and a folder copy's Data Tree entries follow its copied Definition", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets/kit", true);
+    const item = { kind: "dataDefinition", fields: [{ id: "f-damage", name: "Damage", typeId: "float" }] };
+    await storage.writeBinary("assets/kit/Item.datadefinition.hasset", await encodeAssetDocument({ guid: "item", type: "DataDefinition", name: "Item", version: 1, payload: item }));
+    const tree = { kind: "dataTree", defaultDefinitionGuid: "item", entries: [
+      { id: "sword", parentId: null, name: "Sword", values: { "f-damage": 12 }, schema: [{ id: "f-damage", name: "Damage", typeId: "float" }] },
+    ] };
+    await storage.writeBinary("assets/kit/Items.datatree.hasset", await encodeAssetDocument({ guid: "items", type: "DataTree", name: "Items", version: 1, payload: tree }, { dependencies: ["item"] }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const copy = await registry.duplicateAsset("item", "project", "kit");
+    const fields = ((await decodeAssetDocument(await storage.readBinary(copy.path))).payload as typeof item).fields;
+    expect(fields.map((field) => field.name)).toEqual(["Damage"]);
+    expect(fields[0]!.id).not.toBe("f-damage");
+    expect(((await decodeAssetDocument(await storage.readBinary("assets/kit/Item.datadefinition.hasset"))).payload as typeof item).fields[0]!.id).toBe("f-damage");
+
+    expect(await registry.copyFolder("project", "kit", "")).toBe("kit_2");
+    const copiedItem = registry.list().find((entry) => entry.path === "assets/kit_2/Item.datadefinition.hasset")!;
+    const copiedDamage = ((await decodeAssetDocument(await storage.readBinary(copiedItem.path))).payload as typeof item).fields[0]!.id;
+    expect(copiedDamage).not.toBe("f-damage");
+    const copiedTree = registry.list().find((entry) => entry.path === "assets/kit_2/Items.datatree.hasset")!;
+    const [entry] = ((await decodeAssetDocument(await storage.readBinary(copiedTree.path))).payload as typeof tree).entries;
+    expect(entry).toMatchObject({ values: { [copiedDamage]: 12 }, schema: [{ id: copiedDamage, name: "Damage" }] });
+    // The original tree keeps the original Definition's ids.
+    expect(((await decodeAssetDocument(await storage.readBinary("assets/kit/Items.datatree.hasset"))).payload as typeof tree).entries[0]!.values).toEqual({ "f-damage": 12 });
+  });
+
   it("duplicate a Structure asset: the copy's fields get their own ids, and a folder copy's values and pins follow its copied Structure", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets/kit", true);

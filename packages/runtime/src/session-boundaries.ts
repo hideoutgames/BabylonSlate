@@ -180,6 +180,9 @@ export class SessionBoundaries {
           if (loaded.missing === null && loaded.droppedFields.length) {
             report(`Saved field “${field.name}” has fields its Structure no longer has (${loaded.droppedFields.join(", ")}); they are ignored.`);
           }
+          if (loaded.missing === null && loaded.misfitFields.length) {
+            report(`Saved field “${field.name}” has fields that no longer take their saved values (${loaded.misfitFields.join(", ")}); they use their defaults.`);
+          }
           return loaded.missing === null ? loaded.value as SaveGameValue : undefined;
         },
       },

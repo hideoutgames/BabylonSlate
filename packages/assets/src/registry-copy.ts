@@ -96,9 +96,9 @@ export async function duplicateAssetUnlocked(
         to: classIdForAssetPath(candidate),
       });
     }
-    // A copied Enum's members and a copied Structure's fields get their own ids too; in a folder copy, the copies'
-    // values follow them.
-    if (decoded.header.type === "Enum" || decoded.header.type === "Structure") headerRest = renewTypeMemberIds(chunksById, copiedHeader, memberIds);
+    // A copied Enum's members and a copied Structure's or Data Definition's fields get their own ids too; in a folder
+    // copy, the copies' values follow them.
+    if (decoded.header.type === "Enum" || decoded.header.type === "Structure" || decoded.header.type === "DataDefinition") headerRest = renewTypeMemberIds(chunksById, copiedHeader, memberIds);
     stampDocumentChunkName(chunksById, uniqueName);
     // A Code asset's `.ts`, read once: what the copy gets and what its dependencies come from.
     const companion = await readCompanion(sourceStorage, asset.path);
@@ -154,7 +154,7 @@ function renewClassMemberIds<H extends { payload: Record<string, unknown> }>(
   return { ...header, payload: remapClassMemberIds(header.payload, own, selfClass) };
 }
 
-/** An Enum copy's member ids or a Structure copy's field ids, renewed in its document and header. */
+/** An Enum copy's member ids or a Structure or Data Definition copy's field ids, renewed in its document and header. */
 function renewTypeMemberIds<H extends { payload: Record<string, unknown> }>(
   chunks: Map<string, ChunkInput>,
   header: H,

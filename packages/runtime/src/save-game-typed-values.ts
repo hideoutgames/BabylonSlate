@@ -3,7 +3,8 @@
  * before a member or field rename loads after it. The running game keeps names: a save translates names to ids, a load
  * ids to names. A loaded value whose Enum member is gone is not restored: the caller uses the default and reports it. A
  * loaded Structure value keeps loading when its Structure changed: a field that is gone is left out (and reported), a
- * field added since the save takes its default.
+ * field added since the save takes its default, and a field whose retyped type no longer takes the saved value
+ * (`valueFitsSlot`, the Class variable fit rule) takes its default (and is reported).
  *
  * `schemas` are `RuntimeDataCatalog.savedValueSchemas()`: project Enum members and Structure fields with their ids, plus
  * the game's own (`game`, keyed by name) for the defaults of added fields. Values are walked as `mapTypedValuesInSlot`
@@ -68,12 +69,14 @@ function addedFieldDefault(game: TypeSchemas | undefined, structGuid: string, na
 /**
  * A saved value of `slot` as the game reads it, each Enum value (a member id) as its member's name and each record keyed
  * by field name; `missing` is the first value whose member is gone, so the caller restores the default instead;
- * `droppedFields` names each saved Structure field the Structure no longer has (its value is left out).
+ * `droppedFields` names each saved Structure field the Structure no longer has (its value is left out), `misfitFields`
+ * each whose retyped field no longer takes the saved value (it takes the field's default).
  */
-export function typedValuesFromSaved(slot: TypedValueSlot, value: unknown, schemas: SavedValueSchemas): { value: unknown; missing: string | null; droppedFields: string[] } {
-  if (!slotHoldsTypedValues(slot)) return { value, missing: null, droppedFields: [] };
+export function typedValuesFromSaved(slot: TypedValueSlot, value: unknown, schemas: SavedValueSchemas): { value: unknown; missing: string | null; droppedFields: string[]; misfitFields: string[] } {
+  if (!slotHoldsTypedValues(slot)) return { value, missing: null, droppedFields: [], misfitFields: [] };
   let missing: string | null = null;
   const droppedFields: string[] = [];
+  const misfitFields: string[] = [];
   const next = walk(slot, value, schemas, (entry, guid) => {
     if (typeof entry !== "string" || isEngineEnumGuid(guid)) return entry;
     const members = schemas.enums[guid]?.members;
@@ -86,6 +89,10 @@ export function typedValuesFromSaved(slot: TypedValueSlot, value: unknown, schem
     from: "id", to: "name",
     onUnknownKey: (key, structGuid) => droppedFields.push(`${schemas.structs[structGuid]?.name ?? structGuid}.${key}`),
     missingField: (field, structGuid) => addedFieldDefault(schemas.game, structGuid, field.name),
+    misfitField: (field, structGuid) => {
+      misfitFields.push(`${schemas.structs[structGuid]?.name ?? structGuid}.${field.name}`);
+      return addedFieldDefault(schemas.game, structGuid, field.name);
+    },
   });
-  return { value: next, missing, droppedFields };
+  return { value: next, missing, droppedFields, misfitFields };
 }
