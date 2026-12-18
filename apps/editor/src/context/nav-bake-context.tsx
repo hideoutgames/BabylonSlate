@@ -9,7 +9,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { NavMeshGenerateSettings } from "@haptic/navigation";
 import { useDocumentActions, useProjectState } from "./document-context";
 import { useDocumentWorkspace } from "./document-workspace-context";
 import { NavBakeDialog } from "../components/nav-bake-dialog";
@@ -22,8 +21,8 @@ import {
 import { navBakeTilemapChains } from "../lib/nav-bake-tilemaps";
 import { createNavBakeWorker } from "../services/nav-bake-worker-host";
 import {
+  navMeshGenerateSettings,
   parseNavMeshActorSettings,
-  parseNavMeshSettings,
 } from "@haptic/navigation";
 import type { NavBakeCollectExtras } from "@haptic/render";
 import type { SerializedScene } from "@haptic/core";
@@ -96,11 +95,7 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
           throw new Error("Open a scene before baking a navmesh.");
         }
         const parsed = parseNavMeshActorSettings(properties);
-        const settings: NavMeshGenerateSettings = {
-          ...parseNavMeshSettings(properties),
-          tiled: parsed.tiled,
-          supportDynamicObstacles: parsed.supportDynamicObstacles,
-        };
+        const settings = navMeshGenerateSettings(properties);
         const controller = new AbortController();
         abortRef.current = controller;
         setError(null);
