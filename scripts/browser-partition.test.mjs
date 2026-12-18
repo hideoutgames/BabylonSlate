@@ -40,7 +40,7 @@ function listing(specs, rootDir = "/specs") {
   return { config: { rootDir }, suites: [...files.values()] };
 }
 
-/** The tests Playwright 1.62 runs for a `--test-list` file (its `loadTestList` filter), over the whole listing. */
+/** The tests Playwright 1.66 runs for a `--test-list` file (its `loadTestList` filter), over the whole listing. */
 function playwrightSelection(lines, tests) {
   const descriptions = lines.map(parseTestListLine);
   return tests

@@ -9,7 +9,7 @@ import type { GraphDocument } from "./graph-types";
 
 afterEach(cleanup);
 
-// The canvas relies on `patches/@xyflow__react@12.11.2.patch`; these fail if an XYFlow upgrade drops it.
+// The canvas relies on `patches/@xyflow__react@12.12.1.patch`; these fail if an XYFlow upgrade drops it.
 describe("patched XYFlow", () => {
   it("is the module the editor and the tests load", () => {
     // The UMD entry `require` resolves sits beside the ESM builds that Vite (index.js) and Node (index.mjs) load.
