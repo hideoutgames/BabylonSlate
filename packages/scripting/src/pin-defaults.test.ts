@@ -93,7 +93,8 @@ describe("defaultJsValue", () => {
     expect(defaultJsValue(VEC4)).toEqual({ x: 0, y: 0, z: 0, w: 0 });
     expect(defaultJsValue(enumRef("e1"))).toBe("");
     expect(defaultJsValue(structRef("s1"))).toEqual({});
-    expect(defaultJsValue(classRef("Actor"))).toBe("Actor");
+    // An unset Class holds no Class, never its pin type's base Class.
+    expect(defaultJsValue(classRef("Actor"))).toBe("");
     expect(defaultJsValue(assetRef("Audio"))).toBe("");
   });
 });

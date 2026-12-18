@@ -24,7 +24,7 @@ type Subject = "asset" | "assets" | "class";
 function loadNode(
   id: string, title: string, subject: Subject, blocking: boolean, searchAliases: readonly string[],
 ): NodeDefinition {
-  const input = subject === "class" ? pin("class", "Class", "in", CLASS)
+  const input = subject === "class" ? { ...pin("class", "Class", "in", CLASS), whenEmpty: "loads nothing" }
     : subject === "assets" ? pin("assets", "Assets", "in", ASSETS) : pin("asset", "Asset", "in", ASSET);
   // The Asset(s) pass through to an output of their own: an input and an output must not share an id.
   const passThrough = `${input.id}Out`;

@@ -58,7 +58,7 @@
             "kind": "assetRef",
             "assetType": "SceneLayer"
           },
-          "requiredToRun": true
+          "requiredToRun": "create a Scene Layer: it fails and stops its event"
         }
       ],
       "properties": {
@@ -75,6 +75,6 @@
       "targetPinId": "execIn"
     }
   ],
-  "message": "\"Asset\" on Create Scene Layer has no asset chosen, so the node fails when it runs and stops its event. Choose one or wire one in.",
+  "message": "\"Asset\" on Create Scene Layer has no asset chosen, so the node cannot create a Scene Layer: it fails and stops its event. Choose one or wire one in.",
   "severity": "error"
 }

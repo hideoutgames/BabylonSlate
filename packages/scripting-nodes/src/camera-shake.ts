@@ -16,7 +16,7 @@ import {
 const HANDLE = structRef(ENGINE_CAMERA_SHAKE_HANDLE_STRUCT_ID);
 type Codegen = Parameters<NodeDefinition["codegen"]>[0];
 const execPins = (): GraphPin[] => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
-const shakePin = (): GraphPin => pin("shake", "Shake", "in", assetRef("CameraShake"));
+const shakePin = (): GraphPin => ({ ...pin("shake", "Shake", "in", assetRef("CameraShake")), whenEmpty: "plays no shake" });
 const scalePin = (): GraphPin => pin("scale", "Scale", "in", FLOAT, "data", true, 1);
 const handleIn = (): GraphPin => pin("handle", "Handle", "in", HANDLE);
 const handleOut = (): GraphPin => pin("handle", "Handle", "out", HANDLE);

@@ -109,7 +109,7 @@ describe("pin assignability", () => {
       isAssignable(classRef("Actor"), classRef("Player"), { hierarchy }),
     ).toBe(false);
     expect(isAssignable(classRef("Actor"), objectRef("Actor"))).toBe(false);
-    expect(defaultValueLiteral(classRef("Actor"))).toBe('"Actor"');
+    expect(defaultValueLiteral(classRef("Actor"))).toBe('""');
     expect(pinTypeTag(classRef("Actor"))).toBe("classRef:Actor");
   });
 

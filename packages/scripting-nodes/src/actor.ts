@@ -18,6 +18,7 @@ import { shareIfContainerType } from "./cow-helpers";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { selfActorPin, subject } from "./self-pin";
 import { liveReferenceCall } from "./live-reference";
+import { withClass } from "./class-input";
 import { pinDefaultClassId } from "./selector-typed-output";
 
 /** The Actor Class picked on the Class pin, or Actor; Out is typed as it. */
@@ -121,15 +122,17 @@ function spawnNode(
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("classId", "classId", "in", classRef("Actor")),
+      // The Class decides what is spawned: with none the node spawns nothing (never a plain Actor).
+      { ...pin("classId", "classId", "in", classRef("Actor")), requiredToRun: "spawn anything" },
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
       ...spawnVariableRows(properties).map(spawnVariablePin),
       pin("out", "out", "out", objectRef(pickedActorClass(properties))),
     ],
     codegen: (ctx) => {
       const values = spawnVariableValues(ctx);
-      const args = [ctx.input("classId"), ctx.input("transform"), ...(values ? [values] : [])];
-      ctx.emit(`${ctx.output("out")} = (yield ctx.${call}(${args.join(", ")}));`);
+      const out = ctx.output("out");
+      ctx.emit(withClass(ctx, "classId", "spawned nothing", out, "Out", (classId) =>
+        `${out} = (yield ctx.${call}(${[classId, ctx.input("transform"), ...(values ? [values] : [])].join(", ")}));`));
     },
   };
 }
@@ -205,7 +208,7 @@ export const actorNodes: NodeDefinition[] = [
     category: "actor",
     pure: true,
     pins: (properties) => [
-      pin("classId", "Class", "in", classRef("Actor")),
+      { ...pin("classId", "Class", "in", classRef("Actor")), whenEmpty: "finds nothing" },
       pin("out", "Out", "out", arrayOf(objectRef(pickedActorClass(properties)))),
     ],
     codegen: (ctx) => ({
@@ -218,7 +221,7 @@ export const actorNodes: NodeDefinition[] = [
     category: "actor",
     pure: true,
     pins: (properties) => [
-      pin("classId", "Class", "in", classRef("Actor")),
+      { ...pin("classId", "Class", "in", classRef("Actor")), whenEmpty: "finds nothing" },
       pin("out", "Out", "out", objectRef(pickedActorClass(properties))),
     ],
     codegen: (ctx) => ({

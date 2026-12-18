@@ -57,11 +57,13 @@
           "type": {
             "kind": "classRef",
             "classId": "Actor"
-          }
+          },
+          "requiredToRun": "spawn anything"
         }
       ],
       "properties": {
-        "title": "Spawn Actor"
+        "title": "Spawn Actor",
+        "default:classId": ""
       }
     }
   ],
@@ -74,6 +76,6 @@
       "targetPinId": "execIn"
     }
   ],
-  "message": "\"Class\" on Spawn Actor has no Class chosen, so the node uses Actor. Choose one or wire one in.",
-  "severity": "warning"
+  "message": "\"Class\" on Spawn Actor has no Class chosen, so the node cannot spawn anything. Choose a Class.",
+  "severity": "error"
 }

@@ -1,0 +1,115 @@
+{
+  "code": "pin.missing_input",
+  "id": "missing-class-filter",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "find",
+      "typeId": "actor.getAllOfClass",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "classId",
+          "name": "Class",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "classRef",
+            "classId": "Actor"
+          },
+          "whenEmpty": "finds nothing"
+        },
+        {
+          "id": "out",
+          "name": "out",
+          "kind": "data",
+          "direction": "out",
+          "type": {
+            "kind": "array",
+            "element": {
+              "kind": "objectRef",
+              "classId": "Actor"
+            }
+          }
+        }
+      ],
+      "properties": {
+        "title": "Get All Actors Of Class"
+      }
+    },
+    {
+      "id": "print",
+      "typeId": "debug.print",
+      "position": {
+        "x": 400,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "value",
+          "name": "Value",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "boxedWildcard"
+          },
+          "optional": true
+        }
+      ],
+      "properties": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry.execOut->print.execIn",
+      "sourceNodeId": "entry",
+      "sourcePinId": "execOut",
+      "targetNodeId": "print",
+      "targetPinId": "execIn"
+    },
+    {
+      "id": "find.out->print.value",
+      "sourceNodeId": "find",
+      "sourcePinId": "out",
+      "targetNodeId": "print",
+      "targetPinId": "value"
+    }
+  ],
+  "message": "\"Class\" on Get All Actors Of Class has no Class chosen, so the node finds nothing. Choose a Class.",
+  "severity": "warning",
+  "pureTypeIds": [
+    "actor.getAllOfClass"
+  ]
+}

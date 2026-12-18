@@ -478,9 +478,11 @@ function validatePinTyping(
       const catalogPin = catalogPinOf(pin.id);
       const connected = incoming(node.id, pin.id) !== undefined;
       const stored = readPinDefaultForPin(node.properties, pin);
-      // A pin that must be set counts an empty Class or Asset pick as unset, as the variable it fills reads it.
+      // A cleared Class or Asset pick is unset, as one never chosen: both compile to "". A pin that must be set
+      // also counts empty text as unset, as the variable it fills reads it.
       const mustBeSet = (catalogPin ?? pin).mustBeSet === true;
-      const unset = (value: unknown) => value === undefined || (mustBeSet && value === "");
+      const picker = pin.type.kind === "classRef" || pin.type.kind === "assetRef";
+      const unset = (value: unknown) => value === undefined || ((mustBeSet || picker) && value === "");
       const hasStored = !unset(stored);
       const requiresReference = pin.reference === "required" ||
         catalogPin?.reference === "required";
@@ -538,7 +540,6 @@ function validatePinTyping(
             pin: { ...pin, ...catalogPin },
             type: valueType,
             interfaceOutput,
-            className: (classId) => classDisplayLabel(ctx, classId),
           });
           out.push(
             diagnostic({

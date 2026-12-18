@@ -88,7 +88,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
     category: "assetRegistry",
     pure: true,
     pins: (properties) => [
-      pin("class", "Class", "in", classRef("Object")),
+      { ...pin("class", "Class", "in", classRef("Object")), whenEmpty: "finds nothing" },
       pin("includeSubclasses", "Include Subclasses", "in", BOOL, "data", true, true),
       folderPin(),
       recursivePin(true),

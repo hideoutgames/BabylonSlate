@@ -252,7 +252,8 @@ describe("compile pinExpr defaults", () => {
       },
       { assetGuid: "a", registry: nodes },
     );
-    expect(compiled.source).toContain('ctx.spawnActor("Actor")');
+    // An empty Class is no Class, never the pin type's base Class.
+    expect(compiled.source).toContain('ctx.spawnActor("")');
   });
 
   it("uses catalog pin defaultValue when the serialized pin has none", () => {

@@ -383,7 +383,7 @@ describe("validateGraphs", () => {
         severity: "warning",
         nodeId: "spawn",
         pinId: "classId",
-        message: '"Class ID" on Spawn has no Class chosen, so the node uses Actor. Choose one or wire one in.',
+        message: '"Class ID" on Spawn has no Class chosen, so the node reads None. Choose a Class.',
       }),
     ]);
   });

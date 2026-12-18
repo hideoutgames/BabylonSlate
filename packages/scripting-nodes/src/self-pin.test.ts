@@ -36,7 +36,8 @@ const CASES = [
   { typeId: "actor.attachToBone", title: "Attach To Bone", pin: "actor", label: "Actor", method: "attachToBone", pure: false },
   { typeId: "component.get", title: "Get Component", pin: "actor", label: "Actor", method: "getComponent", pure: true },
   { typeId: "component.has", title: "Has Component", pin: "actor", label: "Actor", method: "getComponent", pure: true },
-  { typeId: "component.add", title: "Add Component", pin: "actor", label: "Actor", method: "addComponent", pure: false },
+  // With a Class picked: Add Component with none adds nothing.
+  { typeId: "component.add", title: "Add Component", pin: "actor", label: "Actor", method: "addComponent", pure: false, properties: { "default:classId": "MeshComponent" } },
   { typeId: "transform.setLocation", title: "Set Actor Location", pin: "target", label: "Target", method: "setActorLocation", pure: false },
   { typeId: "physics.addImpulse", title: "Add Impulse", pin: "target", label: "Target", method: "addImpulse", pure: false },
   { typeId: "navigation.moveTo", title: "Move To", pin: "target", label: "Target", method: "moveTo", pure: false },
@@ -51,7 +52,7 @@ function graphFor(
   testCase: (typeof CASES)[number],
   wired: boolean,
 ): LogicGraph {
-  const subject = node(registry, "subject", testCase.typeId, { title: testCase.title });
+  const subject = node(registry, "subject", testCase.typeId, { title: testCase.title, ...("properties" in testCase ? testCase.properties : {}) });
   const nodes = [node(registry, "begin", "flow.event.beginPlay"), subject];
   const edges: GraphEdge[] = [];
   if (testCase.pure) {
