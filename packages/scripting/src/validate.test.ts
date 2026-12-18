@@ -383,7 +383,7 @@ describe("validateGraphs", () => {
         severity: "warning",
         nodeId: "spawn",
         pinId: "classId",
-        message: 'Required input "Class ID" on Spawn is not connected. Wire a value into it.',
+        message: '"Class ID" on Spawn has no Class chosen, so the node uses Actor. Choose one or wire one in.',
       }),
     ]);
   });
@@ -420,7 +420,7 @@ describe("validateGraphs", () => {
     expect(diags.some((d) => d.code === "pin.missing_input")).toBe(false);
   });
 
-  it("errors pin.missing_input for an unconnected required object reference", () => {
+  it("warns pin.missing_input for an unconnected object input the node reads as None", () => {
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
@@ -441,7 +441,10 @@ describe("validateGraphs", () => {
     };
     const diags = validateGraphs([graph], { assetGuid: "a" });
     const missing = diags.find((d) => d.code === "pin.missing_input");
-    expect(missing?.severity).toBe("error");
+    expect(missing).toMatchObject({
+      severity: "warning",
+      message: '"Target" on Destroy is not connected, so the node reads None. Wire an object into it.',
+    });
   });
 
   it("errors pin.invalid_default when an objectRef stores a literal", () => {
@@ -1615,8 +1618,9 @@ describe("validateGraphs", () => {
       interfaceImplementation: true,
     });
     const missing = diags.filter((d) => d.code === "pin.missing_input");
-    expect(missing).toHaveLength(1);
-    expect(missing[0]?.severity).toBe("error");
+    expect(missing.map(({ severity, message }) => [severity, message])).toEqual([[
+      "error", '"Remaining" on Output is not connected, so the Interface function has no value to return to its callers. Wire a value into it.',
+    ]]);
   });
 
   it("accepts an authored default on an interface implementation output", () => {
@@ -1928,7 +1932,7 @@ describe("validateGraphs", () => {
     const missing = validateGraphs([graph], { assetGuid: "a" }).find(
       (d) => d.code === "pin.missing_input",
     );
-    expect(missing?.severity).toBe("error");
+    expect(missing?.severity).toBe("warning");
     expect(missing?.nodeId).toBe("destroy");
   });
 
@@ -2097,7 +2101,7 @@ describe("validateGraphs", () => {
     const missing = validateGraphs([graph], { assetGuid: "a" }).find(
       (d) => d.code === "pin.missing_input" && d.nodeId === "destroy",
     );
-    expect(missing?.severity).toBe("error");
+    expect(missing?.severity).toBe("warning");
   });
 
   it("does not treat a compiled pin as missing when it reads an untriggered impure node", () => {

@@ -112,7 +112,8 @@ export const sceneLayerNodes: NodeDefinition[] = [
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("asset", "Asset", "in", SCENE_LAYER_ASSET),
+      // With no asset the layer cannot be prepared: the node throws and stops its event.
+      { ...pin("asset", "Asset", "in", SCENE_LAYER_ASSET), requiredToRun: true },
       pin("zOrder", "Z-Order", "in", INT),
       pin("out", "Layer", "out", objectRef(pinDefaultSceneLayerClassId(properties, "asset"))),
     ],

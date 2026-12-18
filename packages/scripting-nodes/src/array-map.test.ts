@@ -557,8 +557,8 @@ describe("what a container node's Target accepts", () => {
     ]);
   });
 
-  it("reports an unwired Target as a missing input", () => {
-    expect(targetErrors()).toEqual(["pin.missing_input add.target: Required input \"Target Array\" on Append Array Item is not connected. Wire a value into it."]);
+  it("reports an unwired Target as an error: with no variable there is nothing to change", () => {
+    expect(targetErrors()).toEqual(["pin.missing_input add.target: \"Target Array\" on Append Array Item is not connected, so the node has no variable to change and cannot run. Wire the variable's Get node into it."]);
   });
 
   it("reports a node saved in its old pure form, without a Target, until Refresh Node rebuilds it", () => {

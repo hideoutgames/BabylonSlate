@@ -12,7 +12,7 @@
 | `pin.duplicate_connection` | An input has more than one wire; an input takes one. Remove one of the wires. |
 | `pin.invalid_reference` | An input that changes the variable wired to it is wired to a value. Wire the variable's Get node into it. |
 | `pin.invalid_default` | An input that only takes a wire holds a typed value. Wire it instead. |
-| `pin.missing_input` | A required input is not connected. Wire a value into it. |
+| `pin.missing_input` | A required input has no wire, or a Class or asset input has nothing chosen. It is a warning when the node can still run, and the message says what the node does instead: nothing, reads None or an empty value, or uses the input's base Class. It is an error when the node cannot run: an input that changes a variable has no variable, an Interface function's Output has no value for its callers, a Class's required property is empty, or the node would fail. Wire the input, or choose a value. |
 | `pin.self_not_target` | An unwired input reads Self, but Self is not the object it needs here. Wire the object into it. |
 | `pin.unexecuted_source` | An input reads a node that never runs, or runs only from another event, so it reads an empty value. Connect that node into this event's chain, or store the value in a variable. |
 | `exec.multiple_wires` | An execution output has more than one wire. Use a Sequence node to run several things in order. |
@@ -289,7 +289,7 @@
 | `material.cycle` | Nodes form a loop. Remove a wire to break it. |
 | `material.typeMismatch` | A wire joins values of types that do not connect. Delete the wire, or convert the value. |
 | `material.genericConflict` | A node that needs numbers gets something else. Connect numbers or vectors. |
-| `material.missingInput` | A required input has no value. Wire a value into it. |
+| `material.missingInput` | A required input has no value, so the graph cannot compile. Wire a value into it. |
 | `material.ignoredInput` | An output input is ignored by the Blend Mode or Shading Model. Disconnect it, or change the setting. |
 | `material.domainMismatch` | A node cannot be used in this Material's domain. Delete it, or change the **Domain**. |
 | `material.stageMismatch` | A node that runs per pixel feeds **World Position Offset**. Use another node for the offset. |
@@ -339,7 +339,7 @@
 | `particle.cycle` | Nodes form a loop. Remove a wire to break it. |
 | `particle.typeMismatch` | A wire joins values of types that do not connect. Delete the wire, or convert the value. |
 | `particle.genericConflict` | A node's inputs are vectors of different sizes. Use Split and Combine to convert them. |
-| `particle.missingInput` | A required input has no connection. Wire a value into it. |
+| `particle.missingInput` | A required input has no connection, so the graph cannot compile. Wire a value into it. |
 | `particle.spineFanOut` | A Particle output feeds more than one node; only one branch reaches Emitter Output. Keep one wire. |
 | `particle.unreachable` | A node does not reach Emitter Output and has no effect. Connect it to the spine, or delete it. |
 | `particle.multipleShapes` | A later Shape on the spine overrides this one. Delete one of them. |

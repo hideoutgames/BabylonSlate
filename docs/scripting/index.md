@@ -150,7 +150,8 @@ Results you may meet while wiring:
 
 | Result | Meaning |
 | --- | --- |
-| **Required input "…" on … is not connected** | An object or actor input has no wire (error), or a class or asset input has nothing selected (warning). Inputs with an inline value never raise it. |
+| **"…" on … is not connected, so the node does nothing** | Warning. An input has no wire, or a Class or asset input has nothing chosen, and the node can still run: it does nothing, reads None or an empty value, or uses the input's base Class, as the message says. Inputs with an inline value never raise it. |
+| **"…" on … is not connected, so the node has no variable to change and cannot run** | Error. The node cannot run without the input: an input that changes the variable wired to it has no variable, an Interface function's Output has no value for its callers, a Class's required property is empty, or the node would fail. Wire or set the input. |
 | **"…" of … is a …, which does not connect to "…" (…) on …** | Error. The wire carries a type the input cannot take, such as a Vector2 into a Vector3 input. Use a conversion node or wire a value of the input's type. |
 | **… has no Input Action chosen, so it never runs** | Warning. An Event Input Action or Event Input Axis runs only for the Input it names. Choose one, or wire an Input Binding into it. |
 | **Event … appears more than once in this graph** | Error. An event can be on the graph once, so it would run twice. Keep one and use a [Sequence](class/sequence.md) to run several things. |

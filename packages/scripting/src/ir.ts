@@ -29,6 +29,11 @@ export type GraphPin = {
    * variable the node sets on the object it creates.
    */
   mustBeSet?: boolean;
+  /**
+   * The node fails without this input: left empty and unwired it throws in Play and stops its event, so
+   * `pin.missing_input` is an error. Other required inputs only warn (`missingInputReport`).
+   */
+  requiredToRun?: boolean;
   /** Display unit of a number or vector literal (`VALUE_UNITS`); values are never converted. */
   unit?: string;
   /**

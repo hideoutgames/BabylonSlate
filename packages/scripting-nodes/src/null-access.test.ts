@@ -142,14 +142,14 @@ describe("calls on the graph's own class", () => {
 describe("members of another class", () => {
   const registry = createDefaultNodeRegistry();
 
-  it.each(members(false))("$typeId needs its Target wired", (subject) => {
+  it.each(members(false))("$typeId warns that an unwired Target does nothing", (subject) => {
     const target = registry.get(subject.typeId)!.pins(subject.properties).find((entry) => entry.id === subject.pin);
     expect(target).toMatchObject({ subject: true });
     expect(target?.optional).toBeFalsy();
     expect(target?.selfWhenUnwired).toBeUndefined();
     const result = run(registry, subject, { wired: false });
     expect(result.missing).toHaveLength(1);
-    expect(result.missing[0]).toMatchObject({ severity: "error", message: `Required input "Target" on ${subject.title} is not connected. Wire a value into it.` });
+    expect(result.missing[0]).toMatchObject({ severity: "warning", message: `"Target" on ${subject.title} is not connected, so the node does nothing. Wire an object into it.` });
     // Self is not that class: the call is skipped, not made on the running object.
     expect(result.calls).toEqual([]);
     expect(result.logged).toEqual([`Hero: "Target" on ${subject.title} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`]);

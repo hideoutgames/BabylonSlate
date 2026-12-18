@@ -339,7 +339,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
       if (!pin.required || isPinSet(incoming, node, pin.id, pin.type.kind === "particle")) continue;
       diagnostics.push({
         code: "particle.missingInput",
-        message: `"${definition.title}" needs a connection on "${pin.name}". Wire a value into it.`,
+        message: `"${definition.title}" needs a connection on "${pin.name}", so the graph cannot compile. Wire a value into it.`,
         severity: "error",
         nodeId: node.id,
         pinId: pin.id,

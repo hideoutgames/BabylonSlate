@@ -1,0 +1,80 @@
+{
+  "code": "pin.missing_input",
+  "id": "missing-required-to-run",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "layer",
+      "typeId": "scene-layer.create",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "asset",
+          "name": "Asset",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "assetRef",
+            "assetType": "SceneLayer"
+          },
+          "requiredToRun": true
+        }
+      ],
+      "properties": {
+        "title": "Create Scene Layer"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry.execOut->layer.execIn",
+      "sourceNodeId": "entry",
+      "sourcePinId": "execOut",
+      "targetNodeId": "layer",
+      "targetPinId": "execIn"
+    }
+  ],
+  "message": "\"Asset\" on Create Scene Layer has no asset chosen, so the node fails when it runs and stops its event. Choose one or wire one in.",
+  "severity": "error"
+}

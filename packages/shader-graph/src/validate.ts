@@ -493,7 +493,7 @@ function validateGraph(
       }
       diagnostics.push({
         code: "material.missingInput",
-        message: `"${definition.title}" needs a value on "${pin.name}". Wire a value into it.`,
+        message: `"${definition.title}" needs a value on "${pin.name}", so the graph cannot compile. Wire a value into it.`,
         severity: "error",
         nodeId: node.id,
         pinId: pin.id,

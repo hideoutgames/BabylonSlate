@@ -41,6 +41,7 @@ import { pinTypeDisplayName } from "./pin-type-display-name";
 import { eventNameForEntry, localVariableIdent } from "./compile";
 import { collapseReroutes } from "./reroute";
 import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
+import { missingInputReport } from "./missing-input";
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as FunctionConstructor;
 
@@ -532,12 +533,18 @@ function validatePinTyping(
           !readsSelf &&
           (!literalPin || interfaceOutput)
         ) {
-          const liveRef = pin.type.kind === "objectRef" || pin.type.kind === "delegate";
+          const report = missingInputReport({
+            place: pinPlace(pin, node, registry),
+            pin: { ...pin, ...catalogPin },
+            type: valueType,
+            interfaceOutput,
+            className: (classId) => classDisplayLabel(ctx, classId),
+          });
           out.push(
             diagnostic({
-              severity: requiresReference || liveRef || interfaceOutput || mustBeSet ? "error" : "warning",
+              severity: report.severity,
               code: "pin.missing_input",
-              message: `Required input ${pinPlace(pin, node, registry)} is not connected. Wire a value into it.`,
+              message: report.message,
               assetGuid: ctx.assetGuid,
               graphId: graph.id,
               nodeId: node.id,

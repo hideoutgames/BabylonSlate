@@ -129,9 +129,10 @@ describe("Timeline Clip dispatchers", () => {
       hierarchy: classHierarchyFromParentOf(parentOf),
       knownClassIds: knownClassIdSet(parentOf, ["Scene:level", "TimelineClip:level:intro"]),
     };
-    // The clip's class reaches its Target and the Bind nodes name declared dispatchers; only Event is left unwired.
-    expect(validateSerializedGraph(graph("On Line"), options).filter((entry) => entry.severity === "error").map((entry) => entry.code))
-      .toEqual(["pin.missing_input", "pin.missing_input"]);
+    // The clip's class reaches its Target and the Bind nodes name declared dispatchers; only Event is left unwired,
+    // which binds nothing (a warning).
+    expect(validateSerializedGraph(graph("On Line"), options).map((entry) => [entry.severity, entry.code]))
+      .toEqual([["warning", "pin.missing_input"], ["warning", "pin.missing_input"]]);
     expect(validateSerializedGraph(graph("On Gone"), options).map((entry) => entry.code)).toContain("member.missing_dispatcher");
   });
 });
@@ -217,9 +218,10 @@ describe("Timeline Asset scripting", () => {
       hierarchy: classHierarchyFromParentOf(parentOf),
       knownClassIds: knownClassIdSet(parentOf, ["Door", ...timelineScriptClassIds([story])]),
     };
-    // The Timeline's class reaches the Target and the Bind names a re-fired event; only Event is left unwired.
-    expect(validateSerializedGraph(graph("On Line (Intro)"), options).filter((entry) => entry.severity === "error").map((entry) => entry.code))
-      .toEqual(["pin.missing_input"]);
+    // The Timeline's class reaches the Target and the Bind names a re-fired event; only Event is left unwired,
+    // which binds nothing (a warning).
+    expect(validateSerializedGraph(graph("On Line (Intro)"), options).map((entry) => [entry.severity, entry.code]))
+      .toEqual([["warning", "pin.missing_input"]]);
     expect(validateSerializedGraph(graph("On Gone (Intro)"), options).map((entry) => entry.code)).toContain("member.missing_dispatcher");
   });
 });

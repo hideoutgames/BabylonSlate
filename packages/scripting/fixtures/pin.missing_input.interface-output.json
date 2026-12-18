@@ -1,0 +1,73 @@
+{
+  "code": "pin.missing_input",
+  "id": "Apply Damage",
+  "kind": "function",
+  "nodes": [
+    {
+      "id": "in",
+      "typeId": "flow.function.input",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "out",
+      "typeId": "flow.function.output",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "instigator",
+          "name": "Instigator",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "objectRef",
+            "classId": "Actor"
+          }
+        }
+      ],
+      "properties": {
+        "title": "Return Node"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "in.execOut->out.execIn",
+      "sourceNodeId": "in",
+      "sourcePinId": "execOut",
+      "targetNodeId": "out",
+      "targetPinId": "execIn"
+    }
+  ],
+  "context": {
+    "interfaceImplementation": true
+  },
+  "message": "\"Instigator\" on Return Node is not connected, so the Interface function has no value to return to its callers. Wire an object into it.",
+  "severity": "error"
+}

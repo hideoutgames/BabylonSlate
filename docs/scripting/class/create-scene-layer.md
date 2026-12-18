@@ -11,7 +11,7 @@ Creates a Scene Layer from an asset and waits until it is ready.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Asset | SceneLayer Asset |  |
+| Asset | SceneLayer Asset | The Scene Layer asset to create. Required: with none chosen or connected the node fails, so **Compiler Results** shows an error. |
 | Z-Order | Integer | Draw order between layers. A layer with a higher value draws on top of one with a lower value. |
 
 ## Outputs

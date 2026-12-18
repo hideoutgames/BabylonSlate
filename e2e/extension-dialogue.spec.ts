@@ -202,7 +202,7 @@ test("a Class with parent Dialogue Player offers its events, functions and Dialo
   await expect(create.locator('[data-pin-label="Dialogue"]')).toBeVisible();
   await connect(init, "execOut", create, "execIn");
   await page.getByTestId("compile-graph").click();
-  await expect(page.getByTestId("compiler-results")).toContainText('Required input "Dialogue" on Create Object is not connected');
+  await expect(page.getByTestId("compiler-results")).toContainText('"Dialogue" on Create Object is a required property of the Class it creates and has no asset chosen');
 
   // The generated Dialogue State enum is offered as a variable's Enum Type.
   await page.getByTestId("class-add-variables").click();

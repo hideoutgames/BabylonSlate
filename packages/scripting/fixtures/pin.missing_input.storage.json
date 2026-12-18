@@ -1,0 +1,91 @@
+{
+  "code": "pin.missing_input",
+  "id": "missing-storage",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "append",
+      "typeId": "array.append",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "target",
+          "name": "Target Array",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "array",
+            "element": {
+              "kind": "int"
+            }
+          },
+          "reference": "required"
+        },
+        {
+          "id": "item",
+          "name": "Item",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "int"
+          }
+        }
+      ],
+      "properties": {
+        "title": "Append Array Item"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry.execOut->append.execIn",
+      "sourceNodeId": "entry",
+      "sourcePinId": "execOut",
+      "targetNodeId": "append",
+      "targetPinId": "execIn"
+    }
+  ],
+  "message": "\"Target Array\" on Append Array Item is not connected, so the node has no variable to change and cannot run. Wire the variable's Get node into it.",
+  "severity": "error"
+}
