@@ -54,7 +54,8 @@ test.describe("Class function graphs", () => {
     await expect(handles.first()).toHaveAttribute("data-handleid", "exec");
 
     await page
-      .locator('[data-testid^="class-fn-in-"][data-testid$="-in-0-move-down"]')
+      // The exec row: a row's id is its pin's, and an exec row's is its name.
+      .getByTestId("class-fn-in-exec-move-down")
       .click();
     await expect(handles.last()).toHaveAttribute("data-handleid", "exec");
 

@@ -4,7 +4,8 @@ import { defaultValueForMember } from "@haptic/scripting";
 import type { typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 
 /**
- * Saved member pins carry no ids, so their rows get positional ids. The rows
+ * A row takes its pin's id (`GraphClassMemberPin.id`), which its Call and event pins take too; a pin saved without one
+ * takes its name, the id its pins already have. The rows
  * the Inspector last committed keep their editor ids while the saved pins
  * still match that commit, so a moved or added pin stays selected instead of
  * the selection staying on its old position.
@@ -47,10 +48,18 @@ export function memberPinRows(
   direction: "in" | "out",
   ids?: readonly string[],
 ): PinListRow[] {
+  const taken = new Set<string>();
   return (pins ?? [])
     .filter((pin) => pin.direction === direction)
-    .map((pin, index) => ({
-      id: ids?.[index] ?? `${memberId}-${direction}-${index}`,
+    .map((pin, index) => {
+      // A pin saved without an id keeps its name as one, which is the id its Call pins already have.
+      let id = pin.id ?? ids?.[index] ?? (pin.name && !taken.has(pin.name) ? pin.name : `${memberId}-${direction}-${index}`);
+      if (taken.has(id)) id = `${memberId}-${direction}-${index}`;
+      taken.add(id);
+      return { id, pin };
+    })
+    .map(({ id, pin }) => ({
+      id,
       name: pin.name,
       type: pin.typeId,
       ...(pin.container ? { container: pin.container } : {}),
@@ -66,7 +75,9 @@ export function memberPinsFromRows(
   outputs: PinListRow[],
 ): NonNullable<GraphClassMember["pins"]> {
   const toPin = (row: PinListRow, direction: "in" | "out") => {
+    // The row's id is the pin's: renaming the row keeps every Call's wires and typed values.
     const pin: NonNullable<GraphClassMember["pins"]>[number] = {
+      ...(String(row.type) === "exec" ? {} : { id: row.id }),
       name: row.name,
       typeId: String(row.type),
       direction,

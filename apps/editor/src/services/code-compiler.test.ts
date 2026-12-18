@@ -735,8 +735,9 @@ describe("codeHeaderMeta", () => {
     ]);
     expect(meta.functions).toEqual([
       { id: "code:openBy", name: "Open By", pins: [
-        { name: "Amount", typeId: "float", direction: "in" },
-        { name: "Label", typeId: "string", direction: "in" },
+        // A parameter's pin id comes from its source name, so graphs' wires to it survive a renamed label.
+        { id: "code:openBy:amount", name: "Amount", typeId: "float", direction: "in" },
+        { id: "code:openBy:label", name: "Label", typeId: "string", direction: "in" },
         { name: "Return Value", typeId: "string", direction: "out" },
       ] },
       { id: "code:shut", name: "Shut", pins: [] },
@@ -938,7 +939,7 @@ describe("async methods called from graphs", () => {
     const tools = await loadCodeTools();
     expect(codeHeaderMeta(tools.analyze(LOADER, "Actor")).functions).toEqual([
       { id: "code:loadLater", name: "Load Later", async: true, pins: [
-        { name: "Seconds", typeId: "float", direction: "in" },
+        { id: "code:loadLater:seconds", name: "Seconds", typeId: "float", direction: "in" },
         { name: "Return Value", typeId: "float", direction: "out" },
       ] },
       { id: "code:plain", name: "Plain", pins: [] },

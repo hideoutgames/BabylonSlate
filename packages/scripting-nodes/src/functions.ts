@@ -12,7 +12,7 @@ import {
   forwardComponentClassId,
   forwardedTargetExpr,
   isByReferenceRow,
-  memberArgPinId,
+  memberRowPinId,
   memberPinRows,
   memberPinUnit,
   memberTargetPin,
@@ -58,7 +58,7 @@ export const functionCallNodes: NodeDefinition[] = [
           .filter((row) => !pure || row.typeId !== "exec")
           .map((row) => ({
             ...pin(
-              memberArgPinId(row.name, CALL_PIN_IDS),
+              memberRowPinId(row, CALL_PIN_IDS),
               row.name,
               direction,
               row.typeId === "exec" ? EXEC : pinTypeForVariable(row),
@@ -133,7 +133,7 @@ export const functionCallNodes: NodeDefinition[] = [
       if (isPureCall(ctx.node.properties)) {
         const result = ctx.shared?.(invoked) ?? invoked;
         return Object.fromEntries(outPins.map((pinDef) => [
-          pinDef.name,
+          pinDef.id,
           `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${defaultValueLiteral(pinDef.type)}`,
         ]));
       }

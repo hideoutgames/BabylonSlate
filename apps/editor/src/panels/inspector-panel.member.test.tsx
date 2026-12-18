@@ -401,9 +401,11 @@ describe("Inspector class member details", () => {
   ] as const)("shows only the function's matching pin list for its selected %s node", (_title, nodeId, shown, hidden) => {
     renderFunctionNodeInspector(nodeId);
     expect(screen.getByTestId(`class-fn-${shown}-add`)).toBeTruthy();
-    expect(screen.getByTestId(`class-fn-${shown}-row-fn-heal-${shown}-0`)).toBeTruthy();
+    // A row's id is its pin's: these pins were saved without one, so their names.
+    const rowOf = (direction: string) => (direction === "in" ? "Amount" : "Healed");
+    expect(screen.getByTestId(`class-fn-${shown}-row-${rowOf(shown)}`)).toBeTruthy();
     expect(screen.queryByTestId(`class-fn-${hidden}-add`)).toBeNull();
-    expect(screen.queryByTestId(`class-fn-${hidden}-row-fn-heal-${hidden}-0`)).toBeNull();
+    expect(screen.queryByTestId(`class-fn-${hidden}-row-${rowOf(hidden)}`)).toBeNull();
   });
 
   it("opens a function's Inputs at its Settings, and an Input node's at the Input node's Settings", () => {
@@ -426,10 +428,11 @@ describe("Inspector class member details", () => {
     fireEvent.click(await screen.findByTestId("search-item-int"));
     await waitFor(() => expect(applyGraphChange).toHaveBeenCalled());
     const next = applyGraphChange.mock.calls.at(-1)![1];
+    // Each row stores its id, which its pins on every Call take: a pin saved without one keeps its name as its id.
     const pins = [
-      { name: "Amount", typeId: "float", direction: "in" },
-      { name: "NewInput", typeId: "int", direction: "in" },
-      { name: "Healed", typeId: "bool", direction: "out" },
+      { id: "Amount", name: "Amount", typeId: "float", direction: "in" },
+      { id: expect.stringMatching(/^p_/), name: "NewInput", typeId: "int", direction: "in" },
+      { id: "Healed", name: "Healed", typeId: "bool", direction: "out" },
     ];
     expect(next.members?.find((member) => member.id === "fn-heal")?.pins).toEqual(pins);
     expect(next.functionGraphs?.["fn-heal"]?.nodes.map((node) => node.data.pins)).toEqual([pins, pins]);
@@ -437,11 +440,11 @@ describe("Inspector class member details", () => {
 
   it("makes a function input Pass-By-Reference on the function and both endpoint nodes, and back", () => {
     renderFunctionNodeInspector("fn-heal-input");
-    fireEvent.click(screen.getByTestId("class-fn-in-row-fn-heal-in-0"));
-    fireEvent.click(screen.getByTestId("class-fn-in-fn-heal-in-0-by-reference"));
+    fireEvent.click(screen.getByTestId("class-fn-in-row-Amount"));
+    fireEvent.click(screen.getByTestId("class-fn-in-Amount-by-reference"));
     const pins = [
-      { name: "Amount", typeId: "float", direction: "in", byReference: true },
-      { name: "Healed", typeId: "bool", direction: "out" },
+      { id: "Amount", name: "Amount", typeId: "float", direction: "in", byReference: true },
+      { id: "Healed", name: "Healed", typeId: "bool", direction: "out" },
     ];
     const next = applyGraphChange.mock.calls.at(-1)![1];
     expect(next.members?.find((member) => member.id === "fn-heal")?.pins).toEqual(pins);
@@ -450,9 +453,9 @@ describe("Inspector class member details", () => {
 
   it("removes a function output from its Output node and keeps its inputs", () => {
     renderFunctionNodeInspector("fn-heal-output");
-    fireEvent.click(screen.getByTestId("class-fn-out-fn-heal-out-0-remove"));
+    fireEvent.click(screen.getByTestId("class-fn-out-Healed-remove"));
     expect(applyGraphChange.mock.calls.at(-1)![1].members?.find((member) => member.id === "fn-heal")?.pins).toEqual([
-      { name: "Amount", typeId: "float", direction: "in" },
+      { id: "Amount", name: "Amount", typeId: "float", direction: "in" },
     ]);
   });
 
@@ -534,12 +537,12 @@ describe("Inspector class member details", () => {
 
   it.each(["in", "out"] as const)("uses a Data Definition on a function %s signature pin", async (direction) => {
     renderMemberInspector("fn-record");
-    fireEvent.click(screen.getByTestId(`class-fn-${direction}-row-fn-record-${direction}-0`));
-    fireEvent.click(screen.getByTestId(`class-fn-${direction}-fn-record-${direction}-0-type-asset`));
+    fireEvent.click(screen.getByTestId(`class-fn-${direction}-row-${direction === "in" ? "Item" : "Result"}`));
+    fireEvent.click(screen.getByTestId(`class-fn-${direction}-${direction === "in" ? "Item" : "Result"}-type-asset`));
     fireEvent.click(await screen.findByTestId("search-item-item-definition"));
     await waitFor(() => expect(applyGraphChange).toHaveBeenCalled());
     expect(applyGraphChange.mock.calls.at(-1)![1].members!.find((member) => member.id === "fn-record")!.pins).toContainEqual({
-      name: direction === "in" ? "Item" : "Result", typeId: "struct", typeClassId: "item-definition", direction,
+      id: direction === "in" ? "Item" : "Result", name: direction === "in" ? "Item" : "Result", typeId: "struct", typeClassId: "item-definition", direction,
     });
   });
 

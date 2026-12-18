@@ -108,6 +108,34 @@ function pruneEdgesToMissingPins(
   });
 }
 
+const CALL_EXEC_IN = new Set(["exec", "execIn"]);
+const CALL_EXEC_OUT = new Set(["then", "execOut"]);
+
+/**
+ * A Call of a function that is Pure now (it follows its function, wherever that is declared) has no exec pins: what
+ * ran into it runs straight on to what followed it, as the declaring Class's own Calls are rewired when Pure is
+ * turned on (`bypassExecWires`). With several exec wires leaving it there is no single next step, so they go.
+ */
+export function bypassPureCallExecWires(
+  edges: SerializedGraph["edges"],
+  isPureCall: (nodeId: string) => boolean,
+): SerializedGraph["edges"] {
+  const pure = new Set(edges.flatMap((edge) => [edge.source, edge.target]).filter(isPureCall));
+  if (pure.size === 0) return edges;
+  let next = edges;
+  for (const nodeId of pure) {
+    const into = next.filter((edge) => edge.target === nodeId && CALL_EXEC_IN.has(edge.targetHandle ?? ""));
+    const from = next.filter((edge) => edge.source === nodeId && CALL_EXEC_OUT.has(edge.sourceHandle ?? ""));
+    if (into.length === 0 && from.length === 0) continue;
+    const kept = next.filter((edge) => !into.includes(edge) && !from.includes(edge));
+    const after = from.length === 1 ? from[0]! : undefined;
+    next = after
+      ? [...kept, ...into.map((edge) => ({ ...edge, id: `${edge.id}-${after.target}`, target: after.target, targetHandle: after.targetHandle }))]
+      : kept;
+  }
+  return next;
+}
+
 function pinTypeFromHydratedPins(
   data: Record<string, unknown>,
   pinId: string | undefined,
@@ -394,11 +422,13 @@ export function hydrateSerializedGraphForEditor(
   const retypedNodes = retypeNumericOperatorNodes(nodes, graph.edges, nodeRegistry) as typeof nodes;
   // Make Array and Make Map store the type of the values they hold, and forget it once they hold none.
   const typedNodes = normalizeMakeContainerTypes({ nodes: retypedNodes, edges: graph.edges }).nodes;
+  const pureCalls = new Set(typedNodes.filter((node) => catalogTypeId(node) === "functions.call" && node.data.pure === true).map((node) => node.id));
+  const edges = bypassPureCallExecWires(graph.edges, (id) => pureCalls.has(id));
   return {
     ...graph,
     nodes: typedNodes,
     edges: pruneIncompatibleEdges(
-      pruneEdgesToMissingPins(graph.edges, typedNodes),
+      pruneEdgesToMissingPins(edges, typedNodes),
       typedNodes,
       classHierarchyFromParentOf(parentOf),
     ),
@@ -558,7 +588,8 @@ export function materializeLogicGraph(
     }
   }
   // Rebuild edges from handles when present on SerializedGraph.
-  const rawEdges = content.edges as Array<{
+  const pureCalls = new Set(logic.nodes.filter((node) => node.typeId === "functions.call" && node.properties.pure === true).map((node) => node.id));
+  const rawEdges = bypassPureCallExecWires(content.edges, (id) => pureCalls.has(id)) as Array<{
     id: string;
     source: string;
     target: string;

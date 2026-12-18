@@ -549,7 +549,9 @@ export function codeHeaderMeta(
             // A Call of an `async` method waits for it, as for a latent function.
             async: method.isAsync,
             pins: [
+              // A parameter's id comes from its source name: renaming it in Code is a delete plus an add for graphs.
               ...method.params.map((param) => ({
+                id: `code:${method.name}:${param.name}`,
                 name: humanizePropertyLabel(param.name),
                 ...codePinValueType(param.annotation, types),
                 direction: "in" as const,
