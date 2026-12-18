@@ -33,6 +33,11 @@ export type ClassMemberSymbol = {
   propertyKey?: string;
   getOnly?: boolean;
   runtime?: string;
+  /**
+   * An engine-owned member (an engine Class's function, variable or dispatcher, a Timeline's dispatcher): references
+   * name it, since the engine never renames it. Every other member is referenced by `id`.
+   */
+  nameKeyed?: true;
 };
 
 export type InterfaceMethodContext = {
@@ -96,8 +101,10 @@ export type TypeContext = {
   attachedComponents?: ReadonlyArray<{ id: string; classId: string }>;
   /** Event node type ids mapped to the engine/user class ids that expose them. */
   eventTypeClassIds?: Readonly<Record<string, readonly string[]>>;
-  /** Custom event names declared on parent ancestry (body names, no `Event` prefix). */
-  parentEventNames?: ReadonlySet<string>;
+  /** Ids of the custom events declared on parent ancestry: what an inherited event override and Call Parent Event name. */
+  parentEventIds?: ReadonlySet<string>;
+  /** A Class's display name for diagnostics; its class id when absent. */
+  classDisplayName?: (classId: string) => string;
 };
 
 export type ValidationRule = {

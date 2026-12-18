@@ -63,6 +63,7 @@
         }
       ],
       "properties": {
+        "memberId": "on-hit",
         "name": "On Hit",
         "classId": "Hero",
         "implicitSelf": true,

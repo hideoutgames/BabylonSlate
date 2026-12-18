@@ -3,12 +3,14 @@ import {
   engineParentOf,
   formatEventMemberName,
   formatEventTitle,
+  walkAncestry,
 } from "@haptic/editor-kit";
 import { estimateGraphNodeSize } from "@haptic/graph-ui";
 import { flowNodes } from "@haptic/scripting-nodes";
 import { NATIVE_EVENT_TITLES, nativeEventStubs, type ClassEventOptions } from "./class-event-catalog";
 import { nextId } from "./class-member-nodes";
 import { hasParentScript } from "./engine-class-ids";
+import { customEventRows } from "../services/graph-class-symbols";
 
 /** Left edge of the event column a Class graph seeds its events into. */
 export const EVENT_COLUMN_X = 80;
@@ -57,6 +59,8 @@ export function ensureEventNodeOnGraph(
     pins?: GraphClassMemberPin[];
     componentId?: string;
     eventQualifier?: string;
+    /** An inherited override: the id of the parent's custom event it overrides, which it stores. */
+    eventId?: string;
   },
 ): SerializedGraph {
   const wantedComponentId = extras?.componentId ?? "";
@@ -64,6 +68,7 @@ export function ensureEventNodeOnGraph(
     if (node.type !== eventType) return false;
     if (nodeComponentId(node) !== wantedComponentId) return false;
     if (eventType !== "flow.event.custom") return true;
+    if (extras?.eventId) return node.data.eventId === extras.eventId;
     const named = node.data.name;
     return extras?.name ? named === extras.name : true;
   });
@@ -96,6 +101,7 @@ export function ensureEventNodeOnGraph(
             ...(extras?.eventQualifier
               ? { eventQualifier: extras.eventQualifier }
               : {}),
+            ...(extras?.eventId ? { eventId: extras.eventId } : {}),
             __nodeType: eventType,
           },
         },
@@ -103,11 +109,13 @@ export function ensureEventNodeOnGraph(
     };
   }
   const parentClassId = extras?.parentClassId?.trim();
-  if (!eventId || !parentClassId) return next;
+  // A Class's own custom event has no parent version: only an override (`eventId`) gets a Call Parent.
+  if (!eventId || !parentClassId || (eventType === "flow.event.custom" && !extras?.eventId)) return next;
   return ensureCallParentForEvent(next, {
     eventNodeId: eventId,
     eventType,
     eventName: extras?.name,
+    parentEventId: extras?.eventId,
     parentClassId,
     pins: extras?.pins ?? eventDataPinsFromNode(next, eventId),
     idFactory: extras?.idFactory,
@@ -167,6 +175,7 @@ function findCallParentNode(
   graph: SerializedGraph,
   eventType: string,
   eventName?: string,
+  parentEventId?: string,
 ): SerializedGraph["nodes"][number] | undefined {
   const callId = callParentNodeId(eventType, eventName);
   return graph.nodes.find(
@@ -174,9 +183,7 @@ function findCallParentNode(
       node.id === callId ||
       (node.type === "flow.event.callParent" &&
         node.data.eventType === eventType &&
-        (eventType !== "flow.event.custom" ||
-          formatEventMemberName(String(node.data.eventName ?? "")) ===
-            formatEventMemberName(eventName ?? ""))),
+        (eventType !== "flow.event.custom" || node.data.eventId === parentEventId)),
   );
 }
 
@@ -191,6 +198,9 @@ export function ensureCallParentForEvent(
     eventNodeId: string;
     eventType: string;
     eventName?: string;
+    /** A custom event: the id of the parent's event, which the Call Parent node stores. */
+    parentEventId?: string;
+    /** Only decides whether there is a parent script to call; the node never stores it (compile derives it). */
     parentClassId: string;
     pins?: GraphClassMemberPin[];
     idFactory?: () => string;
@@ -203,7 +213,7 @@ export function ensureCallParentForEvent(
   if (!eventNode) return graph;
 
   const callId = callParentNodeId(options.eventType, options.eventName);
-  const existingCall = findCallParentNode(graph, options.eventType, options.eventName);
+  const existingCall = findCallParentNode(graph, options.eventType, options.eventName, options.parentEventId);
   const pins = (options.pins ?? eventDataPinsFromNode(graph, options.eventNodeId)).filter(
     (pin) => pin.typeId !== "exec" && pin.direction !== "in",
   );
@@ -226,7 +236,7 @@ export function ensureCallParentForEvent(
                 : formatEventMemberName(
                     NATIVE_EVENT_TITLES[options.eventType] ?? options.eventType,
                   ),
-            parentClassId,
+            ...(options.eventType === "flow.event.custom" && options.parentEventId ? { eventId: options.parentEventId } : {}),
             pins,
             __nodeType: "flow.event.callParent",
           },
@@ -300,69 +310,27 @@ function callParentArgPinIds(
   return eventIds ? callIds.filter((id) => eventIds.includes(id)) : callIds;
 }
 
-/** Inherited custom events from parent graphs (ancestor-first). */
+/** Inherited custom events from parent graphs (nearest parent first), with the ids their overrides store. */
 export function inheritedCustomEventSeeds(
   options?: ClassEventOptions,
-): Array<{ name: string; pins: GraphClassMemberPin[] }> {
+): Array<{ id: string; name: string; pins: GraphClassMemberPin[] }> {
   if (!options?.parentGraphs) return [];
   const parentOf =
     options.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
-  const chain: string[] = [];
-  let current = options.parentClass ?? null;
-  const seen = new Set<string>();
-  while (current && !seen.has(current)) {
-    seen.add(current);
-    chain.push(current);
-    current = parentOf(current) ?? null;
-  }
-  const rows: Array<{ name: string; pins: GraphClassMemberPin[] }> = [];
+  const rows: Array<{ id: string; name: string; pins: GraphClassMemberPin[] }> = [];
   const seenNames = new Set<string>();
-  for (const className of chain) {
-    const parentGraph = options.parentGraphs[className];
-    if (!parentGraph) continue;
-    for (const member of parentGraph.members ?? []) {
-      if (member.kind !== "event") continue;
-      const name = formatEventMemberName(member.name);
-      if (!name || seenNames.has(name)) continue;
-      seenNames.add(name);
+  for (const className of walkAncestry(options.parentClass ?? null, parentOf)) {
+    for (const event of customEventRows(options.parentGraphs[className])) {
+      if (seenNames.has(event.name)) continue;
+      seenNames.add(event.name);
       rows.push({
-        name,
-        pins: (member.pins ?? []).filter(
-          (pin) => pin.typeId !== "exec" && pin.direction !== "in",
-        ),
+        id: event.id,
+        name: event.name,
+        pins: event.pins.filter((pin) => pin.typeId !== "exec" && pin.direction !== "in"),
       });
-    }
-    for (const node of parentGraph.nodes) {
-      if (node.type !== "flow.event.custom") continue;
-      const raw =
-        typeof node.data.name === "string"
-          ? node.data.name
-          : typeof node.data.title === "string"
-            ? node.data.title
-            : "";
-      const name = formatEventMemberName(raw);
-      if (!name || seenNames.has(name)) continue;
-      seenNames.add(name);
-      const pins = Array.isArray(node.data.pins)
-        ? (node.data.pins as GraphClassMemberPin[]).filter(
-            (pin) => pin.typeId !== "exec" && pin.direction !== "in",
-          )
-        : [];
-      rows.push({ name, pins });
     }
   }
   return rows;
-}
-
-/** A custom event node's name, from its `name` or else its title. */
-function customEventNodeName(node: SerializedGraph["nodes"][number]): string {
-  const raw =
-    typeof node.data.name === "string"
-      ? node.data.name
-      : typeof node.data.title === "string"
-        ? node.data.title
-        : "";
-  return formatEventMemberName(raw);
 }
 
 /**
@@ -375,16 +343,16 @@ function superNodeTarget(
   graph: SerializedGraph,
   eventNodeId: string,
   options: ClassEventOptions,
-): { eventType: string; eventName?: string; parentClassId: string } | null {
+): { eventType: string; eventName?: string; parentEventId?: string; parentClassId: string } | null {
   const parentClassId = options.parentClass?.trim();
   if (!parentClassId || !hasParentScript(parentClassId)) return null;
   const node = graph.nodes.find((entry) => entry.id === eventNodeId);
   if (!node || nodeComponentId(node)) return null;
   if (node.type === "flow.event.custom") {
-    const name = customEventNodeName(node);
-    // A Class's own custom event has no parent version to run.
-    if (!name || !inheritedCustomEventSeeds(options).some((seed) => seed.name === name)) return null;
-    return { eventType: node.type, eventName: name, parentClassId };
+    // A Class's own custom event has no parent version to run: only an override names a parent's event.
+    const seed = inheritedCustomEventSeeds(options).find((entry) => entry.id === node.data.eventId);
+    if (!seed) return null;
+    return { eventType: node.type, eventName: seed.name, parentEventId: seed.id, parentClassId };
   }
   if (!nativeEventStubs(options).some((stub) => stub.eventType === node.type)) return null;
   return { eventType: node.type, parentClassId };
@@ -401,7 +369,7 @@ export function superNodeAvailability(
 ): "add" | "present" | null {
   const target = superNodeTarget(graph, eventNodeId, options);
   if (!target) return null;
-  return findCallParentNode(graph, target.eventType, target.eventName) ? "present" : "add";
+  return findCallParentNode(graph, target.eventType, target.eventName, target.parentEventId) ? "present" : "add";
 }
 
 /** Whether two nodes' estimated boxes overlap. */
@@ -429,9 +397,9 @@ export function addSuperNode(
   options: ClassEventOptions,
 ): { graph: SerializedGraph; callNodeId: string } | null {
   const target = superNodeTarget(graph, eventNodeId, options);
-  if (!target || findCallParentNode(graph, target.eventType, target.eventName)) return null;
+  if (!target || findCallParentNode(graph, target.eventType, target.eventName, target.parentEventId)) return null;
   const next = ensureCallParentForEvent(graph, { eventNodeId, ...target });
-  const call = findCallParentNode(next, target.eventType, target.eventName);
+  const call = findCallParentNode(next, target.eventType, target.eventName, target.parentEventId);
   if (!call) return null;
   const others = next.nodes.filter((node) => node.id !== call.id);
   let placed = call;

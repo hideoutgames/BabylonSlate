@@ -241,8 +241,8 @@ describe("a load that fails in the project", () => {
   const diagnostics = (commands: CommandMessage[]) => commands.flatMap(command => command.type === "diagnostic"
     ? [{ code: command.code, message: command.message, assetGuid: command.assetGuid, graphId: command.graphId, nodeId: command.nodeId }] : []);
   const WIDGET = { assetGuid: "assets/Widget.class.hasset", graphId: "graph:assets/Widget.class.hasset" };
-  const staleCall = { code: "member.missing_function", message: 'Class "Widget" does not compile. Function "Go" is not declared.', ...WIDGET, nodeId: "call-go" };
-  const staleVariable = { code: "member.missing_variable", message: 'Class "Widget" does not compile. Variable "Speed" is not declared.', ...WIDGET, nodeId: "get-speed" };
+  const staleCall = { code: "member.missing_function", message: 'Class "Widget" does not compile. Widget no longer has the function Go.', ...WIDGET, nodeId: "call-go" };
+  const staleVariable = { code: "member.missing_variable", message: 'Class "Widget" does not compile. Widget no longer has the variable Speed.', ...WIDGET, nodeId: "get-speed" };
 
   it("reports a Scene Layer that cannot be created at the node that does not compile, naming the layer, then each further error", async () => {
     const { runtime, commands } = await start(`export async function begin(ctx) { await ctx.createSceneLayerAsync("hud-layer", 0); }`);
@@ -251,11 +251,11 @@ describe("a load that fails in the project", () => {
       const [request] = requests(commands);
       expect(request!.assetGuids).toEqual(["hud-layer"]);
       runtime.notifyAssetPreloadResult({ preloadId: request!.preloadId, success: false, assetLabel: 'Scene Layer "HUD"',
-        error: 'Class "Widget" does not compile. Function "Go" is not declared. 1 more compile error.', sources: [staleCall, staleVariable] });
+        error: 'Class "Widget" does not compile. Widget no longer has the function Go. 1 more compile error.', sources: [staleCall, staleVariable] });
       await vi.waitFor(() => expect(diagnostics(commands)).toHaveLength(2));
       expect(diagnostics(commands)).toEqual([
         { code: "runtime.uncaught", ...WIDGET, nodeId: "call-go",
-          message: 'Scene Layer "HUD" could not be created: Class "Widget" does not compile. Function "Go" is not declared. 1 more compile error.' },
+          message: 'Scene Layer "HUD" could not be created: Class "Widget" does not compile. Widget no longer has the function Go. 1 more compile error.' },
         staleVariable,
       ]);
     } finally { runtime.stop(); }
@@ -274,7 +274,7 @@ describe("a load that fails in the project", () => {
       runtime.notifyAssetPreloadResult({ preloadId: requests(commands)[1]!.preloadId, success: false, error: staleCall.message, sources: [staleCall] });
       await vi.waitFor(() => expect(diagnostics(commands)).toHaveLength(1));
       expect(diagnostics(commands)).toEqual([{ code: "runtime.uncaught", ...WIDGET, nodeId: "call-go",
-        message: 'Class Boss could not be spawned: Class "Widget" does not compile. Function "Go" is not declared.' }]);
+        message: 'Class Boss could not be spawned: Class "Widget" does not compile. Widget no longer has the function Go.' }]);
     } finally { runtime.stop(); }
   });
 });

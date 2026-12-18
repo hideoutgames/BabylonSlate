@@ -185,7 +185,8 @@ describe("collectFunctionLibrariesForPalette", () => {
       {
         classId: "EditorMath",
         parentClass: "EditorFunctionLibrary",
-        functions: [{ name: "Snap", pins: [] }],
+        // Its Calls name it by member id, so the palette row carries it.
+        functions: [{ id: "fn-1", name: "Snap", pins: [] }],
       },
     ]);
   });

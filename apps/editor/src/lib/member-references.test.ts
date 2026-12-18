@@ -29,18 +29,18 @@ const hero: MemberReferenceDocument = {
     nodes: [
       node("get-health", "variables.get", { variableId: "var-health", variableName: "Health", classId: "Hero" }),
       node("get-mana", "variables.get", { variableId: "var-mana", variableName: "Mana" }),
-      node("call-jump", "functions.call", { functionName: "Jump" }),
-      node("call-jumper", "functions.call", { functionName: "Jumper" }),
-      node("call-died", "flow.dispatcher.call", { name: "On Died", implicitSelf: true }),
-      node("bind-other", "flow.dispatcher.bind", { name: "On Died Twice", implicitSelf: true }),
+      node("call-jump", "functions.call", { memberId: "fn-jump", functionName: "Jump" }),
+      node("call-jumper", "functions.call", { memberId: "fn-jumper", functionName: "Jumper" }),
+      node("call-died", "flow.dispatcher.call", { memberId: "disp-died", name: "On Died", implicitSelf: true }),
+      node("bind-other", "flow.dispatcher.bind", { memberId: "disp-died-twice", name: "On Died Twice", implicitSelf: true }),
       node("evt-hit", "flow.event.custom", { name: "On Hit" }),
-      node("call-hit", "flow.event.call", { name: "On Hit" }),
+      node("call-hit", "flow.event.call", { memberId: "evt-hit", name: "On Hit" }),
     ],
     edges: [],
     functionGraphs: {
       "fn-jump": {
         nodes: [
-          node("recurse", "functions.call", { functionName: "Jump" }),
+          node("recurse", "functions.call", { memberId: "fn-jump", functionName: "Jump" }),
           node("get-tmp", "variables.get", { variableId: "var-tmp", scope: "local", functionId: "fn-jump" }),
           node("jump-health", "variables.get", { variableId: "var-health" }),
         ],
@@ -64,8 +64,8 @@ const enemy: MemberReferenceDocument = {
     members: [{ id: "enemy-health", kind: "variable", name: "Health" }],
     nodes: [
       node("hero-health", "variables.get", { variableId: "var-health", classId: "Hero", implicitSelf: false }),
-      node("hero-jump", "functions.call", { functionName: "Jump", classId: "Hero" }),
-      node("own-jump", "functions.call", { functionName: "Jump" }),
+      node("hero-jump", "functions.call", { memberId: "fn-jump", functionName: "Jump", classId: "Hero" }),
+      node("own-jump", "functions.call", { memberId: "enemy-jump", functionName: "Jump" }),
       node("copy-health", "variables.get", { variableId: "var-health" }),
     ],
     edges: [],
@@ -81,9 +81,9 @@ const boss: MemberReferenceDocument = {
   content: {
     members: [],
     nodes: [
-      node("boss-jump", "functions.call", { functionName: "Jump" }),
-      node("boss-parent-hit", "flow.event.callParent", { eventType: "flow.event.custom", eventName: "On Hit" }),
-      node("boss-died", "flow.dispatcher.bind", { name: "On Died", implicitSelf: true }),
+      node("boss-jump", "functions.call", { memberId: "fn-jump", functionName: "Jump" }),
+      node("boss-parent-hit", "flow.event.callParent", { eventType: "flow.event.custom", eventId: "evt-hit", eventName: "On Hit" }),
+      node("boss-died", "flow.dispatcher.bind", { memberId: "disp-died", name: "On Died", implicitSelf: true }),
     ],
     edges: [],
   },
@@ -97,7 +97,7 @@ const ninja: MemberReferenceDocument = {
   selfClassId: "Ninja",
   content: {
     members: [{ id: "ninja-jump", kind: "function", name: "Jump" }],
-    nodes: [node("ninja-call", "functions.call", { functionName: "Jump" })],
+    nodes: [node("ninja-call", "functions.call", { memberId: "ninja-jump", functionName: "Jump" })],
     edges: [],
   },
 };
@@ -114,7 +114,7 @@ describe("countMemberReferences for Class members", () => {
       [["Hero", 3], ["Enemy", 1]],
     ],
     [
-      "a function: not its own recursive Call; a subclass's Self Call but not one its own function answers",
+      "a function, by id: not its own recursive Call; a subclass's Self Call but not a Call of its own function of that name",
       { kind: "function", classId: "Hero", functionId: "fn-jump", name: "Jump" },
       [["Hero", 1], ["Boss", 1], ["Enemy", 1]],
     ],
@@ -125,12 +125,12 @@ describe("countMemberReferences for Class members", () => {
     ],
     [
       "a custom event: its Call nodes and a subclass's Call Parent, not the event itself",
-      { kind: "event", classId: "Hero", name: "On Hit" },
+      { kind: "event", classId: "Hero", eventId: "evt-hit", name: "On Hit" },
       [["Hero", 1], ["Boss", 1]],
     ],
     [
-      "an Event Dispatcher: here and in a subclass, not a dispatcher with a longer name",
-      { kind: "dispatcher", classId: "Hero", name: "On Died" },
+      "an Event Dispatcher, by id: here and in a subclass, not another dispatcher",
+      { kind: "dispatcher", classId: "Hero", dispatcherId: "disp-died", name: "On Died" },
       [["Hero", 1], ["Boss", 1]],
     ],
   ])("counts %s", (_label, target, expected) => {
@@ -156,8 +156,8 @@ describe("countMemberReferences for Class members", () => {
   it("counts a node once when several deleted members share it, and carries unchecked assets", () => {
     const result = countMemberReferences(
       [
-        { kind: "dispatcher", classId: "Hero", name: "On Died" },
-        { kind: "dispatcher", classId: "Hero", name: "On Died" },
+        { kind: "dispatcher", classId: "Hero", dispatcherId: "disp-died", name: "On Died" },
+        { kind: "dispatcher", classId: "Hero", dispatcherId: "disp-died", name: "On Died" },
       ],
       [hero],
       { parentOf, unchecked: 2 },

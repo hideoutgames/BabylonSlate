@@ -150,7 +150,7 @@ describe("Scene Layer Script members in Add Node", () => {
       nodes: [
         node("begin", "flow.event.beginPlay", {}),
         node("create", "scene-layer.create", { "default:asset": "hud" }),
-        node("show", "functions.call", { ...memberData, functionName: "Show Message", pins: SHOW.pins }),
+        node("show", "functions.call", { ...memberData, memberId: SHOW.id, functionName: "Show Message", pins: SHOW.pins }),
         node("set", "variables.set", { ...memberData, variableName: "Score", variableId: "score", typeId: "int", scope: "member" }),
         node("get", "variables.get", { ...memberData, variableName: "Score", variableId: "score", typeId: "int", scope: "member" }),
       ],

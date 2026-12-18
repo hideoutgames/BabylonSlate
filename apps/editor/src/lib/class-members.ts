@@ -5,17 +5,12 @@ import {
   type GraphClassMemberPin,
   type SerializedGraph,
 } from "@haptic/core";
-import {
-  engineParentOf,
-  formatEventMemberName,
-  formatEventTitle,
-  walkAncestry,
-} from "@haptic/editor-kit";
+import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
 import {
   dispatcherEventPins,
   dispatcherNodeData,
   dropGraphNodes,
-  isOwnFunctionCall,
+  isFunctionCallOf,
   isVariableAccessNode,
   mapGraphNodes,
   nextId,
@@ -189,36 +184,14 @@ function syncEventPins(
   member: GraphClassMember,
   pins: GraphClassMemberPin[],
 ): SerializedGraph {
-  const memberName = formatEventMemberName(member.name);
   return {
     ...graph,
     nodes: graph.nodes.map((node) => {
-      // Call Parent names its event in `eventName`; the event and Call Custom
-      // Event use `name`.
-      const rawName =
-        node.type === "flow.event.callParent" ? node.data.eventName : node.data.name;
-      const nodeName =
-        typeof rawName === "string" ? formatEventMemberName(rawName) : "";
-      const isEvent =
-        node.type === "flow.event.custom" &&
-        (node.id === member.id || nodeName === memberName);
-      const isCall =
-        node.type === "flow.event.call" && nodeName === memberName;
-      const isCallParent =
-        node.type === "flow.event.callParent" &&
-        (node.data.eventType === "flow.event.custom" ||
-          !node.data.eventType) &&
-        nodeName === memberName;
-      if (!isEvent && !isCall && !isCallParent) return node;
+      // The event itself, and this Class's Call Custom Event nodes of it (by id); their names follow at hydrate.
+      const isEvent = node.type === "flow.event.custom" && node.id === member.id;
+      const isCall = node.type === "flow.event.call" && node.data.memberId === member.id;
+      if (!isEvent && !isCall) return node;
       const nextData: Record<string, unknown> = { ...node.data, pins };
-      if (isCall) {
-        nextData.name = memberName;
-        nextData.title = `Call ${memberName}`;
-      }
-      if (isCallParent) {
-        nextData.eventName = memberName;
-        nextData.title = `Call ${memberName} Parent`;
-      }
       delete nextData.__pins;
       return { ...node, data: nextData };
     }),
@@ -229,14 +202,10 @@ function syncFunctionGraphPins(
   graph: SerializedGraph,
   memberId: string,
   pins: GraphClassMemberPin[],
-  classId: string | undefined,
 ): SerializedGraph {
-  const member = (graph.members ?? []).find((entry) => entry.id === memberId);
   const syncCalls = (nodes: SerializedGraph["nodes"]) =>
     nodes.map((node) => {
-      if (!member || !isOwnFunctionCall(node, member.name, classId)) {
-        return node;
-      }
+      if (!isFunctionCallOf(node, memberId)) return node;
       const nextData: Record<string, unknown> = { ...node.data, pins };
       delete nextData.__pins;
       return { ...node, data: nextData };
@@ -321,13 +290,12 @@ function bypassExecWires(
 function syncFunctionCallPurity(
   graph: SerializedGraph,
   member: GraphClassMember,
-  classId: string | undefined,
 ): SerializedGraph {
   const pure = member.pure === true;
   const syncSlice = <T extends GraphSlice>(slice: T): T => {
     let edges = slice.edges;
     const nodes = slice.nodes.map((node) => {
-      if (!isOwnFunctionCall(node, member.name, classId)) return node;
+      if (!isFunctionCallOf(node, member.id)) return node;
       if (pure) edges = bypassExecWires(edges, node);
       const data: Record<string, unknown> = { ...node.data };
       if (pure) data.pure = true;
@@ -353,23 +321,6 @@ export type ClassMemberEditContext = {
   /** Class graphs keyed by class id, used to find a parent that declares a function. */
   parentGraphs?: Record<string, SerializedGraph>;
 };
-
-/** The nearest parent Class that declares a function named like `member`. */
-export function inheritedFunctionClassId(
-  member: GraphClassMember,
-  context: ClassMemberEditContext | undefined,
-): string | undefined {
-  const parentOf = context?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
-  const parentClass =
-    context?.parentClass ?? (context?.classId ? parentOf(context.classId) : null);
-  for (const ancestor of walkAncestry(parentClass, parentOf)) {
-    const declares = context?.parentGraphs?.[ancestor]?.members?.some(
-      (entry) => entry.kind === "function" && entry.name === member.name,
-    );
-    if (declares) return ancestor;
-  }
-  return member.overrides?.name === member.name ? member.overrides.classId : undefined;
-}
 
 /** Append a named class member. Events insert a custom event node; functions seed a graph. */
 export function addClassMember(
@@ -478,12 +429,14 @@ export function customEventRenameError(
   return null;
 }
 
-/** Rename a declaration and calls in this document as one undoable graph edit. */
+/**
+ * Rename a custom event: its node and member. Call Custom Event, Call Parent Event and override nodes name it by id,
+ * so they follow at hydrate, in this Class and every other.
+ */
 export function renameCustomEvent(
   graph: SerializedGraph,
   nodeId: string,
   name: string,
-  classId?: string,
 ): SerializedGraph {
   if (customEventRenameError(graph, nodeId, name)) return graph;
   const event = graph.nodes.find((node) => node.id === nodeId)!;
@@ -492,69 +445,35 @@ export function renameCustomEvent(
   );
   const nextName = formatEventMemberName(name);
   if (previousName === nextName) return graph;
-  const next = mapGraphNodes(graph, (node) => {
-    const isEvent = node === event;
-    const isCall =
-      node.type === "flow.event.call" &&
-      formatEventMemberName(String(node.data.name ?? "")) === previousName &&
-      !node.data.componentId &&
-      (node.data.implicitSelf === true ||
-        !node.data.classId || node.data.classId === classId);
-    if (!isEvent && !isCall) return node;
-    return {
-      ...node,
-      data: {
-        ...node.data,
-        name: nextName,
-        title: isEvent ? formatEventTitle(nextName) : `Call ${nextName}`,
-      },
-    };
-  });
   return {
-    ...next,
+    ...graph,
+    nodes: graph.nodes.map((node) =>
+      node === event ? { ...node, data: { ...node.data, name: nextName, title: formatEventTitle(nextName) } } : node),
     ...(graph.members ? {
       members: graph.members.map((member) =>
-        member.kind === "event" &&
-        (member.id === nodeId || formatEventMemberName(member.name) === previousName)
-          ? { ...member, name: nextName }
-          : member,
-      ),
+        member.kind === "event" && member.id === nodeId ? { ...member, name: nextName } : member),
     } : {}),
   };
-}
-
-/** Retarget this Class's own Call Function nodes, in every graph, to a renamed function. */
-function renameFunctionCalls(
-  graph: SerializedGraph,
-  previousName: string,
-  nextName: string,
-  classId: string | undefined,
-): SerializedGraph {
-  return mapGraphNodes(graph, (node) =>
-    isOwnFunctionCall(node, previousName, classId)
-      ? {
-          ...node,
-          data: { ...node.data, functionName: nextName, title: nextName },
-        }
-      : node,
-  );
 }
 
 const DISPATCHER_ACTION_BY_TYPE: Record<string, DispatcherNodeAction> = Object.fromEntries(
   Object.entries(DISPATCHER_NODE_TYPE_IDS).map(([action, type]) => [type, action as DispatcherNodeAction]),
 );
 
-/** A Call, Bind, Unbind or Unbind All node of this Class's own dispatcher `name`. */
-function isOwnDispatcherNode(
+/**
+ * A Call, Bind, Unbind or Unbind All node of the dispatcher `member`: by its id, or for an engine-owned dispatcher
+ * without one (a Timeline Clip's Custom Event Track) by name on this Class.
+ */
+function isDispatcherNodeOf(
   node: SerializedGraph["nodes"][number],
+  member: Pick<GraphClassMember, "id">,
   name: string,
   classId: string | undefined,
 ): boolean {
-  return (
-    node.type in DISPATCHER_ACTION_BY_TYPE &&
-    node.data.name === name &&
-    (node.data.implicitSelf === true || !node.data.classId || node.data.classId === classId)
-  );
+  if (!(node.type in DISPATCHER_ACTION_BY_TYPE)) return false;
+  if (typeof node.data.memberId === "string") return node.data.memberId === member.id;
+  return node.data.name === name &&
+    (node.data.implicitSelf === true || !node.data.classId || node.data.classId === classId);
 }
 
 /**
@@ -572,7 +491,7 @@ export function syncDispatcher(
 ): SerializedGraph {
   const dispatcherNodeIds = new Set<string>();
   let next = mapGraphNodes(graph, (node) => {
-    if (!isOwnDispatcherNode(node, previousName, classId)) return node;
+    if (!isDispatcherNodeOf(node, member, previousName, classId)) return node;
     dispatcherNodeIds.add(node.id);
     const action = DISPATCHER_ACTION_BY_TYPE[node.type]!;
     const nextData: Record<string, unknown> = {
@@ -598,9 +517,7 @@ export function syncDispatcher(
   for (const node of next.nodes) {
     if (!boundEventIds.has(node.id) || node.type !== "flow.event.custom") continue;
     const name = formatEventMemberName(String(node.data.name ?? ""));
-    const eventMember = (next.members ?? []).find(
-      (entry) => entry.kind === "event" && (entry.id === node.id || formatEventMemberName(entry.name) === name),
-    );
+    const eventMember = (next.members ?? []).find((entry) => entry.kind === "event" && entry.id === node.id);
     next = syncEventPins(next, eventMember ?? { id: node.id, kind: "event", name }, eventPins);
     if (eventMember) {
       next = {
@@ -643,7 +560,7 @@ function syncDelegateCopies(
     };
     if (updated.kind === "variable") next = syncVariableAccessNodes(next, updated);
     else if (changedPins && updated.kind === "event") next = syncEventPins(next, updated, pins!);
-    else if (changedPins && updated.kind === "function") next = syncFunctionGraphPins(next, updated.id, pins!, classId);
+    else if (changedPins && updated.kind === "function") next = syncFunctionGraphPins(next, updated.id, pins!);
     else if (changedPins && updated.kind === "dispatcher") next = syncDispatcher(next, updated.name, updated, classId);
   }
   return next;
@@ -658,18 +575,18 @@ export function patchClassMember(
 ): SerializedGraph {
   const previous = (graph.members ?? []).find((member) => member.id === memberId);
   if (previous?.kind === "event" && patch.name !== undefined) {
-    const event = graph.nodes.find((node) =>
-      node.type === "flow.event.custom" &&
-      (node.id === memberId ||
-        formatEventMemberName(String(node.data.name ?? "")) ===
-          formatEventMemberName(previous.name)),
-    );
+    const event = graph.nodes.find((node) => node.type === "flow.event.custom" && node.id === memberId);
     if (!event || customEventRenameError(graph, event.id, patch.name)) return graph;
     graph = renameCustomEvent(graph, event.id, patch.name);
     patch = { ...patch, name: formatEventMemberName(patch.name) };
   }
-  if (previous?.kind === "function" && patch.name !== undefined && patch.name !== previous.name) {
-    graph = renameFunctionCalls(graph, previous.name, patch.name, classId);
+  // A retyped variable's default no longer fits: it starts from the new type's.
+  if (previous?.kind === "variable" && !("defaultValue" in patch) && (
+    ("typeId" in patch && patch.typeId !== previous.typeId) ||
+    ("typeClassId" in patch && patch.typeClassId !== previous.typeClassId) ||
+    ("container" in patch && (patch.container ?? "single") !== (previous.container ?? "single")) ||
+    ("keyTypeId" in patch && patch.keyTypeId !== previous.keyTypeId))) {
+    patch = { ...patch, defaultValue: undefined };
   }
   const members = (graph.members ?? []).map((member) => {
     if (member.id !== memberId) return member;
@@ -678,6 +595,7 @@ export function patchClassMember(
       delete next.overridable;
     }
     if ("pure" in patch && patch.pure !== true) delete next.pure;
+    if ("defaultValue" in patch && patch.defaultValue === undefined) delete next.defaultValue;
     // Off is the absence of the property.
     // Required belongs to Expose On Spawn, so it goes with it.
     if ("exposeOnSpawn" in patch && patch.exposeOnSpawn !== true) {
@@ -697,7 +615,7 @@ export function patchClassMember(
   const patched = { ...graph, members };
   const declared = patched.members?.find((member) => member.id === memberId);
   const next = declared?.kind === "function" && (previous?.pure === true) !== (declared.pure === true)
-    ? syncFunctionCallPurity(patched, declared, classId)
+    ? syncFunctionCallPurity(patched, declared)
     : patched;
   if (declared?.kind === "variable") {
     return syncVariableAccessNodes(next, declared);
@@ -711,7 +629,7 @@ export function patchClassMember(
   if (declared?.kind === "event") {
     return syncEventPins(next, declared, patch.pins);
   }
-  return syncFunctionGraphPins(next, memberId, patch.pins, classId);
+  return syncFunctionGraphPins(next, memberId, patch.pins);
 }
 
 export function pruneEventMembersToNodes(
@@ -758,44 +676,15 @@ export function removeClassMember(
   if (declared?.kind === "function") {
     const functionGraphs = { ...graph.functionGraphs };
     delete functionGraphs[memberId];
-    const next = { ...graph, members, functionGraphs };
-    const ownCall = (node: SerializedGraph["nodes"][number]) =>
-      isOwnFunctionCall(node, declared.name, context?.classId);
-    // A parent's function of that name still answers this Class's Calls.
-    const inherited = inheritedFunctionClassId(declared, context);
-    if (inherited) {
-      return mapGraphNodes(next, (node) =>
-        ownCall(node) ? { ...node, data: { ...node.data, classId: inherited } } : node,
-      );
-    }
-    // Otherwise its own Call Function nodes go with it, as a rename retargets them.
-    return dropGraphNodes(next, ownCall);
+    // Its Call Function nodes here go with it; elsewhere they are reported as naming a function that is gone.
+    return dropGraphNodes({ ...graph, members, functionGraphs }, (node) => isFunctionCallOf(node, memberId));
   }
   if (declared?.kind === "event") {
-    const eventName = formatEventMemberName(declared.name);
-    const dropIds = new Set(
-      graph.nodes
-        .filter((node) => {
-          if (node.type === "flow.event.call") return false;
-          if (node.type === "flow.event.callParent") {
-            return (
-              node.data.eventType === "flow.event.custom" &&
-              formatEventMemberName(String(node.data.eventName ?? "")) === eventName
-            );
-          }
-          if (!node.type.startsWith("flow.event.")) return false;
-          const named = node.data.name;
-          return named === declared.name || node.id === memberId;
-        })
-        .map((node) => node.id),
-    );
     return {
       ...graph,
       members,
-      nodes: graph.nodes.filter((node) => !dropIds.has(node.id)),
-      edges: graph.edges.filter(
-        (edge) => !dropIds.has(edge.source) && !dropIds.has(edge.target),
-      ),
+      nodes: graph.nodes.filter((node) => node.id !== memberId),
+      edges: graph.edges.filter((edge) => edge.source !== memberId && edge.target !== memberId),
     };
   }
   if (declared?.kind === "variable") {
@@ -807,7 +696,7 @@ export function removeClassMember(
   if (declared?.kind === "dispatcher") {
     // Its Call / Bind / Unbind nodes go with it, as a rename retargets them.
     return dropGraphNodes({ ...graph, members }, (node) =>
-      isOwnDispatcherNode(node, declared.name, context?.classId),
+      isDispatcherNodeOf(node, declared, declared.name, context?.classId),
     );
   }
   if (declared) {
@@ -815,12 +704,14 @@ export function removeClassMember(
   }
   const node = graph.nodes.find((entry) => entry.id === memberId);
   if (!node) return graph;
+  // An inherited event override takes its Call Parent with it.
+  const overridden = node.data.eventQualifier === "Inherited" ? node.data.eventId : undefined;
+  const dropIds = new Set(graph.nodes.filter((entry) => entry.id === memberId ||
+    (overridden !== undefined && entry.type === "flow.event.callParent" && entry.data.eventId === overridden)).map((entry) => entry.id));
   return {
     ...graph,
-    nodes: graph.nodes.filter((entry) => entry.id !== memberId),
-    edges: graph.edges.filter(
-      (edge) => edge.source !== memberId && edge.target !== memberId,
-    ),
+    nodes: graph.nodes.filter((entry) => !dropIds.has(entry.id)),
+    edges: graph.edges.filter((edge) => !dropIds.has(edge.source) && !dropIds.has(edge.target)),
   };
 }
 
@@ -870,9 +761,7 @@ export function adoptBoundEventSignatures(
     const pins = target ? delegateInputRows(target, edge.pinId) : null;
     if (!pins || pins.length === 0) continue;
     const name = formatEventMemberName(String(event.data.name ?? event.data.title ?? "Custom"));
-    const member = (next.members ?? []).find(
-      (entry) => entry.kind === "event" && (entry.id === event.id || formatEventMemberName(entry.name) === name),
-    );
+    const member = (next.members ?? []).find((entry) => entry.kind === "event" && entry.id === event.id);
     // A canvas-only event gets its member row here, as the Inspector's first pin edit gives it one.
     const withMember: SerializedGraph = member
       ? next

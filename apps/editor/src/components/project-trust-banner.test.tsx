@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { EngineSettings } from "@haptic/vfs";
 import { ProjectTrustBanner } from "./project-trust-banner";
+import { trustedCodeAccess } from "../services/trust-gate";
 
 const KEY = JSON.stringify(["opfs:Game", "project-guid"]);
 
@@ -133,5 +134,14 @@ it("names each kind of refused node by its title in one prompt, an Extension nod
   render(<ProjectTrustBanner />);
   expect(screen.getAllByTestId("project-trust-banner")).toHaveLength(1);
   expect(screen.getByTestId("project-trust-banner").textContent).toContain(
-    "This project's Execute Script (Hero), Open URL (Menu) and Extension node Open URL (Game) would run on this computer.");
+    "This project's Execute Script (Hero), Open URL (Menu) and Extension node Open URL (Game) would run on this computer with the editor's own access");
+});
+
+it("says plainly what trusted code could reach on each host", () => {
+  render(<ProjectTrustBanner />);
+  // The test host is the web editor.
+  expect(screen.getByTestId("project-trust-banner").textContent).toContain("it could read and change every project the editor stores in this browser.");
+  expect(trustedCodeAccess("electron")).toBe(
+    "with the editor's own access: it could read your saved Git host sign-ins and account session, reach the internet, and change your other projects and Engine Extensions.");
+  expect(trustedCodeAccess("ios")).toBe("with the editor's own access.");
 });

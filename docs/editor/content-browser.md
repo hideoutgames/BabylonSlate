@@ -125,6 +125,8 @@ Names are unique per type within a folder: **New Asset**, **Rename** and **Move�
 
 **Rename** in the asset menu, or <kbd>F2</kbd> with one asset or folder selected, opens the name on its tile for editing, the same way as a new folder. Type a name and press <kbd>Enter</kbd>, or tap elsewhere; <kbd>Esc</kbd> keeps the old name. A name that is invalid or already used ([Asset names](#asset-names)) opens **Rename Asset** or **Rename Folder** with the reason. When the current folder does not show the tile (a search hides it), **Rename** opens that dialog instead. A rename you finish while another operation, such as the previous rename, is still finishing runs as soon as that operation ends. In the folder tree, double-tap a name or press <kbd>F2</kbd> to rename it in the tree.
 
+A duplicated Class is a new Class with its own variables, functions, events and Event Dispatchers: its graphs use its own copies of them, and nodes in other Classes keep using the original's. Classes copied together by **Copy to Folder…** use each other's copies.
+
 While **Duplicate** or **Copy to Folder…** runs, a progress window shows the item being copied and how many files are done. Choose **Cancel** to stop; the copies made so far are removed, so the content is left as it was.
 
 A Sprite's thumbnail shows its whole Texture, a Tileset's its whole sheet, and a Tilemap's all the tiles its visible layers paint, over a checkerboard where nothing is drawn. They are drawn again when you save them or a Texture or Tileset they show, and **Create Tileset** draws the new Tileset's. A Sprite or Tileset without a Texture and a Tilemap with nothing painted keep the type icon, and a Sprite Animation always shows its icon.
@@ -156,7 +158,7 @@ When a move changes how a plugin behaves, **Move…** shows **Plugin Content Cha
 Deleting asks for confirmation and cannot be undone.
 
 - If other assets or settings use what you are deleting, the dialog lists them under **Referenced By**. **Delete** clears those references.
-- When you delete a Class that is used elsewhere, choose a replacement under **Replace Class**, or leave **None**. **Delete** then asks once more: review the replacements and confirm with **Delete And Update References**.
+- When you delete a Class that is used elsewhere, choose a replacement under **Replace Class**, or leave **None**. **Delete** then asks once more: review the replacements and confirm with **Delete And Update References**. With **None**, a child of the deleted Class takes the deleted Class's own parent, so a child of an Actor Class stays an Actor.
 
 ## Show References
 

@@ -118,4 +118,11 @@ describe("formatting", () => {
     expect(timelineKeyShape("float", "class:Snap")).toBe("hourglass");
     expect(timelineKeyShape("bool", "linear")).toBe("square");
   });
+
+  it("shows a value that rounds to zero as 0, never negative zero", () => {
+    expect(formatTimelineValue("vec3", { x: -0.001, y: -401.7249, z: -0 })).toBe("0.00, -401.72, 0");
+    expect(formatTimelineValue("rotator", { pitch: -0.004, yaw: 0, roll: -1e-9 })).toBe("0.00, 0, 0.00");
+    expect(formatTimelineValue("float", -0.002)).toBe("0.00");
+    expect(formatTimelineValue("float", -0.005001)).toBe("-0.01");
+  });
 });

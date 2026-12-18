@@ -14,6 +14,7 @@ import {
   componentGraphMembers,
   mergedPrefabViewsForGraph,
 } from "./component-graph-members";
+import { customEventRows, isInheritedEventOverrideNode } from "../services/graph-class-symbols";
 
 type OverridableFunctionKind = "interface" | "function";
 
@@ -251,6 +252,8 @@ export type OverridableEventRow = {
   eventType: string;
   pins: GraphClassMemberPin[];
   parentClassId?: string;
+  /** A parent's custom event: its id, which the override stores. */
+  eventId?: string;
   componentId?: string;
   eventQualifier?: string;
 };
@@ -286,40 +289,17 @@ function localNativeEventTypes(graph?: SerializedGraph): Set<string> {
   return types;
 }
 
-/** Custom events a graph declares, as members or event nodes, with their data output pins. */
+/**
+ * Custom events a graph declares, as members or event nodes, with their ids and data output pins. An inherited
+ * override node declares nothing: it names its parent's event by id.
+ */
 export function customEventsFromGraph(
   graph: SerializedGraph | undefined,
-): Array<{ name: string; pins: GraphClassMemberPin[] }> {
-  const rows: Array<{ name: string; pins: GraphClassMemberPin[] }> = [];
-  const seen = new Set<string>();
-  const push = (name: string, pins: GraphClassMemberPin[] | undefined) => {
-    if (!name || seen.has(name)) return;
-    seen.add(name);
-    rows.push({
-      name,
-      pins: (pins ?? []).filter(
-        (pin) => pin.typeId !== "exec" && pin.direction !== "in",
-      ),
-    });
-  };
-  for (const member of graph?.members ?? []) {
-    if (member.kind !== "event") continue;
-    push(formatEventMemberName(member.name), member.pins);
-  }
-  for (const node of graph?.nodes ?? []) {
-    if (node.type !== "flow.event.custom") continue;
-    const raw =
-      typeof node.data.name === "string"
-        ? node.data.name
-        : typeof node.data.title === "string"
-          ? node.data.title
-          : "";
-    const pins = Array.isArray(node.data.pins)
-      ? (node.data.pins as GraphClassMemberPin[])
-      : [];
-    push(formatEventMemberName(raw), pins);
-  }
-  return rows;
+): Array<{ id: string; name: string; pins: GraphClassMemberPin[] }> {
+  return customEventRows(graph).map((event) => ({
+    ...event,
+    pins: event.pins.filter((pin) => pin.typeId !== "exec" && pin.direction !== "in"),
+  }));
 }
 
 function eventBindingNode(
@@ -487,10 +467,11 @@ export function collectOverridableEventRows(options: {
           kind: "parent",
           name: event.name,
           description: `Parent · ${ancestor}`,
-          overwritten: takenCustom.has(event.name),
+          overwritten: takenCustom.has(event.name) || overridesEvent(options.graph, event.id),
           eventType: "flow.event.custom",
           pins: event.pins,
           parentClassId: ancestor,
+          eventId: event.id,
           eventQualifier: "Inherited",
         });
       }
@@ -500,24 +481,25 @@ export function collectOverridableEventRows(options: {
   return rows;
 }
 
-/** Custom event body names declared on parent ancestry graphs. */
-export function collectParentEventNames(options: {
+/** Whether `graph` already overrides the parent's custom event `eventId`. */
+function overridesEvent(graph: SerializedGraph | undefined, eventId: string): boolean {
+  return (graph?.nodes ?? []).some((node) => isInheritedEventOverrideNode(node) && node.data.eventId === eventId);
+}
+
+/** Ids of the custom events declared on parent ancestry graphs: what an inherited override and Call Parent Event name. */
+export function collectParentEventIds(options: {
   classId?: string;
   parentClass?: string | null;
   parentOf?: (id: string) => string | null | undefined;
   parentGraphs?: Record<string, SerializedGraph>;
 }): Set<string> {
-  const names = new Set<string>();
+  const ids = new Set<string>();
   const parentOf = parentLookup(options.parentOf);
   const start = options.parentClass ?? options.classId;
-  if (!start) return names;
+  if (!start) return ids;
   for (const ancestor of walkAncestry(start, parentOf)) {
     if (ancestor === options.classId) continue;
-    for (const event of customEventsFromGraph(
-      options.parentGraphs?.[ancestor],
-    )) {
-      names.add(event.name);
-    }
+    for (const event of customEventsFromGraph(options.parentGraphs?.[ancestor])) ids.add(event.id);
   }
-  return names;
+  return ids;
 }
