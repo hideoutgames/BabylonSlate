@@ -72,7 +72,7 @@ describe("asset catalog helpers", () => {
   it.each([
     ["assets/Weapons/Rifle.class.hasset", "Rifle"],
     ["assets/my-weapon.class.hasset", "my_weapon"],
-    ["assets/.class.hasset", "Graph"],
+    ["assets/.class.hasset", "Asset"],
   ])("derives the class id of %s", (path, expected) => {
     expect(classIdForAssetPath(path)).toBe(expected);
   });

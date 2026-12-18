@@ -24,4 +24,4 @@ Assigns a TagContainer to a variable and returns the assigned TagContainer.
 ## Notes
 
 - Connect a variable's Get node to **Target**; the new container is written back to that variable.
-- Use it to keep the result of [**Add Tag**](add-tag.md), [**Remove Tag**](remove-tag.md) or [**Union Tags**](union-tags.md), which return new containers.
+- Use it to keep the result of [**Union Tags**](union-tags.md), [**Intersect Tags**](intersect-tags.md) or [**Difference Tags**](difference-tags.md), which return new containers. [**Add Tag**](add-tag.md), [**Remove Tag**](remove-tag.md) and [**Clear TagContainer**](clear-tagcontainer.md) change the variable themselves.

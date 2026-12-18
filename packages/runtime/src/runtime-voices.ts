@@ -1,3 +1,4 @@
+import { clampAudioGain, clampPitchMultiplier, type AudioMixerPayload } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { createSeededRng, type Rng } from "@haptic/core";
 import type { TraceAudioState, TraceVoice } from "@haptic/debugger";
@@ -30,6 +31,16 @@ export class RuntimeVoices {
   private nextScriptVoice = 1;
   /** The load of the active Scene (`activeScene`'s `sceneLoadId`), once one is active. */
   private activeSceneLoadId: number | undefined;
+  /** The last `setGlobalVolume` (Set Global Volume or the console's `volume`), null while the Audio Mixer's applies. */
+  private sessionGlobalVolume: number | null = null;
+  /** Set Channel Volume's volumes this session, by Audio Channel guid, for channels the Audio Mixer lists. */
+  private readonly sessionChannelVolumes = new Map<string, number>();
+  /** The project's Audio Mixer the host plays through, null when none is selected. */
+  private mixer: AudioMixerPayload | null = null;
+  /** Each live voice's play-call pitch multiplier, when it is not 1. */
+  private readonly pitches = new Map<string, number>();
+  /** Voices Pause Sound holds, until Resume Sound. */
+  private readonly paused = new Set<string>();
 
   /** `seed` is read at the first draw: the session seed. */
   constructor(seed: () => number) {
@@ -45,6 +56,8 @@ export class RuntimeVoices {
     if (!this.fades.size) return [];
     const commands: CommandMessage[] = [];
     for (const [voiceId, fade] of [...this.fades]) {
+      // A paused sound's fade waits with it.
+      if (this.paused.has(voiceId)) continue;
       fade.elapsed += dtSeconds;
       commands.push(...this.fadeCommands(voiceId, fade));
     }
@@ -91,6 +104,50 @@ export class RuntimeVoices {
     return this.live.get(voiceId)?.volume ?? 0;
   }
 
+  /** The session's master volume over the Audio Mixer's, as the host applies it; null while the Audio Mixer's own applies. */
+  globalVolume(): number | null {
+    return this.sessionGlobalVolume;
+  }
+
+  /** The Audio Mixer the host plays through (Project Settings), whose volumes apply until a script sets its own. */
+  setMixer(mixer: AudioMixerPayload | null): void {
+    this.mixer = mixer;
+  }
+
+  /** The master volume sounds play at: the session's (Set Global Volume), else the Audio Mixer's; 1 with no mixer. */
+  masterVolume(): number {
+    if (!this.mixer) return 1;
+    return this.sessionGlobalVolume ?? clampAudioGain(this.mixer.globalVolume);
+  }
+
+  /**
+   * An Audio Channel's volume as the host applies it: the session's (Set Channel Volume), else the Audio Mixer's; 1 for
+   * a channel the mixer does not list, or with no mixer, since nothing scales it then.
+   */
+  channelVolume(channelGuid: string): number {
+    const entry = this.mixer?.channels.find((channel) => channel.channelGuid === channelGuid);
+    if (!entry) return 1;
+    return this.sessionChannelVolumes.get(channelGuid) ?? clampAudioGain(entry.volume);
+  }
+
+  /** A live voice's play-call pitch multiplier, as the host plays it; 0 for a voice that is not live. */
+  pitchOf(voiceId: string): number {
+    return this.live.has(voiceId) ? this.pitches.get(voiceId) ?? 1 : 0;
+  }
+
+  /** Whether Pause Sound holds the live voice. */
+  isPaused(voiceId: string): boolean {
+    return this.paused.has(voiceId);
+  }
+
+  /** Pause Sound / Resume Sound: holds or releases a live voice. False when nothing changes (not live, or already so). */
+  setPaused(voiceId: string, paused: boolean): boolean {
+    if (!this.live.has(voiceId) || this.paused.has(voiceId) === paused) return false;
+    if (paused) this.paused.add(voiceId);
+    else this.paused.delete(voiceId);
+    return true;
+  }
+
   /** Gives a `playSound` that names an asset but no clip or pitch draws its draws. */
   prepare(command: CommandMessage): CommandMessage {
     if (command.type !== "playSound" || !command.assetGuid) return command;
@@ -130,17 +187,33 @@ export class RuntimeVoices {
         startedAt: this.clockSeconds,
       };
       this.live.set(voiceId, voice);
+      const pitch = clampPitchMultiplier(command.pitch ?? 1);
+      if (pitch !== 1) this.pitches.set(voiceId, pitch);
     } else if (command.type === "stopSound") {
       this.drop(command.voiceId);
     } else if (command.type === "setVoiceGain") {
       const voice = this.live.get(command.voiceId);
       if (voice) voice.volume = command.volume;
+    } else if (command.type === "setVoicePitch") {
+      if (this.live.has(command.voiceId)) this.pitches.set(command.voiceId, clampPitchMultiplier(command.pitch));
+    } else if (command.type === "setChannelVolume") {
+      // As the host applies it: only a channel the Audio Mixer lists.
+      if (this.mixer?.channels.some((channel) => channel.channelGuid === command.channelGuid)) {
+        this.sessionChannelVolumes.set(command.channelGuid, clampAudioGain(command.volume));
+      }
+    } else if (command.type === "setGlobalVolume") {
+      // As the host applies it.
+      this.sessionGlobalVolume = command.volume === null ? null : clampAudioGain(command.volume);
     } else if (command.type === "activeScene") {
       // Hosts reset their audio session for every Scene load after the boot Scene's, the same Scene loaded again
       // (a level restart) included.
       if (this.activeSceneLoadId !== undefined && command.sceneLoadId !== this.activeSceneLoadId) {
         this.live.clear();
         this.fades.clear();
+        this.pitches.clear();
+        this.paused.clear();
+        this.sessionGlobalVolume = null;
+        this.sessionChannelVolumes.clear();
       }
       this.activeSceneLoadId = command.sceneLoadId;
     }
@@ -154,6 +227,8 @@ export class RuntimeVoices {
   private drop(voiceId: string): void {
     this.live.delete(voiceId);
     this.fades.delete(voiceId);
+    this.pitches.delete(voiceId);
+    this.paused.delete(voiceId);
   }
 
   traceState(): TraceAudioState {

@@ -1,3 +1,4 @@
+import type { InfiniteLoopCounter } from "@haptic/debugger";
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
 import { Actor, ActorComponent, codeBaseMembersFor, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, type EngineObject } from "@haptic/object-model";
 import { camelCaseName } from "@haptic/scripting";
@@ -87,6 +88,9 @@ export interface CodeClassHost {
   reportError?(error: unknown, owner: EngineObject | null): void;
   /** Function Library `classId` as a value in Code (`CodeApiScope.library`). */
   library?(classId: string): unknown;
+  /** The loop guard Code loops count on (`CodeApiScope.loop`): the host's counter and check, as graphs' `ctx.loopGuard`. */
+  loopCounter?: InfiniteLoopCounter;
+  checkInfiniteLoop?(): void;
 }
 
 /** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
@@ -137,37 +141,42 @@ export class CodeClassTable {
   private nextDelegate = 1;
   private readonly host: CodeClassHost;
   /** The node API's view of the calls in progress (`code-api.ts`), passed to every `__define`. */
-  private readonly api = createCodeApiScope({
-    stack: this.stack,
-    running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
-    engineBase: (classId) => this.engineBase(classId),
-    constructing: () => this.constructing !== null,
-    library: (classId) => this.host.library?.(classId),
-    // A handler bound by a call runs on that call's instance, as a call of its own.
-    bindGlobalEvent: (call, guid, handler) => {
-      const self = call.ctx.self;
-      if (!self || !this.host.bindGlobalEvent) return null;
-      return this.host.bindGlobalEvent(self, guid, (args, ctx) => this.run(ctx, call.instance, () => handler(args)));
-    },
-    delegate: (call, fn, label) => this.delegate(call, fn, label),
-    bindInput: (call, listener) => {
-      const self = call.ctx.self;
-      if (!self || !this.host.bindInput) return null;
-      // Bindings run in their object's tick: an object with no tick hook (an actor whose class runs no script, which a
-      // Behaviour Tree node's `this.self` can be) would never run them.
-      if (!self.hasTickHook) {
-        const className = this.bindings.get(call.instance)?.className ?? "This class";
-        throw new Error(`${className} binds input on an object whose class (${self.classId}) runs no script, so it never ticks and the binding would never run. Bind input in a class of that object.`);
-      }
-      return this.host.bindInput(self, (ctx) => this.run(ctx, call.instance, () => listener(ctx)));
-    },
-  });
+  private readonly api: CodeApiScope;
 
   /** Each object's Event Dispatcher handles (`this.died`, `other.died`). */
-  private readonly dispatchers = new CodeDispatchers(this.api);
+  private readonly dispatchers: CodeDispatchers;
 
   constructor(host: CodeClassHost) {
     this.host = host;
+    this.api = createCodeApiScope({
+      // Code loops count on the host's loop guard, as graph loops do.
+      loopCounter: host.loopCounter,
+      checkInfiniteLoop: host.checkInfiniteLoop,
+      stack: this.stack,
+      running: (call) => this.asyncContexts.get(call.instance)?.includes(call.ctx) === true,
+      engineBase: (classId) => this.engineBase(classId),
+      constructing: () => this.constructing !== null,
+      library: (classId) => this.host.library?.(classId),
+      // A handler bound by a call runs on that call's instance, as a call of its own.
+      bindGlobalEvent: (call, guid, handler) => {
+        const self = call.ctx.self;
+        if (!self || !this.host.bindGlobalEvent) return null;
+        return this.host.bindGlobalEvent(self, guid, (args, ctx) => this.run(ctx, call.instance, () => handler(args)));
+      },
+      delegate: (call, fn, label) => this.delegate(call, fn, label),
+      bindInput: (call, listener) => {
+        const self = call.ctx.self;
+        if (!self || !this.host.bindInput) return null;
+        // Bindings run in their object's tick: an object with no tick hook (an actor whose class runs no script, which a
+        // Behaviour Tree node's `this.self` can be) would never run them.
+        if (!self.hasTickHook) {
+          const className = this.bindings.get(call.instance)?.className ?? "This class";
+          throw new Error(`${className} binds input on an object whose class (${self.classId}) runs no script, so it never ticks and the binding would never run. Bind input in a class of that object.`);
+        }
+        return this.host.bindInput(self, (ctx) => this.run(ctx, call.instance, () => listener(ctx)));
+      },
+    });
+    this.dispatchers = new CodeDispatchers(this.api);
   }
 
   /** `owner`'s handle of dispatcher `spec`, the same one its class's code reaches as `this.<field>`. */

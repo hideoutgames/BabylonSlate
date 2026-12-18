@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  BOOL,
   FLOAT,
   INT,
   STRING,
@@ -13,7 +12,7 @@ import {
   type LogicGraph,
   type NodeRegistry,
 } from "@haptic/scripting";
-import { createDefaultNodeRegistry } from "./index";
+import { createDefaultNodeRegistry, localVariablePreamble } from "./index";
 import { VALUE_HELPERS } from "./map";
 
 function node(
@@ -46,6 +45,15 @@ function edge(
 function loadModule(source: string): Record<string, unknown> {
   const body = source.replace(/export\s+(async\s+)?function\s+/g, "$1function ");
   return new Function(`${body}\nreturn { run };`)() as Record<string, unknown>;
+}
+
+/** A local Map from `keyTypeId` to Int: its Get node's properties, and its row for the function's preamble. */
+const localMap = (name = "Lookup", keyTypeId = "string") =>
+  ({ variableName: name, typeId: "int", container: "map", keyTypeId, scope: "local", implicitSelf: true });
+const localMapRow = (name = "Lookup", keyTypeId = "string") => ({ name, typeId: "int", container: "map", keyTypeId });
+
+function compileWithLocalMaps(graph: LogicGraph, registry: NodeRegistry, locals: Parameters<typeof localVariablePreamble>[0]) {
+  return compileGraph(graph, { assetGuid: "a", registry, localPreamble: localVariablePreamble(locals) });
 }
 
 function runLog(source: string): string[] {
@@ -108,18 +116,16 @@ describe("map nodes", () => {
     expect(resolved.resolved.get(pinTypeKey("make", "value0"))).toEqual(FLOAT);
   });
 
-  it("compiles and runs Make → Set → Get with Found and type default on miss", () => {
+  it("Set Map Value changes the wired Map variable, which Get Map Value then reads with Found and a type default on a miss", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
       nodes: [
         node(registry, "entry", "flow.entry"),
-        node(registry, "make", "map.make", { count: 0 }),
-        node(registry, "set", "map.set", {
-          "default:key": "a",
-          "default:value": 2,
-        }),
+        node(registry, "lookup", "variables.get", localMap()),
+        node(registry, "set", "map.set", { "default:key": "a", "default:value": 2 }),
+        node(registry, "read", "variables.get", localMap()),
         node(registry, "getHit", "map.get", { "default:key": "a" }),
         node(registry, "getMiss", "map.get", { "default:key": "missing" }),
         node(registry, "seq", "flow.sequence", { count: 2 }),
@@ -128,35 +134,17 @@ describe("map nodes", () => {
       ],
       edges: [
         edge("e1", "entry", "execOut", "set", "execIn"),
-        edge("e2", "make", "out", "set", "map"),
+        edge("e2", "lookup", "value", "set", "target"),
         edge("e3", "set", "execOut", "seq", "execIn"),
-        edge("e4", "set", "out", "getHit", "map"),
-        edge("e5", "set", "out", "getMiss", "map"),
+        edge("e4", "read", "value", "getHit", "map"),
+        edge("e5", "read", "value", "getMiss", "map"),
         edge("e6", "seq", "then0", "logHit", "execIn"),
         edge("e7", "seq", "then1", "logMiss", "execIn"),
         edge("e8", "getHit", "out", "logHit", "message"),
         edge("e9", "getMiss", "out", "logMiss", "message"),
       ],
     };
-    for (const id of ["set", "getHit", "getMiss"] as const) {
-      const entry = graph.nodes.find((n) => n.id === id)!;
-      for (const pin of entry.pins) {
-        if (pin.id === "map" || pin.id === "out") {
-          if (pin.id === "out" && id !== "set") pin.type = INT;
-          else if (pin.id === "map" || (pin.id === "out" && id === "set")) {
-            pin.type = mapOf(STRING, INT);
-          }
-        }
-        if (pin.id === "key") pin.type = STRING;
-        if (pin.id === "value") pin.type = INT;
-        if (pin.id === "found") pin.type = BOOL;
-      }
-    }
-    const make = graph.nodes.find((entry) => entry.id === "make")!;
-    for (const pin of make.pins) {
-      if (pin.id === "out") pin.type = mapOf(STRING, INT);
-    }
-    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const compiled = compileWithLocalMaps(graph, registry, [localMapRow()]);
     expect(compiled.source).toContain(".has(");
     expect(runLog(compiled.source)).toEqual(["2", "0"]);
   });
@@ -207,38 +195,38 @@ describe("map nodes", () => {
     expect(runLog(compiled.source)).toEqual(["first"]);
   });
 
-  it("matches Vector keys by value across Make, Set, Has, Get and Remove", () => {
+  it("matches Vector keys by value across Set, Has, Get and Remove", () => {
     const registry = createDefaultNodeRegistry();
     const key = { x: 1, y: 2, z: 3 };
+    const [p1, p2, p3, p4] = ["p1", "p2", "p3", "p4"].map((id) => node(registry, id, "variables.get", localMap("Points", "vec3")));
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
       nodes: [
         node(registry, "entry", "flow.entry"),
         node(registry, "vec", "vector.make3", { "default:x": 1, "default:y": 2, "default:z": 3 }),
-        node(registry, "make", "map.make", { count: 1, "default:value0": 1 }),
-        node(registry, "set", "map.set", {
-          "default:key": key,
-          "default:value": 2,
-        }),
+        node(registry, "set1", "map.set", { "default:value": 1 }), p1,
+        node(registry, "set2", "map.set", { "default:key": key, "default:value": 2 }), p2,
         node(registry, "has", "map.has", { "default:key": key }),
         node(registry, "get", "map.get", { "default:key": key }),
-        node(registry, "size", "map.size"),
-        node(registry, "remove", "map.remove", { "default:key": key }),
+        node(registry, "size", "map.size"), p3,
+        node(registry, "remove", "map.remove", { "default:key": key }), p4,
         node(registry, "logHas", "debug.log"),
         node(registry, "logGet", "debug.log"),
         node(registry, "logSize", "debug.log"),
         node(registry, "logRemoved", "debug.log"),
       ],
       edges: [
-        edge("e1", "vec", "out", "make", "key0"),
-        edge("e2", "entry", "execOut", "set", "execIn"),
-        edge("e3", "make", "out", "set", "map"),
-        edge("e4", "set", "out", "has", "map"),
-        edge("e5", "set", "out", "get", "map"),
-        edge("e6", "set", "out", "size", "map"),
-        edge("e7", "set", "out", "remove", "map"),
-        edge("e8", "set", "execOut", "logHas", "execIn"),
+        edge("e1", "vec", "out", "set1", "key"),
+        edge("e2", "entry", "execOut", "set1", "execIn"),
+        edge("e3", p1.id, "value", "set1", "target"),
+        edge("e3b", "set1", "execOut", "set2", "execIn"),
+        edge("e3c", p2.id, "value", "set2", "target"),
+        edge("e4", p3.id, "value", "has", "map"),
+        edge("e5", p3.id, "value", "get", "map"),
+        edge("e6", p3.id, "value", "size", "map"),
+        edge("e7", p4.id, "value", "remove", "target"),
+        edge("e8", "set2", "execOut", "logHas", "execIn"),
         edge("e9", "logHas", "execOut", "logGet", "execIn"),
         edge("e10", "logGet", "execOut", "logSize", "execIn"),
         edge("e11", "logSize", "execOut", "remove", "execIn"),
@@ -249,7 +237,7 @@ describe("map nodes", () => {
         edge("e16", "remove", "removed", "logRemoved", "message"),
       ],
     };
-    const compiled = compileGraph(graph, { assetGuid: "a", registry });
+    const compiled = compileWithLocalMaps(graph, registry, [localMapRow("Points", "vec3")]);
     expect(runLog(compiled.source)).toEqual(["true", "2", "1", "true"]);
   });
 });

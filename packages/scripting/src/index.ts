@@ -6,7 +6,7 @@ export * from "./type-context";
 export * from "./validate";
 export * from "./compiled-nodes";
 export * from "./node-registry";
-export { COW_HELPERS, mayBeCowContainer } from "./cow-helpers";
+export { CONTAINER_REFERENCE_HELPERS, COW_HELPERS, mayBeCowContainer } from "./cow-helpers";
 export * from "./compile";
 export {
   ANIM_NOTIFY_EVENT,

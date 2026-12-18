@@ -18,7 +18,7 @@ const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 /**
- * Monotonic in-process write generations per resolved target path. Combined with
+ * Monotonic in-process write generations per real target path (links resolved). Combined with
  * `dev:ino:size:mtimeNs:ctimeNs`, this guarantees rapid same-size rewrites on
  * coarse-mtime filesystems always yield distinct revisions.
  */
@@ -290,7 +290,9 @@ export class NodeStorageAdapter implements ProjectStorage {
         if (conditional) checkWriteRevision(path, await this.currentRevision(path, target), options);
         await rename(staged, target);
         const gen = ++nodeWriteSequence;
-        nodeWriteRevisions.set(target, gen);
+        // Keyed by the real path reads look up: a file this write created had none before it, and the
+        // project folder may have been opened through a link (macOS's temporary folder is one).
+        nodeWriteRevisions.set(await realpath(target).catch(() => target), gen);
         return { revision: nodeRevision(await file.stat({ bigint: true }), gen) };
       } finally {
         await file.close();

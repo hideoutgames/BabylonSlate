@@ -347,6 +347,8 @@ export type ControlMessage =
       collisionPresets?: import("@haptic/core").CollisionPreset[];
       /** Project color palettes (`ProjectSettings.colorPalettes`): Palette Color values resolve against them. */
       colorPalettes?: import("@haptic/core").ColorPalette[];
+      /** The selected Audio Mixer's volumes (Project Settings), which Get Global Volume and Get Channel Volume read. */
+      audioMixer?: { globalVolume: number; channels: Array<{ channelGuid: string; volume: number }> } | null;
       /** Worker-resolvable URL for HavokPhysics.wasm (3d Play). */
       havokWasmUrl?: string;
       /** Session GameInstance class id from the scene/project picker. */
@@ -1431,7 +1433,8 @@ export type CommandMessage =
   /** Game pause: hold or release one voice whose owner does not tick while the game is paused. */
   | { type: "setVoicePaused"; voiceId: string; paused: boolean }
   | { type: "setChannelVolume"; channelGuid: string; volume: number }
-  | { type: "setGlobalVolume"; volume: number }
+  /** The session's master volume over the Audio Mixer's; null returns to the Audio Mixer's own. */
+  | { type: "setGlobalVolume"; volume: number | null }
   | {
       type: "assignParticle";
       slotId: number;

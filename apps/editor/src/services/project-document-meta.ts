@@ -247,6 +247,14 @@ export function fallbackDocumentType(kind: AssetDocumentKind): string {
   return assetTypeForDocumentKind(kind);
 }
 
+/**
+ * The header name a save writes: the name the file holds (the asset's display name, which New Asset,
+ * Rename, Duplicate and Import set), or for a file without one its file stem.
+ */
+export function storedAssetName(existing: { name?: string } | null | undefined, path: string): string {
+  return existing?.name?.trim() || assetName(path);
+}
+
 export function assetName(path: string): string {
   const file = path.split("/").pop() ?? path;
   return stripAssetFileSuffix(file) || file.replace(/\.hasset$/, "");

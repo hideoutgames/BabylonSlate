@@ -86,6 +86,34 @@ describe("Code assets compiled and run", () => {
     }
   });
 
+  it("reads itself as valid in destroyed(), as a graph's Event On Actor Destroyed does, and a wait started there never resumes", async () => {
+    const { bundles, diagnostics } = await compile([{
+      name: "Lamp", parent: "Actor", source: `export default class Lamp extends Actor {
+  note = "still lit";
+  override async destroyed() {
+    this.log(String(Engine.Actor.isValid(this.self)), Engine.Actor.getActorName(this.self), this.note);
+    Engine.Actor.destroyActor(this.self);
+    await Engine.Timers.delay(0.05);
+    this.log("after delay");
+  }
+}
+`,
+    }]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs, commands } = await session(bundles, [createActor("lamp-1", "Desk Lamp", { classId: "Lamp" })]);
+    try {
+      runtime.getWorld().destroyActor("lamp-1");
+      for (let tick = 0; tick < 10; tick++) {
+        runtime.tick();
+        await settle();
+      }
+      expect(logs()).toEqual(["true Desk Lamp still lit"]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("strips override, and does not compile a class that replaces a parent's method without it", async () => {
     const { bundles, diagnostics } = await compile([
       { name: "Marked", parent: "Actor", source: "export default class Marked extends Actor {\n  override beginPlay(): void { this.log(\"marked\"); }\n}\n" },

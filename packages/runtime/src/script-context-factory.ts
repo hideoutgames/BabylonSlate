@@ -85,7 +85,7 @@ import type { ParticleEffectRequest } from "./runtime-particle-effects";
 import { LatentCallAborted, RuntimeContinuationCancelled } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { tweenOwnerAlive } from "./tween-runtime";
-import { isReadOnlyTweenProperty, propertyTweenReference, tweenStorageValue } from "./tween-targets";
+import { isReadOnlyTweenProperty, propertyTweenReference, tweenStorageValue, unsupportedTweenTargetMessage } from "./tween-targets";
 
 const EMPTY_DATA = new RuntimeDataCatalog();
 const UNAVAILABLE_EDITOR_DATA = createUnavailableEditorDataApi();
@@ -223,6 +223,25 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     await services.waitForSimulation?.(owner);
     if (owner?.destroyed) throw new LatentCallAborted("The caller was destroyed");
     return result;
+  };
+  /** Objects each tween node or Code line already reported as a target it cannot tween, by location and property. */
+  const unsupportedTweenReports = new WeakMap<object, Set<string>>();
+  /**
+   * A property tween got a live object it cannot tween: a warning where the script ran, once per location, object and
+   * property. An empty or destroyed Target never gets here: the null and destroyed access reports cover it.
+   */
+  const reportUnsupportedTweenTarget = (target: unknown, property: string): void => {
+    if (!(target instanceof EngineObject) || target.destroyed) return;
+    const location = services.locateScriptNode?.() ?? null;
+    const key = `${location ? `${location.assetGuid}|${location.graphId}|${location.nodeId}|${location.bodyLine ?? ""}` : ""}|${property}`;
+    let reported = unsupportedTweenReports.get(target);
+    if (!reported) unsupportedTweenReports.set(target, reported = new Set());
+    if (reported.has(key)) return;
+    reported.add(key);
+    const message = unsupportedTweenTargetMessage(target, property);
+    if (services.reportScriptDiagnostic) {
+      services.reportScriptDiagnostic({ severity: "warning", code: "tween.unsupported_target", category: "Script", message, location });
+    } else services.log("warning", "Script", message);
   };
   /** A spawn's actor: at once when its Class was prepared, else once it is, ending the graph if the caller died meanwhile. */
   const spawned = (owner: EngineObject | null, actor: Actor | null | Promise<Actor | null>): Actor | null | Promise<Actor | null> => {
@@ -525,7 +544,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     get setBlackboard(): ScriptContext["setBlackboard"] { return this.#extras?.setBlackboard ?? NO_BT_HOOK; }
 
     static {
-      const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => {
+      /** The value a variable holds, as Get reads it, still owned by the variable alone (see `readVariableFrom`). */
+      const readStoredVariable = (object: EngineObject | null | undefined, name: string): unknown => {
         if (isReleasedObject(object)) {
           reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
           return null;
@@ -564,7 +584,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const pending = host.assetLoads.pendingValue(object, name);
           if (pending) return pending.value;
         }
-        const value = object?.getVariable(name);
+        return object?.getVariable(name);
+      };
+      // The reader becomes a second owner of an array or Map, so neither may change it in place.
+      const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => {
+        const value = readStoredVariable(object, name);
         markContainerShared(value);
         return value;
       };
@@ -679,6 +703,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               markContainerShared(value);
               return value;
             },
+            // A container node changes the value and stores it back through `set`: it takes no second ownership.
+            peek: () => object instanceof EngineObject ? readStoredVariable(object, name) : object.getVariable(name),
             set: (value) => {
               if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, value);
               else object.setVariable(name, value);
@@ -694,6 +720,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         tweenProperty(target, property, type, a, b, duration, curve, space) {
           const reference = propertyTweenReference(target, property, type, space, services);
+          if (!reference) reportUnsupportedTweenTarget(target, property);
           return this.tweenValue(reference, type, a, b, duration, curve);
         },
         setVariable(name, value) {
@@ -978,6 +1005,20 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             return null;
           }
           return services.addComponent?.(target, id, transform) ?? null;
+        },
+        removeComponent(component) {
+          // The subject guard reports an empty or destroyed reference before this runs.
+          if (component instanceof ActorComponent) {
+            services.removeComponent?.(component);
+            return;
+          }
+          if (!(component instanceof EngineObject) || component.destroyed) return;
+          const name = component.getVariable("name");
+          const message = `Remove Component has no effect on "${typeof name === "string" && name.trim() ? name : component.classId}": it is not a component.`;
+          if (services.reportScriptDiagnostic) {
+            services.reportScriptDiagnostic({ severity: "warning", code: "script.missing_component", category: "Script", message,
+              location: services.locateScriptNode?.() ?? null });
+          } else services.log("warning", "Script", message);
         },
         spawnActor(classId, transform) {
           const { self } = this;
@@ -1325,9 +1366,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             offset,
           );
         },
-        playSound(asset, volume) {
+        playSound(asset, volume, pitch) {
           const { self } = this;
-          return playScriptSound(self, asset, volume, {});
+          const multiplier = Number(pitch ?? 1);
+          return playScriptSound(self, asset, volume, { pitch: Number.isFinite(multiplier) ? multiplier : 1 });
         },
         playSoundAtLocation(asset, location, volume, pitch) {
           const { self } = this;

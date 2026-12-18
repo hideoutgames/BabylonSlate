@@ -118,6 +118,8 @@ export interface RuntimeDriverOptions {
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
   /** Project color palettes (`ProjectSettings.colorPalettes`), read only; omitted: every Palette Color is unresolved. */
   colorPalettes?: readonly import("@haptic/core").ColorPalette[];
+  /** The project's Audio Mixer (Project Settings), whose volumes Get Global Volume and Get Channel Volume read until a script sets its own; omitted: none is selected. */
+  audioMixer?: import("@haptic/assets").AudioMixerPayload | null;
   /** Worker-resolvable URL for HavokPhysics.wasm (3d Play). */
   havokWasmUrl?: string;
   /** Skip wasm backends (tests / CI without wasm). */

@@ -22,6 +22,7 @@ function bindings(world: World) {
       continueSimulation: () => undefined,
       slot: () => undefined,
       emit: () => {},
+      componentRemoved: () => {},
     }),
   };
 }

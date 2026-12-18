@@ -7,6 +7,7 @@ import {
   INT,
   ENGINE_DATE_STRUCT_ID,
   ENGINE_TIME_STRUCT_ID,
+  STRING,
 } from "@haptic/scripting";
 
 /**
@@ -118,5 +119,49 @@ export const timeNodes: NodeDefinition[] = [
     pure: true,
     pins: () => [pin("milliseconds", "Milliseconds", "out", FLOAT)],
     codegen: () => ({ milliseconds: "ctx.getTimeMs()" }),
+  },
+  {
+    id: "time.getFramesPerSecond",
+    title: "Get Frames Per Second",
+    category: "time",
+    searchAliases: ["fps", "frame rate", "framerate"],
+    pure: true,
+    pins: () => [pin("framesPerSecond", "Frames Per Second", "out", FLOAT)],
+    codegen: () => ({ framesPerSecond: "ctx.getFramesPerSecond()" }),
+  },
+  {
+    id: "time.formatTime",
+    title: "Format Time",
+    category: "time",
+    searchAliases: ["timer text", "clock text", "seconds to string", "mm:ss"],
+    pure: true,
+    pins: () => [pin("seconds", "Seconds", "in", FLOAT), pin("out", "Out", "out", STRING)],
+    codegen: (ctx) => ({ out: `ctx.formatTime(${ctx.input("seconds")})` }),
+  },
+  {
+    id: "time.addDaysToDate",
+    title: "Add Days To Date",
+    category: "time",
+    searchAliases: ["date add", "add date", "next day", "date arithmetic"],
+    pure: true,
+    pins: () => [
+      pin("date", "Date", "in", structRef(ENGINE_DATE_STRUCT_ID)),
+      pin("days", "Days", "in", INT, "data", true, 1),
+      pin("out", "Out", "out", structRef(ENGINE_DATE_STRUCT_ID)),
+    ],
+    codegen: (ctx) => ({ out: `ctx.addDaysToDate(${ctx.input("date")}, ${ctx.input("days")})` }),
+  },
+  {
+    id: "time.daysBetweenDates",
+    title: "Days Between Dates",
+    category: "time",
+    searchAliases: ["date difference", "days since", "days until", "date arithmetic"],
+    pure: true,
+    pins: () => [
+      pin("from", "From", "in", structRef(ENGINE_DATE_STRUCT_ID)),
+      pin("to", "To", "in", structRef(ENGINE_DATE_STRUCT_ID)),
+      pin("days", "Days", "out", INT),
+    ],
+    codegen: (ctx) => ({ days: `ctx.daysBetweenDates(${ctx.input("from")}, ${ctx.input("to")})` }),
   },
 ];

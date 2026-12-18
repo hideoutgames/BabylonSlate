@@ -5,6 +5,7 @@ import {
   AUDIO_STREAMED_VOICE_ESTIMATE_BYTES,
   AUDIO_VOICE_START_TIMEOUT_MS,
   clampAudioGain,
+  clampPitchMultiplier,
   computeAttenuationGain,
   computeDopplerPlaybackRate,
   createDefaultAudioPayload,
@@ -71,6 +72,18 @@ export type AudioLibrary = {
   /** Registry/container revision, including the clip hashes. Live voices keep their generation. */
   sourceRevisions?: ReadonlyMap<string, string>;
 };
+
+/**
+ * The selected Audio Mixer's volumes, as the game's load sends them (Get Global Volume, Get Channel Volume); null when
+ * the library selects none.
+ */
+export function selectedAudioMixerVolumes(library: Pick<AudioLibrary, "mixerGuid" | "mixers"> | undefined):
+  { globalVolume: number; channels: Array<{ channelGuid: string; volume: number }> } | null {
+  const mixer = library?.mixerGuid ? library.mixers.get(library.mixerGuid) : undefined;
+  return mixer
+    ? { globalVolume: mixer.globalVolume, channels: mixer.channels.map(({ channelGuid, volume }) => ({ channelGuid, volume })) }
+    : null;
+}
 
 /** What selection helpers (attenuation rings) read from an audio library: Audio routing and the radii. */
 export type AudioSelectionLibrary = {
@@ -230,11 +243,6 @@ function isAudioCommand(command: CommandMessage): command is QueuedCommand {
 type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 
 /** A play call's pitch multiplier: 0.25 to 4, as an Audio asset's own pitch; 1 when not a finite number. */
-function clampPitchMultiplier(value: unknown): number {
-  const pitch = Number(value);
-  return Number.isFinite(pitch) ? Math.min(4, Math.max(0.25, pitch)) : 1;
-}
-
 /** Play Sound At Location's position, or null when absent or not finite. */
 function finitePose(location: PlaySoundCommand["location"]): AudioPose | null {
   if (!location || ![location.x, location.y, location.z].every(Number.isFinite)) return null;
@@ -934,7 +942,7 @@ export class AudioService {
         });
         return;
       }
-      this.sessionGlobalVolume = clampAudioGain(command.volume);
+      this.sessionGlobalVolume = command.volume === null ? null : clampAudioGain(command.volume);
       this.refreshVoiceGains();
       return;
     }

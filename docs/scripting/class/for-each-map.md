@@ -26,5 +26,5 @@ Runs Loop Body once for every key and value pair in a map.
 ## Notes
 
 - Pairs are visited in the order they were added. An empty or missing map skips Loop Body and runs **Completed**.
-- The loop works on a copy, so changing the map inside Loop Body does not change what is visited.
+- The loop visits the pairs the map held when it started: [Set Map Value](set-map-value.md) or [Remove Map Key](remove-map-key.md) on the variable in Loop Body does not change what is visited, and the variable keeps the change. See [Arrays and maps](../variables.md#loops-over-a-container-you-change).
 - Connect [**Break**](break.md) inside Loop Body to leave the loop early. **Completed** then runs.

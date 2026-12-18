@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, rename, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -99,6 +99,17 @@ describe("node storage adapter", () => {
     const storage = new NodeStorageAdapter(dir);
     await storage.openDocumentsProject("Game");
     await storage.mkdir("assets/Code");
+    await expectConditionalWrites(storage);
+  });
+
+  it("keeps one revision per file when the project is opened through a symbolic link to its folder", async () => {
+    dir = await realpath(await mkdtemp(join(tmpdir(), "haptic-node-")));
+    const real = join(dir, "Game");
+    await mkdir(join(real, "assets", "Code"), { recursive: true });
+    // A junction on Windows needs no privilege; other systems ignore the type.
+    await symlink(real, join(dir, "Linked"), "junction");
+    const storage = new NodeStorageAdapter(dir);
+    await storage.openAbsoluteFolder(join(dir, "Linked"));
     await expectConditionalWrites(storage);
   });
 

@@ -4,6 +4,7 @@ import {
   isLockedEngineClassId,
   isSceneLayerExclusiveComponent,
   type Actor,
+  type ActorComponent,
   type EngineObject,
   type World,
 } from "@haptic/object-model";
@@ -34,6 +35,8 @@ interface ActorHostDeps {
   continueSimulation(owner: EngineObject | null): Promise<void> | undefined;
   slot(actor: Actor): number | undefined;
   emit(command: CommandMessage): void;
+  /** Remove Component: re-sends what the owner draws, now without the removed component. */
+  componentRemoved(owner: Actor, component: ActorComponent): void;
 }
 
 type SpawnOptions = { classId: string; transform?: Transform; streamOwner?: EngineObject | null; variables?: Record<string, unknown> };
@@ -46,7 +49,7 @@ function then<T, R>(value: T | Promise<T>, next: (value: T) => R): R | Promise<R
 
 /** Script actor calls: spawning, destruction, added components and bone attachment. */
 export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostServices,
-  "destroyActor" | "addComponent" | "spawnActor" | "spawnActorAsync" | "beginDeferredSpawnAsync" | "finishDeferredSpawn" |
+  "destroyActor" | "addComponent" | "removeComponent" | "spawnActor" | "spawnActorAsync" | "beginDeferredSpawnAsync" | "finishDeferredSpawn" |
   "getActors" | "getWorld" | "attachToBone" | "findActor"> {
   // Spawn Actor Deferred results awaiting Finish Deferred Spawn Actor, with the Class preload each one owns.
   const deferred = new WeakMap<Actor, string | null>();
@@ -141,6 +144,27 @@ export function createActorHostBindings(deps: ActorHostDeps): Pick<ScriptHostSer
       deps.scripts().bindInterfaceHandlers(component);
       target.attachComponent(component);
       return component;
+    },
+    removeComponent: (component) => {
+      const owner = component.owner;
+      if (deps.stopped() || component.destroyed || !owner || owner.destroyed) return;
+      // What it plays stops with it.
+      if (component.classId === "AudioComponent") deps.emit({ type: "stopSound", voiceId: component.guid });
+      const slotId = deps.slot(owner);
+      if (component.classId === "ParticleComponent" && slotId !== undefined) {
+        deps.emit({ type: "assignParticle", slotId, actorGuid: owner.guid, componentId: component.guid, particleSystemGuid: null });
+      }
+      // Its child components stay on the actor, attached to its parent.
+      for (const child of owner.components) if (child.parentId === component.guid) child.parentId = component.parentId;
+      // Destroyed while still attached, so the physics and snapshot observers see its owner; then its On Destroyed runs.
+      component.destroyed = true;
+      component.callOnDestroyed();
+      const index = owner.components.indexOf(component);
+      if (index >= 0) owner.components.splice(index, 1);
+      component.owner = null;
+      deps.world().markStructureChanged();
+      deps.componentRemoved(owner, component);
+      deps.tweens.cancelInvalid();
     },
     spawnActor: (classId, transform, owner) => {
       const id = String(classId ?? "").trim();

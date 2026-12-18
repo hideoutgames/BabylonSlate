@@ -232,7 +232,7 @@ export class DocumentService {
         const result = operation(baseline.content as SerializedScene);
         if (result.scene !== baseline.content) {
           current.content = result.scene; current.dirty = true; applied = true;
-          current.ref = createDocumentRef(current.ref.kind, current.ref.path, result.scene);
+          current.ref = createDocumentRef(current.ref.kind, current.ref.path, result.scene, current.ref.label);
           this.advanceKinds([current.ref.kind]);
           recordDocumentDirty(current.ref.kind, id);
         }
@@ -541,8 +541,8 @@ export class DocumentService {
       // acquire a scope and read the document when the user actually needs it.
       this.state.openDocuments.set(id, {
         id,
-        // Labelled as openDocument labels it on load.
-        ref: createDocumentRef(kind, path),
+        // Labelled as openDocument labels it on load: by the asset's display name.
+        ref: createDocumentRef(kind, path, undefined, projectService.registry?.getByPath(path)?.header?.name),
         content: null,
         layout: layouts.documents[id] ?? null,
         dirty: false,
@@ -633,7 +633,7 @@ export class DocumentService {
         ref.kind,
         loaded,
       ) as DocumentContent;
-      const fullRef = createDocumentRef(ref.kind, ref.path, content);
+      const fullRef = createDocumentRef(ref.kind, ref.path, content, projectService.registry?.getByPath(ref.path)?.header?.name);
 
       const entry: OpenDocument = {
         id,
@@ -834,7 +834,8 @@ export class DocumentService {
     const next: OpenDocument = {
       ...doc,
       id: newId,
-      ref: createDocumentRef(kind, newPath, doc.content ?? undefined),
+      // A move keeps the asset's display name; a rename retitles the tab (`applyAssetRename`).
+      ref: createDocumentRef(kind, newPath, doc.content ?? undefined, doc.ref.label),
     };
     this.state.openDocuments.set(newId, next);
     const saved = this.savedContent.get(doc);
@@ -914,7 +915,7 @@ export class DocumentService {
     doc.content = scene;
     this.advanceKinds([doc.ref.kind]);
     this.updateDirty(doc);
-    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, scene);
+    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, scene, doc.ref.label);
   }
 
   /**
@@ -933,7 +934,7 @@ export class DocumentService {
     const saved = this.savedContent.get(doc);
     if (saved !== undefined) this.savedContent.set(doc, saved === scene ? next : sync(saved as SerializedScene));
     doc.content = next;
-    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, next);
+    doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, next, doc.ref.label);
     this.advanceKinds([doc.ref.kind]);
   }
 
@@ -1045,13 +1046,18 @@ export class DocumentService {
   }
 
   /**
-   * Follow a registry rename. The tab already shows the new file name (the
-   * move retargeted it); a payload that carries a `name` is written back on
-   * save, so it takes the asset's new name now, as the registry stamped the file.
+   * Follow a registry rename: the tab takes the asset's new display name, and a
+   * payload that carries a `name` (written back on save) takes it too, as the
+   * registry stamped the file.
    */
   applyAssetRename(id: string, name: string): void {
     const doc = this.state.openDocuments.get(id);
-    if (!doc || !isAssetDocumentKind(doc.ref.kind) || isSceneWorkspaceKind(doc.ref.kind)) return;
+    if (!doc || !isAssetDocumentKind(doc.ref.kind)) return;
+    if (doc.ref.kind !== "plugin-settings" && doc.ref.label !== name) {
+      doc.ref = { ...doc.ref, label: name };
+      this.advanceKinds([doc.ref.kind]);
+    }
+    if (isSceneWorkspaceKind(doc.ref.kind)) return;
     const content = doc.content;
     // An extension asset's payload holds its fields' values: a field named `name` is the user's, not the asset's name.
     if (isExtensionDocumentKind(doc.ref.kind) || !content || typeof (content as { name?: unknown }).name !== "string") return;

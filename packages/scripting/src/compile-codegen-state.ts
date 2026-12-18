@@ -71,8 +71,6 @@ export type CodegenState = {
   readonly hoistedPureHelpers: Map<string, string>;
   /** True when the graph runs an ExecuteScript node (disables shared empty Map sentinel). */
   readonly hasExecuteScript: boolean;
-  /** Container mutator node ids proven to be linear self-updates (`SetVar(v, Mutate(GetVar(v)))`). */
-  readonly linearSelfUpdates: ReadonlySet<string>;
   /** `variables.get` node ids reading an array/map whose value escapes and must be marked shared. */
   readonly sharedContainerReads: ReadonlySet<string>;
   /**
@@ -169,7 +167,7 @@ export function createCodegenState(
   const dataGraph = withSkippedDataResolved(graph, index, shouldStrip);
   const dataIndex = dataGraph === graph ? index : indexGraph(dataGraph);
   const hasExecuteScript = graph.nodes.some((node) => node.typeId === "debug.executeScript" && !shouldStrip(node));
-  const { linearSelfUpdates, sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(dataGraph, dataIndex);
+  const { sharedContainerReads, fannedOutContainers } = analyzeContainerOwnership(dataGraph, dataIndex, options);
   const hoisted: HoistChunk[] = [];
   const hoistedPureHelpers = new Map<string, string>();
   const hoistPureHelper = (namePrefix: string, source: string): string => {
@@ -192,7 +190,6 @@ export function createCodegenState(
     constPool: new Map(),
     hoistedPureHelpers,
     hasExecuteScript,
-    linearSelfUpdates,
     sharedContainerReads,
     fannedOutContainers,
     body: [],
@@ -238,20 +235,6 @@ export function createCodegenState(
   };
 }
 
-/** Container mutators that support copy-on-write in-place mutation on linear self-updates. */
-const COW_PURE_MUTATORS: Readonly<Record<string, string>> = {
-  "array.append": "array",
-  "array.appendArray": "array",
-  "array.reverse": "array",
-};
-const COW_EXEC_MUTATORS: Readonly<Record<string, string>> = {
-  "array.set": "array",
-  "array.insert": "array",
-  "array.removeIndex": "array",
-  "array.removeItem": "array",
-  "map.set": "map",
-  "map.remove": "map",
-};
 /** Nodes that only inspect (or clone) a container pin without retaining an alias to it. */
 const NON_ESCAPING_CONTAINER_CONSUMERS: Readonly<Record<string, ReadonlySet<string>>> = {
   "array.length": new Set(["array"]),
@@ -264,14 +247,6 @@ const NON_ESCAPING_CONTAINER_CONSUMERS: Readonly<Record<string, ReadonlySet<stri
   "array.first": new Set(["array"]),
   "array.last": new Set(["array"]),
   "array.slice": new Set(["array"]),
-  "array.reverse": new Set(["array"]),
-  "array.append": new Set(["array"]),
-  "array.appendArray": new Set(["array", "other"]),
-  "array.set": new Set(["array"]),
-  "array.insert": new Set(["array"]),
-  "array.removeIndex": new Set(["array"]),
-  "array.removeItem": new Set(["array"]),
-  "array.clear": new Set(["array"]),
   "map.size": new Set(["map"]),
   "map.isEmpty": new Set(["map"]),
   "map.has": new Set(["map"]),
@@ -279,9 +254,6 @@ const NON_ESCAPING_CONTAINER_CONSUMERS: Readonly<Record<string, ReadonlySet<stri
   "map.keys": new Set(["map"]),
   "map.values": new Set(["map"]),
   "map.break": new Set(["map"]),
-  "map.set": new Set(["map"]),
-  "map.remove": new Set(["map"]),
-  "map.clear": new Set(["map"]),
   "flow.forEach": new Set(["array"]),
   "flow.forEachMap": new Set(["map"]),
 };
@@ -290,7 +262,6 @@ const NON_ESCAPING_CONTAINER_CONSUMERS: Readonly<Record<string, ReadonlySet<stri
 const FRESH_CONTAINER_PRODUCERS: ReadonlySet<string> = new Set([
   "array.make",
   "array.slice",
-  "array.reverse",
   "array.filter",
   "map.make",
   "map.keys",
@@ -308,7 +279,6 @@ const OPAQUE_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
   "interface.call",
   "dispatcher.call",
   "dispatcher.bind",
-  "variables.setByRef",
   "debug.executeScript",
   "actor.spawn",
   "actor.destroy",
@@ -382,6 +352,8 @@ export function isLoopBodyReadOnlyFor(
     const def = s.options.registry.get(node.typeId);
     if (!def || def.latent === true) return false;
     if (OPAQUE_LOOP_BODY_NODES.has(node.typeId)) return false;
+    // A container mutator (Append Array Item, Set Map Value…) changes the variable wired to it in place.
+    if (writesWiredReference(s.index, node, s.options)) return false;
     if (someDataDependency(s.dataIndex, dataInputSources(s.dataIndex, node), runsScriptCode, dataVisited)) return false;
 
     if (node.typeId === "variables.set") {
@@ -457,132 +429,49 @@ function someDataDependency(
 }
 
 /**
- * Returns true if any pure data dependency feeding `node`'s non-container input
- * pins reads the same variable (`varKey`) or runs script code. Used to keep
- * multi-step COW chains sound so step 1's in-place mutation cannot be observed
- * by step 2's other argument expressions.
+ * A catalog input that takes a variable rather than a value (`reference: "required"`): a node that changes
+ * the variable wired to it, such as Append Array Item's Target Array or Set By-Ref Var's Target.
  */
-function sideInputsReadVariable(
-  index: GraphIndex,
-  node: GraphNode,
-  skipPinId: string,
-  varKey: string,
-): boolean {
-  return someDataDependency(
-    index,
-    dataInputSources(index, node, skipPinId),
-    (dep) => runsScriptCode(dep) || (dep.typeId === "variables.get" && variableIdentityKey(dep) === varKey),
-  );
+function isReferenceInput(node: GraphNode, pinId: string, options: CompileOptions): boolean {
+  const pin = node.pins.find((entry) => entry.id === pinId && entry.direction === "in");
+  if (pin?.reference === "required") return true;
+  return options.registry.get(node.typeId)?.pins(node.properties)
+    .some((entry) => entry.id === pinId && entry.direction === "in" && entry.reference === "required") === true;
+}
+
+/** True when a wire feeds one of `node`'s reference inputs, so running it can change that variable. */
+function writesWiredReference(index: GraphIndex, node: GraphNode, options: CompileOptions): boolean {
+  return node.pins.some((pin) => pin.direction === "in" && pin.kind === "data" &&
+    index.incoming(node.id, pin.id) !== undefined && isReferenceInput(node, pin.id, options));
 }
 
 /**
- * Identifies linear container self-updates (`SetVar(v, Mutate...(GetVar(v)))`),
- * `variables.get` reads of containers whose references escape to non-observer nodes,
- * and other container outputs that several wires read.
+ * `variables.get` reads of containers whose references escape to non-observer nodes, and other
+ * container outputs that several wires read. A wire into a reference input passes the variable,
+ * not its value, so it gives the container no second owner.
  */
 function analyzeContainerOwnership(
   graph: LogicGraph,
   index: GraphIndex,
-): { linearSelfUpdates: Set<string>; sharedContainerReads: Set<string>; fannedOutContainers: Set<string> } {
-  const linearSelfUpdates = new Set<string>();
-  const linearReadNodes = new Set<string>();
-
-  for (const getter of graph.nodes) {
-    if (getter.typeId !== "variables.get") continue;
-    const getVarKey = variableIdentityKey(getter);
-    if (!getVarKey) continue;
-
-    // Follow a unique single-consumer chain of pure COW mutators (optionally ending in
-    // one exec COW mutator) terminating at a matching `variables.set` with unwired `out`.
-    const chain: Array<{ node: GraphNode; containerPin: string; isExec: boolean }> = [];
-    const seen = new Set<string>([getter.id]);
-    let currentId = getter.id;
-    let currentOutPin = "value";
-    let matchedSetter: GraphNode | undefined;
-
-    while (true) {
-      const outs = index.outgoing(currentId).filter((edge) => edge.sourcePinId === currentOutPin);
-      if (outs.length !== 1) break;
-      const edge = outs[0]!;
-      const next = index.node(edge.targetNodeId);
-      if (!next || seen.has(next.id)) break;
-      seen.add(next.id);
-
-      if (next.typeId === "variables.set" && edge.targetPinId === "value") {
-        if (
-          chain.length > 0 &&
-          variableIdentityKey(next) === getVarKey &&
-          index.outgoing(next.id).filter((e) => e.sourcePinId === "out").length === 0
-        ) {
-          matchedSetter = next;
-        }
-        break;
-      }
-
-      const purePin = COW_PURE_MUTATORS[next.typeId];
-      if (purePin !== undefined && edge.targetPinId === purePin) {
-        // An exec mutator cannot be followed by further pure mutators before the setter.
-        if (chain.length > 0 && chain[chain.length - 1]!.isExec) break;
-        chain.push({ node: next, containerPin: purePin, isExec: false });
-        currentId = next.id;
-        currentOutPin = "out";
-        continue;
-      }
-
-      const execPin = COW_EXEC_MUTATORS[next.typeId];
-      if (execPin !== undefined && edge.targetPinId === execPin) {
-        if (chain.length > 0 && chain[chain.length - 1]!.isExec) break;
-        chain.push({ node: next, containerPin: execPin, isExec: true });
-        currentId = next.id;
-        currentOutPin = "out";
-        continue;
-      }
-
-      break;
-    }
-
-    if (!matchedSetter || chain.length === 0) continue;
-
-    // For a trailing exec mutator, exec flow must run directly from it into the setter.
-    const lastStep = chain[chain.length - 1]!;
-    if (lastStep.isExec) {
-      const nextExec = execSuccessorEdges(index, lastStep.node.id);
-      if (nextExec.length !== 1 || nextExec[0]!.targetNodeId !== matchedSetter.id) continue;
-    }
-
-    // For multi-step chains, no later step's other inputs may read the same variable
-    // (otherwise an earlier step's in-place mutation would be observed before SetVar runs).
-    let sideAlias = false;
-    for (let i = 1; i < chain.length; i++) {
-      if (sideInputsReadVariable(index, chain[i]!.node, chain[i]!.containerPin, getVarKey)) {
-        sideAlias = true;
-        break;
-      }
-    }
-    if (sideAlias) continue;
-
-    for (const step of chain) linearSelfUpdates.add(step.node.id);
-    linearReadNodes.add(getter.id);
-  }
-
+  options: CompileOptions,
+): { sharedContainerReads: Set<string>; fannedOutContainers: Set<string> } {
   const sharedContainerReads = new Set<string>();
   for (const node of graph.nodes) {
     if (node.typeId !== "variables.get") continue;
-    if (linearReadNodes.has(node.id)) continue;
     const outPin = findPin(node, "value");
     if (!outPin || !isContainerType(outPin.type)) continue;
     const outs = index.outgoing(node.id).filter((edge) => edge.sourcePinId === "value");
     const escapes = outs.some((edge) => {
       const target = index.node(edge.targetNodeId);
       if (!target) return true;
+      if (isReferenceInput(target, edge.targetPinId, options)) return false;
       const safePins = NON_ESCAPING_CONTAINER_CONSUMERS[target.typeId];
       return !safePins || !safePins.has(edge.targetPinId);
     });
     if (escapes) sharedContainerReads.add(node.id);
   }
 
-  // One container value read by several consumers has several owners. A linear chain step has
-  // one consumer, so this never touches it; Get Variable reads are handled above.
+  // One container value read by several consumers has several owners; Get Variable reads are handled above.
   const fannedOutContainers = new Set<string>();
   for (const node of graph.nodes) {
     if (node.typeId === "variables.get") continue;
@@ -593,7 +482,7 @@ function analyzeContainerOwnership(
     }
   }
 
-  return { linearSelfUpdates, sharedContainerReads, fannedOutContainers };
+  return { sharedContainerReads, fannedOutContainers };
 }
 
 function isContainerType(type: GraphNode["pins"][number]["type"]): boolean {

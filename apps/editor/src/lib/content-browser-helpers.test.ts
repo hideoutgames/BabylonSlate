@@ -55,7 +55,6 @@ import {
   materialPickerEntries,
   materialDomainsFromAssets,
   filterInspectorPinPickerAssets,
-  classIdConflict,
   classIdFromClassAsset,
   classParentLookup,
   toggleAllContentBrowserTiles,
@@ -74,21 +73,21 @@ import { materialHeaderMeta } from "./material-asset-filters";
 import { materialInstanceNameFor } from "./new-asset-result";
 import { engineParentOf, resolveTypeVisual } from "@haptic/editor-kit";
 
-it("detects rename collisions with Unicode stems and compound asset suffixes", () => {
-  const paths = ["assets/Hero.class.hasset", "assets/Hero 🤖 Ünïcødé.class.hasset"];
-  expect(isRenameNameTaken(paths, paths[0]!, "Hero 🤖 Ünïcødé")).toBe(true);
-  expect(isRenameNameTaken(paths, paths[0]!, "Hero")).toBe(false);
-  expect(isRenameNameTaken(paths, paths[0]!, "Hero/Villain")).toBe(false);
-});
+const shown = (path: string, name: string) => ({ path, header: { name } });
 
-it("counts a .ts file of that name as taken for a new or renamed Code asset", () => {
-  // The registry's Code sources are listed with the asset paths: a stray helper file and an asset's own.
-  const paths = ["assets/Code/Walker.code.hasset", "assets/Code/Walker.ts", "assets/Code/Helper.ts"];
-  expect(isNewAssetNameTaken(paths, "assets/Code", "Code", "Helper")).toBe(true);
-  expect(isNewAssetNameTaken(paths, "assets/Code", "Code", "Mover")).toBe(false);
-  expect(isNewAssetNameTaken(paths, "assets/Code", "Class", "Helper")).toBe(false);
-  expect(isRenameNameTaken(paths, "assets/Code/Walker.code.hasset", "Helper")).toBe(true);
-  expect(isRenameNameTaken(paths, "assets/Code/Walker.code.hasset", "Runner")).toBe(false);
+it("refuses a Rename to a name another asset of the same kind in the folder shows, in any case", () => {
+  const assets = [
+    shown("assets/Hero.class.hasset", "Hero"),
+    shown("assets/Hero_Unicode.class.hasset", "Hero 🤖 Ünïcødé"),
+    shown("assets/Villain.material.hasset", "Villain"),
+  ];
+  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "hero 🤖 ünïcødé")).toBe(true);
+  // Its own name, in another case, is free to it.
+  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "HERO")).toBe(false);
+  // Another kind's name and a file stem nobody shows are free.
+  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "Villain")).toBe(false);
+  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "Hero_Unicode")).toBe(false);
+  expect(isRenameNameTaken(assets, "assets/Hero.class.hasset", "Hero/Villain")).toBe(false);
 });
 
 it("admits material sampler textures without admitting environment cubes", () => {
@@ -913,21 +912,23 @@ describe("content-browser-helpers", () => {
     ]);
   });
 
-  it("detects a New Asset name that already exists in the folder", () => {
-    const paths = [
-      "assets/main.scene.hasset",
-      "assets/hero.class.hasset",
-      "assets/classes/hero.class.hasset",
+  it("detects a New Asset name another asset of the type's kind in the folder shows, in any case", () => {
+    const assets = [
+      shown("assets/main.scene.hasset", "main"),
+      shown("assets/Hero_Ship.class.hasset", "Hero Ship"),
+      shown("assets/classes/hero.class.hasset", "hero"),
+      shown("assets/Cafe.hasset", "Café"),
     ];
-    expect(isNewAssetNameTaken(paths, "assets", "Scene", "main")).toBe(true);
-    expect(isNewAssetNameTaken(paths, "assets", "Class", "hero")).toBe(true);
-    expect(isNewAssetNameTaken(paths, "assets", "Class", "crate")).toBe(false);
-    expect(isNewAssetNameTaken(paths, "assets/classes", "Class", "hero")).toBe(
-      true,
-    );
-    expect(isNewAssetNameTaken(paths, "assets/classes", "Class", "main")).toBe(
-      false,
-    );
+    expect(isNewAssetNameTaken(assets, "assets", "Scene", "Main")).toBe(true);
+    expect(isNewAssetNameTaken(assets, "assets", "Class", "hero ship")).toBe(true);
+    // The file stem is not a shown name: `Hero_Ship` is free (its file is numbered).
+    expect(isNewAssetNameTaken(assets, "assets", "Class", "Hero_Ship")).toBe(false);
+    expect(isNewAssetNameTaken(assets, "assets", "Class", "crate")).toBe(false);
+    expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "HERO")).toBe(true);
+    expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "main")).toBe(false);
+    // Plain-suffix kinds share one suffix: an Enum named like a Structure is taken.
+    expect(isNewAssetNameTaken(assets, "assets", "Enum", "café")).toBe(true);
+    expect(isNewAssetNameTaken(assets, "assets", "Enum", "Cafe")).toBe(false);
   });
 
   it("detects a folder name that already exists under the parent", () => {
@@ -1175,19 +1176,6 @@ describe("content-browser-helpers", () => {
     expect(after("Hero")).toBeNull();
   });
 
-  it("refuses a Class id that another Class or the engine already uses", () => {
-    const assets = [
-      { path: "assets/Weather/Rain_Weather.class.hasset", header: { type: "Class" } },
-      { path: "assets/Snow.scene.hasset", header: { type: "Scene" } },
-    ];
-    const taken = 'Another Class already uses the class id "Rain_Weather".';
-    expect(classIdConflict(assets, "assets/Rain-Weather.class.hasset")).toBe(taken);
-    expect(classIdConflict(assets, "assets/Other/Rain_Weather.class.hasset")).toBe(taken);
-    expect(classIdConflict(assets, "assets/Weather/Rain-Weather.class.hasset", "assets/Weather/Rain_Weather.class.hasset")).toBeNull();
-    expect(classIdConflict(assets, "assets/Snow.class.hasset")).toBeNull();
-    expect(classIdConflict(assets, "assets/Actor.class.hasset")).toMatch(/"Actor" is an engine class name/);
-  });
-
   it("uses the file stem as the class id, or without a path the stem New Asset writes for the name", () => {
     expect(
       classIdFromClassAsset({
@@ -1195,7 +1183,7 @@ describe("content-browser-helpers", () => {
         header: { type: "Class", name: "Rain Weather" },
       }),
     ).toBe("Rain_Weather");
-    // New Asset writes `Rain-Weather.class.hasset` and `main.class.class.hasset`.
+    // New Asset writes `Rain_Weather.class.hasset` and `main_class.class.hasset`.
     expect(classIdFromClassAsset({ header: { type: "Class", name: "Rain-Weather" } })).toBe("Rain_Weather");
     expect(classIdFromClassAsset({ header: { type: "Class", name: "main.class" } })).toBe("main_class");
   });
@@ -1356,9 +1344,9 @@ describe("content-browser-helpers", () => {
     expect(filtered.some((row) => row.id === "GameInstance")).toBe(false);
   });
 
-  it("titles a tab exactly as New Asset named the file, for every creatable type", () => {
-    // A suffix the tab label keeps would show `Player Sprite.floatcurve` instead of the asset's name.
-    const kept = CREATABLE_ASSET_TYPES.filter((type) => labelFromPath(`assets/${newAssetFileName(type, " Player Sprite ")}`) !== "Player Sprite");
+  it("strips every creatable type's whole suffix from a file stem label", () => {
+    // A suffix the label keeps would show `Player_Sprite.floatcurve` for a file without a display name.
+    const kept = CREATABLE_ASSET_TYPES.filter((type) => labelFromPath(`assets/${newAssetFileName(type, " Player Sprite ")}`) !== "Player_Sprite");
     expect(kept).toEqual([]);
   });
 
@@ -1406,7 +1394,7 @@ describe("content-browser-helpers", () => {
     );
     expect(newAssetFileName("Scene", "")).toBe("");
     expect(newAssetFileName("Scene", "   ")).toBe("");
-    expect(isNewAssetNameTaken(["assets/NewAsset.scene.hasset"], "assets", "Scene", "")).toBe(
+    expect(isNewAssetNameTaken([shown("assets/NewAsset.scene.hasset", "NewAsset")], "assets", "Scene", "")).toBe(
       false,
     );
     const tileset = buildNewAssetResult({
@@ -1582,7 +1570,7 @@ describe("content-browser-helpers", () => {
   it("offers Global Event in Scripting after Script Interface, as a .globalevent.hasset named after the asset", () => {
     const scripting = CREATABLE_ASSET_TYPE_GROUPS.find((group) => group.id === "scripting");
     expect(scripting?.types).toEqual(["Enum", "Structure", "ScriptInterface", "GlobalEvent", "SaveGame"]);
-    expect(newAssetFileName("GlobalEvent", " Score Changed ")).toBe("Score Changed.globalevent.hasset");
+    expect(newAssetFileName("GlobalEvent", " Score Changed ")).toBe("Score_Changed.globalevent.hasset");
     const result = buildNewAssetResult({ type: "GlobalEvent", name: "Score Changed", guid: "ge-score", parentClass: null });
     expect([result.type, result.payload]).toEqual(["GlobalEvent", { name: "Score Changed", fields: [] }]);
     expect(JSON.parse(new TextDecoder().decode(result.chunks[0]!.data))).toEqual({ name: "Score Changed", fields: [] });

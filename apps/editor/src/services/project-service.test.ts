@@ -78,13 +78,21 @@ describe("ProjectService lifecycle", () => {
   });
 
   it("starts a Blank project's main scene empty on a black background, and a Basic 3D one with its starter content", async () => {
-    const blank = new ProjectService(new MemoryStorageAdapter("documents"));
+    const blankStorage = new MemoryStorageAdapter("documents");
+    const blank = new ProjectService(blankStorage);
     await blank.createEmptyProject("Blank Scene", { kind: "blank" });
     const empty = await blank.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
     expect(empty.viewportMode).toBe("3d");
     expect(empty.actors).toEqual([]);
     expect(empty.settings).toMatchObject({ environmentSource: "none", environmentColor: [0, 0, 0], defaultCameraActorId: null });
-    await blank.closeProject();
+    blank.dispose();
+    // Opening it again adds no Class: a project needs a Scene, never a Class.
+    const reopened = new ProjectService(blankStorage);
+    const { document } = await reopened.loadCurrentProject();
+    expect(reopened.registry!.list().filter((asset) => asset.rootId === "project").map((asset) => `${asset.header.type}:${asset.path}`))
+      .toEqual([`Scene:${MAIN_SCENE_FILE}`]);
+    expect(document.graphs).toEqual([]);
+    await reopened.closeProject();
 
     const basic = new ProjectService(new MemoryStorageAdapter("documents"));
     await basic.createEmptyProject("Basic Scene", { kind: "empty" });

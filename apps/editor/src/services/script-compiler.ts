@@ -111,9 +111,9 @@ export function classIdForGraphPath(path: string): string {
 }
 
 /**
- * Name of a Class as the Content Browser shows it: the file name without its
- * container suffix (`assets/My Hero.class.hasset` is "My Hero", its class id
- * `My_Hero`). Null-access errors name the class this way.
+ * Name of a Class for a message when its display name (header name) is not at hand: its file name
+ * without the container suffix (`assets/My_Hero.class.hasset` is "My_Hero"). Callers pass the display
+ * name when they have one.
  */
 export function classDisplayNameForGraphPath(path: string): string {
   return stripAssetFileSuffix(path.split("/").pop() ?? path) || classIdForGraphPath(path);

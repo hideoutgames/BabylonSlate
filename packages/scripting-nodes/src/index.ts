@@ -2,6 +2,7 @@ import { waterNodes } from "./water";
 import { EVENT_BY_TYPE_ID, NodeRegistry, type NodeDefinition } from "@haptic/scripting";
 import { catalogEventDefinitions, flowNodes } from "./flow";
 import { mathNodes } from "./math";
+import { equalityNodes } from "./equality";
 import { mathExpressionNode, registerMathExpressionValidationRules } from "./math-expression";
 import { registerNumericOperatorValidationRules } from "./numeric-operators";
 import { vectorNodes } from "./vector";
@@ -74,6 +75,7 @@ import { curveRangeNodes } from "./curves-ranges";
 export * from "./flow";
 export * from "./anim-pose";
 export * from "./math";
+export * from "./equality";
 export * from "./numeric-operators";
 export * from "./vector";
 export * from "./string";
@@ -145,6 +147,7 @@ export function allNodeDefinitions(): NodeDefinition[] {
   return [
     ...flowNodes,
     ...mathNodes,
+    ...equalityNodes,
     mathExpressionNode,
     ...vectorNodes,
     ...stringNodes,

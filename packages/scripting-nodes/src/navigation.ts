@@ -34,6 +34,7 @@ export const navigationNodes: NodeDefinition[] = [
   {
     id: "navigation.findPathTo",
     title: "Find Path To",
+    searchAliases: ["pathfind"],
     category: "navigation",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

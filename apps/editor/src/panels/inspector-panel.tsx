@@ -53,6 +53,8 @@ import {
   componentGraphMembers,
 } from "../lib/component-graph-members";
 import { classDocumentShowsPrefab, classIdFromClassAsset } from "../lib/content-browser-helpers";
+import { engineClassDisplayName } from "../lib/code-members";
+import { reparentParentOptions } from "../lib/reparent-class-options";
 import { physicsWorldFromOpenDocuments } from "./add-component-catalog";
 import {
   applyLogicGraphCommit,
@@ -156,7 +158,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     interfaceAssets,
     pickerAssets,
     objectClassEntries,
-    projectClasses,
+    classAssets,
     dataAssets,
     enumMembers,
     typeSchemas,
@@ -505,18 +507,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         parentClass,
       },
     });
-    const parentOptions: ClassPickerEntry[] = [
-      { id: "Actor", name: "Actor", group: "Engine" },
-      { id: "SceneLayerActor", name: "Scene Layer Actor", group: "Engine" },
-      { id: "SceneLayerActorSwitcher", name: "Scene Layer Actor Switcher", group: "Engine" },
-      ...projectClasses
-        .filter(
-          (entry) =>
-            entry.id !== selfClassId &&
-            classDocumentShowsPrefab(entry.parentClass, parentOf),
-        )
-        .map(({ id, name, group }) => ({ id, name, group })),
-    ];
+    // The parents that keep this Class's kind, from the same tree New Asset lists.
+    const parentOptions: ClassPickerEntry[] = reparentParentOptions(selfClassId, classAssets, parentOf).map(({ id, group }) => ({
+      id,
+      name: group === "Engine" ? engineClassDisplayName(id) : classAssets.find((asset) => classIdFromClassAsset(asset) === id)?.header.name ?? id,
+      group,
+      ancestry: walkAncestry(id, parentOf),
+    }));
     return (
       <>
         <FieldGroup className="p-4">

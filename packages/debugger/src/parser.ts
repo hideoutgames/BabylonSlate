@@ -71,6 +71,18 @@ function coerce(
   param: CommandParameter,
   raw: string,
 ): { ok: true; value: unknown } | { ok: false; output: string } {
+  if (!param.keywords?.length) return coerceType(param, raw);
+  const keyword = param.keywords.find((entry) => entry.toLowerCase() === raw.trim().toLowerCase());
+  if (keyword !== undefined) return { ok: true, value: keyword };
+  const typed = coerceType(param, raw);
+  if (typed.ok) return typed;
+  return { ok: false, output: `parameter "${param.name}" expects ${param.type} or ${param.keywords.join(", ")}, got "${raw}"` };
+}
+
+function coerceType(
+  param: CommandParameter,
+  raw: string,
+): { ok: true; value: unknown } | { ok: false; output: string } {
   switch (param.type) {
     case "string":
       return { ok: true, value: raw };
@@ -167,6 +179,19 @@ export function parseCommandArgs(
       return { ok: false, output: coerced.output };
     }
     args[param.name] = coerced.value;
+  }
+  // A word no parameter takes is refused, never dropped: `slomo 0.5 2` must not report success.
+  if (pos < positional.length) {
+    const surplus = positional[pos]!;
+    // An unquoted name with spaces: the first word went to a text parameter and the rest are left over.
+    const last = positional[pos - 1];
+    const name = pos > 0 && last !== undefined && parameters.some((param) => param.type === "string" && args[param.name] === last)
+      ? [last, ...positional.slice(pos)].join(" ")
+      : undefined;
+    return {
+      ok: false,
+      output: name ? `unexpected argument "${surplus}"; put a name with spaces in quotes: "${name}"` : `unexpected argument "${surplus}"`,
+    };
   }
   return { ok: true, args };
 }

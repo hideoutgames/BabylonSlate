@@ -1,4 +1,5 @@
 import type { ProjectSettings } from "@haptic/core";
+import { removeTilemapTileset, type TilemapPayload } from "./tilemap-payload";
 import { isDataAssetPayload, isDataGraphNodePayload, mapDataAssetReferences, mapDataGraphReferences, mapDataGraphLiteralReferences, type DataDefinitionFieldsResolver } from "./data-asset-refs";
 
 export type ClearDeletedAssetRefsResult<T> = {
@@ -29,11 +30,25 @@ export function clearDeletedAssetRefs<T>(
   if (deletedGuids.size === 0 && deletedClassNames.size === 0) {
     return { value, changed: false };
   }
-  const walked = walk(value, deletedGuids, deletedClassNames, undefined, definitionFields);
+  const walked = walk(clearDeletedTilesets(value, deletedGuids), deletedGuids, deletedClassNames, undefined, definitionFields);
   if (walked === value) {
     return { value, changed: false };
   }
   return { value: walked as T, changed: true };
+}
+
+/**
+ * A Tilemap payload's deleted Tilesets removed as Remove Tileset removes them (`removeTilemapTileset`):
+ * their painted cells cleared too, so none is left holding a GID no Tileset covers.
+ */
+function clearDeletedTilesets<T>(value: T, deletedGuids: ReadonlySet<string>): T {
+  const map = value as { tilesets?: unknown; layers?: unknown } | null;
+  if (!map || typeof map !== "object" || !Array.isArray(map.tilesets) || !Array.isArray(map.layers)) return value;
+  let next = value as unknown as TilemapPayload;
+  for (const ref of map.tilesets as Array<{ guid?: unknown }>) {
+    if (typeof ref?.guid === "string" && deletedGuids.has(ref.guid)) next = removeTilemapTileset(next, ref.guid);
+  }
+  return next as unknown as T;
 }
 
 /**

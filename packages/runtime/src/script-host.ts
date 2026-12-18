@@ -266,6 +266,8 @@ export class ScriptHost {
       bindInput: (self, run) => this.bindCodeInput(self, run),
       reportError: (error, owner) => this.reportLatentError(error, owner),
       library: (classId) => this.libraryValue(classId),
+      loopCounter: services.loopGuard,
+      checkInfiniteLoop: services.checkInfiniteLoop,
     });
     this.hostMembers = createHostMembers({
       ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,

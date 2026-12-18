@@ -6,6 +6,7 @@ import {
   COLOR,
   FLOAT,
   INT,
+  QUAT,
   RESOLVING_WILDCARD,
   ROTATOR,
   STRING,
@@ -15,21 +16,26 @@ import {
   VEC2,
   VEC3,
   VEC4,
+  assetRef,
+  classRef,
   enumRef,
+  objectRef,
 } from "@haptic/scripting";
 import { enumGuidOf, enumMemberPinName, enumMembersOf } from "./enum";
 
 const SELECT_OPTION_PIN_PREFIX = "option:";
-const SELECT_SEARCH_ALIASES = ["?:", "condition ? a : b"] as const;
+const SELECT_SEARCH_ALIASES = ["?:", "condition ? a : b", "ternary"] as const;
 
 export function selectOptionPinId(memberName: string): string {
   return `${SELECT_OPTION_PIN_PREFIX}${encodeURIComponent(memberName)}`;
 }
 
+/** `optional`: an unwired value is None (object references, which take no typed value) instead of a required input. */
 function typedSelect(
   id: string,
   title: string,
   type: PinType,
+  optional = false,
 ): NodeDefinition {
   return {
     id,
@@ -39,8 +45,8 @@ function typedSelect(
     pure: true,
     pins: () => [
       pin("index", "Index", "in", BOOL),
-      pin("false", "False", "in", type),
-      pin("true", "True", "in", type),
+      pin("false", "False", "in", type, "data", optional),
+      pin("true", "True", "in", type, "data", optional),
       pin("out", "Out", "out", type),
     ],
     codegen: (ctx) => ({
@@ -97,6 +103,10 @@ export const selectNodes: NodeDefinition[] = [
   typedSelect("select.color", "Select Color", COLOR),
   typedSelect("select.tag", "Select Tag", TAG),
   typedSelect("select.tagContainer", "Select TagContainer", TAG_CONTAINER),
+  typedSelect("select.quat", "Select Quaternion", QUAT),
+  typedSelect("select.object", "Select Object", objectRef("Object"), true),
+  typedSelect("select.class", "Select Class", classRef("Object")),
+  typedSelect("select.asset", "Select Asset", assetRef("")),
   {
     id: "enum.select",
     title: "Select",

@@ -42,7 +42,7 @@ The **Inspector** shows the class settings while nothing is selected, and when y
 
 | Setting | Description |
 | --- | --- |
-| Parent Class | The class this one extends. Only actor parents are offered. |
+| Parent Class | The class this one extends. Only parents of the same kind are offered: an actor class takes an actor parent, a Game Instance class a Game Instance parent. |
 | Scale | The [Root Scale](../scenes/prefabs.md#root-scale): scales the class's components in every placed and spawned actor, on top of each actor's own Scale. A child class uses its parent's until it sets its own. Not shown for Scene Layer Actor classes. |
 | Generate Hit Events | Turn off to stop **Event On Hit** for this actor. Physics still simulates. |
 | Generate Overlap Events | Turn off to stop the overlap events for this actor. |

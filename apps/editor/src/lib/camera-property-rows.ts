@@ -208,7 +208,7 @@ export function renderTargetCapturePropertyRows(
       onChange: (value) => update("updateRate", value),
     } satisfies PropertyRow] : [])]),
     ...([
-      ["fieldOfView", "Field Of View", 1, 179], ["nearClip", "Near Clip", 0.001, 100000], ["farClip", "Far Clip", 0.002, 100000],
+      ["fieldOfView", "Field Of View", 1, 179], ["nearClip", "Near Clip", 0.001 * UNITS_PER_METRE, 999999 * UNITS_PER_METRE], ["farClip", "Far Clip", 0.002 * UNITS_PER_METRE, 1000000 * UNITS_PER_METRE],
     ] as const).map(([key, label, min, max]): PropertyRow => ({
       kind: "number", id: rowId(actorId, component.id, key), label, value: capture[key], min, max,
       onChange: (value) => update(key, value),

@@ -131,13 +131,15 @@ interface AudioHostDeps {
   scriptVoiceId(): string;
   emit(command: CommandMessage): void;
   /** The session's live voices and their fades (`RuntimeVoices`). */
-  voices: Pick<RuntimeVoices, "isLive" | "fade" | "volumeOf">;
+  voices: Pick<RuntimeVoices, "isLive" | "fade" | "volumeOf" | "pitchOf" | "isPaused" | "setPaused" | "masterVolume" | "channelVolume">;
+  /** Whether the game pause holds the voice (`GamePauseVoices.holds`): Resume Sound leaves such a voice held. */
+  heldByGamePause(voiceId: string): boolean;
 }
 
 /** Script audio and particle calls: sounds, particle playback and mixer volumes. */
 export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostServices,
   "playSound" | "stopSound" | "scriptVoiceId" | "soundVoices" | "setParticlePlaying" | "emitParticleBurst" |
-  "setChannelVolume" | "setGlobalVolume"> {
+  "setChannelVolume" | "setGlobalVolume" | "channelVolume" | "globalVolume"> {
   return {
     playSound: (asset, volume, options) => {
       deps.emit({
@@ -165,6 +167,12 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
       },
       setPitch: (voiceId, pitch) => {
         if (deps.voices.isLive(voiceId)) deps.emit({ type: "setVoicePitch", voiceId, pitch });
+      },
+      pitch: (voiceId) => deps.voices.pitchOf(voiceId),
+      isPaused: (voiceId) => deps.voices.isPaused(voiceId),
+      // The host holds a voice while Pause Sound or the game pause does: each releases only its own hold.
+      setPaused: (voiceId, paused) => {
+        if (deps.voices.setPaused(voiceId, paused) && !deps.heldByGamePause(voiceId)) deps.emit({ type: "setVoicePaused", voiceId, paused });
       },
       fade: (voiceId, seconds, to, options) => {
         for (const command of deps.voices.fade(voiceId, seconds, to, options)) deps.emit(command);
@@ -204,6 +212,8 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
         volume: Number(volume ?? 1),
       });
     },
+    channelVolume: (channelGuid) => deps.voices.channelVolume(String(channelGuid ?? "")),
+    globalVolume: () => deps.voices.masterVolume(),
   };
 }
 

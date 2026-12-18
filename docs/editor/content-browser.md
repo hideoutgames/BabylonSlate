@@ -69,7 +69,7 @@ Double-tap empty space in the grid to open the **New Asset** menu there. Hold or
 
 The **Create** items build a new asset from the selected assets. Each one appears only when every selected asset is of a type it takes, and no folder is selected. The new asset goes in the same folder as its source (the first selected asset, in name order) and opens. When one choice makes several assets, none of them opens. Like **New Asset**, they are unsaved until you choose **Save All** or auto-save runs.
 
-New assets are named after their source. If that name is taken by an asset of the same type in the folder, `_1`, `_2`, … is added.
+New assets are named after their source. If an asset of the same type in the folder already shows that name, ` 2`, ` 3`, … is added.
 
 | Item | Takes | Makes |
 | --- | --- | --- |
@@ -107,19 +107,43 @@ A `-`, `.` or space works in place of `_`, and case does not matter, so `Rock_al
 
 ## New folders
 
-**New Folder** creates a folder named `NewFolder` (`NewFolder_1`, `_2`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
+**New Folder** creates a folder named `NewFolder` (`NewFolder_2`, `_3`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
 
 Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the folder tree, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
 
 ## Asset names
 
-An asset's name is its file name. **New Asset** and **Rename** keep the name exactly as you type it, spaces and accented letters included, so `Player Sprite` is `Player Sprite` on its tile, on its document tab and in the project folder. Leading and trailing spaces are dropped. Both refuse the same names, with the same reason:
+An asset has two names: the name you type, which the editor shows everywhere (its tile, its document tab, pickers, search, the Outliner and messages), and a file name that Haptic makes from it so the project opens the same on every computer and device. **New Asset**, **Rename**, **Duplicate**, **Copy to Folder…**, importing and **Create** items all make the file name the same way:
+
+| You type | File name |
+| --- | --- |
+| `Player Sprite` | `Player_Sprite` |
+| `Café`, `Straße` | `Cafe`, `Strasse` |
+| `Москва` | `Moskva` |
+| `日本 Level`, `名前` | `日本_Level`, `名前` |
+| `Hero 🤖` | `Hero` |
+| `🤖` | `Asset` |
+| `CON` | `CON_` |
+
+- Accented letters, and Greek and Cyrillic letters, become plain letters. Letters of other writing systems, such as Japanese, Chinese, Korean, Arabic, Hebrew, Thai or Hindi, stay as you type them.
+- Emoji, symbols, punctuation and spaces become `_`, and are dropped at the start and end.
+- A name with nothing left, such as emoji only, gets the file name `Asset`.
+- File names are at most 64 characters, and short enough in bytes for every disk, however long the name.
+- When another file in the folder already has that file name, in any letter case, `_2`, `_3`, … is added: `Cafe` and `Café` in one folder are `Cafe` and `Cafe_2`.
+- **Rename** changes both names; the file follows the new name.
+
+**New Asset** and **Rename** refuse the same names, with the same reason:
 
 - an empty name, `.` or `..`
 - a name that ends with a period
 - a name that contains `/`, `\`, `:`, `*`, `?`, `"`, `<`, `>` or `|`
+- a name another asset of the same type in the folder already shows, in any letter case, such as `hero` beside `Hero`
 
-Names are unique per type within a folder: **New Asset**, **Rename** and **Move…** refuse a name that an asset of the same type already has in that folder, but assets of different types may share one, such as a Material and a Float Curve both named `Rock`. Classes and Code assets are stricter, because their name is also their class name in scripts: no two of them anywhere in the project may share it (any character other than a letter, digit or `_` counts as `_`, so `My Hero` and `My_Hero` clash), and an engine class name such as `Actor` is refused. **Duplicate** and **Copy to Folder…** keep the name and add `_1`, `_2`, … when any asset in the folder already has it, so a copy of `Player Sprite` is `Player Sprite_1`. Importing a file is different: any character other than a letter, digit, `_`, `-` or `.` becomes `_`, so `Hero Texture.png` imports as `Hero_Texture`.
+Assets of different types may share a name, such as a Material and a Float Curve both named `Rock`. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. Class names in scripts use only plain letters, digits and `_`: a Class whose file name keeps other letters gets a class name from its plain part, or `Class`, and a short code, such as `Level_c477a4` for `日本 Level`. A new Code asset's code declares that class name. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
+
+A file named some other way, such as one added outside the editor, keeps its file name until you rename it.
+
+Folders are named by the same rule, and have no other name: **New Folder**, **Rename**, **Duplicate**, **Copy to Folder…** and imported ZIP folders all use it, so `Old Props` becomes the folder `Old_Props`. When the rule changes what you typed, **Rename Folder** opens and shows the name the folder gets (**The folder is named Old_Props.**) before you confirm. A folder whose name differs from another in the same folder only by letter case is refused. A folder named some other way keeps its name until you rename it.
 
 ## Rename
 

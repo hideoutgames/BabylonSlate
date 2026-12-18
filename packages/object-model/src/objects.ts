@@ -387,6 +387,11 @@ export class Actor extends EngineObject {
   private _transformRevision = 0;
   readonly components: ActorComponent[] = [];
   world: WorldLike | null = null;
+  /**
+   * The World removed the actor and is running its destruction hooks, before `destroyed` is set: it reads as valid
+   * there, but takes no new component.
+   */
+  destroying = false;
   /** Dense position in the World's actor list, reassigned after removals. */
   spawnIndex = -1;
   /**
@@ -559,7 +564,7 @@ export class Actor extends EngineObject {
       throw new Error(`component ${component.guid} already attached`);
     }
     // Including during its own On Destroyed: nothing would ever end the component.
-    if (this.destroyed) {
+    if (this.destroyed || this.destroying) {
       throw new Error(`cannot attach component ${component.guid} to destroyed actor ${this.guid}`);
     }
     component.owner = this;

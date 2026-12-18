@@ -48,6 +48,7 @@ export function runtimeOptionsFromLoadControl(
   | "gravity"
   | "collisionPresets"
   | "colorPalettes"
+  | "audioMixer"
   | "havokWasmUrl"
   | "playScene"
   | "playSceneGuid"
@@ -149,6 +150,7 @@ export function runtimeOptionsFromLoadControl(
     gravity: msg.gravity ?? defaultGravity(),
     ...(msg.collisionPresets ? { collisionPresets: msg.collisionPresets } : {}),
     ...(msg.colorPalettes ? { colorPalettes: msg.colorPalettes } : {}),
+    ...(msg.audioMixer ? { audioMixer: msg.audioMixer } : {}),
     havokWasmUrl: msg.havokWasmUrl,
     playScene: msg.scene,
     playSceneGuid: msg.sceneAssetGuid,

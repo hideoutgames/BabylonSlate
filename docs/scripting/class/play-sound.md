@@ -13,6 +13,7 @@ Plays an Audio asset, positioned at the actor running the graph when the sound i
 | In | Exec |  |
 | Asset | Audio Asset |  |
 | Volume | Float | Level from 0 to 1, multiplied with the Audio asset's own volume. Defaults to 1, and other values are clamped. |
+| Pitch Multiplier | Float | Multiplies the Audio asset's own pitch. Defaults to 1, and is kept between 0.25 and 4. |
 
 ## Outputs
 
@@ -26,4 +27,4 @@ Plays an Audio asset, positioned at the actor running the graph when the sound i
 - Whether the sound loops follows the Audio asset's Loop setting.
 - A sound is spatial when its Audio asset uses a Sound Attenuation asset.
 - Audio starts only after the player has clicked or tapped the game view.
-- Keep **Handle** to [stop](stop-sound.md), [fade](fade-out-sound.md) or change the sound's [volume](set-sound-volume.md) or [pitch](set-sound-pitch.md) later.
+- Keep **Handle** to [stop](stop-sound.md), [pause](pause-sound.md), [fade](fade-out-sound.md) or change the sound's [volume](set-sound-volume.md) or [pitch](set-sound-pitch.md) later.

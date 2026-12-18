@@ -8,7 +8,7 @@ const MAX_INDEXED_STRING = 200;
 /** Document reads a rebuild keeps in flight ahead of the asset it is indexing. */
 const REBUILD_READ_CONCURRENCY = 4;
 const SKIP_PAYLOAD_KEYS = new Set(["body", "code", "source", "__pins"]);
-const DOCUMENT_TYPES = new Set(["Scene", "Class"]);
+const DOCUMENT_TYPES = new Set(["Scene", "SceneLayer", "Class"]);
 const VARIABLE_NODE_TYPES = new Set([
   "variables.get",
   "variables.set",
@@ -25,10 +25,12 @@ export type SearchEntryKind =
 
 export type SearchOpenTarget =
   | { kind: "asset"; path: string; guid: string; assetType: string }
-  | { kind: "scene-actor"; scenePath: string; actorId: string }
+  /** `sceneType`: the asset type of the document holding the actor, which decides the tab it opens in. */
+  | { kind: "scene-actor"; scenePath: string; sceneType: "Scene" | "SceneLayer"; actorId: string }
   | {
       kind: "scene-component";
       scenePath: string;
+      sceneType: "Scene" | "SceneLayer";
       actorId: string;
       componentId: string;
     }
@@ -268,8 +270,8 @@ export class ProjectSearchIndex {
     asset: IndexedAsset,
     payload: Record<string, unknown>,
   ): void {
-    if (asset.header.type === "Scene") {
-      this.addSceneEntries(asset, payload);
+    if (asset.header.type === "Scene" || asset.header.type === "SceneLayer") {
+      this.addSceneEntries(asset, asset.header.type, payload);
       return;
     }
     if (asset.header.type === "Class") {
@@ -279,6 +281,7 @@ export class ProjectSearchIndex {
 
   private addSceneEntries(
     asset: IndexedAsset,
+    sceneType: "Scene" | "SceneLayer",
     payload: Record<string, unknown>,
   ): void {
     const actors = Array.isArray(payload.actors) ? payload.actors : [];
@@ -298,6 +301,7 @@ export class ProjectSearchIndex {
         target: {
           kind: "scene-actor",
           scenePath: asset.path,
+          sceneType,
           actorId,
         },
         sourceGuid: asset.header.guid,
@@ -321,6 +325,7 @@ export class ProjectSearchIndex {
           target: {
             kind: "scene-component",
             scenePath: asset.path,
+            sceneType,
             actorId,
             componentId,
           },
@@ -331,11 +336,19 @@ export class ProjectSearchIndex {
     }
   }
 
+  /** The Event Graph's nodes and every function graph's (`functionGraphs`); the editor opens a node's own tab. */
   private addGraphEntries(
     asset: IndexedAsset,
     payload: Record<string, unknown>,
   ): void {
-    const nodes = Array.isArray(payload.nodes) ? payload.nodes : [];
+    const functionGraphs = payload.functionGraphs && typeof payload.functionGraphs === "object"
+      ? Object.values(payload.functionGraphs as Record<string, unknown>)
+      : [];
+    const nodes = [payload, ...functionGraphs].flatMap((graph) =>
+      graph && typeof graph === "object" && Array.isArray((graph as Record<string, unknown>).nodes)
+        ? (graph as { nodes: unknown[] }).nodes
+        : [],
+    );
     for (const raw of nodes) {
       if (!raw || typeof raw !== "object") continue;
       const node = raw as Record<string, unknown>;

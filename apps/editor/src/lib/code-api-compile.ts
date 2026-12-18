@@ -2,22 +2,26 @@
  * Adds the node API to a compiled Code asset: the functions its source names as `Engine.<Namespace>.<fn>`
  * or engine `Math.<fn>` (all of them when it uses `Engine` or `Math` as a value), declared before
  * the module's `__define`, which receives the runtime's `CodeApiScope` as its second parameter and
- * declares `Engine` and `Math` from it on its first line. A source that names neither is unchanged
- * and pays nothing. The function text is the node registry's own code generation, never asset data.
+ * declares `Engine` and `Math` from it on its first line. A source that names neither and has no
+ * loop is unchanged and pays nothing. The function text is the node registry's own code generation, never asset data.
  *
  * Every `await` in a source that uses the API becomes `scope.resume(scope.save(), await …)`, on the
  * same line, so a call after the await reaches the context the method ran with before it
- * (`code-api.ts` in the runtime). Lines never move: the helpers go above the module and every
- * anchor moves down with it, so an error still names the line the user wrote.
+ * (`code-api.ts` in the runtime). Every loop body starts with `scope.loop()`, the infinite-loop guard graphs carry
+ * (`code-loop-guard.ts`), in every build but a release export, also in a source that names no engine function.
+ * Lines never move: the helpers go above the module and every anchor moves down with it, and each rewritten line's
+ * column map follows its insertions, so an error still names the line and column the user wrote.
  */
 import { assetReferenceLabel, assetTypeLabel, findCodeCalls, isClassAssetType, parseAssetReference, type TagRegistry, type TrustGatedNode } from "@haptic/core";
-import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, INPUT_REFERENCE_CALLS, isNodeApiEventType, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction } from "@haptic/scripting";
+import type { ScriptBundleEntry } from "@haptic/bridge";
+import { GLOBAL_EVENT_BIND, GLOBAL_EVENT_CALL, INPUT_REFERENCE_CALLS, isNodeApiEventType, LOAD_ASSET_CALL, nodeApiModule, type GlobalEventTable, type NodeApiFunction, type NodeApiModule } from "@haptic/scripting";
 import { codeMemberBasesOf } from "@haptic/object-model";
 import type { GlobalEventField } from "@haptic/core";
 import { codeNodeApi, codeNodeApiMath, codeNodeApiTagSources, JS_MATH_MEMBERS, LOAD_ASSET_TYPES } from "./code-api";
 import { codeApiMemberNames, codeApiMembers, codeApiMembersOf } from "./code-api-members";
 import { engineClassDisplayName } from "./code-members";
 import type { CodeCompileResult } from "./code-compile";
+import { codeLoopGuardEdits, insertMapped, type CodeSourceEdit } from "./code-loop-guard";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "./code-source";
 
 /** Parses stripped JavaScript as acorn does (`CodeTools.parse`). */
@@ -174,17 +178,6 @@ function findReferences(program: AstNode): CodeApiReferences {
   return refs;
 }
 
-/** Inserts `text` at stripped-source offsets, last first, so earlier offsets stay valid. */
-function insertAll(source: string, edits: ReadonlyArray<{ at: number; text: string; close?: boolean }>): string {
-  // Edits list outer spans before the spans inside them. At one offset, an outer opener goes left of an inner one
-  // and an inner closer left of an outer one; each insertion lands left of those made before it at that offset.
-  const ordered = edits.map((edit, index) => ({ ...edit, index }))
-    .sort((a, b) => b.at - a.at || (a.close ? a.index - b.index : b.index - a.index));
-  let out = source;
-  for (const edit of ordered) out = out.slice(0, edit.at) + edit.text + out.slice(edit.at);
-  return out;
-}
-
 /** Whether a source may read an engine member: some `.name` is a member's, or it reads `this[…]`. */
 function mayUseEngineMembers(source: string): boolean {
   if (/\bthis\s*\[/.test(source)) return true;
@@ -247,7 +240,10 @@ function eventArgumentProblems(refs: CodeApiReferences, byKey: ReadonlyMap<strin
 
 /** How the class compiles, besides its source: as the graphs of the same build compile. */
 export interface CodeApiCompileOptions {
-  /** A release export: Development Only nodes' functions are their stripped form, as in graphs. */
+  /**
+   * A release export: Development Only nodes' functions are their stripped form and loops carry no infinite-loop guard,
+   * as in graphs.
+   */
   stripDevelopmentOnly?: boolean;
   /** The project's Tag table, which the Tags functions compile in. */
   tagRegistry?: TagRegistry;
@@ -474,8 +470,16 @@ export function applyCodeApi(
   options: CodeApiCompileOptions & { source?: string; engineBase?: string } = {},
 ): CodeCompileResult {
   const entry = result.entry;
-  if (!entry || !(/\b(?:Engine|Math)\b/.test(analysis.stripped) || mayUseEngineMembers(analysis.stripped))) return result;
-  const refs = findReferences(parse(analysis.stripped) as AstNode);
+  if (!entry) return result;
+  // The infinite-loop guard, where graphs of the same build carry theirs: everywhere but a release export.
+  const mayLoop = options.stripDevelopmentOnly !== true && /\b(?:for|while|do)\b/.test(analysis.stripped);
+  const mayUseApi = /\b(?:Engine|Math)\b/.test(analysis.stripped) || mayUseEngineMembers(analysis.stripped);
+  if (!mayLoop && !mayUseApi) return result;
+  const program = parse(analysis.stripped) as AstNode;
+  const loops = mayLoop ? codeLoopGuardEdits(program, analysis.stripped, CODE_API_SCOPE) : [];
+  const guarded = (): CodeCompileResult => loops.length > 0 ? { ...result, entry: rewriteModule(entry, analysis.stripped, loops, null) } : result;
+  if (!mayUseApi) return guarded();
+  const refs = findReferences(program);
   const api = codeNodeApi();
   const byKey = new Map<string, NodeApiFunction>(api.functions.map((fn) => [`${fn.namespace}.${fn.name}`, fn]));
   const diagnostics: CodeSourceDiagnostic[] = [];
@@ -543,43 +547,71 @@ export function applyCodeApi(
     ...(tags ? { projectTagSources: tags } : {}),
     ...(members.length > 0 ? { members: members.map(({ name, bases, fn, get, set, call }) => ({ name, bases, fn, get, set, call })) } : {}),
   });
-  if (!module) return result;
-
-  // `__define`'s line declares `Engine` and `Math`; every other line keeps its text, awaits aside.
-  const lines = entry.source.split("\n");
-  const define = /^export function __define\(([^)]*)\) \{$/.exec(lines[0] ?? "");
-  if (!define) throw new Error("A Code module starts with its __define line.");
-  lines[0] = `export function __define(${define[1]}, ${CODE_API_SCOPE}) { ${module.declare(CODE_API_SCOPE)}`;
-  // The authored lines follow `__define`'s, one module line per stripped line, columns kept.
-  const strippedLines = analysis.stripped.split("\n");
+  if (!module) return guarded();
   // `await x` → `scope.resume(scope.save(), await scope.leave(x))`: the call is saved before `x`, let go just
-  // before the wait, and restored first thing after it.
-  const rewritten = insertAll(analysis.stripped, refs.awaits.flatMap((span) => [
+  // before the wait, and restored first thing after it. Loops first: a loop's guard is outside a body's await.
+  const edits: CodeSourceEdit[] = [...loops, ...refs.awaits.flatMap((span) => [
     { at: span.start, text: `${CODE_API_SCOPE}.resume(${CODE_API_SCOPE}.save(), ` },
     { at: span.argumentStart, text: `${CODE_API_SCOPE}.leave(` },
     { at: span.argumentEnd, text: ")", close: true },
     { at: span.end, text: ")", close: true },
-  ]).concat(loads.edits)).split("\n");
-  if (rewritten.length !== strippedLines.length) throw new Error("Rewriting awaits moved a line.");
+  ]), ...loads.edits];
+  const trustGatedNodes: TrustGatedNode[] = [...(entry.trustGatedNodes ?? []), ...module.trustGatedNodes];
+  const rewritten = rewriteModule(entry, analysis.stripped, edits, module);
+  return {
+    ...result,
+    diagnostics: [...result.diagnostics, ...warnings],
+    entry: {
+      ...rewritten,
+      ...(trustGatedNodes.length > 0 ? { trustGatedNodes } : {}),
+      // The engine members the module installs, which Code then reaches on any object of their bases too.
+      ...(entry.code && members.length > 0 ? { code: { ...entry.code, engineMembers: members.map((member) => member.name) } } : {}),
+    },
+  };
+}
+
+/**
+ * The module with `edits` (stripped-source offsets) in its authored lines, `__define` taking the scope, and the node
+ * API's `module` above it (its declarations on `__define`'s line). Lines never move within the source: the module's
+ * lines push every anchor down by the same count, and each changed line's column map is rewritten so a stack frame in
+ * it still names the authored column.
+ */
+function rewriteModule(entry: ScriptBundleEntry, stripped: string, edits: readonly CodeSourceEdit[], module: NodeApiModule | null): ScriptBundleEntry {
+  const lines = entry.source.split("\n");
+  const define = /^export function __define\(([^)]*)\) \{$/.exec(lines[0] ?? "");
+  if (!define) throw new Error("A Code module starts with its __define line.");
+  lines[0] = `export function __define(${define[1]}, ${CODE_API_SCOPE}) {${module ? ` ${module.declare(CODE_API_SCOPE)}` : ""}`;
+  // The authored lines follow `__define`'s, one module line per stripped line, columns kept.
+  const strippedLines = stripped.split("\n");
+  // Each stripped character's authored column, from its line's map (none: the same column); a newline takes its own.
+  const columns = strippedLines.flatMap((text, index) => {
+    const map = entry.anchors[index]?.bodyColumnMap ?? [];
+    return [...Array.from({ length: text.length }, (_, column) => map[column] ?? column + 1), text.length + 1];
+  });
+  const mapped = insertMapped(stripped, edits, columns);
+  const rewritten = mapped.text.split("\n");
+  if (rewritten.length !== strippedLines.length) throw new Error("Rewriting the module moved a line.");
+  const lineMaps: number[][] = [];
+  let at = 0;
+  for (const text of rewritten) {
+    lineMaps.push(mapped.columns.slice(at, at + text.length));
+    at += text.length + 1;
+  }
   for (let index = 0; index < strippedLines.length; index++) {
     // `export default` is blanked in the module; the rest of the line is the stripped text.
     const moduleLine = lines[index + 1]!;
     lines[index + 1] = rewritten[index] === strippedLines[index] ? moduleLine : rewritten[index]!.replace(/export(\s+)default/, (match) => " ".repeat(match.length));
   }
   // A function's text spans several lines.
-  const prefix = module.lines.join("\n").split("\n");
+  const prefix = module ? module.lines.join("\n").split("\n") : [];
   const offset = prefix.length;
-  const trustGatedNodes: TrustGatedNode[] = [...(entry.trustGatedNodes ?? []), ...module.trustGatedNodes];
   return {
-    ...result,
-    diagnostics: [...result.diagnostics, ...warnings],
-    entry: {
-      ...entry,
-      source: [...prefix, ...lines].join("\n"),
-      anchors: entry.anchors.map((anchor) => ({ ...anchor, line: anchor.line + offset })),
-      ...(trustGatedNodes.length > 0 ? { trustGatedNodes } : {}),
-      // The engine members the module installs, which Code then reaches on any object of their bases too.
-      ...(entry.code && members.length > 0 ? { code: { ...entry.code, engineMembers: members.map((member) => member.name) } } : {}),
-    },
+    ...entry,
+    source: [...prefix, ...lines].join("\n"),
+    anchors: entry.anchors.map((anchor, index) => ({
+      ...anchor,
+      line: anchor.line + offset,
+      ...(rewritten[index] !== undefined && rewritten[index] !== strippedLines[index] ? { bodyColumnMap: lineMaps[index]! } : {}),
+    })),
   };
 }

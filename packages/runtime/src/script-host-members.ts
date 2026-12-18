@@ -1,5 +1,10 @@
 import { destroyedClassName, reportDestroyedAccess } from "./destroyed-access";
 import {
+  UNITS_PER_METRE,
+  addDaysToDate,
+  daysBetweenDates,
+  formatTimeSeconds,
+  type CalendarDate,
   assetLoadStateName,
   clampToRange,
   cloneSaveGameValue,
@@ -190,6 +195,9 @@ function handleId(handle: unknown): number {
   const id = handle && typeof handle === "object" ? Number((handle as { Id?: unknown }).Id) : NaN;
   return Number.isInteger(id) && id > 0 ? id : 0;
 }
+
+/** The smallest collider size a script sets, as the Collider's Inspector rows allow. */
+const MIN_COLLIDER_EXTENT = 0.001;
 
 /** A Sound Handle's voice id, `script:<Id>`; null for Id 0 or a value that is no handle. */
 function soundVoiceId(handle: unknown): string | null {
@@ -670,6 +678,10 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     getGameTimeSeconds: () => services.getGameTimeSeconds?.() ?? 0,
     getRealTimeSeconds: () => services.getRealTimeSeconds?.() ?? 0,
+    getFramesPerSecond: () => services.getFramesPerSecond?.() ?? 0,
+    formatTime: (seconds) => formatTimeSeconds(Number(seconds)),
+    addDaysToDate: (date, days) => addDaysToDate(date as Partial<CalendarDate> | null, Number(days)),
+    daysBetweenDates: (from, to) => daysBetweenDates(from as Partial<CalendarDate> | null, to as Partial<CalendarDate> | null),
     getLocalTimeNow: () => localTimeOfDay(Date.now()),
     getLocalDateNow: () => localCalendarDate(Date.now()),
     setGamePaused: (paused) => services.setGamePaused?.(paused === true),
@@ -892,6 +904,36 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     setCameraOrthographicSize: (target, size) =>
       writeIllumination(target, cameraComponentOf(target), "orthographicSize", Number(size), "Set Orthographic Size"),
+    setColliderShape: (target, kind, size) => {
+      if (!(target instanceof ActorComponent) || target.classId !== "ColliderComponent" || !target.owner) {
+        const node = kind === "box" ? "Set Collider Box Shape" : kind === "sphere" ? "Set Collider Sphere Shape" : "Set Collider Capsule Shape";
+        reportMissingComponent(target, `${node} has no effect on "{name}": it is not a Collider component.`);
+        return;
+      }
+      const twoD = services.physicsWorldKindOf?.(target.owner) === "2d";
+      // The Inspector's smallest size; a negative size is its length.
+      const extent = (value: unknown, fallback: number) => {
+        const n = Number(value);
+        return Number.isFinite(n) ? Math.max(MIN_COLLIDER_EXTENT, Math.abs(n)) : fallback;
+      };
+      const half = 0.5 * UNITS_PER_METRE;
+      let shape: Record<string, unknown>;
+      if (kind === "box") {
+        const extents = (size.halfExtents ?? {}) as { x?: unknown; y?: unknown; z?: unknown };
+        shape = twoD
+          ? { kind: "box2d", halfExtents: { x: extent(extents.x, half), y: extent(extents.y, half) } }
+          : { kind: "box", halfExtents: { x: extent(extents.x, half), y: extent(extents.y, half), z: extent(extents.z, half) } };
+      } else if (kind === "sphere") {
+        shape = { kind: twoD ? "circle" : "sphere", radius: extent(size.radius, half) };
+      } else {
+        // Half Height may be 0: a capsule that is a sphere.
+        const halfHeight = Number(size.halfHeight);
+        shape = { kind: twoD ? "capsule2d" : "capsule", radius: extent(size.radius, 0.5 * half),
+          halfHeight: Number.isFinite(halfHeight) ? Math.abs(halfHeight) : half };
+      }
+      target.setVariable("shape", shape);
+      host.applyComponentVariable(target, "shape", shape);
+    },
     setLightEnabled: (target, enabled) => writeIllumination(target, lightComponentOf(target), "enabled", Boolean(enabled), "Set Light Enabled"),
     setLightColor: (target, color) => writeIllumination(target, lightComponentOf(target), "color", [
       Number(color?.x ?? 1),
@@ -986,6 +1028,24 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       const voiceId = soundVoiceId(handle);
       return voiceId ? services.soundVoices?.volume(voiceId) ?? 0 : 0;
     },
+    getSoundPitch: (handle) => {
+      const voiceId = soundVoiceId(handle);
+      return voiceId ? services.soundVoices?.pitch(voiceId) ?? 0 : 0;
+    },
+    pauseSound: (handle) => {
+      const voiceId = soundVoiceId(handle);
+      if (voiceId) services.soundVoices?.setPaused(voiceId, true);
+    },
+    resumeSound: (handle) => {
+      const voiceId = soundVoiceId(handle);
+      if (voiceId) services.soundVoices?.setPaused(voiceId, false);
+    },
+    isSoundPaused: (handle) => {
+      const voiceId = soundVoiceId(handle);
+      return voiceId ? services.soundVoices?.isPaused(voiceId) ?? false : false;
+    },
+    getChannelVolume: (channelGuid) => services.channelVolume?.(String(channelGuid ?? "")) ?? 1,
+    getGlobalVolume: () => services.globalVolume?.() ?? 1,
     // The sampler clamps Alpha to 0..1 and reads a non-finite one as 0.
     easeAlpha: (curve, alpha) => sampleEasingCurve(parseEasingCurve(curve), Number(alpha)),
     clearTimer: (handle) => services.timers?.clear(timerId(handle)),

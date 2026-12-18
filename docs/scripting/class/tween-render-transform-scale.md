@@ -27,5 +27,6 @@ Scales the drawing of a Scene Layer actor or component from render scale A to B 
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
 - A new tween of the same value on the same object cancels the running one, which then never runs **Completed**.
+- An object this tween cannot change, such as one of another kind, cancels it too, with a warning in the **Output Log** naming the object.
 - A render transform changes only what is drawn: placement, size, the hit area and the location, rotation and scale scripts read stay as they were. See [Render Transform](../../scenes/scene-layers.md#render-transform). Each step only redraws: it never lays the layer out again.
 - Latent: the node finishes later without pausing the rest of the game.

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import verifyConfig from "./playwright.config";
+import verifyConfig, { globalTimeoutBefore } from "./playwright.config";
 import webkitConfig from "./playwright.webkit.config";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -146,6 +146,22 @@ describe("Playwright iPad project filter", () => {
     for (const test of landscape)
       expect(desktopKeys, `${test.title} also runs on desktop`).toContain(`${test.file} › ${test.title}`);
   }, 60_000);
+});
+
+describe("Playwright global timeout", () => {
+  it("runs to the deadline Verify sets, and without one has no limit", () => {
+    const now = Date.parse("2026-12-18T02:00:00Z");
+    expect(globalTimeoutBefore(undefined, now)).toBe(0);
+    expect(globalTimeoutBefore("", now)).toBe(0);
+    // 32 minutes left.
+    expect(globalTimeoutBefore(String(now + 1_920_000), now)).toBe(1_920_000);
+    // Past or at the deadline: stop at once rather than 0, which Playwright reads as no limit.
+    expect(globalTimeoutBefore(String(now), now)).toBe(1_000);
+    expect(globalTimeoutBefore(String(now - 60_000), now)).toBe(1_000);
+    // Seconds, or anything not epoch milliseconds, must not silently become a limit.
+    expect(() => globalTimeoutBefore("17.5e11x", now)).toThrow(/epoch milliseconds/);
+    expect(() => globalTimeoutBefore("1766023200.5", now)).toThrow(/epoch milliseconds/);
+  });
 });
 
 describe("Playwright WebKit smoke lane", () => {

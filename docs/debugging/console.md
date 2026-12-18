@@ -14,11 +14,11 @@ The game keeps running while the console is open, and pressing the game does not
 
 ## Command syntax
 
-- Arguments follow the command, separated by spaces: `slomo 0.5`. Put text with spaces in quotes.
+- Arguments follow the command, separated by spaces: `slomo 0.5`. Put text with spaces in quotes: `possess "Hero Ship"`. A command given more arguments than it takes fails and names the first extra one.
 - You can also name arguments: `slomo rate=0.5`.
 - On/off commands accept `on` or `off` (also `true`, `false`, `1`, `0`, `yes`, `no`). With no argument they mean `on`.
-- Commands that set a value print the current value when you leave the value out: `volume` prints the master volume.
-- Quality, frame cap and volume changes last for the session, and `reset` returns to the values the session started with. The next Play starts again from this device's **Engine Settings > Scalability** and your project settings; a packaged game starts from the Scalability baked in when it was packaged.
+- Commands that set a value print the current value when you leave the value out: `volume` prints the master volume, or says it follows the Audio Mixer when nothing in the session has set it.
+- Quality, frame cap and volume changes last for the session, and `reset` returns to the values the session started with: `quality reset`, `framecap reset` and `volume reset` each reset their own setting. The next Play starts again from this device's **Engine Settings > Scalability** and your project settings; a packaged game starts from the Scalability baked in when it was packaged.
 
 ## Commands
 
@@ -36,14 +36,14 @@ The game keeps running while the console is open, and pressing the game does not
 | `quality postprocessing` | tier or `reset`; `ambientOcclusion`, `reflections` or `volumetricLighting` `on`/`off`; `antialiasing` `low`/`medium`/`high` (Anti-Aliasing Quality); `ambientOcclusionDetail` or `volumetricDetail` `full`/`reduced` | Post-processing quality, whether the tier allows one effect, the [Anti-Aliasing Quality](../graphics/post-processing.md#anti-aliasing), or how much of an effect's work it runs ([Detail](../graphics/post-processing.md#quality)). An effect still runs only where the project turns it on. |  |
 | `quality lighting` | tier or `reset`; `budget` N or `auto` | Lighting quality and the number of local lights. |  |
 | `antialiasing method` | `msaa`, `fxaa`, `off` or `reset` | Overrides the project's [Anti-Aliasing Method](../graphics/post-processing.md#anti-aliasing) for the session; `reset` returns to the project's, as `quality reset` does. No argument prints the method in use. |  |
-| `framecap` | fps | Limits the frame rate. 0 or less follows the display's refresh rate, the default. With no argument it prints the cap. |  |
-| `volume` | 0 to 1 | Sets the master volume, like [Set Global Volume](../scripting/class/set-global-volume.md). |  |
+| `framecap` | fps or `reset` | Limits the frame rate. 0 or less follows the display's refresh rate, the default. `reset` returns to the cap the session started with. With no argument it prints the cap. |  |
+| `volume` | 0 to 1 or `reset` | Sets the master volume, like [Set Global Volume](../scripting/class/set-global-volume.md). `reset` returns to the Audio Mixer's own master volume. With no argument it prints the volume last set by either. |  |
 | `quit` |  | Stops the session. Play and Preview Build close and return to the editor; an exported game stops running. |  |
 | `help` | command name | Lists every command, or shows one command's arguments. |  |
 | `pause` |  | Pauses the game. | Yes |
 | `resume` |  | Resumes the game. | Yes |
 | `unpause` |  | Same as `resume`. | Yes |
-| `step` |  | Advances one tick and stays paused. | Yes |
+| `step` |  | Advances one tick and pauses, also when the game was running. | Yes |
 | `slomo` | rate, 0 to 8 | Slows or speeds up game time, particles included. 1 is normal speed; 0 freezes time. | Yes |
 | `gc` |  | Collects the objects made by Create Object that nothing refers to, at the end of the current tick. See [Objects and lifetime](../scripting/object-lifetime.md). | Yes |
 | `gc stats` |  | Prints how many created objects are alive and what the last collection found and took. | Yes |
@@ -83,7 +83,7 @@ The game keeps running while the console is open, and pressing the game does not
 | `behaviourtreedebug` | `on`/`off` | Opens the Behaviour Tree Debugger with live node states and Blackboards. | Yes |
 | `showaudiodebug` | `on`/`off` | Lists the sounds playing, with their volume, pitch, distance and, for 3D sounds, the volume their distance leaves (`atten`). | Yes |
 | `dumpactors` |  | Prints every actor with its name, class, GUID and position, rounded to four decimals. | Yes |
-| `inspect` | actor name or GUID | Prints an actor's position and variables. With no argument it uses the actor selected in the Play Inspector. | Yes |
+| `inspect` | actor name or GUID | Prints an actor's position and variables. The name must match exactly and belong to one actor; otherwise the command fails. With no argument it uses the actor selected in the Play Inspector, and fails when none is selected. | Yes |
 | `destroyactor` | actor name or GUID | Destroys an actor for this session. | Yes |
 | `dumplog` |  | Prints the session log. | Yes |
 | `snapshot start` |  | Starts a trace recording. See [Profiler](profiler.md#trace-recording). | Yes |

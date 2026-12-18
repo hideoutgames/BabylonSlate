@@ -8,20 +8,20 @@ import {
 
 export type AssetDocumentLookup = {
   path: string;
-  header: { type: string };
+  header: { type: string; name?: string };
 };
 
 function assetDocumentOpenTarget(
   getByGuid: (guid: string) => AssetDocumentLookup | undefined,
   guid: string,
-): { kind: AssetDocumentKind; path: string } | null {
+): { kind: AssetDocumentKind; path: string; name?: string } | null {
   const trimmed = guid.trim();
   if (!trimmed) return null;
   const asset = getByGuid(trimmed);
   if (!asset?.path) return null;
   const kind = documentKindForAssetType(asset.header.type);
   if (!kind) return null;
-  return { kind, path: asset.path };
+  return { kind, path: asset.path, name: asset.header.name };
 }
 
 export function canOpenAssetDocument(
@@ -40,7 +40,7 @@ export async function openOrFocusAssetDocument(options: {
 }): Promise<void> {
   const target = assetDocumentOpenTarget(options.getByGuid, options.guid);
   if (!target) return;
-  const id = documentId(target);
+  const id = documentId({ kind: target.kind, path: target.path });
   const openIds = Array.isArray(options.openDocumentIds)
     ? options.openDocumentIds
     : [...options.openDocumentIds];
@@ -51,6 +51,6 @@ export async function openOrFocusAssetDocument(options: {
   await options.openDocument({
     kind: target.kind,
     path: target.path,
-    label: labelFromPath(target.path),
+    label: target.name?.trim() || labelFromPath(target.path),
   });
 }
