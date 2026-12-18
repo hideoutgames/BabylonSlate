@@ -100,13 +100,13 @@
     "@haptic/particle-graph": "workspace:*",
     "@haptic/physics": "workspace:*",
     "@haptic/shader-graph": "workspace:*",
-    "meshoptimizer": "1.1.1",
-    "earcut": "^3.2.3"
+    "meshoptimizer": "1.3.0",
+    "earcut": "^3.2.5"
   },
   "devDependencies": {
     "@haptic/runtime": "workspace:*",
     "@haptic/test-kit": "workspace:*",
-    "fast-check": "^4.3.0",
+    "fast-check": "^4.11.1",
     "typescript": "~6.0.3",
     "vitest": "^4.1.12"
   }

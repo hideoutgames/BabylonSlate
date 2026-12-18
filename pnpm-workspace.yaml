@@ -6,9 +6,9 @@ patchedDependencies:
   "@babylonjs/core@9.29.0": "patches/@babylonjs__core@9.29.0.patch"
   # XYFlow marks every edge `nopan`, so a drag or pinch starting on a wire never moves the canvas; and every pan, zoom
   # or wire move runs every node's, edge's and handle's selector (see the GraphEditor row in .agents/reference/components.md).
-  "@xyflow/react@12.11.2": "patches/@xyflow__react@12.11.2.patch"
+  "@xyflow/react@12.12.1": "patches/@xyflow__react@12.12.1.patch"
   # Closing a docked window gives its space to the neighbour that shared its sash instead of equalising every sibling.
-  "dockview-core@8.5.1": "patches/dockview-core@8.5.1.patch"
+  "dockview-core@8.11.1": "patches/dockview-core@8.11.1.patch"
 
 # Keep transitive security fixes within each consumer's supported release line.
 overrides:
@@ -16,9 +16,22 @@ overrides:
   "brace-expansion@>=1.0.0 <1.1.21": "1.1.21"
   "brace-expansion@>=2.0.0 <2.1.7": "2.1.7"
   "brace-expansion@>=5.0.0 <5.0.12": "5.0.12"
-  "fast-uri@>=3.0.0 <3.1.8": "3.1.8"
+  "cross-spawn@>=7.0.0 <7.1.1": "7.1.1"
+  "fast-uri@>=3.0.0 <3.1.9": "3.1.9"
+  "glob@>=13.0.0 <13.0.7": "13.0.7"
   "js-yaml@>=4.0.0 <4.3.2": "4.3.2"
+  "semver@>=5.0.0 <5.7.3": "5.7.3"
+  "semver@>=6.0.0 <6.3.2": "6.3.2"
+  "semver@>=7.0.0 <7.8.6": "7.8.6"
   "source-map-js@>=1.0.0 <1.2.2": "1.2.2"
+  "tar@>=7.0.0 <7.5.24": "7.5.24"
+  "undici@>=6.0.0 <6.29.1": "6.29.1"
+  "undici@>=7.0.0 <7.30.1": "7.30.1"
+  "ws@>=8.0.0 <8.23.0": "8.23.0"
+  "zod@>=4.0.0 <4.6.6": "4.6.7"
+  # app-builder-lib 26 declares tar ^7, whose remaining advisories are fixed only in tar 8. Its two uses, `create` and
+  # `extract` with a `file`, behave the same in tar 8 (electron-builder 27's prereleases move to it); node-gyp 12 pipes
+  # into `extract()`, which tar 8 no longer returns as a stream, so only this consumer moves.
+  "app-builder-lib>tar": "8.1.9"
   # VitePress 1.6.4 is the latest release and pins Vite 5, which has no patched release.
-  "vitepress>vite": "6.4.4"
-  "undici@>=7.0.0 <7.29.1": "7.29.1"
+  "vitepress>vite": "6.4.6"

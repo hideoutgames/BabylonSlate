@@ -71,7 +71,11 @@ describe("SearchDropdown", () => {
       </SearchDropdown>,
     );
     const query = screen.getByTestId("palette-query");
-    query.focus();
+    // The menu focuses the search field itself a moment after it opens; a key
+    // sent before that would have its focus move undone by it.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(query);
+    });
     fireEvent.keyDown(query, { key: "ArrowDown" });
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByTestId("search-item-a"));
