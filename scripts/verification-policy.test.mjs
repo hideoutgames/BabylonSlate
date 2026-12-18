@@ -201,3 +201,21 @@ test("static and the e2e shards restore the documentation site before building i
     );
   }
 });
+
+test("a browser shard's tests stop a minute before the job's time limit, so the report prints instead of the job being killed", async () => {
+  const job = (await verifyWorkflow()).jobs.e2e;
+  const deadline = job.steps.findIndex((step) => step.run?.includes("HAPTIC_TEST_DEADLINE_MS="));
+  const browser = job.steps.findIndex((step) => step.run?.startsWith("pnpm test:e2e "));
+  // Set early, so it counts from near the job's start, and before anything that starts Playwright.
+  assert.equal(deadline, 2, "the deadline is set right after the checkout and merge");
+  assert.ok(deadline < browser);
+  const step = /^echo "HAPTIC_TEST_DEADLINE_MS=\$\(\( \(\$\(date \+%s\) \+ (\d+) \* 60 - (\d+)\) \* 1000 \)\)" >> "\$GITHUB_ENV"$/.exec(
+    job.steps[deadline].run.trim(),
+  );
+  assert.ok(step, `unexpected deadline step ${job.steps[deadline].run}`);
+  // The same limit as the job: a shorter one cuts passing runs, a longer one lets the job be killed without a report.
+  assert.equal(+step[1], job["timeout-minutes"]);
+  // Room for the set-up before this step, the report and the result upload, but never minutes of a passing run.
+  assert.ok(+step[2] >= 30 && +step[2] <= 120, `${step[2]} seconds of margin`);
+  assert.equal(job.steps[browser].env?.HAPTIC_TEST_DEADLINE_MS, undefined);
+});
