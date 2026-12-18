@@ -25,4 +25,5 @@ Adds a new component of a chosen type to an actor and returns it.
 ## Notes
 
 - Returns an empty reference when nothing is added, for example when **Class ID** is empty or the component type does not suit the actor.
+- A component that works only in a Scene Layer, added to a world actor, or one a Scene Layer cannot hold, added to a Scene Layer actor, is not added: Play warns, naming the component and the actor, in the **Output Log** and the **Preview Session Report**, where selecting it opens the graph at this node.
 - If **Actor** is connected to a reference that is empty when the node runs, nothing is added, the result is empty and an error is logged.

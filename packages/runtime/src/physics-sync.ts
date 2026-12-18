@@ -26,7 +26,7 @@ import {
   physicsParticipantActors,
   physicsWorldTransforms,
 } from "./physics-preparation";
-import { PhysicsConstraintSync } from "./physics-constraint-sync";
+import { PhysicsConstraintSync, type UnjoinedConstraint } from "./physics-constraint-sync";
 import { copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import {
@@ -325,6 +325,8 @@ export class PhysicsWorldSync {
       collisionPresets?: readonly Pick<CollisionPreset, "id" | "layer" | "mask" | "overlapMask">[];
       /** Told when an actor's published collider set changes or its body retires (`publishedColliders`). */
       onCollidersPublished?: (actor: Actor) => void;
+      /** Told once per Physics Constraint and problem when an enabled constraint joins nothing (`UnjoinedConstraint`). */
+      onConstraintUnjoined?: (owner: Actor, problem: UnjoinedConstraint) => void;
       /**
        * Display interpolation (`PhysicsInterpolation`): told just before a step writes the pose of a dynamic body or
        * a Movement character to its actor. Omitted: poses show as each step leaves them.
@@ -374,7 +376,7 @@ export class PhysicsWorldSync {
       ragdollActors: this.ragdollActors,
       collisionOff: this.collisionOff,
     });
-    this.constraints = new PhysicsConstraintSync(backend, options?.deferUnsupportedConstraints);
+    this.constraints = new PhysicsConstraintSync(backend, options?.deferUnsupportedConstraints, options?.onConstraintUnjoined);
     this.chains = new PhysicsChainComposer(this.findLiveActor, backend.kind);
   }
 
@@ -1205,6 +1207,8 @@ export class PhysicsWorldSync {
    */
   private readonly findLiveActor = (guid: string): Actor | undefined => this.world?.findActor(guid);
 
+  private readonly hasBodySource = (actor: Actor): boolean => this.classifier.classify(actor) !== false;
+
   /**
    * Current world poses of `actor` and its own ancestor chain only, with the
    * pre-step pass's lookup, cycle and shear rules. Call-time writes and
@@ -1242,6 +1246,7 @@ export class PhysicsWorldSync {
       bodies: this.bodyByActor,
       bodyOwners: this.bodyOwnerByActor,
       eligible: this.actorFilter,
+      hasBodySource: this.hasBodySource,
       // A hosted actor's joints attach where its shapes are: on its host's body.
       hosting: {
         hostOf: (actor) => this.hosting.hostOf(actor.guid),

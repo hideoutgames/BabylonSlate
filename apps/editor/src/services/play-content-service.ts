@@ -775,6 +775,20 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // compile (a previous Play, the whole project, Compile on Save) is not generated again.
     const bundles = [
       ...compileGraphDocuments(documents, {
+        // A graph validation passed whose code generation still failed blocks Play like a validation error.
+        onCodegenError: (doc, error) => {
+          const embedded = "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : null;
+          const kind = embedded === "scene" ? "Scene" : embedded ? "Scene Layer" : "Class";
+          const name = projectService.registry?.getByPath(doc.path)?.header.name ?? doc.className ?? classIdForGraphPath(doc.path);
+          diagnostics.push({
+            severity: "error",
+            code: "compile.codegen_failed",
+            message: `${kind} "${name}" could not be compiled: ${
+              error instanceof Error ? error.message : String(error)}. Fix or remove the node that causes it, then Play again.`,
+            assetGuid: doc.path,
+            graphId: documentId({ kind: embedded ?? "graph", path: doc.path }),
+          });
+        },
         // A Call of an `async` Code method waits for it.
         codeClasses: codeGraphCompileClasses(code.bundles, assets),
         // Spawn nodes take the Expose On Spawn inputs of Classes Play loads on demand.

@@ -704,9 +704,24 @@ function scriptPaletteInjectorNodes(
  * row only when it connects to that Target (a Target reading Self while
  * unwired lists it from any pin), and the dragged object's members rank first.
  * A required subject wins over one reading Self (Attach To Bone's `target`
- * over its `actor`).
+ * over its `actor`). A Target reading Self in a graph whose class is not of
+ * the Target's class (an Actor node in an Object, Game Instance or Function
+ * Library graph) must be wired there, so the row lists it as such.
  */
-function withTargetPins(nodes: PaletteNode[]): PaletteNode[] {
+function withTargetPins(nodes: PaletteNode[], options?: ScriptPaletteOptions): PaletteNode[] {
+  const selfFits = new Map<string, boolean>();
+  // A class whose ancestry does not reach Object is not judged.
+  const known = classLineageIncludesAny(["Object"], options);
+  const fits = (pin: SerializedPin): boolean => {
+    if (!known) return true;
+    const classIds = [pin.type, ...((pin as SerializedPin & { accepts?: SerializedPin["type"][] }).accepts ?? [])]
+      .flatMap((type) => type.kind === "objectRef" && typeof type.classId === "string" ? [type.classId] : []);
+    const key = classIds.join("\0");
+    let fit = selfFits.get(key);
+    if (fit === undefined) selfFits.set(key, fit = classIds.includes("Object") ||
+      (options?.classId !== undefined && classIds.includes(options.classId)) || classLineageIncludesAny(classIds, options));
+    return fit;
+  };
   return nodes.map((node) => {
     const subjects = (node.pins ?? []).filter(
       (pin) =>
@@ -715,7 +730,13 @@ function withTargetPins(nodes: PaletteNode[]): PaletteNode[] {
         (pin as SerializedPin & { subject?: boolean }).subject === true,
     );
     const target = subjects.find((pin) => pin.selfWhenUnwired !== true) ?? subjects[0];
-    return target ? { ...node, targetPinId: target.id } : node;
+    if (!target) return node;
+    if (target.selfWhenUnwired === true && !fits(target)) {
+      const required: SerializedPin = { ...target };
+      delete required.selfWhenUnwired;
+      return { ...node, targetPinId: target.id, pins: node.pins!.map((pin) => (pin === target ? required : pin)) };
+    }
+    return { ...node, targetPinId: target.id };
   });
 }
 
@@ -726,12 +747,12 @@ export function scriptPaletteNodes(
   build: ScriptPaletteBuildOptions = {},
 ): PaletteNode[] {
   if (build.injectors === false) {
-    return withTargetPins(scriptPaletteCatalogNodes(nodeRegistry, options));
+    return withTargetPins(scriptPaletteCatalogNodes(nodeRegistry, options), options);
   }
   const assemble = () => withTargetPins([
     ...scriptPaletteCatalogNodes(nodeRegistry, options),
     ...scriptPaletteInjectorNodes(nodeRegistry, options),
-  ]);
+  ], options);
   if (build.cache) {
     return build.cache.getOrBuild(scriptPaletteInjectorKey(options), assemble);
   }
