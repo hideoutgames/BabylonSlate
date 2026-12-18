@@ -13,7 +13,7 @@ import {
 import type { LifecycleHooks } from "./objects";
 import type { Actor } from "./objects";
 import type { World } from "./world";
-import { hydrateClassVariableValue } from "./class-registry";
+import { classVariableValuesByName, hydrateClassVariableValue } from "./class-registry";
 import { recordSceneActorProvenance, recordSceneComponentProvenance } from "./scene-provenance";
 
 export type SceneActorHooks = (
@@ -84,8 +84,10 @@ export function createActorFromSerialized(
   ) {
     return null;
   }
-  const variables = structuredClone(serialized.properties ?? {});
-  for (const variable of world.classRegistry.inheritedVariables(serialized.classId)) {
+  const defs = world.classRegistry.inheritedVariables(serialized.classId);
+  // Engine properties by key, then the Class variables' values, which the document keys by member id, by name.
+  const variables = { ...structuredClone(serialized.properties ?? {}), ...classVariableValuesByName(defs, serialized.variables) };
+  for (const variable of defs) {
     if (!Object.hasOwn(variables, variable.name) || !variable.container) continue;
     variables[variable.name] = hydrateClassVariableValue({ ...variable, defaultValue: variables[variable.name] });
   }
@@ -140,8 +142,9 @@ export function attachSerializedComponents(
     ]),
   );
   for (const component of activeComponents) {
-    const properties = structuredClone(component.properties);
-    for (const variable of world.classRegistry.inheritedVariables(component.classId)) {
+    const defs = world.classRegistry.inheritedVariables(component.classId);
+    const properties = { ...structuredClone(component.properties), ...classVariableValuesByName(defs, component.variables) };
+    for (const variable of defs) {
       if (Object.hasOwn(properties, variable.name) && variable.container) {
         properties[variable.name] = hydrateClassVariableValue({ ...variable, defaultValue: properties[variable.name] });
       }
@@ -168,6 +171,9 @@ export function attachSerializedComponents(
           component.transform ?? identitySerializedTransform(),
         ),
       });
+    // Values its own class does not declare wait for the class a Code Component binds to.
+    const unresolved = Object.entries(component.variables ?? {}).filter(([id]) => !defs.some((def) => def.id === id));
+    if (unresolved.length > 0) instance.storedClassValues = Object.fromEntries(unresolved);
     if (!options.freshIds) recordSceneComponentProvenance(instance, component.id);
     actor.attachComponent(instance);
   }

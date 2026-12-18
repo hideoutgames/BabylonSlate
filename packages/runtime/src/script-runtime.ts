@@ -478,13 +478,21 @@ export class ScriptRuntime {
       existingParent !== requestedParent && !isLockedEngineClassId(script.classId)) {
       classes.reparent(script.classId, requestedParent);
     }
+    // Its own defaults for inherited variables: the inherited declaration (found by member id) with this default.
+    const inherited = classes.inheritedVariables(parentClassId);
+    const classDefaults = Object.entries(script.classDefaults ?? {}).flatMap(([id, defaultValue]) => {
+      const declared = inherited.find((variable) => variable.id === id);
+      return declared ? [{ ...declared, defaultValue }] : [];
+    });
     classes.ensure({
       id: script.classId,
       parentClassId,
       kind,
       variables: [
         ...Object.entries(script.actorDefaults?.properties ?? {}).map(([name, defaultValue]) => ({ name, type: "unknown", defaultValue })),
+        ...classDefaults,
         ...(script.variables ?? []).map((variable) => ({
+        ...(variable.id ? { id: variable.id } : {}),
         name: variable.name,
         type: variable.type,
         defaultValue: variable.defaultValue,

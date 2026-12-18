@@ -75,6 +75,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { documentComponentClassId } from "../lib/linked-scale";
 import { delegateSignatureEntries } from "../lib/delegate-signatures";
 import { logicGraphHostClass } from "../lib/embedded-script";
@@ -572,6 +573,27 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             onChange={(actorDefaults) => persistGraph({ ...classGraph, actorDefaults })}
           />
         ) : null}
+        {(() => {
+          // Class Defaults: this Class's own values for the variables it inherits, stored by member id.
+          const inherited = parentClass ? lineageVariables(parentClass, classGraphs, parentOf) : [];
+          const rows = classVariableValueRows({
+            idPrefix: "class-defaults",
+            ownerLabel: classDoc.label,
+            className: parentClass ?? "The parent Class",
+            variables: inherited,
+            stored: classGraph.classDefaults,
+            showAll: true,
+            update: (memberId, value) => {
+              const classDefaults = { ...(classGraph.classDefaults ?? {}) };
+              if (value === undefined) delete classDefaults[memberId];
+              else classDefaults[memberId] = value;
+              const next: SerializedGraph = { ...classGraph, classDefaults };
+              if (Object.keys(classDefaults).length === 0) delete next.classDefaults;
+              persistGraph(next);
+            },
+          });
+          return rows.length > 0 ? <PropertyGrid title="Class Defaults" rows={rows} data-testid="inspector-class-defaults" /> : null;
+        })()}
       </>
     );
   };

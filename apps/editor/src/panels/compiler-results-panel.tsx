@@ -1,4 +1,5 @@
 import type { IDockviewPanelProps } from "dockview-react";
+import { classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import { useCallback, useEffect, useMemo } from "react";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
 import {
@@ -162,6 +163,8 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       ...(mainScene ? actorTransformDiagnostics(actors, options) : []),
       ...timelineClipDiagnostics(scene?.timelineClips, options),
       ...(scene ? timelineTrackDiagnostics(scene, timelineProperties, options) : []),
+      // A placed actor's or component's Class variable value whose variable is gone or no longer takes it.
+      ...classVariableValueDiagnostics(actors, timelineProperties, options),
       ...timelineClipBindingDiagnostics(
         projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments), scenePath!, options,
         (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,

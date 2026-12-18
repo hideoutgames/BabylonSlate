@@ -4,6 +4,7 @@ import { assetRowIdentity, type ClassPickerEntry, type MarginValue, type Propert
 import type { MaterialDomain } from "@haptic/shader-graph";
 import { materialSlotRowState, type MaterialDomainLookup } from "./material-asset-filters";
 import type { ComponentLayoutAxes, ElementSizeToContent } from "./overlay-slot-property-rows";
+import type { SaveGameVariables } from "./save-game-property-rows";
 
 // Shared rows for the per-family Details builders (*-property-rows.ts) that
 // componentPropertyRows dispatches to by class id. Builders are function
@@ -70,8 +71,10 @@ export type ComponentPropertyContext = {
   elementSizeToContent?: (actorId: string, component: SerializedComponent) => ElementSizeToContent | undefined;
   /** What a slot-container component's Clipping resolves to in the layout, shown for Inherit. Omitted outside Scene Layer layout. */
   componentClipping?: (actorId: string, component: SerializedComponent) => import("@haptic/core").OverlayEffectiveClipping | undefined;
-  actorVariableNames?: (actorId: string) => readonly string[];
-  componentVariableNames?: (classId: string) => readonly string[];
+  /** The variables a Save Game Component can select on the actor's Class (`saveGameVariables`), by member id. */
+  actorSaveVariables?: (actorId: string) => SaveGameVariables;
+  /** The variables a Save Game Component can select on a component of `classId` (`saveGameVariables`), by member id. */
+  componentSaveVariables?: (classId: string) => SaveGameVariables;
   onPickActor?: (componentId: string) => void;
   sceneLayerClasses?: readonly ClassPickerEntry[];
   /** The project's Scene Layer assets, which a Layer Component's Source lists beside its Scene Layer Actor Classes. */

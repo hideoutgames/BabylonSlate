@@ -155,7 +155,13 @@ export class ActorRealization {
         const classId = scripts().codeClassIdForAsset(String(self.getVariable(CODE_COMPONENT_CODE_PROPERTY) ?? ""));
         if (!classId) return;
         self.setVariable(CODE_COMPONENT_CLASS_PROPERTY, classId);
+        // The component's own values, which the Scene keys by the Code class's member ids, then the class's defaults.
+        const stored = self.storedClassValues;
         for (const variable of this.host.world().classRegistry.inheritedVariables(classId)) {
+          if (stored && variable.id && Object.hasOwn(stored, variable.id)) {
+            self.setVariable(variable.name, hydrateClassVariableValue({ ...variable, defaultValue: stored[variable.id] }));
+            continue;
+          }
           if (self.variables.has(variable.name)) continue;
           const value = hydrateClassVariableValue(variable);
           if (value !== undefined) self.setVariable(variable.name, value);

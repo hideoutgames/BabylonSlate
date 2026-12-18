@@ -10,6 +10,8 @@ import {
   type SerializedComponent,
   type SerializedScene,
   type SerializedTransform,
+  variableOverrideKey,
+  variableOverrideMemberId,
 } from "@haptic/core";
 import {
   expandMeshMaterialOverrides,
@@ -149,6 +151,7 @@ function instantiateFromPrefab(
     classId: prefab.classId,
     ...(prefab.name ? { name: prefab.name } : {}),
     properties: { ...prefab.properties },
+    ...(prefab.variables ? { variables: structuredClone(prefab.variables) } : {}),
     parentId: null,
     sourceId: prefab.id,
     transform: cloneTransform(prefab.transform),
@@ -260,8 +263,16 @@ export function syncActorComponentsFromPrefab(
     const keys = overrideSet(existing.overrideKeys);
     expandMeshMaterialOverrides(keys, existing);
     const properties = { ...prefab.properties };
+    // Class variable values (`var:<member id>` keys) follow the template unless the instance overrides them.
+    const variables: Record<string, unknown> = { ...(prefab.variables ?? {}) };
     for (const key of keys) {
-      if (isFieldOverride(key)) continue;
+      const memberId = variableOverrideMemberId(key);
+      if (memberId === null) continue;
+      if (existing.variables && Object.hasOwn(existing.variables, memberId)) variables[memberId] = existing.variables[memberId];
+      else delete variables[memberId];
+    }
+    for (const key of keys) {
+      if (isFieldOverride(key) || variableOverrideMemberId(key) !== null) continue;
       if (key in existing.properties) {
         properties[key] = existing.properties[key];
       } else {
@@ -283,6 +294,8 @@ export function syncActorComponentsFromPrefab(
       materialInstance: normalizeMaterialInstanceOverrides(keys.has(PREFAB_MATERIAL_INSTANCE_OVERRIDE) ? existing.materialInstance : prefab.materialInstance),
     };
     if (!syncedComponent.materialInstance) delete syncedComponent.materialInstance;
+    if (Object.keys(variables).length > 0) syncedComponent.variables = variables;
+    else delete syncedComponent.variables;
     synced.push(syncedComponent);
   }
   for (const extra of extras) synced.push(extra);
@@ -305,7 +318,8 @@ function sameTransform(row: SerializedTransform | undefined, template: Serialize
 function rowAlreadySynced(existing: SerializedComponent, prefab: SerializedComponent, parentId: string | null): boolean {
   return existing.overrideKeys === undefined && existing.materialInstance === undefined && prefab.materialInstance === undefined &&
     existing.classId === prefab.classId && existing.name === prefab.name && existing.parentId === parentId &&
-    sameTransform(existing.transform, prefab.transform) && plainDataEqual(existing.properties, prefab.properties);
+    sameTransform(existing.transform, prefab.transform) && plainDataEqual(existing.properties, prefab.properties) &&
+    plainDataEqual(existing.variables ?? {}, prefab.variables ?? {});
 }
 const templateIndexes = new WeakMap<readonly SerializedComponent[], ReadonlyMap<string, SerializedComponent>>();
 
@@ -488,6 +502,11 @@ function pruneMatchingPrefabOverrides(
       if (component.name === prefab.name) keys.delete(key);
       continue;
     }
+    const memberId = variableOverrideMemberId(key);
+    if (memberId !== null) {
+      if (jsonEqual(component.variables?.[memberId], prefab.variables?.[memberId])) keys.delete(key);
+      continue;
+    }
     if (jsonEqual(component.properties[key], prefab.properties[key])) {
       keys.delete(key);
     }
@@ -554,6 +573,9 @@ export function stampUserComponentOverrides(
           if (!jsonEqual(before.properties[key], component.properties[key])) {
             keys.add(key);
           }
+        }
+        for (const memberId of new Set([...Object.keys(before.variables ?? {}), ...Object.keys(component.variables ?? {})])) {
+          if (!jsonEqual(before.variables?.[memberId], component.variables?.[memberId])) keys.add(variableOverrideKey(memberId));
         }
         if (
           !jsonEqual(

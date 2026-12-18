@@ -1668,9 +1668,9 @@ describe("DocumentProvider actions and route", () => {
     const captured = await actions.collectPlayPreviewScripts(required, snapshot);
     const current = await actions.collectPlayPreviewScripts(required);
     expect(captured.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
-      .toContainEqual({ name: "Speed", type: "float", defaultValue: 7 });
+      .toContainEqual({ id: expect.any(String), name: "Speed", type: "float", defaultValue: 7 });
     expect(current.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
-      .toContainEqual({ name: "Speed", type: "float", defaultValue: 19 });
+      .toContainEqual({ id: expect.any(String), name: "Speed", type: "float", defaultValue: 19 });
     expect(actions.getOpenDocuments().find(document => document.id === id)?.dirty).toBe(true);
   });
 

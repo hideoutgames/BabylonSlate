@@ -65,6 +65,8 @@ export type MemberReferenceResult = {
 
 /** A typed value slot: a variable, field, pin or key declaration. */
 export type MemberReferenceSlot = {
+  /** The variable's member id, which placed and component values (`variables`) are keyed by. */
+  id?: string;
   name: string;
   propertyKey?: string;
   typeId?: string;
@@ -482,7 +484,15 @@ function forEachStoredValue(
     }
     if (typeof record.classId === "string" && isRecord(record.properties)) {
       const properties = record.properties;
+      // A placed actor's or component's Class variable values are in `variables` by member id; a switcher entry's
+      // spawn defaults and a tree node's properties name them.
+      const byId = isRecord(record.variables) ? record.variables : null;
       for (const slot of slotsForClass(record.classId)) {
+        if (byId && slot.id && !slot.propertyKey) {
+          const id = slot.id;
+          if (Object.hasOwn(byId, id)) visit(record, slot, byId[id], (next) => { byId[id] = next; });
+          continue;
+        }
         const key = slot.propertyKey ?? slot.name;
         if (Object.hasOwn(properties, key)) visit(record, slot, properties[key], (next) => { properties[key] = next; });
       }
@@ -492,6 +502,25 @@ function forEachStoredValue(
       for (const slot of slotsOf(record.schema)) {
         if (Object.hasOwn(values, slot.name)) visit(record, slot, values[slot.name], (next) => { values[slot.name] = next; });
       }
+    }
+    for (const child of Object.values(record)) {
+      if (typeof child === "object" && child !== null) walk(child, depth + 1);
+    }
+  };
+  walk(content, 0);
+}
+
+/** Each record holding a value of a Class variable by member id: `variables` (actors, components) or `classDefaults`. */
+function forEachVariableValueHolder(content: unknown, visit: (holder: object, memberId: string) => void): void {
+  const walk = (value: unknown, depth: number) => {
+    if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return;
+    if (Array.isArray(value)) {
+      for (const entry of value) walk(entry, depth + 1);
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    for (const store of [record.variables, record.classDefaults]) {
+      if (isRecord(store)) for (const memberId of Object.keys(store)) visit(store === record.variables ? record : store, memberId);
     }
     for (const child of Object.values(record)) {
       if (typeof child === "object" && child !== null) walk(child, depth + 1);
@@ -589,6 +618,12 @@ export function countDocumentReferences(
       if (valueTargets.some((target) => slotHolds(slot, value, target, fieldsOf))) found.add(holder);
     });
   }
+  // Values stored for a Class variable by its member id: placed actors', components' and child Classes' (Class
+  // Defaults). Member ids are unique, so no lineage check is needed.
+  const storedVariableIds = new Set(scoped.flatMap((target) => target.kind === "variable" && !target.functionId ? [target.variableId] : []));
+  if (storedVariableIds.size > 0) forEachVariableValueHolder(doc.content, (holder, memberId) => {
+    if (storedVariableIds.has(memberId)) found.add(holder);
+  });
   let count = found.size;
   for (const target of scoped) {
     if (target.kind === "blackboardKey") count += countBlackboardKeyUses(doc.content, target);

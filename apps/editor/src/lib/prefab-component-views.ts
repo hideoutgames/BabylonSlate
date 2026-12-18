@@ -1,5 +1,5 @@
 import type { IndexedAsset } from "@haptic/assets";
-import { resolveRootScale, type RootScale, type SerializedComponent } from "@haptic/core";
+import { resolveRootScale, variableOverrideKey, type RootScale, type SerializedComponent } from "@haptic/core";
 import type { OpenDocument } from "../services/document-service";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { overriddenComponentFields, PREFAB_MATERIAL_INSTANCE_OVERRIDE } from "./component-overrides";
@@ -36,6 +36,9 @@ export function authoredPrefabComponentsFromViews(
     // A field the row dropped (a pasted component without it) overrides too, so it stays dropped.
     for (const key of Object.keys(base.properties)) {
       if (!Object.hasOwn(row.properties, key) && base.properties[key] !== undefined) keys.add(key);
+    }
+    for (const memberId of Object.keys(base.variables ?? {})) {
+      if (!row.variables || !Object.hasOwn(row.variables, memberId)) keys.add(variableOverrideKey(memberId));
     }
     if (base.materialInstance !== undefined && row.materialInstance === undefined) keys.add(PREFAB_MATERIAL_INSTANCE_OVERRIDE);
     return keys.size > 0 ? [{ ...row, overrideKeys: [...keys] }] : [];

@@ -1,0 +1,79 @@
+/**
+ * Compiler Results warnings for stored values of Class variables (`ClassVariableValues`): a placed actor's or a
+ * component's value, or a child Class's Class Default, whose variable is gone (`member.missing_variable`, a warning
+ * here: the value is kept and ignored) or whose variable's type no longer takes it (`member.value_type_mismatch`: the
+ * game uses the default). Worded by display names, cause first; an actor's warning opens the actor.
+ */
+import type { SerializedActor, SerializedGraph } from "@haptic/core";
+import { diagnostic, type Diagnostic } from "@haptic/scripting";
+import { lineageVariables, valueFitsVariable, valueTypeMismatchMessage, type LineageVariable } from "./class-variable-value-rows";
+
+export type ClassVariableValueContext = {
+  graphs: Readonly<Record<string, SerializedGraph>>;
+  parentOf: (id: string) => string | null | undefined;
+};
+
+function storedValueDiagnostics(
+  stored: Readonly<Record<string, unknown>> | undefined,
+  variables: readonly LineageVariable[],
+  words: { owner: string; className: string },
+  anchor: { assetGuid: string; graphId: string; actorId?: string; componentId?: string },
+): Diagnostic[] {
+  if (!stored) return [];
+  const byId = new Map(variables.map((variable) => [variable.id, variable]));
+  const out: Diagnostic[] = [];
+  for (const [memberId, value] of Object.entries(stored)) {
+    const variable = byId.get(memberId);
+    if (!variable) {
+      out.push(diagnostic({
+        severity: "warning",
+        code: "member.missing_variable",
+        message: `${words.owner} holds a value for a variable ${words.className} no longer has. Remove it in the Inspector`,
+        ...anchor,
+      }));
+    } else if (!valueFitsVariable(variable, value)) {
+      out.push(diagnostic({
+        severity: "warning",
+        code: "member.value_type_mismatch",
+        message: valueTypeMismatchMessage(words.owner, variable, value),
+        ...anchor,
+      }));
+    }
+  }
+  return out;
+}
+
+/** Warnings for the values placed actors and their components hold, for Classes `context.graphs` knows. */
+export function classVariableValueDiagnostics(
+  actors: readonly SerializedActor[],
+  context: ClassVariableValueContext,
+  anchor: { assetGuid: string; graphId: string },
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const actor of actors) {
+    if (actor.variables && context.graphs[actor.classId]) {
+      out.push(...storedValueDiagnostics(actor.variables, lineageVariables(actor.classId, context.graphs, context.parentOf),
+        { owner: actor.name, className: actor.classId }, { ...anchor, actorId: actor.id }));
+    }
+    for (const component of actor.components) {
+      if (!component.variables || !context.graphs[component.classId]) continue;
+      out.push(...storedValueDiagnostics(component.variables, lineageVariables(component.classId, context.graphs, context.parentOf),
+        { owner: `${actor.name}'s ${component.name ?? component.classId}`, className: component.classId },
+        { ...anchor, actorId: actor.id, componentId: component.id }));
+    }
+  }
+  return out;
+}
+
+/** Warnings for a Class's own Class Defaults (`classDefaults`), checked against its parent's lineage. */
+export function classDefaultsDiagnostics(
+  graph: SerializedGraph,
+  className: string,
+  parentClassId: string | null | undefined,
+  context: ClassVariableValueContext,
+  anchor: { assetGuid: string; graphId: string },
+): Diagnostic[] {
+  if (!graph.classDefaults || !parentClassId) return [];
+  return storedValueDiagnostics(graph.classDefaults, lineageVariables(parentClassId, context.graphs, context.parentOf),
+    { owner: className, className: parentClassId }, anchor);
+}

@@ -329,7 +329,10 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     add(row(member.implementsInterface).assetGuid, false);
     addClass(row(member.overrides).classId, false);
   };
-  const instanceProperties = (classId: unknown, properties: Row): void => {
+  // Engine properties are keyed by `propertyKey` in `properties`. A placed actor's, a component's or a child Class's
+  // values of Class variables are keyed by member id in `variables`; a switcher entry's spawn defaults and a Behaviour
+  // Tree node's properties (no `variables` passed) still name them.
+  const instanceProperties = (classId: unknown, properties: Row, variables?: Row): void => {
     if (typeof classId !== "string") return;
     const visited = new Set<string>();
     const lineage: AssetDependencyClass[] = [];
@@ -345,7 +348,9 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     }
     for (const definition of lineage) for (const member of definition.members ?? []) if (member.kind === "variable" && !member.functionId) {
       const key = member.propertyKey ?? member.name;
-      memberValue(member as unknown as Row, Object.hasOwn(properties, key) ? properties[key] : member.defaultValue,
+      const store = !member.propertyKey && variables ? variables : properties;
+      const storeKey = !member.propertyKey && variables ? member.id : key;
+      memberValue(member as unknown as Row, Object.hasOwn(store, storeKey) ? store[storeKey] : member.defaultValue,
         requiredKeys.has(key) || requiredKeys.has(member.name));
     }
   };
@@ -367,7 +372,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       addClass(component.classId);
       const properties = row(component.properties);
       const classId = String(component.classId);
-      instanceProperties(component.classId, properties);
+      instanceProperties(component.classId, properties, row(component.variables));
       const lineage = new Set<string>();
       let current: string | null | undefined = classId;
       while (current && !lineage.has(current)) {
@@ -623,7 +628,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
       addClass(actor.classId);
       // Prefab components are baked into the actor, so the Prefab is editor-only.
       add(actor.prefabGuid, false);
-      instanceProperties(actor.classId, row(actor.properties));
+      instanceProperties(actor.classId, row(actor.properties), row(actor.variables));
       switcherEntries(row(actor.properties));
       components(actor.components);
     }
@@ -648,6 +653,8 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     addClass(context.parentClass);
     // A Scene Layer Actor Switcher Class's own entries, from its Actor Defaults.
     switcherEntries(row(row(payload.actorDefaults).properties));
+    // Its own defaults for the variables it inherits.
+    if (payload.classDefaults) instanceProperties(context.parentClass, {}, row(payload.classDefaults));
     components(payload.components);
     graph(payload);
     addMany(areaEmissionTextureGuids(payload), false);
