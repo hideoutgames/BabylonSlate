@@ -90,6 +90,8 @@ const NUDGE_STEP = m(0.05);
 
 const SPEED_MODES = ["Slow", "Medium", "Fast"] as const;
 type SpeedMode = (typeof SPEED_MODES)[number];
+/** Each Speed Mode member's stable id: stored values, Switch case pins and saves name the member by it. */
+const SPEED_MODE_ID: Record<SpeedMode, string> = { Slow: "ft-speed-mode-slow", Medium: "ft-speed-mode-medium", Fast: "ft-speed-mode-fast" };
 /** Spin Speed (degrees per second) that Begin Play selects from Speed Mode. */
 const SPEED_BY_MODE: Record<SpeedMode, number> = { Slow: 20, Medium: 45, Fast: 120 };
 
@@ -183,7 +185,7 @@ function progressFieldDefinitions(speedMode: string): DataDefinitionField[] {
     { id: SAVED_RANGE_FIELD.fieldId, name: SAVED_RANGE_FIELD.fieldName, typeId: "struct", typeClassId: SAVED_RANGE_FIELD.typeClassId },
     { id: SAVED_CURVE_FIELD.fieldId, name: SAVED_CURVE_FIELD.fieldName, typeId: "struct", typeClassId: SAVED_CURVE_FIELD.typeClassId },
     { id: SAVED_TAG_FIELD.fieldId, name: SAVED_TAG_FIELD.fieldName, typeId: "tag", defaultValue: 0 },
-    { id: "saved-speed", name: "SavedSpeed", typeId: "enum", typeClassId: speedMode, defaultValue: SPEED_MODES[0] },
+    { id: "saved-speed", name: "SavedSpeed", typeId: "enum", typeClassId: speedMode, defaultValue: SPEED_MODE_ID.Slow },
     { id: "saved-tags", name: "SavedTags", typeId: "struct", typeClassId: "engine:TagContainer" },
     { id: "saved-aim", name: "SavedAim", typeId: "vec2", defaultValue: { x: 0, y: 1 } },
     { id: "saved-weights", name: "SavedWeights", typeId: "vec4", defaultValue: { x: 1, y: 0, z: 0, w: 0 } },
@@ -211,7 +213,7 @@ const FEATURE_TEST_GLOBAL_PARAMETERS = {
 } as const;
 
 interface ScriptingTypes {
-  speedMode: { guid: string; members: Array<{ name: string; value: number }> };
+  speedMode: { guid: string; members: Array<{ id: string; name: string; value: number }> };
   spinConfig: string;
   describable: string;
   /** `FT_ScriptScored`, a Global Event (`SCORED_FIELDS`). */
@@ -272,7 +274,7 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
     return settings;
   });
 
-  const members = SPEED_MODES.map((name, value) => ({ name, value }));
+  const members = SPEED_MODES.map((name, value) => ({ id: SPEED_MODE_ID[name], name, value }));
   const speedMode = await ctx.createAsset("Enum", TYPES_FOLDER, "FT_ScriptSpeedMode", {
     payload: (payload) => ({ ...payload, members }),
   });
@@ -971,7 +973,7 @@ const SPINNER_VAR = {
 
 async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, materialGuid: string | null): Promise<PlacedClass> {
   const spinSpeed = varMember("ft-script-var-spin-speed", "SpinSpeed", "float", SPEED_BY_MODE.Medium, { category: "Spin" });
-  const speedMode = varMember(SPINNER_VAR.speedMode, "SpeedMode", "enum", "Medium", {
+  const speedMode = varMember(SPINNER_VAR.speedMode, "SpeedMode", "enum", SPEED_MODE_ID.Medium, {
     typeClassId: types.speedMode.guid,
     category: "Spin",
   });
@@ -1105,7 +1107,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
       gWire(pulsedEcho.id, "OutputDelegate", "bind-pulsed", "event"),
       gExec(pulsedEcho.id, "pulsed-print"),
       gWire("get-mode", "value", "mode-switch", "value"),
-      ...SPEED_MODES.map((mode) => gWire("mode-switch", `case:${mode}`, `speed-${mode.toLowerCase()}`, "execIn")),
+      ...SPEED_MODES.map((mode) => gWire("mode-switch", `case:${SPEED_MODE_ID[mode]}`, `speed-${mode.toLowerCase()}`, "execIn")),
       gWire("get-tags", "value", "has-tag", "container"),
       gWire("has-tag", "out", "tag-condition-knot", "in"),
       gWire("tag-condition-knot", "out", "tag-branch", "condition"),
@@ -2106,11 +2108,11 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gNode("evaluate-stored", "curve.evaluateFloat", 1860, 1000, { "default:time": 1 }),
       gNode("assert-curve", "debug.assertEqual", 1620, 900, { "default:expected": 20, "default:message": "The SavedCurve Save Field lost its curve" }),
       gNode("store-tag", "saveGame.setField", 1380, 1140, { ...SAVED_TAG_FIELD, "default:value": types.tags.scripting }),
-      gNode("store-speed", "saveGame.setField", 1620, 1140, { ...savedSpeed, "default:value": SPEED_MODES[2] }),
+      gNode("store-speed", "saveGame.setField", 1620, 1140, { ...savedSpeed, "default:value": SPEED_MODE_ID.Fast }),
       gNode("stored-tag", "saveGame.getField", 1860, 1280, SAVED_TAG_FIELD),
       gNode("assert-tag", "debug.assertEqual", 1860, 1140, { "default:expected": types.tags.scripting, "default:message": "The SavedTag Save Field lost its Tag" }),
       gNode("stored-speed", "saveGame.getField", 2100, 1280, savedSpeed),
-      gNode("assert-speed", "debug.assertEqual", 2100, 1140, { "default:expected": SPEED_MODES[2], "default:message": "The SavedSpeed Save Field lost its Enum member" }),
+      gNode("assert-speed", "debug.assertEqual", 2100, 1140, { "default:expected": SPEED_MODE_ID.Fast, "default:message": "The SavedSpeed Save Field lost its Enum member" }),
       gNode("stored-visits", "saveGame.getField", 220, 220, VISITS_FIELD),
       gNode("next-visits", "math.add", 440, 220, { aType: "int", bType: "int", "default:b": 1 }),
       setVar("set-visits", visits, 660, 0),
@@ -2488,7 +2490,7 @@ async function addStreamedRoom(ctx: FeatureTestContext, spinner: PlacedClass, fo
     instanceComponents("ft-scripting-room-spinner", spinner.components),
     {
       classId: spinner.ref.classId,
-      variables: { [SPINNER_VAR.speedMode]: "Fast", [SPINNER_VAR.config]: { Label: "Streamed Spinner", Rate: 1.5 } },
+      variables: { [SPINNER_VAR.speedMode]: SPEED_MODE_ID.Fast, [SPINNER_VAR.config]: { Label: "Streamed Spinner", Rate: 1.5 } },
     }));
   const saved = await ctx.addSceneDocument({
     kind: "scene",
@@ -2561,7 +2563,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
       // The Spinner's variables' values, by member id.
-      const variables: Record<string, unknown> = { [SPINNER_VAR.speedMode]: SPEED_MODES[row % SPEED_MODES.length] };
+      const variables: Record<string, unknown> = { [SPINNER_VAR.speedMode]: SPEED_MODE_ID[SPEED_MODES[row % SPEED_MODES.length]!] };
       if (column === columns - 1) variables[SPINNER_VAR.actorTags] = { Tags: [types.tags.scripting, types.tags.perfHeavy] };
       placeClass(
         `ft-scripting-spinner-${row + 1}-${column + 1}`,
@@ -2576,7 +2578,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
   const emissive = ctx.assets.materials.emissive;
   placeClass("ft-scripting-spinner-fast", "Fast Spinner", refs.spinner, zone.at(2, 1.2, -9), spinnersFolder, {
     classId: CLASS.spinnerFast,
-    variables: { [SPINNER_VAR.speedMode]: "Fast" },
+    variables: { [SPINNER_VAR.speedMode]: SPEED_MODE_ID.Fast },
     overrides: emissive ? { "prefab-mesh": { materialGuid: emissive } } : {},
   });
 
@@ -2584,7 +2586,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
   const stepped = { ...refs.spinner, components: applyRootScaleToComponents(refs.spinner.components, SPINNER_STEPPED_ROOT_SCALE) };
   placeClass("ft-scripting-spinner-stepped", "Stepped Spinner", stepped, zone.at(2, 1.2, -6), spinnersFolder, {
     classId: CLASS.spinnerStepped,
-    variables: { [SPINNER_VAR.speedMode]: "Fast" },
+    variables: { [SPINNER_VAR.speedMode]: SPEED_MODE_ID.Fast },
   });
 
   placeClass("ft-scripting-interface-probe", "Interface Probe", refs.interfaceProbe, zone.at(4.5, 0.6, -9), probesFolder);

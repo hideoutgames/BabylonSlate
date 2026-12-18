@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import type { EnumMemberChoices } from "./graph-inspector";
+import { enumMemberId } from "@haptic/scripting";
 import { useRegistryState } from "../context/document-context";
 import { useOpenDocumentsOfKinds } from "./use-open-documents-of-kinds";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "./logic-graph-document";
@@ -17,7 +19,8 @@ export function useDataCatalog() {
   const byGuid = useMemo(() => new Map(assets.map((asset) => [asset.header.guid, asset])), [assets]);
   const types = useMemo(() => collectGraphTypeAssets({ assets, openDocuments: typeDocuments }), [assets, typeDocuments]);
   const schemas = useMemo(() => typeSchemasFromGraphAssets(types), [types]);
-  const enumMembers = useMemo(() => Object.fromEntries(types.enums.map((entry) => [entry.guid, entry.members.map((member) => member.name)])), [types]);
+  const enumMembers = useMemo((): EnumMemberChoices => Object.fromEntries(types.enums.map((entry) =>
+    [entry.guid, entry.members.map((member) => ({ id: enumMemberId(member), name: member.name }))])), [types]);
   const pickerAssets = useMemo(() => assets.map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path })), [assets]);
   const propertyAssets = useMemo(() => pickerAssets.map((entry) => ({ id: entry.guid, name: entry.name, type: entry.type })), [pickerAssets]);
   const classEntries = useMemo(() => subclassClassEntries("Object", assets), [assets]);

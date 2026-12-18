@@ -1,6 +1,6 @@
 import { memberNameError, nextCopyName, shouldCompressTexture, TEXTURE_DOWNSAMPLE_OPTIONS } from "@haptic/assets";
 import { jsIdent, newGuid } from "@haptic/core";
-import { ENUM_VALUE_MAX } from "@haptic/scripting";
+import { ENUM_VALUE_MAX, enumMemberId } from "@haptic/scripting";
 import type {
   EnumAsset,
   EnumMember,
@@ -58,7 +58,7 @@ function insertAfter<T>(items: readonly T[], index: number, copy: T): T[] {
 export function addEnumMember(asset: EnumAsset): EnumAsset {
   return {
     ...asset,
-    members: [...asset.members, { name: nextCopyName("NewMember", asset.members.map((member) => member.name)), value: nextEnumValue(asset.members) }],
+    members: [...asset.members, { id: newGuid(), name: nextCopyName("NewMember", asset.members.map((member) => member.name)), value: nextEnumValue(asset.members) }],
   };
 }
 
@@ -67,7 +67,7 @@ function otherNames(items: readonly { name: string }[], index: number): string[]
   return items.filter((_, i) => i !== index).map((item) => item.name);
 }
 
-/** Enum values are stored and compared by member name (exactly), and Switch pins are keyed by it. */
+/** The game compares Enum values by member name (exactly): stored values are member ids, translated to names for it. */
 export function enumMemberNameError(asset: EnumAsset, index: number, name: string): string | null {
   return memberNameError(name, otherNames(asset.members, index), { noun: "member" });
 }
@@ -91,6 +91,7 @@ export function duplicateEnumMember(asset: EnumAsset, index: number): EnumAsset 
   if (!member) return asset;
   const copy: EnumMember = {
     ...structuredClone(member),
+    id: newGuid(),
     name: nextCopyName(member.name, asset.members.map((entry) => entry.name)),
     value: nextEnumValue(asset.members),
   };
@@ -105,11 +106,12 @@ export function removeEnumMember(asset: EnumAsset, index: number): EnumAsset {
 }
 
 /**
- * What values holding member `index` become when it is removed: the first
- * member left (as `firstEnumMember` reads it), or null when none is left.
+ * What values holding member `index` become when it is removed: the id of the
+ * first member left (as `firstEnumMember` reads it), or null when none is left.
  */
 export function enumMemberReplacement(asset: EnumAsset, index: number): string | null {
-  return asset.members.find((member, i) => i !== index && member.name.trim())?.name ?? null;
+  const first = asset.members.find((member, i) => i !== index && member.name.trim());
+  return first ? enumMemberId(first) : null;
 }
 
 export function moveEnumMember(

@@ -17,10 +17,12 @@ export type DeleteWithReferenceCheck = {
   deletedFunctionIds?: ReadonlySet<string>;
   includeAllScripts?: boolean;
   /**
-   * An Enum member's delete: what the values holding it are set to. The dialog
-   * says so, and how many Map entries keep it as their key.
+   * An Enum member's delete: what the values holding it are set to (the member id
+   * stored) and that member's name, which the dialog says it is, with how many
+   * Map entries keep the deleted member as their key.
    */
   enumReplacement?: string;
+  enumReplacementName?: string;
   /** The delete itself, called once: right away when nothing references the targets, else on **Delete** unless `performWithReferences` is set. */
   perform: () => void;
   /** The delete on **Delete**, when references were found or could not be checked. */
@@ -62,7 +64,7 @@ export function useDeleteWithReferenceCheck(): {
         label: request.label,
         plural: request.plural,
         removesOwnReferences: request.removesOwnReferences,
-        resetsValuesTo: request.enumReplacement,
+        resetsValuesTo: request.enumReplacement === undefined ? undefined : request.enumReplacementName ?? request.enumReplacement,
         result,
         perform: request.performWithReferences ?? request.perform,
       });

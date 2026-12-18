@@ -9,7 +9,7 @@ import {
   fontAssetHasMsdfPng,
   textFontPixelSize,
 } from "../lib/play-fonts";
-import { collectEnumMemberNames } from "../lib/graph-inspector";
+import { collectEnumMembers } from "../lib/graph-inspector";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import {
   collectGraphTypeAssets,
@@ -88,7 +88,7 @@ export function useInspectorCatalogs(docPath: string | undefined, docKind?: stri
   // Open Enum tabs' unsaved members win over saved headers.
   const enumMembers = useMemo(() => {
     void registryEpoch;
-    return collectEnumMemberNames(typeDocuments, assetRegistry?.list() ?? []);
+    return collectEnumMembers(typeDocuments, assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch, typeDocuments]);
   const typeCatalog = useMemo(
     () => {

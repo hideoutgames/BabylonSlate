@@ -1,10 +1,13 @@
 import { assetLocations } from "../lib/asset-locations";
 import type { SerializedActor } from "@haptic/core";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { ENUM_VALUE_DIAGNOSTIC_TYPES, storedEnumValueDiagnostics } from "../lib/enum-value-diagnostics";
+import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
   CODE_ASSET_TYPE,
   documentId,
+  documentKindForAssetType,
   isEditorFunctionLibraryClass,
   isEditorOnlyAsset,
   normalizeInputAssetPayload,
@@ -780,7 +783,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       }));
     }
     // Stored Class variable values whose variable is gone or no longer takes them: warnings, the game ignores them.
-    const valueContext = { graphs: classGraphs, parentOf };
+    const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas };
     for (const set of sceneActorSets) {
       diagnostics.push(...classVariableValueDiagnostics(set.actors, valueContext, { assetGuid: set.path, graphId: documentId({ kind: set.kind, path: set.path }) }));
     }
@@ -789,6 +792,20 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       const classId = doc.classId ?? classIdForGraphPath(doc.path);
       diagnostics.push(...classDefaultsDiagnostics(doc.content, projectService.registry?.getByPath(doc.path)?.header.name ?? classId, doc.parentClassId ?? parentOf(classId), valueContext,
         { assetGuid: doc.path, graphId: documentId({ kind: "graph", path: doc.path }) }));
+    }
+    // Stored Enum values naming a deleted member in the raw documents Play read (Data, Blackboards, Behaviour Trees,
+    // Timeline Clip assets, Save Games): warnings, the game reads the first member.
+    if (stored && projectService.registry) {
+      const registry = projectService.registry;
+      const rawDocuments = [...stored].flatMap(([guid, document]) => {
+        if (!ENUM_VALUE_DIAGNOSTIC_TYPES.has(document.type)) return [];
+        const asset = registry.getByGuid(guid);
+        const kind = documentKindForAssetType(document.type);
+        if (!asset || !kind) return [];
+        const open = openDocuments.find((entry) => entry.id === documentId({ kind, path: asset.path }));
+        return [{ type: document.type, path: asset.path, name: asset.header.name, graphId: documentId({ kind, path: asset.path }), payload: open?.content ?? document.payload }];
+      });
+      if (rawDocuments.length > 0) diagnostics.push(...storedEnumValueDiagnostics(rawDocuments, registryRuntimeValueContext(registry.list())));
     }
     for (const doc of embeddedDocuments) {
       diagnostics.push(...ownedGetDiagnostics(doc.content, doc.ownedActors,

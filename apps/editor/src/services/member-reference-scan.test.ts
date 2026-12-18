@@ -109,6 +109,10 @@ describe("scanMemberReferences after the project is reopened", () => {
     level: "assets/Level.scene.hasset",
     loadout: "assets/Types/Loadout.structure.hasset",
     armory: "assets/Armory.class.hasset",
+    board: "assets/Board.blackboard.hasset",
+    brain: "assets/Brain.bt.hasset",
+    progress: "assets/Progress.savegame.hasset",
+    cutscene: "assets/Cutscene.timelineclip3d.hasset",
   };
   let guids: Record<"speed" | "config" | "loadout", string>;
 
@@ -151,9 +155,20 @@ describe("scanMemberReferences after the project is reopened", () => {
     }, { parentClass: "Actor" });
     await created.saveDocument("scene", paths.level, {
       actors: [{ id: "a", name: "Spinner", classId: "Spinner", parentId: null, components: [],
-        properties: { Mode: "Fast", Config: { Rate: 4 } }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
+        // Its Class variables' values, by member id.
+        properties: {}, variables: { mode: "Fast", config: { Rate: 4 } }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
       settings: {},
     });
+    // Documents that hold a Speed value without naming Speed themselves: a Behaviour Tree's Set Blackboard value (typed
+    // by its Blackboard's key), a Save Game's own Enum field and a Timeline Clip asset's key of its proxy's Mode.
+    await created.saveDocument("blackboard", paths.board, { name: "Board", keys: [{ name: "Pace", type: { kind: "enumRef", guid: guids.speed } }] });
+    await created.saveDocument("behaviour-tree", paths.brain, { blackboardGuid: registry.getByPath(paths.board)!.header.guid, rootId: "set",
+      nodes: [{ id: "set", classId: "bt.task.setBlackboard", properties: { key: "Pace", value: "Fast" }, children: [], decorators: [], services: [] }] });
+    await created.saveDocument("save-game", paths.progress, { id: "progress", schemaVersion: 1,
+      fields: [{ id: "pace", name: "Pace", type: "enum", enumId: guids.speed, defaultValue: "Fast" }] });
+    await created.saveDocument("timeline-clip-3d", paths.cutscene, { length: 2, frameRate: 30, playRate: 1, loopMode: "once", autoPlay: false,
+      whenFinished: "keep", eventTracks: [], proxies: [{ id: "p", name: "Spinner", represents: "actor", classId: "Spinner",
+        tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "Fast", Interpolation: "constant" }] }] }] });
     reopened = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
     await reopened.loadCurrentProject();
   }, 120_000);
@@ -178,9 +193,9 @@ describe("scanMemberReferences after the project is reopened", () => {
   };
 
   it("finds an Enum member in a closed Class (also inside an Array of Structures), a Save Field default and a placed actor's value", async () => {
-    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Fast" }))
-      .toEqual({ byAsset: [["Armory", 1], ["Level", 1], ["Probe", 1], ["Spinner", 1]], unchecked: 0 });
-    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Slow" }))
+    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberId: "Fast" }))
+      .toEqual({ byAsset: [["Armory", 1], ["Brain", 1], ["Cutscene", 1], ["Level", 1], ["Probe", 1], ["Progress", 1], ["Spinner", 1]], unchecked: 0 });
+    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberId: "Slow" }))
       .toEqual({ byAsset: [["Armory", 1], ["Spinner", 1]], unchecked: 0 });
   });
 

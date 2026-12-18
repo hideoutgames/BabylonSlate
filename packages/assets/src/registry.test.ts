@@ -1563,6 +1563,35 @@ describe("AssetRegistry", () => {
     expect(original.members.map((member) => member.id)).toEqual(["var-health", "fn-heal", "ev-hit", "var-next"]);
   });
 
+  it("duplicate an Enum asset: the copy's members get their own ids, and a folder copy's values follow its copied Enum", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets/kit", true);
+    const team = { kind: "enum", guid: "team", name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: "Blue", value: 1 }] };
+    await storage.writeBinary("assets/kit/Team.hasset", await encodeAssetDocument({ type: "Enum", name: "Team", guid: "team", version: 1, payload: team }));
+    const holder = { nodes: [], edges: [], members: [{ id: "var-side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-blue" }] };
+    await storage.writeBinary("assets/kit/Holder.class.hasset", await encodeAssetDocument(
+      { type: "Class", name: "Holder", guid: "holder", version: 1, payload: holder }, { parentClass: "Actor", dependencies: ["team"] }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const copy = await registry.duplicateAsset("team", "project", "kit");
+    const members = ((await decodeAssetDocument(await storage.readBinary(copy.path))).payload as typeof team).members;
+    expect(members.map((member) => member.name)).toEqual(["Red", "Blue"]);
+    expect(members.some((member) => member.id === "m-red" || member.id === "m-blue")).toBe(false);
+    expect(new Set(members.map((member) => member.id)).size).toBe(2);
+    // The original keeps its ids, and so do values naming them.
+    const original = (await decodeAssetDocument(await storage.readBinary("assets/kit/Team.hasset"))).payload as typeof team;
+    expect(original.members.map((member) => member.id)).toEqual(["m-red", "m-blue"]);
+
+    expect(await registry.copyFolder("project", "kit", "")).toBe("kit_2");
+    const copiedTeam = registry.list().find((entry) => entry.path === "assets/kit_2/Team.hasset")!;
+    const copiedBlue = ((await decodeAssetDocument(await storage.readBinary(copiedTeam.path))).payload as typeof team).members
+      .find((member) => member.name === "Blue")!.id;
+    expect(copiedBlue).not.toBe("m-blue");
+    const copiedHolder = registry.list().find((entry) => entry.header.type === "Class" && entry.path.startsWith("assets/kit_2/"))!;
+    const side = ((await decodeAssetDocument(await storage.readBinary(copiedHolder.path))).payload as typeof holder).members[0]!;
+    expect(side).toMatchObject({ typeClassId: copiedTeam.header.guid, defaultValue: copiedBlue });
+  });
+
   it("preserves .scene.hasset when duplicating a scene", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);

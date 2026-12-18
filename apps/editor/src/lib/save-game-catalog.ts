@@ -2,7 +2,7 @@ import {
   cloneSaveGameValue, parseMapDefaultEntries, validateSaveGameDefinition, validateSaveGameFieldValue,
   type SaveGameDefinition, type SaveGameField, type SaveGameFieldType, type SaveGameMapKeyType, type SaveGameValue,
 } from "@haptic/core";
-import { defaultValueForMember, structInstanceDefault, type StructField, type TypeSchemas } from "@haptic/scripting";
+import { defaultValueForMember, slotValueForRuntime, structInstanceDefault, type StructField, type TypeSchemas } from "@haptic/scripting";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "./logic-graph-document";
 
 type SaveAsset = { path: string; header: { guid?: string; type: string; payload?: Record<string, unknown> } };
@@ -186,6 +186,24 @@ export function resolveSaveGameDefinition(stored: unknown, schemas: TypeSchemas)
     fields.push(field);
   }
   return { definition: validateSaveGameDefinition({ ...definition, fields }), skipped, missingDataDefinition: false };
+}
+
+/**
+ * The definition as the game runs it: each field's default with its Enum values as member names, where the document
+ * stores member ids. Play and Export hand the game this.
+ */
+export function runtimeSaveGameDefinition(definition: SaveGameDefinition, schemas: TypeSchemas): SaveGameDefinition {
+  return {
+    ...definition,
+    fields: definition.fields.map((field) => {
+      const slot = {
+        typeId: field.type, typeClassId: field.enumId ?? field.structId, container: field.container,
+        keyTypeId: field.keyType, keyTypeClassId: field.keyEnumId ?? field.keyStructId,
+      };
+      const defaultValue = slotValueForRuntime(slot, field.defaultValue, schemas) as SaveGameValue;
+      return defaultValue === field.defaultValue ? field : { ...field, defaultValue };
+    }),
+  };
 }
 
 /** Play, Export and the save manager need every field: a linked Save Game whose Data Definition is gone cannot run. */

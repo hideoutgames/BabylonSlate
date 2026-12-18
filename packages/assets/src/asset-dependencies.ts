@@ -729,7 +729,11 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         else if (kind === "class") for (const id of list) addClass(id, false);
       }
     };
-    for (const field of rows(payload.fields)) savedReferences(field.type, field.keyType, field.container, field.defaultValue);
+    for (const field of rows(payload.fields)) {
+      savedReferences(field.type, field.keyType, field.container, field.defaultValue);
+      // Its Enum and Structure types: their members and fields name the values it stores.
+      for (const type of [field.enumId, field.structId, field.keyEnumId, field.keyStructId]) add(type, false);
+    }
     // A linked Save Game's fields and defaults come from its Data Definition; overrides take that field's type.
     if (typeof payload.dataDefinitionId === "string") {
       add(payload.dataDefinitionId);

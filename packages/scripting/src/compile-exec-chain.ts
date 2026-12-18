@@ -1,5 +1,6 @@
 import { isPureNode } from "./node-registry";
-import { enumSwitchMemberNameFromPinId } from "./enum-switch-pins";
+import { enumSwitchMemberIdFromPinId } from "./enum-switch-pins";
+import { enumMemberId } from "./enum-member-values";
 import { tagCasesConstant, tagCasesOf, tagCasePinId } from "./tags";
 import { GATED_EVENT_TYPE_IDS, jsIdent } from "./compile-events";
 import {
@@ -173,7 +174,7 @@ export function emitExecChain(
         (pin) =>
           pin.kind === "exec" &&
           pin.direction === "out" &&
-          enumSwitchMemberNameFromPinId(pin.id) !== undefined,
+          enumSwitchMemberIdFromPinId(pin.id) !== undefined,
       );
       const wiredCases = cases.filter((pin) => execSuccessorEdges(s.index, node.id, pin.id).length > 0);
       const defaultTargets = execSuccessorEdges(s.index, node.id, "default");
@@ -188,7 +189,8 @@ export function emitExecChain(
         // A member never falls to Default, wired or not; without Default only the wired ones matter.
         (defaultTargets.length > 0 ? cases : wiredCases).map((pin) => ({
           pinId: pin.id,
-          literal: JSON.stringify(enumSwitchMemberNameFromPinId(pin.id) ?? pin.name),
+          // Case pins are keyed by member id; the game compares member names.
+          literal: JSON.stringify(enumCaseName(node.properties, enumSwitchMemberIdFromPinId(pin.id) ?? pin.name)),
         })),
         defaultTargets,
         visited,
@@ -309,4 +311,11 @@ export function emitExecChain(
       emitBody(s, "  }");
     }
   }
+}
+
+/** The member name a Switch On Enum case pin (by member id) compares against, from the node's `members`. */
+function enumCaseName(properties: Record<string, unknown>, memberId: string): string {
+  const members = Array.isArray(properties.members) ? properties.members as Array<{ id?: string; name?: unknown }> : [];
+  const member = members.find((entry) => typeof entry?.name === "string" && enumMemberId(entry as { id?: string; name: string }) === memberId);
+  return typeof member?.name === "string" ? member.name : memberId;
 }

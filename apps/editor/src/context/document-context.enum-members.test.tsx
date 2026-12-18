@@ -70,9 +70,13 @@ async function foreground(): Promise<void> {
 type Variable = { id: string; name: string; defaultValue?: unknown };
 const variable = (graph: SerializedGraph, id: string) => (graph.members as Variable[] | undefined)?.find((member) => member.id === id)?.defaultValue;
 
+const RED = { id: "m-red", name: "Red", value: 0 };
+const BLUE = { id: "m-blue", name: "Blue", value: 1 };
+const GREEN = { id: "m-green", name: "Green", value: 2 };
+
 /**
- * Enum Colors (Red, Blue, Green), Structure Loadout with a Colors field, and two
- * saved Classes whose defaults use Blue: Hero (open) and Villain (closed, an
+ * Enum Colors (Red, Blue, Green; ids m-red, m-blue, m-green), Structure Loadout with a Colors field, and two
+ * saved Classes whose defaults use Blue by its id: Hero (open) and Villain (closed, an
  * Array of Loadouts). The Colors tab is open.
  */
 async function openProject() {
@@ -96,7 +100,7 @@ async function openProject() {
   };
   const enumGuid = colors.header.guid;
   await act(() => actions.openDocument(ref("enum", colors.path)));
-  await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }, { name: "Green", value: 2 }] }));
+  await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, BLUE, GREEN] }));
   await act(() => actions.openDocument(ref("structure", loadout.path)));
   await act(() => actions.applyAssetDocumentChange(ids.loadout, { ...content<object>(ids.loadout), fields: [{ id: "tint", name: "Tint", typeId: "enum", typeClassId: enumGuid }] }));
   expect(await act(() => actions.saveAll())).toBe("saved");
@@ -105,9 +109,9 @@ async function openProject() {
     const graph = content<SerializedGraph>(id);
     await act(() => actions.applyGraphChange(id, { ...graph, members: [...(graph.members ?? []), { kind: "variable", ...member } as never] }));
   };
-  await addVariable(ids.hero, hero.path, { id: "tint", name: "Tint", typeId: "enum", typeClassId: enumGuid, defaultValue: "Blue" });
+  await addVariable(ids.hero, hero.path, { id: "tint", name: "Tint", typeId: "enum", typeClassId: enumGuid, defaultValue: BLUE.id });
   await addVariable(ids.villain, villain.path, { id: "loadouts", name: "Loadouts", typeId: "struct", typeClassId: loadout.header.guid, container: "array",
-    defaultValue: [{ Tint: "Red" }, { Tint: "Blue" }] });
+    defaultValue: [{ Tint: RED.id }, { Tint: BLUE.id }] });
   expect(await act(() => actions.saveAll())).toBe("saved");
   act(() => actions.closeDocument(ids.villain));
   act(() => actions.setActiveDocument(ids.colors));
@@ -129,21 +133,21 @@ describe("rewriteEnumMemberValues", () => {
     const hero = content<SerializedGraph>(ids.hero);
     await act(() => actions.applyGraphChange(ids.hero, { ...hero, members: [...(hero.members ?? []), { id: "extra", kind: "variable", name: "Extra", typeId: "int" } as never] }));
     // The Enum tab removes Blue as its own edit, then the values follow.
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [{ name: "Red", value: 0 }, { name: "Green", value: 2 }] }));
+    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }));
     const outcome = await act(() => actions.rewriteEnumMemberValues({
-      enumDocumentId: ids.colors, enumGuid, memberName: "Blue", change: { kind: "remove", replacement: "Red" },
+      enumDocumentId: ids.colors, enumGuid, memberId: BLUE.id, memberName: "Blue", change: { kind: "remove", replacement: RED.id },
     }));
     expect(outcome).toEqual({ assets: 2, keptMapKeys: 0 });
 
-    expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe("Red");
+    expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe(RED.id);
     expect((content<SerializedGraph>(ids.hero).members as Variable[]).map((member) => member.id)).toEqual(["tint", "extra"]);
     expect(dirty(ids.hero)).toBe(true);
     const savedHero = await stored(paths.hero);
-    expect(variable(savedHero, "tint")).toBe("Red");
+    expect(variable(savedHero, "tint")).toBe(RED.id);
     expect((savedHero.members as Variable[]).map((member) => member.id)).toEqual(["tint"]);
     const villain = await stored(paths.villain);
-    expect(variable(villain, "loadouts")).toEqual([{ Tint: "Red" }, { Tint: "Red" }]);
-    expect(await stored(paths.colors)).toMatchObject({ members: [{ name: "Red", value: 0 }, { name: "Green", value: 2 }] });
+    expect(variable(villain, "loadouts")).toEqual([{ Tint: RED.id }, { Tint: RED.id }]);
+    expect(await stored(paths.colors)).toMatchObject({ members: [RED, GREEN] });
 
     // Not undoable in the rewritten tab; the delete stays the Enum tab's own Undo step.
     act(() => actions.setActiveDocument(ids.hero));
@@ -155,31 +159,15 @@ describe("rewriteEnumMemberValues", () => {
     expect(documents().externalChangePrompt).toBeNull();
   });
 
-  it("has values follow a renamed member and clears the Enum tab's Undo", async () => {
-    const { actions, ids, enumGuid, paths } = await openProject();
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [{ name: "Red", value: 0 }, { name: "Navy", value: 1 }, { name: "Green", value: 2 }] }));
-    const outcome = await act(() => actions.rewriteEnumMemberValues({
-      enumDocumentId: ids.colors, enumGuid, memberName: "Blue", change: { kind: "rename", name: "Navy" },
-    }));
-    expect(outcome).toEqual({ assets: 2, keptMapKeys: 0 });
-    expect(variable(content<SerializedGraph>(ids.hero), "tint")).toBe("Navy");
-    expect(dirty(ids.hero)).toBe(false);
-    const villain = await stored(paths.villain);
-    expect(variable(villain, "loadouts")).toEqual([{ Tint: "Red" }, { Tint: "Navy" }]);
-    expect(await stored(paths.colors)).toMatchObject({ members: [{ name: "Red", value: 0 }, { name: "Navy", value: 1 }, { name: "Green", value: 2 }] });
-    // Undoing the rename alone would leave the values naming no member.
-    expect(documents().canUndoActiveDocument).toBe(false);
-  });
-
   it("writes nothing when no stored value uses the member", async () => {
     const { actions, ids, enumGuid, paths } = await openProject();
-    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] }));
+    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, BLUE] }));
     const outcome = await act(() => actions.rewriteEnumMemberValues({
-      enumDocumentId: ids.colors, enumGuid, memberName: "Green", change: { kind: "remove", replacement: "Red" },
+      enumDocumentId: ids.colors, enumGuid, memberId: GREEN.id, memberName: "Green", change: { kind: "remove", replacement: RED.id },
     }));
     expect(outcome).toEqual({ assets: 0, keptMapKeys: 0 });
     // The delete is still only the Enum tab's unsaved, undoable edit.
-    expect(await stored(paths.colors)).toMatchObject({ members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }, { name: "Green", value: 2 }] });
+    expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
     expect(documents().canUndoActiveDocument).toBe(true);
   });
 });

@@ -69,9 +69,19 @@ import { trustGateFindings, untrustedNodesMessage, type TrustGateFinding } from 
 
 /** The pack entry type the player loads as compiled script code (`packages/exporter` `export-game.ts`, `apps/player` `artifact.ts`). */
 const COMPILED_SCRIPT_EXPORT_TYPE = "CompiledScript";
-import { projectSaveGameDefinitionFrom, requireSaveGameDefinition } from "../lib/save-game-catalog";
+import { projectSaveGameDefinitionFrom, requireSaveGameDefinition, runtimeSaveGameDefinition } from "../lib/save-game-catalog";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
-import { collectScriptInterfacesForPalette } from "../lib/logic-graph-document";
+import { classGraphFromHeaderPayload, collectScriptInterfacesForPalette } from "../lib/logic-graph-document";
+import { documentValuesForRuntime, runtimeValueContextFromAssets, RUNTIME_VALUE_CONTEXT_TYPES, RUNTIME_VALUE_DOCUMENT_TYPES, type RuntimeValueContext } from "../lib/runtime-document-values";
+
+/** A JSON document's bytes as the game reads them (`documentValuesForRuntime`); the same bytes when nothing changes. */
+function documentBytesForRuntime(type: string, bytes: Uint8Array, context: RuntimeValueContext): Uint8Array {
+  let payload: unknown;
+  try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { return bytes; }
+  const translated = documentValuesForRuntime(type, payload, context);
+  return translated === payload || JSON.stringify(translated) === JSON.stringify(payload)
+    ? bytes : new TextEncoder().encode(JSON.stringify(translated));
+}
 
 export function assetsFromIndexed(
   list: ReadonlyArray<IndexedAsset>,
@@ -90,6 +100,7 @@ export function assetsFromIndexed(
     consoleCommand: asset.header.consoleCommand,
     packageQueries: asset.header.packageQueries,
     rootId: asset.rootId,
+    ...(asset.header.type === CODE_ASSET_TYPE ? { codeHeader: asset.header.payload } : {}),
   }));
 }
 
@@ -437,6 +448,13 @@ export async function collectAndExportGame(
   // An extension's gameplay assets ship as values inside its game library, which the player links before any asset
   // loads, so a Hard reference to one is already satisfied and the player has no file to load for it.
   const libraryAssetGuids = new Set((params.extensionLibraries ?? []).flatMap((library) => library.assets.map((entry) => entry.guid)));
+  // Stored Enum values are member ids; the game reads names (`documentValuesForRuntime`, shared with Play).
+  const runtimeValues = runtimeValueContextFromAssets(params.assets.flatMap((asset) => {
+    if (!RUNTIME_VALUE_CONTEXT_TYPES.has(asset.type)) return [];
+    const payload = asset.type === "Class" ? params.graphByGuid(asset.guid)
+      : asset.type === CODE_ASSET_TYPE ? asset.codeHeader : params.payloadByGuid?.(asset.guid);
+    return payload ? [{ guid: asset.guid, type: asset.type, name: asset.name, path: asset.path, parentClass: asset.parentClass, payload }] : [];
+  }), classGraphFromHeaderPayload);
   const requiredEmissions = new Set<string>();
   for (const guid of closure.value.guids) {
     const asset = params.assets.find((entry) => entry.guid === guid);
@@ -486,10 +504,17 @@ export async function collectAndExportGame(
       }
     }
     let bytes: Uint8Array | null;
+    /** Whether `bytes` are the stored file's, so its pre-verified digest still holds. */
+    let storedBytes = true;
     try {
       bytes = params.bytesByGuid(guid);
     } catch (error) {
       return { ok: false, error: `${asset.name} could not be read for export: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    if (bytes && RUNTIME_VALUE_DOCUMENT_TYPES.has(asset.type)) {
+      const translated = documentBytesForRuntime(asset.type, bytes, runtimeValues);
+      storedBytes = translated === bytes;
+      bytes = translated;
     }
     if (asset.type === "Texture") {
       // Required emissions were checked above; a stale emission no area light
@@ -513,7 +538,7 @@ export async function collectAndExportGame(
       const payload = params.payloadByGuid?.(guid);
       const textureSize = texturePixelSizeFromPayload(payload);
       const font = asset.type === "Font" ? normalizeFontPayload(payload, asset.name) : null;
-      const sha256 = params.sha256ByGuid?.(guid);
+      const sha256 = storedBytes ? params.sha256ByGuid?.(guid) : undefined;
       exportAssets.push({
         guid,
         assetPath: asset.path,
@@ -799,7 +824,8 @@ export async function collectAndExportGame(
     try {
       saveGame = {
         projectId: params.projectId,
-        definition: requireSaveGameDefinition(params.payloadByGuid?.(params.saveGameSettings.definitionGuid), typeSchemas),
+        // The game reads Enum values by member name.
+        definition: runtimeSaveGameDefinition(requireSaveGameDefinition(params.payloadByGuid?.(params.saveGameSettings.definitionGuid), typeSchemas), typeSchemas),
         defaultSlot: params.saveGameSettings.defaultSlot,
         defaultProfile: params.saveGameSettings.defaultProfile,
         preview: params.previewBuild === true,

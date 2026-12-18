@@ -1,5 +1,7 @@
 import type { SessionBoundaryRequest, SessionBoundaryResult, SessionPauseReason } from "@haptic/bridge";
-import { SaveGameError, SaveGameService, type SaveGameServiceOptions, type SerializedScene } from "@haptic/core";
+import { enumValuesFromSaved, enumValuesToSaved } from "./save-game-enum-values";
+import type { TypeSchemas } from "@haptic/scripting";
+import { SaveGameError, SaveGameService, type SaveGameField, type SaveGameServiceOptions, type SaveGameValue, type SerializedScene } from "@haptic/core";
 import {
   Actor,
   type ActorComponent,
@@ -30,6 +32,8 @@ interface SessionBoundariesHost {
   playScene(): SerializedScene | undefined;
   playSceneGuid(): string;
   sceneLibrary(): ReadonlyMap<string, SerializedScene>;
+  /** Project Enums with their member ids, which saved Enum values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
+  savedValueSchemas(): Pick<TypeSchemas, "enums" | "structs">;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
   streams(): Pick<SceneStreams, "isStreamActor">;
   blocks(): Pick<SimulationBlocks, "active">;
@@ -163,11 +167,21 @@ export class SessionBoundaries {
       copyTruePose: (actor, out) => this.host.physicsInterpolation().copyTruePose(actor, out),
       reportError: (error) => { this.host.reportError(error); },
       reportWarning: (code, message) => { this.host.reportWarning(code, message); },
+      savedValueSchemas: () => this.host.savedValueSchemas(),
     });
     this.saveGameWorld = state;
     for (const actor of world.getActors()) state.register(actor, this.savedActors.has(actor));
     const service = new SaveGameService({
       ...options,
+      // Save Data's Enum values are member ids in the file, names in the game.
+      fieldValues: {
+        save: (field, value) => enumValuesToSaved(saveFieldSlot(field), value, this.host.savedValueSchemas()) as SaveGameValue,
+        load: (field, value) => {
+          const loaded = enumValuesFromSaved(saveFieldSlot(field), value, this.host.savedValueSchemas());
+          return loaded.missing === null ? loaded.value as SaveGameValue : undefined;
+        },
+      },
+      onValuesNotRestored: (message) => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${message}`),
       atBoundary: async (operation) => {
         // Promise scheduling enters after the entire synchronous tick, including
         // World's deferred spawn/destroy flush, even when called by a Tick graph.
@@ -292,4 +306,12 @@ export class SessionBoundaries {
       }
     }
   }
+}
+
+/** A Save Game field's value type as a typed slot (`enumValuesToSaved`). */
+function saveFieldSlot(field: SaveGameField) {
+  return {
+    typeId: field.type, typeClassId: field.enumId ?? field.structId, container: field.container,
+    keyTypeId: field.keyType, keyTypeClassId: field.keyEnumId ?? field.keyStructId,
+  };
 }

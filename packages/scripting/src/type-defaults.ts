@@ -4,6 +4,7 @@ import { pinTypeForMember, pinTypeForVariable } from "./member-pin-type";
 import { ENGINE_ENUMS, ENGINE_STRUCTS, rangeKindForStruct } from "./engine-types";
 import { normalizeRange } from "@haptic/core";
 import type { EnumMember, StructField } from "./type-assets";
+import { enumMemberId } from "./enum-member-values";
 import type { DataFieldSnapshot } from "@haptic/core";
 import { defaultFieldSnapshot, projectStoredDataDefault } from "./data-default-projection";
 
@@ -43,9 +44,9 @@ export function knownGuidsFromSchemas(schemas: TypeSchemas): Set<string> {
 }
 
 /**
- * The first member of an enum, project or engine. An enum value is never
- * empty: an unset or empty value stands for this member. "" only when the
- * enum is unknown or has no members.
+ * The first member of an enum, project or engine, as a value: its id (`enumMemberId`; the name for an engine enum
+ * and in the runtime's id-less schemas). An enum value is never empty: an unset or empty value stands for this
+ * member. "" only when the enum is unknown or has no members.
  */
 export function firstEnumMember(
   guid: string | undefined,
@@ -53,7 +54,8 @@ export function firstEnumMember(
 ): string {
   if (!guid) return "";
   const schema = enums?.[guid] ?? ENGINE_ENUMS.find((entry) => entry.id === guid);
-  return schema?.members.find((member) => member.name.trim())?.name ?? "";
+  const first = schema?.members.find((member) => member.name.trim());
+  return first ? enumMemberId(first) : "";
 }
 
 /** An enum value, or the enum's first member when it is unset or empty. */

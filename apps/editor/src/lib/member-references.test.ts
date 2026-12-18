@@ -254,9 +254,9 @@ describe("countMemberReferences for other kinds", () => {
     ["an unwired field of that Structure", { kind: "structField", structGuid: "s1", fieldName: "Speed" }, [structUser], 0],
     ["a typed Set Members field", { kind: "structField", structGuid: "s1", fieldName: "Mana" }, [structUser], 1],
     ["a wired Set Members field", { kind: "structField", structGuid: "s1", fieldName: "Stamina" }, [structUser], 1],
-    ["an Enum value on Make Enum", { kind: "enumMember", enumGuid: "e1", memberName: "Red" }, [enumUser], 1],
-    ["a wired Switch case", { kind: "enumMember", enumGuid: "e1", memberName: "Green" }, [enumUser], 1],
-    ["a pin default and a variable default", { kind: "enumMember", enumGuid: "e1", memberName: "Blue" }, [enumUser], 2],
+    ["an Enum value on Make Enum", { kind: "enumMember", enumGuid: "e1", memberId: "Red" }, [enumUser], 1],
+    ["a wired Switch case", { kind: "enumMember", enumGuid: "e1", memberId: "Green" }, [enumUser], 1],
+    ["a pin default and a variable default", { kind: "enumMember", enumGuid: "e1", memberId: "Blue" }, [enumUser], 2],
     ["Interface Calls and implementations", { kind: "interfaceMethod", interfaceGuid: "i1", methodId: "m-interact" }, [interfaceUser], 2],
     ["a key in node, decorator and service fields of trees on that Blackboard", { kind: "blackboardKey", blackboardGuid: "bb1", keyName: "Target" }, [tree, otherTree], 3],
     ["an Animation Graph variable in its Animation Object, state and rule graphs", { kind: "animVariable", variableId: "speed" }, [animGraph], 3],
@@ -301,10 +301,10 @@ describe("countMemberReferences for stored values and component lookups", () => 
   };
 
   it.each<[string, MemberReferenceTarget, MemberReferenceDocument[], Array<[string, number]>]>([
-    ["placed actors' Enum values, single and in an Array", { kind: "enumMember", enumGuid: "e1", memberName: "Fast" }, [level], [["Level", 2]]],
+    ["placed actors' Enum values, single and in an Array", { kind: "enumMember", enumGuid: "e1", memberId: "Fast" }, [level], [["Level", 2]]],
     ["a placed actor's Structure value that sets the field", { kind: "structField", structGuid: "s1", fieldName: "Rate" }, [level], [["Level", 1]]],
-    ["field, key and Data Tree values of the Enum", { kind: "enumMember", enumGuid: "e1", memberName: "Fast" }, [data], [["Data", 3]]],
-    ["a pin default typed from the node catalog when no pin list is saved", { kind: "enumMember", enumGuid: "e1", memberName: "Fast" }, [probe], [["Probe", 1]]],
+    ["field, key and Data Tree values of the Enum", { kind: "enumMember", enumGuid: "e1", memberId: "Fast" }, [data], [["Data", 3]]],
+    ["a pin default typed from the node catalog when no pin list is saved", { kind: "enumMember", enumGuid: "e1", memberId: "Fast" }, [probe], [["Probe", 1]]],
   ])("counts %s", (_label, target, docs, expected) => {
     expect(countMemberReferences([target], docs, options).byAsset.map((entry) => [entry.assetName, entry.count])).toEqual(expected);
   });
@@ -351,7 +351,7 @@ describe("countMemberReferences for values nested in Structures", () => {
     classVariables: (classId: string) => classId === "Hero" ? [{ name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
   };
   const variable = (slot: Record<string, unknown>) => doc("Hero", { members: [{ id: "v", kind: "variable", name: "V", ...slot }], nodes: [], edges: [] });
-  const B = { kind: "enumMember", enumGuid: "mode", memberName: "B" } as const;
+  const B = { kind: "enumMember", enumGuid: "mode", memberId: "B" } as const;
 
   it.each<[string, MemberReferenceTarget, MemberReferenceDocument, number]>([
     ["an Array of Structures in a Class variable's default", B,
@@ -398,7 +398,7 @@ describe("rewriteEnumMemberValues", () => {
     structFields: (guid: string) => fields[guid],
     classVariables: (classId: string) => classId === "Hero" ? [{ name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
   };
-  const B = { kind: "enumMember", enumGuid: "mode", memberName: "B" } as const;
+  const B = { kind: "enumMember", enumGuid: "mode", memberId: "B" } as const;
   const variable = (slot: Record<string, unknown>) => ({ members: [{ id: "v", kind: "variable", name: "V", ...slot }], nodes: [], edges: [] });
   const rewrite = (content: unknown, replacement = "A") =>
     rewriteEnumMemberValues(B, replacement, [doc("User", content)], options).map(({ assetName, content: next, count, keptMapKeys }) => ({ assetName, next, count, keptMapKeys }));
@@ -461,6 +461,35 @@ describe("rewriteEnumMemberValues", () => {
         fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "C" } }],
       },
     });
+  });
+
+  it("delete an Enum member: resets Timeline keys, Behaviour Tree values and Save Game defaults by id, which the name rewrite missed", () => {
+    const blackboard = { assetGuid: "board", assetName: "Board", isThisAsset: false, content: { keys: [{ name: "Mode", type: { kind: "enumRef", guid: "mode" }, defaultValue: "B" }] } };
+    const scene = {
+      actors: [{ id: "a", classId: "Racer", properties: {}, variables: { "v-mode": "B" }, components: [] }],
+      timelineClips: [{
+        id: "clip", name: "Clip",
+        objects: [{ id: "o", actorId: "a", tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k1", Time: 0, Value: "B" }, { id: "k2", Time: 1, Value: "C" }] }] }],
+        eventTracks: [{ id: "ev", name: "On Shift", inputs: [{ name: "To", typeId: "enum", typeClassId: "mode", direction: "in" }], keys: [{ id: "ek", time: 0, values: { To: "B" } }] }],
+      }],
+    };
+    const tree = { blackboardGuid: "board", nodes: [{ id: "set", classId: "bt.task.setBlackboard", properties: { key: "Mode", value: "B" }, decorators: [], services: [] }] };
+    const saveGame = { id: "progress", schemaVersion: 1, fields: [{ id: "f", name: "Pace", type: "enum", enumId: "mode", defaultValue: "B" }] };
+    const racer = (classId: string) => classId === "Racer" ? [{ id: "v-mode", name: "Mode", typeId: "enum", typeClassId: "mode" }] : undefined;
+    // A Timeline Clip asset keys its Racer proxy's Mode.
+    const cutscene = { id: "cut", name: "Cut", proxies: [{ id: "p", name: "Racer", represents: "actor", classId: "Racer",
+      tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "B" }] }] }], eventTracks: [] };
+    const results = rewriteEnumMemberValues(B, "A",
+      [doc("Level", scene), doc("Brain", tree), doc("Progress", saveGame), blackboard, doc("Cutscene", cutscene)], { ...options, classVariables: racer });
+    const by = Object.fromEntries(results.map((entry) => [entry.assetName, entry.content]));
+    const level = by.Level as typeof scene;
+    expect(level.actors[0]).toMatchObject({ variables: { "v-mode": "A" } });
+    expect(level.timelineClips[0]!.objects[0]!.tracks[0]!.keys.map((key) => key.Value)).toEqual(["A", "C"]);
+    expect(level.timelineClips[0]!.eventTracks[0]!.keys[0]!.values).toEqual({ To: "A" });
+    expect((by.Brain as typeof tree).nodes[0]!.properties).toEqual({ key: "Mode", value: "A" });
+    expect((by.Progress as typeof saveGame).fields[0]!.defaultValue).toBe("A");
+    expect((by.Board as typeof blackboard.content).keys[0]!.defaultValue).toBe("A");
+    expect((by.Cutscene as typeof cutscene).proxies[0]!.tracks[0]!.keys[0]!.Value).toBe("A");
   });
 
   it("counts exactly what countMemberReferences counts", () => {

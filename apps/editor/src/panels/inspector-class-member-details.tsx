@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { EnumMemberChoices } from "../lib/graph-inspector";
 import {
   carriesLoadingPolicy,
   normalizeClassMemberCategory,
@@ -101,7 +102,7 @@ function ClassMemberRows({
     path?: string;
   }>;
   schemas: ReturnType<typeof typeSchemasFromGraphAssets>;
-  enumMembers: Record<string, string[]>;
+  enumMembers: EnumMemberChoices;
   /** This document's class id, so renames and signature edits reach only its own Calls. */
   classId?: string;
   /** Whether Spawn Actor or Create Object can make this Class, so its variables offer Expose On Spawn. */

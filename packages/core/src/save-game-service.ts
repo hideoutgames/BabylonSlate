@@ -166,7 +166,8 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
       const existing = await this.readSlot(address);
       if (!existing.latest) throw new SaveGameError("missing", "No save exists in this slot.");
       const migrated = await this.migrate(existing.latest.body);
-      const data = this.restoreFields(migrated.fields);
+      const problems: string[] = [];
+      const data = this.restoreFields(migrated.fields, problems);
       let staged: unknown;
       try { staged = this.options.stageState ? await this.options.stageState(migrated.state, data as TData) : migrated.state; }
       catch (error) { throw error instanceof SaveGameError ? error : new SaveGameError("corrupt", "Saved gameplay state could not be staged."); }
@@ -176,6 +177,9 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
         catch (error) { throw error instanceof SaveGameError ? error : new SaveGameError("apply-failed", "Saved gameplay state could not be applied."); }
         this.replaceData(data);
         // Notification failures must not report an already applied load as failed.
+        if (problems.length > 0) {
+          try { this.options.onValuesNotRestored?.(problems.join(" ")); } catch { /* Reporting is the host's. */ }
+        }
         try { this.options.onGameLoaded?.(info, this.data); } catch { /* Game callback errors are owned by the script host. */ }
       });
       return info;
@@ -284,12 +288,25 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
 
   private captureFields(): Record<string, SaveGameValue> {
     const record = this.data as Record<string, unknown>;
-    return Object.fromEntries(this.definition.fields.map((field) => [field.id, validateSaveGameFieldValue(field, record[field.name])]));
+    const saved = this.options.fieldValues;
+    return Object.fromEntries(this.definition.fields.map((field) => {
+      const value = validateSaveGameFieldValue(field, record[field.name]);
+      return [field.id, saved ? saved.save(field, value) : value];
+    }));
   }
 
-  private restoreFields(fields: Record<string, SaveGameValue>): Record<string, SaveGameValue> {
+  /** The game's field values from saved ones; `problems` names each field whose saved value took the default. */
+  private restoreFields(fields: Record<string, SaveGameValue>, problems: string[] = []): Record<string, SaveGameValue> {
     return Object.fromEntries(this.definition.fields.map((field) => {
-      try { return [field.name, validateSaveGameFieldValue(field, Object.hasOwn(fields, field.id) ? fields[field.id] : field.defaultValue)]; }
+      let value = Object.hasOwn(fields, field.id) ? fields[field.id]! : field.defaultValue;
+      if (Object.hasOwn(fields, field.id) && this.options.fieldValues) {
+        const loaded = this.options.fieldValues.load(field, value);
+        if (loaded === undefined) {
+          problems.push(`Saved field “${field.name}” names an Enum member that no longer exists; it uses the default.`);
+          value = field.defaultValue;
+        } else value = loaded;
+      }
+      try { return [field.name, validateSaveGameFieldValue(field, value)]; }
       catch { throw new SaveGameError("incompatible", `Saved field “${field.name}” needs a schema migration to ${describeSaveGameFieldType(field)}.`); }
     }));
   }
