@@ -14,6 +14,9 @@ const setSelf = (id: string, name: string, typeId: string, extra: Record<string,
 const JUMP = { Name: "Jump", Asset: "jump" };
 const MOVE = { Name: "Move", Asset: "move" };
 const THROTTLE = { Name: "Throttle", Asset: "throttle" };
+const WALK = { Name: "Walk", Asset: "walk" };
+const SPRINT = { Name: "Sprint", Asset: "sprint" };
+const AIM = { Name: "Aim", Asset: "aim" };
 const inputAssets = [
   { guid: "jump", name: "Jump", type: "InputAction", valueType: "button", bindings: [{ id: "space", device: "key", code: "Space" }] },
   { guid: "move", name: "Move", type: "InputAxis", valueType: "2d", bindings: [
@@ -23,6 +26,14 @@ const inputAssets = [
   { guid: "throttle", name: "Throttle", type: "InputAxis", valueType: "1d", bindings: [
     { id: "up", device: "key", code: "ArrowUp", digitalValue: 1 },
     { id: "down", device: "key", code: "ArrowDown", digitalValue: -0.5 },
+  ] },
+  { guid: "walk", name: "Walk", type: "InputAction", valueType: "button", bindings: [{ id: "e", device: "key", code: "KeyE" }] },
+  { guid: "sprint", name: "Sprint", type: "InputAction", valueType: "button", bindings: [
+    { id: "shift-e", device: "key", code: "KeyE", modifiers: { shift: true } },
+  ] },
+  { guid: "aim", name: "Aim", type: "InputAxis", valueType: "2d", bindings: [
+    { id: "x", device: "gamepadAxis", code: "0:0", component: "x", deadZone: 0.15 },
+    { id: "y", device: "gamepadAxis", code: "0:1", component: "y", deadZone: 0.15, invert: true },
   ] },
 ] as unknown as InputAssetDefinition[];
 
@@ -44,16 +55,16 @@ async function play(graph: LogicGraph, variables: unknown[]) {
   return { runtime, player, send, tick, v: (name: string) => player.getVariable(name) };
 }
 
-/** Event Input Action keeps Event Held (true from Started, false from Released); Event Tick, after it, polls Polled Held. */
-function heldGraph(): LogicGraph {
+/** Event Input Action on `input` keeps Event Held (true from Started, false from Released); Event Tick, after it, polls Polled Held. */
+function heldGraph(input: { Name: string; Asset: string } = JUMP): LogicGraph {
   return {
     id: "event-graph", kind: "event",
     nodes: [
-      n("action", "input.actionEvent", { "default:binding": { Input: JUMP } }),
+      n("action", "input.actionEvent", { "default:binding": { Input: input } }),
       setSelf("on", "EventHeld", "bool", { "default:value": true }),
       setSelf("off", "EventHeld", "bool", { "default:value": false }),
       n("tick", "flow.event.tick"),
-      n("poll", "input.isActionHeld", { "default:input": JUMP }),
+      n("poll", "input.isActionHeld", { "default:input": input }),
       setSelf("polled", "PolledHeld", "bool"),
       n("poll-custom", "flow.event.custom", { name: "Poll" }),
       setSelf("polled-custom", "CustomHeld", "bool"),
@@ -98,6 +109,33 @@ describe("Is Input Action Held", () => {
       expect(polled).toEqual([false, true, true, false, false, false]);
     } finally {
       run.runtime.stop();
+    }
+  });
+
+  it("follows the modifier rule as the event does: W alone yields to Shift+W while Shift is held", async () => {
+    // One session per action, given the same keys: Walk on E, Sprint on Shift+E.
+    const walk = await play(heldGraph(WALK), HELD_VARIABLES);
+    const sprint = await play(heldGraph(SPRINT), HELD_VARIABLES);
+    const rows: unknown[] = [];
+    const step = (...events: Array<Record<string, unknown>>) => {
+      for (const run of [walk, sprint]) {
+        if (events.length) run.send(...events);
+        run.tick();
+      }
+      rows.push([walk.v("EventHeld"), walk.v("PolledHeld"), sprint.v("EventHeld"), sprint.v("PolledHeld")]);
+    };
+    try {
+      step({ kind: "key", code: "KeyE", phase: "down" });
+      step({ kind: "key", code: "ShiftLeft", phase: "down" });
+      step({ kind: "key", code: "ShiftLeft", phase: "up" });
+      expect(rows).toEqual([
+        [true, true, false, false],
+        [false, false, true, true],
+        [true, true, false, false],
+      ]);
+    } finally {
+      walk.runtime.stop();
+      sprint.runtime.stop();
     }
   });
 
@@ -182,9 +220,44 @@ describe("Get Input Axis Value", () => {
       step({ kind: "key", code: "KeyD", phase: "up" }, { kind: "key", code: "KeyW", phase: "up" }, { kind: "key", code: "ArrowDown", phase: "up" });
       expect(rows).toEqual([
         [{ x: 1, y: 0 }, { x: 1, y: 0 }, -0.5, -0.5],
-        [{ x: 1, y: 1 }, { x: 1, y: 1 }, -0.5, -0.5],
+        // W+D is clamped to length 1.
+        [{ x: 1 / Math.SQRT2, y: 1 / Math.SQRT2 }, { x: 1 / Math.SQRT2, y: 1 / Math.SQRT2 }, -0.5, -0.5],
         [{ x: 0, y: 0 }, { x: 0, y: 0 }, 0, 0],
       ]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+});
+
+describe("Get Input Axis Value and a stick's dead zone", () => {
+  it("reads a stick's 2D value with the dead zone on its length, as Event Input Axis delivers it", async () => {
+    const graph: LogicGraph = {
+      id: "event-graph", kind: "event",
+      nodes: [
+        n("aim", "input.axisEvent", { "default:binding": { Input: AIM }, valueType: "2d" }),
+        setSelf("aim-held", "EventAim", "vec2"),
+        n("tick", "flow.event.tick"),
+        n("poll", "input.getAxisValue", { "default:input": AIM, valueType: "2d" }),
+        setSelf("polled", "PolledAim", "vec2"),
+      ],
+      edges: [
+        wire("aim", "held", "aim-held", "execIn"), wire("aim", "value", "aim-held", "value"),
+        wire("tick", "execOut", "polled", "execIn"), wire("poll", "value", "polled", "value"),
+      ],
+    };
+    const run = await play(graph, [
+      { name: "EventAim", type: "vec2", defaultValue: { x: 9, y: 9 } },
+      { name: "PolledAim", type: "vec2", defaultValue: { x: 9, y: 9 } },
+    ]);
+    try {
+      // Each axis is inside the 0.15 dead zone, but the stick's length (0.198) is not.
+      run.send({ kind: "gamepad", gamepadIndex: 0, buttons: [], axes: [0.14, -0.14] });
+      run.tick();
+      for (const value of [run.v("EventAim"), run.v("PolledAim")] as Array<{ x: number; y: number }>) {
+        expect(value.x).toBeCloseTo(0.0399, 4);
+        expect(value.y).toBeCloseTo(0.0399, 4);
+      }
     } finally {
       run.runtime.stop();
     }

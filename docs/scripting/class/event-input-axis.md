@@ -19,7 +19,7 @@ Runs when a chosen Input Axis moves away from zero, stays active or returns to z
 | Started | Exec | Runs once when the axis moves away from zero. |
 | Held | Exec | Runs every tick while the axis is not zero, including the tick it starts. |
 | Released | Exec | Runs once when the axis returns to zero. Connect it to stop movement. |
-| Value | Float | Current axis value. Several bindings of one axis add together and are clamped to -1 to 1. |
+| Value | Float | Current axis value. Several bindings of one axis add together; a 1D axis is clamped to -1 to 1 and a 2D axis to a length of 1 ([How controls combine](../../input/index.md#how-controls-combine)). |
 | Held Seconds | Float | Seconds the axis has been away from zero. Zero on the first tick and while the axis is at zero. |
 | Last Held Seconds | Float | Length in seconds of the most recent hold that ended. |
 
