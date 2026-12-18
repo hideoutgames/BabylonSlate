@@ -230,7 +230,7 @@ describe("Graph panel", () => {
     fireEvent.click(offered);
     await waitFor(() =>
       expect(openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")?.data)
-        .toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" }),
+        .toMatchObject({ eventType: "flow.event.beginPlay" }),
     );
     expect(change).toHaveBeenCalledTimes(1);
     const callId = openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")!.id;
@@ -305,7 +305,7 @@ describe("Graph panel", () => {
     expect(press()).toBe(false);
     await waitFor(() =>
       expect(openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")?.data)
-        .toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" }),
+        .toMatchObject({ eventType: "flow.event.beginPlay" }),
     );
     expect(change).toHaveBeenCalledTimes(1);
     const callId = openContent<SerializedGraph>(childId).nodes.find((node) => node.type === "flow.event.callParent")!.id;

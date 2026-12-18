@@ -254,6 +254,11 @@ export async function clearDeletedAssetReferences(
 
   const failed: Array<{ path: string; error: unknown }> = [];
   const assets = registry.list();
+  // The deleted Classes are still listed: each one's own parent is where its children go.
+  const deletedParents = new Map(assets.flatMap((asset) =>
+    deletedGuids.has(asset.header.guid) && isClassAssetType(asset.header.type)
+      ? [[classIdFromClassAsset(asset), asset.header.parentClass ?? null] as const]
+      : []));
   // The walk replaces any string equal to a deleted guid, wherever a document keeps it, so the
   // typed dependency metadata in the headers cannot say which documents are unaffected: every
   // writable document is still read. The stored payloads of the next few are requested while one
@@ -311,7 +316,7 @@ export async function clearDeletedAssetReferences(
     // until another Parent is chosen, rather than quietly running as an Object.
     const isClass = isClassAssetType(asset.header.type) && asset.header.type !== CODE_ASSET_TYPE;
     const nextParent = isClass
-      ? fallbackParentClass(asset.header.parentClass, deletedClassNames)
+      ? fallbackParentClass(asset.header.parentClass, deletedClassNames, (id) => deletedParents.get(id))
       : undefined;
     const parentChanged =
       nextParent !== undefined &&

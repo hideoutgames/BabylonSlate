@@ -16,6 +16,7 @@ import { humanizePropertyLabel, walkAncestry } from "@haptic/editor-kit";
 import { engineScriptApiFor, isTimelineAnimatableComponentProperty } from "@haptic/object-model";
 import { defaultComponentAuthoringProperties } from "@haptic/runtime/component-authoring";
 import { componentTypeLabel } from "../panels/add-component-catalog";
+import { componentPropertyRows, type ComponentPropertyContext } from "./component-property-rows";
 
 /**
  * What Add Track offers for one actor: its transform and visibility, its
@@ -28,6 +29,8 @@ export type TimelineTrackTarget = TimelinePropertyTrack["target"];
 export interface TimelinePropertyEntry {
   target: TimelineTrackTarget;
   valueType: TimelineValueType;
+  /** The type Add Track names: `enum` for a text property the Inspector edits as a choice list, else `valueType`. */
+  displayType: string;
   label: string;
 }
 
@@ -54,10 +57,10 @@ export function timelineTargetKey(target: TimelineTrackTarget): string {
 }
 
 const ACTOR_ENTRIES: readonly TimelinePropertyEntry[] = [
-  { target: { kind: "transform", property: "location" }, valueType: "vec3", label: "Location" },
-  { target: { kind: "transform", property: "rotation" }, valueType: "rotator", label: "Rotation" },
-  { target: { kind: "transform", property: "scale" }, valueType: "vec3", label: "Scale" },
-  { target: { kind: "visible", property: "visible" }, valueType: "bool", label: "Visible" },
+  { target: { kind: "transform", property: "location" }, valueType: "vec3", displayType: "vec3", label: "Location" },
+  { target: { kind: "transform", property: "rotation" }, valueType: "rotator", displayType: "rotator", label: "Rotation" },
+  { target: { kind: "transform", property: "scale" }, valueType: "vec3", displayType: "vec3", label: "Scale" },
+  { target: { kind: "visible", property: "visible" }, valueType: "bool", displayType: "bool", label: "Visible" },
 ];
 
 function classVariables(classId: string, context: TimelinePropertyContext) {
@@ -82,6 +85,19 @@ export function timelineComponentLabel(component: Pick<SerializedComponent, "cla
   return component.name?.trim() || componentTypeLabel(component.classId);
 }
 
+/** Only what the row builders need to tell a choice list apart; no asset or layer names. */
+const CHOICE_ROWS_CONTEXT: ComponentPropertyContext = {
+  sortingLayers: [], collisionLayers: [], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {},
+};
+
+/** The component's properties its Inspector rows edit as a choice list (an enum row whose id ends with the key). */
+function inspectorChoiceProperties(actorId: string, component: SerializedComponent): Set<string> {
+  const prefix = `${actorId}-${component.id}-`;
+  return new Set(componentPropertyRows(actorId, component, () => {}, CHOICE_ROWS_CONTEXT)
+    .filter((row) => row.kind === "enum" && row.id.startsWith(prefix))
+    .map((row) => row.id.slice(prefix.length)));
+}
+
 export function timelinePropertyGroups(actor: SerializedActor, context: TimelinePropertyContext): TimelinePropertyGroup[] {
   const groups: TimelinePropertyGroup[] = [{ id: "actor", kind: "actor", label: "Actor", entries: [...ACTOR_ENTRIES] }];
   const variables = classVariables(actor.classId, context);
@@ -93,18 +109,24 @@ export function timelinePropertyGroups(actor: SerializedActor, context: Timeline
       entries: variables.map((variable) => ({
         target: { kind: "variable", property: variable.name },
         valueType: variable.valueType,
+        displayType: variable.valueType,
         label: humanizePropertyLabel(variable.name),
       })),
     });
   }
   for (const component of actor.components) {
+    const choices = inspectorChoiceProperties(actor.id, component);
     const entries = (engineScriptApiFor(component.classId)?.variables ?? [])
       .filter((variable) => isTimelineAnimatableComponentProperty(component.classId, variable))
-      .map((variable): TimelinePropertyEntry => ({
-        target: { kind: "component", componentId: component.id, property: variable.propertyKey },
-        valueType: timelineValueTypeFor(variable.typeId)!,
-        label: variable.name,
-      }));
+      .map((variable): TimelinePropertyEntry => {
+        const valueType = timelineValueTypeFor(variable.typeId)!;
+        return {
+          target: { kind: "component", componentId: component.id, property: variable.propertyKey },
+          valueType,
+          displayType: valueType === "string" && choices.has(variable.propertyKey) ? "enum" : valueType,
+          label: variable.name,
+        };
+      });
     if (entries.length === 0) continue;
     groups.push({
       id: `component:${component.id}`,

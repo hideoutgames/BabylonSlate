@@ -353,7 +353,7 @@ it("copies an entry's stack under it", () => {
 it("wraps a row's message instead of cutting off its cause, and copies its details with location and stack", async () => {
   const writeText = vi.fn(async () => undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-  const message = 'Scene Layer "HUD_Main" could not be created: Class "Hero" does not compile. Function "Trigger Appear" is not declared.';
+  const message = 'Scene Layer "HUD_Main" could not be created: Class "Hero" does not compile. Hero no longer has the function Trigger Appear.';
   renderReport([entry({ assetGuid: HERO.path, nodeId: "print", message, stack: "Error: boom\n    at begin (hero.js:3:1)" })], sources());
   await screen.findByText("Hero");
   const row = within(expand("Hero")).getByTestId("session-report-row");

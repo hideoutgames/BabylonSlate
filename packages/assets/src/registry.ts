@@ -792,9 +792,12 @@ export class AssetRegistry {
   ): Promise<IndexedAsset> {
     options.signal?.throwIfAborted();
     const source = this.byGuid.get(guid);
-    const duplicate = await this.withCreationWrite(() => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal));
-    // The copy's references to its source (a Class's variable of its own type) name the copy, as a folder copy's do.
-    const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }]) : [duplicate];
+    // First the copy is written with new member ids for a Class (`renewClassMemberIds`: its own calls follow them);
+    // then its references to its source asset (a variable of its own type) are pointed at the copy, as a folder
+    // copy's are, with the same member id map so nothing names an original member.
+    const memberIds = new Map<string, string>();
+    const duplicate = await this.withCreationWrite(() => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
+    const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
     await alignCreatedTextures(this.host, [copy!]);
     return copy!;
   }

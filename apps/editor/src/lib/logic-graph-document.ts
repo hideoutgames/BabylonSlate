@@ -102,7 +102,7 @@ export function replaceSerializedGraphInDocument(
 type FunctionLibraryPaletteEntry = {
   classId: string;
   parentClass?: string | null;
-  functions: Array<{ name: string; pins?: GraphClassMemberPin[]; pure?: boolean }>;
+  functions: Array<{ id?: string; name: string; pins?: GraphClassMemberPin[]; pure?: boolean }>;
 };
 
 function functionsFromMembers(
@@ -111,6 +111,7 @@ function functionsFromMembers(
   return (members ?? [])
     .filter((member) => member.kind === "function" && member.name)
     .map((member) => ({
+      id: member.id,
       name: member.name,
       pins: member.pins ?? [],
       ...(member.pure === true ? { pure: true } : {}),
@@ -127,7 +128,9 @@ function functionsFromHeaderPayload(
     if (!entry || typeof entry !== "object") continue;
     const name = (entry as { name?: unknown }).name;
     if (typeof name !== "string" || !name) continue;
+    const id = (entry as { id?: unknown }).id;
     functions.push({
+      ...(typeof id === "string" && id ? { id } : {}),
       name,
       pins: normalizeHeaderPins((entry as { pins?: unknown }).pins),
       ...((entry as { pure?: unknown }).pure === true ? { pure: true } : {}),

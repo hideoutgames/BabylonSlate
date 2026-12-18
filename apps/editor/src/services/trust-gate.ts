@@ -1,5 +1,6 @@
 import type { TrustGateKind } from "@haptic/core";
 import type { ScriptBundleEntry } from "@haptic/bridge";
+import type { HostPlatform } from "@haptic/vfs";
 
 /**
  * Trust-gated nodes of one kind and display name (`Execute Script`, `Open URL`, an Extension
@@ -68,4 +69,16 @@ export function untrustedNodesMessage(findings: readonly TrustGateFinding[]): st
   const found = findings.map((finding) => `the ${trustGateNodeLabel(finding)} in ${listed(finding.assets)}`).join("; ");
   return `This project is not trusted on this computer, so ${found} cannot run. `
     + "Choose Trust Project, or turn on Trust This Project in Project Settings > General, if you trust this project.";
+}
+
+/**
+ * What trusted project code can reach, in plain words: it runs in the editor's own page with the editor's access
+ * (`docs/projects/extensions.md#what-trusted-code-can-reach`).
+ */
+export function trustedCodeAccess(platform: HostPlatform): string {
+  if (platform === "electron") {
+    return "with the editor's own access: it could read your saved Git host sign-ins and account session, reach the internet, and change your other projects and Engine Extensions.";
+  }
+  if (platform === "web") return "with the editor's own access: it could read and change every project the editor stores in this browser.";
+  return "with the editor's own access.";
 }

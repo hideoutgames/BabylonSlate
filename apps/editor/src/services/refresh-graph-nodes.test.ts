@@ -110,10 +110,10 @@ describe("Calls follow the function or Custom Event they name in another Class",
   // The library function now: Overflow is gone and Clamped is new.
   const LIVE_PINS = [...EXEC, SCORE, RESULT, { name: "Clamped", typeId: "bool", direction: "out" as const }];
 
-  const library = (fn: { name?: string; pins?: typeof LIVE_PINS; pure?: true } = {}): SerializedGraph => ({
+  const library = (fn: { id?: string; name?: string; pins?: typeof LIVE_PINS; pure?: true } = {}): SerializedGraph => ({
     nodes: [],
     edges: [],
-    members: [{ id: "clamp", kind: "function", name: fn.name ?? "Clamp Score", pins: fn.pins ?? LIVE_PINS, ...(fn.pure ? { pure: true } : {}) }],
+    members: [{ id: fn.id ?? "clamp", kind: "function", name: fn.name ?? "Clamp Score", pins: fn.pins ?? LIVE_PINS, ...(fn.pure ? { pure: true } : {}) }],
   });
   const parentOf = (id: string) => (id === "ScoreLib" ? "FunctionLibrary" : id === "ChildLib" ? "ScoreLib" : null);
   const libraryOptions = (graph: SerializedGraph = library()) => ({
@@ -131,6 +131,7 @@ describe("Calls follow the function or Custom Event they name in another Class",
           type: "functions.call",
           position: { x: 0, y: 0 },
           data: {
+            memberId: "clamp",
             functionName: "Clamp Score",
             classId: "ScoreLib",
             implicitSelf: true,
@@ -182,12 +183,18 @@ describe("Calls follow the function or Custom Event they name in another Class",
     expect(impure.data.__pure).toBe(false);
   });
 
+  it("follows a renamed function: the Call names it by id", () => {
+    const renamed = nodeOf(hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions(library({ name: "Clamp Points" }))), "call");
+    expect([renamed.data.functionName, renamed.data.title]).toEqual(["Clamp Points", "Clamp Points"]);
+    expect(pinIds(renamed)).toEqual(["exec", "Score", "then", "Result", "Clamped"]);
+  });
+
   it("keeps the saved signature when the function is not found", () => {
     const saved = ["exec", "Score", "then", "Result", "Overflow"];
-    // Renamed in the library.
-    const renamed = hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions(library({ name: "Clamp Points" })));
-    expect(pinIds(nodeOf(renamed, "call"))).toEqual(saved);
-    expect(renamed.edges.map((edge) => edge.id)).toEqual(["result", "overflow", "then"]);
+    // Deleted from the library, which now has another function of that name.
+    const gone = hydrateSerializedGraphForEditor(heroGraph(), registry, libraryOptions(library({ id: "another" })));
+    expect(pinIds(nodeOf(gone, "call"))).toEqual(saved);
+    expect(gone.edges.map((edge) => edge.id)).toEqual(["result", "overflow", "then"]);
     // The library is not known to this host.
     expect(pinIds(nodeOf(hydrateSerializedGraphForEditor(heroGraph(), registry, { classId: "Hero", parentOf }), "call"))).toEqual(saved);
   });
@@ -195,7 +202,7 @@ describe("Calls follow the function or Custom Event they name in another Class",
   it("reads the graph's own members for a Call of its own Class, and leaves engine Calls alone", () => {
     const ownPins = [...EXEC, SCORE, { name: "Own", typeId: "int", direction: "out" as const }];
     const own = hydrateSerializedGraphForEditor(
-      { ...heroGraph({ classId: undefined, static: undefined, pins: ownPins }), members: [{ id: "own", kind: "function", name: "Clamp Score", pins: ownPins }] },
+      { ...heroGraph({ memberId: "own", classId: undefined, static: undefined, pins: ownPins }), members: [{ id: "own", kind: "function", name: "Clamp Score", pins: ownPins }] },
       registry,
       { ...libraryOptions(), otherClassGraphs: { ScoreLib: library(), Hero: library() } },
     );
@@ -248,7 +255,7 @@ describe("Calls follow the function or Custom Event they name in another Class",
           id: "call-event",
           type: "flow.event.call",
           position: { x: 0, y: 0 },
-          data: { name: "Take Hit", classId: "Enemy", implicitSelf: false, pins: [{ name: "Amount", typeId: "int", direction: "in" }] },
+          data: { memberId: "hit", name: "Take Hit", classId: "Enemy", implicitSelf: false, pins: [{ name: "Amount", typeId: "int", direction: "in" }] },
         },
       ],
       edges: [],

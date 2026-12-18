@@ -22,14 +22,15 @@
       ],
       "properties": {
         "name": "Ghost",
-        "eventQualifier": "Inherited"
+        "eventQualifier": "Inherited",
+        "eventId": "ghost"
       }
     }
   ],
   "edges": [],
   "context": {
-    "parentEventNames": [
-      "Landed"
+    "parentEventIds": [
+      "landed"
     ]
   }
 }

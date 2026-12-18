@@ -91,8 +91,18 @@ export function playRequiredAssetErrorOf(error: unknown): PlayRequiredAssetError
 const sentence = (text: string) => /[.!?]$/.test(text) ? text : `${text}.`;
 
 /**
+ * A diagnostic's first sentence, its cause: what a report quoting it carries. The advice after it belongs where the
+ * row leads, the node, whose Compiler Results row shows the whole message.
+ */
+const causeSentence = (text: string) => {
+  const end = text.search(/[.!?] /);
+  return sentence(end === -1 ? text : text.slice(0, end + 1));
+};
+
+/**
  * Scripts of the assets a Play preparation needs do not compile. `diagnostics` are the compile errors, each at its
- * own node, with its message naming its asset: `Class "Widget" does not compile. Function "Go" is not declared.`
+ * own node, with its message naming its asset and the error's cause (`causeSentence`): `Class "Widget" does not compile.
+ * Widget no longer has the function Go.`
  * The message is the first, and how many more there are.
  */
 export class PlayScriptCompileError extends Error {
@@ -105,7 +115,7 @@ export class PlayScriptCompileError extends Error {
       const asset = registry.getByPath(ref) ?? registry.getByGuid(ref);
       return asset && !asset.placeholder ? formatPlayAsset(describePlayAsset(registry, asset.header.guid)) : `Script "${ref}"`;
     };
-    const diagnostics = errors.map((entry) => ({ ...entry, message: `${named(entry.assetGuid)} does not compile. ${sentence(entry.message)}` }));
+    const diagnostics = errors.map((entry) => ({ ...entry, message: `${named(entry.assetGuid)} does not compile. ${causeSentence(entry.message)}` }));
     const more = diagnostics.length - 1;
     super(`${diagnostics[0]!.message}${more ? ` ${more} more compile error${more === 1 ? "" : "s"}.` : ""}`);
     this.diagnostics = diagnostics;

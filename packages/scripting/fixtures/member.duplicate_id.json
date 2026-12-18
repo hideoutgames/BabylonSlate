@@ -1,0 +1,13 @@
+{
+  "id": "duplicate-id",
+  "kind": "event",
+  "nodes": [],
+  "edges": [],
+  "context": {
+    "classId": "Hero",
+    "members": [
+      { "id": "health", "name": "Health", "kind": "variable", "classId": "Hero", "typeId": "float" },
+      { "id": "health", "name": "Armor", "kind": "variable", "classId": "Hero", "typeId": "float" }
+    ]
+  }
+}

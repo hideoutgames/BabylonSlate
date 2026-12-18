@@ -124,6 +124,7 @@ function healBody(): { nodes: Node[]; edges: SerializedGraph["edges"] } {
       variableNode("get-temp", "variables.get", TEMP),
       node("call-helper", "functions.call", {
         title: "Helper",
+        memberId: "fn-helper",
         functionName: "Helper",
         classId: "Hero",
         implicitSelf: true,
@@ -131,6 +132,7 @@ function healBody(): { nodes: Node[]; edges: SerializedGraph["edges"] } {
       }),
       node("call-self", "functions.call", {
         title: "Heal",
+        memberId: "fn-heal",
         functionName: "Heal",
         classId: "Hero",
         implicitSelf: true,
@@ -138,6 +140,7 @@ function healBody(): { nodes: Node[]; edges: SerializedGraph["edges"] } {
       }),
       node("call-event", "flow.event.call", {
         title: "Call On Healed",
+        memberId: "evt-healed",
         name: "On Healed",
         classId: "Hero",
         implicitSelf: true,
@@ -791,9 +794,10 @@ describe("pasteClassMembers functions", () => {
         title: "Get Health_1",
         classId: "Hero",
       });
-      expect(body.callHelper).toMatchObject({ functionName: "Helper_1", title: "Helper_1", classId: "Hero" });
-      expect(body.callSelf).toMatchObject({ functionName: "Heal_1", title: "Heal_1" });
-      expect(body.callEvent).toMatchObject({ name: "On Healed_1", title: "Call On Healed_1" });
+      const idOf = (name: string) => result.pasted.find((entry) => entry.name === name)!.id;
+      expect(body.callHelper).toMatchObject({ memberId: idOf("Helper_1"), functionName: "Helper_1", title: "Helper_1", classId: "Hero" });
+      expect(body.callSelf).toMatchObject({ memberId: idOf("Heal_1"), functionName: "Heal_1", title: "Heal_1" });
+      expect(body.callEvent).toMatchObject({ memberId: idOf("On Healed_1"), name: "On Healed_1", title: "Call On Healed_1" });
       // Mana was not copied, and the same Class still has it with the same type.
       expect(body.setMana).toMatchObject({ variableId: "var-mana", variableName: "Mana", classId: "Hero" });
     });
@@ -825,8 +829,9 @@ describe("pasteClassMembers functions", () => {
       const heal = paste(clip, target, { idFactory: sequence("new-") });
       const body = bodyOf(heal);
       expect(body.getHealth).toMatchObject({ variableId: "t-health", variableName: "Health", classId: "Enemy" });
-      expect(body.callHelper).toMatchObject({ functionName: "Helper", classId: "Enemy" });
-      expect(body.callEvent).toMatchObject({ name: "On Healed", classId: "Enemy" });
+      // Matched once, now: each stores the target member's id.
+      expect(body.callHelper).toMatchObject({ memberId: "t-helper", functionName: "Helper", classId: "Enemy" });
+      expect(body.callEvent).toMatchObject({ memberId: "t-healed", name: "On Healed", classId: "Enemy" });
     });
 
     it("resolve to a member the target inherits, under the parent that declares it", () => {
@@ -859,8 +864,8 @@ describe("pasteClassMembers functions", () => {
       const body = bodyOf(result);
       // Wrong type, wrong signature, absent event: the original ids and names stay, so validation flags them.
       expect(body.getHealth).toMatchObject({ variableId: "var-health", variableName: "Health", classId: "Hero" });
-      expect(body.callHelper).toMatchObject({ functionName: "Helper", classId: "Hero" });
-      expect(body.callEvent).toMatchObject({ name: "On Healed", classId: "Hero" });
+      expect(body.callHelper).toMatchObject({ memberId: "fn-helper", functionName: "Helper", classId: "Hero" });
+      expect(body.callEvent).toMatchObject({ memberId: "evt-healed", name: "On Healed", classId: "Hero" });
       // Same name and type exists for Mana, so that one resolves.
       expect(body.setMana).toMatchObject({ variableId: "t-mana", classId: "Enemy" });
       expect(namesOf(result.graph, "variable")).toEqual(["Health", "Mana", "Temp"]);
@@ -969,7 +974,8 @@ describe("pasteClassMembers events", () => {
       eventOptions: { parentClass: "Base", parentOf: (id) => (id === "Base" ? "Actor" : null) },
     });
     expect(result.graph.nodes.map((entry) => entry.type)).toEqual(["flow.event.beginPlay", "flow.event.callParent"]);
-    expect(result.graph.nodes[1]!.data).toMatchObject({ eventType: "flow.event.beginPlay", parentClassId: "Base" });
+    expect(result.graph.nodes[1]!.data).toMatchObject({ eventType: "flow.event.beginPlay" });
+    expect(result.graph.nodes[1]!.data).not.toHaveProperty("parentClassId");
     expect(result.graph.edges).toEqual([
       expect.objectContaining({
         source: "new-1",
@@ -1072,11 +1078,12 @@ describe("pasteClassMembers events", () => {
       edges: [],
     };
     const hosted = paste(clip, emptyTarget(), { ancestors: [{ classId: "Base", graph: parent }] });
-    expect(hosted.graph.nodes[0]).toMatchObject({ type: "flow.event.custom", data: { name: "Parent Event", eventQualifier: "Inherited" } });
+    // The copied override names no event this parent has: the paste matches it once, by name, and stores that event's id.
+    expect(hosted.graph.nodes[0]).toMatchObject({ type: "flow.event.custom", data: { name: "Parent Event", eventQualifier: "Inherited", eventId: "p-evt" } });
     // The override calls its parent's event, like one added from the Events menu.
     expect(hosted.graph.nodes[1]).toMatchObject({
       type: "flow.event.callParent",
-      data: { eventType: "flow.event.custom", eventName: "Parent Event", parentClassId: "Base" },
+      data: { eventType: "flow.event.custom", eventName: "Parent Event", eventId: "p-evt" },
     });
     expect(hosted.graph.edges).toEqual([
       expect.objectContaining({ source: hosted.graph.nodes[0]!.id, target: hosted.graph.nodes[1]!.id }),

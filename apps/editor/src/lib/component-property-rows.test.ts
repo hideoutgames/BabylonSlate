@@ -2062,24 +2062,27 @@ describe("component row Reset defaults", () => {
   const engineClassIds: readonly string[] = ENGINE_COMPONENT_CLASS_IDS;
 
   it("gives every editable row of a freshly added engine component a Reset target equal to the value it starts with", () => {
-    const missing: string[] = [];
-    const differs: string[] = [];
-    for (const classId of engineClassIds) {
-      const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
-      for (const row of rows) {
-        if (NO_RESET_KINDS.has(row.kind) || row.disabled) continue;
-        const defaultValue = (row as { defaultValue?: unknown }).defaultValue;
-        if (defaultValue === undefined) missing.push(`${classId} ${row.label}`);
-        else if (JSON.stringify(defaultValue) !== JSON.stringify(row.value)) differs.push(`${classId} ${row.label}: ${JSON.stringify(row.value)} vs ${JSON.stringify(defaultValue)}`);
+    const missing = new Set<string>();
+    const differs = new Set<string>();
+    // Both physics worlds: some rows exist only in one (2D Sprite Collision, 3D Affects Navigation).
+    for (const physicsWorld of ["3d", "2d"] as const) {
+      for (const classId of engineClassIds) {
+        const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId, physicsWorld) }, { physicsWorld });
+        for (const row of rows) {
+          if (NO_RESET_KINDS.has(row.kind) || row.disabled) continue;
+          const defaultValue = (row as { defaultValue?: unknown }).defaultValue;
+          if (defaultValue === undefined) missing.add(`${classId} ${row.label}`);
+          else if (JSON.stringify(defaultValue) !== JSON.stringify(row.value)) differs.add(`${classId} ${row.label}: ${JSON.stringify(row.value)} vs ${JSON.stringify(defaultValue)}`);
+        }
       }
     }
     // A new 2D Button or 2D Panel starts sized to its content; Reset returns Size To Content to the engine's Off.
-    expect(differs).toEqual([
+    expect([...differs]).toEqual([
       "2DButtonComponent Size To Content: true vs false",
       "2DPanelComponent Size To Content: true vs false",
     ]);
-    // No single default: a path's points and their count, and a Landscape's Size, whose Reset would resample its terrain.
-    expect(missing).toEqual([
+    // No single default: a path's points and their count, and a Landscape's Size, whose Reset would stretch its sculpted terrain.
+    expect([...missing]).toEqual([
       "LandscapeComponent Size",
       "SplineComponent Path Point Count",
       "SplineComponent Path Point 1",

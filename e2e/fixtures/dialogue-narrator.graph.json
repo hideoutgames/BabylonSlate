@@ -62,6 +62,7 @@
         "y": 0
       },
       "data": {
+        "memberId": "ext-DialoguePlayer-event-onLine",
         "title": "Bind Event To On Line",
         "name": "On Line",
         "implicitSelf": false,
@@ -133,6 +134,7 @@
         "y": 0
       },
       "data": {
+        "memberId": "ext-DialoguePlayer-function-startDialogue",
         "functionName": "Start Dialogue",
         "classId": "DialoguePlayer",
         "implicitSelf": false,
@@ -197,6 +199,7 @@
         "y": 360
       },
       "data": {
+        "memberId": "ext-DialoguePlayer-function-advance",
         "functionName": "Advance",
         "classId": "DialoguePlayer",
         "implicitSelf": false,

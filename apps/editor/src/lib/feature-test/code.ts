@@ -410,7 +410,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       gNode("hopper", "actor.spawn", 720, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.hopper, "default:transform": transform(hopperAt) }),
       // An async Code method: the Call goes on once it settles (half a second later), its Return Value the new speed.
       gNode("boost", "functions.call", 960, 0, {
-        functionName: "Boost", classId: FEATURE_TEST_CODE_CLASSES.spinner, implicitSelf: false,
+        memberId: "code:boost", functionName: "Boost", classId: FEATURE_TEST_CODE_CLASSES.spinner, implicitSelf: false,
         pins: [{ name: "Factor", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
         "default:Factor": 2,
       }),
@@ -419,11 +419,11 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       // A Code class's Event Dispatcher, called from a graph: the method the Alarm bound runs.
       gNode("alarm", "actor.spawn", 1680, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.alarm, "default:transform": transform(alarmAt) }),
       gNode("rang", "flow.dispatcher.call", 1920, 0, {
-        title: "Call Rang", name: ALARM_RANG.name, classId: FEATURE_TEST_CODE_CLASSES.alarm, implicitSelf: false, pins: ALARM_RANG.pins, "default:Times": 3,
+        title: "Call Rang", memberId: "code:rang", name: ALARM_RANG.name, classId: FEATURE_TEST_CODE_CLASSES.alarm, implicitSelf: false, pins: ALARM_RANG.pins, "default:Times": 3,
       }),
       // A graph Class's dispatcher, which the Alarm bound from Code.
       gNode("pinged", "flow.dispatcher.call", 2160, 0, {
-        title: `Call ${FEATURE_TEST_CODE_HOST_PINGED.name}`, name: FEATURE_TEST_CODE_HOST_PINGED.name, classId: FEATURE_TEST_CODE_CLASSES.host,
+        title: `Call ${FEATURE_TEST_CODE_HOST_PINGED.name}`, memberId: FEATURE_TEST_CODE_HOST_PINGED.id, name: FEATURE_TEST_CODE_HOST_PINGED.name, classId: FEATURE_TEST_CODE_CLASSES.host,
         implicitSelf: false, pins: FEATURE_TEST_CODE_HOST_PINGED.pins, "default:Times": 2,
       }),
       // Call Interface on a Code object: its describe method answers, as a graph implementation would.
@@ -434,7 +434,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       // A Code class reaching graphs from Code; its typed method called from a graph, and its Array field read by one.
       gNode("reach", "actor.spawn", 2640, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.reach, "default:transform": transform(reachAt) }),
       gNode("remember", "functions.call", 2880, 0, {
-        functionName: "Remember", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false,
+        memberId: "code:remember", functionName: "Remember", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false,
         pins: [{ name: "Value", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
         "default:Value": 5,
       }),
