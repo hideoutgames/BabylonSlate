@@ -206,9 +206,9 @@ export function pinDefaultPreview(
   }
   if (pin.type.kind === "classRef") {
     const selectedClass = readPinDefaultValue(pin, properties);
-    if (selectedClass !== undefined) {
-      return { kind: "classRef", text: pinDefaultAsString(selectedClass) };
-    }
+    // No Class chosen, or the picker was cleared: nothing stands in for it.
+    const chosen = selectedClass === undefined ? "" : pinDefaultAsString(selectedClass).trim();
+    return chosen ? { kind: "classRef", text: chosen } : { kind: "classRef", text: "None", placeholder: true };
   }
   // A pin that reads Self while unwired names Self where an empty reference names its class.
   if (pin.selfWhenUnwired === true) return { kind: "objectRef", text: "Self", placeholder: true };
