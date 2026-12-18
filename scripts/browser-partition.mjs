@@ -60,7 +60,7 @@ export function wholeFileReason(source) {
   return null;
 }
 
-/** A `--test-list` line as Playwright 1.62 parses it (`loadTestList`). */
+/** A `--test-list` line as Playwright 1.66 parses it (`loadTestList`). */
 export function parseTestListLine(line) {
   const delimiter = line.includes("›") ? "›" : ">";
   const tokens = line

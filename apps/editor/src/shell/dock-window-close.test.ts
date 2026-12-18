@@ -5,7 +5,7 @@ import { toggleDockWindow } from "./dock-window-ops";
 import { listDockWindows, type DockWindowDefinition } from "./window-catalog";
 
 // Closing a docked window gives its space to the window that shared its sash; every other window keeps its size.
-// The patched dockview-core (`patches/dockview-core@8.5.1.patch`) does this for every close path, since all of them
+// The patched dockview-core (`patches/dockview-core@8.11.1.patch`) does this for every close path, since all of them
 // remove the empty group through dockview.
 
 type Node =
