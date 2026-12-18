@@ -1,4 +1,10 @@
-import { RENDER_EFFECTS_LIMITS, type RenderEffectsSettings } from "@haptic/core";
+import {
+  QUALITY_LEVELS,
+  RENDER_EFFECTS_LIMITS,
+  RENDER_QUALITY_PROFILES,
+  type PostProcessingEffectField,
+  type RenderEffectsSettings,
+} from "@haptic/core";
 import { Fragment, type ReactNode } from "react";
 import { ColorField, NumberField, colorToHex } from "@haptic/editor-kit";
 import { Switch } from "@haptic/ui/components/switch";
@@ -48,6 +54,13 @@ const PIPELINE_LABELS = { displaySpace: "Display Space", sceneLinear: "Scene Lin
 const TONE_MAPPING_LABELS = { none: "None", standard: "Standard", aces: "ACES", neutral: "Neutral" } as const;
 const SPATIAL_SCALE_HINT = "Multiplies Post Processing Resolution Scale, with a quarter-resolution minimum.";
 
+const QUALITY_NAMES = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" } as const;
+/** Where an effect runs: from the lowest quality level whose Post Processing allows it. */
+function allowedByQuality(field: PostProcessingEffectField): string {
+  const level = QUALITY_LEVELS.find((entry) => RENDER_QUALITY_PROFILES[entry].postprocessing[field]) ?? "ultra";
+  return `Runs where Post Processing quality allows it (${QUALITY_NAMES[level]} and above by default)`;
+}
+
 const number = (limits: Limits, step: number) => ({ kind: "number" as const, limits, step });
 const TOGGLE = { kind: "toggle" } as const;
 const L = RENDER_EFFECTS_LIMITS;
@@ -56,7 +69,7 @@ const L = RENDER_EFFECTS_LIMITS;
 const EFFECT_GROUPS: ReadonlyArray<{ legend?: string; rows: readonly EffectRowSpec[] }> = [
   { rows: [
     { path: ["ambientOcclusion", "enabled"], suffix: "ambient-occlusion", label: "Ambient Occlusion", control: TOGGLE,
-      hint: "Darkens creases and contact points between visible PBR surfaces. Runs where Post Processing quality allows it (Medium and above by default)." },
+      hint: `Darkens creases and contact points between visible PBR surfaces. ${allowedByQuality("ambientOcclusion")}.` },
     { path: ["ambientOcclusion", "radius"], suffix: "occlusion-radius", label: "Occlusion Radius", control: number(L.ambientOcclusionRadius, 0.05),
       shownWhen: ["ambientOcclusion", "enabled"], hint: "Distance searched around each surface point, in scene units." },
     { path: ["ambientOcclusion", "strength"], suffix: "occlusion-strength", label: "Occlusion Strength", control: number(L.ambientOcclusionStrength, 0.01),
@@ -68,7 +81,7 @@ const EFFECT_GROUPS: ReadonlyArray<{ legend?: string; rows: readonly EffectRowSp
     { path: ["ambientOcclusion", "samples"], suffix: "occlusion-samples", label: "Occlusion Samples", control: number(L.ambientOcclusionSamples, 1),
       shownWhen: ["ambientOcclusion", "enabled"] },
     { path: ["reflections", "enabled"], suffix: "reflections", label: "Real-Time Reflections", control: TOGGLE,
-      hint: "Reflects visible scene objects on lit metal and smooth surfaces, in PBR and CEL. Runs where Post Processing quality allows it (High and above by default)." },
+      hint: `Reflects visible scene objects on lit metal and smooth surfaces, in PBR and CEL. ${allowedByQuality("reflections")}.` },
     { path: ["reflections", "resolutionScale"], suffix: "reflection-scale", label: "Reflection Resolution Scale", control: number(L.spatialResolutionScale, 0.25),
       shownWhen: ["reflections", "enabled"] },
     { path: ["reflections", "maxSteps"], suffix: "reflection-steps", label: "Reflection Steps", control: number(L.reflectionSteps, 1), shownWhen: ["reflections", "enabled"] },
@@ -78,7 +91,7 @@ const EFFECT_GROUPS: ReadonlyArray<{ legend?: string; rows: readonly EffectRowSp
   ] },
   { legend: "Volumetric Fog", rows: [
     { path: ["volumetricLighting", "enabled"], suffix: "volumetric", label: "Scene-Wide Fog", control: TOGGLE,
-      hint: "Fog lit by directional, point and spot lights; enable light shadows for occluded beams. Runs where Post Processing quality allows it (High and above by default); Fog Volumes always render and share the controls below." },
+      hint: `Fog lit by directional, point and spot lights; enable light shadows for occluded beams. ${allowedByQuality("volumetricLighting")}; Fog Volumes always render and share the controls below.` },
     { path: ["volumetricLighting", "density"], suffix: "volumetric-density", label: "Scene-Wide Fog Density", control: number(L.volumetricDensity, 0.001),
       shownWhen: ["volumetricLighting", "enabled"], hint: "Fog thickness per scene unit at and below Fog Height. Zero removes scene-wide haze; Fog Volumes still contribute." },
     { path: ["volumetricLighting", "height"], suffix: "volumetric-height", label: "Fog Height", control: number(L.volumetricHeight, 0.5),

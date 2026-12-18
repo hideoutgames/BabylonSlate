@@ -230,6 +230,12 @@ describe("material dock catalog", () => {
     }
   });
 
+  it("opens every curve asset on its Curve Editor with the Inspector beside it", () => {
+    for (const kind of ["float-curve", "vector-curve", "color-curve"] as const) {
+      expect(listDockWindows(kind).map((entry) => entry.title)).toEqual(["Curve Editor", "Inspector"]);
+    }
+  });
+
   it("opens a Blackboard in DockView on its Keys with the Inspector beside it", () => {
     expect(isDockviewDocumentKind("blackboard")).toBe(true);
     expect(listDockWindows("blackboard").map((entry) => entry.title)).toEqual(["Keys", "Inspector"]);

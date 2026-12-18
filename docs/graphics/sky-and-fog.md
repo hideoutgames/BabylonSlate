@@ -42,7 +42,7 @@ Distance fog is set per scene in **Scene Settings**.
 | --- | --- | --- |
 | **Fog** | Off | Turns distance fog on. |
 | **Fog Mode** | Linear | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared builds more gradually nearby. |
-| **Fog Color** | Sky blue | The colour far objects fade to. A **Basic 3D** project's scene uses the default sky's horizon colour, so far objects fade into the sky; other scenes start grey. |
+| **Fog Color** | Grey | The colour far objects fade to. A **Basic 3D** project's scene uses the default sky's horizon colour, a light sky blue, so far objects fade into the sky. |
 | **Fog Start**, **Fog End** | 0, 10,000 | Linear only. Distances from the camera, in world units (centimetres): the default ends at 100 m. |
 | **Fog Density** | 0.0001 | Exponential modes only, per world unit (0.01 per metre). Higher values hide nearby objects. 0 shows no fog. |
 

@@ -10,6 +10,7 @@ import {
   parseParticleRetrigger,
   parseSpriteLook,
   SPRITE_LOOK_KEYS,
+  variableOverrideKey,
   type SerializedComponent,
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
@@ -177,21 +178,24 @@ export function codeComponentPropertyRows(
       : codeRow,
   ];
   const variables = Array.isArray(header?.variables)
-    ? header.variables as Array<{ name?: unknown; typeId?: unknown; typeClassId?: unknown; container?: unknown }>
+    ? header.variables as Array<{ id?: unknown; name?: unknown; typeId?: unknown; typeClassId?: unknown; container?: unknown }>
     : [];
   const defaults = header?.variableDefaults && typeof header.variableDefaults === "object" ? header.variableDefaults as Record<string, unknown> : {};
   for (const variable of variables) {
     if (typeof variable.name !== "string" || typeof variable.typeId !== "string") continue;
     const name = variable.name;
+    // The component keeps its own value by the variable's member id (`code:<field>`), as for a graph Class's.
+    const field = variableOverrideKey(typeof variable.id === "string" ? variable.id : `code:${name}`);
+    const memberId = field.slice(4);
     const initial = defaults[name];
-    const current = Object.hasOwn(component.properties, name) ? component.properties[name] : initial;
+    const current = component.variables && Object.hasOwn(component.variables, memberId) ? component.variables[memberId] : initial;
     // Typed as the class header lists it, as a graph variable of the same type: an Array or Map has no row here.
     const options = {
       label: name, pinId: name,
       ...(typeof variable.typeClassId === "string" ? { typeClassId: variable.typeClassId } : {}),
       ...(variable.container === "array" || variable.container === "map" ? { container: variable.container as "array" | "map" } : {}),
     };
-    const built = variableDefaultPropertyRows(variable.typeId, current, (next) => update(name, next), options);
+    const built = variableDefaultPropertyRows(variable.typeId, current, (next) => update(field, next), options);
     const resets = variableDefaultPropertyRows(variable.typeId, initial, () => undefined, options);
     built.forEach((row, index) => rows.push({
       ...row,

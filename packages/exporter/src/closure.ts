@@ -423,7 +423,7 @@ export function collectExportReachability(
       if (graph) {
         if (defaultFontGuid && mayUseDefaultFont(asset, graph)) refs.add(defaultFontGuid);
         collectTypedRefs(graph, refs);
-        collectOverrides({ classId: classIdOf(asset) ?? asset.guid, properties: graph.actorDefaults?.properties, graph });
+        collectOverrides({ classId: classIdOf(asset) ?? asset.guid, properties: graph.actorDefaults?.properties, variables: graph.classDefaults, graph });
         for (const classId of classIdsFromVariableMembers(graph.members ?? [])) refs.add(classId);
         for (const guid of assetVariableGuidsFromGraph(graph)) refs.add(guid);
         for (const guid of materialParameterTextureGuidsFromGraph(graph)) refs.add(guid);

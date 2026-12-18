@@ -10,7 +10,7 @@ A 3D or 2D world: the actors you place, plus settings for the environment, physi
 
 In the **Content Browser**, choose **New Asset > World > Scene**. A new Scene is 3D and empty: the **Outliner** has no actors, there is no sky, light or Default Camera, and the **Environment** colour is black. Add actors from **Place Actors**.
 
-The **Basic 3D** starter on the Homepage begins with a Scene that holds an empty Actor, a skybox, a directional light and a camera set as the Default Camera. The **Basic 2D** starter begins with a 2D Scene that holds only a camera. The **Blank** starter's Scene is empty, like a new one.
+The **Basic 3D** starter in the Project Browser begins with a Scene that holds a Mannequin character (an animated model in a capsule collider), a skybox, a directional light and a camera set as the Default Camera. The **Basic 2D** starter begins with a 2D Scene that holds only a camera. The **Blank** starter's Scene is empty, like a new one.
 
 ## Editor
 
@@ -20,7 +20,7 @@ Double-tap a Scene to open it.
 - **Outliner**: the actor hierarchy. Tap **+** to place actors.
 - **Inspector**: the selected actor's components, or **Scene Settings** when nothing is selected.
 - **Output Log** and **Compiler Results**: messages and script errors, docked below the viewport.
-- **Scene Mode** picker: **Design**, **Landscape**, **Foliage** or **Script**. Script edits the Scene's own [Scene Script](../scripting/scene-scripts.md).
+- **Scene Mode** picker: **Design**, **Landscape**, **Foliage**, **Script** or **Timeline**. Script edits the Scene's own [Scene Script](../scripting/scene-scripts.md); [Timeline](../scenes/timeline.md) edits its Timeline Clips.
 
 ## Settings
 

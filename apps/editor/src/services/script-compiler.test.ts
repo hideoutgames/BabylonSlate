@@ -118,8 +118,8 @@ describe("script compiler service", () => {
       ],
     }, { path: "assets/Tags.class.hasset", tagRegistry: stateTags });
     expect(script?.variables).toEqual([
-      { name: "State", type: "tag", defaultValue: 2 },
-      { name: "States", type: "struct:engine:TagContainer", typeClassId: "engine:TagContainer", defaultValue: { Tags: [1, 2] } },
+      { id: "state", name: "State", type: "tag", defaultValue: 2 },
+      { id: "states", name: "States", type: "struct:engine:TagContainer", typeClassId: "engine:TagContainer", defaultValue: { Tags: [1, 2] } },
     ]);
   });
 
@@ -141,10 +141,10 @@ describe("script compiler service", () => {
       },
     }, { path: "assets/Teams.class.hasset", enums });
     expect(script?.variables).toEqual([
-      { name: "Unset", type: "enum", typeClassId: "enum-team", defaultValue: "Red" },
-      { name: "Empty", type: "enum", typeClassId: "enum-team", defaultValue: "Red" },
-      { name: "Chosen", type: "enum", typeClassId: "enum-team", defaultValue: "Blue" },
-      { name: "Teams", type: "enum", typeClassId: "enum-team", container: "array", defaultValue: [] },
+      { id: "unset", name: "Unset", type: "enum", typeClassId: "enum-team", defaultValue: "Red" },
+      { id: "empty", name: "Empty", type: "enum", typeClassId: "enum-team", defaultValue: "Red" },
+      { id: "blue", name: "Chosen", type: "enum", typeClassId: "enum-team", defaultValue: "Blue" },
+      { id: "list", name: "Teams", type: "enum", typeClassId: "enum-team", container: "array", defaultValue: [] },
     ]);
     expect(script?.source).toMatch(/let \w*Side\w* = "Red";/);
   });
@@ -273,7 +273,7 @@ describe("script compiler service", () => {
       ["RainWeather", "Weather"],
       ["Save", "GameSubsystem"],
     ]);
-    expect(scripts[1]!.variables).toEqual([{ name: "Intensity", type: "float", defaultValue: 0.5 }]);
+    expect(scripts[1]!.variables).toEqual([{ id: "v", name: "Intensity", type: "float", defaultValue: 0.5 }]);
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
     try {
       await runtime.loadScripts(scripts);
@@ -598,7 +598,7 @@ describe("script compiler service", () => {
     expect(script?.parentClassId).toBe("Actor");
     expect(script?.implementedInterfaces).toEqual(["iface-damageable"]);
     expect(script?.variables).toEqual([
-      { name: "health", type: "float", defaultValue: 80 },
+      { id: "var-health", name: "health", type: "float", defaultValue: 80 },
     ]);
   });
 
@@ -620,7 +620,7 @@ describe("script compiler service", () => {
       { path: "assets/Hero.class.hasset", parentClassId: "Actor" },
     );
     expect(script?.variables).toEqual([
-      { name: "cue", type: "asset", typeClassId: "Audio", defaultValue: "audio-1" },
+      { id: "var-cue", name: "cue", type: "asset", typeClassId: "Audio", defaultValue: "audio-1" },
     ]);
   });
 
@@ -650,8 +650,8 @@ describe("script compiler service", () => {
       { path: "assets/Hero.class.hasset", parentClassId: "Actor" },
     );
     expect(script?.variables).toEqual([
-      { name: "hits", type: "rotator", container: "array", defaultValue: [] },
-      { name: "byName", type: "float", container: "map", keyTypeId: "string" },
+      { id: "var-hits", name: "hits", type: "rotator", container: "array", defaultValue: [] },
+      { id: "var-by-name", name: "byName", type: "float", container: "map", keyTypeId: "string" },
     ]);
   });
 
@@ -728,7 +728,7 @@ describe("script compiler service", () => {
       { path: "assets/Hero.class.hasset" },
     );
     expect(script?.variables).toEqual([
-      { name: "Health", type: "float", defaultValue: 80 },
+      { id: "var-1", name: "Health", type: "float", defaultValue: 80 },
     ]);
     expect(script?.source).toContain("export function Jump(ctx) {");
     expect(script?.source).toContain("let __lv_Temp = 3;");

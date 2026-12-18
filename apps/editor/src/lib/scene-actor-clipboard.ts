@@ -37,7 +37,10 @@ export function copySceneActors(scene: SerializedScene, selectedIds: readonly st
     actor.folderId = null;
     const componentReferences = new Map(actor.components.map((component) => [component.id, component.id]));
     if (actor.properties) actor.properties = remapSceneStreamingReferences(actor.properties, liveReferences, componentReferences) as Record<string, unknown>;
+    // Class variable values (by member id) may hold object references too.
+    if (actor.variables) actor.variables = remapSceneStreamingReferences(actor.variables, liveReferences, componentReferences) as Record<string, unknown>;
     for (const component of actor.components) {
+      if (component.variables) component.variables = remapSceneStreamingReferences(component.variables, liveReferences, componentReferences) as Record<string, unknown>;
       const originalProperties = component.properties;
       const properties = remapSceneStreamingReferences(originalProperties, liveReferences, componentReferences) as Record<string, unknown>;
       component.properties = properties;
@@ -71,6 +74,7 @@ export function pasteSceneActors(scene: SerializedScene, actors: readonly Serial
     return {
       ...copy,
       ...(source.properties ? { properties: remapSceneStreamingReferences(source.properties, liveReferences, ownComponents) as Record<string, unknown> } : {}),
+      ...(source.variables ? { variables: remapSceneStreamingReferences(source.variables, liveReferences, ownComponents) as Record<string, unknown> } : {}),
       components: copy.components.map((component, componentIndex) => {
         const original = source.components[componentIndex]!;
         const target = original.properties.targetActorId;

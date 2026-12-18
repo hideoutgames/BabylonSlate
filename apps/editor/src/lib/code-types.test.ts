@@ -128,7 +128,14 @@ describe("Code member types, as a graph Class's", () => {
   it("compiles to the same bundle variables, defaults included", async () => {
     const [code] = await compileCode([{ name: "CodeStats", parent: "Actor", source: CODE_STATS }]);
     const [graph] = compileGraphDocuments([{ path: "assets/GraphStats.class.hasset", content: graphClass(GRAPH_MEMBERS), parentClassId: "Actor" }]);
-    expect(code!.variables).toEqual(graph!.variables);
+    // Their ids differ by design (`code:<field>` against the graph member's).
+    const withoutId = (variables: typeof code.variables) => (variables ?? []).map((variable) => {
+      const rest = { ...variable };
+      delete rest.id;
+      return rest;
+    });
+    expect(withoutId(code!.variables)).toEqual(withoutId(graph!.variables));
+    expect(code!.variables?.[0]?.id).toBe("code:speed");
   });
 
   it.each([
@@ -264,8 +271,8 @@ describe("Code containers at runtime, beside a graph Class's", () => {
 }
 ` }]);
     expect(code[0]!.variables).toEqual([
-      { name: "Items", type: "string", container: "array" },
-      { name: "Table", type: "float", container: "map", keyTypeId: "string" },
+      { id: "code:items", name: "Items", type: "string", container: "array" },
+      { id: "code:table", name: "Table", type: "float", container: "map", keyTypeId: "string" },
     ]);
     const observed = await run(code, "Lamp");
     expect(observed.logs).toEqual(["2 2"]);

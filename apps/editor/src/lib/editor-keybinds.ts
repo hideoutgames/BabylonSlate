@@ -151,11 +151,12 @@ export const EDITOR_COMMAND_CATEGORIES: readonly EditorCommandCategory[] = [
  * has focus, and a Tilemap document has no viewport, Timeline or Content
  * Browser (one document shows at a time).
  * Code Editor acts only with focus in a code editor, a text field where only
- * `allowInTextInput` commands (General and Editing) still run.
+ * `allowInTextInput` commands (General and Editing) still run, and where Help's
+ * Open Documentation gestures, which graph canvases and the Add Node menu take, never do.
  */
 const SEPARATE_CATEGORIES: ReadonlyMap<EditorCommandCategory, ReadonlySet<EditorCommandCategory>> = new Map([
   ["Tilemap Paint", new Set<EditorCommandCategory>(["Viewport", "Timeline", "Content Browser"])],
-  ["Code Editor", new Set<EditorCommandCategory>(["Documents", "Play", "Viewport", "Timeline", "Content Browser", "Material", "Tilemap Paint"])],
+  ["Code Editor", new Set<EditorCommandCategory>(["Documents", "Play", "Viewport", "Timeline", "Content Browser", "Material", "Tilemap Paint", "Help"])],
 ]);
 
 function actTogether(a: EditorCommandCategory | undefined, b: EditorCommandCategory | undefined): boolean {

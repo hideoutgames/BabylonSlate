@@ -19,14 +19,16 @@ class MemoryStorage implements SaveGameStorage {
 const definition: SaveGameDefinition = {
   id: "progress", schemaVersion: 1, fields: [{ id: "coins", name: "coins", type: "int", defaultValue: 0 }],
 };
+// Actor selections name the Class variables by member id; the plain ActorComponent's property by its name.
 const selected: SerializedComponent = {
   id: "save", classId: "SaveGameComponent",
-  properties: { saveTransform: true, persistDestruction: true, actorVariables: ["health", "target", "targetComponent"], componentVariables: { inventory: ["charge"] } },
+  properties: { saveTransform: true, persistDestruction: true, actorVariables: ["m-health", "m-target", "m-target-component"], componentVariables: { inventory: ["charge"] } },
 };
 const components: SerializedComponent[] = [selected, { id: "inventory", classId: "ActorComponent", properties: { charge: 3 } }];
 const heroScript: CompiledScript = {
   assetGuid: "hero-asset", classId: "Hero", parentClassId: "Actor", anchors: [], components,
-  variables: [{ name: "health", type: "float", defaultValue: 100 }],
+  variables: [{ id: "m-health", name: "health", type: "float", defaultValue: 100 }, { id: "m-target", name: "target", type: "Actor" },
+    { id: "m-target-component", name: "targetComponent", type: "ActorComponent" }, { id: "m-temporary", name: "temporary", type: "string" }],
   entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
   source: "export function begin(ctx) { ctx.self.setVariable('begins', 1); }",
 };
@@ -216,7 +218,7 @@ describe("runtime Save Game", () => {
     const { runtime, service } = await boot(new MemoryStorage());
     try {
       const save = hero(runtime).components.find((component) => component.classId === "SaveGameComponent")!;
-      save.setVariable("actorVariables", ["health", "temporary"]);
+      save.setVariable("actorVariables", ["m-health", "m-temporary"]);
       hero(runtime).setVariable("temporary", "saved");
       expect((await service.saveGame()).ok).toBe(true);
       hero(runtime).setVariable("temporary", "changed");
@@ -467,7 +469,7 @@ describe("runtime Save Game", () => {
     const storage = new MemoryStorage();
     const mapScript: CompiledScript = {
       ...heroScript,
-      variables: [...heroScript.variables!, { name: "target", type: "Actor", container: "map", keyTypeId: "string", defaultValue: [] }],
+      variables: [...heroScript.variables!, { id: "m-target", name: "target", type: "Actor", container: "map", keyTypeId: "string", defaultValue: [] }],
     };
     const recordLoadedMaps = onGameLoaded(`for (const hero of ctx.getAllActorsOfClass('Hero')) {
       const map = hero.getVariable('target');
@@ -543,7 +545,7 @@ describe("runtime Save Game", () => {
       if (!exported.ok) throw new Error(exported.error.message);
       // A save file is a `haptic-save <format> <sha256>` line, then the JSON body.
       const payload = JSON.parse(exported.value.slice(exported.value.indexOf("\n") + 1));
-      payload.state.actors.find((actor: { id: string }) => actor.id === "hero").variables.target = invalidMap;
+      payload.state.actors.find((actor: { id: string }) => actor.id === "hero").variables["m-target"] = invalidMap;
       const body = JSON.stringify(payload);
       const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
       const file = `haptic-save 1 ${Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("")}\n${body}`;

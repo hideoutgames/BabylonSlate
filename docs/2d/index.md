@@ -4,7 +4,7 @@ Haptic builds 2D games with the same scenes, actors, scripts and physics as 3D g
 
 ## Start a 2D game
 
-- On the Homepage, create a project from the **Basic 2D** starter. Its scene is 2D, uses 2D physics and has an orthographic camera, and **Pixel-Perfect Mode** is on. It comes with a robot Sprite on its starter Class, placed in the scene, so you can press Play or try Sprite settings before importing art of your own.
+- In the Project Browser, create a project from the **Basic 2D** starter. Its scene is 2D, uses 2D physics and has an orthographic camera, and **Pixel-Perfect Mode** is on. It comes with a robot Sprite on its starter Class, placed in the scene, so you can press Play or try Sprite settings before importing art of your own.
 - Or open any scene and press the **3D** / **2D** button in the viewport toolbar (<kbd>Alt</kbd>+<kbd>V</kbd>). The scene remembers the mode and opens in it next time. For 2D physics, also set **Physics World** to **2D (Rapier)** in **Scene Settings**.
 
 See [Your First Project](../start/first-project.md) and [Scenes](../scenes/index.md).
@@ -38,7 +38,8 @@ Each Sprite and Tilemap has a **Shading Mode**:
 | Pixels Per Unit | Texture pixels per world unit. Default 1, so one texel is one unit, as on a Scene Layer ([units](../start/units.md)). Sizes tilemaps in scenes; each Sprite has its own value. Scene Layers are measured in pixels and ignore it. |
 | Pixel-Perfect Mode | Draws the 2D editor view at your screen's own pixels, with every texture pixel on whole screen pixels. Play and exported games snap the game camera to the pixel grid. |
 | Nearest Texture Filtering | Samples every Material texture with nearest-neighbour filtering, in 3D too. Only available while **Pixel-Perfect Mode** is on. |
-| Sorting Layers | Named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**. |
+
+**Project Settings > Game > Sorting Layers** lists the named draw layers, ordered back to front. Default **Background**, **Default**, **Foreground** and **UI**.
 
 Sprites, tiles and 2D images always sample their textures with nearest-neighbour filtering, so pixel art stays crisp. Materials blend neighbouring texels unless a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** is **Nearest**.
 

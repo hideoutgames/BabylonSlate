@@ -1142,7 +1142,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
             <FolderPlusIcon />
           </PanelHeaderAction>
           <PanelHeaderAction
-            label="Add actor"
+            label="Add Actor"
             shortcut={keybinds.get("scene.placeActor")?.[0]}
             ref={addActorButtonRef}
             onClick={openPlaceActors}

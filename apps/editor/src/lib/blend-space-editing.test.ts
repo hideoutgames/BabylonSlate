@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultBlendSpacePayload, type BlendSpacePayload } from "@haptic/assets";
+import { createDefaultBlendSpacePayload, createDefaultSpriteBlendSpacePayload, type BlendSpacePayload } from "@haptic/assets";
 import {
   addBlendSpaceSample,
   blendSpaceAxisCentre,
@@ -71,6 +71,12 @@ describe("Blend Space axes", () => {
     expect(back.axes).toHaveLength(1);
     expect(back.samples[0]).toMatchObject({ x: 2, y: 0 });
     expect(setBlendSpaceAxisCount(back, 1)).toBe(back);
+  });
+
+  it("gives a Sprite Blend Space, whose one axis is Direction, a Speed axis as its second", () => {
+    const two = setBlendSpaceAxisCount(createDefaultSpriteBlendSpacePayload(), 2);
+    expect(two.axes.map((axis) => axis.name)).toEqual(["Direction", "Speed"]);
+    expect(two.axes[1]).toMatchObject({ min: 0, max: 6, wrap: false });
   });
 
   it("changes an axis but refuses an empty or reversed range", () => {

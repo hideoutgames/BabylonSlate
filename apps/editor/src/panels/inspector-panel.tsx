@@ -75,6 +75,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { documentComponentClassId } from "../lib/linked-scale";
 import { delegateSignatureEntries } from "../lib/delegate-signatures";
 import { logicGraphHostClass } from "../lib/embedded-script";
@@ -506,10 +507,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         parentClass,
       },
     });
+    // A Class asset's own name, or an engine class's display name (Game Instance, not GameInstance).
+    const parentClassName = (id: string) =>
+      classAssets.find((asset) => classIdFromClassAsset(asset) === id)?.header.name ?? engineClassDisplayName(id);
     // The parents that keep this Class's kind, from the same tree New Asset lists.
     const parentOptions: ClassPickerEntry[] = reparentParentOptions(selfClassId, classAssets, parentOf).map(({ id, group }) => ({
       id,
-      name: group === "Engine" ? engineClassDisplayName(id) : classAssets.find((asset) => classIdFromClassAsset(asset) === id)?.header.name ?? id,
+      name: group === "Engine" ? engineClassDisplayName(id) : parentClassName(id),
       group,
       ancestry: walkAncestry(id, parentOf),
     }));
@@ -528,7 +532,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
                 setParentClassPickOpen(true);
               }}
             >
-              {parentClass ?? "Actor"}
+              {parentClassName(parentClass ?? "Actor")}
             </Button>
             {parentClassError ? (
               <FieldError data-testid="inspector-parent-class-error">
@@ -569,6 +573,27 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
             onChange={(actorDefaults) => persistGraph({ ...classGraph, actorDefaults })}
           />
         ) : null}
+        {(() => {
+          // Class Defaults: this Class's own values for the variables it inherits, stored by member id.
+          const inherited = parentClass ? lineageVariables(parentClass, classGraphs, parentOf) : [];
+          const rows = classVariableValueRows({
+            idPrefix: "class-defaults",
+            ownerLabel: classDoc.label,
+            className: parentClass ?? "The parent Class",
+            variables: inherited,
+            stored: classGraph.classDefaults,
+            showAll: true,
+            update: (memberId, value) => {
+              const classDefaults = { ...(classGraph.classDefaults ?? {}) };
+              if (value === undefined) delete classDefaults[memberId];
+              else classDefaults[memberId] = value;
+              const next: SerializedGraph = { ...classGraph, classDefaults };
+              if (Object.keys(classDefaults).length === 0) delete next.classDefaults;
+              persistGraph(next);
+            },
+          });
+          return rows.length > 0 ? <PropertyGrid title="Class Defaults" rows={rows} data-testid="inspector-class-defaults" /> : null;
+        })()}
       </>
     );
   };

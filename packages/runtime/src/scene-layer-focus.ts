@@ -170,8 +170,8 @@ export class SceneLayerFocusNavigation {
     if (liveLayers.length === 0) return [];
     const targets = this.focusTargets();
     const result: Candidate[] = [];
-    // Same tie-break as the compositor: the last drawn eligible layer owns navigation.
-    const layers = liveLayers.sort((a, b) => a.zOrder - b.zOrder || a.guid.localeCompare(b.guid));
+    // Same order as the compositor (Z-Order, then guid by code unit): the last drawn eligible layer owns navigation.
+    const layers = liveLayers.sort((a, b) => a.zOrder - b.zOrder || (a.guid < b.guid ? -1 : a.guid > b.guid ? 1 : 0));
     const walked = this.walkedLayers;
     walked.clear();
     for (let at = layers.length - 1; at >= 0 && result.length === 0; at--) {
@@ -420,12 +420,12 @@ export class SceneLayerFocusNavigation {
     if (!focused || !targets || targets.revision !== this.world.structuralRevision || targets.unset.length > 0) return false;
     const layerId = focused.actor.sceneLayerId;
     if (!layerId || layerId !== this.initialLayer) return false;
-    // The last live layer in the walk's order (zOrder, then guid).
+    // The last live layer in the walk's order (zOrder, then guid by code unit).
     let top: { guid: string; zOrder: number } | null = null;
     for (const layer of this.world.getSceneLayers()) {
       if (layer.destroyed || layer.ownerComponent) continue;
       if (!Number.isFinite(layer.zOrder)) return false;
-      if (!top || layer.zOrder > top.zOrder || (layer.zOrder === top.zOrder && layer.guid.localeCompare(top.guid) > 0)) top = layer;
+      if (!top || layer.zOrder > top.zOrder || (layer.zOrder === top.zOrder && layer.guid > top.guid)) top = layer;
     }
     if (top?.guid !== layerId) return false;
     const entry = targets.byLayer.get(layerId)?.find((candidate) => candidate.actor === focused.actor);

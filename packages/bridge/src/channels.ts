@@ -185,6 +185,8 @@ export type ScriptBundleEntry = {
   implementedInterfaces?: string[];
   /** Class variable defaults applied at spawn when the caller omits them. */
   variables?: Array<{
+    /** The member id stored values name it by (`VariableDef.id`). */
+    id?: string;
     name: string;
     type: string;
     typeClassId?: string;
@@ -207,6 +209,11 @@ export type ScriptBundleEntry = {
   }>;
   /** Omitted flags inherit from the parent Class; engine bases are enabled. */
   actorDefaults?: ActorDefaults;
+  /**
+   * The Class's own defaults for variables it inherits, by member id (`SerializedGraph.classDefaults`); the runtime
+   * resolves each id to the inherited variable's name when it registers the Class.
+   */
+  classDefaults?: Record<string, unknown>;
   /** Game Instance class defaults; omitted flags inherit from the parent Class. */
   gameInstanceDefaults?: GameInstanceDefaults;
   /** Effective prefab component templates for runtime Spawn Actor. */
