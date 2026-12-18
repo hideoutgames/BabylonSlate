@@ -39,7 +39,7 @@ describe("scriptPinMenuItems: Convert Pin", () => {
     const items = scriptPinMenuItems(graph, "add", "a", commit);
     expect(ids(items)).toEqual(["convert-pin"]);
     const convert = convertChoices(items)!;
-    expect(convert.labels).toEqual(["Integer", "Float", "Vector2", "Vector3", "Vector4"]);
+    expect(convert.labels).toEqual(["Int", "Float", "Vector2", "Vector3", "Vector4"]);
     expect(convert.current).toBe("float");
 
     convert.choose("vec3");
@@ -58,9 +58,9 @@ describe("scriptPinMenuItems: Convert Pin", () => {
   });
 
   it.each([
-    ["against a Vector3 B, A takes numbers or Vector3", "math.mul", "a", { bType: "vec3", aType: "int" }, ["Integer", "Float", "Vector3"], "int"],
-    ["Modulo takes numbers only", "math.mod", "b", {}, ["Integer", "Float"], "float"],
-    ["Negate takes every type", "math.negate", "in", { inType: "vec2" }, ["Integer", "Float", "Vector2", "Vector3", "Vector4"], "vec2"],
+    ["against a Vector3 B, A takes numbers or Vector3", "math.mul", "a", { bType: "vec3", aType: "int" }, ["Int", "Float", "Vector3"], "int"],
+    ["Modulo takes numbers only", "math.mod", "b", {}, ["Int", "Float"], "float"],
+    ["Negate takes every type", "math.negate", "in", { inType: "vec2" }, ["Int", "Float", "Vector2", "Vector3", "Vector4"], "vec2"],
   ])("%s", (_label, type, pinId, data, labels, current) => {
     expect(convertChoices(scriptPinMenuItems(shown([node("op", type, data)]), "op", pinId, vi.fn())))
       .toEqual({ labels, current, choose: expect.any(Function) });
@@ -71,7 +71,7 @@ describe("scriptPinMenuItems: Convert Pin", () => {
     const intSource = node("ints", "math.add", { aType: "int", bType: "int" });
     const intWired = shown([intSource, node("add", "math.add")], [wire("ints", "out", "add", "a")]);
     expect(convertChoices(scriptPinMenuItems(intWired, "add", "a", vi.fn())))
-      .toEqual({ labels: ["Integer", "Float"], current: "int", choose: expect.any(Function) });
+      .toEqual({ labels: ["Int", "Float"], current: "int", choose: expect.any(Function) });
     // The unwired B is not limited by A's wire.
     expect(convertChoices(scriptPinMenuItems(intWired, "add", "b", vi.fn()))?.labels).toHaveLength(5);
   });

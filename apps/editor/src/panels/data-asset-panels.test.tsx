@@ -53,7 +53,7 @@ beforeEach(() => {
   state.locked = false;
   state.assets = [indexed("stats", "Stats", "DataDefinition", { kind: "dataDefinition", fields }), indexed("weapons", "Weapons", "DataTree", { kind: "dataTree", defaultDefinitionGuid: "stats", entries: [] }, treePath)];
   state.documents = [opened("data-tree", treePath, { kind: "dataTree", defaultDefinitionGuid: "stats", entries: [] })];
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 25 } }]);
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 25 } }]);
   state.apply.mockImplementation(async (id: string, next: Record<string, unknown>) => {
     state.documents = state.documents.map((doc) => doc.id === id ? { ...doc, content: next, dirty: true } : doc);
     return true;
@@ -62,15 +62,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 it("edits owned entries through one tree document and shares live values between cells and Values", async () => {
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 60, Retired: "keep" } }]);
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 60, Retired: "keep" } }]);
   const view = render(<TreeViewFixture />);
   fireEvent.change(screen.getByRole("textbox", { name: "Sword Damage" }), { target: { value: "75" } });
-  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ Damage: 75, Retired: "keep" }));
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ damage: 75, Retired: "keep" }));
   expect(state.apply).toHaveBeenLastCalledWith(treeId, expect.objectContaining({ entries: [expect.objectContaining({ id: "sword" })] }), "data:sword:damage");
   view.rerender(<TreeViewFixture />);
   expect((screen.getByLabelText("Damage") as HTMLInputElement).value).toBe("75");
   fireEvent.click(screen.getByRole("button", { name: "Reset Damage" }));
-  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ Damage: 10, Retired: "keep" }));
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ damage: 10, Retired: "keep" }));
   expect(state.documents).toHaveLength(1);
   expect(state.open).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: /Undo|Redo/ })).toBeNull();
@@ -78,8 +78,8 @@ it("edits owned entries through one tree document and shares live values between
 
 it("searches values and sorts visible entries without reordering stored data", () => {
   configureEntries([...fields, { id: "label", name: "Label", typeId: "string" }], [
-    { id: "sword", name: "Sword", values: { Damage: 50, Label: "Training" } },
-    { id: "axe", name: "Axe", values: { Damage: 15, Label: "Heavy" } },
+    { id: "sword", name: "Sword", values: { damage: 50, label: "Training" } },
+    { id: "axe", name: "Axe", values: { damage: 15, label: "Heavy" } },
   ]);
   render(<TreeViewFixture />);
   fireEvent.click(screen.getByRole("button", { name: "Sort By Damage" }));
@@ -93,7 +93,7 @@ it("searches values and sorts visible entries without reordering stored data", (
 });
 
 it("hides columns and validation selects and reveals the affected row and field", async () => {
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: "invalid" } }, { id: "axe", name: "Axe", values: { Damage: 15 } }]);
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: "invalid" } }, { id: "axe", name: "Axe", values: { damage: 15 } }]);
   render(<TreeViewFixture />);
   fireEvent.click(screen.getByRole("button", { name: "View" }));
   fireEvent.click(screen.getByTestId("context-menu-item-columns"));
@@ -109,22 +109,37 @@ it("hides columns and validation selects and reveals the affected row and field"
   expect(document.activeElement).toBe(screen.getByLabelText("Damage"));
 });
 
-it("requires explicit field reconciliation after a Definition rename and retains values", async () => {
+it("keeps an entry's value through a Definition field rename with nothing to apply", async () => {
   state.assets[0]!.header.payload = { kind: "dataDefinition", fields: [{ id: "damage", name: "Power", typeId: "float", defaultValue: 100 }] };
+  render(<TreeViewFixture />);
+  fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
+  // Values are keyed by field id, so the renamed field still finds its value.
+  expect((screen.getByLabelText("Power") as HTMLInputElement).value).toBe("25");
+  expect((screen.getByLabelText("Power") as HTMLInputElement).disabled).toBe(false);
+  expect(screen.queryByRole("button", { name: "Review Changes" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Power"), { target: { value: "30" } });
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ damage: 30 }));
+});
+
+it("requires explicit field reconciliation for a field added beside a rename and retains values", async () => {
+  state.assets[0]!.header.payload = { kind: "dataDefinition", fields: [
+    { id: "damage", name: "Power", typeId: "float", defaultValue: 100 },
+    { id: "speed", name: "Speed", typeId: "float", defaultValue: 3 },
+  ] };
   const view = render(<TreeViewFixture />);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
-  expect((screen.getByLabelText("Power") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("Speed") as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByLabelText("Power") as HTMLInputElement).value).toBe("25");
   fireEvent.click(screen.getByRole("button", { name: "Review Changes" }));
   fireEvent.click(await screen.findByRole("button", { name: "Apply Changes" }));
-  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ Power: 25 }));
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ damage: 25, speed: 3 }));
   view.rerender(<TreeViewFixture />);
-  expect((screen.getByLabelText("Power") as HTMLInputElement).disabled).toBe(false);
+  expect((screen.getByLabelText("Speed") as HTMLInputElement).disabled).toBe(false);
   expect(screen.queryByRole("button", { name: "Review Changes" })).toBeNull();
 });
 
 it.each(["edit", "reset"] as const)("allows %s to repair an incompatible field type after applying Definition changes", async (repair) => {
-  tree().entries[0] = { id: "sword", parentId: null, name: "Sword", values: { Damage: "previous text", Retired: "material-guid" }, schema: [{ id: "damage", name: "Damage", typeId: "string" }, { id: "retired", name: "Retired", typeId: "asset", typeClassId: "Material" }] };
+  tree().entries[0] = { id: "sword", parentId: null, name: "Sword", values: { damage: "previous text", retired: "material-guid" }, schema: [{ id: "damage", name: "Damage", typeId: "string" }, { id: "retired", name: "Retired", typeId: "asset", typeClassId: "Material" }] };
   const view = render(<TreeViewFixture />);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
   fireEvent.click(screen.getByRole("button", { name: "Review Changes" }));
@@ -134,7 +149,7 @@ it.each(["edit", "reset"] as const)("allows %s to repair an incompatible field t
   expect((screen.getByLabelText("Damage") as HTMLInputElement).disabled).toBe(false);
   if (repair === "edit") fireEvent.change(screen.getByLabelText("Damage"), { target: { value: "15" } });
   else fireEvent.click(screen.getByRole("button", { name: "Reset Damage" }));
-  await waitFor(() => expect(tree().entries[0]).toMatchObject({ values: { Damage: repair === "edit" ? 15 : 10, Retired: "material-guid" }, schema: [{ id: "damage", name: "Damage", typeId: "float" }, { id: "retired", name: "Retired", typeId: "asset", typeClassId: "Material" }] }));
+  await waitFor(() => expect(tree().entries[0]).toMatchObject({ values: { damage: repair === "edit" ? 15 : 10, retired: "material-guid" }, schema: [{ id: "damage", name: "Damage", typeId: "float" }, { id: "retired", name: "Retired", typeId: "asset", typeClassId: "Material" }] }));
   view.rerender(<TreeViewFixture />);
   expect(screen.queryByRole("button", { name: "Review Changes" })).toBeNull();
 });
@@ -143,41 +158,41 @@ it("edits nested tag-keyed maps and arrays while retaining retired values", asyn
   state.assets.push(indexed("settings", "Settings", "DataDefinition", { kind: "dataDefinition", fields: [
     { id: "weights", name: "Weights", typeId: "float", container: "array" }, { id: "material", name: "Material", typeId: "asset", typeClassId: "Material" },
   ] }), indexed("material", "Stone", "Material", {}));
-  configureEntries([{ id: "rewards", name: "Rewards", typeId: "struct", typeClassId: "settings", container: "map", keyTypeId: "tag" }], [{ id: "sword", name: "Sword", values: { Rewards: [{ key: 0, value: { Weights: [1], Material: "", Retired: "keep" } }] } }]);
+  configureEntries([{ id: "rewards", name: "Rewards", typeId: "struct", typeClassId: "settings", container: "map", keyTypeId: "tag" }], [{ id: "sword", name: "Sword", values: { rewards: [{ key: 0, value: { weights: [1], material: "", Retired: "keep" } }] } }]);
   const tags = [{ id: 7, path: "Reward", parentId: 0 }];
   const view = render(<TagProvider entries={tags}><TreeViewFixture /></TagProvider>);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
   fireEvent.change(screen.getByLabelText("Rewards Value 1 Weights Item 1"), { target: { value: "3" } });
-  await waitFor(() => expect(tree().entries[0]?.values).toMatchObject({ Rewards: [{ key: 0, value: { Weights: [3], Material: "", Retired: "keep" } }] }));
+  await waitFor(() => expect(tree().entries[0]?.values).toMatchObject({ rewards: [{ key: 0, value: { weights: [3], material: "", Retired: "keep" } }] }));
   view.rerender(<TagProvider entries={tags}><TreeViewFixture /></TagProvider>);
   fireEvent.click(screen.getByLabelText("Rewards Key 1"));
   fireEvent.keyDown(screen.getByRole("tree", { name: "Tags" }), { key: "ArrowDown" });
   fireEvent.keyDown(screen.getByRole("tree", { name: "Tags" }), { key: "Enter" });
-  await waitFor(() => expect(tree().entries[0]?.values).toMatchObject({ Rewards: [{ key: 7, value: { Weights: [3], Retired: "keep" } }] }));
+  await waitFor(() => expect(tree().entries[0]?.values).toMatchObject({ rewards: [{ key: 7, value: { weights: [3], Retired: "keep" } }] }));
   view.rerender(<TagProvider entries={tags}><TreeViewFixture /></TagProvider>);
   fireEvent.click(screen.getByLabelText("Rewards Value 1 Material"));
   fireEvent.click(await screen.findByRole("option", { name: /Stone/ }));
-  await waitFor(() => expect(tree().entries[0]?.values).toMatchObject({ Rewards: [{ key: 7, value: { Weights: [3], Material: "material", Retired: "keep" } }] }));
+  await waitFor(() => expect(tree().entries[0]?.values).toMatchObject({ rewards: [{ key: 7, value: { weights: [3], material: "material", Retired: "keep" } }] }));
 });
 
 it("uses project Tag and TagContainer controls without dropping unavailable IDs on another edit", async () => {
-  configureEntries([{ id: "tag", name: "Category", typeId: "tag" }, { id: "tags", name: "Categories", typeId: "struct", typeClassId: "engine:TagContainer" }], [{ id: "sword", name: "Sword", values: { Category: 7, Categories: { Tags: [7, 99] } } }]);
+  configureEntries([{ id: "tag", name: "Category", typeId: "tag" }, { id: "tags", name: "Categories", typeId: "struct", typeClassId: "engine:TagContainer" }], [{ id: "sword", name: "Sword", values: { tag: 7, tags: { Tags: [7, 99] } } }]);
   const tags = [{ id: 7, path: "Reward", parentId: 0 }];
   const view = render(<TagProvider entries={tags}><TreeViewFixture /></TagProvider>);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
   expect(screen.getByRole("button", { name: "Category" }).textContent).toContain("Reward");
   fireEvent.click(screen.getByRole("button", { name: "Category" }));
   fireEvent.click(screen.getByRole("button", { name: "Clear Selection" }));
-  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ Category: 0, Categories: { Tags: [7, 99] } }));
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ tag: 0, tags: { Tags: [7, 99] } }));
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   view.rerender(<TagProvider entries={tags}><TreeViewFixture /></TagProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Categories" }));
   fireEvent.click(screen.getByRole("button", { name: "Deselect All" }));
-  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ Category: 0, Categories: { Tags: [] } }));
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ tag: 0, tags: { Tags: [] } }));
 });
 
 it("keeps locked trees read-only including collection actions", () => {
-  configureEntries([{ id: "amounts", name: "Amounts", typeId: "float", container: "array" }], [{ id: "sword", name: "Sword", values: { Amounts: [10] } }]);
+  configureEntries([{ id: "amounts", name: "Amounts", typeId: "float", container: "array" }], [{ id: "sword", name: "Sword", values: { amounts: [10] } }]);
   state.locked = true;
   render(<TreeViewFixture />);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
@@ -189,7 +204,7 @@ it("keeps locked trees read-only including collection actions", () => {
 
 it("reports recursive Definitions without recursing through property controls", () => {
   state.assets[0]!.header.payload = { kind: "dataDefinition", fields: [{ id: "self", name: "Self", typeId: "struct", typeClassId: "stats" }] };
-  tree().entries[0] = { id: "sword", parentId: null, name: "Sword", values: { Self: {} } };
+  tree().entries[0] = { id: "sword", parentId: null, name: "Sword", values: { self: {} } };
   render(<TreeViewFixture />);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
   expect(screen.getByText("Recursive Definition")).toBeTruthy();
@@ -198,14 +213,14 @@ it("reports recursive Definitions without recursing through property controls", 
 
 it("pastes a typed 2 by 2 table over sorted visible entries as one tree change", async () => {
   configureEntries([...fields, { id: "enabled", name: "Enabled", typeId: "bool" }], [
-    { id: "sword", name: "Sword", values: { Damage: 50, Enabled: false } },
-    { id: "axe", name: "Axe", values: { Damage: 15, Enabled: true } },
+    { id: "sword", name: "Sword", values: { damage: 50, enabled: false } },
+    { id: "axe", name: "Axe", values: { damage: 15, enabled: true } },
   ]);
   render(<TreeViewFixture />);
   fireEvent.click(screen.getByRole("button", { name: "Sort By Damage" }));
   fireEvent.paste(screen.getByRole("textbox", { name: "Axe Damage" }), { clipboardData: { getData: () => "25\ttrue\r\n10\tfalse\r\n" } });
   await waitFor(() => expect(tree().entries.map((row) => [row.id, row.values])).toEqual([
-    ["sword", { Damage: 10, Enabled: false }], ["axe", { Damage: 25, Enabled: true }],
+    ["sword", { damage: 10, enabled: false }], ["axe", { damage: 25, enabled: true }],
   ]));
   expect(state.apply).toHaveBeenCalledTimes(1);
   expect(state.apply).toHaveBeenCalledWith(treeId, expect.objectContaining({ entries: expect.any(Array) }), undefined);
@@ -213,8 +228,8 @@ it("pastes a typed 2 by 2 table over sorted visible entries as one tree change",
 
 it.each(["invalid", "100"])("rejects an invalid batch paste atomically when a later row contains %s", async (value) => {
   configureEntries([{ ...fields[0]!, max: 60 }, { id: "enabled", name: "Enabled", typeId: "bool" }], [
-    { id: "sword", name: "Sword", values: { Damage: 50, Enabled: false } },
-    { id: "axe", name: "Axe", values: { Damage: 15, Enabled: true } },
+    { id: "sword", name: "Sword", values: { damage: 50, enabled: false } },
+    { id: "axe", name: "Axe", values: { damage: 15, enabled: true } },
   ]);
   const before = structuredClone(tree());
   render(<TreeViewFixture />);
@@ -225,7 +240,7 @@ it.each(["invalid", "100"])("rejects an invalid batch paste atomically when a la
 });
 
 it("diagnoses duplicate entry identities and disables mutations without silently replacing IDs", () => {
-  configureEntries(fields, [{ id: "same", name: "Sword", values: { Damage: 25 } }, { id: "same", name: "Axe", values: { Damage: 15 } }]);
+  configureEntries(fields, [{ id: "same", name: "Sword", values: { damage: 25 } }, { id: "same", name: "Axe", values: { damage: 15 } }]);
   const before = structuredClone(tree());
   render(<TreeViewFixture />);
   expect(screen.getByText("Entries need unique, non-empty identities without surrounding whitespace.")).toBeTruthy();
@@ -243,28 +258,28 @@ it("adds children with owned defaults, keeps stable identities on rename, and in
   fireEvent.click(screen.getByRole("button", { name: "Add Child" }));
   await waitFor(() => expect(tree().entries).toHaveLength(2));
   const child = tree().entries[1]!;
-  expect(child).toMatchObject({ parentId: "sword", name: "New Entry", values: { Damage: 10 } });
+  expect(child).toMatchObject({ parentId: "sword", name: "New Entry", values: { damage: 10 } });
   expect(child.definitionGuid).toBeUndefined();
-  expect(tree().entries[0]?.values.Damage).toBe(25);
+  expect(tree().entries[0]?.values.damage).toBe(25);
   view.rerender(<TreeViewFixture />);
   const created = screen.getByRole("textbox", { name: "Rename New Entry" }) as HTMLInputElement;
   expect([created.selectionStart, created.selectionEnd]).toEqual([0, "New Entry".length]);
   fireEvent.keyDown(created, { key: "Escape" });
   fireEvent.change(screen.getByRole("textbox", { name: "New Entry Damage" }), { target: { value: "40" } });
-  await waitFor(() => expect(tree().entries[1]?.values.Damage).toBe(40));
-  expect(tree().entries[0]?.values.Damage).toBe(25);
+  await waitFor(() => expect(tree().entries[1]?.values.damage).toBe(40));
+  expect(tree().entries[0]?.values.damage).toBe(25);
   view.rerender(<TreeViewFixture />);
   fireEvent.click(screen.getByRole("button", { name: "Entry Menu For New Entry" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
   const rename = screen.getByRole("textbox", { name: "Rename New Entry" });
   fireEvent.change(rename, { target: { value: "Iron Sword" } });
   fireEvent.keyDown(rename, { key: "Enter" });
-  await waitFor(() => expect(tree().entries[1]).toMatchObject({ id: child.id, parentId: "sword", name: "Iron Sword", values: { Damage: 40 } }));
+  await waitFor(() => expect(tree().entries[1]).toMatchObject({ id: child.id, parentId: "sword", name: "Iron Sword", values: { damage: 40 } }));
   expect(state.apply).toHaveBeenCalledTimes(3);
 });
 
 it("duplicates a whole subtree with independent values and remapped parent IDs then removes it atomically", async () => {
-  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { Damage: 5 } }, { id: "sword", name: "Sword", values: { Damage: 25 } }]);
+  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }]);
   tree().entries[1]!.parentId = "weapons";
   const view = render(<TreeViewFixture />);
   fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Weapons" }));
@@ -274,7 +289,7 @@ it("duplicates a whole subtree with independent values and remapped parent IDs t
   const copiedParent = tree().entries.find((entry) => entry.name === "Weapons Copy")!;
   const copiedChild = tree().entries.find((entry) => entry.parentId === copiedParent.id)!;
   expect(copiedParent.id).not.toBe("weapons");
-  expect(copiedChild).toMatchObject({ name: "Sword", values: { Damage: 25 } });
+  expect(copiedChild).toMatchObject({ name: "Sword", values: { damage: 25 } });
   expect(copiedChild.id).not.toBe("sword");
   expect(copiedChild.values).not.toBe(tree().entries.find((entry) => entry.id === "sword")!.values);
   expect(state.apply).toHaveBeenCalledTimes(1);
@@ -288,7 +303,7 @@ it("duplicates a whole subtree with independent values and remapped parent IDs t
 });
 
 it("duplicates the selected entry's subtree with Mod+D while the tree has focus, and shows the chord in its menu", async () => {
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 25 } }, { id: "axe", name: "Axe", values: { Damage: 30 } }]);
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 25 } }, { id: "axe", name: "Axe", values: { damage: 30 } }]);
   render(<KeybindProvider><TreeViewFixture /></KeybindProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Sword" }));
   expect(screen.getByRole("menuitem", { name: "Duplicate Subtree" }).textContent).toMatch(/D$/);
@@ -307,7 +322,7 @@ it("duplicates the selected entry's subtree with Mod+D while the tree has focus,
 });
 
 it("moves entries by canonical paths, excludes descendants from destinations, and retains authored values", async () => {
-  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { Damage: 5 } }, { id: "sword", name: "Sword", values: { Damage: 25 } }, { id: "armor", name: "Armor", values: { Damage: 0 } }]);
+  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }, { id: "armor", name: "Armor", values: { damage: 0 } }]);
   tree().entries[1]!.parentId = "weapons";
   const view = render(<TreeViewFixture />);
   fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Weapons" }));
@@ -316,7 +331,7 @@ it("moves entries by canonical paths, excludes descendants from destinations, an
   expect(screen.queryByRole("option", { name: /^Weapons/ })).toBeNull();
   fireEvent.click(screen.getByRole("option", { name: /Armor/ }));
   await waitFor(() => expect(tree().entries.find((entry) => entry.id === "weapons")!.parentId).toBe("armor"));
-  expect(tree().entries.find((entry) => entry.id === "sword")).toMatchObject({ parentId: "weapons", values: { Damage: 25 } });
+  expect(tree().entries.find((entry) => entry.id === "sword")).toMatchObject({ parentId: "weapons", values: { damage: 25 } });
   expect(state.apply).toHaveBeenCalledTimes(1);
   view.rerender(<TreeViewFixture />);
   fireEvent.keyDown(screen.getByRole("tree", { name: "Data Tree" }), { key: "End" });
@@ -324,7 +339,7 @@ it("moves entries by canonical paths, excludes descendants from destinations, an
 });
 
 it("rejects sibling name collisions and names containing path separators", async () => {
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 5 } }, { id: "axe", name: "Axe", values: { Damage: 25 } }]);
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 5 } }, { id: "axe", name: "Axe", values: { damage: 25 } }]);
   render(<TreeViewFixture />);
   const renameAxe = (name: string) => {
     fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Axe" }));
@@ -348,7 +363,7 @@ it("preserves values while overriding a branch to None and returning to its inhe
   fireEvent.click(screen.getByRole("button", { name: "Entry Definition" }));
   fireEvent.click(screen.getByRole("option", { name: /None/ }));
   await waitFor(() => expect(tree().entries[0]!.definitionGuid).toBeNull());
-  expect(tree().entries[0]!.values).toEqual({ Damage: 25 });
+  expect(tree().entries[0]!.values).toEqual({ damage: 25 });
   view.rerender(<TreeViewFixture />);
   expect(screen.getByText("Untyped Entry")).toBeTruthy();
   expect(screen.queryByLabelText("Damage")).toBeNull();
@@ -360,8 +375,8 @@ it("preserves values while overriding a branch to None and returning to its inhe
 
 it("uses a mixed Definition overview until the user filters to a homogeneous editable grid", () => {
   state.assets.push(indexed("armor", "Armor", "DataDefinition", { kind: "dataDefinition", fields: [{ id: "defense", name: "Defense", typeId: "float", defaultValue: 5 }] }));
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 25 } }, { id: "shield", name: "Shield", values: { Defense: 50 } }]);
-  tree().entries[1] = { id: "shield", parentId: null, name: "Shield", definitionGuid: "armor", values: { Defense: 50 }, schema: [{ id: "defense", name: "Defense", typeId: "float" }] };
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 25 } }, { id: "shield", name: "Shield", values: { defense: 50 } }]);
+  tree().entries[1] = { id: "shield", parentId: null, name: "Shield", definitionGuid: "armor", values: { defense: 50 }, schema: [{ id: "defense", name: "Defense", typeId: "float" }] };
   render(<TreeViewFixture />);
   expect(screen.getByRole("columnheader", { name: "Definition" })).toBeTruthy();
   expect(screen.queryByRole("textbox", { name: "Sword Damage" })).toBeNull();
@@ -373,7 +388,7 @@ it("uses a mixed Definition overview until the user filters to a homogeneous edi
 });
 
 it("keeps matching ancestors visible in tree search and reveals hidden paths from Validation", async () => {
-  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { Damage: 5 } }, { id: "sword", name: "Sword", values: { Damage: "invalid" } }, { id: "armor", name: "Armor", values: { Damage: 0 } }]);
+  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: "invalid" } }, { id: "armor", name: "Armor", values: { damage: 0 } }]);
   tree().entries[1]!.parentId = "weapons";
   render(<TreeViewFixture />);
   fireEvent.change(screen.getByRole("textbox", { name: "Search Tree" }), { target: { value: "sword" } });
@@ -388,7 +403,7 @@ it("keeps matching ancestors visible in tree search and reveals hidden paths fro
 });
 
 it("rejects cyclic reparenting without applying a partial hierarchy change", async () => {
-  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { Damage: 5 } }, { id: "sword", name: "Sword", values: { Damage: 25 } }]);
+  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }]);
   tree().entries[1]!.parentId = "weapons";
   const before = structuredClone(tree());
   render(<TreeViewFixture />);
@@ -401,8 +416,8 @@ it("serializes concurrent entry creation against the latest tree so names and va
   render(<TreeViewFixture />);
   await act(async () => { await Promise.all([captured.addEntry(null), captured.addEntry(null)]); });
   expect(tree().entries.map((entry) => entry.name)).toEqual(["Sword", "New Entry", "New Entry 2"]);
-  expect(tree().entries[1]?.values).toEqual({ Damage: 10 });
-  expect(tree().entries[2]?.values).toEqual({ Damage: 10 });
+  expect(tree().entries[1]?.values).toEqual({ damage: 10 });
+  expect(tree().entries[2]?.values).toEqual({ damage: 10 });
   expect(state.apply).toHaveBeenCalledTimes(2);
 });
 
@@ -430,7 +445,7 @@ it("rejects an edit queued for a closed and replaced tree document", async () =>
 });
 
 it("disables every row's entry menu while a tree change is in flight and re-enables it afterwards", async () => {
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 25 } }, { id: "axe", name: "Axe", values: { Damage: 5 } }]);
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 25 } }, { id: "axe", name: "Axe", values: { damage: 5 } }]);
   let finish: (applied: boolean) => void = () => undefined;
   state.apply.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
   render(<TreeViewFixture />);
@@ -450,7 +465,7 @@ it("disables every row's entry menu while a tree change is in flight and re-enab
 });
 
 it("re-enables an open entry menu once the tree change in flight finishes", async () => {
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 25 } }, { id: "axe", name: "Axe", values: { Damage: 5 } }]);
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 25 } }, { id: "axe", name: "Axe", values: { damage: 5 } }]);
   let finish: (applied: boolean) => void = () => undefined;
   state.apply.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
   render(<TreeViewFixture />);
@@ -466,7 +481,7 @@ it("re-enables an open entry menu once the tree change in flight finishes", asyn
 
 it("shows range fields as Min – Max in the grid and edits them with a range field in Values", async () => {
   const rangeFields: DataDefinitionField[] = [{ id: "spawn", name: "Spawn", typeId: "struct", typeClassId: "engine:IntRange", defaultValue: { Min: 0, Max: 1 } }];
-  configureEntries(rangeFields, [{ id: "goblin", name: "Goblin", values: { Spawn: { Min: 5, Max: 2 } } }]);
+  configureEntries(rangeFields, [{ id: "goblin", name: "Goblin", values: { spawn: { Min: 5, Max: 2 } } }]);
   render(<TreeViewFixture />);
   // A stored range whose ends cross reads as swapped.
   expect(screen.getByTestId("data-range-cell").textContent).toBe("2–5");
@@ -475,30 +490,31 @@ it("shows range fields as Min – Max in the grid and edits them with a range fi
   fireEvent.focus(max);
   fireEvent.change(max, { target: { value: "8" } });
   fireEvent.blur(max);
-  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ Spawn: { Min: 2, Max: 8 } }));
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ spawn: { Min: 2, Max: 8 } }));
 });
 
 it("previews curve fields in the grid", () => {
   const curveFields: DataDefinitionField[] = [{ id: "falloff", name: "Falloff", typeId: "struct", typeClassId: "engine:FloatCurve", defaultValue: { Keys: [], Before: "constant", After: "constant" } }];
-  configureEntries(curveFields, [{ id: "goblin", name: "Goblin", values: { Falloff: { Keys: [{ Time: 0, Value: 1, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }, { Time: 2, Value: 0, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }], Before: "constant", After: "constant" } } }]);
+  configureEntries(curveFields, [{ id: "goblin", name: "Goblin", values: { falloff: { Keys: [{ Time: 0, Value: 1, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }, { Time: 2, Value: 0, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }], Before: "constant", After: "constant" } } }]);
   render(<TreeViewFixture />);
   expect(screen.getByTestId("data-curve-cell").getAttribute("title")).toBe("2 Keys");
 });
 
-it("discards retained values, including one whose name blocks applying a changed Definition", async () => {
+it("discards retained values, including one from another Definition's field of the same name", async () => {
   // A duplicate whose Definition changed: its values belong to another Definition that also had a Damage field.
-  tree().entries[0] = { id: "sword", parentId: null, name: "Sword", values: { Damage: 3, Title: "Old" }, schema: [{ id: "old-damage", name: "Damage", typeId: "float" }, { id: "title", name: "Title", typeId: "string" }] };
+  tree().entries[0] = { id: "sword", parentId: null, name: "Sword", values: { "old-damage": 3, title: "Old" }, schema: [{ id: "old-damage", name: "Damage", typeId: "float" }, { id: "title", name: "Title", typeId: "string" }] };
   const view = render(<TreeViewFixture />);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
-  // The conflict leaves no field change to review and every value locked: discarding is the way out.
-  expect(screen.queryByRole("button", { name: "Review Changes" })).toBeNull();
+  // Values are keyed by field id, so the other Damage's value never fills this one: this Damage is an added field to
+  // apply, and stays locked until then.
+  expect(screen.getByRole("button", { name: "Review Changes" })).toBeTruthy();
   expect((screen.getByLabelText("Damage") as HTMLInputElement).disabled).toBe(true);
   const notice = screen.getByTestId("data-retained-values");
   expect(within(notice).getByText(/2 stored values are no longer in the Definition/)).toBeTruthy();
   fireEvent.click(within(notice).getByRole("button", { name: "Discard Retained Values" }));
   expect(within(await screen.findByRole("alertdialog")).getByText("Title")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-  await waitFor(() => expect(tree().entries[0]).toMatchObject({ values: { Damage: 10 }, schema: [{ id: "damage", name: "Damage", typeId: "float" }] }));
+  await waitFor(() => expect(tree().entries[0]).toMatchObject({ values: { damage: 10 }, schema: [{ id: "damage", name: "Damage", typeId: "float" }] }));
   view.rerender(<TreeViewFixture />);
   expect(screen.queryByTestId("data-retained-values")).toBeNull();
   expect((screen.getByLabelText("Damage") as HTMLInputElement).disabled).toBe(false);
@@ -506,12 +522,16 @@ it("discards retained values, including one whose name blocks applying a changed
 });
 
 it("discards retained values from Review Changes while applying the Definition's field changes", async () => {
-  configureEntries(fields, [{ id: "sword", name: "Sword", values: { Damage: 25, Retired: "keep" } }]);
-  state.assets[0]!.header.payload = { kind: "dataDefinition", fields: [{ id: "damage", name: "Power", typeId: "float", defaultValue: 100 }] };
+  configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 25, Retired: "keep" } }]);
+  // A rename needs no applying; the added field does.
+  state.assets[0]!.header.payload = { kind: "dataDefinition", fields: [
+    { id: "damage", name: "Power", typeId: "float", defaultValue: 100 },
+    { id: "speed", name: "Speed", typeId: "float", defaultValue: 3 },
+  ] };
   render(<TreeViewFixture />);
   fireEvent.click(screen.getByTestId("data-tree-entry-sword"));
   fireEvent.click(screen.getByRole("button", { name: "Review Changes" }));
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard Retained Values" }));
   fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
-  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ Power: 25 }));
+  await waitFor(() => expect(tree().entries[0]?.values).toEqual({ damage: 25, speed: 3 }));
 });

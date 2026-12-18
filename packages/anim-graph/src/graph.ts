@@ -555,7 +555,7 @@ export function validateAnimGraph(
     if (previous) {
       diagnostics.push({
         code: "anim.duplicateVariable",
-        message: `Variable "${variable.name}" duplicates "${previous}"`,
+        message: `Variable "${variable.name}" duplicates "${previous}". Rename one of them.`,
         nodeId: variable.id,
         severity: "error",
       });
@@ -573,7 +573,7 @@ export function validateAnimGraph(
     if (outputs.length !== 1) {
       diagnostics.push({
         code: "anim.missingOutput",
-        message: `${locationName(doc, location)} needs exactly one ${animGraphDimension(doc) === "2d" ? "Output Frame" : "Output Pose"} node`,
+        message: `${locationName(doc, location)} needs exactly one ${animGraphDimension(doc) === "2d" ? "Output Frame" : "Output Pose"} node. ${outputs.length === 0 ? "Add one" : "Delete the others"}.`,
         nodeId: location.stateId,
         location: { kind: "machine" },
         severity: "error",
@@ -706,7 +706,7 @@ function cachedPoseDiagnostics(doc: AnimGraphDocument): AnimDiagnostic[] {
       if (node.type === ANIM_POSE_USE_CACHED_TYPE) uses.push({ name, nodeId: node.id, location });
       if (node.type !== ANIM_POSE_SAVE_CACHED_TYPE) continue;
       if (!name) {
-        diagnostics.push({ code: "anim.emptyCachedPoseName", message: "Save Cached Pose needs a name", nodeId: node.id, location, severity: "error" });
+        diagnostics.push({ code: "anim.emptyCachedPoseName", message: "Save Cached Pose has no name. Name it in the Inspector.", nodeId: node.id, location, severity: "error" });
       } else if (saves.has(name)) {
         diagnostics.push({ code: "anim.duplicateCachedPose", message: `Cached pose "${name}" is saved twice. Choose a unique name.`, nodeId: node.id, location, severity: "error" });
       } else {
@@ -716,7 +716,9 @@ function cachedPoseDiagnostics(doc: AnimGraphDocument): AnimDiagnostic[] {
   }
   for (const use of uses) {
     if (saves.has(use.name)) continue;
-    const message = use.name ? `No Save Cached Pose saves "${use.name}"` : "Use Cached Pose names no cached pose";
+    const message = use.name
+      ? `No Save Cached Pose saves "${use.name}". Choose a saved pose, or add a Save Cached Pose named "${use.name}".`
+      : "Use Cached Pose names no cached pose. Choose one in the Inspector.";
     diagnostics.push({ code: "anim.missingCachedPose", message, nodeId: use.nodeId, location: use.location, severity: "error" });
   }
   // Each cached pose's uses, then a walk that reports each cached pose that leads back to itself.
@@ -734,7 +736,7 @@ function cachedPoseDiagnostics(doc: AnimGraphDocument): AnimDiagnostic[] {
       }
     }
     if (cycle) {
-      diagnostics.push({ code: "anim.cachedPoseCycle", message: `Cached pose "${name}" uses itself`, nodeId: save.node.id, location: save.location, severity: "error" });
+      diagnostics.push({ code: "anim.cachedPoseCycle", message: `Cached pose "${name}" uses itself. Remove the Use Cached Pose that leads back to it.`, nodeId: save.node.id, location: save.location, severity: "error" });
     }
   }
   return diagnostics;
@@ -750,7 +752,7 @@ function validateStateMachine(machine: AnimStateMachine): AnimDiagnostic[] {
   if (!stateIds.has(machine.entryStateId)) {
     diagnostics.push({
       code: "anim.missingEntry",
-      message: `Entry state "${machine.entryStateId}" is not in the State Machine`,
+      message: "The State Machine has no entry state. Select a state and turn on Entry State.",
       nodeId: machine.entryStateId,
       location,
       severity: "error",
@@ -761,7 +763,7 @@ function validateStateMachine(machine: AnimStateMachine): AnimDiagnostic[] {
     const name = state.name.trim();
     const key = name.toLowerCase();
     if (!name) {
-      diagnostics.push({ code: "anim.emptyStateName", message: "State names cannot be empty", nodeId: state.id, location, severity: "error" });
+      diagnostics.push({ code: "anim.emptyStateName", message: "A state has no name. Name it.", nodeId: state.id, location, severity: "error" });
     } else if (stateNames.has(key)) {
       diagnostics.push({ code: "anim.duplicateStateName", message: `State "${state.name}" duplicates "${stateNames.get(key)}". Choose a unique name.`, nodeId: state.id, location, severity: "error" });
     } else {
@@ -772,21 +774,29 @@ function validateStateMachine(machine: AnimStateMachine): AnimDiagnostic[] {
     const name = alias.name.trim();
     const key = name.toLowerCase();
     if (!name) {
-      diagnostics.push({ code: "anim.emptyStateName", message: "State Alias names cannot be empty", nodeId: alias.id, location, severity: "error" });
+      diagnostics.push({ code: "anim.emptyStateName", message: "A State Alias has no name. Name it.", nodeId: alias.id, location, severity: "error" });
     } else if (stateNames.has(key)) {
       diagnostics.push({ code: "anim.duplicateStateName", message: `State Alias "${alias.name}" duplicates "${stateNames.get(key)}". Choose a unique name.`, nodeId: alias.id, location, severity: "error" });
     } else {
       stateNames.set(key, name);
     }
     if (animAliasStates(machine, alias).length === 0) {
-      diagnostics.push({ code: "anim.emptyAlias", message: `State Alias "${alias.name}" covers no state, so its transitions never leave`, nodeId: alias.id, location, severity: "warning" });
+      diagnostics.push({ code: "anim.emptyAlias", message: `State Alias "${alias.name}" covers no state, so its transitions never leave. Choose the states it covers in the Inspector.`, nodeId: alias.id, location, severity: "warning" });
     }
   }
-  const stateNameById = new Map([...machine.states, ...aliases].map((state) => [state.id, state.name]));
+  const stateNameById = new Map([...machine.states, ...aliases].map((state) => [state.id, state.name.trim()]));
+  // A transition is named by the states it joins, never by its id.
+  const transitionLabel = (transition: AnimStateMachine["transitions"][number]): string => {
+    const from = stateNameById.get(transition.fromStateId);
+    const to = stateNameById.get(transition.toStateId);
+    if (from !== undefined && to !== undefined) return `The transition from "${from}" to "${to}"`;
+    if (from !== undefined) return `A transition from "${from}"`;
+    return to !== undefined ? `A transition to "${to}"` : "A transition";
+  };
   const firstByPair = new Map<string, string>();
   for (const transition of machine.transitions) {
     if (transitionIds.has(transition.id)) {
-      diagnostics.push({ code: "anim.duplicateTransitionId", message: `Transition id "${transition.id}" is used twice`, nodeId: transition.fromStateId, location, severity: "error" });
+      diagnostics.push({ code: "anim.duplicateTransitionId", message: `${transitionLabel(transition)} has the same id as another transition. Delete it and add it again.`, nodeId: transition.fromStateId, location, severity: "error" });
     }
     transitionIds.add(transition.id);
     const pair = `${transition.fromStateId}\u0000${transition.toStateId}`;
@@ -799,24 +809,24 @@ function validateStateMachine(machine: AnimStateMachine): AnimDiagnostic[] {
       // The hidden duplicate has no canvas edge, so point at its source state.
       diagnostics.push({
         code: "anim.duplicateTransition",
-        message: `Transition "${transition.id}" duplicates "${first}" from "${from}" to "${to}". The canvas shows one; priority decides which runs.`,
+        message: `There are two transitions from "${from}" to "${to}"; the canvas shows one, and Priority decides which runs. Delete one under Transitions in "${from}"'s Inspector.`,
         nodeId: transition.fromStateId,
         location,
         severity: "warning",
       });
     }
     if (aliasIds.has(transition.toStateId)) {
-      diagnostics.push({ code: "anim.badTransition", message: `Transition "${transition.id}" enters a State Alias; a transition can only enter a state`, nodeId: transition.id, location, severity: "error" });
+      diagnostics.push({ code: "anim.badTransition", message: `${transitionLabel(transition)} enters a State Alias, but a transition can only enter a state. Delete it and draw it to a state.`, nodeId: transition.id, location, severity: "error" });
     } else if (!(stateIds.has(transition.fromStateId) || aliasIds.has(transition.fromStateId)) || !stateIds.has(transition.toStateId)) {
-      diagnostics.push({ code: "anim.badTransition", message: `Transition "${transition.id}" points at a missing state`, nodeId: transition.id, location, severity: "error" });
+      diagnostics.push({ code: "anim.badTransition", message: `${transitionLabel(transition)} joins a state that no longer exists. Delete the transition.`, nodeId: transition.id, location, severity: "error" });
     }
     const enter = transition.ruleGraph.nodes.filter((node) => node.type === ANIM_RULE_ENTER_TYPE);
     const exit = transition.ruleGraph.nodes.filter((node) => node.type === ANIM_RULE_EXIT_TYPE);
     if (enter.length === 0 || exit.length === 0) {
-      diagnostics.push({ code: "anim.missingRuleNode", message: `Transition "${transition.id}" needs Enter State and Exit State nodes`, nodeId: transition.id, location, severity: "error" });
+      diagnostics.push({ code: "anim.missingRuleNode", message: `${transitionLabel(transition)} has no Enter State or Exit State node in its rule. Open the rule and add the missing node.`, nodeId: transition.id, location, severity: "error" });
     }
     if (enter.length > 1 || exit.length > 1) {
-      diagnostics.push({ code: "anim.duplicateRuleNode", message: `Transition "${transition.id}" has duplicate Enter State or Exit State nodes`, nodeId: transition.id, location, severity: "error" });
+      diagnostics.push({ code: "anim.duplicateRuleNode", message: `${transitionLabel(transition)} has more than one Enter State or Exit State node in its rule. Delete the extra node.`, nodeId: transition.id, location, severity: "error" });
     }
     // A one-way transition's rule is compiled with Exit State disabled (`decorateTransitionRuleGraph`): it counts as
     // true, so a condition wired into it is silently ignored.
@@ -852,11 +862,11 @@ function blendSpaceDiagnostics(
   const expected = blendSpaceAssetType(nodeType);
   if (entry.type !== expected) {
     const label = expected === "BlendSpace" ? "a Blend Space" : "a Sprite Blend Space";
-    return [{ code: "anim.clipKind", message: `"${entry.name}" is not ${label}`, nodeId, location, severity: "error" }];
+    return [{ code: "anim.clipKind", message: `"${entry.name}" is not ${label}. Choose ${label} on the node.`, nodeId, location, severity: "error" }];
   }
   if (expected === "SpriteBlendSpace") return [];
   if (dimension === "3d" && (entry.skeletonGuid ?? null) !== doc.skeletonGuid) {
-    return [{ code: "anim.clipSkeleton", message: `Blend Space "${entry.name}" is not on the graph's Skeleton`, nodeId, location, severity: "error" }];
+    return [{ code: "anim.clipSkeleton", message: `Blend Space "${entry.name}" is not on the graph's Skeleton. Choose a Blend Space for that Skeleton.`, nodeId, location, severity: "error" }];
   }
   return [];
 }
@@ -882,8 +892,8 @@ function clipDiagnostics(
     diagnostics.push({
       code: "anim.clipKind",
       message: sprite
-        ? `"${name}" is not a Sprite Animation; a 2D Animation Graph plays Sprite Animations only`
-        : `"${name}" is not an Animation; a 3D Animation Graph plays Animations only`,
+        ? `"${name}" is not a Sprite Animation; a 2D Animation Graph plays Sprite Animations only. Choose a Sprite Animation.`
+        : `"${name}" is not an Animation; a 3D Animation Graph plays Animations only. Choose an Animation.`,
       nodeId,
       location,
       severity: "error",
@@ -892,13 +902,13 @@ function clipDiagnostics(
   }
   if (!entry || entry.type !== "Animation") return diagnostics;
   if (dimension === "3d" && (entry.skeletonGuid ?? null) !== doc.skeletonGuid) {
-    diagnostics.push({ code: "anim.clipSkeleton", message: `Animation "${name}" is not on the graph's Skeleton`, nodeId, location, severity: "error" });
+    diagnostics.push({ code: "anim.clipSkeleton", message: `Animation "${name}" is not on the graph's Skeleton. Choose an Animation for that Skeleton.`, nodeId, location, severity: "error" });
   }
   const model = entry.modelGuid ? byGuid.get(entry.modelGuid) : undefined;
   if (entry.skeletonGuid && model?.type === "Model" && model.skeletonGuid && model.skeletonGuid !== entry.skeletonGuid) {
     diagnostics.push({
       code: "anim.skeletonMismatch",
-      message: `Animation "${entry.name}" skeleton does not match Model "${model.name}"`,
+      message: `The Skeleton of Animation "${entry.name}" does not match Model "${model.name}". Choose an Animation for that Skeleton.`,
       nodeId,
       location,
       severity: "error",

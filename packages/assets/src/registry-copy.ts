@@ -4,7 +4,7 @@ import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
 import { stableStringify } from "./bytes";
 import { replaceClassAssetReferences, type ClassAssetReplacement } from "./class-asset-refs";
-import { declaredClassMemberIds, declaredEnumMemberIds, remapClassMemberIds } from "./class-copy-ids";
+import { declaredClassMemberIds, declaredTypeMemberIds, remapClassMemberIds } from "./class-copy-ids";
 import type { DataDefinitionFieldsResolver } from "./data-asset-refs";
 import { newAssetGuid } from "./guid";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
@@ -15,6 +15,7 @@ import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, stripAssetFileSuffix } from "./unique-names";
 import { companionPathFor, companionSource, copyCompanion, readCompanion, withStoredCodeReferences } from "./registry-companions";
+import { MISSING_ASSET } from "./registry-asset-moves";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -33,7 +34,7 @@ export async function duplicateAssetUnlocked(
 ): Promise<IndexedAsset> {
   signal?.throwIfAborted();
   const asset = host.byGuid.get(guid);
-  if (!asset) throw new Error(`Unknown asset ${guid}`);
+  if (!asset) throw new Error(MISSING_ASSET);
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
   const sourceStorage = host.storageForAsset(asset);
@@ -96,8 +97,9 @@ export async function duplicateAssetUnlocked(
         to: classIdForAssetPath(candidate),
       });
     }
-    // A copied Enum's members get their own ids too; in a folder copy, the copies' values follow them.
-    if (decoded.header.type === "Enum") headerRest = renewEnumMemberIds(chunksById, copiedHeader, memberIds);
+    // A copied Enum's members and a copied Structure's or Data Definition's fields get their own ids too; in a folder
+    // copy, the copies' values follow them.
+    if (decoded.header.type === "Enum" || decoded.header.type === "Structure" || decoded.header.type === "DataDefinition") headerRest = renewTypeMemberIds(chunksById, copiedHeader, memberIds);
     stampDocumentChunkName(chunksById, uniqueName);
     // A Code asset's `.ts`, read once: what the copy gets and what its dependencies come from.
     const companion = await readCompanion(sourceStorage, asset.path);
@@ -153,8 +155,8 @@ function renewClassMemberIds<H extends { payload: Record<string, unknown> }>(
   return { ...header, payload: remapClassMemberIds(header.payload, own, selfClass) };
 }
 
-/** An Enum copy's member ids, renewed in its document and header. */
-function renewEnumMemberIds<H extends { payload: Record<string, unknown> }>(
+/** An Enum copy's member ids or a Structure or Data Definition copy's field ids, renewed in its document and header. */
+function renewTypeMemberIds<H extends { payload: Record<string, unknown> }>(
   chunks: Map<string, ChunkInput>,
   header: H,
   memberIds: Map<string, string>,
@@ -167,7 +169,7 @@ function renewEnumMemberIds<H extends { payload: Record<string, unknown> }>(
     return header;
   }
   const own = new Map<string, string>();
-  for (const id of declaredEnumMemberIds(document)) {
+  for (const id of declaredTypeMemberIds(document)) {
     const renewed = crypto.randomUUID();
     own.set(id, renewed);
     memberIds.set(id, renewed);
@@ -333,7 +335,7 @@ async function rewriteCopiedReferences(
   memberIds: ReadonlyMap<string, string>,
 ): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
-  if (!asset) throw new Error(`Unknown asset ${guid}`);
+  if (!asset) throw new Error(MISSING_ASSET);
   const storage = host.storageForAsset(asset);
   const blobs = host.blobsForAsset(asset);
   const decoded = await decodeHasset(await storage.readBinary(asset.path), (sha256) => blobs.readBlob(sha256));

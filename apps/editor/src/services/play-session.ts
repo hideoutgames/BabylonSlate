@@ -9,6 +9,7 @@ import {
   createRuntimeFromLoad,
   captureConsoleLogs,
   DESTROYED_ACCESS_DIAGNOSTIC_CODE,
+  NULL_ACCESS_DIAGNOSTIC_CODE,
   SessionDiagnosticAggregator,
   type RuntimeDriver,
   type SessionReportEntry,
@@ -602,11 +603,14 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     reportConsoleLog?.(command.message, severity);
     reportOutputLog?.({ category: command.category, severity, message: command.message });
   };
-  // A script error log, failed assert or destroyed-object access already reached the Output Log as its log line.
-  const reportDiagnosticLog = (command: Extract<CommandMessage, { type: "diagnostic" }>) => {
+  // A script error log, failed assert or null or destroyed-object access already reached the Output Log as its log
+  // line. A null or destroyed access repeats every time its node runs: only its first reaches the console, the rest
+  // count in its Session Report entry.
+  const reportDiagnosticLog = (command: Extract<CommandMessage, { type: "diagnostic" }>, repeat = false) => {
     const severity = command.severity ?? "error";
-    if (command.code === "runtime.log" || command.code === "runtime.assert" || command.code === DESTROYED_ACCESS_DIAGNOSTIC_CODE) {
-      reportConsoleLog?.(command.message, severity);
+    const access = command.code === DESTROYED_ACCESS_DIAGNOSTIC_CODE || command.code === NULL_ACCESS_DIAGNOSTIC_CODE;
+    if (command.code === "runtime.log" || command.code === "runtime.assert" || access) {
+      if (!(access && repeat)) reportConsoleLog?.(command.message, severity);
     } else {
       options.onLog?.(command.message, severity);
     }
@@ -708,8 +712,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       );
     }
     if (command.type === "diagnostic") {
-      reportDiagnosticLog(command);
       const diagnostic = diagnosticFromCommand(command);
+      reportDiagnosticLog(command, diagnostic !== null && workerDiagnostics.has(diagnostic));
       if (diagnostic) workerDiagnostics.push(diagnostic);
       if (isFatalPlayDiagnostic(command.code)) {
         recordSessionTrailEvent(SessionTrailEventKind.worker, `fatal ${command.code}: ${command.message}`);

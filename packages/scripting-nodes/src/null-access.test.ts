@@ -70,7 +70,7 @@ function run(registry: NodeRegistry, subject: Subject, wiring: { wired: false } 
   onBeginPlay({
     self,
     getActorOfClass: () => (wiring.wired ? wiring.value : null),
-    nullAccess: (message: string) => logged.push(message),
+    nullAccess: (_location: unknown, message: string) => logged.push(message),
     destroyedAccess: (location: unknown, target: unknown) => destroyed.push([location, target]),
     formatValue: (value: unknown) => value,
     print: (value: unknown) => printed.push(value),
@@ -123,7 +123,7 @@ describe("calls on the graph's own class", () => {
   it.each(members(true))("$typeId does nothing and logs when the wired Target is null", (subject) => {
     const result = run(registry, subject, { wired: true, value: null });
     expect(result.calls).toEqual([]);
-    expect(result.logged).toEqual([`Hero: ${subject.title} (Target) tried to access null.`]);
+    expect(result.logged).toEqual([`Hero: "Target" on ${subject.title} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`]);
   });
 
   it("keeps variables of the graph's own class without a Target pin", () => {
@@ -149,16 +149,16 @@ describe("members of another class", () => {
     expect(target?.selfWhenUnwired).toBeUndefined();
     const result = run(registry, subject, { wired: false });
     expect(result.missing).toHaveLength(1);
-    expect(result.missing[0]).toMatchObject({ severity: "error", message: `Required input "Target" on ${subject.title} is not connected` });
+    expect(result.missing[0]).toMatchObject({ severity: "error", message: `Required input "Target" on ${subject.title} is not connected. Wire a value into it.` });
     // Self is not that class: the call is skipped, not made on the running object.
     expect(result.calls).toEqual([]);
-    expect(result.logged).toEqual([`Hero: ${subject.title} (Target) tried to access null.`]);
+    expect(result.logged).toEqual([`Hero: "Target" on ${subject.title} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`]);
   });
 
   it.each(members(false))("$typeId does nothing and logs when the wired Target is null", (subject) => {
     const result = run(registry, subject, { wired: true, value: null });
     expect(result.calls).toEqual([]);
-    expect(result.logged).toEqual([`Hero: ${subject.title} (Target) tried to access null.`]);
+    expect(result.logged).toEqual([`Hero: "Target" on ${subject.title} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`]);
   });
 
   it.each(members(false))("$typeId does nothing and reports a destroyed access at its node when the wired Target was destroyed", (subject) => {
@@ -193,7 +193,7 @@ describe("inputs where null is a legitimate value", () => {
     onBeginPlay({
       self: { who: "self" },
       getActorOfClass: () => ({ who: "other" }),
-      nullAccess: (message: string) => logged.push(message),
+      nullAccess: (_location: unknown, message: string) => logged.push(message),
       formatValue: String,
       print: () => {},
       setOwner: (...args: unknown[]) => calls.push(["setOwner", ...args]),

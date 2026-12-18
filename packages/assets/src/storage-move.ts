@@ -19,7 +19,7 @@ async function storedPath(storage: ProjectStorage, path: string): Promise<string
 async function targetAliasesSource(storage: ProjectStorage, from: string, to: string): Promise<boolean> {
   if (!(await storage.exists(to))) return false;
   if (await storedPath(storage, from) === await storedPath(storage, to)) return true;
-  throw new Error(`Target path already exists: ${to}`);
+  throw new Error(`A file is already at ${to}. Choose another name or folder.`);
 }
 
 function backupPath(path: string): string {

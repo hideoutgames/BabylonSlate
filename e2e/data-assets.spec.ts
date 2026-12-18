@@ -196,8 +196,9 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await page.getByTestId(`node-palette-item-struct.break:${definitionGuid}`).click();
   const breakNode = graph.locator('.react-flow__node[data-id^="struct.break:"]');
   await graph.getByRole("button", { name: "Size Graph To Fit" }).click();
-  await expect(breakNode.locator('[data-handleid="Damage"]')).toHaveAttribute("data-pin-type", "int");
-  await expect(breakNode.locator('[data-handleid="DisplayName"]')).toHaveAttribute("data-pin-type", "string");
+  // Break pins are keyed by field id; find them by their labels, the field names.
+  await expect(breakNode.locator('[data-graph-pin][aria-label="Damage"]')).toHaveAttribute("data-pin-type", "int");
+  await expect(breakNode.locator('[data-graph-pin][aria-label="Display Name"]')).toHaveAttribute("data-pin-type", "string");
   const pane = await graph.locator(".react-flow__pane").boundingBox();
   expect(pane).not.toBeNull();
   await placeNodeTitle(page, readNode.getByText("Read ItemStats Data", { exact: true }), pane!.x + 150, pane!.y + pane!.height - 115);

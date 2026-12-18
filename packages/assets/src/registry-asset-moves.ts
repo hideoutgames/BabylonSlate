@@ -9,20 +9,25 @@ import { moveStorageFile } from "./storage-move";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { assertCompanionFree, companionSource, moveCompanion, readCompanion, syncStoredCodeReferences, withStoredCodeReferences } from "./registry-companions";
 
+/** An asset move or rename's refusals name the asset as the Content Browser does, never its guid. */
+export const MISSING_ASSET = "The asset is no longer in the project. Refresh the Content Browser and try again.";
+const takenPath = (asset: IndexedAsset, path: string) =>
+  `"${asset.header.name}" cannot go to ${path}: a file of that name is already there. Choose another name or folder.`;
+
 export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId: string, newRelativePath: string): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
-  if (!asset) throw new Error(`Unknown asset ${guid}`);
+  if (!asset) throw new Error(MISSING_ASSET);
   if (asset.rootId !== rootId) return moveAssetAcrossRoots(host, asset, rootId, newRelativePath);
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
   const storage = host.storageOf(root);
   const newPath = joinRootPath(root, newRelativePath);
   if (newPath === asset.path) return asset;
-  return host.withReservedPath(newPath, `Target path already exists: ${newPath}`, async () => {
+  return host.withReservedPath(newPath, takenPath(asset, newPath), async () => {
     const bytes = await storage.readBinary(asset.path);
     const pending = host.pendingOf(root);
     if (foldNameCase(newPath) !== foldNameCase(asset.path)) {
-      await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
+      await assertCompanionFree(storage, newPath, (path) => takenPath(asset, path));
     }
     // The companion (a Code asset's `.ts`) moves first, so the moved asset finds its source.
     const companion = await readCompanion(storage, asset.path);
@@ -61,14 +66,14 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
  * Blobs stay in the source store, where other assets may share them.
  */
 async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, rootId: string, newRelativePath: string): Promise<IndexedAsset> {
-  if (asset.placeholder) throw new Error(`A missing asset cannot be moved: ${asset.header.guid}`);
+  if (asset.placeholder) throw new Error(`"${asset.header.name}" cannot be moved: its file is missing. Restore the file, or delete the asset.`);
   const source = host.getRootOrThrow(asset.rootId);
   const target = host.getRootOrThrow(rootId);
   // A move removes the source file, so both roots must take writes.
   host.assertWritable(source);
   host.assertWritable(target);
   const newPath = joinRootPath(target, newRelativePath);
-  const conflict = `Target path already exists: ${newPath}`;
+  const conflict = takenPath(asset, newPath);
   return host.withReservedPath(newPath, conflict, async () => {
     const sourceStorage = host.storageOf(source);
     const targetStorage = host.storageOf(target);
@@ -76,9 +81,9 @@ async function moveAssetAcrossRoots(host: RegistryHost, asset: IndexedAsset, roo
     const bytes = await sourceStorage.readBinary(asset.path);
     const header = await copyBlobChunks(bytes, host.blobsOf(source), host.blobsOf(target));
     if (header.guid !== asset.header.guid) {
-      throw new SourceRevisionChangedError(`Asset changed on disk before it could be moved: ${asset.path}`);
+      throw new SourceRevisionChangedError(`"${asset.header.name}" changed on disk before it could be moved. Try the move again.`);
     }
-    await assertCompanionFree(targetStorage, newPath, (path) => `Target path already exists: ${path}`);
+    await assertCompanionFree(targetStorage, newPath, (path) => takenPath(asset, path));
     const dir = parentPath(newPath);
     if (dir) await targetStorage.mkdir(dir, true);
     const sourcePending = host.pendingOf(source);
@@ -123,12 +128,12 @@ export function renameTarget(host: RegistryHost, asset: IndexedAsset, newName: s
 
 export async function renameAssetUnlocked(host: RegistryHost, guid: string, newName: string, classIdTaken?: (classId: string) => boolean): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
-  if (!asset) throw new Error(`Unknown asset ${guid}`);
+  if (!asset) throw new Error(MISSING_ASSET);
   const root = host.roots.get(asset.rootId);
   if (root) host.assertWritable(root);
   const { name, path: newPath } = renameTarget(host, asset, newName, classIdTaken);
   if (newPath === asset.path) return rewriteRenamedAsset(host, asset, name, newPath);
-  return host.withReservedPath(newPath, `Target path already exists: ${newPath}`, () => rewriteRenamedAsset(host, asset, name, newPath), asset.path);
+  return host.withReservedPath(newPath, takenPath(asset, newPath), () => rewriteRenamedAsset(host, asset, name, newPath), asset.path);
 }
 
 async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe: string, newPath: string): Promise<IndexedAsset> {
@@ -166,7 +171,7 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     const pending = root ? host.pendingOf(root) : null;
     // A rename moves a Code asset's `.ts` with it; the source text (its class name) is left as written.
     if (foldNameCase(newPath) !== foldNameCase(asset.path)) {
-      await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
+      await assertCompanionFree(storage, newPath, (path) => takenPath(asset, path));
     }
     await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);
     if (pending?.isPending(asset.path)) movePendingFile(pending, asset.path, newPath, encoded);

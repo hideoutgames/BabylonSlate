@@ -275,7 +275,7 @@ async function attachToExistingAsset(host: RegistryHost, guid: string, result: I
 async function attachToExistingAssetUnlocked(host: RegistryHost, guid: string, result: ImportResult): Promise<void> {
   const asset = host.byGuid.get(guid);
   if (!asset || asset.placeholder) {
-    throw new Error(`Cannot attach representation: no asset for guid ${guid}`);
+    throw new Error("The asset this import adds to (a Font or Skeleton) is no longer in the project. Import it again on its own.");
   }
   // The target's own root decides, whatever root the import was started in.
   host.assertWritable(host.getRootOrThrow(asset.rootId));
@@ -334,7 +334,7 @@ export async function detachFromExistingAsset(
 ): Promise<void> {
   return host.withAssetWrite(guid, async () => {
     const asset = host.byGuid.get(guid);
-    if (!asset || asset.placeholder) throw new Error(`Cannot detach representation: no asset for guid ${guid}`);
+    if (!asset || asset.placeholder) throw new Error("The asset to remove the imported data from is no longer in the project.");
     host.assertWritable(host.getRootOrThrow(asset.rootId));
     const storage = host.storageForAsset(asset);
     const blobs = host.blobsForAsset(asset);

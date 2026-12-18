@@ -21,4 +21,5 @@ Builds a structure value from its fields.
 ## Notes
 
 - The node has one input for each field of the chosen structure. An unwired input uses the field's default value.
+- Renaming a field keeps its wire and typed value. The value your game gets uses the current field names.
 - **Add Node** lists a Make row for each structure in the project.

@@ -69,28 +69,28 @@ describe("Data Definition and owned entry reference lifecycle", () => {
 
   it("uses a definition for external entries without snapshots during import, reference discovery, and deletion", () => {
     const fields = [{ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" }, { id: "label", name: "Label", typeId: "string" }];
-    const payload = { kind: "dataTree", defaultDefinitionGuid: "weapon", entries: [{ id: "texture", parentId: null, name: "texture", values: { Icon: "texture", Label: "texture" } }] };
+    const payload = { kind: "dataTree", defaultDefinitionGuid: "weapon", entries: [{ id: "texture", parentId: null, name: "texture", values: { icon: "texture", label: "texture" } }] };
     const resolve = (guid: string) => guid === "weapon" ? fields : undefined;
     expect(dataAssetDependencies("DataTree", payload, [], resolve)).toEqual(["texture", "weapon"]);
     const results = remapImportResultGuids([
       imported("DataTree", "tree", payload), imported("DataDefinition", "weapon", { kind: "dataDefinition", fields }), imported("Texture", "texture", {}),
     ], new Set(["texture"]));
-    expect(body(results[0]!)).toMatchObject({ entries: [{ id: "texture", parentId: null, name: "texture", values: { Icon: results[2]!.guid, Label: "texture" } }] });
+    expect(body(results[0]!)).toMatchObject({ entries: [{ id: "texture", parentId: null, name: "texture", values: { icon: results[2]!.guid, label: "texture" } }] });
     expect(clearDeletedAssetRefs(payload, new Set(["texture"]), new Set(), resolve).value.entries)
-      .toEqual([{ id: "texture", parentId: null, name: "texture", values: { Icon: "", Label: "texture" } }]);
+      .toEqual([{ id: "texture", parentId: null, name: "texture", values: { icon: "", label: "texture" } }]);
   });
 
   it("follows inherited Definition overrides without remapping parent identities or treating untyped values as references", () => {
     const fields = [{ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" }, { id: "label", name: "Label", typeId: "string" }];
     const resolve = (guid: string) => ["default-def", "override-def"].includes(guid) ? fields : undefined;
     const source = { kind: "dataTree", defaultDefinitionGuid: "default-def", entries: [
-      { id: "default-def", parentId: "default-texture", name: "Inherited", values: { Icon: "default-texture", Label: "override-texture" } },
+      { id: "default-def", parentId: "default-texture", name: "Inherited", values: { icon: "default-texture", label: "override-texture" } },
       { id: "default-texture", parentId: null, name: "default-def", values: {} },
       { id: "override-root", parentId: "default-texture", name: "Override", definitionGuid: "override-def", values: {} },
-      { id: "override-child", parentId: "override-root", name: "Child", values: { Icon: "override-texture" } },
-      { id: "group", parentId: "default-texture", name: "Group", definitionGuid: null, values: { Icon: "untyped-texture" } },
-      { id: "untyped-child", parentId: "group", name: "Untyped", values: { Icon: "untyped-child-texture" } },
-      { id: "retired", parentId: "group", name: "Retired", values: { Icon: "retired-texture" }, schema: fields },
+      { id: "override-child", parentId: "override-root", name: "Child", values: { icon: "override-texture" } },
+      { id: "group", parentId: "default-texture", name: "Group", definitionGuid: null, values: { icon: "untyped-texture" } },
+      { id: "untyped-child", parentId: "group", name: "Untyped", values: { icon: "untyped-child-texture" } },
+      { id: "retired", parentId: "group", name: "Retired", values: { icon: "retired-texture" }, schema: fields },
     ] };
     expect(dataAssetDependencies("DataTree", source, [], resolve))
       .toEqual(["default-def", "default-texture", "override-def", "override-texture", "retired-texture"]);
@@ -100,18 +100,18 @@ describe("Data Definition and owned entry reference lifecycle", () => {
       imported("Texture", "override-texture", {}),
     ], new Set(["default-def", "override-def", "default-texture", "override-texture"]));
     expect(body(results[0]!)).toMatchObject({ defaultDefinitionGuid: results[1]!.guid, entries: [
-      { id: "default-def", parentId: "default-texture", name: "Inherited", values: { Icon: results[3]!.guid, Label: "override-texture" } },
+      { id: "default-def", parentId: "default-texture", name: "Inherited", values: { icon: results[3]!.guid, label: "override-texture" } },
       { id: "default-texture", parentId: null, name: "default-def" },
-      { definitionGuid: results[2]!.guid }, { values: { Icon: results[4]!.guid } },
-      { definitionGuid: null, values: { Icon: "untyped-texture" } }, { values: { Icon: "untyped-child-texture" } },
-      { values: { Icon: "retired-texture" } },
+      { definitionGuid: results[2]!.guid }, { values: { icon: results[4]!.guid } },
+      { definitionGuid: null, values: { icon: "untyped-texture" } }, { values: { icon: "untyped-child-texture" } },
+      { values: { icon: "retired-texture" } },
     ] });
     const cleared = clearDeletedAssetRefs(source, new Set(["default-def", "override-def", "default-texture", "override-texture", "retired-texture", "untyped-texture", "untyped-child-texture"]), new Set(), resolve).value;
     expect(cleared).toMatchObject({ defaultDefinitionGuid: null, entries: [
-      { id: "default-def", parentId: "default-texture", values: { Icon: "", Label: "override-texture" } },
-      { id: "default-texture", parentId: null }, { definitionGuid: null }, { values: { Icon: "" } },
-      { definitionGuid: null, values: { Icon: "untyped-texture" } }, { values: { Icon: "untyped-child-texture" } },
-      { values: { Icon: "" } },
+      { id: "default-def", parentId: "default-texture", values: { icon: "", label: "override-texture" } },
+      { id: "default-texture", parentId: null }, { definitionGuid: null }, { values: { icon: "" } },
+      { definitionGuid: null, values: { icon: "untyped-texture" } }, { values: { icon: "untyped-child-texture" } },
+      { values: { icon: "" } },
     ] });
   });
 
@@ -133,12 +133,12 @@ describe("Data Definition and owned entry reference lifecycle", () => {
       { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", defaultValue: "" },
       { id: "caption", name: "Caption", typeId: "string", defaultValue: "" },
     ] };
-    const value = { Icon: "texture", Caption: "texture" };
+    const value = { icon: "texture", caption: "texture" };
     const parent = { kind: "dataDefinition", fields: [
       { id: "child", name: "Child", typeId: "struct", typeClassId: "child", defaultValue: value },
       { id: "keys", name: "Keys", typeId: "string", container: "map", keyTypeId: "struct", keyTypeClassId: "child", defaultValue: [{ key: value, value: "texture" }] },
     ] };
-    const payload = { kind: "dataTree", defaultDefinitionGuid: "parent", entries: [{ id: "texture", parentId: null, name: "texture", values: { Child: value, Keys: [{ key: value, value: "texture" }] } }] };
+    const payload = { kind: "dataTree", defaultDefinitionGuid: "parent", entries: [{ id: "texture", parentId: null, name: "texture", values: { child: value, keys: [{ key: value, value: "texture" }] } }] };
     const resolve = (guid: string) => guid === "parent" ? parent.fields : guid === "child" ? child.fields : undefined;
     expect(dataAssetDependencies("DataDefinition", parent, [], resolve)).toEqual(["child", "texture"]);
     expect(dataAssetDependencies("DataTree", payload, [], resolve)).toEqual(["parent", "texture"]);
@@ -146,32 +146,32 @@ describe("Data Definition and owned entry reference lifecycle", () => {
       imported("DataDefinition", "parent", parent), imported("DataDefinition", "child", child),
       imported("DataTree", "tree", payload), imported("Texture", "texture", {}),
     ], new Set(["child", "texture"]));
-    const mapped = { Icon: results[3]!.guid, Caption: "texture" };
+    const mapped = { icon: results[3]!.guid, caption: "texture" };
     expect(body(results[0]!)).toMatchObject({ fields: [
       { typeClassId: results[1]!.guid, defaultValue: mapped },
       { keyTypeClassId: results[1]!.guid, defaultValue: [{ key: mapped, value: "texture" }] },
     ] });
-    expect(body(results[2]!)).toMatchObject({ entries: [{ id: "texture", parentId: null, name: "texture", values: { Child: mapped, Keys: [{ key: mapped, value: "texture" }] } }] });
-    const cleared = { Icon: "", Caption: "texture" };
+    expect(body(results[2]!)).toMatchObject({ entries: [{ id: "texture", parentId: null, name: "texture", values: { child: mapped, keys: [{ key: mapped, value: "texture" }] } }] });
+    const cleared = { icon: "", caption: "texture" };
     expect(clearDeletedAssetRefs(parent, new Set(["texture"]), new Set(), resolve).value.fields)
       .toMatchObject([{ defaultValue: cleared }, { defaultValue: [{ key: cleared, value: "texture" }] }]);
     expect(clearDeletedAssetRefs(payload, new Set(["texture"]), new Set(), resolve).value.entries)
-      .toMatchObject([{ id: "texture", parentId: null, name: "texture", values: { Child: cleared, Keys: [{ key: cleared, value: "texture" }] } }]);
+      .toMatchObject([{ id: "texture", parentId: null, name: "texture", values: { child: cleared, keys: [{ key: cleared, value: "texture" }] } }]);
   });
 
-  it.each(["Icon", "Portrait"])("retains nested default references before and after saving a stable rename (%s)", (authoredName) => {
+  it.each(["Icon", "Portrait"])("retains nested default references whether the saved snapshot has the field's old or new name (%s)", (authoredName) => {
     const child = { kind: "dataDefinition", fields: [
       { id: "icon", name: "Portrait", typeId: "asset", typeClassId: "Texture" },
       { id: "caption", name: "Caption", typeId: "string" },
     ] };
     // Persisted snapshots before/after default reconciliation retain the removed
-    // field and keep the stable identity of Icon when it becomes Portrait.
+    // field and keep the stable identity of Icon when it becomes Portrait; values are keyed by that id either way.
     const savedFields = [
       { id: "icon", name: authoredName, typeId: "asset", typeClassId: "Texture" },
       { id: "caption", name: "Caption", typeId: "string" },
       { id: "retired", name: "Retired", typeId: "asset", typeClassId: "Texture" },
     ];
-    const value = { [authoredName]: "texture", Caption: "retired-texture", Retired: "retired-texture" };
+    const value = { icon: "texture", caption: "retired-texture", retired: "retired-texture" };
     const parent = { kind: "dataDefinition", fields: [
       { id: "child", name: "Child", typeId: "struct", typeClassId: "child", fields: savedFields, defaultValue: value },
       { id: "items", name: "Items", typeId: "struct", typeClassId: "child", container: "array", fields: savedFields, defaultValue: [value] },
@@ -184,14 +184,14 @@ describe("Data Definition and owned entry reference lifecycle", () => {
       imported("DataDefinition", "parent", parent), imported("DataDefinition", "child", child),
       imported("Texture", "texture", {}), imported("Texture", "retired-texture", {}),
     ], new Set(["child", "texture", "retired-texture"]));
-    const mapped = { [authoredName]: results[2]!.guid, Caption: "retired-texture", Retired: results[3]!.guid };
+    const mapped = { icon: results[2]!.guid, caption: "retired-texture", retired: results[3]!.guid };
     expect(body(results[0]!)).toMatchObject({ fields: [
       { id: "child", typeClassId: results[1]!.guid, fields: savedFields, defaultValue: mapped },
       { id: "items", typeClassId: results[1]!.guid, fields: savedFields, defaultValue: [mapped] },
       { id: "map", typeClassId: results[1]!.guid, keyTypeClassId: results[1]!.guid, fields: savedFields, keyFields: savedFields, defaultValue: [{ key: mapped, value: mapped }] },
     ] });
 
-    const cleared = { [authoredName]: "", Caption: "retired-texture", Retired: "" };
+    const cleared = { icon: "", caption: "retired-texture", retired: "" };
     expect(clearDeletedAssetRefs(parent, new Set(["texture", "retired-texture"]), new Set(), resolve).value.fields)
       .toMatchObject([{ defaultValue: cleared }, { defaultValue: [cleared] }, { defaultValue: [{ key: cleared, value: cleared }] }]);
     expect(parent.fields[0]!.defaultValue).toEqual(value);

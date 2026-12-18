@@ -1,6 +1,7 @@
 import { softLoadingProperty, type DataFieldSnapshot } from "@haptic/core";
 import type { StructField } from "./type-assets";
 import type { TypeSchemas } from "./type-defaults";
+import { structFieldKey } from "./type-member-values";
 
 const own = (value: object, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -91,11 +92,11 @@ export function projectStoredDataDefault(
   const before = previous?.fields ?? [];
   const byId = new Map(before.map(item => [item.id, item]));
   const byName = new Map(before.map(item => [item.name, item]));
+  // Records are keyed by `structFieldKey`: a field id, so a renamed field still finds its value.
   const sources = nested.fields.map(item => {
     const old = byId.get(item.id);
-    const sameName = byName.get(item.name);
-    const source = old && own(value, old.name) ? old.name :
-      (!sameName || sameName.id === item.id) && own(value, item.name) ? item.name : undefined;
+    const key = structFieldKey(item);
+    const source = old && own(value, structFieldKey(old)) ? structFieldKey(old) : own(value, key) ? key : undefined;
     return { field: item, old, source };
   });
   const consumed = new Set(sources.flatMap(item => item.source === undefined ? [] : [item.source]));
@@ -103,18 +104,19 @@ export function projectStoredDataDefault(
     new Set(nested.fields.map((field) => field.id)).size !== nested.fields.length ||
     new Set(nested.fields.map(item => item.name)).size !== nested.fields.length;
   const projected = { ...value };
-  const names = new Set(nested.fields.map(item => item.name));
+  const keys = new Set(nested.fields.map(item => structFieldKey(item)));
   const fields: DataFieldSnapshot[] = [];
   for (const { field: item, old, source } of sources) {
-    if (source !== item.name && own(value, item.name) && !consumed.has(item.name)) conflict = true;
+    const key = structFieldKey(item);
+    if (source !== key && own(value, key) && !consumed.has(key)) conflict = true;
     if (source === undefined) { fields.push(defaultFieldSnapshot(item)); continue; }
     const result = projectStoredDataDefault(item, value[source], schemas, old, depth + 1);
     conflict ||= result.conflict;
     fields.push(result.snapshot);
-    if (source !== item.name && !names.has(source)) delete projected[source];
-    Object.defineProperty(projected, item.name, { value: result.value, enumerable: true, writable: true, configurable: true });
+    if (source !== key && !keys.has(source)) delete projected[source];
+    Object.defineProperty(projected, key, { value: result.value, enumerable: true, writable: true, configurable: true });
   }
   const ids = new Set(fields.map((field) => field.id));
-  for (const old of before) if (!consumed.has(old.name) && own(value, old.name) && !ids.has(old.id) && !names.has(old.name)) fields.push(old);
+  for (const old of before) if (!consumed.has(structFieldKey(old)) && own(value, structFieldKey(old)) && !ids.has(old.id) && !keys.has(structFieldKey(old))) fields.push(old);
   return conflict ? { value, snapshot: original, conflict } : { value: projected, snapshot: { ...snapshot, fields }, conflict };
 }

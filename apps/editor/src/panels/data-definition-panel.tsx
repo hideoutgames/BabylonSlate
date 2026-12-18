@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { memberNameError } from "@haptic/assets";
 import type { IDockviewPanelProps } from "dockview-react";
 import { carriesLoadingPolicy } from "@haptic/core";
-import { reconcileDataDefinitionDefault } from "@haptic/scripting";
+import { reconcileDataDefinitionDefault, structFieldKey } from "@haptic/scripting";
 import {
   AssetLoadingField, AssetPicker, ClassPicker, PanelFrame, PinListEditor,
   PropertyGrid, PropertySectionTitle, TypeColorMark, VariableTypeFields, assetRowIdentity, classRowIdentity,
@@ -118,8 +118,8 @@ function SelectedFieldDetails() {
     {recursive ? null : <>
       <PropertySectionTitle>Default</PropertySectionTitle>
       <DataValueEditor field={selected}
-        value={projectedSelected?.defaultValue !== undefined ? projectedSelected.defaultValue : selectedDefault?.values[selected.name]}
-        defaultValue={selectedDefault?.values[selected.name]}
+        value={projectedSelected?.defaultValue !== undefined ? projectedSelected.defaultValue : selectedDefault?.values[structFieldKey(selected)]}
+        defaultValue={selectedDefault?.values[structFieldKey(selected)]}
         onChange={value => {
           const base = projectedSelected?.defaultValue !== undefined ? projectedSelected : { ...selected, ...selectedDefault?.schema[0] };
           const next = reconcileDataDefinitionDefault({ ...base, defaultValue: value }, catalog.schemas);

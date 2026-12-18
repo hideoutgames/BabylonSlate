@@ -690,11 +690,11 @@ describe("typed asset dependencies", () => {
         kind: "dataTree", defaultDefinitionGuid: "weapon",
         entries: [
           { id: "sword", parentId: null, name: "Sword", definitionGuid: "weapon", schema: stale,
-            values: { Mesh: "sword-mesh", Icon: "sword-icon", Sound: "sword-sound" } },
+            values: { mesh: "sword-mesh", icon: "sword-icon", sound: "sword-sound" } },
           // No snapshot: the inherited Definition types the values.
-          { id: "axe", parentId: null, name: "Axe", values: { Mesh: "axe-mesh", Icon: "axe-icon", Sound: "axe-sound" } },
+          { id: "axe", parentId: null, name: "Axe", values: { mesh: "axe-mesh", icon: "axe-icon", sound: "axe-sound" } },
           // Untyped data has no declaration, so it stays a plain value.
-          { id: "note", parentId: null, name: "Note", definitionGuid: null, values: { Mesh: "note-mesh" } },
+          { id: "note", parentId: null, name: "Note", definitionGuid: null, values: { mesh: "note-mesh" } },
         ],
       }, { definitionFields: guid => guid === "weapon" ? definition : undefined });
       expect(metadata.requiredDependencies).toEqual(["axe-mesh", "axe-sound", "sword-mesh", "sword-sound", "weapon"]);
@@ -708,7 +708,7 @@ describe("typed asset dependencies", () => {
         entries: [{ id: "sword", parentId: null, name: "Sword", definitionGuid: "missing", schema: [
           { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" },
           { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", loading: "soft" },
-        ], values: { Mesh: "sword-mesh", Icon: "sword-icon" } }],
+        ], values: { mesh: "sword-mesh", icon: "sword-icon" } }],
       });
       expect(metadata.requiredDependencies).toEqual(["missing", "sword-mesh"]);
       expect(metadata.dependencies).toEqual(["missing", "sword-icon", "sword-mesh"]);

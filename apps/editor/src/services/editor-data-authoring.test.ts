@@ -205,7 +205,7 @@ describe("Editor Utility data authoring", () => {
     expect(reader.hasEntry(guid, original.id)).toBe(false);
     expect(reader.getChildren(guid)).toEqual(["Blade"]);
     expect((await api.updateEntry(guid, "Blade", "item", { Price: 18 })).value).toBe("Blade");
-    expect(tree(guid).entries[0]).toMatchObject({ id: original.id, name: "Blade", values: { Price: 18 } });
+    expect(tree(guid).entries[0]).toMatchObject({ id: original.id, name: "Blade", values: { price: 18 } });
     expect(reader.readEntry(guid, "Blade")).toEqual({ Price: 18, Label: "Unnamed" });
     expect((await api.removeEntry(guid, "Blade")).value).toBe("Blade");
     expect(tree(guid).entries).toEqual([]);
@@ -382,7 +382,7 @@ describe("Editor Utility data authoring", () => {
     expect(read).toEqual({ Stats: { Power: 3 } });
     (read.Stats as Record<string, unknown>).Power = 11;
     expect((await api.updateEntry(guid, row, "item", read)).success).toBe(true);
-    expect(tree(guid).entries[0]!.values).toEqual({ Stats: { Power: 11, Related: related } });
+    expect(tree(guid).entries[0]!.values).toEqual({ stats: { power: 11, related } });
     expect(dataAssetDependencies("DataTree", tree(guid))).toContain(related);
   });
 
@@ -392,11 +392,11 @@ describe("Editor Utility data authoring", () => {
     const row = (await api.addEntry(guid, "", "Sword", "item")).value!;
     const current = tree(guid);
     await host.applyAssetDocumentChange(treeId(guid), { ...current,
-      entries: [{ ...current.entries[0]!, values: { ...current.entries[0]!.values, Price: "invalid imported value" } }],
+      entries: [{ ...current.entries[0]!, values: { ...current.entries[0]!.values, price: "invalid imported value" } }],
     });
     expect((await api.readEntry(guid, row)).success).toBe(false);
     expect((await api.updateEntry(guid, row, "item", { Label: "Incomplete Repair" })).success).toBe(false);
-    expect(tree(guid).entries[0]!.values.Label).toBe("Unnamed");
+    expect(tree(guid).entries[0]!.values.label).toBe("Unnamed");
     expect((await api.updateEntry(guid, row, "item", { Price: 8 })).success).toBe(true);
     expect((await api.readEntry(guid, row)).value).toEqual({ Price: 8, Label: "Unnamed" });
   });
@@ -410,7 +410,7 @@ describe("Editor Utility data authoring", () => {
     expect(tree(guid).entries[0]!.schema?.find((field) => field.id === "label")?.typeId).toBe("string");
     expect((await api.updateEntry(guid, row, "item", { Price: 7 })).success).toBe(false);
     expect((await api.updateEntry(guid, row, "item", { Label: 12 })).success).toBe(true);
-    expect(tree(guid).entries[0]!.values).toEqual({ Price: 5, Label: 12 });
+    expect(tree(guid).entries[0]!.values).toEqual({ price: 5, label: 12 });
     expect(tree(guid).entries[0]!.schema?.find((field) => field.id === "label")?.typeId).toBe("float");
     expect((await api.readEntry(guid, row)).value).toEqual({ Price: 5, Label: 12 });
   });
@@ -421,7 +421,7 @@ describe("Editor Utility data authoring", () => {
     const first = (await api.addEntry(guid, "", "Sword", "item")).value!;
     await changeDefinition([{ ...itemFields[0]!, defaultValue: 70 }, itemFields[1]!, { id: "count", name: "Count", typeId: "int", defaultValue: 2 }]);
     expect((await api.updateEntry(guid, first, "item", { Price: 8 })).success).toBe(false);
-    expect(tree(guid).entries[0]!.values).toEqual({ Price: 5, Label: "Unnamed" });
+    expect(tree(guid).entries[0]!.values).toEqual({ price: 5, label: "Unnamed" });
     await migrate(guid);
     expect((await api.updateEntry(guid, first, "item", { Price: 8 })).success).toBe(true);
     expect((await api.readEntry(guid, first)).value).toEqual({ Price: 8, Label: "Unnamed", Count: 2 });
@@ -446,8 +446,9 @@ describe("Editor Utility data authoring", () => {
     expect(created.success).toBe(true);
     const row = created.value!;
     expect(tree(guid).entries[0]).toMatchObject({ values: {
-      Tag: 42, Tags: { Tags: [42, 900] },
-      Named: [{ key: 42, value: { Price: 6, Label: "Mapped" } }, { key: 900, value: { Price: 8, Label: "Removed" } }],
+      tag: 42, tags: { Tags: [42, 900] },
+      entries: [{ price: 2, label: "First" }, { price: 4, label: "Second" }],
+      named: [{ key: 42, value: { price: 6, label: "Mapped" } }, { key: 900, value: { price: 8, label: "Removed" } }],
     }, schema: expect.arrayContaining([
       expect.objectContaining({ name: "Entries", typeId: "struct", typeClassId: "stats", container: "array" }),
       expect.objectContaining({ name: "Named", container: "map", keyTypeId: "tag" }),
@@ -459,8 +460,8 @@ describe("Editor Utility data authoring", () => {
     named.delete(900);
     value.Entries = [{ Price: 4, Label: "Second" }];
     expect((await api.updateEntry(guid, row, "item", value)).success).toBe(true);
-    expect(tree(guid).entries[0]!.values.Named).toEqual([{ key: 42, value: { Price: 11, Label: "Mapped" } }]);
-    expect(tree(guid).entries[0]!.values.Entries).toEqual([{ Price: 4, Label: "Second" }]);
+    expect(tree(guid).entries[0]!.values.named).toEqual([{ key: 42, value: { price: 11, label: "Mapped" } }]);
+    expect(tree(guid).entries[0]!.values.entries).toEqual([{ price: 4, label: "Second" }]);
     expect((await api.updateEntry(guid, row, "item", { Tag: -1 })).success).toBe(false);
     expect((await api.updateEntry(guid, row, "item", { Tags: { Tags: [1.5] } })).success).toBe(false);
     expect((await api.updateEntry(guid, row, "item", { Named: new Map([[42, { Price: "Invalid", Label: "Mapped" }]]) })).success).toBe(false);

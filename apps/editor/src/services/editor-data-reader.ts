@@ -1,6 +1,8 @@
 import { RuntimeDataCatalog, type RuntimeDataApi } from "@haptic/runtime";
 import type { DataAssetCatalogEntry } from "@haptic/core";
 import type { DocumentContextValue } from "../context/document-context-types";
+import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
+import { documentValuesForRuntime, runtimeValueContextFromAssets } from "../lib/runtime-document-values";
 
 type Host = Pick<DocumentContextValue, "assetRegistry" | "getOpenDocuments">;
 const kinds = new Set(["data-definition", "data-tree", "structure", "enum"]);
@@ -30,7 +32,9 @@ export function createEditorDataReader(getHost: () => Host, isActive: () => bool
     generation = registry.generation;
     // Content objects are replaced by the canonical command/Undo layer.
     open = documents.map((doc) => ({ id: doc.id, content: doc.content }));
-    cached = new RuntimeDataCatalog(entries);
+    // The read nodes see what the game sees: Enum member names and records keyed by field name (as Play hands them).
+    const context = runtimeValueContextFromAssets(entries.map((entry) => ({ ...entry })), classGraphFromHeaderPayload);
+    cached = new RuntimeDataCatalog(entries.map((entry) => ({ ...entry, payload: documentValuesForRuntime(entry.type, entry.payload, context) })));
     return cached;
   };
   return {

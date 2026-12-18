@@ -72,9 +72,9 @@ describe("collectExportReachability", () => {
     const payloads: Record<string, unknown> = {
       tree: { kind: "dataTree", defaultDefinitionGuid: "weapon", entries: [{ id: "local-entry-id", parentId: null, name: "unused", values: {
         assetGuid: "unused", Stats: { Icon: "texture", classId: "unused", Grade: "Common" }, Spawn: "Hero",
-      }, schema }, { id: "second", parentId: "local-entry-id", name: "Second", values: { Icon: "fallback-texture", Label: "unused" } },
-      { id: "override-entry", parentId: null, name: "Override", definitionGuid: "override", values: { Icon: "override-texture" } },
-      { id: "group", parentId: "override-entry", name: "Group", definitionGuid: null, values: { Icon: "unused" } }] },
+      }, schema }, { id: "second", parentId: "local-entry-id", name: "Second", values: { icon: "fallback-texture", label: "unused" } },
+      { id: "override-entry", parentId: null, name: "Override", definitionGuid: "override", values: { icon: "override-texture" } },
+      { id: "group", parentId: "override-entry", name: "Group", definitionGuid: null, values: { icon: "unused" } }] },
       weapon: { kind: "dataDefinition", fields: [
         { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
         { id: "label", name: "Label", typeId: "string" },
@@ -115,7 +115,7 @@ describe("collectExportReachability", () => {
   it("exports nested definition default assets when entries and nested snapshots are absent", () => {
     const payloads: Record<string, unknown> = {
       tree: { kind: "dataTree", defaultDefinitionGuid: "parent", entries: [] },
-      parent: { kind: "dataDefinition", fields: [{ id: "child-field", name: "Child", typeId: "struct", typeClassId: "child", defaultValue: { Icon: "texture", Label: "unused" } }] },
+      parent: { kind: "dataDefinition", fields: [{ id: "child-field", name: "Child", typeId: "struct", typeClassId: "child", defaultValue: { icon: "texture", label: "unused" } }] },
       child: { kind: "dataDefinition", fields: [
         { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture", defaultValue: "" },
         { id: "label", name: "Label", typeId: "string", defaultValue: "" },

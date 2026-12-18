@@ -4,6 +4,18 @@ import type { ScriptHostServices } from "./script-host-services";
 /** The diagnostic code of a script reading, writing or calling a destroyed object. */
 export const DESTROYED_ACCESS_DIAGNOSTIC_CODE = "runtime.destroyedAccess";
 
+/** The diagnostic code of a compiled node skipped because an object input it acts on was empty. */
+export const NULL_ACCESS_DIAGNOSTIC_CODE = "runtime.nullAccess";
+
+/**
+ * One empty-input skip for the host to report: the compiled message, at the node that read the empty value; without
+ * `location` the host finds the node on the stack.
+ */
+export interface NullAccess {
+  message: string;
+  location?: { assetGuid: string; graphId: string; nodeId: string };
+}
+
 /** What a script did to a destroyed object: read or wrote a variable, or called a member. */
 export type DestroyedAccessKind = "access" | "set" | "call";
 
@@ -44,9 +56,8 @@ export function destroyedClassName(object: EngineObject, displayName: ClassDispl
 }
 
 export function destroyedAccessMessage({ kind, member, className }: Pick<DestroyedAccess, "kind" | "member" | "className">): string {
-  if (kind === "access") return `Tried to access "${member}" from null of type "${className}"`;
-  if (kind === "set") return `Tried to set "${member}" on null of type "${className}"`;
-  return `Tried to call "${member}" on null of type "${className}"`;
+  const tried = kind === "access" ? `read "${member}" of` : kind === "set" ? `set "${member}" on` : `call "${member}" on`;
+  return `Tried to ${tried} a destroyed ${className}, so nothing happened. Check the object with Is Valid before using it.`;
 }
 
 /** Whether `target` is an engine object whose destruction finished: the one test a valid access pays. */
@@ -54,7 +65,13 @@ export function isReleasedObject(target: unknown): boolean {
   return target instanceof EngineObject && target.stateReleased;
 }
 
-/** Hands a destroyed access to the host, which reports it once; a host without a reporter logs it. */
+/** Hands a null access to the host, which reports it once per node with a count; a host without a reporter logs it. */
+export function reportNullAccess(services: Pick<ScriptHostServices, "log" | "reportNullAccess">, access: NullAccess): void {
+  if (services.reportNullAccess) services.reportNullAccess(access);
+  else services.log("error", "Script", access.message);
+}
+
+/** Hands a destroyed access to the host, which reports it once per node with a count; a host without a reporter logs it. */
 export function reportDestroyedAccess(services: Pick<ScriptHostServices, "log" | "reportDestroyedAccess">, access: DestroyedAccess): void {
   if (services.reportDestroyedAccess) services.reportDestroyedAccess(access);
   else services.log("error", "Script", destroyedAccessMessage(access));

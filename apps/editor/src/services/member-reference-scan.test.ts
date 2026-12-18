@@ -132,7 +132,7 @@ describe("scanMemberReferences after the project is reopened", () => {
     await created.saveDocument("graph", paths.spinner, {
       members: [
         { id: "mode", kind: "variable", name: "Mode", typeId: "enum", typeClassId: guids.speed, defaultValue: "Slow" },
-        { id: "config", kind: "variable", name: "Config", typeId: "struct", typeClassId: guids.config, defaultValue: { Rate: 2 } },
+        { id: "config", kind: "variable", name: "Config", typeId: "struct", typeClassId: guids.config, defaultValue: { rate: 2 } },
       ],
       nodes: [
         node("switch", "enum.switch", { enumGuid: guids.speed, members: [{ name: "Slow", value: 0 }, { name: "Fast", value: 1 }] }),
@@ -146,17 +146,17 @@ describe("scanMemberReferences after the project is reopened", () => {
       nodes: [node("set", "saveGame.setField", { fieldId: "saved", fieldName: "Saved", typeId: "enum", typeClassId: guids.speed, "default:value": "Fast" })],
       edges: [],
     }, { parentClass: "Actor" });
-    // An Array of a Structure whose second entry holds Slow and sets Config's Rate.
+    // An Array of a Structure (records keyed by field id) whose second entry holds Slow and sets Config's Rate.
     await created.saveDocument("graph", paths.armory, {
       members: [{ id: "loadouts", kind: "variable", name: "Loadouts", typeId: "struct", typeClassId: guids.loadout, container: "array",
-        defaultValue: [{ Speed: "Fast" }, { Speed: "Slow", Config: { Rate: 1 } }] }],
+        defaultValue: [{ speed: "Fast" }, { speed: "Slow", config: { rate: 1 } }] }],
       nodes: [],
       edges: [],
     }, { parentClass: "Actor" });
     await created.saveDocument("scene", paths.level, {
       actors: [{ id: "a", name: "Spinner", classId: "Spinner", parentId: null, components: [],
         // Its Class variables' values, by member id.
-        properties: {}, variables: { mode: "Fast", config: { Rate: 4 } }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
+        properties: {}, variables: { mode: "Fast", config: { rate: 4 } }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
       settings: {},
     });
     // Documents that hold a Speed value without naming Speed themselves: a Behaviour Tree's Set Blackboard value (typed
@@ -200,7 +200,7 @@ describe("scanMemberReferences after the project is reopened", () => {
   });
 
   it("finds a Structure field in a closed Class's default (also inside another Structure) and a placed actor's value", async () => {
-    expect(await scan(paths.config, { kind: "structField", structGuid: guids.config, fieldName: "Rate" }))
+    expect(await scan(paths.config, { kind: "structField", structGuid: guids.config, fieldId: "rate" }))
       .toEqual({ byAsset: [["Armory", 1], ["Level", 1], ["Spinner", 1]], unchecked: 0 });
   });
 });

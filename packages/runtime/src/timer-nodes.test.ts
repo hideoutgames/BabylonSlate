@@ -69,7 +69,7 @@ describe("Timer nodes", () => {
     const clock = scenario.runtime.getWorld().getActors()[0]!;
     scenario.stop();
 
-    expect(scenario.logs("Script")).toEqual(["Clock: Set Timer By Event (Event) tried to access null."]);
+    expect(scenario.logs("Script")).toEqual(["Clock: \"Event\" on Set Timer By Event is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
     // The nodes after it still run, with a handle that names no timer.
     expect((clock.getVariable("Timer") as { Id?: number }).Id ?? 0).toBe(0);
   });

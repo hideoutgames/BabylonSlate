@@ -23,16 +23,19 @@ describe("authored data snapshots", () => {
     const schemas: TypeSchemas = { enums: {}, structs: dataDefinitions, dataDefinitions };
     const fields = definitions[0]!.fields;
     const created = createDataEntryForDefinition("definition-0", fields, schemas);
-    expect(created.values).toEqual({ Left: [], Right: [] });
+    expect(created.values).toEqual({ left: [], right: [] });
     expect(JSON.stringify(created.schema).length).toBeLessThan(500);
 
     fields[0]!.name = "First";
     const reconciled = reconcileDataEntry(created, "definition-0", fields, schemas);
     expect(reconciled.issues).toEqual([]);
-    expect(reconciled.entry.values).toEqual({ First: [], Right: [] });
+    // Records are keyed by field id, so the rename changes the snapshot's name only.
+    expect(reconciled.changes).toEqual([]);
+    expect(reconciled.entry.values).toEqual({ left: [], right: [] });
+    expect(reconciled.entry.schema?.[0]?.name).toBe("First");
     expect(JSON.stringify(reconciled.entry.schema).length).toBeLessThan(500);
-    expect(resolveDataEntryValues(reconciled.entry, "definition-0", schemas)).toEqual({ First: [], Right: new Map() });
-    expect(created.values).toEqual({ Left: [], Right: [] });
+    expect(resolveDataEntryValues(reconciled.entry, "definition-0", schemas)).toEqual({ left: [], right: new Map() });
+    expect(created.values).toEqual({ left: [], right: [] });
   });
 
   it("records populated array and map branches and retains retired reference metadata during renames", () => {
@@ -45,10 +48,10 @@ describe("authored data snapshots", () => {
     ]);
     const root = createDataDefinitionAsset([
       { id: "rows", name: "Rows", typeId: "struct", typeClassId: "nested", container: "array", defaultValue: [
-        { Children: [] }, { Children: [{ Icon: "row-icon", Retired: "row-retired" }] },
+        { children: [] }, { children: [{ icon: "row-icon", retired: "row-retired" }] },
       ] },
       { id: "lookup", name: "Lookup", typeId: "struct", typeClassId: "nested", container: "map", keyTypeId: "struct", keyTypeClassId: "leaf", defaultValue: [
-        { key: { Icon: "key-icon", Retired: "key-retired" }, value: { Children: [{ Icon: "value-icon", Retired: "value-retired" }] } },
+        { key: { icon: "key-icon", retired: "key-retired" }, value: { children: [{ icon: "value-icon", retired: "value-retired" }] } },
       ] },
     ]);
     const dataDefinitions = {
@@ -63,17 +66,18 @@ describe("authored data snapshots", () => {
     dataDefinitions.leaf.fields = leaf.fields;
 
     const reconciled = reconcileDataEntry(created, "root", root.fields, schemas);
+    // Records are keyed by field id: the renamed Children (now Parts) and Icon (now Surface) keep their values.
     expect(reconciled.entry.values).toEqual({
-      Rows: [{ Parts: [] }, { Parts: [{ Surface: "row-icon", Retired: "row-retired" }] }],
-      Lookup: [{ key: { Surface: "key-icon", Retired: "key-retired" }, value: { Parts: [{ Surface: "value-icon", Retired: "value-retired" }] } }],
+      rows: [{ children: [] }, { children: [{ icon: "row-icon", retired: "row-retired" }] }],
+      lookup: [{ key: { icon: "key-icon", retired: "key-retired" }, value: { children: [{ icon: "value-icon", retired: "value-retired" }] } }],
     });
     const retired = { id: "retired", name: "Retired", typeId: "asset", typeClassId: "Texture" };
     expect(reconciled.entry.schema?.[0]?.fields?.[0]?.fields).toContainEqual(retired);
     expect(reconciled.entry.schema?.[1]?.fields?.[0]?.fields).toContainEqual(retired);
     expect(reconciled.entry.schema?.[1]?.keyFields).toContainEqual(retired);
     expect(resolveDataEntryValues(reconciled.entry, "root", schemas)).toEqual({
-      Rows: [{ Parts: [] }, { Parts: [{ Surface: "row-icon" }] }],
-      Lookup: new Map([[{ Surface: "key-icon" }, { Parts: [{ Surface: "value-icon" }] }]]),
+      rows: [{ children: [] }, { children: [{ icon: "row-icon" }] }],
+      lookup: new Map([[{ icon: "key-icon" }, { children: [{ icon: "value-icon" }] }]]),
     });
   });
 

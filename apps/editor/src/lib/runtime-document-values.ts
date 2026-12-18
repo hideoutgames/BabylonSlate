@@ -1,6 +1,7 @@
 /**
- * Raw documents as the game reads them: every stored Enum value (a member id) becomes its member's name before Play
- * or Export hands the document to the runtime, which only ever sees names. One translation for both paths
+ * Raw documents as the game reads them: every stored Enum value (a member id) becomes its member's name, and every
+ * stored Structure value (a record keyed by field id) is keyed by field name, before Play or Export hands the document
+ * to the runtime, which only ever sees names. One translation for both paths
  * (`play-asset-sources.ts`, `export-game.ts`) so the two cannot drift; compiled graphs translate at codegen instead
  * (`materializeLogicGraph`, `script-compiler.ts`, both through `slotValueForRuntime`).
  *
@@ -8,31 +9,37 @@
  * variable name), declared defaults (Structure, Data Definition and Save Game fields, Blackboard keys, Timeline event
  * inputs), Data Tree entry values (by the entry's schema, else its Definition), Behaviour Tree Set Blackboard and
  * Compare Blackboard Value values (by the key's type), Timeline Enum keys on Class-variable tracks and event-track key
- * values. Structure values are keyed by field name here; (f2) changes the field lookup in `mapEnumValuesInSlot`
- * and adds the record-key translation beside these Enum visits.
+ * values. Data Tree entries lose their field-id `schema` snapshot on the way to the game, which keys them by name.
  */
 import { walkAncestry } from "@haptic/editor-kit";
 import { CODE_ASSET_TYPE, classIdForAssetPath, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
   dataTypeSchemas,
-  enumValueSlotOfPinType,
+  typedValueSlotOfPinType,
   isEngineEnumGuid,
-  slotMayHoldEnum,
+  slotHoldsTypedValues,
   enumMemberId,
   enumValueForDocument,
   enumValueForRuntime,
-  mapEnumValuesInSlot,
+  mapTypedValuesInSlot,
+  DOCUMENT_FIELD_KEYS,
+  DOCUMENT_FROM_RUNTIME_FIELD_KEYS,
+  runtimeFieldKeys,
+  isEngineStructGuid,
+  structValueProblemsIn,
+  type StructValueProblem,
   slotValueForDocument,
   slotValueForRuntime,
-  type EnumValueSlot,
+  type TypedValueSlot,
   type EnumValueVisitor,
+  type FieldKeys,
   type StructFieldsOf,
   type PinType,
   type TypeSchemas,
 } from "@haptic/scripting";
 
 /** A Class variable as a typed slot: its member id and name with its type. */
-export type RuntimeVariableSlot = EnumValueSlot & { id: string; name: string };
+export type RuntimeVariableSlot = TypedValueSlot & { id: string; name: string };
 
 export type RuntimeValueContext = {
   schemas: Pick<TypeSchemas, "enums" | "structs" | "dataDefinitions">;
@@ -132,18 +139,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether any project Enum is known: without one there is no member id to translate. */
-function hasProjectEnums(context: RuntimeValueContext): boolean {
-  return Object.keys(context.schemas.enums).some((guid) => !isEngineEnumGuid(guid));
+/** Whether any project Enum or Structure is known: without one there is no member or field id to translate. */
+function hasProjectTypes(context: RuntimeValueContext): boolean {
+  return Object.keys(context.schemas.enums).some((guid) => !isEngineEnumGuid(guid))
+    || Object.keys(context.schemas.structs).some((guid) => !isEngineStructGuid(guid));
 }
 
-function schemaSlots(rows: unknown): Array<EnumValueSlot & { name: string }> {
-  return Array.isArray(rows) ? rows.filter((row): row is EnumValueSlot & { name: string } => isRecord(row) && typeof row.name === "string") : [];
+function schemaSlots(rows: unknown): Array<TypedValueSlot & { id?: string; name: string }> {
+  return Array.isArray(rows) ? rows.filter((row): row is TypedValueSlot & { id?: string; name: string } => isRecord(row) && typeof row.name === "string") : [];
 }
 
 type Direction = "runtime" | "document";
 
-function slotValue(direction: Direction, slot: EnumValueSlot, value: unknown, schemas: RuntimeValueContext["schemas"]): unknown {
+function slotValue(direction: Direction, slot: TypedValueSlot, value: unknown, schemas: RuntimeValueContext["schemas"]): unknown {
   return direction === "runtime" ? slotValueForRuntime(slot, value, schemas) : slotValueForDocument(slot, value, schemas);
 }
 
@@ -163,7 +171,7 @@ export function classVariableValuesForRuntime(
   return next ?? { ...values };
 }
 
-/** Document types that can hold stored Enum values the runtime reads raw (`ActorDefaults` and `Prefab` are a compiled Class's). */
+/** Document types that can hold stored Enum or Structure values the runtime reads raw (`ActorDefaults` and `Prefab` are a compiled Class's). */
 export const RUNTIME_VALUE_DOCUMENT_TYPES: ReadonlySet<string> = new Set([
   "Scene", "SceneLayer", "DataTree", "DataDefinition", "Structure", "Blackboard", "BehaviourTree",
   "TimelineClip2D", "TimelineClip3D", "ActorDefaults", "Prefab",
@@ -174,8 +182,9 @@ const BLACKBOARD_VALUE_NODES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * `payload` (an asset document of `type`) with every stored Enum value as the game reads it: the member's name. The
- * input is never changed; a document without any is returned as it is.
+ * `payload` (an asset document of `type`) with every stored Enum value as the game reads it, the member's name, and
+ * every Structure value keyed by field name (a key no field has is left out). The input is never changed; a document
+ * without any is returned as it is.
  */
 export function documentValuesForRuntime(type: string, payload: unknown, context: RuntimeValueContext): unknown {
   return translateDocumentValues(type, payload, context, "runtime");
@@ -183,7 +192,7 @@ export function documentValuesForRuntime(type: string, payload: unknown, context
 
 /**
  * The inverse, for a document the running game wrote (Keep Simulation Changes): every Enum value (a member name)
- * becomes the member's id. A name no member has stays as it is.
+ * becomes the member's id and every Structure value is keyed by field id. A name no member has stays as it is.
  */
 export function documentValuesForDocument(type: string, payload: unknown, context: RuntimeValueContext): unknown {
   return translateDocumentValues(type, payload, context, "document");
@@ -191,52 +200,58 @@ export function documentValuesForDocument(type: string, payload: unknown, contex
 
 /**
  * A document the running game wrote (Keep Simulation Changes), as the document stores it: `captured`'s member names
- * become member ids (`documentValuesForDocument`), except where the game left a value as Play handed it: there the
- * stored value stays, so a dangling id the game read as the Enum's first member is not turned into that member.
+ * become member ids and its records are keyed by field id (`documentValuesForDocument`), except where the game left a
+ * value as Play handed it: there the stored value stays, so a dangling id the game read as the Enum's first member is
+ * not turned into that member. Compared in the document's form: `stored` as Play handed it and back. A stored record key
+ * that translation left out (a deleted field's, which the game never saw) is kept in a record the game changed.
  * Arrays of records with an `id` (actors, components) are matched by id, others by index.
  */
 export function capturedDocumentValues(type: string, captured: unknown, stored: unknown, context: RuntimeValueContext): unknown {
   const translated = documentValuesForDocument(type, captured, context);
   if (translated === captured) return captured;
-  const handed = documentValuesForRuntime(type, stored, context);
+  const handed = documentValuesForDocument(type, documentValuesForRuntime(type, stored, context), context);
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
   const keyOf = (entry: unknown) => isRecord(entry) && typeof entry.id === "string" ? entry.id : undefined;
-  const merge = (game: unknown, next: unknown, original: unknown, before: unknown, depth: number): unknown => {
-    if (same(game, original)) return before;
+  const merge = (next: unknown, original: unknown, before: unknown, depth: number): unknown => {
+    if (same(next, original)) return before;
     if (depth > 64) return next;
-    if (Array.isArray(game) && Array.isArray(next) && Array.isArray(original) && Array.isArray(before)) {
-      const byId = game.every((entry) => keyOf(entry) !== undefined);
-      return game.map((entry, index) => {
+    if (Array.isArray(next) && Array.isArray(original) && Array.isArray(before)) {
+      const byId = next.every((entry) => keyOf(entry) !== undefined);
+      return next.map((entry, index) => {
         const at = byId ? original.findIndex((candidate) => keyOf(candidate) === keyOf(entry)) : index;
-        return at < 0 || at >= original.length ? next[index] : merge(entry, next[index], original[at], before[at], depth + 1);
+        return at < 0 || at >= original.length ? entry : merge(entry, original[at], before[at], depth + 1);
       });
     }
-    if (isRecord(game) && isRecord(next) && isRecord(original) && isRecord(before)) {
+    if (isRecord(next) && isRecord(original) && isRecord(before)) {
       const out: Record<string, unknown> = {};
       for (const key of Object.keys(next)) {
-        out[key] = Object.hasOwn(original, key) && Object.hasOwn(before, key)
-          ? merge(game[key], next[key], original[key], before[key], depth + 1) : next[key];
+        out[key] = Object.hasOwn(original, key) && Object.hasOwn(before, key) ? merge(next[key], original[key], before[key], depth + 1) : next[key];
+      }
+      // Keys the game never saw: translation for Play left them out.
+      for (const key of Object.keys(before)) {
+        if (!Object.hasOwn(out, key) && !Object.hasOwn(original, key)) out[key] = before[key];
       }
       return out;
     }
     return next;
   };
-  return merge(captured, translated, handed, stored, 0);
+  return merge(translated, handed, stored, 0);
 }
 
 function translateDocumentValues(type: string, payload: unknown, context: RuntimeValueContext, direction: Direction): unknown {
-  if (!isRecord(payload) || !RUNTIME_VALUE_DOCUMENT_TYPES.has(type) || !hasProjectEnums(context)) return payload;
+  if (!isRecord(payload) || !RUNTIME_VALUE_DOCUMENT_TYPES.has(type) || !hasProjectTypes(context)) return payload;
   const enums = context.schemas.enums;
-  return mapDocumentEnumValues(payload, walkContext(context), direction === "runtime"
+  return mapDocumentTypedValues(payload, walkContext(context), direction === "runtime"
     ? (value, guid) => enumValueForRuntime(value, guid, enums)
-    : (value, guid) => enumValueForDocument(value, guid, enums));
+    : (value, guid) => enumValueForDocument(value, guid, enums), undefined,
+  direction === "runtime" ? runtimeFieldKeys(context.schemas) : DOCUMENT_FROM_RUNTIME_FIELD_KEYS);
 }
 
 /** What the stored-value walk reads: Structure and Data Definition fields, Class variables and Blackboard keys. */
 export type StoredValueWalkContext = {
   fieldsOf: StructFieldsOf;
   /** A Class's variables, its own and inherited: placed values are keyed by `id`, spawn defaults by `name`. */
-  classVariables: (classId: string) => ReadonlyArray<EnumValueSlot & { id?: string; name: string }>;
+  classVariables: (classId: string) => ReadonlyArray<TypedValueSlot & { id?: string; name: string }>;
   blackboardKeys: RuntimeValueContext["blackboardKeys"];
 };
 
@@ -250,7 +265,7 @@ function walkContext(context: RuntimeValueContext): StoredValueWalkContext {
 }
 
 /** A Save Game field's value type as a typed slot, when the record is one (`type` with its Enum or Structure). */
-function saveFieldSlot(record: Record<string, unknown>): EnumValueSlot | null {
+function saveFieldSlot(record: Record<string, unknown>): TypedValueSlot | null {
   if (typeof record.type !== "string" || typeof record.typeId === "string") return null;
   const typeClassId = typeof record.enumId === "string" ? record.enumId : typeof record.structId === "string" ? record.structId : undefined;
   const keyTypeClassId = typeof record.keyEnumId === "string" ? record.keyEnumId : typeof record.keyStructId === "string" ? record.keyStructId : undefined;
@@ -263,26 +278,29 @@ function saveFieldSlot(record: Record<string, unknown>): EnumValueSlot | null {
 
 /**
  * Every stored Enum value in a document, wherever the formats keep one (see the module comment), replaced by what
- * `visit` returns; `onHolder` hears of each record whose value changed (a node, actor, component, field, key or
- * entry). Copy on write: `payload` itself when nothing changed. Documents are recognised by content: a Data Tree by
- * `kind: "dataTree"`, a Behaviour Tree by its `blackboardGuid`, Timeline clips by their tracks.
+ * `visit` returns, and every Structure value there keyed as `keys` says (documents: by field id, left as they are);
+ * `onHolder` hears of each record whose value changed (a node, actor, component, field, key or entry). Copy on write:
+ * `payload` itself when nothing changed. Documents are recognised by content: a Data Tree by `kind: "dataTree"`, a
+ * Behaviour Tree by its `blackboardGuid`, Timeline clips by their tracks. Keyed for the game (`keys.to` is `"name"`), a
+ * Data entry also loses its `schema` snapshot, whose field ids the game's schemas do not have.
  */
-export function mapDocumentEnumValues(
+export function mapDocumentTypedValues(
   payload: unknown,
   context: StoredValueWalkContext,
   visit: EnumValueVisitor,
   onHolder?: (holder: object) => void,
+  keys: FieldKeys = DOCUMENT_FIELD_KEYS,
 ): unknown {
   if (!isRecord(payload)) return payload;
   const document = structuredClone(payload);
   const fieldsOf = context.fieldsOf;
   let changed = false;
   let holder: object = document;
-  const set = <K extends string | number>(target: Record<K, unknown>, key: K, slot: EnumValueSlot) => {
-    if (!slotMayHoldEnum(slot)) return;
+  const set = <K extends string | number>(target: Record<K, unknown>, key: K, slot: TypedValueSlot, slotFieldsOf: StructFieldsOf = fieldsOf) => {
+    if (!slotHoldsTypedValues(slot)) return;
     const value = target[key];
     if (value === undefined) return;
-    const next = mapEnumValuesInSlot(slot, value, fieldsOf, visit);
+    const next = mapTypedValuesInSlot(slot, value, slotFieldsOf, visit, keys);
     if (next === value) return;
     target[key] = next;
     changed = true;
@@ -309,8 +327,8 @@ export function mapDocumentEnumValues(
     holder = record;
     // Declared defaults: fields, keys, inputs and Save Game fields carry their own type.
     if (Object.hasOwn(record, "defaultValue")) {
-      const slot = typeof record.typeId === "string" ? record as EnumValueSlot
-        : saveFieldSlot(record) ?? enumValueSlotOfPinType(isRecord(record.type) ? record.type as PinType : undefined);
+      const slot = typeof record.typeId === "string" ? record as TypedValueSlot
+        : saveFieldSlot(record) ?? typedValueSlotOfPinType(isRecord(record.type) ? record.type as PinType : undefined);
       if (slot) set(record, "defaultValue", slot);
     }
     if (typeof record.classId === "string") {
@@ -332,16 +350,23 @@ export function mapDocumentEnumValues(
       if (blackboardKeys && BLACKBOARD_VALUE_NODES.has(record.classId) && isRecord(record.properties)) {
         const properties = record.properties;
         const key = blackboardKeys.find((entry) => entry.name === properties.key);
-        const slot = enumValueSlotOfPinType(key?.type);
+        const slot = typedValueSlotOfPinType(key?.type);
         if (slot) set(properties, "value", slot);
       }
     }
-    // Data entries: by their schema snapshot, else (in a Data Tree) their effective Definition.
+    // Data entries: a record of their effective Definition (in a Data Tree), else of their schema snapshot.
     if (isRecord(record.values) && typeof record.id === "string" && (dataTree || Array.isArray(record.schema))) {
-      const values = record.values;
       const definition = effectiveDefinition.get(record.id);
-      const slots = Array.isArray(record.schema) ? schemaSlots(record.schema) : definition ? fieldsOf(definition) ?? [] : [];
-      for (const slot of slots) if (Object.hasOwn(values, slot.name)) set(values, slot.name, slot);
+      const snapshot = Array.isArray(record.schema) ? schemaSlots(record.schema) : undefined;
+      if (definition && fieldsOf(definition)) set(record, "values", { typeId: "struct", typeClassId: definition });
+      else if (snapshot) {
+        const entryGuid = `entry:${record.id}`;
+        set(record, "values", { typeId: "struct", typeClassId: entryGuid }, (guid) => guid === entryGuid ? snapshot : fieldsOf(guid));
+      }
+      if (keys.to === "name" && Object.hasOwn(record, "schema")) {
+        delete record.schema;
+        changed = true;
+      }
     }
     // Timeline event tracks: each key's values by the track's inputs.
     if (Array.isArray(record.inputs) && Array.isArray(record.keys)) {
@@ -382,13 +407,35 @@ export function mapDocumentEnumValues(
 export function missingEnumMembersInDocument(payload: unknown, context: RuntimeValueContext): Array<{ enumGuid: string; value: string }> {
   const found: Array<{ enumGuid: string; value: string }> = [];
   const enums = context.schemas.enums;
-  mapDocumentEnumValues(payload, walkContext(context), (value, enumGuid) => {
+  mapDocumentTypedValues(payload, walkContext(context), (value, enumGuid) => {
     if (typeof value !== "string" || value === "" || isEngineEnumGuid(enumGuid)) return value;
     const members = enums[enumGuid]?.members;
     if (members && !members.some((member) => enumMemberId(member) === value) && !found.some((entry) => entry.enumGuid === enumGuid && entry.value === value)) {
       found.push({ enumGuid, value });
     }
     return value;
+  });
+  return found;
+}
+
+/**
+ * The stored Structure values in a document that hold a key no field has (a deleted field's, which the game ignores) or
+ * a value a retyped field no longer takes (the game uses the field's default): the same places `documentValuesForRuntime`
+ * translates. Data entries are left to the Data editor's own issues (`unknown-field`, `type-mismatch`).
+ */
+export function structValueProblemsInDocument(payload: unknown, context: RuntimeValueContext): StructValueProblem[] {
+  const found: StructValueProblem[] = [];
+  const walk = walkContext(context);
+  const schemas = { structs: { ...context.schemas.structs, ...context.schemas.dataDefinitions } };
+  mapDocumentTypedValues(payload, walk, (value) => value, undefined, {
+    ...DOCUMENT_FIELD_KEYS,
+    visitRecord: (record, structGuid) => {
+      if (context.schemas.dataDefinitions?.[structGuid]) return record;
+      for (const problem of structValueProblemsIn({ typeId: "struct", typeClassId: structGuid }, record, schemas)) {
+        if (problem.structGuid === structGuid && !found.some((entry) => JSON.stringify(entry) === JSON.stringify(problem))) found.push(problem);
+      }
+      return record;
+    },
   });
   return found;
 }
@@ -415,10 +462,13 @@ function dataTreeDefinitions(entries: readonly Record<string, unknown>[], treeDe
   return out;
 }
 
-/** A fingerprint of what the translation reads of project Enums, for caches of translated documents. */
+/** A fingerprint of what the translation reads of project Enums and Structures, for caches of translated documents. */
 export function runtimeValueContextKey(context: RuntimeValueContext): string {
-  return JSON.stringify(Object.entries(context.schemas.enums)
-    .filter(([guid]) => !isEngineEnumGuid(guid))
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([guid, schema]) => [guid, schema.members.map((member) => [member.id ?? null, member.name])]));
+  const byGuid = <T,>(entries: Readonly<Record<string, T>>, engine: (guid: string) => boolean) => Object.entries(entries)
+    .filter(([guid]) => !engine(guid))
+    .sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([
+    byGuid(context.schemas.enums, isEngineEnumGuid).map(([guid, schema]) => [guid, schema.members.map((member) => [member.id ?? null, member.name])]),
+    byGuid(context.schemas.structs, isEngineStructGuid).map(([guid, schema]) => [guid, schema.fields.map((field) => [field.id, field.name, field.typeId, field.typeClassId ?? null, field.container ?? null])]),
+  ]);
 }

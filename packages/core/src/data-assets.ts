@@ -19,6 +19,15 @@ export interface DataFieldSnapshot {
   loading?: "soft";
 }
 
+/**
+ * A field's key in a stored Structure or Data value (a record): its id, so a rename changes no stored value. An engine
+ * Structure's fields (ids `engine:<Structure>.<name>`) and a field without an id keep their name, the id-less rule Enum
+ * members follow; the running game's schemas give every field its name as its id, so there records are keyed by name.
+ */
+export function structFieldKey(field: { id?: string; name: string }): string {
+  return typeof field.id === "string" && field.id && !field.id.startsWith("engine:") ? field.id : field.name;
+}
+
 /** Independent authoring schema; no Structure asset is required. */
 export interface DataDefinitionField extends DataFieldSnapshot {
   id: string;

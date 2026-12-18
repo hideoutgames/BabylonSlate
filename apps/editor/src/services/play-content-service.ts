@@ -1,7 +1,7 @@
 import { assetLocations } from "../lib/asset-locations";
 import type { SerializedActor } from "@haptic/core";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
-import { ENUM_VALUE_DIAGNOSTIC_TYPES, storedEnumValueDiagnostics } from "../lib/enum-value-diagnostics";
+import { TYPE_VALUE_DIAGNOSTIC_TYPES, storedTypeValueDiagnostics } from "../lib/type-value-diagnostics";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
@@ -692,10 +692,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }
     const typeSchemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
     const saveGameDefinition = await loadGraphSaveGameDefinition(sourceProject ?? options.projectDocument(), assets, openDocuments, typeSchemas);
-    const sceneClassIds = collectSceneDocumentsForPalette({
+    const sceneDocuments = collectSceneDocumentsForPalette({
       assets,
       openDocuments,
-    }).map((scene) => sceneAssetClassId(scene.guid));
+    });
+    const sceneClassIds = sceneDocuments.map((scene) => sceneAssetClassId(scene.guid));
     const subsystemClasses = collectSubsystemClassesForPalette({
       assets,
       openDocuments,
@@ -712,6 +713,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...ownedTimelineClipDispatcherSymbols(ownedClips),
       ...timelineScriptSymbols(timelineAssets),
     ].filter((symbol) => !seenSymbols.has(symbol.id) && Boolean(seenSymbols.add(symbol.id)));
+    // A Scene's or Timeline Asset's Class is named by its asset in messages.
+    const classNames: Record<string, string> = Object.fromEntries([
+      ...sceneDocuments.map((scene) => [sceneAssetClassId(scene.guid), scene.name]),
+      ...timelineAssets.map((asset) => [asset.classId, asset.name]),
+    ]);
     const knownClassIds = knownClassIdSet(parentOf, [
       ...Object.keys(classGraphs),
       ...sceneClassIds,
@@ -726,6 +732,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       members: memberSymbols,
       scriptInterfaces,
       knownClassIds: [...knownClassIds].sort(),
+      classNames,
       inputAssets,
       globalEvents,
       saveGameDefinition,
@@ -757,6 +764,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         hierarchy,
         members: memberSymbols,
         knownClassIds,
+        classNames,
         scriptInterfaces,
         inputAssets,
         globalEvents,
@@ -798,14 +806,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     if (stored && projectService.registry) {
       const registry = projectService.registry;
       const rawDocuments = [...stored].flatMap(([guid, document]) => {
-        if (!ENUM_VALUE_DIAGNOSTIC_TYPES.has(document.type)) return [];
+        if (!TYPE_VALUE_DIAGNOSTIC_TYPES.has(document.type)) return [];
         const asset = registry.getByGuid(guid);
         const kind = documentKindForAssetType(document.type);
         if (!asset || !kind) return [];
         const open = openDocuments.find((entry) => entry.id === documentId({ kind, path: asset.path }));
         return [{ type: document.type, path: asset.path, name: asset.header.name, graphId: documentId({ kind, path: asset.path }), payload: open?.content ?? document.payload }];
       });
-      if (rawDocuments.length > 0) diagnostics.push(...storedEnumValueDiagnostics(rawDocuments, registryRuntimeValueContext(registry.list())));
+      if (rawDocuments.length > 0) diagnostics.push(...storedTypeValueDiagnostics(rawDocuments, registryRuntimeValueContext(registry.list())));
     }
     for (const doc of embeddedDocuments) {
       diagnostics.push(...ownedGetDiagnostics(doc.content, doc.ownedActors,

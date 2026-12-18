@@ -19,13 +19,14 @@ import {
   countMemberReferences,
   documentsScanOptions,
   isDocumentLocalTarget,
-  rewriteEnumMemberValues,
+  rewriteTypeMemberValues,
   referenceTargetClassId,
   type MemberReferenceDocument,
   type MemberReferenceOptions,
   type MemberReferenceResult,
   type MemberReferenceSlot,
   type MemberReferenceTarget,
+  type TypeMemberRemoval,
 } from "../lib/member-references";
 
 /** The registry reads the scan uses; a registry without the reference index scans open documents only. */
@@ -164,7 +165,7 @@ export function scanMemberReferences(
     const result = countMemberReferences(targets, documents, { ...options, unchecked });
     const [target] = targets;
     if (input.enumReplacement === undefined || targets.length !== 1 || target?.kind !== "enumMember") return result;
-    const kept = rewriteEnumMemberValues(target, input.enumReplacement, documents, options, { includeUnchanged: true });
+    const kept = rewriteTypeMemberValues({ target, replacement: input.enumReplacement }, documents, options, { includeUnchanged: true });
     return { ...result, keptMapKeys: kept.reduce((sum, entry) => sum + entry.keptMapKeys, 0) };
   };
   const documents: MemberReferenceDocument[] = [{
@@ -264,14 +265,12 @@ async function readCandidates(
 }
 
 /**
- * Rewrites one document's stored values that hold an Enum member, as an
- * Enum member delete or rename does (`rewriteEnumMemberValues`), typed by the
- * registry and by the open documents as they are now. `null` content: nothing
- * to rewrite. `keptMapKeys`: Map entries that keep the member as their key.
+ * Rewrites one document's stored values that hold a deleted Enum member or Structure field, as the delete does
+ * (`rewriteTypeMemberValues`), typed by the registry and by the open documents as they are now. `null` content:
+ * nothing to rewrite. `keptMapKeys`: Map entries that keep the member as their key.
  */
-export function enumMemberValueRewriter(
-  target: Extract<MemberReferenceTarget, { kind: "enumMember" }>,
-  replacement: string,
+export function typeMemberValueRewriter(
+  removal: TypeMemberRemoval,
   registry: Pick<AssetRegistry, "list" | "getByPath"> | null,
   openDocuments: ReadonlyArray<{ ref: { path: string; label?: string }; content: unknown }>,
 ): (content: unknown, path: string) => { content: unknown; keptMapKeys: number } {
@@ -285,7 +284,7 @@ export function enumMemberValueRewriter(
     { ...registryReferenceOptions(assets), parentOf: classParentLookup(assets) },
   );
   return (content, path) => {
-    const [result] = rewriteEnumMemberValues(target, replacement, [asDocument(path, content)], options, { includeUnchanged: true });
+    const [result] = rewriteTypeMemberValues(removal, [asDocument(path, content)], options, { includeUnchanged: true });
     return { content: result && result.count > 0 ? result.content : null, keptMapKeys: result?.keptMapKeys ?? 0 };
   };
 }

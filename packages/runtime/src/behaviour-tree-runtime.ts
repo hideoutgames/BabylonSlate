@@ -763,8 +763,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     reported.add(reason);
     const name = this.host.actorName(actor);
     const message = treeGuid
-      ? `Behaviour Tree component on "${name}" uses a Behaviour Tree that is not loaded: ${treeGuid}.`
-      : `Behaviour Tree component on "${name}" has no Behaviour Tree set.`;
+      ? `Behaviour Tree component on "${name}" uses a Behaviour Tree that is no longer in the project, so the actor has no AI. Choose another Behaviour Tree on the component.`
+      : `Behaviour Tree component on "${name}" has no Behaviour Tree set, so the actor has no AI. Choose one on the component.`;
     const frameId = this.host.frameId();
     const assetGuid = this.host.actorSourceAsset(actor);
     const diag: RuntimeDiagnostic = {

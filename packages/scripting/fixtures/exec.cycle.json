@@ -103,5 +103,6 @@
       "targetNodeId": "a",
       "targetPinId": "execIn"
     }
-  ]
+  ],
+  "message": "Log is in an execution loop that may never end. Add a Branch that leaves the loop, or a Delay inside it."
 }

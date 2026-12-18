@@ -31,7 +31,8 @@ Double-tap a Structure to open it.
 
 - Choose **Structure / Data Definition** as a variable or pin type, then pick the Structure under **Record Type**.
 - For each Structure, **Add Node** lists a **Make** node with one input per field and a **Break** node with one output per field.
-- Renaming or removing a field removes the wires to that field's pin on Make and Break nodes.
+- Stored values and the wires to a field's pin on Make and Break nodes follow the field itself, not its name, so renaming a field keeps them. Removing a field removes it from every stored value of the Structure after the **Delete** dialog. See [Structures and Enums](../scripting/structures-and-enums.md#create-a-structure).
+- **Duplicate** gives the copy its own fields.
 
 ## Related
 

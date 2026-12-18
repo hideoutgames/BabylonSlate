@@ -184,19 +184,18 @@ describe("ScriptHost nested dispatch", () => {
     expect(hero.getVariable("interface")).toEqual({ value: 5 });
   });
 
-  it("logs a null access as an error through the host log, and never throws", () => {
+  it("hands a null access to the host's reporter at the node, logs it as an error without one, and never throws", () => {
+    const message = "Hero: \"Target\" on Destroy Actor is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.";
+    const location = { assetGuid: "hero", graphId: "main", nodeId: "destroy", kind: "call" as const, member: "Destroy Actor" };
+    const reported: unknown[] = [];
+    const reporting = new ScriptHost(services({ reportNullAccess: (access) => { reported.push(access); } }));
+    reporting.createContext(null, 0, 0).nullAccess(location, message);
+    expect(reported).toEqual([{ message, location: { assetGuid: "hero", graphId: "main", nodeId: "destroy" } }]);
+
     const logged: unknown[][] = [];
-    const host = new ScriptHost(services({ log: (...args) => { logged.push(args); } }));
-    const { nullAccess } = host.createContext(null, 0, 0);
-
-    nullAccess("Hero: Destroy Actor (Target) tried to access null.");
-    nullAccess("Hero: Destroy Actor (Target) tried to access null.");
-
-    // Every occurrence is reported; nothing collapses repeats.
-    expect(logged).toEqual([
-      ["error", "Script", "Hero: Destroy Actor (Target) tried to access null."],
-      ["error", "Script", "Hero: Destroy Actor (Target) tried to access null."],
-    ]);
+    const logging = new ScriptHost(services({ log: (...args) => { logged.push(args); } }));
+    logging.createContext(null, 0, 0).nullAccess(location, message);
+    expect(logged).toEqual([["error", "Script", message]]);
   });
 
   it("returns the method's pin defaults when Call Interface has no receiver", () => {

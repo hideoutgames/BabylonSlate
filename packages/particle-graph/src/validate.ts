@@ -3,6 +3,7 @@ import {
   findGraphCycle,
   findPin,
   globalParameterNodeWarning,
+  humanizePropertyLabel,
   indexIncomingPinEdges,
   type GlobalParameterCatalog,
   type IncomingPinEdges,
@@ -216,13 +217,13 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
       feature
         ? {
             code: "particle.unsupportedNode",
-            message: `"${feature}" is not available in Particle Graph v1`,
+            message: `"${feature}" is not available in Particle Graphs yet. Delete the node.`,
             severity: "error",
             nodeId: node.id,
           }
         : {
             code: "particle.unknownNode",
-            message: `Node type "${node.type}" is not in the Particle Graph catalog`,
+            message: "This node is not in the Particle Graph catalog: it comes from a newer editor. Delete the node.",
             severity: "error",
             nodeId: node.id,
           },
@@ -235,7 +236,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
     if (!source || !target) {
       diagnostics.push({
         code: "particle.danglingEdge",
-        message: "Connection points at a node that is no longer in the graph",
+        message: "A wire leads to a node that is no longer in the graph. Delete the wire.",
         severity: "error",
         edgeId: edge.id,
         ...(source ?? target ? { nodeId: (source ?? target)!.id } : {}),
@@ -247,7 +248,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
     if (sourceDefinition && !findPin(sourceDefinition.outputs, edge.sourcePinId)) {
       diagnostics.push({
         code: "particle.unknownPin",
-        message: `"${sourceDefinition.title}" has no output pin "${edge.sourcePinId}"`,
+        message: `"${sourceDefinition.title}" has no output pin "${humanizePropertyLabel(edge.sourcePinId)}". Delete the wire.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: source.id,
@@ -257,7 +258,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
     if (targetDefinition && !findPin(targetDefinition.inputs, edge.targetPinId)) {
       diagnostics.push({
         code: "particle.unknownPin",
-        message: `"${targetDefinition.title}" has no input pin "${edge.targetPinId}"`,
+        message: `"${targetDefinition.title}" has no input pin "${humanizePropertyLabel(edge.targetPinId)}". Delete the wire.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: target.id,
@@ -271,8 +272,8 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
     const key = `${edge.targetNodeId}:${edge.targetPinId}`;
     if (seenTargets.has(key)) {
       const definition = definitions.get(edge.targetNodeId);
-      const title = definition?.title ?? edge.targetNodeId;
-      const pinName = (definition ? findPin(definition.inputs, edge.targetPinId)?.name : undefined) ?? edge.targetPinId;
+      const title = definition?.title ?? "a node";
+      const pinName = (definition ? findPin(definition.inputs, edge.targetPinId)?.name : undefined) ?? humanizePropertyLabel(edge.targetPinId);
       diagnostics.push({
         code: "particle.duplicateConnection",
         message: `"${pinName}" on ${title} already has a wire; an input takes one. Remove one of the wires.`,
@@ -290,7 +291,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
   if (cycle) {
     diagnostics.push({
       code: "particle.cycle",
-      message: `Nodes form a loop: ${cycle.join(" → ")}`,
+      message: `Nodes form a loop: ${[...cycle, cycle[0]!].map((id) => definitions.get(id)?.title ?? "an unknown node").join(" → ")}. Remove a wire to break the loop.`,
       severity: "error",
       nodeId: cycle[0],
     });
@@ -299,7 +300,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
     for (const nodeId of resolver.conflicts()) {
       diagnostics.push({
         code: "particle.genericConflict",
-        message: `"${definitions.get(nodeId)?.title ?? nodeId}" has inputs of different vector types; use Split and Combine to convert`,
+        message: `"${definitions.get(nodeId)?.title ?? "A node"}" has inputs of different vector types. Use Split and Combine to convert them.`,
         severity: "error",
         nodeId,
       });
@@ -322,7 +323,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
       const targetLabel = group || !to ? `"${targetPin.name}"` : `${particleTypeLabel(to)} "${targetPin.name}"`;
       diagnostics.push({
         code: "particle.typeMismatch",
-        message: `${particleTypeLabel(from)} from "${sourceDefinition.title}" cannot connect to ${targetLabel} on "${targetDefinition.title}"`,
+        message: `${particleTypeLabel(from)} from "${sourceDefinition.title}" cannot connect to ${targetLabel} on "${targetDefinition.title}". Delete the wire, or convert the value first.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: edge.targetNodeId,
@@ -338,7 +339,7 @@ function validateGraph(graph: GraphLike, incoming: ParticleIncomingEdges): {
       if (!pin.required || isPinSet(incoming, node, pin.id, pin.type.kind === "particle")) continue;
       diagnostics.push({
         code: "particle.missingInput",
-        message: `"${definition.title}" needs a connection on "${pin.name}"`,
+        message: `"${definition.title}" needs a connection on "${pin.name}". Wire a value into it.`,
         severity: "error",
         nodeId: node.id,
         pinId: pin.id,
@@ -359,14 +360,14 @@ function validateSpine(
   if (outputs.length === 0) {
     diagnostics.push({
       code: "particle.noOutput",
-      message: "Particle Graph needs an Emitter Output node",
+      message: "Particle Graph needs an Emitter Output node. Add one.",
       severity: "error",
     });
   }
   for (const extra of outputs.slice(1)) {
     diagnostics.push({
       code: "particle.multipleOutputs",
-      message: "A Particle Graph can only have one Emitter Output",
+      message: "A Particle Graph can only have one Emitter Output. Delete this one.",
       severity: "error",
       nodeId: extra.id,
     });
@@ -449,7 +450,7 @@ function validateSpine(
   for (const nodeId of shapes.slice(0, -1)) {
     diagnostics.push({
       code: "particle.multipleShapes",
-      message: `"${definitions.get(nodeId)?.title}" is overridden by a later Shape on the spine`,
+      message: `"${definitions.get(nodeId)?.title}" is overridden by a later Shape on the spine. Delete one of the Shapes.`,
       severity: "warning",
       nodeId,
     });
@@ -458,7 +459,7 @@ function validateSpine(
   for (const nodeId of spriteSheets.slice(0, -1)) {
     diagnostics.push({
       code: "particle.multipleSpriteSheets",
-      message: `"${definitions.get(nodeId)?.title}" is overridden by a later Sprite Sheet on the spine`,
+      message: `"${definitions.get(nodeId)?.title}" is overridden by a later Sprite Sheet on the spine. Delete one of them.`,
       severity: "warning",
       nodeId,
     });
@@ -478,7 +479,7 @@ function validateSpine(
   if (overwrittenBy) {
     diagnostics.push({
       code: "particle.colorOverridden",
-      message: `"${first!.title}" Color is overwritten every frame by "${definitions.get(overwrittenBy)?.title ?? overwrittenBy}"; read Initial Color or Particle Color there to keep it`,
+      message: `"${first!.title}" Color is overwritten every frame by "${definitions.get(overwrittenBy)?.title ?? "a later node"}"; read Initial Color or Particle Color there to keep it`,
       severity: "warning",
       nodeId: spine[0],
       pinId: "color",
@@ -500,7 +501,7 @@ function validateSpine(
     if (onSpine.has(node.id)) continue;
     diagnostics.push({
       code: "particle.unreachable",
-      message: `"${definition.title}" does not reach Emitter Output and has no effect`,
+      message: `"${definition.title}" does not reach Emitter Output and has no effect. Connect it to the spine, or delete it.`,
       severity: "warning",
       nodeId: node.id,
     });
@@ -549,14 +550,14 @@ function validateSettings(
     diagnostics.push({
       code: "particle.missingMaterial",
       message: guid
-        ? `Material "${guid}" is not in this project; the emitter will not render`
+        ? "The Material chosen for the emitter is no longer in this project, so it will not render. Choose another particle Material in the Inspector."
         : "Pick a particle Material; the emitter will not render without one",
       severity: "warning",
     });
   } else if (domain !== undefined && domain !== "particle") {
     diagnostics.push({
       code: "particle.materialDomain",
-      message: "The Material is not a particle Material; the emitter will not render",
+      message: "The Material is not a particle Material; the emitter will not render. Choose a Material whose Domain is Particle.",
       severity: "warning",
     });
   }
@@ -627,13 +628,13 @@ function validateSpawns(doc: ParticleGraphDocument, context: ParticleGraphValida
     }
     if (!lookup) continue;
     if (guid !== context.documentGuid && !lookup(guid)) {
-      diagnostics.push({ code: "particle.spawnEmitterUnknown", message: "Spawn Emitter's Emitter is not in the project and spawns nothing",
+      diagnostics.push({ code: "particle.spawnEmitterUnknown", message: "Spawn Emitter's Emitter is not in the project and spawns nothing. Choose another one in the Inspector.",
         severity: "warning", nodeId: node.id });
       continue;
     }
     const depth = levels(guid, new Set());
     if (depth === Number.POSITIVE_INFINITY) {
-      diagnostics.push({ code: "particle.spawnCycle", message: "Spawn Emitter leads back to this Particle Graph; an emitter cannot spawn itself",
+      diagnostics.push({ code: "particle.spawnCycle", message: "Spawn Emitter leads back to this Particle Graph; an emitter cannot spawn itself. Choose another Emitter.",
         severity: "error", nodeId: node.id });
     } else if (depth > PARTICLE_SPAWN_LIMITS.depth) {
       diagnostics.push({ code: "particle.spawnDepth",

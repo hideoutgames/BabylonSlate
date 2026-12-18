@@ -46,7 +46,15 @@ Choose **Structure / Data Definition** as a variable or pin type, then pick the 
 - **Break** *Name*, with one output per field.
 - **Set** *Name* **Members**, which returns a copy of a value with the fields you give replaced. See [Set Structure Members](class/set-structure-members.md).
 
-A Structure variable's default is edited field by field in the **Inspector**. Renaming or removing a field removes the wires to that field's pin on Make, Break and Set Members nodes. A field is in use when a Make, Break or Set Members node wires it, a Make or Set Members node or pin default sets its value, or a Structure value set as a default or on a placed actor sets it, including one held inside another Structure. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.
+A Structure variable's default is edited field by field in the **Inspector**.
+
+Every value you store remembers each field itself, not its name, so renaming a field changes nothing else: wires to its pin on Make, Break and Set Members nodes, typed values on those nodes, defaults, values set on placed actors and components, Data Tree entries, Blackboard and Save Game defaults, and saved games keep their values for it. Your game always sees the current field names: in Code a Structure value is a plain object keyed by field name, and Log and the debugger show names.
+
+A field is in use when a Make, Break or Set Members node wires it, a Make or Set Members node or pin default sets its value, or a stored Structure value sets it (a default, a value set on a placed actor or component, a Data Tree entry), including one held inside another Structure or in an Array or Map. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it. When you delete a field that stored values use, every stored value of the Structure loses that field, in every asset that uses the Structure, saved or open. This cannot be undone: those assets and the Structure are saved at once, and the open tabs of those assets lose their Undo history. A wire left on the deleted field's pin is reported in **Compiler Results**, naming the node; delete the wire.
+
+When you change a field's type, a stored value that the new type cannot hold (such as text in a field that is now an Integer) is kept, reported in **Compiler Results**, and read by the game as the field's default until you set it again. A stored value for a field deleted outside the **Delete** dialog (for example in another copy of the project) is also kept and reported, and the game never sees it: Play, exported games and values your scripts hand to the game, such as a Utility graph's Data Tree entries, leave it out. **Keep Simulation Changes** keeps it too.
+
+**Duplicate** gives the copy of a Structure its own fields: values of the copy and of the original never mix.
 
 ## Built-in types
 

@@ -179,6 +179,41 @@ describe("script compiler service", () => {
     expect(after!.source).not.toContain("m-blue");
   });
 
+  it("rename a Structure field: Make, Set Members and Break wires, their typed values and a variable default still mean the same field, and the game sees names", () => {
+    // Documents key Structure values and Make / Break pins by field id; the compiled game (Code and Log included) reads field names.
+    const team = { "enum-team": { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: "Navy", value: 1 }] } };
+    const card = (title: string) => ({ "struct-card": { name: "Card", fields: [
+      { id: "f-title", name: title, typeId: "string" },
+      { id: "f-team", name: "Team", typeId: "enum", typeClassId: "enum-team" },
+    ] } });
+    const stored = card("Title")["struct-card"].fields;
+    const content: SerializedGraph = {
+      nodes: [
+        { id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} },
+        { id: "make", type: "struct.make", position: { x: 0, y: 200 }, data: { structGuid: "struct-card", fields: stored, "default:f-title": "hero", "default:f-team": "m-blue" } },
+        { id: "set", type: "struct.setMembers", position: { x: 200, y: 200 }, data: { structGuid: "struct-card", fields: stored, "default:f-title": "boss", "default:f-team": "m-blue" } },
+        { id: "break", type: "struct.break", position: { x: 400, y: 200 }, data: { structGuid: "struct-card", fields: stored } },
+        { id: "team", type: "enum.toString", position: { x: 600, y: 200 }, data: { enumGuid: "enum-team" } },
+        { id: "title-log", type: "debug.log", position: { x: 600, y: 0 }, data: {} },
+        { id: "team-log", type: "debug.log", position: { x: 800, y: 0 }, data: {} },
+      ],
+      edges: [
+        { id: "e1", source: "make", target: "set", sourceHandle: "out", targetHandle: "in" },
+        { id: "e2", source: "set", target: "break", sourceHandle: "out", targetHandle: "in" },
+        { id: "e3", source: "break", target: "title-log", sourceHandle: "f-title", targetHandle: "message" },
+        { id: "e4", source: "break", target: "team", sourceHandle: "f-team", targetHandle: "in" },
+        { id: "e5", source: "team", target: "team-log", sourceHandle: "out", targetHandle: "message" },
+        { id: "e6", source: "tick", target: "title-log", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "e7", source: "title-log", target: "team-log", sourceHandle: "execOut", targetHandle: "execIn" },
+      ],
+      members: [{ id: "card", kind: "variable", name: "Card", typeId: "struct", typeClassId: "struct-card", defaultValue: { "f-title": "x", "f-team": "m-red" } }],
+    };
+    const after = compileGraphDocument(content, { path: "assets/Cards.class.hasset", enums: team, structs: card("Heading") });
+    expect(after?.variables?.[0]?.defaultValue).toEqual({ Heading: "x", Team: "Red" });
+    expect(runTagScript(after!.source, "onTick")).toEqual(["boss", "Navy"]);
+    expect(after!.source).not.toContain("f-title");
+  });
+
   it("compiles a stored value whose Enum member is gone as the Enum's first member", () => {
     const enums = { "enum-team": { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }] } };
     const script = compileGraphDocument({
@@ -2531,7 +2566,7 @@ describe("class name in null-access errors", () => {
   it("names a class with a space as the Content Browser shows it, not by its class id", () => {
     const script = compileGraphDocument(destroysEmptyReference, { path: "assets/My Hero.class.hasset" });
     expect(script?.classId).toBe("My_Hero");
-    expect(script?.source).toContain('"My Hero: Destroy Actor (Target) tried to access null."');
+    expect(script?.source).toContain('"My Hero: \\"Target\\" on Destroy Actor is empty, so the node did nothing.');
     expect(script?.source).not.toContain("My_Hero:");
   });
 
@@ -2540,6 +2575,6 @@ describe("class name in null-access errors", () => {
       path: "guid-1234", classId: "My_Hero", className: classDisplayNameForGraphPath("assets/My Hero.class.hasset"),
       content: destroysEmptyReference,
     }]);
-    expect(script?.source).toContain('"My Hero: Destroy Actor (Target) tried to access null."');
+    expect(script?.source).toContain('"My Hero: \\"Target\\" on Destroy Actor is empty, so the node did nothing.');
   });
 });

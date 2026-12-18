@@ -4,6 +4,7 @@ import {
   pinDefaultPropertyKey,
   pinTypeForVariable,
   structRef,
+  structFieldKey,
   type CodegenContext,
   type NodeDefinition,
   type StructField,
@@ -26,8 +27,12 @@ function structGuidOf(properties: Record<string, unknown>): string {
     : "";
 }
 
-/** A Make or Break Structure node's pins: the fields' shapes, without their identities, and whether each is Soft. */
-type StructPinField = Omit<StructField, "id" | "loading"> & { soft?: boolean };
+/**
+ * A Make or Break Structure node's pins: the fields' shapes and whether each is Soft. `key` is the field's pin id
+ * source (`structFieldKey`: its id, or an engine Structure field's name), so wires and typed values follow a renamed
+ * field; codegen keys the value by `name`, as the game reads it.
+ */
+type StructPinField = Omit<StructField, "id" | "loading"> & { key: string; soft?: boolean };
 
 function structFieldsOf(
   properties: Record<string, unknown>,
@@ -39,6 +44,7 @@ function structFieldsOf(
     if (typeof field.name !== "string" || !field.name) return [];
     return [
       {
+        key: structFieldKey(field),
         name: field.name,
         typeId: typeof field.typeId === "string" ? field.typeId : "float",
         ...(typeof field.typeClassId === "string" && field.typeClassId.trim()
@@ -64,7 +70,7 @@ function fieldPins(fields: readonly StructPinField[], direction: "in" | "out") {
   const fixedIds = direction === "in" ? MAKE_PIN_IDS : BREAK_PIN_IDS;
   return fields.map((field) => {
     const fieldPin = pin(
-      memberArgPinId(field.name, fixedIds),
+      memberArgPinId(field.key, fixedIds),
       titleCaseEnumMember(field.name),
       direction,
       pinTypeForVariable(field),
@@ -78,11 +84,11 @@ function fieldPins(fields: readonly StructPinField[], direction: "in" | "out") {
 
 function makeStructLiteral(
   fields: readonly StructPinField[],
-  input: (name: string) => string,
+  input: (field: StructPinField) => string,
 ): string {
   if (fields.length === 0) return "{}";
   const parts = fields.map(
-    (field) => `${objectLiteralKey(field.name)}: ${input(field.name)}`,
+    (field) => `${objectLiteralKey(field.name)}: ${input(field)}`,
   );
   return `{ ${parts.join(", ")} }`;
 }
@@ -104,7 +110,7 @@ const SET_PIN_IDS: ReadonlySet<string> = new Set(["in", "out"]);
  */
 function setMembersCodegen(ctx: CodegenContext): Record<string, string> {
   const parts = structFieldsOf(ctx.node.properties).map((field) => {
-    const pinId = memberArgPinId(field.name, SET_PIN_IDS);
+    const pinId = memberArgPinId(field.key, SET_PIN_IDS);
     const set = ctx.isWired(pinId) || ctx.node.properties[pinDefaultPropertyKey(pinId)] !== undefined;
     const value = set ? ctx.input(pinId) : shareIfContainerType(ctx, pinTypeForVariable(field), breakFieldRead("__value", field));
     return `${objectLiteralKey(field.name)}: ${value}`;
@@ -123,8 +129,8 @@ export const structNodes: NodeDefinition[] = [
       pin("out", "Out", "out", structRef(structGuidOf(properties))),
     ],
     codegen: (ctx) => ({
-      out: makeStructLiteral(structFieldsOf(ctx.node.properties), (name) =>
-        ctx.input(memberArgPinId(name, MAKE_PIN_IDS)),
+      out: makeStructLiteral(structFieldsOf(ctx.node.properties), (field) =>
+        ctx.input(memberArgPinId(field.key, MAKE_PIN_IDS)),
       ),
     }),
   },
@@ -141,7 +147,7 @@ export const structNodes: NodeDefinition[] = [
       const value = ctx.input("in");
       const out: Record<string, string> = {};
       for (const field of structFieldsOf(ctx.node.properties)) {
-        const pinId = memberArgPinId(field.name, BREAK_PIN_IDS);
+        const pinId = memberArgPinId(field.key, BREAK_PIN_IDS);
         out[pinId] =
           structGuidOf(ctx.node.properties) === "engine:InputType" &&
           field.name === "Name"
@@ -161,7 +167,7 @@ export const structNodes: NodeDefinition[] = [
       return [
         pin("in", "In", "in", type),
         ...structFieldsOf(properties).map((field) => {
-          const fieldPin = pin(memberArgPinId(field.name, SET_PIN_IDS), titleCaseEnumMember(field.name), "in", pinTypeForVariable(field), "data", true);
+          const fieldPin = pin(memberArgPinId(field.key, SET_PIN_IDS), titleCaseEnumMember(field.name), "in", pinTypeForVariable(field), "data", true);
           return field.soft ? { ...fieldPin, soft: true } : fieldPin;
         }),
         pin("out", "Out", "out", type),

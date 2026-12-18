@@ -1,4 +1,4 @@
-import { buildDataTreeIndex, isDataTreeAsset } from "@haptic/core";
+import { buildDataTreeIndex, isDataTreeAsset, structFieldKey } from "@haptic/core";
 
 /** Data values are authored text unless their saved field schema says otherwise. */
 type ReferenceKind = "asset" | "class";
@@ -125,11 +125,14 @@ function mapValues(value: unknown, fields: readonly unknown[], map: ReferenceMap
   let next = values;
   for (const entry of fields) {
     const field = record(entry);
-    if (!field || typeof field.name !== "string" || !Object.hasOwn(values, field.name)) continue;
-    const mapped = mapFieldValue(values[field.name], field, map, definitionFields);
-    if (mapped === values[field.name]) continue;
+    if (!field || typeof field.name !== "string") continue;
+    // Values are keyed by field id (`structFieldKey`).
+    const key = structFieldKey(field as { id?: string; name: string });
+    if (!Object.hasOwn(values, key)) continue;
+    const mapped = mapFieldValue(values[key], field, map, definitionFields);
+    if (mapped === values[key]) continue;
     if (next === values) next = { ...values };
-    next[field.name] = mapped;
+    next[key] = mapped;
   }
   return next;
 }

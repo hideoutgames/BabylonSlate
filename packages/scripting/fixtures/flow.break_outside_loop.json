@@ -51,5 +51,6 @@
       "targetNodeId": "break",
       "targetPinId": "execIn"
     }
-  ]
+  ],
+  "message": "Break is outside every loop body, so it has no loop to leave. Move it into a loop's Loop Body or delete it."
 }

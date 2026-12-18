@@ -1195,6 +1195,27 @@ describe("validateSerializedGraph", () => {
     ]]);
   });
 
+  it("names a Scene's Class by the Scene's name, not its class id, in a missing member message", () => {
+    const speed = { variableId: "gone", variableName: "Speed", classId: "Scene:level", typeId: "float" };
+    const diags = validateSerializedGraph(
+      {
+        nodes: [
+          { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: { __pins: registry.get("flow.event.beginPlay")!.pins({}) } },
+          { id: "set", type: "variables.set", position: { x: 200, y: 0 }, data: { ...speed, __pins: registry.get("variables.set")!.pins(speed) } },
+        ],
+        edges: [{ id: "exec", source: "begin", target: "set", sourceHandle: "execOut", targetHandle: "execIn" }],
+      } as unknown as SerializedGraph,
+      {
+        assetGuid: "level", graphId: "level", classId: "Scene:level",
+        members: [{ id: "health", name: "Health", kind: "variable", classId: "Scene:level", typeId: "float" }],
+        classNames: { "Scene:level": "Level 1" },
+      },
+    );
+    expect(diags.filter((d) => d.code === "member.missing_variable").map((d) => d.message)).toEqual([
+      "Level 1 no longer has the variable Speed. Choose another variable or delete the node",
+    ]);
+  });
+
   it("does not report a pure cycle when Line Trace location feeds back through Add", () => {
     const beginPins = registry.get("flow.event.beginPlay")!.pins({});
     const tracePins = registry.get("physics.lineTrace")!.pins({});
@@ -3157,7 +3178,7 @@ describe("scriptPaletteNodes", () => {
     expect(nodes.some((node) => node.id === "struct.setMembers")).toBe(false);
     const set = nodes.find((node) => node.id === "struct.setMembers:struct-stats");
     expect(set?.title).toBe("Set Stats Members");
-    expect(set?.pins?.map((pin) => pin.id)).toEqual(["in", "Health", "out"]);
+    expect(set?.pins?.map((pin) => pin.id)).toEqual(["in", "health", "out"]);
   });
 
   it.each([
@@ -3199,7 +3220,7 @@ describe("scriptPaletteNodes", () => {
       ] } },
     });
     expect(hydrated.nodes[0]?.data.title).toBe("Set Hero Stats Members");
-    expect((hydrated.nodes[0]?.data.__pins as Array<{ id: string }>).map((pin) => pin.id)).toEqual(["in", "Armor", "Label", "out"]);
+    expect((hydrated.nodes[0]?.data.__pins as Array<{ id: string }>).map((pin) => pin.id)).toEqual(["in", "armor", "label", "out"]);
   });
 
   it("passes typeClassId onto Get/Set palette rows", () => {
@@ -4503,8 +4524,11 @@ describe("subsystems", () => {
   });
 
   it("errors when a Get targets a class outside the subsystem lineages", () => {
-    const codes = validateOn("Hero", [getNode("get", "Hero"), getNode("missing", "Gone")]).map(
-      (entry) => [entry.nodeId, entry.code],
+    const diagnostics = validateOn("Hero", [getNode("get", "Hero"), getNode("missing", "Gone")]);
+    const codes = diagnostics.map((entry) => [entry.nodeId, entry.code]);
+    // The engine bases read as the editor names them, not by their class ids.
+    expect(diagnostics.find((entry) => entry.nodeId === "missing" && entry.code === "subsystem.not_subsystem")?.message).toBe(
+      "Gone is not a Game Subsystem or Scene Subsystem Class. Choose a subsystem Class on Get Subsystem.",
     );
     expect(codes).toEqual(
       expect.arrayContaining([
@@ -4585,6 +4609,8 @@ describe("Create Object and Tickable Object", () => {
     const init = { id: "init", type: "flow.event.init", position: { x: 0, y: 0 }, data: {} };
     expect(codes("Counter", { nodes: [init], edges: [] })).toEqual([]);
     expect(codes("Hero", { nodes: [init], edges: [] })).toEqual([["event.wrong_lineage", "init", "error"]]);
+    expect(validateSerializedGraph({ nodes: [init], edges: [] }, { assetGuid: "Hero", graphId: "main", classId: "Hero", parentOf })[0]?.message)
+      .toBe("Event On Init only runs on Game Instance, Game Subsystem, Scene Subsystem or Object Classes, so it never runs here. Delete the event.");
   });
 
   it("errors on Tickable Object on a class that already receives Event Tick", () => {
@@ -4612,6 +4638,9 @@ describe("Create Object and Tickable Object", () => {
       ["object.create_invalid_class", "subsystem", "error"],
       ["object.create_invalid_class", "engine", "error"],
     ]);
+    expect(validateSerializedGraph(graph, { assetGuid: "hero", graphId: "hero", classId: "Hero", parentOf })
+      .find((entry) => entry.nodeId === "engine")?.message)
+      .toBe("Create Object cannot create Light Component. Choose a Class whose parent is Object");
   });
 });
 

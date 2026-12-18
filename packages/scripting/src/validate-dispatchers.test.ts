@@ -101,7 +101,7 @@ describe("Event Dispatcher validation", () => {
     const stale = validateGraphs([EMPTY], context([ON_HIT, callback([{ typeId: "int" }])]))
       .filter((entry) => entry.code === "delegate.signature_mismatch");
     expect(stale.map((entry) => [entry.severity, entry.message])).toEqual([
-      ["warning", "Delegate \"Callback\" copies the inputs of On Hit (Pawn), which have changed; choose its Signature again"],
+      ["warning", "Delegate \"Callback\" copies the inputs of On Hit of Pawn, which have changed. Choose its Signature again."],
     ]);
   });
 });

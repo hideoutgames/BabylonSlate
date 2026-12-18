@@ -80,5 +80,6 @@
       "targetNodeId": "while",
       "targetPinId": "execIn"
     }
-  ]
+  ],
+  "message": "The Condition of While Loop is always True, so the loop never ends by itself. Wire a Condition that can turn False, or add a Break to the Loop Body."
 }

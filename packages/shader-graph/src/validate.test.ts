@@ -38,7 +38,7 @@ describe("material validation", () => {
     const doc = createDefaultMaterialDocument("Scorch", "decal");
     expect(validateMaterialDocument(doc)).toEqual([]);
     doc.nodes.push({ id: "scene", type: "input.sceneColor", position: { x: 0, y: 0 }, properties: {} });
-    expect(validateMaterialDocument(doc).find((row) => row.nodeId === "scene")).toMatchObject({ severity: "error", message: "\"Scene Color\" cannot be used in a Decal material" });
+    expect(validateMaterialDocument(doc).find((row) => row.nodeId === "scene")).toMatchObject({ severity: "error", message: "\"Scene Color\" cannot be used in a Decal Material. Delete it, or change the Material's Domain." });
   });
 
   it("accepts the default post-process material", () => {
@@ -74,7 +74,7 @@ describe("material validation", () => {
     const surfaceInUi = createDefaultMaterialDocument("Panel", "ui");
     surfaceInUi.nodes.push({ id: "wp", type: "input.worldPosition", position: { x: 0, y: 0 }, properties: {} });
     expect(validateMaterialDocument(surfaceInUi)).toEqual([
-      expect.objectContaining({ code: "material.domainMismatch", nodeId: "wp", message: "\"World Position\" cannot be used in a User Interface material" }),
+      expect.objectContaining({ code: "material.domainMismatch", nodeId: "wp", message: "\"World Position\" cannot be used in a User Interface Material. Delete it, or change the Material's Domain." }),
     ]);
   });
 
@@ -83,7 +83,7 @@ describe("material validation", () => {
     doc.nodes = doc.nodes.filter((node) => node.type !== "output.ui");
     doc.edges = [];
     expect(validateMaterialDocument(doc)).toEqual([
-      expect.objectContaining({ code: "material.noOutput", message: "Material needs a User Interface Output node" }),
+      expect.objectContaining({ code: "material.noOutput", message: "Material needs a User Interface Output node. Add one." }),
     ]);
   });
 
@@ -356,7 +356,7 @@ describe("material validation", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({ id: "tri", type: "texture.triplanar", position: { x: 0, y: 0 }, properties: { textureGuid: "tex-1" } });
     expect(validateMaterialDocument(doc, { textureExists: () => true }).filter((row) => row.code === "material.missingInput")).toEqual([
-      expect.objectContaining({ nodeId: "tri", pinId: "texture", message: "\"Triplanar\" needs a value on \"Texture\"" }),
+      expect.objectContaining({ nodeId: "tri", pinId: "texture", message: "\"Triplanar\" needs a value on \"Texture\". Wire a value into it." }),
     ]);
   });
 
@@ -371,6 +371,8 @@ describe("material validation", () => {
     expect(
       codes(doc, { textureExists: () => false }),
     ).toContain("material.missingTexture");
+    expect(validateMaterialDocument(doc, { textureExists: () => false }).find((row) => row.code === "material.missingTexture")?.message)
+      .toBe("The Texture chosen on \"Texture Parameter\" is no longer in this project. Choose another Texture.");
   });
 
   it("flags a derivative node when the device has no derivatives", () => {
@@ -526,6 +528,10 @@ describe("material validation", () => {
     expect(codes(doc, { functions: { "fn-outer": outer } })).toContain(
       "material.function.recursive",
     );
+    // By function names, never their guids.
+    expect(validateMaterialDocument(doc, { functions: { "fn-outer": outer } })
+      .find((row) => row.code === "material.function.recursive")?.message)
+      .toBe("Material Functions call each other in a loop: Outer → Outer. Remove one of the calls.");
   });
 
   it("reports invalid nested function bodies at their call path instead of lowering a fallback", () => {
@@ -917,38 +923,38 @@ describe("material diagnostic messages", () => {
       doc.nodes.push(node("n1", "math.add"), node("n2", "math.multiply"));
       doc.edges.push(edge("n1", "out", "n2", "a"), edge("n2", "out", "n1", "a"));
       return doc;
-    }, "material.cycle", "Nodes form a loop: Add → Multiply → Add"],
+    }, "material.cycle", "Nodes form a loop: Add → Multiply → Add. Remove a wire to break the loop."],
     ["a second wire into a pin by its name", () => {
       const doc = createDefaultMaterialDocument();
       doc.nodes.push(node("n1", "const.float"), node("n2", "const.float"));
       doc.edges.push(edge("n1", "out", "output", "metallic"), edge("n2", "out", "output", "metallic"));
       return doc;
-    }, "material.duplicateConnection", "Input \"Metallic\" on \"Material Output\" already has a connection"],
+    }, "material.duplicateConnection", "Input \"Metallic\" on \"Material Output\" already has a connection. Remove one of the wires."],
     ["a Surface input pin the Decal Output lacks", () => {
       const doc = createDefaultMaterialDocument("Decal", "decal");
       doc.nodes.push(node("n1", "const.float"));
       doc.edges.push(edge("n1", "out", "output", "alphaClip"));
       return doc;
-    }, "material.unknownPin", "\"Decal Output\" has no input pin \"Alpha Clip\""],
+    }, "material.unknownPin", "\"Decal Output\" has no input pin \"Alpha Clip\". Delete the wire."],
     ["World Position Offset on the Decal Output", () => {
       const doc = createDefaultMaterialDocument("Decal", "decal");
       doc.nodes.push(node("n1", "const.vec3"));
       doc.edges.push(edge("n1", "out", "output", "worldPositionOffset"));
       return doc;
-    }, "material.unknownPin", "\"Decal Output\" has no input pin \"World Position Offset\""],
+    }, "material.unknownPin", "\"Decal Output\" has no input pin \"World Position Offset\". Delete the wire."],
     ["an output pin the node lacks", () => {
       const doc = createDefaultMaterialDocument();
       doc.nodes.push(node("n1", "math.add"));
       doc.edges.push(edge("n1", "rgbaOut", "output", "metallic"));
       return doc;
-    }, "material.unknownPin", "\"Add\" has no output pin \"RGBA Out\""],
-    ["a Surface", withNode("surface", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Surface material"],
-    ["a Landscape", withNode("landscape", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Landscape material"],
-    ["a Decal", withNode("decal", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Decal material"],
-    ["a Post Process", withNode("postProcess", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Post Process material"],
-    ["a Particle", withNode("particle", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Particle material"],
-    ["a Text", withNode("text", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Text material"],
-    ["a User Interface", withNode("ui", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a User Interface material"],
+    }, "material.unknownPin", "\"Add\" has no output pin \"RGBA Out\". Delete the wire."],
+    ["a Surface", withNode("surface", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Surface Material. Delete it, or change the Material's Domain."],
+    ["a Landscape", withNode("landscape", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Landscape Material. Delete it, or change the Material's Domain."],
+    ["a Decal", withNode("decal", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Decal Material. Delete it, or change the Material's Domain."],
+    ["a Post Process", withNode("postProcess", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Post Process Material. Delete it, or change the Material's Domain."],
+    ["a Particle", withNode("particle", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Particle Material. Delete it, or change the Material's Domain."],
+    ["a Text", withNode("text", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Text Material. Delete it, or change the Material's Domain."],
+    ["a User Interface", withNode("ui", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a User Interface Material. Delete it, or change the Material's Domain."],
   ];
 
   it.each(cases)("names %s", (_name, build, code, message) => {

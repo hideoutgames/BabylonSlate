@@ -169,7 +169,7 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     throw new Error(`Unknown folder ${relativeFolder}`);
   }
   if (host.isPathReserved(toPath) || host.knownFolders.has(toPath) || await targetStorage.exists(toPath)) {
-    throw new Error(`Target path already exists: ${toPath}`);
+    throw new Error(`The folder cannot go to ${toPath}: something of that name is already there. Choose another name or folder.`);
   }
   const assets = [...host.byGuid.values()].filter(
     (asset) => asset.rootId === source.id && isWithinFolder(asset.path, fromPath),
@@ -180,7 +180,7 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
   for (const asset of assets) {
     const header = await copyBlobChunks(await sourceStorage.readBinary(asset.path), sourceBlobs, targetBlobs);
     if (header.guid !== asset.header.guid) {
-      throw new SourceRevisionChangedError(`Asset changed on disk before it could be moved: ${asset.path}`);
+      throw new SourceRevisionChangedError(`"${asset.header.name}" changed on disk before it could be moved. Try the move again.`);
     }
     headers.set(asset.path, header);
   }

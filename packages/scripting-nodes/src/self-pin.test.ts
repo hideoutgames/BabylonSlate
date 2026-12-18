@@ -84,7 +84,7 @@ function runBeginPlay(registry: NodeRegistry, testCase: (typeof CASES)[number], 
   onBeginPlay({
     self,
     getActorOfClass: () => null,
-    nullAccess: (message: string) => logged.push(message),
+    nullAccess: (_location: unknown, message: string) => logged.push(message),
     formatValue: (value: unknown) => value,
     print: (value: unknown) => printed.push(value),
     [testCase.method]: (...args: unknown[]) => {
@@ -116,7 +116,7 @@ describe("optional Actor pins that read Self", () => {
     const { calls, logged, printed } = runBeginPlay(registry, testCase, true);
     // A wired empty reference never becomes Self: the node is skipped.
     expect(calls).toEqual([]);
-    expect(logged).toEqual([`Hero: ${testCase.title} (${testCase.label}) tried to access null.`]);
+    expect(logged).toEqual([`Hero: "${testCase.label}" on ${testCase.title} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`]);
     // A pure node still yields its output default.
     if (testCase.pure) expect(printed).toEqual([testCase.typeId === "component.has" ? false : null]);
   });

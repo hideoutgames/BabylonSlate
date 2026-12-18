@@ -563,6 +563,7 @@ export function GraphPanel(
           transformScriptBody,
           colorPalettes,
           assetLocations: assetRegistry ? assetLocations(assetRegistry) : undefined,
+          classNames: pinTypeNames,
         }),
         ...(ownedActors
           ? ownedGetDiagnostics(graphPayload, ownedActors, { assetGuid, graphId: documentId },
@@ -609,6 +610,7 @@ export function GraphPanel(
     memberSymbols,
     otherClassGraphs,
     parentOf,
+    pinTypeNames,
     scriptInterfaces,
     setDiagnostics,
     inputAssets,

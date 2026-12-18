@@ -69,10 +69,12 @@ function beginPlayOf(source: string): (ctx: unknown) => unknown {
 /** Test context: `read` returns `value` and every call is recorded in order. */
 function runContext(value: unknown) {
   const calls: unknown[][] = [];
+  const locations: Array<string | null> = [];
   const record = (name: string, result?: unknown) => (...args: unknown[]) => { calls.push([name, ...args]); return result; };
   let reads = 0;
   return {
     calls,
+    locations,
     reads: () => reads,
     ctx: {
       self: { who: "self" },
@@ -82,7 +84,11 @@ function runContext(value: unknown) {
       hold: record("hold"),
       wait: record("wait", true),
       log: record("log"),
-      nullAccess: record("nullAccess"),
+      // The message; `locations` keeps where each report was placed.
+      nullAccess: (location: { nodeId: string } | null, message: string) => {
+        locations.push(location?.nodeId ?? null);
+        calls.push(["nullAccess", message]);
+      },
     },
   };
 }
@@ -103,7 +109,7 @@ describe("subject input guard", () => {
     const run = runContext(null);
     beginPlayOf(compile(actGraph()).source)(run.ctx);
     expect(run.calls).toEqual([
-      ["nullAccess", "Hero: Act (Target) tried to access null."],
+      ["nullAccess", "Hero: \"Target\" on Act is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."],
       ["log", 0],
     ]);
   });
@@ -126,7 +132,7 @@ describe("subject input guard", () => {
     const graph = actGraph({ title: "Hit The Thing" });
     const run = runContext(null);
     beginPlayOf(compile(graph, "My_Hero").source)(run.ctx);
-    expect(run.calls[0]).toEqual(["nullAccess", "My_Hero: Hit The Thing (Target) tried to access null."]);
+    expect(run.calls[0]).toEqual(["nullAccess", "My_Hero: \"Target\" on Hit The Thing is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
   });
 
   it("evaluates the subject input once", () => {
@@ -154,7 +160,7 @@ describe("subject input guard", () => {
     };
     const empty = runContext(null);
     await beginPlayOf(compile(graph).source)(empty.ctx);
-    expect(empty.calls).toEqual([["nullAccess", "Hero: Wait (Target) tried to access null."]]);
+    expect(empty.calls).toEqual([["nullAccess", "Hero: \"Target\" on Wait is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]]);
     const live = runContext({ who: "other" });
     await beginPlayOf(compile(graph).source)(live.ctx);
     expect(live.calls).toEqual([["wait", { who: "other" }], ["log", 0]]);
@@ -174,11 +180,13 @@ describe("subject input guard", () => {
       const run = runContext(null);
       beginPlayOf(compile(readGraph()).source)(run.ctx);
       expect(run.calls).toEqual([
-        ["nullAccess", "Hero: Read (Target) tried to access null."],
+        ["nullAccess", "Hero: \"Target\" on Read is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."],
         ["log", 0],
-        ["nullAccess", "Hero: Read (Target) tried to access null."],
+        ["nullAccess", "Hero: \"Target\" on Read is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."],
         ["log", 0],
       ]);
+      // At the pure node that read the empty value, never at the Log nodes that pulled it.
+      expect(run.locations).toEqual(["read", "read"]);
     });
 
     it("reads the value when the subject is not null", () => {
@@ -196,8 +204,8 @@ describe("subject input guard", () => {
       const run = runContext(null);
       beginPlayOf(compile(graph).source)(run.ctx);
       expect(run.calls).toEqual([
-        ["nullAccess", "Hero: Both (First) tried to access null."],
-        ["nullAccess", "Hero: Both (Second) tried to access null."],
+        ["nullAccess", "Hero: \"First\" on Both is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."],
+        ["nullAccess", "Hero: \"Second\" on Both is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."],
         ["log", 0],
       ]);
     });
@@ -212,7 +220,7 @@ describe("subject input guard", () => {
       const evaluate = new Function(`${compiled.source.replace(/export function /g, "function ")}\nreturn evaluate;`)() as (ctx: unknown) => unknown;
       const run = runContext(null);
       expect(evaluate(run.ctx)).toMatchObject({ enter: false });
-      expect(run.calls).toEqual([["nullAccess", "Hero: Positive (Target) tried to access null."]]);
+      expect(run.calls).toEqual([["nullAccess", "Hero: \"Target\" on Positive is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]]);
     });
   });
 
@@ -240,13 +248,13 @@ describe("subject input guard", () => {
     it("never falls back to Self for a wired null: it logs and does nothing", () => {
       const run = runContext(null);
       beginPlayOf(compile(selfGraph(true)).source)(run.ctx);
-      expect(run.calls).toEqual([["nullAccess", "Hero: Self Act (Actor) tried to access null."]]);
+      expect(run.calls).toEqual([["nullAccess", "Hero: \"Actor\" on Self Act is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]]);
     });
 
     it("still logs when Self itself is missing, as in a graph with no owner", () => {
       const run = runContext(null);
       beginPlayOf(compile(selfGraph(false)).source)({ ...run.ctx, self: null });
-      expect(run.calls).toEqual([["nullAccess", "Hero: Self Act (Actor) tried to access null."]]);
+      expect(run.calls).toEqual([["nullAccess", "Hero: \"Actor\" on Self Act is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]]);
     });
   });
 
@@ -256,13 +264,13 @@ describe("subject input guard", () => {
     act.pins = act.pins.map((entry) => (entry.id === "target" ? { ...entry, subject: undefined } : entry));
     const run = runContext(null);
     beginPlayOf(compile(graph).source)(run.ctx);
-    expect(run.calls[0]).toEqual(["nullAccess", "Hero: Act (Target) tried to access null."]);
+    expect(run.calls[0]).toEqual(["nullAccess", "Hero: \"Target\" on Act is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
   });
 
   it("omits the class prefix when the compile has no class name", () => {
     const run = runContext(null);
     beginPlayOf(compileGraph(actGraph(), { assetGuid: "a", registry: nodes }).source)(run.ctx);
-    expect(run.calls[0]).toEqual(["nullAccess", "Act (Target) tried to access null."]);
+    expect(run.calls[0]).toEqual(["nullAccess", "\"Target\" on Act is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
   });
 });
 
@@ -283,9 +291,9 @@ describe("object reference type", () => {
     const calls: unknown[][] = [];
     beginPlayOf(compileGraph(graph, { assetGuid: "a", registry: nodes, className: "Hero" }).source)({
       poke: () => calls.push(["poke"]),
-      nullAccess: (message: string) => calls.push(["nullAccess", message]),
+      nullAccess: (_location: unknown, message: string) => calls.push(["nullAccess", message]),
     });
     // Unwired and not a Self pin: the missing object is reported, never passed on.
-    expect(calls).toEqual([["nullAccess", "Hero: Poke (Target) tried to access null."]]);
+    expect(calls).toEqual([["nullAccess", "Hero: \"Target\" on Poke is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]]);
   });
 });

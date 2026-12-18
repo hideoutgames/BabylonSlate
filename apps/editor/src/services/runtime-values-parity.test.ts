@@ -36,7 +36,8 @@ function teamProject(): Array<{ guid: string; type: string; path: string; payloa
   const hero = createActor("hero", "Hero", { classId: "Hero", components: [mover] });
   const scene = {
     ...createDefaultScene(),
-    actors: [{ ...hero, variables: { side: "m-blue", squad: ["m-red", "m-blue"] } }],
+    // Stats' field `f-power` was Power and is now Strength; `f-gone` was deleted after the value was stored.
+    actors: [{ ...hero, variables: { side: "m-blue", squad: ["m-red", "m-blue"], stats: { "f-power": 5, "f-team": "m-blue", "f-gone": 1 } } }],
   };
   return [
     { guid: "team", type: "Enum", path: "assets/Team.hasset", payload: {
@@ -48,7 +49,17 @@ function teamProject(): Array<{ guid: string; type: string; path: string; payloa
       members: [
         { id: "side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-red" },
         { id: "squad", kind: "variable", name: "Squad", typeId: "enum", typeClassId: "team", container: "array", defaultValue: [] },
+        { id: "stats", kind: "variable", name: "Stats", typeId: "struct", typeClassId: "stats-struct", defaultValue: {} },
       ],
+    } },
+    { guid: "stats-struct", type: "Structure", path: "assets/Stats.hasset", payload: {
+      kind: "structure", guid: "stats-struct", name: "Stats",
+      fields: [{ id: "f-power", name: "Strength", typeId: "int" }, { id: "f-team", name: "Team", typeId: "enum", typeClassId: "team" }],
+    } },
+    // Kit's field Main holds a Stats default, keyed by Stats' field ids.
+    { guid: "kit-struct", type: "Structure", path: "assets/Kit.hasset", payload: {
+      kind: "structure", guid: "kit-struct", name: "Kit",
+      fields: [{ id: "f-main", name: "Main", typeId: "struct", typeClassId: "stats-struct", defaultValue: { "f-power": 2, "f-team": "m-blue" } }],
     } },
     { guid: "scene", type: "Scene", path: "assets/Main.scene.hasset", payload: scene as unknown as Record<string, unknown> },
     // A Code asset's header lists its fields as a Class header lists variables (`codeHeaderMeta`).
@@ -57,11 +68,12 @@ function teamProject(): Array<{ guid: string; type: string; path: string; payloa
       variables: [{ id: "code:mode", name: "mode", typeId: "enum", typeClassId: "team" }],
     } },
     { guid: "def", type: "DataDefinition", path: "assets/Unit.hasset", payload: {
-      kind: "dataDefinition", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }],
+      kind: "dataDefinition", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }, { id: "f-rank", name: "Rank", typeId: "int" }],
     } },
     { guid: "tree", type: "DataTree", path: "assets/Units.hasset", payload: {
       kind: "dataTree", defaultDefinitionGuid: "def",
-      entries: [{ id: "e1", parentId: null, name: "Scout", values: { Side: "m-blue" } }],
+      entries: [{ id: "e1", parentId: null, name: "Scout", values: { "f-side": "m-blue", "f-rank": 3 },
+        schema: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }, { id: "f-rank", name: "Level", typeId: "int" }] }],
     } },
   ];
 }
@@ -93,9 +105,10 @@ async function playGame(roots: string[]) {
   const prepared = await acquirePlayAssetSources(host, roots, { consumer: "Play Scene", signal: new AbortController().signal });
   const scene = structuredClone(prepared.game.scenes.get("scene"));
   const tree = structuredClone(prepared.game.decodedPayloads?.get("tree"));
+  const kit = structuredClone(prepared.game.decodedPayloads?.get("kit-struct"));
   prepared.release();
   loading.dispose();
-  return { scene, tree };
+  return { scene, tree, kit };
 }
 
 async function exportedGame() {
@@ -119,19 +132,23 @@ async function exportedGame() {
     const entry = result.value.manifest.assets.find((asset) => asset.guid === guid);
     return entry?.path ? JSON.parse(new TextDecoder().decode(result.value.files.get(entry.path))) : undefined;
   };
-  return { scene: file("scene"), tree: file("tree") };
+  return { scene: file("scene"), tree: file("tree"), kit: file("kit-struct") };
 }
 
-describe("Enum values in what Play and Export hand the game", () => {
-  it("rename an Enum member: a placed value and a Data asset value reach the game as the member's current name, the same from Play and Export", async () => {
-    const play = await playGame(["scene", "tree"]);
+describe("Enum and Structure values in what Play and Export hand the game", () => {
+  it("rename an Enum member and a Structure field: a placed value, a Structure default and a Data entry reach the game by current names, the same from Play and Export", async () => {
+    const play = await playGame(["scene", "tree", "kit-struct"]);
     const exported = await exportedGame();
-    expect(play.scene?.actors[0]?.variables).toEqual({ side: "Navy", squad: ["Red", "Navy"] });
+    expect(play.scene?.actors[0]?.variables).toEqual({ side: "Navy", squad: ["Red", "Navy"], stats: { Strength: 5, Team: "Navy" } });
     expect(play.scene?.actors[0]?.components.find((component) => component.id === "mover")?.variables).toEqual({ "code:mode": "Navy" });
-    expect((play.tree as { entries: Array<{ values: unknown }> }).entries[0]?.values).toEqual({ Side: "Navy" });
+    expect((play.tree as { entries: Array<{ values: unknown }> }).entries[0]).toMatchObject({ values: { Side: "Navy", Rank: 3 } });
+    // The game keys Data by field name; the field-id snapshot stays in the editor.
+    expect((play.tree as { entries: Array<Record<string, unknown>> }).entries[0]).not.toHaveProperty("schema");
+    expect((play.kit as { fields: Array<{ defaultValue?: unknown }> }).fields[0]?.defaultValue).toEqual({ Strength: 2, Team: "Navy" });
     // Parity: the exported game reads exactly what Play hands the runtime.
     expect(exported.scene.actors[0].variables).toEqual(play.scene?.actors[0]?.variables);
     expect(exported.scene.actors[0].components.find((component: { id: string }) => component.id === "mover")?.variables).toEqual({ "code:mode": "Navy" });
     expect(exported.tree.entries[0].values).toEqual((play.tree as { entries: Array<{ values: unknown }> }).entries[0]?.values);
+    expect(exported.kit.fields[0].defaultValue).toEqual({ Strength: 2, Team: "Navy" });
   });
 });

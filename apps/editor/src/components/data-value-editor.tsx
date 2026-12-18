@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { parseMapDefaultEntries } from "@haptic/core";
-import { curveKindForStruct, defaultValueForMember, rangeKindForStruct, structInstanceDefault, type StructField } from "@haptic/scripting";
+import { curveKindForStruct, defaultValueForMember, rangeKindForStruct, structFieldKey, structInstanceDefault, type StructField } from "@haptic/scripting";
 import { AssetPicker, ClassPicker, EntryListEditor, PropertyGrid, humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
@@ -63,7 +63,7 @@ export function DataValueEditor({ field, value, defaultValue, onChange, label, p
     const nestedShared = { ...shared, visitedDefinitions: new Set([...visitedDefinitions, field.typeClassId!]) };
     const authored = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
     const defaults = defaultValue && typeof defaultValue === "object" && !Array.isArray(defaultValue) ? defaultValue as Record<string, unknown> : structInstanceDefault(nested.fields, catalog.schemas);
-    return <div className="flex flex-col gap-2" data-data-field={path}>{nested.fields.map((child) => <DataValueEditor {...nestedShared} key={child.id ?? child.name} field={child} value={authored[child.name]} defaultValue={defaults[child.name]} onChange={(next) => change({ ...authored, [child.name]: next })} label={`${label} ${humanizePropertyLabel(child.name)}`} path={`${path}.${child.name}`} />)}</div>;
+    return <div className="flex flex-col gap-2" data-data-field={path}>{nested.fields.map((child) => <DataValueEditor {...nestedShared} key={child.id ?? child.name} field={child} value={authored[structFieldKey(child)]} defaultValue={defaults[structFieldKey(child)]} onChange={(next) => change({ ...authored, [structFieldKey(child)]: next })} label={`${label} ${humanizePropertyLabel(child.name)}`} path={`${path}.${child.name}`} />)}</div>;
   }
   const options = {
     typeClassId: field.typeClassId, schemas: catalog.schemas, enumMembers: catalog.enumMembers,
