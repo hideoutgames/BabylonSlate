@@ -354,7 +354,7 @@ Reading input works in any method, also in a class with no object, and sees this
 | Function | Returns |
 | --- | --- |
 | `getActionValue(action)`, `getAxisValue(axis)` | `{ value, started, held, released, heldSeconds, lastHeldSeconds }`: the input's value and whether it started, is held or was released this tick. In `<…>`, write the axis value's type (`number` or `HapticVector2`). |
-| `isKeyDown(key)` | Whether a key, mouse button, gamepad button or stick direction is held now, as an Input Action bound to it alone would be. Keys are named as the **Key** pins name them, such as `"Space"`, `"KeyW"`, `"MouseLeft"` or `"Gamepad1Button0"`. |
+| `isKeyDown(key)` | Whether a key, mouse button, gamepad button or stick direction is held now. It reads the control itself, so a held modifier never hides it, unlike a binding that [stands aside for a modifier](../input/index.md#how-controls-combine). Keys are named as the **Key** pins name them, such as `"Space"`, `"KeyW"`, `"MouseLeft"` or `"Gamepad1Button0"`. |
 | `getPressedKeys()` | The keys newly pressed this tick, in the order they were pressed, as **Event On Any Key Pressed** sees them. |
 
 ### The screen in code

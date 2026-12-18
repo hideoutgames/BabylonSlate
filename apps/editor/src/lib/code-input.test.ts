@@ -31,11 +31,28 @@ const ASSETS: InputAssetDefinition[] = [
       { id: "move-right", device: "key", code: "KeyD", component: "x", digitalValue: 1 },
     ],
   },
+  { guid: "walk", name: "Walk", type: "InputAction", valueType: "button", bindings: [{ id: "walk-e", device: "key", code: "KeyE" }] },
+  {
+    guid: "sprint", name: "Sprint", type: "InputAction", valueType: "button", bindings: [
+      { id: "sprint-shift-e", device: "key", code: "KeyE", modifiers: { shift: true } },
+    ],
+  },
+  {
+    guid: "aim", name: "Aim", type: "InputAxis", valueType: "2d", bindings: [
+      { id: "aim-x", device: "gamepadAxis", code: "0:0", component: "x", deadZone: 0.15 },
+      { id: "aim-y", device: "gamepadAxis", code: "0:1", component: "y", deadZone: 0.15, invert: true },
+    ],
+  },
 ];
 const JUMP = "assets/Jump.input.hasset#jump";
 const STEER = "assets/Steer.input.hasset#steer";
 const MOVE = "assets/Move.input.hasset#move";
-const ASSET_TYPES: Record<string, string> = { jump: "InputAction", steer: "InputAxis", move: "InputAxis", scored: "GlobalEvent" };
+const WALK = "assets/Walk.input.hasset#walk";
+const SPRINT = "assets/Sprint.input.hasset#sprint";
+const AIM = "assets/Aim.input.hasset#aim";
+const ASSET_TYPES: Record<string, string> = {
+  jump: "InputAction", steer: "InputAxis", move: "InputAxis", walk: "InputAction", sprint: "InputAction", aim: "InputAxis", scored: "GlobalEvent",
+};
 /** Seconds per tick: held seconds add up to exact values. */
 const DT = 0.25;
 
@@ -213,7 +230,8 @@ describe("Engine.Input.bindAction and bindAxis", () => {
     const expected = [
       "started", "{x: 0, y: 1}", "0", "0",
       "held", "{x: 0, y: 1}", "0", "0",
-      "held", "{x: 1, y: 1}", "0.25", "0",
+      // W+D is clamped to length 1.
+      "held", "{x: 0.707107, y: 0.707107}", "0.25", "0",
       "released", "{x: 0, y: 0}", "0", "0.25",
     ];
     const graph = await play([graphInputClass("GraphMove", "input.axisEvent", { Name: "Move", Asset: "move" }, "2d")], "GraphMove", sequence);
@@ -456,6 +474,51 @@ describe("reading input in Code", () => {
     } finally {
       run.runtime.stop();
     }
+  });
+});
+
+describe("the input rules in Code", () => {
+  it("getActionValue and getAxisValue follow the modifier rule, the 2D length clamp and a stick's dead zone; isKeyDown reads the key", async () => {
+    const bundles = await codeBundles([{ name: "RuleReader", source: `export default class RuleReader extends Actor {
+  override tick(deltaSeconds: number) {
+    const aim = Engine.Input.getAxisValue("${AIM}").value as { x: number; y: number };
+    this.log(Engine.Input.getActionValue("${WALK}").held, Engine.Input.getActionValue("${SPRINT}").held, Engine.Input.isKeyDown("KeyE"),
+      JSON.stringify(Engine.Input.getAxisValue("${MOVE}").value), aim.x.toFixed(4), aim.y.toFixed(4));
+  }
+}
+` }]);
+    const run = await session(bundles);
+    try {
+      run.runtime.spawnScriptedActor({ classId: "RuleReader" });
+      run.step(key("KeyE", "down"), key("KeyW", "down"), key("KeyD", "down"));
+      run.step(key("ShiftLeft", "down"), { kind: "gamepad", gamepadIndex: 0, buttons: [], axes: [0.14, -0.14] } as Omit<RawInputEvent, "tick">);
+      run.step(key("ShiftLeft", "up"));
+      const diagonal = JSON.stringify({ x: 1 / Math.SQRT2, y: 1 / Math.SQRT2 });
+      expect(run.logs()).toEqual([
+        `true false true ${diagonal} 0.0000 0.0000`,
+        // Shift: Walk (E) yields to Sprint (Shift+E); the key is still down. The stick's length is past its dead zone.
+        `false true true ${diagonal} 0.0399 0.0399`,
+        `true false true ${diagonal} 0.0399 0.0399`,
+      ]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
+  it("bindAction runs Released and Started as Shift moves E from Walk to Sprint, as Event Input Action does", async () => {
+    const sequence = [[key("KeyE", "down")], [key("ShiftLeft", "down")], [key("ShiftLeft", "up")], [key("KeyE", "up")]];
+    const graph = await play([graphInputClass("GraphWalk", "input.actionEvent", { Name: "Walk", Asset: "walk" })], "GraphWalk", sequence);
+    const code = await play(await codeBundles([{ name: "CodeWalk", source: codeInputSource("CodeWalk", "bindAction", WALK) }]), "CodeWalk", sequence);
+    const expected = [
+      "started", "true", "0", "0",
+      "held", "true", "0", "0",
+      "released", "false", "0", "0",
+      "started", "true", "0", "0",
+      "held", "true", "0", "0",
+      "released", "false", "0", "0",
+    ];
+    expect(graph).toEqual(expected);
+    expect(code).toEqual(expected);
   });
 });
 
