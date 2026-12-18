@@ -36,6 +36,11 @@ export type TimelineValueType = "float" | "int" | "bool" | "vec2" | "vec3" | "ro
 
 export interface TimelinePropertyTrack {
   id: string;
+  /**
+   * What the track animates. `property` is a transform channel, `visible`, a component's engine property key, or for
+   * `variable` the Class variable's member id (an engine variable without one: its name). Play and Export hand the game
+   * the variable's name.
+   */
   target: { kind: "transform" | "visible" | "variable" | "component"; componentId?: string; property: string };
   valueType: TimelineValueType;
   muted?: boolean;

@@ -50,7 +50,7 @@ Right-click or long-press a track or an actor's row for its menu:
 | Track | **Set Key**, **Mute Track** (a muted track keeps its keys but does not animate), **Copy Track**, **Select All Keys**, **Select in Viewport and Outliner** (selects the actor), **Move Up**, **Move Down** and **Delete Track**. |
 | Actor | **Add Track…**, **Set Key**, **Paste Track** (a copied track goes onto the same property of this actor, replacing that track's keys), **Select All Keys**, **Select in Viewport and Outliner** (selects the actor), **Move Up**, **Move Down** and **Remove From Clip**. |
 
-A track whose actor or component was deleted, or whose property can no longer be animated or changed type (for example a removed Class variable), stays in the clip with its keys, drawn in red; hover it to see why. Play skips a track whose actor or component is gone. **Compiler Results** lists these tracks as warnings.
+A track follows a Class variable through a rename, so renaming the variable keeps the track and its keys. A track whose actor or component was deleted, or whose property can no longer be animated or changed type (for example a deleted Class variable, shown as **Unknown Variable**, or one whose type you changed), stays in the clip with its keys, drawn in red; hover it to see why. Play skips such a track. **Compiler Results** lists these tracks as warnings, and deleting a Class variable that tracks animate warns you first.
 
 ## Keys
 

@@ -139,6 +139,24 @@ describe("countMemberReferences for Class members", () => {
     expect(result.total).toBe(expected.reduce((sum, [, count]) => sum + count, 0));
   });
 
+  it("delete a variable: counts the Timeline tracks that animate it and the Actor Switcher entries that start it, by member id", () => {
+    const level: MemberReferenceDocument = { assetGuid: "level", assetName: "Level", isThisAsset: false, content: {
+      actors: [{ id: "h", classId: "Hero", components: [] },
+        { id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
+          sceneLayerActors: [{ classId: "Hero", defaults: { name: "Health" }, variables: { "var-health": 5 } }, { classId: "Hero", defaults: {}, variables: { "var-mana": 1 } }] } }],
+      timelineClips: [{ id: "c", objects: [{ id: "o", actorId: "h", tracks: [
+        { id: "t1", target: { kind: "variable", property: "var-health" }, valueType: "float", keys: [] },
+        // A track of another variable, and one of a component property that happens to be named like the variable.
+        { id: "t2", target: { kind: "variable", property: "var-mana" }, valueType: "float", keys: [] },
+        { id: "t3", target: { kind: "component", componentId: "x", property: "Health" }, valueType: "float", keys: [] }] }] }],
+    } };
+    const cutscene: MemberReferenceDocument = { assetGuid: "cut", assetName: "Cutscene", isThisAsset: false, content: {
+      proxies: [{ id: "p", name: "Hero", represents: "actor", classId: "Hero",
+        tracks: [{ id: "t", target: { kind: "variable", property: "var-health" }, valueType: "float", keys: [] }] }] } };
+    expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-health" }], [level, cutscene], { parentOf }).byAsset
+      .map((entry) => [entry.assetName, entry.count])).toEqual([["Cutscene", 1], ["Level", 2]]);
+  });
+
   it("returns nothing for a member no node names", () => {
     expect(countMemberReferences([{ kind: "variable", classId: "Hero", variableId: "var-unused" }], documents, { parentOf }))
       .toEqual({ total: 0, byAsset: [], unchecked: 0 });
@@ -276,9 +294,10 @@ describe("countMemberReferences for other kinds", () => {
 describe("countMemberReferences for stored values and component lookups", () => {
   const level = doc("Level", {
     actors: [
-      { id: "a", classId: "Spinner", properties: { Mode: "Fast", Config: { Rate: 4 } } },
-      { id: "b", classId: "Spinner", properties: { Mode: "Slow" } },
-      { id: "c", classId: "Turret", properties: { Modes: ["Fast"] } },
+      // Placed values by member id.
+      { id: "a", classId: "Spinner", properties: {}, components: [], variables: { "v-mode": "Fast", "v-config": { Rate: 4 } } },
+      { id: "b", classId: "Spinner", properties: {}, components: [], variables: { "v-mode": "Slow" } },
+      { id: "c", classId: "Turret", properties: {}, components: [], variables: { "v-modes": ["Fast"] } },
     ],
   });
   const data = doc("Data", {
@@ -291,9 +310,9 @@ describe("countMemberReferences for stored values and component lookups", () => 
     edges: [],
   });
   const variables: Record<string, MemberReferenceSlot[]> = {
-    Spinner: [{ name: "Mode", typeId: "enum", typeClassId: "e1" }, { name: "Config", typeId: "struct", typeClassId: "s1" }],
+    Spinner: [{ id: "v-mode", name: "Mode", typeId: "enum", typeClassId: "e1" }, { id: "v-config", name: "Config", typeId: "struct", typeClassId: "s1" }],
     // Turret inherits nothing here but declares an Array of the Enum.
-    Turret: [{ name: "Modes", typeId: "enum", typeClassId: "e1", container: "array" }],
+    Turret: [{ id: "v-modes", name: "Modes", typeId: "enum", typeClassId: "e1", container: "array" }],
   };
   const options = {
     classVariables: (classId: string) => variables[classId],
@@ -348,7 +367,7 @@ describe("countMemberReferences for values nested in Structures", () => {
   };
   const options = {
     structFields: (guid: string) => fields[guid],
-    classVariables: (classId: string) => classId === "Hero" ? [{ name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
+    classVariables: (classId: string) => classId === "Hero" ? [{ id: "v-loadouts", name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
   };
   const variable = (slot: Record<string, unknown>) => doc("Hero", { members: [{ id: "v", kind: "variable", name: "V", ...slot }], nodes: [], edges: [] });
   const B = { kind: "enumMember", enumGuid: "mode", memberId: "B" } as const;
@@ -366,7 +385,7 @@ describe("countMemberReferences for values nested in Structures", () => {
     ["a Structure field's default", B,
       doc("Gear", { kind: "structure", fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "B" } }] }), 1],
     ["a placed actor's Array of Structures", B,
-      doc("Level", { actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "B" }] } }] }), 1],
+      doc("Level", { actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { "v-loadouts": [{ Mode: "B" }] } }] }), 1],
     ["a Structure pin default on a node", B, doc("Graph", {
       nodes: [node("n", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "B" } } })],
       edges: [],
@@ -396,7 +415,7 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
   };
   const options = {
     structFields: (guid: string) => fields[guid],
-    classVariables: (classId: string) => classId === "Hero" ? [{ name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
+    classVariables: (classId: string) => classId === "Hero" ? [{ id: "v-loadouts", name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array" }] : undefined,
   };
   const B = { kind: "enumMember", enumGuid: "mode", memberId: "B" } as const;
   const variable = (slot: Record<string, unknown>) => ({ members: [{ id: "v", kind: "variable", name: "V", ...slot }], nodes: [], edges: [] });
@@ -436,7 +455,7 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
         node("switch", "enum.switch", { enumGuid: "mode" }),
       ],
       edges: [{ id: "e", source: "switch", target: "make", sourceHandle: "case:B", targetHandle: "execIn" }],
-      actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "B" }] } }],
+      actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { "v-loadouts": [{ Mode: "B" }] } }],
       entries: [{ id: "row", values: { s: "B" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
       fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "B" } }],
     };
@@ -456,7 +475,7 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
           // Switch and Select lose the member's pin through hydration, as before.
           node("switch", "enum.switch", { enumGuid: "mode" }),
         ],
-        actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "C" }] } }],
+        actors: [{ id: "a", classId: "Hero", properties: {}, components: [], variables: { "v-loadouts": [{ Mode: "C" }] } }],
         entries: [{ id: "row", values: { s: "C" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
         fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "C" } }],
       },
@@ -469,7 +488,7 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
       actors: [{ id: "a", classId: "Racer", properties: {}, variables: { "v-mode": "B" }, components: [] }],
       timelineClips: [{
         id: "clip", name: "Clip",
-        objects: [{ id: "o", actorId: "a", tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k1", Time: 0, Value: "B" }, { id: "k2", Time: 1, Value: "C" }] }] }],
+        objects: [{ id: "o", actorId: "a", tracks: [{ id: "t", target: { kind: "variable", property: "v-mode" }, valueType: "enum", keys: [{ id: "k1", Time: 0, Value: "B" }, { id: "k2", Time: 1, Value: "C" }] }] }],
         eventTracks: [{ id: "ev", name: "On Shift", inputs: [{ name: "To", typeId: "enum", typeClassId: "mode", direction: "in" }], keys: [{ id: "ek", time: 0, values: { To: "B" } }] }],
       }],
     };
@@ -478,7 +497,7 @@ describe("rewriteTypeMemberValues for an Enum member", () => {
     const racer = (classId: string) => classId === "Racer" ? [{ id: "v-mode", name: "Mode", typeId: "enum", typeClassId: "mode" }] : undefined;
     // A Timeline Clip asset keys its Racer proxy's Mode.
     const cutscene = { id: "cut", name: "Cut", proxies: [{ id: "p", name: "Racer", represents: "actor", classId: "Racer",
-      tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "B" }] }] }], eventTracks: [] };
+      tracks: [{ id: "t", target: { kind: "variable", property: "v-mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "B" }] }] }], eventTracks: [] };
     const results = rewriteTypeMemberValues({ target: B, replacement: "A" },
       [doc("Level", scene), doc("Brain", tree), doc("Progress", saveGame), blackboard, doc("Cutscene", cutscene)], { ...options, classVariables: racer });
     const by = Object.fromEntries(results.map((entry) => [entry.assetName, entry.content]));

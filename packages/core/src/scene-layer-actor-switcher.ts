@@ -6,7 +6,11 @@
 /** How many Scene Layer Actors one realization may spawn inside one another (a Switcher's entry holding a Switcher, …). */
 export const SCENE_LAYER_SPAWN_DEPTH_LIMIT = 32;
 
-/** A Scene Layer Actor Switcher entry: the Class it shows and the variable values that entry starts with. */
+/**
+ * A Scene Layer Actor Switcher entry as the game reads it: the Class it shows and the values its actor starts with, by
+ * variable name. Documents store the entry's Class variables' values by member id in `variables` beside engine keys in
+ * `defaults`; Play and Export merge them into `defaults` by name (the editor's `documentValuesForRuntime`).
+ */
 export type SceneLayerActorSwitcherEntry = { classId: string; defaults: Record<string, unknown> };
 
 /** One `sceneLayerActors` value as an entry; strings remain convenient graph array inputs, authored entries carry defaults. */

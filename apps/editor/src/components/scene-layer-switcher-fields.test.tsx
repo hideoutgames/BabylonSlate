@@ -36,10 +36,27 @@ describe("SceneLayerSwitcherFields", () => {
     expect(title).toHaveProperty("value", "Inherited Title");
     fireEvent.change(title, { target: { value: "Inventory" } });
     fireEvent.blur(title);
-    await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: { Title: "Inventory" } }, { classId: "SceneLayerActor", defaults: {} }]));
+    // The value is stored by the variable's member id, so a rename of Title keeps it.
+    await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: {}, variables: { title: "Inventory" } }, { classId: "SceneLayerActor", defaults: {} }]));
     fireEvent.click(screen.getByRole("button", { name: "Add Scene Layer Actor" }));
     expect(await screen.findByRole("option", { name: /Screen/ })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /WorldActor/ })).toBeNull();
+  });
+
+  it("shows a deleted variable's value as Unknown Variable with Remove Value, and flags a value its retyped variable no longer takes", async () => {
+    let latest: Record<string, unknown> = {};
+    function Controlled() {
+      const [properties, setProperties] = useState<Record<string, unknown>>({ sceneLayerActors: [{ classId: "Screen", defaults: { name: "Inv" }, variables: { gone: 3, title: 5 } }] });
+      return <SceneLayerSwitcherFields properties={properties} onChange={value => { latest = value; setProperties(value); }} />;
+    }
+    render(<Controlled />);
+    fireEvent.click(screen.getByRole("button", { name: "Defaults" }));
+    // Title is a String now: the stored 5 is not shown as its value, and is flagged.
+    expect(await screen.findByRole("textbox", { name: "Title" })).toHaveProperty("value", "Inherited Title");
+    expect(screen.getByText(/Title value 5 is not a String any more/)).toBeTruthy();
+    expect(screen.getByText("Unknown Variable")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("class-variable-remove-gone"));
+    await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: { name: "Inv" }, variables: { title: 5 } }]));
   });
 
   it("stores only the edited field over inherited Class defaults", async () => {

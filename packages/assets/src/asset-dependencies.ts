@@ -369,7 +369,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
   const switcherEntries = (properties: Row): void => {
     for (const entry of values(properties.sceneLayerActors)) {
       addClass(typeof entry === "string" ? entry : row(entry).classId);
-      instanceProperties(row(entry).classId, row(row(entry).defaults));
+      instanceProperties(row(entry).classId, row(row(entry).defaults), row(row(entry).variables));
     }
   };
   const components = (entries: unknown): void => {

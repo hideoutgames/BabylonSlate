@@ -8,7 +8,8 @@ import {
 import { TIMELINE_CLIP_BUILT_IN_DISPATCHERS } from "@haptic/object-model";
 import { diagnostic, jsIdent, type Diagnostic } from "@haptic/scripting";
 import { timelineClipNameCollisions, type ProjectTimelineClip } from "./timeline-asset-index";
-import { timelinePropertyEntries, timelineTrackProblem, type TimelinePropertyContext } from "./timeline-property-catalog";
+import { humanizePropertyLabel } from "@haptic/editor-kit";
+import { timelinePropertyEntries, timelineTrackProblem, timelineTrackVariable, type TimelinePropertyContext } from "./timeline-property-catalog";
 import { timelineTrackLabel } from "./timeline-rows";
 
 /**
@@ -106,7 +107,9 @@ export function timelineClipAssetDiagnostics(
  * Warnings for tracks that cannot animate (the Timeline draws them in red):
  * `timeline.missing_target` when a track's actor or component no longer
  * exists, so Play skips it, and `timeline.property_unavailable` when its
- * property can no longer be animated or its type changed.
+ * property can no longer be animated or its type changed. A Class-variable
+ * track names its variable by member id: a deleted one is reported as such,
+ * a retyped one by its display name.
  */
 export function timelineTrackDiagnostics(
   scene: Pick<SerializedScene, "actors" | "timelineClips">,
@@ -131,7 +134,12 @@ export function timelineTrackDiagnostics(
         if (!problem) continue;
         const where = `${clip.name}: ${actor.name} › ${timelineTrackLabel(actor, track, labels)}`;
         if (problem === "missing_target") push("timeline.missing_target", `${where}: its component no longer exists. Play skips the track.`);
-        else push("timeline.property_unavailable", `${where} can no longer be animated, or its type changed.`);
+        else if (track.target.kind === "variable") {
+          const variable = timelineTrackVariable(actor.classId, track.target.property, context);
+          push("timeline.property_unavailable", variable
+            ? `${clip.name}: ${actor.name} › ${humanizePropertyLabel(variable.name)}: the variable's type changed, so the track no longer animates it. Play skips the track.`
+            : `${clip.name}: ${actor.name} › the track animates a variable its Class no longer has. Play skips the track.`);
+        } else push("timeline.property_unavailable", `${where} can no longer be animated, or its type changed.`);
       }
     }
   }

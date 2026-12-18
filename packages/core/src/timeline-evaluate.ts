@@ -101,9 +101,10 @@ function applyTrack(actor: SerializedActor, track: TimelinePropertyTrack, value:
   }
   // On a Scene Layer actor a Visible track drives its Visibility: Visible or Collapsed.
   if (target.kind === "visible") return overlay ? withOverlayActorVisibility(actor, overlayVisibilityFromVisible(value === true)) : { ...actor, visible: value === true };
+  // A Class-variable track names its variable by member id, as the actor stores the variable's value.
   if (target.kind === "variable") {
-    const stored = timelineStoredValue(track, value, actor.properties?.[target.property], false);
-    return { ...actor, properties: { ...actor.properties, [target.property]: stored } };
+    const stored = timelineStoredValue(track, value, actor.variables?.[target.property], false);
+    return { ...actor, variables: { ...actor.variables, [target.property]: stored } };
   }
   const components = actor.components.map((component): SerializedComponent => component.id === target.componentId
     ? { ...component, properties: { ...component.properties, [target.property]: timelineStoredValue(track, value, component.properties[target.property], true) } }

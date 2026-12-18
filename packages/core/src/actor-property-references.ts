@@ -6,8 +6,8 @@ export type ActorPropertyReferenceClass = { parentClassId?: string | null; membe
 
 /**
  * Resolve typed instance/default overrides, never arbitrary authored text. Includes nested switcher entries. A record
- * with a `classId` holds its Class variables' values in `variables` by member id, and engine properties (and a
- * switcher entry's spawn defaults) in `properties` / `defaults` by key.
+ * with a `classId` (a placed actor, a component or a switcher entry) holds its Class variables' values in `variables`
+ * by member id, and engine properties in `properties` / `defaults` by key.
  */
 export function actorPropertyReferences(value: unknown, classById: (classId: string) => ActorPropertyReferenceClass | null | undefined): { assetGuids: string[]; classIds: string[] } {
   const assetGuids = new Set<string>(), classIds = new Set<string>();
@@ -43,7 +43,7 @@ export function actorPropertyReferences(value: unknown, classById: (classId: str
       const lineage = membersFor(record.classId);
       for (const [candidate, keyOf, list] of [
         [record.properties, (member: GraphClassMember) => member.propertyKey ?? member.name, lineage.byName],
-        [record.defaults, (member: GraphClassMember) => member.propertyKey ?? member.name, lineage.byName],
+        [record.defaults, (member: GraphClassMember) => member.propertyKey ?? null, lineage.byName],
         [record.variables, (member: GraphClassMember) => member.propertyKey ? null : member.id, lineage.byId],
       ] as const) {
         if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;

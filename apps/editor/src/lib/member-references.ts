@@ -466,7 +466,10 @@ function slotsOf(rows: unknown): MemberReferenceSlot[] {
   return rows.flatMap((row) => isRecord(row) && typeof row.name === "string" ? [row as unknown as MemberReferenceSlot] : []);
 }
 
-/** Each record holding a value of a Class variable by member id: `variables` (actors, components) or `classDefaults`. */
+/**
+ * Each record holding a value of a Class variable by member id: `variables` (actors, components, Actor Switcher
+ * entries) or `classDefaults`.
+ */
 function forEachVariableValueHolder(content: unknown, visit: (holder: object, memberId: string) => void): void {
   const walk = (value: unknown, depth: number) => {
     if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return;
@@ -477,6 +480,26 @@ function forEachVariableValueHolder(content: unknown, visit: (holder: object, me
     const record = value as Record<string, unknown>;
     for (const store of [record.variables, record.classDefaults]) {
       if (isRecord(store)) for (const memberId of Object.keys(store)) visit(store === record.variables ? record : store, memberId);
+    }
+    for (const child of Object.values(record)) {
+      if (typeof child === "object" && child !== null) walk(child, depth + 1);
+    }
+  };
+  walk(content, 0);
+}
+
+/** Each Timeline track that animates a Class variable, with the variable's member id (`target.property`). */
+function forEachVariableTrack(content: unknown, visit: (track: object, memberId: string) => void): void {
+  const walk = (value: unknown, depth: number) => {
+    if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return;
+    if (Array.isArray(value)) {
+      for (const entry of value) walk(entry, depth + 1);
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    if (isRecord(record.target) && record.target.kind === "variable" && typeof record.target.property === "string" && Array.isArray(record.keys)) {
+      visit(record, record.target.property);
+      return;
     }
     for (const child of Object.values(record)) {
       if (typeof child === "object" && child !== null) walk(child, depth + 1);
@@ -584,6 +607,10 @@ export function countDocumentReferences(
   if (storedVariableIds.size > 0) forEachVariableValueHolder(doc.content, (holder, memberId) => {
     if (storedVariableIds.has(memberId)) found.add(holder);
   });
+  // Timeline tracks that animate the variable, which name it by member id too (Scene clips and Timeline Clip assets).
+  if (storedVariableIds.size > 0) forEachVariableTrack(doc.content, (track, memberId) => {
+    if (storedVariableIds.has(memberId)) found.add(track);
+  });
   let count = found.size;
   for (const target of scoped) {
     if (target.kind === "blackboardKey") count += countBlackboardKeyUses(doc.content, target);
@@ -658,7 +685,7 @@ export type TypeMemberRemoval =
  * Rewrites every stored value that holds a deleted Enum member (by id) or Structure field (by `structFieldKey`), in the
  * places `countMemberReferences` counts as values: declared defaults (Class variables, Structure, Data Definition and
  * Save Game fields, Blackboard keys, function and Timeline event inputs), placed actor and component values, Actor
- * Switcher spawn defaults, Behaviour Tree node and Set / Compare Blackboard values, Data Tree entries, Timeline Enum keys
+ * Switcher entry values, Behaviour Tree Set / Compare Blackboard values, Data Tree entries, Timeline Enum keys
  * and event-track values, node pin defaults and Make Enum, at any depth inside Arrays, Maps and Structures. An Enum
  * member's values take `replacement` (the id of the member values fall back to); a Map key is kept when the Map already
  * has `replacement` as a key, so no entry is lost. A Structure field's key is removed from every record of its

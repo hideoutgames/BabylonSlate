@@ -119,6 +119,21 @@ describe("Class variable values by member id", () => {
     expect(await logs([original, copy], [placedCopy])).toEqual(["health=[60]"]);
   });
 
+  it("Duplicate Class: the copy's own Switcher entries of itself follow its new ids; entries of other Classes keep theirs", () => {
+    // A Switcher Class (Menu) whose Prefab Root lists itself (a nested menu) and Base, each started with a value.
+    const menu = { nodes: [], edges: [], members: [{ id: "var-depth", kind: "variable" as const, name: "Depth", typeId: "int", defaultValue: 0 }],
+      actorDefaults: { properties: { sceneLayerActors: [
+        { classId: "Menu", defaults: {}, variables: { "var-depth": 1 } },
+        { classId: "Base", defaults: {}, variables: { [HEALTH.id]: 5 } },
+      ] } } };
+    const ids = new Map(declaredClassMemberIds(menu).map((id) => [id, `copy-${id}`]));
+    const copy = remapClassMemberIds(menu, ids, { from: "Menu", to: "MenuCopy" });
+    expect(copy.actorDefaults.properties.sceneLayerActors).toEqual([
+      { classId: "MenuCopy", defaults: {}, variables: { "copy-var-depth": 1 } },
+      { classId: "Base", defaults: {}, variables: { [HEALTH.id]: 5 } },
+    ]);
+  });
+
   it("Copy and Paste of an actor between Scenes keeps its values by member id", () => {
     const placed = createActor("a0", "Hero 1", { classId: "Base", variables: { [HEALTH.id]: 50 } });
     const target = { ...createDefaultScene(), actors: [createActor("a0", "Other", { classId: "Actor" })] };
@@ -217,6 +232,13 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     expect(classVariableValueDiagnostics(actors, { graphs, parentOf }, anchor).map((d) => [d.severity, d.code, d.message, d.actorId])).toEqual([
       ["warning", "member.missing_variable", "Hero 1 holds a value for a variable Child no longer has. Remove it in the Inspector", "a0"],
       ["warning", "member.value_type_mismatch", "Hero 1's Health value true is not a Float any more; it uses the default", "a0"],
+    ]);
+    // An Actor Switcher entry's values are checked as a placed actor's are.
+    const switcher = createActor("s0", "Menu", { classId: "SceneLayerActorSwitcher", properties: {
+      sceneLayerActors: ["Child", { classId: "Child", defaults: {}, variables: { "var-gone": 3, [HEALTH.id]: "lots" } }] } });
+    expect(classVariableValueDiagnostics([switcher], { graphs, parentOf }, anchor).map((d) => [d.code, d.message, d.actorId])).toEqual([
+      ["member.missing_variable", "Menu's Actor 2 holds a value for a variable Child no longer has. Remove it in the Inspector", "s0"],
+      ["member.value_type_mismatch", 'Menu\'s Actor 2\'s Health value "lots" is not a Float any more; it uses the default', "s0"],
     ]);
     expect(classDefaultsDiagnostics(graphs.Child, "Child", "Base", { graphs, parentOf }, anchor).map((d) => [d.code, d.message])).toEqual([
       ["member.missing_variable", "Child holds a value for a variable Base no longer has. Remove it in the Inspector"],
