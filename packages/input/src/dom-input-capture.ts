@@ -4,6 +4,7 @@ import {
   type PointerKind,
   type RawInputEvent,
 } from "./ring-buffer";
+import { HeldUntilReleased } from "@haptic/core";
 
 /** `PointerEvent.buttons` bit for each `PointerEvent.button` (middle and right swap). */
 const BUTTON_BITS: readonly number[] = [1, 4, 2, 8, 16, 32];
@@ -172,11 +173,11 @@ export function attachInputCapture(
   let suppressed = false;
   let focusBlocked = false;
   let disposed = false;
-  const blockedKeys = new Set<string>();
+  const blockedKeys = new HeldUntilReleased<string>();
   const pointers = new Map<number, Extract<RawInputEvent, { kind: "pointer" }>>();
   /** Buttons already reported down for each tracked pointer, as a `buttons` mask. */
   const pointerMasks = new Map<number, number>();
-  const blockedPointers = new Set<number>();
+  const blockedPointers = new HeldUntilReleased<number>();
   /** Pointers engine UI owns, kept away from the game until they lift. */
   const uiPointers = new Set<number>();
   const touchAxes = new Map<string, number>();
@@ -211,7 +212,7 @@ export function attachInputCapture(
     const releases = ring.drain().filter(isInputReleaseEvent);
     // A second pause/focus notification must not erase undelivered releases.
     for (const event of releases) push(event);
-    for (const code of heldKeys) blockedKeys.add(code);
+    blockedKeys.blockHeld(heldKeys);
     releaseKeys();
     for (const [id, pointer] of pointers) {
       blockedPointers.add(id);

@@ -31,13 +31,16 @@ function fixture(settings?: Partial<FocusNavigationSettings>, mappings: InputMap
 }
 
 describe("SceneLayer focus navigation", () => {
-  it("gives navigation to the layer the compositor draws on top when two share a Z-Order: the later id by code unit", () => {
+  it("gives navigation to the layer created later when two share a Z-Order, as the compositor draws it on top", () => {
     const f = fixture();
-    // By code unit "a" follows "B", so the compositor draws a-layer above B-layer; a locale order would not.
-    const below = f.world.createSceneLayer({ guid: "B-layer", assetGuid: "pause", zOrder: 5 });
-    const above = f.world.createSceneLayer({ guid: "a-layer", assetGuid: "dialog", zOrder: 5 });
+    // Created first, though its id follows the later one's by code unit and by number-blind text order.
+    const below = f.world.createSceneLayer({ guid: "rt-9", assetGuid: "pause", zOrder: 5 });
+    const above = f.world.createSceneLayer({ guid: "rt-10", assetGuid: "dialog", zOrder: 5 });
     f.add("below-target", 0, 0, { focusInitial: true }, below.guid);
     const top = f.add("above-target", 0, 0, { focusInitial: true }, above.guid);
+    f.tick();
+    expect(f.navigation.getFocused()).toBe(top.component);
+    // An idle tick revalidates the focus against the same order, and keeps it.
     f.tick();
     expect(f.navigation.getFocused()).toBe(top.component);
   });

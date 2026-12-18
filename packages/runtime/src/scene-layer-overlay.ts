@@ -58,6 +58,8 @@ interface ActorGuidIndex {
 interface SceneLayerOverlayDeps {
   world: World;
   focusNavigation: Partial<FocusNavigationSettings> | undefined;
+  /** False in Scene Only (Set Input Mode): no focus, no focus navigation, and 2D Buttons take no press or hover. */
+  layersTakeInput: () => boolean;
   admission: OwnerAdmission;
   uiControls: UIControls2DRuntime;
   render: Pick<RenderCommandEmitter, "emitMeshAssignment" | "emitOverlayButtonMaterial">;
@@ -98,6 +100,8 @@ interface SceneLayerOverlayHost {
   syncOverlayPhysics(): void;
   emit(command: CommandMessage): void;
 }
+
+const CENTRED_STICKS: Joystick2DAxisSource = { touchAxis: () => 0 };
 
 /**
  * Scene Layer overlay: layout and virtualization (Canvas slots following the
@@ -171,6 +175,7 @@ export class SceneLayerOverlay {
       },
     });
     this.buttons = new SceneLayerButtonStates({
+      layersTakeInput: () => deps.layersTakeInput(),
       canRun: (button) => !!button.owner && admission.canTickActor(button.owner),
       findActor: (guid) => world.findActor(guid),
       event: (button, event) => host.scripts().invokeEvent(button.owner!.classId, event, button.owner!, {}, button.guid),
@@ -502,12 +507,14 @@ export class SceneLayerOverlay {
 
   /** This tick's 2D Joystick vectors, read from the resolved touch controls. */
   tickJoysticks(input: Joystick2DAxisSource): void {
-    this.joysticks.tick(input);
+    // Scene Only: the sticks are Scene Layer controls, so they read centred whatever the host last sent.
+    this.joysticks.tick(this.deps.layersTakeInput() ? input : CENTRED_STICKS);
   }
 
   /** This tick's focus navigation input. */
   tickFocus(events: readonly RawInputEvent[], input: ResolvedInputTick, dt: number): void {
-    this.focus.tick(events, input, dt);
+    // Scene Only: the focused control loses focus (and a held activation ends without a Click), and nothing navigates.
+    this.focus.tick(events, input, dt, this.deps.layersTakeInput());
     // A button that stopped taking input (Is Enabled, Visibility) ends its press; changed states send their Material.
     this.buttons.tick();
   }
@@ -545,6 +552,7 @@ export class SceneLayerOverlay {
   }
 
   setFocus(target: unknown): boolean {
+    if (!this.deps.layersTakeInput()) return false;
     return this.focus.setFocus(target);
   }
 

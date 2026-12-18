@@ -253,6 +253,8 @@
     {"id":"input.getDeviceMotion","call":"Engine.Input.getDeviceMotion","params":[],"returns":"{ available: Bool, tilt: Vector2, acceleration: Vector3, rotationRate: Vector3 }","async":false,"description":""},
     {"id":"input.calibrateTilt","call":"Engine.Input.calibrateTilt","params":[],"returns":"void","async":false,"description":""},
     {"id":"input.projectCursorToScene","call":"Engine.Input.projectCursorToScene","params":[{"name":"channel","type":"CollisionChannel","optional":true},{"name":"drawDebug","type":"Bool","optional":true},{"name":"duration","type":"Float","optional":true}],"returns":"{ hitResult: HitResult, hit: Bool, location: Vector3, normal: Vector3, distance: Float, actor: Actor, worldOrigin: Vector3, worldDirection: Vector3 }","async":false,"description":""},
+    {"id":"input.setInputMode","call":"Engine.Input.setInputMode","params":[{"name":"mode","type":"InputMode","optional":true}],"returns":"void","async":false,"description":""},
+    {"id":"input.getInputMode","call":"Engine.Input.getInputMode","params":[],"returns":"InputMode","async":false,"description":""},
     {"id":"input.showCursor","call":"Engine.Input.showCursor","params":[],"returns":"void","async":false,"description":""},
     {"id":"input.hideCursor","call":"Engine.Input.hideCursor","params":[],"returns":"void","async":false,"description":""},
     {"id":"audio.play","call":"Engine.Audio.playSound","params":[{"name":"asset","type":"Asset<Audio>","optional":false},{"name":"volume","type":"Float","optional":true},{"name":"pitchMultiplier","type":"Float","optional":true}],"returns":"SoundHandle","async":false,"description":""},

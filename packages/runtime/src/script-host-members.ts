@@ -54,6 +54,8 @@ import {
   slerpQuats,
   slerpQuatsScratch,
   DEFAULT_GAME_ENVIRONMENT,
+  DEFAULT_INPUT_MODE,
+  INPUT_MODE_LABELS,
   localCalendarDate,
   parseEasingCurve,
   sampleEasingCurve,
@@ -713,6 +715,8 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getLocalDateNow: () => localCalendarDate(Date.now()),
     setGamePaused: (paused) => services.setGamePaused?.(paused === true),
     isGamePaused: () => services.isGamePaused?.() ?? false,
+    setInputMode: (mode) => services.setInputMode?.(mode),
+    getInputMode: () => services.getInputMode?.() ?? INPUT_MODE_LABELS[DEFAULT_INPUT_MODE],
     quitGame: () => services.quitGame?.(),
     getPlatform: () => (services.environment ?? DEFAULT_GAME_ENVIRONMENT).platform,
     paletteColor: (value) => {

@@ -912,6 +912,11 @@ export class SceneCameraManager extends EngineObject {
 export class SceneLayer extends EngineObject {
   assetGuid: string;
   zOrder: number;
+  /**
+   * Its place in the session's Scene Layer creations (World.createSceneLayer), -1 until created: at an equal Z-Order
+   * the later layer is on top for drawing, pointer picking and focus (`compareSceneLayerStacking`).
+   */
+  createdOrder = -1;
   ownerSceneGuid: string | null;
   /** Its asset's canvas: how its design canvas is sized and how Play scales it. */
   canvas: SceneLayerCanvasDesign;

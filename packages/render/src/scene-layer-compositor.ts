@@ -63,7 +63,7 @@ import {
   createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, layerHostScreenView, layerQuadHit, nodeWorldPose,
   releaseLayerHostTarget, type LayerHostTarget,
 } from "./layer-component-hosts";
-import { layerComponentRayHit } from "@haptic/core";
+import { compareSceneLayerStacking, layerComponentRayHit } from "@haptic/core";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 
 /**
@@ -159,6 +159,11 @@ interface HudCameraPose {
 }
 
 type LayerRecord = SceneLayerView & {
+  /**
+   * When the runtime created the layer, as this compositor's count of creations (commands arrive in creation order):
+   * at an equal Z-Order the later one draws, and picks, on top (`compareSceneLayerStacking`).
+   */
+  createdOrder: number;
   /** How the asset sizes and scales its canvas. */
   design: SceneLayerCanvasDesign;
   /** The canvas in layer units: the command's, or for Desired the drawn content's bounds once measured. */
@@ -271,6 +276,8 @@ export class SceneLayerCompositor {
   private readonly ownedSceneSet = new Set<Scene>();
   /** Draw order, rebuilt only when layers are created or removed. */
   private sortedCache: LayerRecord[] | null = null;
+  /** Layers created so far: the next layer's `createdOrder`. */
+  private createdCount = 0;
   private outputWidth = 0;
   private outputHeight = 0;
   /** The Scene Layer post-processing every layer shares, as the runtime last sent it. */
@@ -310,6 +317,8 @@ export class SceneLayerCompositor {
   }
 
   create(command: SceneLayerCreateCommand): SceneLayerView {
+    // A create for a live id replaces the same runtime layer, which keeps its place among equal Z-Orders.
+    const createdOrder = this.byId.get(command.layerId)?.createdOrder ?? this.createdCount++;
     this.remove(command.layerId);
     const scene = this.ownScene(new Scene(this.engine));
     configureCutoutSorting(scene);
@@ -344,6 +353,7 @@ export class SceneLayerCompositor {
       layerId: command.layerId,
       assetGuid: command.assetGuid,
       zOrder: command.zOrder,
+      createdOrder,
       scene,
       camera,
       renderer: layerRenderer(scene),
@@ -746,10 +756,7 @@ export class SceneLayerCompositor {
 
   /** Cached draw order for per-frame and per-pointer walks; never mutated in place. */
   private orderedLayers(): readonly LayerRecord[] {
-    this.sortedCache ??= [...this.byId.values()].filter((layer) => !layer.host).sort((a, b) => {
-      if (a.zOrder !== b.zOrder) return a.zOrder - b.zOrder;
-      return a.layerId < b.layerId ? -1 : a.layerId > b.layerId ? 1 : 0;
-    });
+    this.sortedCache ??= [...this.byId.values()].filter((layer) => !layer.host).sort(compareSceneLayerStacking);
     return this.sortedCache;
   }
 
@@ -998,7 +1005,7 @@ export class SceneLayerCompositor {
       band.push(record);
     }
     band.sort((a, b) => a.host!.props.zOrder - b.host!.props.zOrder || b.host!.distance - a.host!.distance ||
-      (a.layerId < b.layerId ? -1 : a.layerId > b.layerId ? 1 : 0));
+      a.createdOrder - b.createdOrder);
     this.screenBand = [...parked, ...band];
   }
 

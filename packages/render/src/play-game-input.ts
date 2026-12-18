@@ -1,5 +1,5 @@
 import type { Scene } from "@babylonjs/core/scene";
-import { sceneLayerCanvasToLayer } from "@haptic/core";
+import { HeldUntilReleased, inputModeReachesLayers, sceneLayerCanvasToLayer, type InputMode } from "@haptic/core";
 import type { CreateEngineOptions } from "./create-engine-types";
 import type { Joystick2DInput } from "./joystick2d-input";
 import type { OverlayLayoutRenderer } from "./overlay-layout-render";
@@ -54,8 +54,14 @@ export function createPlayGameInput({
   ownsGamePointer: (pointerId: number) => boolean;
   /** Releases every held pointer, joystick, control and key. */
   resetJoysticks: () => void;
+  /** Set Input Mode took effect: in Scene Only, Scene Layers take no pointer, wheel or key input, and let go of what they held. */
+  setInputMode: (mode: InputMode) => void;
   detach: () => void;
 } {
+  /** False in Scene Only: pointers, the wheel and keys reach the game alone, never a Scene Layer. */
+  let layersTakeInput = true;
+  /** Pointers already down when Scene Only ended: Scene Layers never see them, only a fresh press. */
+  const heldAcrossModes = new HeldUntilReleased<number>();
 
   // Tap-to-pick: continuous hover picking is off for touch.
   const overlayPointerCanvasCoords = (event: PointerEvent) => {
@@ -92,7 +98,7 @@ export function createPlayGameInput({
   const ownsGamePointer = (pointerId: number) =>
     joysticks.owns(pointerId) || uiControls.owns(pointerId) || (scrollDrag?.pointerId === pointerId && scrollDrag.active);
   const onOverlayWheel = (event: WheelEvent) => {
-    if (!acceptsGameInput()) return;
+    if (!acceptsGameInput() || !layersTakeInput) return;
     const rect = canvas.getBoundingClientRect();
     const hit = scrollTargetAt(event.clientX - rect.left, event.clientY - rect.top);
     if (!hit) return;
@@ -133,6 +139,7 @@ export function createPlayGameInput({
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
+    if (!layersTakeInput) return;
     // Game views keep no world selection; a ray pick here changed nothing.
     dispatchOverlayPointer("down", x, y, event.pointerId);
     if (joysticks.owns(event.pointerId)) return;
@@ -140,12 +147,15 @@ export function createPlayGameInput({
     if (controlOwns && !uiControls.allowsScroll(event.pointerId)) return;
     // The first finger keeps the scroll: a second one stays a plain press instead of taking over and stranding it.
     if (scrollDrag && activeGamePointers.has(scrollDrag.pointerId)) return;
-    const scrollTarget = event.pointerType === "touch" || event.pointerType === "pen" ? scrollTargetAt(x, y) : undefined;
+    // A finger, a pen or the left mouse button drags a Scroll Box, all past the same 8 px slop (`onPointerMove`).
+    const dragScrolls = event.pointerType === "touch" || event.pointerType === "pen" || event.button === 0;
+    const scrollTarget = dragScrolls ? scrollTargetAt(x, y) : undefined;
     if (scrollTarget) scrollDrag = { pointerId: event.pointerId, startX: x, startY: y, x, y, active: false, target: scrollTarget };
   };
   const onPointerMove = (event: PointerEvent) => {
     if (!acceptsGameInput() || ((event.pointerType === "touch" || event.buttons > 0) && !activeGamePointers.has(event.pointerId))) return;
     const { x, y } = overlayPointerCanvasCoords(event);
+    if (!layersTakeInput || heldAcrossModes.has(event.pointerId)) { playCursor?.notePointer(event.pointerType ?? "mouse", x, y); return; }
     if (joysticks.move(event.pointerId, x, y)) return;
     if (scrollDrag?.pointerId === event.pointerId) {
       if (!scrollDrag.active && Math.hypot(x - scrollDrag.startX, y - scrollDrag.startY) >= 8) {
@@ -180,6 +190,7 @@ export function createPlayGameInput({
     const wasScrolling = scrollDrag?.pointerId === event.pointerId && scrollDrag.active;
     if (scrollDrag?.pointerId === event.pointerId) scrollDrag = null;
     if (wasScrolling) return;
+    if (!layersTakeInput || heldAcrossModes.delete(event.pointerId)) { playCursor?.notePointer(event.pointerType ?? "mouse", point.x, point.y); return; }
     if (uiControls.release(event.pointerId, false, point.x, point.y) || joysticks.release(event.pointerId)) return;
     const { x, y } = overlayPointerCanvasCoords(event);
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
@@ -189,6 +200,7 @@ export function createPlayGameInput({
     if (!activeGamePointers.delete(event.pointerId)) return;
     if (!acceptsGameInput()) { releasePausedPointer(event.pointerId); return; }
     if (scrollDrag?.pointerId === event.pointerId) scrollDrag = null;
+    if (heldAcrossModes.delete(event.pointerId) || !layersTakeInput) return;
     if (uiControls.release(event.pointerId, true) || joysticks.release(event.pointerId)) return;
     const { x, y } = overlayPointerCanvasCoords(event);
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
@@ -197,7 +209,7 @@ export function createPlayGameInput({
   // A lifted or cancelled touch, and a mouse leaving the canvas, both end in
   // pointerleave: nothing stays hovered, while up/cancel keep a mouse's hover.
   const onPointerLeave = (event: PointerEvent) => {
-    if (!acceptsGameInput()) return;
+    if (!acceptsGameInput() || !layersTakeInput) return;
     for (const result of applyOverlayPointer(overlayPointerState, "move", [], event.pointerId)) options.onSceneLayerPointer?.(result);
   };
   const resetJoysticks = () => {
@@ -207,10 +219,27 @@ export function createPlayGameInput({
     for (const event of releaseOverlayPointers(overlayPointerState)) options.onSceneLayerPointer?.(event);
     const captured = [...activeGamePointers];
     activeGamePointers.clear();
+    heldAcrossModes.clear();
     activeControlKeys.clear();
     const document = canvas.ownerDocument;
     if (document?.pointerLockElement === canvas) document.exitPointerLock?.();
     for (const pointerId of captured) releaseCapture(pointerId);
+  };
+  /**
+   * Scene Only began: what Scene Layers held (a scroll drag, sticks, controls and 2D presses) lets go as a cancel. Their
+   * pointers stay away from the game until they lift, as capture decided at the press; game pointers and pointer lock
+   * are untouched.
+   */
+  const setInputMode = (mode: InputMode) => {
+    const takes = inputModeReachesLayers(mode);
+    if (takes === layersTakeInput) return;
+    layersTakeInput = takes;
+    if (takes) { heldAcrossModes.blockHeld(activeGamePointers); return; }
+    scrollDrag = null;
+    joysticks.reset();
+    uiControls.reset();
+    for (const event of releaseOverlayPointers(overlayPointerState)) options.onSceneLayerPointer?.(event);
+    activeControlKeys.clear();
   };
   /**
    * Focus went to a 2D Text Input's native editor, which stays part of the
@@ -231,7 +260,7 @@ export function createPlayGameInput({
   };
   const onControlKeyDown = (event: KeyboardEvent) => {
     const key = event.code || event.key;
-    if (!acceptsGameInput() || (event.repeat && !activeControlKeys.has(key))) return;
+    if (!acceptsGameInput() || !layersTakeInput || (event.repeat && !activeControlKeys.has(key))) return;
     // The editor's Escape stops Play, unless a control has something open that it closes.
     if (options.hostOwnsEscape && event.key === "Escape" && !uiControls.escapeCloses()) return;
     activeControlKeys.add(key);
@@ -241,6 +270,7 @@ export function createPlayGameInput({
   const onJoystickVisibility = () => { if (page?.hidden) resetJoysticks(); };
   const onJoystickLostCapture = (event: PointerEvent) => {
     if (!activeGamePointers.delete(event.pointerId)) return;
+    heldAcrossModes.delete(event.pointerId);
     if (scrollDrag?.pointerId === event.pointerId) scrollDrag = null;
     joysticks.release(event.pointerId); uiControls.release(event.pointerId, true);
     cancelOverlayPress(event.pointerId);
@@ -288,5 +318,5 @@ export function createPlayGameInput({
       if (canvas.tabIndex < 0) canvas.tabIndex = 0;
     }
   }
-  return { ownsGamePointer, resetJoysticks, detach: detachGameInput };
+  return { ownsGamePointer, resetJoysticks, setInputMode, detach: detachGameInput };
 }

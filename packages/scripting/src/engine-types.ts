@@ -24,6 +24,8 @@ export { ENGINE_PARTICLES_FINISHED_REASON_ENUM_ID } from "@haptic/core";
 export { ENGINE_TIMELINE_LOOP_MODE_ENUM_ID } from "@haptic/core";
 import { DEVICE_PLATFORMS, ENGINE_PLATFORM_ENUM_ID } from "@haptic/core";
 export { ENGINE_PLATFORM_ENUM_ID } from "@haptic/core";
+import { ENGINE_INPUT_MODE_ENUM_ID, INPUT_MODE_LABELS, INPUT_MODES } from "@haptic/core";
+export { ENGINE_INPUT_MODE_ENUM_ID } from "@haptic/core";
 /** Engine enum/struct registry (stable ids, not Content Browser assets). */
 
 import type { EnumMember, StructField } from "./type-assets";
@@ -284,6 +286,12 @@ export const ENGINE_ENUMS: readonly EngineEnum[] = [
     id: ENGINE_INPUT_COMPONENT_ENUM_ID,
     name: "Input Component",
     members: ["X", "Y"].map((name, value) => ({ name, value })),
+  },
+  {
+    // Set Input Mode and Get Input Mode: who takes pointer, key, touch and gamepad input (`InputMode` in core).
+    id: ENGINE_INPUT_MODE_ENUM_ID,
+    name: "Input Mode",
+    members: INPUT_MODES.map((mode, value) => ({ name: INPUT_MODE_LABELS[mode], value })),
   },
   {
     id: ENGINE_TOUCH_PHASE_ENUM_ID,

@@ -221,6 +221,8 @@ export class World {
   private readonly removedActors = new Set<Actor>();
   /** Actors spawned this session; numbers `Actor.spawnOrder`. */
   private spawnCount = 0;
+  /** Scene Layers created this session; numbers `SceneLayer.createdOrder`. */
+  private sceneLayerCount = 0;
   /** Earliest `actors` position a removed actor still holds. */
   private firstRemovedIndex = Number.POSITIVE_INFINITY;
   private readonly componentScratch: Array<Array<ActorComponent | undefined>> = [];
@@ -650,6 +652,7 @@ export class World {
       ...options,
       guidFactory: this.guidFactory,
     });
+    layer.createdOrder = this.sceneLayerCount++;
     // Destruction and actor ownership go by guid, so two live layers never share one.
     if (this.findSceneLayer(layer.guid)) {
       throw new Error(`Cannot create SceneLayer "${layer.guid}": a live SceneLayer already uses this guid.`);

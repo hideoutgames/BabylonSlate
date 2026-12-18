@@ -234,6 +234,7 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
   return new SceneLayerOverlay({
     world: rt.world,
     focusNavigation: options.focusNavigation,
+    layersTakeInput: () => rt.inputMode.layersTakeInput(),
     admission: rt.admission,
     uiControls: rt.uiControls,
     render: rt.renderEmitter,

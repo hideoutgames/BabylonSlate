@@ -1186,6 +1186,12 @@ export type CommandMessage =
       visible: boolean;
       frameId: number;
     }
+  /**
+   * Set Input Mode took effect: Scene Only keeps pointer, key and gamepad input away from Scene Layers (the host lets
+   * go of what they held); the runtime itself keeps Layers Only's input away from the Scene. Sent on a change only;
+   * every session starts in Scene & Layers.
+   */
+  | { type: "setInputMode"; mode: import("@haptic/core").InputMode; frameId: number }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
   | { type: "runtimeStopped" }
   /** The runtime stopped itself (console `quit`); the host ends the session as its Stop control does. */

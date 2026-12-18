@@ -50,7 +50,6 @@ describe("applyPlayerEngineCommand", () => {
     expect(applyPlayerEngineCommand(handle, { type: "uiApply" })).toBe(false);
     expect(applyPlayerEngineCommand(handle, { type: "uiRemove" })).toBe(false);
     expect(applyPlayerEngineCommand(handle, { type: "uiSetVisible" })).toBe(false);
-    expect(applyPlayerEngineCommand(handle, { type: "setInputMode" })).toBe(false);
     expect(applied).toEqual([]);
   });
 });

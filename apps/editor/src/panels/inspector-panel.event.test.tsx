@@ -7,6 +7,7 @@ import { GraphPanel } from "./graph-panel";
 import { GraphEditingProvider } from "../context/graph-editing-context";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
+import { stubNodePaletteBodyHeight } from "../testing/node-palette-height";
 
 if (
   typeof window !== "undefined" &&
@@ -118,8 +119,12 @@ function renderEventInspector() {
   );
 }
 
+let restorePaletteHeight: (() => void) | undefined;
+
 afterEach(() => {
   cleanup();
+  restorePaletteHeight?.();
+  restorePaletteHeight = undefined;
   applyGraphChange.mockClear();
   toggleDockWindow.mockClear();
   docState.content = null;
@@ -231,7 +236,9 @@ describe("Inspector custom event details", () => {
         <GraphPanel {...panelProps} />
       </GraphEditingProvider>,
     );
+    restorePaletteHeight = stubNodePaletteBodyHeight();
     fireEvent.click(screen.getByTestId("graph-add-node"));
+    fireEvent.change(screen.getByTestId("node-palette-search"), { target: { value: "Custom Event" } });
     const row = await screen.findByTestId("node-palette-item-flow.event.custom");
     expect(row.textContent).toContain("Create New Custom Event…");
     fireEvent.click(row);

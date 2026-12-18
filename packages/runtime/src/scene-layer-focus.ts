@@ -1,9 +1,9 @@
 import {
-  overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn, overlayVisibilitySelfHitTestable,
+  compareSceneLayerStacking, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn, overlayVisibilitySelfHitTestable,
   isFocusTargetClass, normalizeFocusNavigationSettings, parseFocusTargetProperties,
   type FocusDirection, type FocusNavigationSettings, type FocusTargetProperties, type InputValueState,
 } from "@haptic/core";
-import { Actor, ActorComponent, type World } from "@haptic/object-model";
+import { Actor, ActorComponent, type SceneLayer, type World } from "@haptic/object-model";
 import { InputResolver, type AxisBinding, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
 
@@ -94,6 +94,8 @@ export class SceneLayerFocusNavigation {
   private direction: FocusDirection | null = null;
   private repeatRemaining = 0;
   private initialLayer: string | null = null;
+  /** Navigation took no input until now: what is still held then waits for its release. */
+  private awaitingRelease = false;
   private targets: FocusTargets | null = null;
   /** The layers the current `candidates` call walked, reused between calls. */
   private readonly walkedLayers = new Set<string>();
@@ -170,8 +172,8 @@ export class SceneLayerFocusNavigation {
     if (liveLayers.length === 0) return [];
     const targets = this.focusTargets();
     const result: Candidate[] = [];
-    // Same order as the compositor (Z-Order, then guid by code unit): the last drawn eligible layer owns navigation.
-    const layers = liveLayers.sort((a, b) => a.zOrder - b.zOrder || (a.guid < b.guid ? -1 : a.guid > b.guid ? 1 : 0));
+    // The compositor's order (Z-Order, then the later created on top): the last drawn eligible layer owns navigation.
+    const layers = liveLayers.sort(compareSceneLayerStacking);
     const walked = this.walkedLayers;
     walked.clear();
     for (let at = layers.length - 1; at >= 0 && result.length === 0; at--) {
@@ -356,8 +358,9 @@ export class SceneLayerFocusNavigation {
    * Settings are normalized once and never change, so a disabled navigation never has candidates or a focus, and the
    * fallback bindings are never read once both inputs are configured; neither then needs this tick's work.
    */
-  tick(events: readonly RawInputEvent[], input: ResolvedInputTick, dt: number): void {
+  tick(events: readonly RawInputEvent[], input: ResolvedInputTick, dt: number, takesInput = true): void {
     if (!this.settings.enabled) return;
+    // The fallback bindings hear every event, also while navigation takes no input, so they never miss a release.
     const defaults = this.settings.navigationInputGuid && this.settings.activateInputGuid
       ? null
       : this.defaults.resolve(events, dt);
@@ -367,6 +370,17 @@ export class SceneLayerFocusNavigation {
     const activate = this.settings.activateInputGuid
       ? input.inputs[this.settings.activateInputGuid]
       : defaults?.inputs.focusActivate;
+    // Scene Only (Set Input Mode): no focus and no navigation. A direction or Activate held when it ends does nothing
+    // until released, so only a fresh press navigates or activates.
+    if (!takesInput) {
+      this.clearFocus();
+      this.awaitingRelease = true;
+      return;
+    }
+    if (this.awaitingRelease) {
+      if (navigate?.held || activate?.held) return;
+      this.awaitingRelease = false;
+    }
     // A tick without focus input only revalidates the focus; where that needs the focused target alone, it reads no other.
     const idle = this.direction === null && !navigate?.held && !navigate?.started && !navigate?.released &&
       !activate?.started && !activate?.released;
@@ -420,12 +434,12 @@ export class SceneLayerFocusNavigation {
     if (!focused || !targets || targets.revision !== this.world.structuralRevision || targets.unset.length > 0) return false;
     const layerId = focused.actor.sceneLayerId;
     if (!layerId || layerId !== this.initialLayer) return false;
-    // The last live layer in the walk's order (zOrder, then guid by code unit).
-    let top: { guid: string; zOrder: number } | null = null;
+    // The last live layer in the walk's order (`compareSceneLayerStacking`).
+    let top: SceneLayer | null = null;
     for (const layer of this.world.getSceneLayers()) {
       if (layer.destroyed || layer.ownerComponent) continue;
       if (!Number.isFinite(layer.zOrder)) return false;
-      if (!top || layer.zOrder > top.zOrder || (layer.zOrder === top.zOrder && layer.guid > top.guid)) top = layer;
+      if (!top || compareSceneLayerStacking(layer, top) > 0) top = layer;
     }
     if (top?.guid !== layerId) return false;
     const entry = targets.byLayer.get(layerId)?.find((candidate) => candidate.actor === focused.actor);

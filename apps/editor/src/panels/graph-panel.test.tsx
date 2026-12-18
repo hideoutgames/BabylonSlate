@@ -30,6 +30,7 @@ import {
   unmountDocumentProvider,
 } from "../testing/real-document-provider";
 import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
+import { stubNodePaletteBodyHeight } from "../testing/node-palette-height";
 import { WatchStoreContext } from "../context/watch-store-context";
 import { WatchStore } from "../services/watch-store";
 import { EditorReadOnlyContext } from "@haptic/editor-kit";
@@ -139,7 +140,11 @@ function openContent<T>(id: string): T {
 
 beforeEach(installMemoryOpfs);
 
+let restorePaletteHeight: (() => void) | undefined;
+
 afterEach(async () => {
+  restorePaletteHeight?.();
+  restorePaletteHeight = undefined;
   await unmountDocumentProvider(seen.documents, seen.actions);
   seen.actions = null;
   seen.documents = null;
@@ -360,6 +365,7 @@ describe("Graph panel", () => {
 
     // The Main graph has stayed mounted since before the edit. Calls on
     // another class need a Target, so Context Sensitive hides them.
+    restorePaletteHeight = stubNodePaletteBodyHeight();
     fireEvent.click(screen.getByTestId("graph-add-node"));
     fireEvent.click(screen.getByTestId("node-palette-context-sensitive"));
     fireEvent.change(screen.getByTestId("node-palette-search"), {
@@ -403,6 +409,7 @@ describe("Graph panel", () => {
     seen.graphId = documentId({ kind: "graph", path: child.path });
     await act(() => actions.openDocument({ kind: "graph", path: child.path, label: "Child" }));
 
+    restorePaletteHeight = stubNodePaletteBodyHeight();
     fireEvent.click(screen.getByTestId("graph-add-node"));
     fireEvent.change(screen.getByTestId("node-palette-search"), {
       target: { value: "Get 3D Text" },

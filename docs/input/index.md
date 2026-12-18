@@ -35,7 +35,7 @@ For an Input Axis, set **Value** to **1D · Number** or **2D · X And Y**. **Add
 
 - **Gamepads:** up to four. Buttons use layout-neutral names such as **Face Button Down**, **Left Bumper** and **D-Pad Up**, so one binding works for any standard controller.
 - **Mouse:** Left, Middle, Right, Back and Forward buttons.
-- **Touch:** the first finger on the screen acts as **Mouse Left**, so a Mouse Left binding also responds to taps. Every finger is also available to graphs, see [Touch](#touch). For on-screen controls, build a [Scene Layer](../scenes/scene-layers.md) with buttons, or add a [2D Joystick](../components/2d-joystick.md) and bind its **Joystick X**, **Joystick Y**, **D-Pad X** or **D-Pad Y** axis with a **Touch** control. A finger on a 2D Joystick, or on a Scene Layer control such as a 2D Slider, 2D Checkbox or 2D Text Input, is used only by that control: it does not also act as Mouse Left. A 2D Button press still does.
+- **Touch:** the first finger on the screen acts as **Mouse Left**, so a Mouse Left binding also responds to taps. Every finger is also available to graphs, see [Touch](#touch). For on-screen controls, build a [Scene Layer](../scenes/scene-layers.md) with buttons, or add a [2D Joystick](../components/2d-joystick.md) and bind its **Joystick X**, **Joystick Y**, **D-Pad X** or **D-Pad Y** axis with a **Touch** control. A finger on a 2D Joystick, or on a Scene Layer control such as a 2D Slider, 2D Checkbox or 2D Text Input, is used only by that control: it does not also act as Mouse Left. A 2D Button press still does, unless [Set Input Mode](../scripting/class/set-input-mode.md) gives input to Scene Layers only.
 
 ## Respond to input in a graph
 
@@ -84,6 +84,18 @@ A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `E
 | [Event On Gamepad Connected](../scripting/class/event-on-gamepad-connected.md), [Event On Gamepad Disconnected](../scripting/class/event-on-gamepad-disconnected.md) | Run when a pad appears or goes away. |
 
 Menus in Scene Layers can also be driven by your inputs: **Project Settings > Focus Navigation** picks the Input assets that move focus between buttons.
+
+## Input mode
+
+[Set Input Mode](../scripting/class/set-input-mode.md) decides who receives input, and [Get Input Mode](../scripting/class/get-input-mode.md) reads it:
+
+- **Scene & Layers**: everything, as at the start of Play.
+- **Scene Only**: Scene Layer controls (buttons, form controls, scroll boxes, joysticks, focus) take no taps, keys or focus, though they still draw. Every script, Scene Layer scripts included, keeps its input.
+- **Layers Only**: Scene Layers alone, such as a pause menu. Everything else stops receiving input: its input events stop, after one **Released** for anything held and a cancelled **Event On Touch Ended** for each finger, and polling nodes such as [Is Input Action Held](../scripting/class/is-input-action-held.md) return resting values.
+
+When input comes back, anything still held is ignored until it is released, so only a fresh press counts.
+
+The mode lasts for the whole Play session, across [Change Scene](../scripting/class/change-scene.md), and every Play session starts in **Scene & Layers**. The editor's own keys, such as **Escape** to stop Play, work in every mode.
 
 ## Touch
 

@@ -27,6 +27,9 @@ export function runTick(rt: RuntimeComposition): void {
   rt.breakpointReported = false;
   // A Set Game Paused made during the previous tick applies from this one.
   rt.gamePauseVoices.sync(rt);
+  // A Set Input Mode made during the previous tick applies from this one; the host's Scene Layer input follows it.
+  const inputMode = rt.inputMode.sync(rt.resolvedInput, (key) => rt.resolver.isKeyDown(key));
+  if (inputMode) rt.emit({ type: "setInputMode", mode: inputMode, frameId: rt.frameId });
   const gamePaused = rt.world.gamePaused;
   const timeDilation = rt.timeDilation;
   const realDt = rt.ticks.frameDeltaSeconds;

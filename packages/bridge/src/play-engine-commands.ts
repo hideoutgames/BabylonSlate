@@ -82,6 +82,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "debugColliders",
   "debugDraw",
   "setCursorVisible",
+  "setInputMode",
   "setGamepadRumble",
   "vibrateDevice",
   "copyToClipboard",

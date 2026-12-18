@@ -154,12 +154,18 @@ export interface ScriptHostServices {
   /** Whether an object may receive authored calls during its owner's load. */
   canRunOwner?(owner: EngineObject): boolean;
   inputBindings?: InputBindingControls;
-  getInputState?: (input: InputTypeValue) => InputValueState | null;
+  /** The state `owner` reads for `input`: idle while the input mode gives `owner`'s side no input (`RuntimeInputMode`). */
+  getInputState?: (input: InputTypeValue, owner?: EngineObject | null) => InputValueState | null;
   /**
-   * Whether `owner` gets input events this tick: not while the game is paused and it does not tick on pause. Input
-   * polling reads nothing for an owner that would get none.
+   * Whether `owner` gets input events this tick: not while the game is paused and it does not tick on pause, nor while
+   * the input mode gives its side no input. Input polling reads nothing for an owner that would get none.
    */
   receivesInput?(owner: EngineObject | null): boolean;
+  /** What each object reads of the device's keys, cursor and touches under the input mode; absent: everything. */
+  deviceInput?: Pick<import("./runtime-input-mode").RuntimeInputMode, "receives" | "keyDown" | "pressedKeys" | "cursor" | "touches" | "touchEvents">;
+  /** Set Input Mode, from the next tick; Get Input Mode reads the request. Absent outside a simulation. */
+  setInputMode?(mode: unknown): void;
+  getInputMode?(): string;
   /**
    * The session's device input: cursor, touches, keys, motion, rumble and vibration. A script reads it
    * from any call, not only one a tick dispatched.

@@ -3234,6 +3234,7 @@ function initializeEngine(
   const {
     ownsGamePointer,
     resetJoysticks,
+    setInputMode,
     detach: detachGameInput,
   } = createPlayGameInput({
     canvas,
@@ -3688,6 +3689,7 @@ function initializeEngine(
       if (command.type === "setCursorVisible") {
         playCursor?.setVisible(command.visible);
       }
+      if (command.type === "setInputMode") setInputMode(command.mode);
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
       if (command.type === "copyToClipboard") applyClipboardWrite(command);

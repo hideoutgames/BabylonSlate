@@ -347,7 +347,7 @@ Actors inside such an element keep their own location relative to it. World posi
 - **With a scene**: in the scene's **Scene Settings**, tap **Add Layer** under **Scene Layers**, pick the asset, and set **Z-Order**. While its switch is on, the layer appears when the scene loads and goes away when the scene unloads.
 - **From a script**: [Create Scene Layer](../scripting/class/create-scene-layer.md) adds a layer and returns it. It stays across [Change Scene](../scripting/class/change-scene.md) until [Remove Scene Layer](../scripting/class/remove-scene-layer.md) or [Clear Scene Layer](../scripting/class/clear-scene-layer.md).
 
-Layers with a higher **Z-Order** draw on top, take taps first and own keyboard and gamepad focus. Layers with the same Z-Order keep a fixed order of their own; give them different Z-Orders to choose. [Set Scene Layer Z-Order](../scripting/class/set-scene-layer-z-order.md) reorders a layer while the game runs, and [Get Scene Layer Z-Order](../scripting/class/get-scene-layer-z-order.md) reads it. The same asset can be shown more than once.
+Layers with a higher **Z-Order** draw on top, take taps first and own keyboard and gamepad focus. At the same Z-Order, the layer created later is on top for all three: drawing, taps and focus. [Set Scene Layer Z-Order](../scripting/class/set-scene-layer-z-order.md) reorders a layer while the game runs, and [Get Scene Layer Z-Order](../scripting/class/get-scene-layer-z-order.md) reads it. The same asset can be shown more than once.
 
 - **From an actor**: a [Layer Component](../components/layer-component.md) shows a layer, or one Scene Layer Actor Class, on a panel in the world or on screen at its actor, such as a sign or a nameplate. It has its own copy, created and removed with its actor; Remove and Clear Scene Layer leave it alone.
 
@@ -375,6 +375,8 @@ The members work as for the scene's own camera; see [Script the camera](../graph
 ## Buttons and pointer events
 
 An actor receives pointer events only after you add a **2D Button** to it. It then gets [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). These fire for touch as well as the mouse. The button uses the actor's visual (a 2D Texture, Panel or Text, for example) as its tap area. A button can also draw a User Interface Material of its own for each state (Normal, Hovered, Pressed, Disabled, Focused), and **Is Enabled** turns it off ([2D Button](../components/2d-button.md#states)).
+
+To keep taps and keys away from the game while a menu is open, or away from the layers during play, use [Set Input Mode](../scripting/class/set-input-mode.md): **Layers Only** gives input to Scene Layers alone, **Scene Only** silences Scene Layer controls (buttons, form controls, scroll boxes, joysticks and focus) while every script keeps its input, and **Scene & Layers** (the start of every Play session) gives it to everything.
 
 ## Keyboard and gamepad focus
 

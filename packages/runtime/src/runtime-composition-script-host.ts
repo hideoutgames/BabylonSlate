@@ -77,9 +77,11 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     seed: options.seed,
     canRunOwner: (owner) => rt.admission.canRun(owner),
     inputBindings: rt.resolver.bindings,
-    getInputState: (input) => rt.resolver.getInputState(input),
+    // The input mode decides which side of the game reads the device: the other reads idle input.
+    getInputState: (input, owner) => rt.inputMode.stateFor(owner, rt.resolver.getInputState(input)),
+    deviceInput: rt.inputMode,
     // Input events reach an object only when it ticks: while the game is paused, only what ticks on pause.
-    receivesInput: (owner) => !rt.world.gamePaused || ticksWhilePaused(rt.world, owner),
+    receivesInput: (owner) => rt.inputMode.receives(owner) && (!rt.world.gamePaused || ticksWhilePaused(rt.world, owner)),
     input: rt.worldInput,
     interfaceRegistry: rt.world.interfaceRegistry,
     classRegistry: registry,
@@ -281,6 +283,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getFramesPerSecond: () => rt.frameRate.framesPerSecond(),
     setGamePaused: (paused) => rt.setGamePaused(paused),
     isGamePaused: () => rt.gamePaused,
+    setInputMode: (mode) => rt.inputMode.request(mode),
+    getInputMode: () => rt.inputMode.label(),
     // As the `quit` console command, but after the current step returns, so no script runs on a stopped session.
     quitGame: () => queueMicrotask(() => {
       if (rt.stopped) return;

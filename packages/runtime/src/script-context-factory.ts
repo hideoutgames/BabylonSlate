@@ -21,6 +21,8 @@ import {
   type SaveGameMigrationData,
   type SaveGameService,
   type SaveGameValue,
+  type InputKey,
+  type TouchInput,
 } from "@haptic/core";
 import {
   Actor,
@@ -94,6 +96,10 @@ const NO_BT_HOOK = (): undefined => undefined;
 /** The arguments of a call that passes none: shared, so nothing may write to it. */
 const NO_ARGS: Record<string, unknown> = Object.freeze({});
 const NO_GAMEPAD_CONNECTIONS: NonNullable<ScriptContext["gamepadConnections"]> = Object.freeze([]);
+/** Device reads with nothing to report. */
+const NO_PRESSED_KEYS: readonly InputKey[] = Object.freeze([]);
+const NO_TOUCHES: readonly TouchInput[] = Object.freeze([]);
+const IDLE_CURSOR = Object.freeze({ x: 0, y: 0, pressed: false });
 const EMPTY_IGNORE_IDS: string[] = Object.freeze([]) as unknown as string[];
 const EMPTY_TRACE_OPTIONS = Object.freeze({ ignoreActorIds: EMPTY_IGNORE_IDS });
 /** Shared COW ownership WeakSet matching compiled script modules (`cow-helpers.ts`). */
@@ -185,7 +191,7 @@ export type ScriptContextConstructor = new (
 /** The members a context holds as its own values, set when it is built. */
 type CallValueKey =
   | "data" | "editorData" | "self" | "deltaSeconds" | "tickIndex" | "debugTrace" | "commandArgs" | "args" | "animFacts" | "eventComponent"
-  | "inputBindings" | "getInputState" | "gamepadConnections" | "btFinish" | "btEvaluate" | "getBlackboard" | "setBlackboard";
+  | "inputBindings" | "gamepadConnections" | "btFinish" | "btEvaluate" | "getBlackboard" | "setBlackboard";
 /** The members that act on a call's state: methods every context of a host shares. */
 type CallMethods = Omit<ScriptContext, HostContextKey | CallValueKey | "random">;
 
@@ -214,6 +220,7 @@ function migrationData(extras: ScriptExtras | undefined, commandArgs: Record<str
 export function createScriptContextClass(host: ScriptContextHost): ScriptContextConstructor {
   const services = host.services;
   const input = services.input;
+  const deviceInput = services.deviceInput;
   /**
    * A host operation awaited for one caller: its graph continues only while the simulation runs and
    * the caller lives. The operation itself is never cancelled.
@@ -534,7 +541,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     get data(): ScriptContext["data"] { return services.data ?? EMPTY_DATA; }
     get editorData(): ScriptContext["editorData"] { return services.editorData ?? UNAVAILABLE_EDITOR_DATA; }
     get inputBindings(): ScriptContext["inputBindings"] { return services.inputBindings; }
-    get getInputState(): ScriptContext["getInputState"] { return services.getInputState; }
     get gamepadConnections(): ScriptContext["gamepadConnections"] { return input?.gamepadConnections ?? NO_GAMEPAD_CONNECTIONS; }
     get animFacts(): ScriptContext["animFacts"] { return this.#extras?.animFacts; }
     get eventComponent(): ScriptContext["eventComponent"] { return this.#extras?.eventComponent ?? null; }
@@ -1189,20 +1195,29 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             deltaSeconds, tickIndex, nestedExtras, nestedCallerOwner, contextOwner, extras,
           );
         },
+        // The input mode gives each side of the game (the Scene's, the Scene Layers') the device or nothing.
+        getInputState(inputType) {
+          return services.getInputState?.(inputType, this.#owner) ?? null;
+        },
         getPressedKeys() {
-          return input?.getPressedKeys?.() ?? [];
+          const keys = input?.getPressedKeys?.() ?? NO_PRESSED_KEYS;
+          return deviceInput ? deviceInput.pressedKeys(this.#owner, keys) : keys;
         },
         isKeyDown(key) {
-          return input?.isKeyDown?.(key) ?? false;
+          const down = input?.isKeyDown?.(key) ?? false;
+          return deviceInput ? deviceInput.keyDown(this.#owner, key, down) : down;
         },
         getCursorPosition() {
-          return input?.getCursorPosition?.() ?? { x: 0, y: 0, pressed: false };
+          const cursor = input?.getCursorPosition?.() ?? IDLE_CURSOR;
+          return deviceInput ? deviceInput.cursor(this.#owner, cursor) : cursor;
         },
         getTouches() {
-          return input?.getTouches?.() ?? [];
+          const touches = input?.getTouches?.() ?? NO_TOUCHES;
+          return deviceInput ? deviceInput.touches(this.#owner, touches) : touches;
         },
         getTouchEvents() {
-          return input?.getTouchEvents?.() ?? [];
+          const events = input?.getTouchEvents?.() ?? NO_TOUCHES;
+          return deviceInput ? deviceInput.touchEvents(this.#owner, events) : events;
         },
         getDeviceMotion() {
           return input?.getDeviceMotion?.() ?? idleDeviceMotion();
@@ -1272,10 +1287,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         projectCursorToScene(channel, options) {
           const contextOwner = this.#owner;
+          if (deviceInput?.receives(contextOwner) === false) return screenProjection(undefined);
           return screenProjection(services.projectCursorToScene?.(channel, options, contextOwner));
         },
         projectTouchToScene(finger, channel, options) {
           const contextOwner = this.#owner;
+          if (deviceInput?.receives(contextOwner) === false) return screenProjection(undefined);
           return screenProjection(services.projectTouchToScene?.(finger, channel, options, contextOwner));
         },
         projectWorldToScreen(worldLocation) {
@@ -1289,11 +1306,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         // The state the tick's input events ran with (`emitInputEventEntry`), for an owner that gets them.
         isInputActionHeld(input) {
           if (!input || services.receivesInput?.(this.#owner) === false) return false;
-          const state = services.getInputState?.(input) ?? null;
+          const state = services.getInputState?.(input, this.#owner) ?? null;
           return state?.valueType === "button" && state.held === true;
         },
         getInputAxisValue(input, valueType) {
-          const state = !input || services.receivesInput?.(this.#owner) === false ? null : services.getInputState?.(input) ?? null;
+          const state = !input || services.receivesInput?.(this.#owner) === false ? null : services.getInputState?.(input, this.#owner) ?? null;
           const type = valueType ?? (state?.valueType === "2d" ? "2d" : "1d");
           const value = state?.valueType === type ? state.value : undefined;
           if (type === "2d") {

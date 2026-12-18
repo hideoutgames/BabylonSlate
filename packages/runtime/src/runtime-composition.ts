@@ -113,6 +113,8 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   /** Set Game Paused's requested state; `GamePauseVoices.sync` applies it to the World before a tick. */
   readonly gamePaused: boolean;
   readonly gamePauseVoices: GamePauseVoices;
+  /** Set Input Mode's request and the mode in effect; `runTick` applies a request at the start of a tick. */
+  readonly inputMode: import("./runtime-input-mode").RuntimeInputMode;
   liveVoiceOwners(): Iterable<[voiceId: string, ownerGuid: string | null]>;
   voicePausedByScript(voiceId: string): boolean;
   /** Get Game Time In Seconds: the dilated frame deltas since the session started, advanced by the tick phases. */

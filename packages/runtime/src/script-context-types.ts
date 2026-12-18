@@ -102,6 +102,10 @@ export interface ScriptContext {
   /** Asset Registry queries over the host's packaged asset catalog. */
   assetRegistry: ScriptAssetRegistry;
   inputBindings?: InputBindingControls;
+  /**
+   * The input state the call's owner reads: the resolver's, or idle while the input mode gives its side no input
+   * (released once on the step a switch takes it away). Input events and Code bindings run from it.
+   */
   getInputState?: (input: InputTypeValue) => InputValueState | null;
   /**
    * Is Input Action Held: whether the Input Action is held this tick, as Event Input Action ran with it (from the
@@ -640,6 +644,13 @@ export interface ScriptContext {
   isGamePaused(): boolean;
   /** Quit Game: ends the session after the current step, as the `quit` console command does. */
   quitGame(): void;
+  /**
+   * Set Input Mode: who takes pointer, key, touch and gamepad input from the next step, by Input Mode enum value
+   * (Scene & Layers, Scene Only, Layers Only); anything else is ignored. Session-wide: a Scene change keeps it.
+   */
+  setInputMode(mode: unknown): void;
+  /** Get Input Mode: the last Set Input Mode's enum value, even before the next step applies it. */
+  getInputMode(): string;
   getPlatform(): DevicePlatform;
   /** Get Palette Color: the swatch's color, opaque white when the value is unset or its swatch was deleted. */
   paletteColor(value: unknown): ScriptColor;
@@ -1095,7 +1106,7 @@ export type HostContextKey =
   | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
   | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getFramesPerSecond" | "formatTime" | "addDaysToDate" | "daysBetweenDates" | "getLocalTimeNow"
-  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
+  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "setInputMode" | "getInputMode" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
   | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
   | "getBlackboardValue" | "hasBlackboardKey" | "setBlackboardValue"

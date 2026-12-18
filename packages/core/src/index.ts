@@ -63,6 +63,8 @@ export * from "./curves";
 export * from "./random-seed";
 export * from "./wall-clock";
 export * from "./game-environment";
+export * from "./input-mode";
+export * from "./held-until-released";
 export * from "./curve-assets";
 export * from "./camera-shake";
 export * from "./code-asset";
@@ -104,6 +106,7 @@ export * from "./device-motion";
 
 export * from "./default-input-assets";
 export * from "./scene-layer-focus";
+export * from "./scene-layer-stacking";
 
 export * from "./sorting";
 export * from "./particle-settings";

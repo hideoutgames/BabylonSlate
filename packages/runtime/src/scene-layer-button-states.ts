@@ -16,6 +16,8 @@ type ButtonState = {
 };
 
 export interface SceneLayerButtonStatesHost {
+  /** False in Scene Only (Set Input Mode): no button takes input, so a press ends without a Click and hover clears. */
+  layersTakeInput(): boolean;
   /** Whether a button's owner may run (admission). */
   canRun(button: ActorComponent): boolean;
   findActor(guid: string): import("@haptic/object-model").Actor | undefined;
@@ -46,6 +48,7 @@ export class SceneLayerButtonStates {
   /** Whether the button takes pointer input now. */
   takesInput(button: ActorComponent): boolean {
     const owner = button.owner;
+    if (!this.host.layersTakeInput()) return false;
     if (!owner || owner.destroyed || button.destroyed || button.getVariable("enabled") === false) return false;
     if (owner.getVariable("visible") === false || button.getVariable("visible") === false) return false;
     return layerActorTakesPointer(owner, (guid) => this.host.findActor(guid)) && layerComponentTakesInput(button);
