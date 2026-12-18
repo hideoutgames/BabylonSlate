@@ -19,7 +19,7 @@ import { createImportedMaterialDocument } from "@haptic/shader-graph";
 import { AUDIO_REVERB_CHUNK_ID, collectAssetDependencyMetadata, createDefaultPluginSettings, ENGINE_BUILT_IN_FONTS, ENGINE_CONTENT_PLUGIN_GUID, createExtensionSettings, normalizeExtensionContributions, type IndexedAsset } from "@haptic/assets";
 import { GAME_MANIFEST_FILE, MISSING_STARTUP_SCENE_MESSAGE, parseGameManifest } from "@haptic/exporter";
 import { readRepoFile } from "@haptic/assets/test-support/engine-content-node";
-import type { ScriptBundleEntry } from "@haptic/bridge";
+import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { assetsFromIndexed, collectAndExportGame, resolveExportPluginGraph } from "./export-game";
 import { syncExtensionNodes } from "./extension-nodes";
 import type { TrustGateFinding } from "./trust-gate";
@@ -342,7 +342,7 @@ describe("collectAndExportGame", () => {
       source: "export default class Door extends Actor {\n  opened = false;\n  override beginPlay() {\n    this.opened = true;\n    this.log(\"door open\");\n  }\n}\n",
     };
     const scene = { ...createDefaultScene(), actors: [createActor("door", "Door", { classId: "Door" })] };
-    const exportDoor = (assertTrustGatedNodesAllowed?: (findings: readonly TrustGateFinding[]) => void, payload: unknown = doorPayload) => collectAndExportGame({
+    const exportDoor = (assertTrustGatedNodesAllowed?: (findings: readonly TrustGateFinding[]) => void, payload: unknown = doorPayload, previewBuild = false) => collectAndExportGame({
       platform: "web",
       startupSceneGuid: "scene-main",
       assets: [
@@ -355,7 +355,7 @@ describe("collectAndExportGame", () => {
       payloadByGuid: (guid) => guid === "code-door" ? payload : null,
       bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : payload)),
       renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
-      previewBuild: false,
+      previewBuild,
       ...(assertTrustGatedNodesAllowed ? { assertTrustGatedNodesAllowed } : {}),
     });
 
@@ -387,6 +387,31 @@ describe("collectAndExportGame", () => {
       } finally {
         runtime.stop();
       }
+    });
+
+    it("stops a runaway loop where the build carries the debugger, as its graphs do, and ships its loops as written in a release", async () => {
+      const spinner = { source: "export default class Door extends Actor {\n  override beginPlay() {\n    while (true) {}\n  }\n}\n" };
+      const preview = await exportDoor(() => {}, spinner, true);
+      if (!isOk(preview)) throw new Error(preview.error);
+      const door = compiledScripts(preview.value).find((script) => script.classId === "Door")!;
+      const { createInProcessRuntime } = await import("@haptic/runtime");
+      const commands: CommandMessage[] = [];
+      // As the player starts a build with the debugger (`loopGuardLoadFields`).
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
+        infiniteLoopDetection: preview.value.manifest.infiniteLoopDetection !== false, loopCount: preview.value.manifest.loopCount });
+      try {
+        await runtime.loadScripts([door]);
+        runtime.start();
+        runtime.spawnScriptedActor({ classId: "Door" });
+        expect(commands.flatMap((command) => command.type === "diagnostic" ? [[command.code, command.assetGuid, command.bodyLine]] : []))
+          .toEqual([["runtime.infinite_loop", "code-door", 3]]);
+      } finally {
+        runtime.stop();
+      }
+      // A release carries no guard (nor runs the loop here: it would never end). The shipped text is the contract.
+      const release = await exportDoor(() => {}, spinner);
+      if (!isOk(release)) throw new Error(release.error);
+      expect(compiledScripts(release.value).find((script) => script.classId === "Door")!.source).not.toContain(".loop()");
     });
 
     it("fails the export on a source error, naming the asset and line", async () => {

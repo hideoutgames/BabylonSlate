@@ -85,7 +85,7 @@ import type { ParticleEffectRequest } from "./runtime-particle-effects";
 import { LatentCallAborted, RuntimeContinuationCancelled } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { tweenOwnerAlive } from "./tween-runtime";
-import { isReadOnlyTweenProperty, propertyTweenReference, tweenStorageValue } from "./tween-targets";
+import { isReadOnlyTweenProperty, propertyTweenReference, tweenStorageValue, unsupportedTweenTargetMessage } from "./tween-targets";
 
 const EMPTY_DATA = new RuntimeDataCatalog();
 const UNAVAILABLE_EDITOR_DATA = createUnavailableEditorDataApi();
@@ -223,6 +223,25 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     await services.waitForSimulation?.(owner);
     if (owner?.destroyed) throw new LatentCallAborted("The caller was destroyed");
     return result;
+  };
+  /** Objects each tween node or Code line already reported as a target it cannot tween, by location and property. */
+  const unsupportedTweenReports = new WeakMap<object, Set<string>>();
+  /**
+   * A property tween got a live object it cannot tween: a warning where the script ran, once per location, object and
+   * property. An empty or destroyed Target never gets here: the null and destroyed access reports cover it.
+   */
+  const reportUnsupportedTweenTarget = (target: unknown, property: string): void => {
+    if (!(target instanceof EngineObject) || target.destroyed) return;
+    const location = services.locateScriptNode?.() ?? null;
+    const key = `${location ? `${location.assetGuid}|${location.graphId}|${location.nodeId}|${location.bodyLine ?? ""}` : ""}|${property}`;
+    let reported = unsupportedTweenReports.get(target);
+    if (!reported) unsupportedTweenReports.set(target, reported = new Set());
+    if (reported.has(key)) return;
+    reported.add(key);
+    const message = unsupportedTweenTargetMessage(target, property);
+    if (services.reportScriptDiagnostic) {
+      services.reportScriptDiagnostic({ severity: "warning", code: "tween.unsupported_target", category: "Script", message, location });
+    } else services.log("warning", "Script", message);
   };
   /** A spawn's actor: at once when its Class was prepared, else once it is, ending the graph if the caller died meanwhile. */
   const spawned = (owner: EngineObject | null, actor: Actor | null | Promise<Actor | null>): Actor | null | Promise<Actor | null> => {
@@ -701,6 +720,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         tweenProperty(target, property, type, a, b, duration, curve, space) {
           const reference = propertyTweenReference(target, property, type, space, services);
+          if (!reference) reportUnsupportedTweenTarget(target, property);
           return this.tweenValue(reference, type, a, b, duration, curve);
         },
         setVariable(name, value) {

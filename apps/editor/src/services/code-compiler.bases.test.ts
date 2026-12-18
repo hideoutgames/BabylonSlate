@@ -242,3 +242,36 @@ describe("every Parent New Asset offers a Code asset", () => {
     if (spec.results) expect(results).toEqual(spec.results);
   });
 });
+
+describe("an Editor Utility Object with a Code parent", () => {
+  it("starts once, as the listed class: its unlisted Code parent runs only through super", async () => {
+    const docs = [
+      { name: "ToolBase", parent: "EditorUtilityObject", source: `export default class ToolBase extends EditorUtilityObject {
+  override editorStartup() { this.log("base startup on", this.self?.classId); }
+  override editorShutdown() { this.log("base shutdown"); }
+}` },
+      { name: "Tool", parent: "ToolBase", source: `export default class Tool extends ToolBase {
+  override editorStartup() { super.editorStartup(); this.log("tool startup"); }
+}` },
+    ];
+    const tools = await loadCodeTools();
+    const parents = new Map(docs.map((doc) => [doc.name, doc.parent]));
+    const { bundles, diagnostics } = compileCodeDocumentsWith(tools, docs.map((doc) => ({
+      path: `assets/${doc.name}.code.hasset`, parentClassId: doc.parent, content: { source: doc.source },
+    })), { parentOf: (id) => parents.get(id) ?? null, codeClassIds: new Set(parents.keys()) });
+    expect(diagnostics).toEqual([]);
+    // As the editor's utility host loads them: the listed class and its Code parent, one class registry for both.
+    const classes = new ClassRegistry();
+    const logs: string[] = [];
+    const host = new ScriptHost({
+      classRegistry: classes,
+      log: (_severity, category, message) => { if (category === "Code") logs.push(message); },
+      print: () => {}, destroyActor: () => {}, executeConsoleCommand: () => ({ success: true, output: "" }),
+      delay: async () => {}, reportError: (error) => { logs.push(`error ${String(error)}`); },
+    });
+    await host.replaceScripts(bundles);
+    const objects = createEditorUtilityObjects(classes, bundles, ["Tool"]);
+    for (const event of EDITOR_UTILITY_EVENTS_IN_ORDER) fireEditorUtilityEvent(host, objects, event);
+    expect(logs).toEqual(["base startup on Tool", "tool startup", "base shutdown"]);
+  });
+});

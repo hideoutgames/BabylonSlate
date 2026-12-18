@@ -410,6 +410,24 @@ function superCallNodes(body: Node | null | undefined): Node[] {
   return found;
 }
 
+/** Every `import(…)` and `import.meta` in `program`, in source order. */
+function importExpressions(program: Node): Node[] {
+  const found: Node[] = [];
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const item of node) visit(item); return; }
+    const current = node as Node;
+    if (typeof current.type !== "string") return;
+    if (current.type === "ImportExpression" || (current.type === "MetaProperty" && (current.meta as Node).name === "import")) found.push(current);
+    for (const [key, value] of Object.entries(current)) {
+      if (key === "loc" || key === "start" || key === "end" || key === "type") continue;
+      visit(value);
+    }
+  };
+  visit(program.body);
+  return found;
+}
+
 function memberName(key: Node): { name: string; private: boolean } | null {
   if (key.type === "PrivateIdentifier") return { name: `#${String(key.name)}`, private: true };
   if (key.type === "Identifier") return { name: String(key.name), private: String(key.name).startsWith("_") };
@@ -468,6 +486,12 @@ export function analyzeCodeSource(
     } else if (statement.type === "ExportNamedDeclaration" || statement.type === "ExportAllDeclaration") {
       report("code.named_export", "Only the default class is exported; remove export from this declaration.", statement);
     }
+  }
+  // Nor at run time: `import(…)` and `import.meta` anywhere in the source.
+  for (const node of importExpressions(program)) {
+    report("code.import", node.type === "ImportExpression"
+      ? "A Code asset cannot load modules with import(): everything it uses is in its own source or reached through this.ctx."
+      : "import.meta does not exist in a Code asset: it is not loaded as a module.", node);
   }
   if (!declaration || !exportNode) {
     if (!diagnostics.some((entry) => entry.code === "code.default_export")) {
