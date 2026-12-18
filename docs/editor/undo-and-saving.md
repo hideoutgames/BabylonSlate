@@ -42,7 +42,7 @@ Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It save
 
 If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** or auto-save writes it.
 
-The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, **1 Unsaved Asset**, **Unsaved Project Changes**, **Unrecovered Edits** or **Auto-Saving…**. A dot in front of it means something is unsaved or unrecovered. An asterisk marks unsaved documents in the **Open Documents** menu.
+The status bar shows the state: **All Changes Saved**, **2 Unsaved Documents**, **1 Unsaved Asset**, **Unsaved Project Changes**, **Unrecovered Edits** or **Auto-Saving…**. A dot in front of it means something is unsaved or unrecovered. With [Source Control](../projects/source-control.md) in Integrated mode, a short **Saved** stands for **All Changes Saved**. An asterisk marks unsaved documents in the **Open Documents** menu.
 
 ## New assets are unsaved until you save
 
@@ -85,7 +85,7 @@ While a Simulation runs, or while Play is stopped at a breakpoint or error ([Sto
 
 Haptic records your edits as you work. If the app closes before you save, you can get them back:
 
-- On the Homepage, **Recover Previous Session?** offers **Recover** and **Dismiss**.
+- In the Project Browser, **Recover Previous Session?** offers **Recover** and **Dismiss**.
 - In the editor, **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
 
 Recovered edits are replayed onto your saved files. If a document changed after the project opened (for example, you edited it before choosing), **Replace Changes Since Opening?** lists it: **Recover Edits** replaces those changes with the recovered edits, and **Cancel** goes back to the choice. A document saved since the project opened can't be recovered, and its edits from the last session are discarded. Edits to a document whose file was deleted since, for example by a pull or another app, can't be recovered either: **Recover Edits** discards them, and you are not asked about them again.

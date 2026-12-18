@@ -28,13 +28,13 @@ Add nodes with **Add Node**, wire them from **Start**, and select a node to set 
 | --- | --- |
 | **Start** | Where the conversation begins. |
 | **Say** | Shows a line, its **Text**, from its **Speaker**, and waits for **Advance**. The node shows the speaker and the line. |
-| **Choice** | Offers its **Choices** with an optional **Prompt**, and waits for **Choose Option**. Each choice is an exec output named by its text, exactly as you wrote it; names past 32 characters are cut short on the node. **Add Choice** in the **Inspector** adds one. |
+| **Choice** | Offers its **Choices** with an optional **Prompt**, and waits for **Choose Option**. Each choice is an exec output named by its text, exactly as you wrote it; names past 32 characters are cut short on the node. **Add Choice** in the **Inspector** adds one; a Choice has 1 to 8. |
 | **Trigger Event** | Fires the player's **On Event** with an **Event Name** and a **Payload**, and continues at once. With **Wait** on, it waits for **Advance** first. |
 | **Set Flag** | Remembers **Value** under the name **Flag**. |
 | **Branch On Flag** | Continues from **True** when the flag is set, else from **False**. |
 | **End** | Ends the conversation. |
 
-**Text** on Say, and **Event Name** on Trigger Event, are required: **Compiler Results** lists an empty one as an error, and Play stops until you fill it in. A conversation also ends at an exec output with no wire.
+**Text** on Say, **Flag** on Set Flag and Branch On Flag, and **Event Name** on Trigger Event are required: **Compiler Results** lists an empty one as an error, and Play stops until you fill it in. A conversation also ends at an exec output with no wire.
 
 ## Play it from a Class
 

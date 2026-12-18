@@ -40,7 +40,7 @@ The **Inspector** shows the modules in stages. Modules with a switch keep their 
 | --- | --- |
 | Emitter | **Emitter**: Material, Capacity (16 to 4096, default 256), Loop (Infinite or Once), Duration, Pre Warm |
 | Spawn | **Spawn Rate**, **Bursts** (up to 8 entries with Time, Count, Cycles and Interval) |
-| Shape | **Shape**: Point, Box, Sphere, Hemisphere, Cylinder or Cone, with Radial or Directed direction |
+| Shape | **Shape**: Point, Box, Sphere, Hemisphere, Cylinder or Cone, with Radial or Directed direction; Directed launches each particle in a random direction between **Direction Min** and **Direction Max**, picked separately for each axis |
 | Initialize | **Initialize Particle** (Lifetime, Speed, Size, Color), **Scale**, **Rotation** |
 | Over Life | **Speed Over Life**, **Speed Limit**, **Drag** |
 | Forces | **Gravity** (default 0, −981, 0 cm/s²) |

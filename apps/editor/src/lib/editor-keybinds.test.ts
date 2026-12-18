@@ -68,4 +68,10 @@ describe("keybindConflicts", () => {
     expect(keybindConflicts(bindings, "tilemapPaint.brush", "E")).toEqual(["tilemapPaint.eraser"]);
     expect(keybindConflicts(bindings, "edit.rename", "S")).toEqual(["tilemapPaint.select"]);
   });
+
+  it("lets Code Editor commands share keys with Help, which never acts with focus in a code editor", () => {
+    const bindings = resolveKeybinds();
+    expect(keybindConflicts(bindings, "code.complete", "F1")).toEqual([]);
+    expect(keybindConflicts(bindings, "help.openDocumentationForSelection", "Ctrl+Space")).toEqual([]);
+  });
 });

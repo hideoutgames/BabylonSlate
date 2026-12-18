@@ -1,10 +1,10 @@
 # Your First Project
 
-Create, open, save and close projects from the Homepage, the screen Haptic shows when no project is open.
+Create, open, save and close projects from the Project Browser, the screen Haptic shows when no project is open.
 
 ## Create a project
 
-1. On the Homepage, choose **New Project**.
+1. In the Project Browser, choose **New Project**.
 2. In the **New Project** dialog, pick a starter or an installed template.
 3. Enter a **Name**. If you leave it empty, Haptic uses the suggested name shown in the field.
 4. In the iPad, iPhone, Android and desktop apps, choose **Hosting**: **Local** keeps the project on this device; **Remote** also creates a new repository for it on GitHub or GitLab and syncs it there ([Create a Remote project](../projects/source-control.md#create-a-remote-project)). Haptic remembers your last choice on this device.
@@ -12,7 +12,7 @@ Create, open, save and close projects from the Homepage, the screen Haptic shows
 6. Optionally open **Options** to change where the project is stored and its resolution.
 7. Choose **Create**. The editor opens with the **Content Browser**.
 
-You can also start from a template directly: choose one under **Templates** in the Homepage sidebar to go straight to step 3. When you have no projects yet, the Homepage shows **Start Your First Project** with **Basic 3D**, **Basic 2D** and **Blank**, which do the same.
+You can also start from a template directly: choose one under **Templates** in the Project Browser sidebar to go straight to step 3. When you have no projects yet, the Project Browser shows **Start Your First Project** with **Basic 3D**, **Basic 2D** and **Blank**, which do the same.
 
 While Haptic creates and opens the project, the loading screen names the step it is on: **Creating Project…** with the percent of the work done so far (for example **Creating Project… 40%**), **Opening Project…**, then **Preparing Editor…**. A Remote project adds **Initializing Source Control…** while Haptic creates its repository and pushes it. Opening a project shows **Opening Project…** and **Preparing Editor…**.
 
@@ -58,7 +58,7 @@ To work with several projects at once, choose **Select** beside **Sort** and **V
 ## Save and close
 
 - Choose **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>) to save every changed document, new assets and the project settings. A new asset is unsaved until then. Haptic also auto-saves everything, new assets included, every 2 minutes. See [Undo and Saving](../editor/undo-and-saving.md).
-- To close the project, choose **Settings > Project Browser** in the toolbar. Haptic returns to the Homepage.
+- To close the project, choose **Settings > Project Browser** in the toolbar. Haptic returns to the Project Browser.
 
 If anything is unsaved, **Unsaved Documents** lists it. Choose **Save All**, **Discard** or **Cancel**.
 

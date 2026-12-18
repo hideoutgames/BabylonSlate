@@ -406,6 +406,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
   ...category("assets", [
     ["import", "Import", [
       ["Model Import Default Scale", "setting-model-import-scale"],
+      ["Generate MSDF Atlas For Fonts", "setting-font-import-msdf"],
       ["HDR Import Face Size", "setting-hdr-import-face-size"],
     ]],
     ["editorTextures", "Editor Textures", [

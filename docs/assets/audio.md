@@ -22,6 +22,7 @@ Double-tap the asset to open it. The window has **Preview**, **Inspector** and *
 
 | Setting | Description |
 | --- | --- |
+| Playback Mode | **Decoded** holds the whole sound decoded in memory, ready to play at once. **Streamed** reads the file as it plays, which saves memory on music and long ambience. An import picks Streamed for sounds of about 30 seconds or more, judged by file size, and Decoded otherwise. |
 | Volume | Level from 0 to 1. Default 1. |
 | Loop | Repeats the sound until it is stopped. Off by default. |
 | Randomize Pitch | Picks a pitch between **Pitch Min** and **Pitch Max** each time the sound plays. |

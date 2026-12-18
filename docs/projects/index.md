@@ -8,11 +8,14 @@ A Haptic project is an ordinary folder that holds your game's settings and asset
 | --- | --- |
 | `project.json` | The project's name and Project Settings. |
 | `assets/` | Every asset, one `.hasset` file each, in the same folders the Content Browser shows. |
+| `assets/.blobs/` | The large binary data assets hold, such as imported images, sounds and model data, stored once per content and named by it. Haptic writes and removes these files itself; do not edit them. |
 | `plugins/` | The project's [plugins](plugins.md). |
 | `extensions/` | The project's [extensions](extensions.md). |
 | `layout.json` | Your editor layout: open tabs, window arrangement and where each viewport's camera was. Written when you create the project and updated as you save. It belongs to you alone: when Haptic creates a repository for the project ([Source Control](source-control.md)), the `.gitignore` it writes leaves `layout.json` out of commits. |
 | `haptic.d.ts` | Types for code editors such as VS Code, written each time the project opens and when its Code assets change. Do not edit it. See [Edit in an external editor](../scripting/code.md#edit-in-an-external-editor). |
 | `tsconfig.json` | Settings for code editors, written when the project opens only if the folder has none, so your own is never changed. |
+| `cover.png`, `cover.jpg` or `cover.webp` | The picture shown on the project's card, when you give it one. |
+| `.gitignore`, `.gitattributes` | Git settings, written when you publish the project to a repository ([Source Control](source-control.md)): `.gitattributes` stores `assets/.blobs/` through Git Large File Storage, and `.gitignore` leaves out `layout.json` and temporary files. |
 
 Haptic names the folder after the project when you create it. Create, rename and move assets in the Content Browser rather than in a file manager; it keeps references, open documents and [locks](source-control.md) up to date.
 
@@ -57,8 +60,8 @@ A message then says what happened, such as **Project backup saved.** or, after a
 
 | Platform | How |
 | --- | --- |
-| Web | On the Homepage, choose **Open > Import ZIP** (up to 50 MB) or **Open > Import Folder** (up to 200 MB). Haptic copies the project into browser storage. If a project with that name exists, the copy gets a number. |
-| iPad, iPhone, Android and desktop | Unzip the backup, then choose **Open** on the Homepage and pick the folder. |
+| Web | In the Project Browser, choose **Open > Import ZIP** (up to 50 MB) or **Open > Import Folder** (up to 200 MB). Haptic copies the project into browser storage. If a project with that name exists, the copy gets a number. |
+| iPad, iPhone, Android and desktop | Unzip the backup, then choose **Open** in the Project Browser and pick the folder. |
 
 You can also turn a backup into a template: choose **Add Template** in the template list and pick the ZIP (up to 50 MB). New projects can then start from it.
 
