@@ -835,7 +835,7 @@ describe("componentPropertyRows", () => {
       id: "nav",
       classId: "NavMeshComponent",
       properties: {
-        cellSize: 0.2,
+        cellSize: 25,
         tiled: false,
         supportDynamicObstacles: false,
         autoBakeOnSave: false,
@@ -843,7 +843,7 @@ describe("componentPropertyRows", () => {
     });
     expect(navMesh.rows.find((row) => row.id.endsWith("-cellSize"))).toMatchObject({
       kind: "number",
-      value: 0.2,
+      value: 25,
     });
     expect(navMesh.rows.find((row) => row.id.endsWith("-tiled"))).toMatchObject({
       kind: "enum",
@@ -864,6 +864,26 @@ describe("componentPropertyRows", () => {
     expect(
       navMesh.rows.find((row) => row.id.endsWith("-bakeBoundsMax")),
     ).toMatchObject({ kind: "vector3" });
+    // Walkable limits are centimetres; a fitting value shows no status.
+    for (const [key, value] of [["walkableHeight", 200], ["walkableClimb", 40], ["walkableRadius", 50]] as const) {
+      const row = navMesh.rows.find((entry) => entry.id.endsWith(`-${key}`));
+      expect(row).toMatchObject({ kind: "number", value });
+      expect(row?.status).toBeUndefined();
+    }
+    const cramped = rowsFor({
+      id: "nav-cramped",
+      classId: "NavMeshComponent",
+      properties: { cellSize: 20, cellHeight: 20, walkableHeight: 50, walkableClimb: 15, walkableRadius: 10 },
+    });
+    expect(cramped.rows.find((row) => row.id.endsWith("-walkableHeight"))?.status).toBe(
+      "Under 3 Cell Heights, so it bakes as 60.",
+    );
+    expect(cramped.rows.find((row) => row.id.endsWith("-walkableClimb"))?.status).toBe(
+      "Under one Cell Height, so it bakes as 0.",
+    );
+    expect(cramped.rows.find((row) => row.id.endsWith("-walkableRadius"))?.status).toBe(
+      "Under one Cell Size, so it bakes as 20.",
+    );
 
     const agent = rowsFor({
       id: "agent",

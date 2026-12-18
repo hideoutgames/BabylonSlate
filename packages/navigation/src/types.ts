@@ -85,11 +85,12 @@ export type NavigationBackend = {
 };
 
 /**
- * Recast generator settings in Recast's own units (engineplan §14.2): cell
- * size / height in world units and the slope in degrees; walkable height and
- * climb in cell heights; walkable radius, max edge length and simplification
- * error in cells; region areas as a side length in cells; detail sample
- * distance in cells and its max error in cell heights.
+ * NavMesh bake settings. Cell size / height and the walkable height, climb and
+ * radius are world units (centimetres) and the slope is in degrees; the bake
+ * converts the walkable limits to cells (`navMeshRecastConfig`). The rest stay
+ * in Recast's own units, so they scale with the cells: max edge length and
+ * simplification error in cells, region areas as a side length in cells,
+ * detail sample distance in cells and its max error in cell heights.
  */
 export type NavMeshSettings = {
   cellSize: number;
@@ -130,9 +131,9 @@ export const DEFAULT_NAV_MESH_SETTINGS: NavMeshSettings = {
   cellSize: 0.2 * NAV_UNITS_PER_METRE,
   cellHeight: 0.2 * NAV_UNITS_PER_METRE,
   walkableSlopeAngle: 60,
-  walkableHeight: 2,
-  walkableClimb: 2,
-  walkableRadius: 0.5,
+  walkableHeight: 2 * NAV_UNITS_PER_METRE,
+  walkableClimb: 0.4 * NAV_UNITS_PER_METRE,
+  walkableRadius: 0.5 * NAV_UNITS_PER_METRE,
   maxEdgeLen: 12,
   maxSimplificationError: 1.3,
   minRegionArea: 8,
