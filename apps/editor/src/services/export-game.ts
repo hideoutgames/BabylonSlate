@@ -422,6 +422,8 @@ export async function collectAndExportGame(
   const graphDocs: Array<{
     guid: string;
     path: string;
+    /** The Class's display name, which messages name it by. */
+    name: string;
     content: SerializedGraph;
     parentClassId?: string | null;
   }> = [];
@@ -460,6 +462,7 @@ export async function collectAndExportGame(
           guid,
           // The class id comes from the file path, as in Play and the runtime catalog.
           path: asset.path ?? asset.name,
+          name: asset.name,
           content: graph,
           parentClassId: asset.parentClass,
         });
@@ -752,7 +755,7 @@ export async function collectAndExportGame(
     try {
       scripts.push(
         ...compileGraphDocuments([
-          ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: classDisplayNameForGraphPath(document.path), path: document.guid })),
+          ...graphDocs.map(document => ({ ...document, classId: classIdForGraphPath(document.path), className: document.name.trim() || classDisplayNameForGraphPath(document.path), path: document.guid })),
           ...embeddedDocs.map(document => ({ ...document, path: document.guid })),
         ], compileOptions),
         // Exported Animation Graph scripts are keyed by guid, as the pack is.

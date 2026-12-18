@@ -1,3 +1,4 @@
+import { safeAssetFileStem } from "@haptic/core";
 import {
   animationAssetGuids,
   newAssetGuid,
@@ -56,10 +57,6 @@ function joinRelative(folder: string, fileName: string): string {
   return trimmed ? `${trimmed}/${fileName}` : fileName;
 }
 
-function sanitizeFileName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9_.-]+/g, "_");
-}
-
 export async function writeRetargetedAnimations(options: {
   sources: ReadonlyArray<{
     guid: string;
@@ -87,9 +84,9 @@ export async function writeRetargetedAnimations(options: {
 }): Promise<{ created: number; skipped: string[] }> {
   const skipped: string[] = [];
   const names = [...options.existingNames];
-  // Distinct names can sanitize to one file name (`Walk!` and `Walk?`), and
+  // Distinct names can give one file name by the file-name rule (`Walk!` and `Walk?`), and
   // asset paths compare without case, so each new file stem is reserved too.
-  const fileStem = (name: string) => sanitizeFileName(name).toLowerCase();
+  const fileStem = (name: string) => safeAssetFileStem(name).toLowerCase();
   const usedStems = new Set(names.map(fileStem));
   let created = 0;
   const targetBytes = await options.readModelBytes(options.targetModelGuid);
@@ -141,7 +138,7 @@ export async function writeRetargetedAnimations(options: {
     });
     await options.createAsset(
       options.rootId,
-      joinRelative(options.folderRelative, `${sanitizeFileName(name)}.hasset`),
+      joinRelative(options.folderRelative, `${safeAssetFileStem(name)}.hasset`),
       retargetedAnimationImport({
         name,
         guid: newAssetGuid(),

@@ -411,8 +411,8 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       // An async Code method: the Call goes on once it settles (half a second later), its Return Value the new speed.
       gNode("boost", "functions.call", 960, 0, {
         memberId: "code:boost", functionName: "Boost", classId: FEATURE_TEST_CODE_CLASSES.spinner, implicitSelf: false,
-        pins: [{ name: "Factor", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
-        "default:Factor": 2,
+        pins: [{ id: "code:boost:factor", name: "Factor", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
+        "default:code:boost:factor": 2,
       }),
       gNode("described", "actor.spawn", 1200, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.described, "default:transform": transform(describedAt) }),
       gNode("wave", "actor.spawn", 1440, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.wave, "default:transform": transform(waveAt) }),
@@ -435,8 +435,8 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       gNode("reach", "actor.spawn", 2640, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.reach, "default:transform": transform(reachAt) }),
       gNode("remember", "functions.call", 2880, 0, {
         memberId: "code:remember", functionName: "Remember", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false,
-        pins: [{ name: "Value", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
-        "default:Value": 5,
+        pins: [{ id: "code:remember:value", name: "Value", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
+        "default:code:remember:value": 5,
       }),
       gNode("history", "variables.get", 2880, 240, { variableName: "History", variableId: "code:history", typeId: "float", container: "array", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false }),
       gNode("history-length", "array.length", 3120, 240),

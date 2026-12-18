@@ -23,6 +23,8 @@ export {
 } from "@haptic/scripting";
 
 export type MemberPinRow = {
+  /** The row's id (`GraphClassMemberPin.id`): its pins' id. */
+  id?: string;
   name?: string;
   typeId?: string;
   typeClassId?: string;
@@ -134,6 +136,18 @@ export function memberArgPinId(
   return fixedIds.has(name) ? `${name}__arg` : name;
 }
 
+/**
+ * Pin id for a signature row: its id, so a renamed row keeps its wires and typed values; a row without one (an
+ * engine-owned signature) its name. The name stays the display name and the argument key.
+ */
+export function memberRowPinId(
+  row: Pick<MemberPinRow, "id" | "name">,
+  fixedIds: ReadonlySet<string>,
+): string {
+  const id = typeof row.id === "string" && row.id ? row.id : row.name ?? "";
+  return memberArgPinId(id, fixedIds);
+}
+
 export function dataMemberPins(
   properties: Record<string, unknown>,
   direction: "in" | "out",
@@ -147,7 +161,7 @@ export function dataMemberPins(
     return [
       {
         ...pin(
-          memberArgPinId(row.name, fixedIds),
+          memberRowPinId(row, fixedIds),
           row.name,
           direction,
           pinTypeForVariable(row),

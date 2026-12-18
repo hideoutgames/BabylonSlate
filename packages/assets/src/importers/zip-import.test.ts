@@ -205,7 +205,9 @@ describe("expandImportZip", () => {
 describe("zipImportFolderName", () => {
   it("names the folder after the ZIP, as a name the Content Browser accepts", () => {
     expect(zipImportFolderName("Props.zip")).toBe("Props");
-    expect(zipImportFolderName("Kenney Pack.ZIP")).toBe("Kenney Pack");
+    // Folders are named by the file-name rule.
+    expect(zipImportFolderName("Kenney Pack.ZIP")).toBe("Kenney_Pack");
+    expect(zipImportFolderName("Café 日本.zip")).toBe("Cafe_日本");
     expect(zipImportFolderName("a:b.zip")).toBe("a_b");
     expect(zipImportFolderName(".zip")).toBe("Imported");
   });

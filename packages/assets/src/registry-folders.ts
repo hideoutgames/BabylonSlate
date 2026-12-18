@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
+import { CODE_ASSET_TYPE, foldNameCase, SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
 import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import type { BlobStore } from "./blob-store";
@@ -101,6 +101,11 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
   if (fromPath === toPath) return;
   if (isWithinFolder(toPath, fromPath)) {
     throw new Error("Cannot move a folder into itself");
+  }
+  // Folder names keep their case as typed, but two that differ only by case are one folder on macOS, Windows and iOS.
+  const folded = foldNameCase(toPath);
+  if (folded !== foldNameCase(fromPath) && [...host.knownFolders].some((folder) => foldNameCase(folder) === folded)) {
+    throw new Error(`Folder already exists: ${toPath}`);
   }
 
   const assets = [...host.byGuid.values()].filter(

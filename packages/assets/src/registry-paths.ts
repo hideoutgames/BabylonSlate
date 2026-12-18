@@ -1,6 +1,5 @@
 import type { ContentRoot } from "./content-root";
 import type { FolderNode, IndexedAsset } from "./registry-types";
-import { assetFileSuffix } from "./unique-names";
 
 /**
  * The folder tree of `root`: its known folders and the folders holding
@@ -78,10 +77,6 @@ export function isWithinFolder(path: string, folder: string): boolean {
   return path === folder || path.startsWith(`${folder}/`);
 }
 
-export function sanitizeFileName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9_.-]+/g, "_");
-}
-
 /** Validate a single visible Content Browser name without changing Unicode. */
 export function contentEntryNameError(name: string): string | null {
   const trimmed = name.trim();
@@ -92,13 +87,4 @@ export function contentEntryNameError(name: string): string | null {
   }
   if (trimmed.endsWith(".")) return "Names cannot end with a period.";
   return null;
-}
-
-/** Rename the display stem while retaining the asset's complete container suffix. */
-export function renamedAssetPath(currentPath: string, newName: string): string {
-  const error = contentEntryNameError(newName);
-  if (error) throw new Error(error);
-  const dir = currentPath.includes("/") ? currentPath.slice(0, currentPath.lastIndexOf("/") + 1) : "";
-  const suffix = assetFileSuffix(currentPath);
-  return `${dir}${newName.trim()}${suffix}`;
 }

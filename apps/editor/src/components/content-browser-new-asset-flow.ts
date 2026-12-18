@@ -17,10 +17,7 @@ import type { useDocumentActions } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
 import {
   ASSETS_ROOT,
-  classIdConflict,
   isNewAssetNameTaken,
-  joinAssetFolderPath,
-  newAssetFileName,
   openSceneViewportMode,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
@@ -28,7 +25,6 @@ import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-
 import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { createExtensionAsset, createProjectAsset, isNewClassParentAllowed } from "../lib/create-project-asset";
-import { isCodeClassName } from "../lib/code-source";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
@@ -54,7 +50,6 @@ export interface ContentBrowserNewAssetFlowDeps extends Pick<
   allAssets: IndexedAsset[];
   referenceAssets: IndexedAsset[];
   openDocuments: OpenDocument[];
-  existingAssetPaths: string[];
   browserRoots: ContentBrowserRoot[];
   folderTrees: FolderNode[];
   isReadOnlyFolder: (path: string) => boolean;
@@ -88,7 +83,6 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     allAssets,
     referenceAssets,
     openDocuments,
-    existingAssetPaths,
     browserRoots,
     folderTrees,
     isReadOnlyFolder,
@@ -130,18 +124,11 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     : { structures: [], enums: [], dataDefinitions: [] }, [newAssetOpen, newAssetType, allAssets, openDocuments]);
   const newAssetTakenError = useMemo(() => {
     if (!newAssetOpen) return null;
-    if (isNewAssetNameTaken(existingAssetPaths, newAssetFolder, newExtensionType?.type ?? newAssetType, newAssetName)) {
-      return "An asset with this name already exists in the folder.";
-    }
-    if (newExtensionType) return null;
-    if (newAssetType === "Code" && newAssetName.trim() && !isCodeClassName(newAssetName.trim())) {
-      return "A Class Name starts with a letter or _ and holds only letters, digits and _.";
-    }
-    const fileName = isClassAssetType(newAssetType) ? newAssetFileName(newAssetType, newAssetName) : "";
-    return fileName
-      ? classIdConflict(referenceAssets, joinAssetFolderPath(newAssetFolder, fileName))
+    // Only the shown name can be taken: a colliding file name or class id is numbered by the file-name rule.
+    return isNewAssetNameTaken(allAssets, newAssetFolder, newExtensionType?.type ?? newAssetType, newAssetName)
+      ? "An asset with this name already exists in the folder."
       : null;
-  }, [existingAssetPaths, newAssetFolder, newAssetName, newAssetOpen, newAssetType, newExtensionType, referenceAssets]);
+  }, [allAssets, newAssetFolder, newAssetName, newAssetOpen, newAssetType, newExtensionType]);
 
   const openNewAssetMenu = useCallback((anchor: { x: number; y: number } | null = null) => {
     if (busy || !selectedRootWritable) return;
