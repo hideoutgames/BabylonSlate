@@ -21,6 +21,7 @@ import {
   type SaveGameDefinition,
   type ScriptBodyTransform,
   type SerializedGraph,
+  humanizePropertyLabel,
 } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import {
@@ -38,9 +39,13 @@ import {
   type LogicGraph,
   type TypeSchemas,
   diagnostic,
+  enumValueSlotOfPinType,
   isLatentFunctionKey,
+  missingEnumMemberIn,
+  pinDefaultPropertyKey,
   readPinDefault,
 } from "@haptic/scripting";
+import { danglingEnumValueMessage } from "../lib/enum-member-messages";
 import {
   TICKABLE_OBJECT_INTERFACE_GUID,
   engineEventTypeClassIds,
@@ -307,6 +312,54 @@ function globalEventDiagnostics(
         nodeId: node.id,
       }));
     }
+  }
+  return out;
+}
+
+/**
+ * Stored Enum values (member ids) naming a member their Enum no longer has: a Make Enum value, an input's default, a
+ * variable's or a function input's default. The value is kept and the game reads the Enum's first member; a warning
+ * names the Enum by its display name (`enum.missing_member`).
+ */
+function enumMemberDiagnostics(
+  content: SerializedGraph,
+  graphs: readonly LogicGraph[],
+  options: ValidateSerializedGraphOptions,
+): Diagnostic[] {
+  const enums = options.enums;
+  if (!enums) return [];
+  const schemas = { enums, structs: options.structs ?? {} };
+  const out: Diagnostic[] = [];
+  const report = (missing: { enumGuid: string } | null, where: string, graphId: string, nodeId?: string) => {
+    if (!missing) return;
+    out.push(diagnostic({
+      severity: "warning",
+      code: "enum.missing_member",
+      message: `${where}: ${danglingEnumValueMessage(enums[missing.enumGuid]?.name)}; the game uses the first member`,
+      assetGuid: options.assetGuid,
+      graphId,
+      ...(nodeId ? { nodeId } : {}),
+    }));
+  };
+  for (const graph of graphs) {
+    for (const node of graph.nodes) {
+      const title = typeof node.properties.title === "string" && node.properties.title ? node.properties.title : node.typeId;
+      if (node.typeId === "enum.make" && typeof node.properties.enumGuid === "string") {
+        report(missingEnumMemberIn({ typeId: "enum", typeClassId: node.properties.enumGuid }, node.properties.value, schemas), title, graph.id, node.id);
+        continue;
+      }
+      for (const pin of node.pins) {
+        if (pin.direction !== "in" || pin.kind !== "data") continue;
+        const slot = enumValueSlotOfPinType(pin.type);
+        if (!slot) continue;
+        const missing = missingEnumMemberIn(slot, node.properties[pinDefaultPropertyKey(pin.id)], schemas)
+          ?? missingEnumMemberIn(slot, pin.defaultValue, schemas);
+        if (missing) { report(missing, `${title} ${humanizePropertyLabel(pin.name)}`, graph.id, node.id); break; }
+      }
+    }
+  }
+  for (const member of content.members ?? []) {
+    if (member.kind === "variable") report(missingEnumMemberIn(member, member.defaultValue, schemas), member.name, member.functionId ?? options.graphId);
   }
   return out;
 }
@@ -694,6 +747,7 @@ export function validateSerializedGraph(
     dataAssets: options.dataAssets,
     inputAssets: options.inputAssets,
     enums: options.enums,
+    storedEnumValues: true,
     structs: options.structs,
     dataDefinitions: options.dataDefinitions,
     // A Cast's Result kind follows the project Class hierarchy, as on the canvas.
@@ -738,6 +792,7 @@ export function validateSerializedGraph(
     ...dataGraphDiagnostics(collapsed, options),
     ...globalEventDiagnostics(collapsed, options),
     ...saveFieldDiagnostics(collapsed, options),
+    ...enumMemberDiagnostics(content, graphs, options),
     ...assetRegistryPathDiagnostics(collapsed, options),
     ...paletteColorDiagnostics(content, collapsed, options),
     ...namedSlotDiagnostics(content, options),

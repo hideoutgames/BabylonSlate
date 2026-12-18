@@ -12,6 +12,8 @@
 import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
 import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
+import type { PinType } from "@haptic/scripting";
+import { mapDocumentEnumValues, type StoredValueWalkContext } from "./runtime-document-values";
 
 export type MemberReferenceTarget =
   /** A Class variable; `functionId` marks a function's Local Variable, used only inside that function. */
@@ -29,7 +31,8 @@ export type MemberReferenceTarget =
    */
   | { kind: "componentLookup"; classId: string; deletedClassIds: readonly string[]; remainingClassIds: readonly string[] }
   | { kind: "structField"; structGuid: string; fieldName: string }
-  | { kind: "enumMember"; enumGuid: string; memberName: string }
+  /** An Enum member, by id (`enumMemberId`): stored values, Make Enum and Switch and Select pins name it so. */
+  | { kind: "enumMember"; enumGuid: string; memberId: string }
   | { kind: "interfaceMethod"; interfaceGuid: string; methodId: string }
   /** A Global Event field: its pin on the asset's nodes, wired or (on a Call) holding a value. */
   | { kind: "globalEventField"; globalEventGuid: string; fieldId: string }
@@ -95,6 +98,8 @@ export type MemberReferenceOptions = {
    * typed by it. Structures among the scanned documents use their content instead.
    */
   structFields?: (structGuid: string) => readonly MemberReferenceSlot[] | undefined;
+  /** A Blackboard's keys, for Behaviour Tree values typed by them. Blackboards among the scanned documents use their content. */
+  blackboardKeys?: (blackboardGuid: string) => ReadonlyArray<{ name: string; type?: PinType }> | undefined;
 };
 
 /** Whether a target is only ever referenced from its own asset. */
@@ -283,12 +288,12 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     case "enumMember": {
       if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
       if (node.data.enumGuid !== target.enumGuid) return false;
-      if (node.type === "enum.make") return node.data.value === target.memberName;
+      if (node.type === "enum.make") return node.data.value === target.memberId;
       if (node.type === "enum.switch") {
-        return edgeTouches(ctx.slice, node.id, enumSwitchCasePinId(target.memberName), "source");
+        return edgeTouches(ctx.slice, node.id, enumSwitchCasePinId(target.memberId), "source");
       }
       if (node.type === "enum.select") {
-        const pinId = selectOptionPinId(target.memberName);
+        const pinId = selectOptionPinId(target.memberId);
         return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
       }
       return false;
@@ -372,7 +377,7 @@ function walkValue(
 ): unknown {
   if (value === undefined || value === null) return value;
   if (typeId === "enum") {
-    return target.kind === "enumMember" && typeClassId === target.enumGuid && value === target.memberName ? visit(value) : value;
+    return target.kind === "enumMember" && typeClassId === target.enumGuid && value === target.memberId ? visit(value) : value;
   }
   if (typeId !== "struct" || !typeClassId || !isRecord(value)) return value;
   if (target.kind === "structField" && typeClassId === target.structGuid && Object.hasOwn(value, target.fieldName)) return visit(value);
@@ -415,7 +420,7 @@ function walkSlot(
       if (!isRecord(entry)) return;
       const entryValue = walkValue(slot.typeId, slot.typeClassId, entry.value, target, fieldsOf, visit, seen);
       const keyIsMember = slot.keyTypeId === "enum" && target.kind === "enumMember" &&
-        slot.keyTypeClassId === target.enumGuid && entry.key === target.memberName;
+        slot.keyTypeClassId === target.enumGuid && entry.key === target.memberId;
       const key = keyIsMember
         ? visit(entry.key, keys)
         : walkValue(slot.keyTypeId, slot.keyTypeClassId, entry.key, target, fieldsOf, visit, seen);
@@ -610,13 +615,20 @@ export function countDocumentReferences(
       if (scoped.some((target) => memberMatches(target, member))) found.add(member);
     }
   });
-  const valueTargets = scoped.filter((target): target is ValueTarget => target.kind === "enumMember" || target.kind === "structField");
-  if (valueTargets.length > 0) {
+  const fieldTargets = scoped.filter((target): target is Extract<ValueTarget, { kind: "structField" }> => target.kind === "structField");
+  if (fieldTargets.length > 0) {
     const slotsForClass = (classId: string) =>
       walkAncestry(classId, parentOf).flatMap((id) => options.classVariables?.(id) ?? []);
     forEachStoredValue(doc.content, slotsForClass, (holder, slot, value) => {
-      if (valueTargets.some((target) => slotHolds(slot, value, target, fieldsOf))) found.add(holder);
+      if (fieldTargets.some((target) => slotHolds(slot, value, target, fieldsOf))) found.add(holder);
     });
+  }
+  // Stored Enum values, wherever a document keeps one (the walk Play and Export translate with).
+  const memberTargets = scoped.filter((target): target is Extract<ValueTarget, { kind: "enumMember" }> => target.kind === "enumMember");
+  if (memberTargets.length > 0) {
+    mapDocumentEnumValues(doc.content, storedValueContext(options), (value, enumGuid) =>
+      memberTargets.some((target) => target.enumGuid === enumGuid && target.memberId === value) ? MATCHED : value,
+    (holder) => found.add(holder));
   }
   // Values stored for a Class variable by its member id: placed actors', components' and child Classes' (Class
   // Defaults). Member ids are unique, so no lineage check is needed.
@@ -666,10 +678,14 @@ export function documentsScanOptions(documents: readonly MemberReferenceDocument
     const fields = documentFields(doc.content);
     return fields ? [[doc.assetGuid, fields] as const] : [];
   }));
+  // And Blackboards their keys.
+  const blackboards = new Map(documents.flatMap((doc) => isRecord(doc.content) && Array.isArray(doc.content.keys) && !Array.isArray(doc.content.nodes)
+    ? [[doc.assetGuid, doc.content.keys.filter((key): key is { name: string; type?: PinType } => isRecord(key) && typeof key.name === "string")] as const] : []));
   const scanOptions: MemberReferenceOptions = {
     ...options,
     classVariables: (classId) => declared.get(classId) ?? options.classVariables?.(classId),
     structFields: (guid) => structures.get(guid) ?? options.structFields?.(guid),
+    blackboardKeys: (guid) => blackboards.get(guid) ?? options.blackboardKeys?.(guid),
   };
   return scanOptions;
 }
@@ -686,14 +702,14 @@ export type EnumMemberRewrite = {
 };
 
 /**
- * Sets every stored value that holds an Enum member to `replacement`, in the
- * places `countMemberReferences` counts as values: declared defaults, placed
- * actor, component and tree node properties, Data Tree entries, node pin
- * defaults and Make Enum, at any depth inside Arrays, Maps and Structures.
- * Switch and Select are left: hydration drops the member's pin and wires.
- * A Map key is kept when the Map already has `replacement` as a key, so no
- * entry is lost. Returns the documents that changed (or kept a key, with
- * `includeUnchanged`).
+ * Sets every stored value that holds an Enum member (by id) to `replacement` (the id of the member values fall back
+ * to), in the places `countMemberReferences` counts as values: declared defaults (Class variables, Structure, Data
+ * Definition and Save Game fields, Blackboard keys, function and Timeline event inputs), placed actor and component
+ * values, Actor Switcher spawn defaults, Behaviour Tree node and Set / Compare Blackboard values, Data Tree entries,
+ * Timeline Enum keys and event-track values, node pin defaults and Make Enum, at any depth inside Arrays, Maps and
+ * Structures. A delete runs it; a rename rewrites nothing, since values hold the member's id. Switch and Select are
+ * left: hydration drops the member's pin and wires. A Map key is kept when the Map already has `replacement` as a
+ * key, so no entry is lost. Returns the documents that changed (or kept a key, with `includeUnchanged`).
  */
 export function rewriteEnumMemberValues(
   target: Extract<MemberReferenceTarget, { kind: "enumMember" }>,
@@ -703,13 +719,9 @@ export function rewriteEnumMemberValues(
   { includeUnchanged = false }: { includeUnchanged?: boolean } = {},
 ): EnumMemberRewrite[] {
   const scanOptions = documentsScanOptions(documents, options);
-  const parentOf = options.parentOf ?? (() => null);
   const fieldsOf: FieldsOf = (guid) => scanOptions.structFields?.(guid);
-  const slotsForClass = (classId: string) =>
-    walkAncestry(classId, parentOf).flatMap((id) => scanOptions.classVariables?.(id) ?? []);
   const results: EnumMemberRewrite[] = [];
   for (const doc of documents) {
-    const content = structuredClone(doc.content);
     const changed = new Set<object>();
     let keptMapKeys = 0;
     const visit: ValueVisitor = (_value, mapKeys) => {
@@ -719,12 +731,9 @@ export function rewriteEnumMemberValues(
       }
       return replacement;
     };
-    const rewrite = (holder: object, slot: MemberReferenceSlot, value: unknown, set: (next: unknown) => void) => {
-      const next = walkSlot(slot, value, target, fieldsOf, visit);
-      if (next === value) return;
-      set(next);
-      changed.add(holder);
-    };
+    const content = structuredClone(mapDocumentEnumValues(doc.content, storedValueContext(scanOptions), (value, enumGuid, mapKeys) =>
+      enumGuid === target.enumGuid && value === target.memberId ? visit(value, mapKeys) : value,
+    (holder) => changed.add(holder)));
     forEachGraphSlice(content, (slice) => {
       for (const node of slice.nodes) {
         const pins = pinsOfNode(node, scanOptions);
@@ -732,18 +741,33 @@ export function rewriteEnumMemberValues(
           if (pin.direction === "out") continue;
           const slot = slotOfPinType(pin.id, pin.type);
           const key = `default:${pin.id}`;
-          if (slot) rewrite(node, slot, node.data[key], (next) => { node.data[key] = next; });
+          if (!slot) continue;
+          const next = walkSlot(slot, node.data[key], target, fieldsOf, visit);
+          if (next === node.data[key]) continue;
+          node.data[key] = next;
+          changed.add(node);
         }
-        if (node.type === "enum.make" && node.data.enumGuid === target.enumGuid && node.data.value === target.memberName) {
+        if (node.type === "enum.make" && node.data.enumGuid === target.enumGuid && node.data.value === target.memberId) {
           node.data.value = replacement;
           changed.add(node);
         }
       }
     });
-    forEachStoredValue(content, slotsForClass, rewrite);
     if (changed.size > 0 || (includeUnchanged && keptMapKeys > 0)) {
       results.push({ assetGuid: doc.assetGuid, assetName: doc.assetName, content: changed.size > 0 ? content : doc.content, count: changed.size, keptMapKeys });
     }
   }
   return results;
+}
+
+const MATCHED = Symbol("enum member");
+
+/** The stored-value walk's context (`mapDocumentEnumValues`) over scan options. */
+function storedValueContext(options: MemberReferenceOptions): StoredValueWalkContext {
+  const parentOf = options.parentOf ?? (() => null);
+  return {
+    fieldsOf: (guid) => options.structFields?.(guid),
+    classVariables: (classId) => walkAncestry(classId, parentOf).flatMap((id) => options.classVariables?.(id) ?? []),
+    blackboardKeys: (guid) => options.blackboardKeys?.(guid),
+  };
 }

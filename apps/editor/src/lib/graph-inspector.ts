@@ -1,6 +1,7 @@
 import {
   assetTypeLabel, ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
 } from "@haptic/core";
+import { danglingEnumValueMessage } from "./enum-member-messages";
 import { SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY, spawnActorPreloadsClass } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
 import { inputAssetLabels } from "./input-asset-catalog";
@@ -26,6 +27,8 @@ import {
   BOOL,
   ENGINE_ENUMS,
   ENGINE_STRUCTS,
+  enumMemberId,
+  isEngineEnumGuid,
   FLOAT,
   INT,
   STRING,
@@ -118,35 +121,41 @@ const LOG_SEVERITY_OPTIONS = [
   { value: "error", label: "Error" },
 ] as const;
 
-function memberNamesFromUnknown(members: unknown): string[] | null {
+/** One Enum member a value can name: its id (the stored value, `enumMemberId`) and its name (the label). */
+export type EnumMemberChoice = { id: string; name: string };
+
+/** Each Enum's members a value can name, by Enum guid (`collectEnumMembers`). */
+export type EnumMemberChoices = Readonly<Record<string, readonly EnumMemberChoice[]>>;
+
+function memberChoicesFromUnknown(members: unknown): EnumMemberChoice[] | null {
   if (!Array.isArray(members)) return null;
-  const names: string[] = [];
+  const choices: EnumMemberChoice[] = [];
   for (const row of members) {
     if (typeof row === "object" && row !== null) {
-      const name = (row as { name?: unknown }).name;
-      if (typeof name === "string" && name) names.push(name);
+      const { id, name } = row as { id?: unknown; name?: unknown };
+      if (typeof name === "string" && name) choices.push({ id: enumMemberId({ id: typeof id === "string" ? id : undefined, name }), name });
     }
   }
-  return names;
+  return choices;
 }
 
 /**
- * Member names by enum guid: project Enum assets and open Enum documents, then the engine enums. The enums that
- * accept custom easing curves (Easing Curve, Curve Interpolation, Text 2D Appear Transition) list the project's after
- * their members, as `class:<ClassId>`.
+ * Members by enum guid: project Enum assets and open Enum documents, then the engine enums. The enums that accept
+ * custom easing curves (Easing Curve, Curve Interpolation, Text 2D Appear Transition) list the project's after their
+ * members, as `class:<ClassId>`. Engine members and custom curves have no ids: their name is their id.
  */
-export function collectEnumMemberNames(
+export function collectEnumMembers(
   documents: ReadonlyArray<{ content: unknown }>,
   assets: ReadonlyArray<{
     path?: string;
     header: { guid: string; type: string; name?: string; parentClass?: string | null; payload?: Record<string, unknown> };
   }> = [],
-): Record<string, string[]> {
-  const result: Record<string, string[]> = {};
+): Record<string, EnumMemberChoice[]> {
+  const result: Record<string, EnumMemberChoice[]> = {};
   for (const asset of assets) {
     if (asset.header.type !== "Enum") continue;
-    const names = memberNamesFromUnknown(asset.header.payload?.members);
-    if (names) result[asset.header.guid] = names;
+    const choices = memberChoicesFromUnknown(asset.header.payload?.members);
+    if (choices) result[asset.header.guid] = choices;
   }
   for (const doc of documents) {
     const content = doc.content;
@@ -155,18 +164,39 @@ export function collectEnumMemberNames(
     if (record.kind !== "enum" || typeof record.guid !== "string" || !record.guid) {
       continue;
     }
-    const names = memberNamesFromUnknown(record.members);
-    if (names) result[record.guid] = names;
+    const choices = memberChoicesFromUnknown(record.members);
+    if (choices) result[record.guid] = choices;
   }
   const customCurves = projectCustomEasingCurves(assets);
   for (const entry of ENGINE_ENUMS) {
     if (!result[entry.id]) {
-      result[entry.id] = entry.members.map((member) => member.name);
-      if (enumAcceptsCustomEasingCurves(entry.id)) result[entry.id]!.push(...customCurves);
+      result[entry.id] = entry.members.map((member) => ({ id: member.name, name: member.name }));
+      if (enumAcceptsCustomEasingCurves(entry.id)) result[entry.id]!.push(...customCurves.map((name) => ({ id: name, name })));
     }
   }
   return result;
 }
+
+/**
+ * An Enum value row's options: each member by id, labelled by name; a stored value no member has any more (a deleted
+ * member's id) is kept as a `Missing Member` option, and `missing` carries the message the row shows for it.
+ */
+export function enumValueChoices(
+  enumGuid: string,
+  members: readonly EnumMemberChoice[],
+  current: string,
+  enumName?: string,
+): { options: Array<{ value: string; label: string }>; missing: string | null } {
+  const options = members.map((member) => ({ value: member.id, label: enumMemberLabel(enumGuid, member.name) }));
+  if (!current || members.some((member) => member.id === current)) return { options, missing: null };
+  // An engine Enum's values are names (a custom easing curve whose Class is gone reads as its Class).
+  if (isEngineEnumGuid(enumGuid)) return { options: [...options, { value: current, label: enumMemberLabel(enumGuid, current) }], missing: null };
+  return {
+    options: [...options, { value: current, label: "Missing Member" }],
+    missing: danglingEnumValueMessage(enumName),
+  };
+}
+
 
 /** How an enum value reads in a list: Input Key labels, `<Class> (Custom)` for a custom easing curve, else Title Case. */
 export function enumMemberLabel(enumGuid: string, name: string): string {
@@ -221,7 +251,7 @@ function rangeStructRow(id: string, label: string, structId: string, value: unkn
 }
 
 /** A built-in curve Structure as one expanding curve row (`CurveValueField`). */
-function curveStructRow(id: string, label: string, structId: string, value: unknown, onChange: (value: CurveEditorValue) => void, enumMembers?: Readonly<Record<string, readonly string[]>>): PropertyRow | undefined {
+function curveStructRow(id: string, label: string, structId: string, value: unknown, onChange: (value: CurveEditorValue) => void, enumMembers?: EnumMemberChoices): PropertyRow | undefined {
   const curveKind = curveKindForStruct(structId);
   if (!curveKind) return undefined;
   const curve = value && typeof value === "object" && Array.isArray((value as CurveEditorValue).Keys)
@@ -230,14 +260,14 @@ function curveStructRow(id: string, label: string, structId: string, value: unkn
   return {
     kind: "value-curve", id, label, curveKind, value: curve,
     defaultValue: { Keys: [], Before: "constant", After: "constant" },
-    // The project's custom easing curves, listed after the Curve Interpolation members (`collectEnumMemberNames`).
-    customEasingCurves: (enumMembers?.[ENGINE_CURVE_INTERPOLATION_ENUM_ID] ?? []).filter(isCustomEasingCurveRef),
+    // The project's custom easing curves, listed after the Curve Interpolation members (`collectEnumMembers`).
+    customEasingCurves: (enumMembers?.[ENGINE_CURVE_INTERPOLATION_ENUM_ID] ?? []).map((member) => member.id).filter(isCustomEasingCurveRef),
     onChange,
   };
 }
 
 /** The dedicated row of a built-in range or curve Structure, if `structId` is one. */
-function builtInStructRow(id: string, label: string, structId: string, value: unknown, onChange: (value: unknown) => void, unit?: string, enumMembers?: Readonly<Record<string, readonly string[]>>): PropertyRow | undefined {
+function builtInStructRow(id: string, label: string, structId: string, value: unknown, onChange: (value: unknown) => void, unit?: string, enumMembers?: EnumMemberChoices): PropertyRow | undefined {
   return rangeStructRow(id, label, structId, value, onChange, unit) ?? curveStructRow(id, label, structId, value, onChange, enumMembers);
 }
 
@@ -349,7 +379,7 @@ export function pinDefaultPropertyRows(
   entries: readonly LiteralPinDefault[],
   onPatch: (patch: Record<string, unknown>) => void,
   mappingNames?: {
-    enumMembers?: Record<string, readonly string[]>;
+    enumMembers?: EnumMemberChoices;
     classEntries?: ReadonlyArray<{ id: string; name: string }>;
     onPickClass?: (pinId: string, constraintClassId: string) => void;
     /** `path` tells same-named Input assets apart in an Input dropdown. */
@@ -505,26 +535,24 @@ function pushPinDefaultRows(
         });
         break;
       case "enumRef": {
-        const listed = entry.type.guid === "engine:Key"
-          ? INPUT_KEYS.map((key) => key.key)
-          : mappingNames?.enumMembers?.[entry.type.guid] ?? [];
-        // An enum value is never empty: unset reads as the first member, as it compiles.
-        const first = listed.find((name) => name.trim()) ?? "";
+        const enumGuid = entry.type.guid;
+        const listed = enumGuid === "engine:Key"
+          ? INPUT_KEYS.map((key) => ({ id: key.key, name: key.key }))
+          : mappingNames?.enumMembers?.[enumGuid] ?? [];
+        // An enum value is never empty: unset reads as the first member, as it compiles. Values are member ids.
+        const first = listed.find((member) => member.name.trim())?.id ?? "";
         const current = pinDefaultAsString(entry.value) || first;
-        const options = listed.includes(current)
-          ? listed
-          : current
-            ? [...listed, current]
-            : listed;
+        const choices = enumValueChoices(enumGuid, listed, current, mappingNames?.schemas?.enums[enumGuid]?.name);
         rows.push({
           kind: "enum",
           id: entry.pinId,
           label: entry.name,
           value: current,
           defaultValue: pinDefaultAsString(typeDefault) || first,
-          options: options.map((name) => ({ value: name, label: enumMemberLabel(entry.type.kind === "enumRef" ? entry.type.guid : "", name) })),
+          options: choices.options,
           // Labels are final: a custom easing curve shows its Class name as written.
           verbatim: true,
+          ...(choices.missing ? { error: choices.missing } : {}),
           onChange: (value) => onPatch({ [key]: value }),
         });
         break;
@@ -635,7 +663,7 @@ export function variableDefaultPropertyRows(
   options?: {
     typeClassId?: string;
     schemas?: TypeSchemas;
-    enumMembers?: Record<string, readonly string[]>;
+    enumMembers?: EnumMemberChoices;
     container?: "single" | "array" | "map";
     /** `path` tells same-named Input assets apart in an Input dropdown. */
     assetEntries?: ReadonlyArray<{ id: string; name: string; type: string; path?: string }>;
@@ -730,7 +758,7 @@ export function enumNodePropertyRows(
   data: Record<string, unknown>,
   onPatch: (patch: Record<string, unknown>) => void,
   options: {
-    enums: ReadonlyArray<{ guid: string; name: string; members: Array<{ name: string }> }>;
+    enums: ReadonlyArray<{ guid: string; name: string; members: Array<{ id?: string; name: string }> }>;
     typeSelectDisabled?: boolean;
   },
 ): PropertyRow[] {
@@ -755,10 +783,10 @@ export function enumNodePropertyRows(
           enumGuid: nextGuid,
           members: next?.members ?? [],
           ...(typeId === "enum.make"
-            ? { value: next?.members[0]?.name ?? "" }
+            ? { value: next?.members[0] ? enumMemberId(next.members[0]) : "" }
             : {}),
           ...(typeId === "enum.select"
-            ? { "default:index": next?.members[0]?.name ?? "" }
+            ? { "default:index": next?.members[0] ? enumMemberId(next.members[0]) : "" }
             : {}),
           ...(title ? { title } : {}),
         });
@@ -766,17 +794,18 @@ export function enumNodePropertyRows(
     },
   ];
   if (typeId === "enum.make") {
-    const members = selected?.members.map((member) => member.name) ?? [];
-    const current = typeof data.value === "string" ? data.value : members[0] ?? "";
+    const members = (selected?.members ?? []).map((member) => ({ id: enumMemberId(member), name: member.name }));
+    const current = typeof data.value === "string" ? data.value : members[0]?.id ?? "";
+    const choices = enumValueChoices(guid, members, current, selected?.name);
     rows.push({
       kind: "enum",
       id: "value",
       label: "Value",
       value: current,
-      defaultValue: members[0] ?? "",
-      options: (members.includes(current) || !current ? members : [...members, current])
-        .map((name) => ({ value: name, label: enumMemberLabel(guid, name) })),
+      defaultValue: members[0]?.id ?? "",
+      options: choices.options,
       verbatim: true,
+      ...(choices.missing ? { error: choices.missing } : {}),
       onChange: (value) => onPatch({ value }),
     });
   }

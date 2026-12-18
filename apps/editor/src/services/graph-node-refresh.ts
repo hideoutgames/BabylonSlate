@@ -16,7 +16,7 @@ import {
 } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import {
-  isCustomEasingCurveEnumValue,
+  firstEnumMember,
   snapshotDataFields,
   reconcileDataEntry,
   type NodeRegistry,
@@ -597,21 +597,10 @@ export function applyStructEnumSchema(
     if (schema) {
       properties.members = schema.members;
       properties.title = enumTypedNodeTitle(typeId, schema.name);
-      if (typeId === "enum.make") {
-        const current =
-          typeof properties.value === "string" ? properties.value : "";
-        if (!schema.members.some((member) => member.name === current) && !isCustomEasingCurveEnumValue(guid, current)) {
-          properties.value = schema.members[0]?.name ?? "";
-        }
-      }
-      if (typeId === "enum.select") {
-        const current =
-          typeof properties["default:index"] === "string"
-            ? properties["default:index"]
-            : "";
-        if (!schema.members.some((member) => member.name === current) && !isCustomEasingCurveEnumValue(guid, current)) {
-          properties["default:index"] = schema.members[0]?.name ?? "";
-        }
+      // An empty Make Enum value is the first member. One naming a member the Enum no longer has is kept (by id) and
+      // reported (`enum.missing_member`); the game reads it as the first member.
+      if (typeId === "enum.make" && (typeof properties.value !== "string" || !properties.value)) {
+        properties.value = firstEnumMember(guid, options?.enums);
       }
     }
   }
@@ -753,6 +742,11 @@ export type HydrateGraphOptions = {
   structs?: TypeSchemas["structs"];
   dataDefinitions?: TypeSchemas["dataDefinitions"];
   enums?: TypeSchemas["enums"];
+  /**
+   * `materializeLogicGraph` keeps Enum pin defaults as stored (member ids) instead of the names the game reads, so
+   * validation can report a value whose member is gone (`enum.missing_member`).
+   */
+  storedEnumValues?: boolean;
   classId?: string;
   otherClassGraphs?: Record<string, SerializedGraph>;
   functionGraphs?: SerializedGraph["functionGraphs"];

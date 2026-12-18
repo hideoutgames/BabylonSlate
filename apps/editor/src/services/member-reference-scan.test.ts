@@ -151,7 +151,8 @@ describe("scanMemberReferences after the project is reopened", () => {
     }, { parentClass: "Actor" });
     await created.saveDocument("scene", paths.level, {
       actors: [{ id: "a", name: "Spinner", classId: "Spinner", parentId: null, components: [],
-        properties: { Mode: "Fast", Config: { Rate: 4 } }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
+        // Its Class variables' values, by member id.
+        properties: {}, variables: { mode: "Fast", config: { Rate: 4 } }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
       settings: {},
     });
     reopened = new ProjectService(storage, { encode: async () => ({ ktx2: new Uint8Array(), wallMs: 0 }) });
@@ -178,9 +179,9 @@ describe("scanMemberReferences after the project is reopened", () => {
   };
 
   it("finds an Enum member in a closed Class (also inside an Array of Structures), a Save Field default and a placed actor's value", async () => {
-    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Fast" }))
+    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberId: "Fast" }))
       .toEqual({ byAsset: [["Armory", 1], ["Level", 1], ["Probe", 1], ["Spinner", 1]], unchecked: 0 });
-    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberName: "Slow" }))
+    expect(await scan(paths.speed, { kind: "enumMember", enumGuid: guids.speed, memberId: "Slow" }))
       .toEqual({ byAsset: [["Armory", 1], ["Spinner", 1]], unchecked: 0 });
   });
 

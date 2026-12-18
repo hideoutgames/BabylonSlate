@@ -141,10 +141,8 @@ describe("type asset member table", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, Array<{ name: string }>>];
     expect(saved[kind === "enum" ? "members" : "fields"]![0]!.name).toBe("Renamed");
-    // Stored values follow an Enum member to its new name; Structure values are keyed by field and need nothing.
-    expect(rewriteEnumMemberValues.mock.calls).toEqual(kind === "enum"
-      ? [[{ enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "None", change: { kind: "rename", name: "Renamed" } }]]
-      : []);
+    // Stored values hold the member's id (or the field's name): a rename rewrites nothing else.
+    expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -183,7 +181,7 @@ describe("type asset member table", () => {
     expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
   });
 
-  it("renames an enum member from Details when the edit ends and moves stored values with it", () => {
+  it("renames an enum member from Details when the edit ends, and rewrites no stored value", () => {
     harness.content = { kind: "enum", guid: "e1", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] };
     render(
       <TypeAssetEditingProvider>
@@ -199,7 +197,7 @@ describe("type asset member table", () => {
     fireEvent.blur(details);
     const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, { members: Array<{ name: string }> }];
     expect(saved.members.map((member) => member.name)).toEqual(["Hit/Me:now", "Blue"]);
-    expect(rewriteEnumMemberValues.mock.calls).toEqual([[{ enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "Red", change: { kind: "rename", name: "Hit/Me:now" } }]]);
+    expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
   });
 
   it("keeps enum values whole numbers", () => {
@@ -263,7 +261,8 @@ describe("type asset member table", () => {
     const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, unknown>];
     if (kind === "enum") {
       // The copy takes the value Add would give: after the largest.
-      expect(saved.members).toEqual([{ name: "Red", value: 0 }, { name: "Red_1", value: 5 }, { name: "Blue", value: 4 }]);
+      // The copy is a member of its own, with an id of its own.
+      expect(saved.members).toEqual([{ name: "Red", value: 0 }, { id: expect.any(String), name: "Red_1", value: 5 }, { name: "Blue", value: 4 }]);
     } else {
       const fields = saved.fields as Array<Record<string, unknown>>;
       expect(fields.map((field) => field.name)).toEqual(["Red", "Red_1", "Blue"]);
@@ -407,24 +406,24 @@ describe("type asset member table", () => {
 
   it.each([
     {
-      label: "sets the values to the first member and rewrites them on Delete",
-      members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }],
+      label: "sets the values to the first member (by id) and rewrites them on Delete",
+      members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: "Blue", value: 1 }],
       row: "member:1",
       description: "Blue is used 1 time in 1 asset. Values using Blue are set to Red. It cannot be undone.",
-      left: [{ name: "Red", value: 0 }],
-      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "Blue", change: { kind: "remove", replacement: "Red" } },
+      left: [{ id: "m-red", name: "Red", value: 0 }],
+      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberId: "m-blue", memberName: "Blue", change: { kind: "remove", replacement: "m-red" } },
     },
     {
       label: "sets the values to the new first member when the first is deleted",
-      members: [{ name: "Blue", value: 1 }, { name: "Red", value: 0 }],
+      members: [{ id: "m-blue", name: "Blue", value: 1 }, { id: "m-red", name: "Red", value: 0 }],
       row: "member:0",
       description: "Blue is used 1 time in 1 asset. Values using Blue are set to Red. It cannot be undone.",
-      left: [{ name: "Red", value: 0 }],
-      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberName: "Blue", change: { kind: "remove", replacement: "Red" } },
+      left: [{ id: "m-red", name: "Red", value: 0 }],
+      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberId: "m-blue", memberName: "Blue", change: { kind: "remove", replacement: "m-red" } },
     },
     {
       label: "says nothing about values and rewrites nothing for the last member",
-      members: [{ name: "Blue", value: 1 }],
+      members: [{ id: "m-blue", name: "Blue", value: 1 }],
       row: "member:0",
       description: "Blue is referenced 1 time in 1 asset. Deleting it leaves those references broken.",
       left: [],
@@ -433,7 +432,7 @@ describe("type asset member table", () => {
   ])("for an enum member a stored value uses, $label", ({ members, row, description, left, rewrite }) => {
     harness.content = { kind: "enum", guid: "e1", name: "Colors", members };
     harness.user = {
-      members: [{ id: "tint", kind: "variable", name: "Tint", typeId: "enum", typeClassId: "e1", defaultValue: "Blue" }],
+      members: [{ id: "tint", kind: "variable", name: "Tint", typeId: "enum", typeClassId: "e1", defaultValue: "m-blue" }],
       nodes: [],
       edges: [],
     };

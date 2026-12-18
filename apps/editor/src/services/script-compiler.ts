@@ -1,4 +1,5 @@
 import { classIdForAssetPath, consoleCommandMetadataFromGraph, findExecuteScriptNodes, fnv1a, type ScriptBodyTransform, type TrustGatedNode } from "@haptic/core";
+import { classVariableValuesForRuntime, documentValuesForRuntime, runtimeValueContext, type RuntimeValueContext } from "../lib/runtime-document-values";
 import { stripAssetFileSuffix } from "@haptic/assets";
 import {
   displayNodeTitle,
@@ -27,6 +28,7 @@ import {
   compileTransitionRuleGraph,
   collectLatentFunctions,
   enumValueOrFirstMember,
+  slotValueForRuntime,
   isLatentFunctionKey,
   isLogicGraphPayload,
   jsIdent,
@@ -224,7 +226,16 @@ export function compileGraphDocument(
   );
   const instrumentInfiniteLoops =
     options.instrumentInfiniteLoops ?? options.stripDevelopmentOnly !== true;
-  const components = prefabComponentsForCompile(content, classId, options);
+  const runtimeValues = runtimeValueContext({
+    schemas: { enums: options.enums ?? {}, structs: options.structs ?? {}, dataDefinitions: options.dataDefinitions },
+    classGraph: (id) => id === classId ? serialized : options.otherClassGraphs?.[id] ?? options.spawnClassGraphs?.[id],
+    parentOf,
+  });
+  const prefabComponents = prefabComponentsForCompile(content, classId, options);
+  // The game reads Enum values in component values by member name.
+  const components = prefabComponents
+    ? (documentValuesForRuntime("Prefab", { components: prefabComponents }, runtimeValues) as { components: typeof prefabComponents }).components
+    : prefabComponents;
   const compiledPieces = [];
   // A Class whose only content is its own defaults for inherited variables still registers, so they apply.
   if (logic.nodes.length > 0 || components?.length || Object.keys(serialized?.classDefaults ?? {}).length > 0) {
@@ -266,7 +277,7 @@ export function compileGraphDocument(
           stripDevelopmentOnly: options.stripDevelopmentOnly,
           instrumentInfiniteLoops,
           instrumentExecutionTrace: options.instrumentExecutionTrace,
-          localPreamble: localVariablePreamble(locals.map((local) => withVariableEnumDefault(local, options.enums))),
+          localPreamble: localVariablePreamble(locals.map((local) => withVariableRuntimeDefault(local, runtimeValues.schemas))),
           isLatentFunction,
           transformScriptBody: options.transformScriptBody,
         }),
@@ -318,7 +329,7 @@ export function compileGraphDocument(
     }
     source = `${parts.join("\n")}\n`;
   }
-  const metadata = classMetadataFromGraph(content, options.parentClassId, options.enums);
+  const metadata = classMetadataFromGraph(content, options.parentClassId, runtimeValues);
   const titled = bound ?? serialized;
   return {
     assetGuid: options.path,
@@ -372,20 +383,24 @@ function withEntryTitle(
   return { ...point, title: member?.name ?? memberId, inputs: pins("in"), outputs: pins("out") };
 }
 
-/** A single Enum variable is never empty: unset or empty, it starts as its enum's first member. */
-function withVariableEnumDefault<T extends Pick<GraphClassMember, "typeId" | "typeClassId" | "container" | "defaultValue">>(
+/**
+ * A variable's default as the game reads it: a single Enum variable is never empty (unset or empty, it starts as its
+ * enum's first member), and every Enum value in it is a member name, not the member id the document stores.
+ */
+function withVariableRuntimeDefault<T extends Pick<GraphClassMember, "typeId" | "typeClassId" | "container" | "keyTypeId" | "keyTypeClassId" | "defaultValue">>(
   member: T,
-  enums: HydrateGraphOptions["enums"],
+  schemas: RuntimeValueContext["schemas"],
 ): T {
-  if (member.typeId !== "enum" || member.container === "array" || member.container === "map") return member;
-  const defaultValue = enumValueOrFirstMember(member.defaultValue, member.typeClassId, enums);
+  const single = member.typeId === "enum" && member.container !== "array" && member.container !== "map";
+  const stored = single ? enumValueOrFirstMember(member.defaultValue, member.typeClassId, schemas.enums) : member.defaultValue;
+  const defaultValue = slotValueForRuntime(member, stored, schemas);
   return defaultValue === member.defaultValue ? member : { ...member, defaultValue };
 }
 
 function classMetadataFromGraph(
   content: SerializedGraph | LogicGraph,
-  parentClassId?: string | null,
-  enums?: HydrateGraphOptions["enums"],
+  parentClassId: string | null | undefined,
+  values: RuntimeValueContext,
 ): Pick<
   ScriptBundleEntry,
   | "parentClassId"
@@ -418,7 +433,7 @@ function classMetadataFromGraph(
   });
   const variables = members.flatMap((entry) => {
     if (entry.kind !== "variable" || entry.functionId) return [];
-    const member = withVariableEnumDefault(entry, enums);
+    const member = withVariableRuntimeDefault(entry, values.schemas);
     return [
       {
         id: member.id,
@@ -453,15 +468,18 @@ function classMetadataFromGraph(
     })),
   }]);
   const parent = parentClassId?.trim();
+  // Actor Switcher entries' spawn defaults among its properties hold Enum values by member id, as documents do.
   const actorDefaults =
     !isLogicGraphPayload(content) && content.actorDefaults
-      ? content.actorDefaults
+      ? documentValuesForRuntime("ActorDefaults", content.actorDefaults, values) as typeof content.actorDefaults
       : undefined;
   // By member id: the runtime resolves each to the inherited variable when it registers the Class.
   const classDefaults =
-    !isLogicGraphPayload(content) && content.classDefaults && Object.keys(content.classDefaults).length > 0
-      ? content.classDefaults
-      : undefined;
+    !isLogicGraphPayload(content) && content.classDefaults && Object.keys(content.classDefaults).length > 0 && parent
+      ? classVariableValuesForRuntime(parent, content.classDefaults, values)
+      : !isLogicGraphPayload(content) && content.classDefaults && Object.keys(content.classDefaults).length > 0
+        ? content.classDefaults
+        : undefined;
   const gameInstanceDefaults =
     !isLogicGraphPayload(content) && content.gameInstanceDefaults
       ? content.gameInstanceDefaults

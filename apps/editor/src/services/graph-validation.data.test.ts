@@ -234,3 +234,29 @@ describe("Data graph integration", () => {
   });
 
 });
+
+describe("Enum values whose member is gone", () => {
+  it("keeps a Make Enum value, an input default and a variable default naming a deleted member, and warns by the Enum's name", () => {
+    const enums: TypeSchemas["enums"] = { team: { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }] } };
+    const at = { x: 0, y: 0 };
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "make", type: "enum.make", position: at, data: { enumGuid: "team", value: "m-gone" } },
+        { id: "equal", type: "enum.equals", position: at, data: { enumGuid: "team", "default:a": "m-red", "default:b": "m-gone" } },
+        { id: "fine", type: "enum.equals", position: at, data: { enumGuid: "team", "default:a": "m-red", "default:b": "m-red" } },
+      ],
+      edges: [],
+      members: [{ id: "side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" }],
+    };
+    const diagnostics = validateSerializedGraph(graph, { assetGuid: "hero", graphId: "main", classId: "Hero", enums })
+      .filter((entry) => entry.code === "enum.missing_member");
+    expect(diagnostics.map((entry) => [entry.severity, entry.nodeId, entry.message])).toEqual([
+      ["warning", "make", "Make Team: Team no longer has the member this value was for. Choose another member; the game uses the first member"],
+      ["warning", "equal", "Equal Team B: Team no longer has the member this value was for. Choose another member; the game uses the first member"],
+      ["warning", undefined, "Side: Team no longer has the member this value was for. Choose another member; the game uses the first member"],
+    ]);
+    // The editor keeps the stored ids; only the compiled form reads names.
+    expect(hydrateSerializedGraphForEditor(graph, undefined, { enums }).nodes[0]?.data.value).toBe("m-gone");
+    expect(materializeLogicGraph(graph, "main", "event", { enums }).nodes[1]?.properties["default:b"]).toBe("Red");
+  });
+});

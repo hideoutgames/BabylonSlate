@@ -780,7 +780,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       }));
     }
     // Stored Class variable values whose variable is gone or no longer takes them: warnings, the game ignores them.
-    const valueContext = { graphs: classGraphs, parentOf };
+    const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas };
     for (const set of sceneActorSets) {
       diagnostics.push(...classVariableValueDiagnostics(set.actors, valueContext, { assetGuid: set.path, graphId: documentId({ kind: set.kind, path: set.path }) }));
     }

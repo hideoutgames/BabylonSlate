@@ -35,7 +35,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 | Name | The field's name. Renaming keeps the value already saved, and the field's **Get Save** and **Set Save** nodes take the new name. It cannot be empty or the same as another field's name (capitals count); a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
 | Type | **Boolean**, **Integer**, **Float**, **String**, **Tag**, **TagContainer**, **Enum**, **Vector2**, **Vector3**, **Vector4**, **Rotator**, **Quaternion**, **Color**, **Transform**, **Actor Reference**, **Class Reference**, **Asset Reference** or **Structure**. |
 | Structure | For a **Structure** field, the Structure it holds, such as **Int Range** or **Float Curve**. Only Structures without object references can be saved, nested Structures included. |
-| Enum | For an **Enum** field, the Enum it holds. The field saves the member's name. |
+| Enum | For an **Enum** field, the Enum it holds. The save names the member itself, not its name, so a save made before you rename the member still loads it; a save naming a member you deleted loads the field's default, and the Session Report says so. |
 | Container | **Single**, **Array** or **Map**. |
 | Key Type | For a **Map**, the type of its keys: **Integer**, **Float**, **String**, **Tag**, **Enum**, **Class Reference** or **Asset Reference**. Each key appears once. |
 | Default Value | The value for new games, and when an existing save lacks the field. For an Array, **Add Item** adds items; for a Map, **Add Entry** adds a key and its value. |

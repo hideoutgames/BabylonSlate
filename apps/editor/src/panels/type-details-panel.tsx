@@ -23,9 +23,8 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { enumMemberNameError, patchEnumMember, patchStructureField, structureFieldNameError } from "../lib/asset-settings";
-import { useFollowEnumMember } from "./use-follow-enum-member";
 import {
-  collectEnumMemberNames,
+  collectEnumMembers,
   variableAssetPickerAllowedTypes,
   variableDefaultPropertyRows,
 } from "../lib/graph-inspector";
@@ -72,11 +71,10 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
   }));
   const enumMembers = useMemo(() => {
     void registryEpoch;
-    return collectEnumMemberNames(typeDocuments, assetRegistry?.list() ?? []);
+    return collectEnumMembers(typeDocuments, assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch, typeDocuments]);
 
   /** `mergeKey` groups one scrub's edits into one undo entry. */
-  const { followMember, rewriteError } = useFollowEnumMember(documentId);
   /** Why the Name typed for the selected member was refused; it belongs to that member only. */
   const [nameError, setNameError] = useState<string | null>(null);
   useEffect(() => setNameError(null), [selectedIndex, kind]);
@@ -105,8 +103,8 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
         kind: "text",
         label: "Name",
         value: member.name,
-        // Values are stored by member name: the name applies when the edit ends, only if it is free,
-        // and only then do stored values follow it.
+        // The name applies when the edit ends, only if it is free. Stored values hold the member's id, so a rename
+        // changes nothing else.
         onChange: () => setNameError(null),
         onCommit: (value) => {
           const refused = enumMemberNameError(asset, selectedIndex, value);
@@ -114,8 +112,6 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
           const name = value.trim();
           if (refused || name === member.name) return;
           commit(patchEnumMember(asset, selectedIndex, { name }));
-          const enumGuid = (doc ? assetRegistry?.getByPath?.(doc.ref.path)?.header.guid : undefined) ?? asset.guid;
-          followMember(enumGuid, member.name, { kind: "rename", name });
         },
         ...(nameError ? { error: nameError } : {}),
       },
@@ -135,7 +131,6 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
       <PanelFrame data-testid="enum-details-panel">
         <div className="p-2">
           <PropertyGrid rows={rows} />
-          {rewriteError ? <p role="alert" className="pt-1 text-xs text-destructive">{rewriteError}</p> : null}
         </div>
       </PanelFrame>
     );

@@ -149,6 +149,45 @@ describe("script compiler service", () => {
     expect(script?.source).toMatch(/let \w*Side\w* = "Red";/);
   });
 
+  it("rename an Enum member: a variable default, a pin default, Make Enum and a Switch case still mean the same member", () => {
+    // Documents store member ids; the compiled game compares names, so a rename edits only the Enum.
+    const team = (blue: string) => ({ "enum-team": { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: blue, value: 1 }] } });
+    const content: SerializedGraph = {
+      nodes: [
+        { id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} },
+        { id: "switch", type: "enum.switch", position: { x: 200, y: 0 }, data: { enumGuid: "enum-team", "default:value": "m-blue" } },
+        { id: "blue-log", type: "debug.log", position: { x: 400, y: 0 }, data: { "default:message": "blue case" } },
+        { id: "make", type: "enum.make", position: { x: 200, y: 200 }, data: { enumGuid: "enum-team", value: "m-blue" } },
+        { id: "to-string", type: "enum.toString", position: { x: 400, y: 200 }, data: { enumGuid: "enum-team" } },
+        { id: "made-log", type: "debug.log", position: { x: 600, y: 200 }, data: {} },
+      ],
+      edges: [
+        { id: "e1", source: "tick", target: "switch", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "e2", source: "switch", target: "blue-log", sourceHandle: "case:m-blue", targetHandle: "execIn" },
+        { id: "e3", source: "blue-log", target: "made-log", sourceHandle: "execOut", targetHandle: "execIn" },
+        { id: "e4", source: "make", target: "to-string", sourceHandle: "out", targetHandle: "in" },
+        { id: "e5", source: "to-string", target: "made-log", sourceHandle: "out", targetHandle: "message" },
+      ],
+      members: [{ id: "side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "enum-team", defaultValue: "m-blue" }],
+    };
+    const before = compileGraphDocument(content, { path: "assets/Teams.class.hasset", enums: team("Blue") });
+    const after = compileGraphDocument(content, { path: "assets/Teams.class.hasset", enums: team("Navy") });
+    expect(before?.variables?.[0]?.defaultValue).toBe("Blue");
+    expect(runTagScript(before!.source, "onTick")).toEqual(["blue case", "Blue"]);
+    expect(after?.variables?.[0]?.defaultValue).toBe("Navy");
+    expect(runTagScript(after!.source, "onTick")).toEqual(["blue case", "Navy"]);
+    expect(after!.source).not.toContain("m-blue");
+  });
+
+  it("compiles a stored value whose Enum member is gone as the Enum's first member", () => {
+    const enums = { "enum-team": { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }] } };
+    const script = compileGraphDocument({
+      ...tickToLog,
+      members: [{ id: "side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "enum-team", defaultValue: "m-gone" }],
+    }, { path: "assets/Teams.class.hasset", enums });
+    expect(script?.variables?.[0]?.defaultValue).toBe("Red");
+  });
+
   it("ships component-only classes and their empty child classes for runtime spawning", async () => {
     const { createInProcessRuntime } = await import("@haptic/runtime");
     const scripts = compileGraphDocuments([

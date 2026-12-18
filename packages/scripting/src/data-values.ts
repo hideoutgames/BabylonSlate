@@ -11,6 +11,7 @@ import {
 import type { StructField } from "./type-assets";
 import { defaultValueForMember, mergeEngineTypeSchemas, structInstanceDefaultWithSchema, type StructSchema, type TypeSchemas } from "./type-defaults";
 import { ENGINE_STRUCTS, isCustomEasingCurveEnumValue } from "./engine-types";
+import { enumMemberId } from "./enum-member-values";
 import { projectStoredDataDefault } from "./data-default-projection";
 
 export interface DataValidationIssue {
@@ -294,7 +295,7 @@ function validateFieldValue(
       const schema = schemaEntry(schemas.enums, field.typeClassId);
       if (!schema) issue(issues, "missing-enum", path, "Choose an existing Enum for this field.");
       else valid = typeof value === "string" &&
-        (schema.members.some((member) => member.name === value) || isCustomEasingCurveEnumValue(field.typeClassId, value));
+        (schema.members.some((member) => enumMemberId(member) === value) || isCustomEasingCurveEnumValue(field.typeClassId, value));
       break;
     }
     case "class": valid = typeof value === "string"; break;

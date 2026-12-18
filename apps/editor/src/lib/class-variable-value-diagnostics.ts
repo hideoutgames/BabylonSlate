@@ -5,12 +5,15 @@
  * game uses the default). Worded by display names, cause first; an actor's warning opens the actor.
  */
 import type { SerializedActor, SerializedGraph } from "@haptic/core";
-import { diagnostic, type Diagnostic } from "@haptic/scripting";
+import { diagnostic, missingEnumMemberIn, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
+import { danglingEnumValueMessage } from "./enum-member-messages";
 import { lineageVariables, valueFitsVariable, valueTypeMismatchMessage, type LineageVariable } from "./class-variable-value-rows";
 
 export type ClassVariableValueContext = {
   graphs: Readonly<Record<string, SerializedGraph>>;
   parentOf: (id: string) => string | null | undefined;
+  /** Project Enums and Structures: a value naming a member its Enum no longer has is reported (`enum.missing_member`). */
+  schemas?: Pick<TypeSchemas, "enums" | "structs">;
 };
 
 function storedValueDiagnostics(
@@ -18,6 +21,7 @@ function storedValueDiagnostics(
   variables: readonly LineageVariable[],
   words: { owner: string; className: string },
   anchor: { assetGuid: string; graphId: string; actorId?: string; componentId?: string },
+  schemas?: ClassVariableValueContext["schemas"],
 ): Diagnostic[] {
   if (!stored) return [];
   const byId = new Map(variables.map((variable) => [variable.id, variable]));
@@ -38,6 +42,14 @@ function storedValueDiagnostics(
         message: valueTypeMismatchMessage(words.owner, variable, value),
         ...anchor,
       }));
+    } else {
+      const missing = schemas ? missingEnumMemberIn(variable, value, schemas) : null;
+      if (missing) out.push(diagnostic({
+        severity: "warning",
+        code: "enum.missing_member",
+        message: `${words.owner}'s ${variable.name}: ${danglingEnumValueMessage(schemas?.enums[missing.enumGuid]?.name)}; the game uses the first member`,
+        ...anchor,
+      }));
     }
   }
   return out;
@@ -53,13 +65,13 @@ export function classVariableValueDiagnostics(
   for (const actor of actors) {
     if (actor.variables && context.graphs[actor.classId]) {
       out.push(...storedValueDiagnostics(actor.variables, lineageVariables(actor.classId, context.graphs, context.parentOf),
-        { owner: actor.name, className: actor.classId }, { ...anchor, actorId: actor.id }));
+        { owner: actor.name, className: actor.classId }, { ...anchor, actorId: actor.id }, context.schemas));
     }
     for (const component of actor.components) {
       if (!component.variables || !context.graphs[component.classId]) continue;
       out.push(...storedValueDiagnostics(component.variables, lineageVariables(component.classId, context.graphs, context.parentOf),
         { owner: `${actor.name}'s ${component.name ?? component.classId}`, className: component.classId },
-        { ...anchor, actorId: actor.id, componentId: component.id }));
+        { ...anchor, actorId: actor.id, componentId: component.id }, context.schemas));
     }
   }
   return out;
@@ -75,5 +87,5 @@ export function classDefaultsDiagnostics(
 ): Diagnostic[] {
   if (!graph.classDefaults || !parentClassId) return [];
   return storedValueDiagnostics(graph.classDefaults, lineageVariables(parentClassId, context.graphs, context.parentOf),
-    { owner: className, className: parentClassId }, anchor);
+    { owner: className, className: parentClassId }, anchor, context.schemas);
 }

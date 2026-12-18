@@ -495,6 +495,7 @@ export class ScriptRuntime {
         ...(variable.id ? { id: variable.id } : {}),
         name: variable.name,
         type: variable.type,
+        ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}),
         defaultValue: variable.defaultValue,
         ...(variable.container === "array" || variable.container === "map"
           ? { container: variable.container }

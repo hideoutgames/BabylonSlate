@@ -4,6 +4,8 @@ import {
   type VariableDef, type World,
 } from "@haptic/object-model";
 import type { PhysicsPose } from "./physics-interpolation";
+import { enumValuesFromSaved, enumValuesToSaved } from "./save-game-enum-values";
+import type { TypeSchemas } from "@haptic/scripting";
 
 interface SavedActor {
   id: string;
@@ -76,6 +78,8 @@ export interface SaveGameWorldHost {
   reportError(error: unknown): void;
   /** A Session Report warning: a load that succeeded but did not restore every saved value as saved. */
   reportWarning(code: string, message: string): void;
+  /** Project Enums with their member ids, which saved Enum values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
+  savedValueSchemas?(): Pick<TypeSchemas, "enums" | "structs">;
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
@@ -120,6 +124,10 @@ function resolveEntry(world: World, classId: string, entry: string): { name: str
   return isLockedEngineClassId(classId) ? { name: entry } : null;
 }
 /** Whether a saved value is one its variable still takes; `null` (an unset variable) always is. */
+function variableSlot(def: VariableDef) {
+  return { typeId: def.type, typeClassId: def.typeClassId, container: def.container, keyTypeId: def.keyTypeId, keyTypeClassId: def.keyTypeClassId };
+}
+
 function savedValueFits(def: VariableDef | undefined, value: SaveGameValue): boolean {
   if (!def?.id || value === null) return true;
   return Object.hasOwn(classVariableValuesByName([def], { [def.id]: value }), def.name);
@@ -299,7 +307,7 @@ export class SaveGameWorld {
     const world = this.host.world;
     for (const entry of selected.variables) {
       const resolved = resolveEntry(world, actor.classId, entry);
-      if (resolved) saved.variables[entry] = this.encode(actor.getVariable(resolved.name));
+      if (resolved) saved.variables[entry] = this.saved(resolved.def, this.encode(actor.getVariable(resolved.name)));
     }
     for (const [id, entries] of Object.entries(selected.components)) {
       const component = findComponent(actor, id);
@@ -307,7 +315,7 @@ export class SaveGameWorld {
       const values: Record<string, SaveGameValue> = {};
       for (const entry of entries) {
         const resolved = resolveEntry(world, component.classId, entry);
-        if (resolved) values[entry] = this.encode(component.getVariable(resolved.name));
+        if (resolved) values[entry] = this.saved(resolved.def, this.encode(component.getVariable(resolved.name)));
       }
       saved.components[id] = values;
     }
@@ -475,9 +483,25 @@ export class SaveGameWorld {
         problems.push(`${label}'s ${resolved.name} saved value ${JSON.stringify(value)} is not ${typeLabel(resolved.def!)} any more; it uses the default.`);
         continue;
       }
-      staged.values.push([resolved.name, value]);
+      const loaded = resolved.def ? enumValuesFromSaved(variableSlot(resolved.def), value, this.savedValueSchemas()) : { value, missing: null };
+      if (loaded.missing !== null) {
+        delete values[key];
+        staged.defaults.push([resolved.name, resolved.def!]);
+        problems.push(`${label}'s ${resolved.name} saved value names an Enum member that no longer exists (${loaded.missing}); it uses the default.`);
+        continue;
+      }
+      staged.values.push([resolved.name, loaded.value as SaveGameValue]);
     }
     return staged;
+  }
+
+  private savedValueSchemas(): Pick<TypeSchemas, "enums" | "structs"> {
+    return this.host.savedValueSchemas?.() ?? { enums: {}, structs: {} };
+  }
+
+  /** A saved variable value with its Enum values by member id (`enumValuesToSaved`). */
+  private saved(def: VariableDef | undefined, value: SaveGameValue): SaveGameValue {
+    return def ? enumValuesToSaved(variableSlot(def), value, this.savedValueSchemas()) as SaveGameValue : value;
   }
 
   apply(staged: unknown): void {

@@ -1,4 +1,5 @@
 import { isClassAssetType } from "@haptic/core";
+import { enumMemberId } from "@haptic/scripting";
 import { useCallback, useMemo, type RefObject } from "react";
 import type { AssetDocumentKind, ProjectDocument } from "@haptic/core";
 import { documentId, removeAlwaysPackageFolders, isAssetDocumentKind } from "@haptic/core";
@@ -28,20 +29,14 @@ import type { DocumentActions, EnumMemberValuesRewrite } from "./document-contex
 /** Thrown from `beforeWrite` when the Enum is the only asset an Enum member rewrite would write. */
 const NOTHING_TO_REWRITE = Symbol("nothing to rewrite");
 
-/** The Enum payload with `request`'s member change applied by name; null when it does not hold the member. */
+/** The Enum payload without `request`'s member (by id); null when it does not hold the member. */
 function changedEnumPayload(content: unknown, request: EnumMemberValuesRewrite): Record<string, unknown> | null {
   if (!content || typeof content !== "object" || !Array.isArray((content as { members?: unknown }).members)) return null;
   const payload = content as Record<string, unknown> & { members: unknown[] };
-  const named = (member: unknown) =>
-    !!member && typeof member === "object" && (member as { name?: unknown }).name === request.memberName;
-  if (!payload.members.some(named)) return null;
-  const { change } = request;
-  return {
-    ...payload,
-    members: change.kind === "remove"
-      ? payload.members.filter((member) => !named(member))
-      : payload.members.map((member) => named(member) ? { ...(member as object), name: change.name } : member),
-  };
+  const removed = (member: unknown) => !!member && typeof member === "object" && typeof (member as { name?: unknown }).name === "string" &&
+    enumMemberId(member as { id?: string; name: string }) === request.memberId;
+  if (!payload.members.some(removed)) return null;
+  return { ...payload, members: payload.members.filter((member) => !removed(member)) };
 }
 
 export interface AssetFileOperationDeps {
@@ -226,8 +221,8 @@ export function useAssetFileOperations({
     try {
       const registry = projectService.registry;
       if (!registry) return { assets: 0, keptMapKeys: 0 };
-      const target = { kind: "enumMember" as const, enumGuid: request.enumGuid, memberName: request.memberName };
-      const replacement = request.change.kind === "remove" ? request.change.replacement : request.change.name;
+      const target = { kind: "enumMember" as const, enumGuid: request.enumGuid, memberId: request.memberId };
+      const replacement = request.change.replacement;
       const loaded = () => documentService.getOpenDocumentsOrdered().filter((doc) =>
         doc.content && isAssetDocumentKind(doc.ref.kind) && doc.ref.kind !== "trace" && doc.id !== request.enumDocumentId);
       const rewriter = enumMemberValueRewriter(target, replacement, registry, loaded());
@@ -283,8 +278,6 @@ export function useAssetFileOperations({
       const enumOpen = documentService.getDocument(request.enumDocumentId);
       const enumNext = changedEnumPayload(enumOpen?.content, request);
       if (enumOpen && enumNext) documentService.applyFileRewrite(enumOpen.id, enumNext as NonNullable<typeof enumOpen.content>);
-      // Undoing a rename alone would leave the rewritten values naming no member; undoing a delete only brings the member back.
-      if (enumOpen && request.change.kind === "rename") rewritten.add(enumOpen.id);
       // Not undoable, as an asset rename: old edit commands must not bring the old values back.
       await retireRewrittenHistory(rewritten);
       bump();

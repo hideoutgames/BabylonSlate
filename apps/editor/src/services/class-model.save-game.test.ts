@@ -10,6 +10,7 @@ import {
 } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { declaredClassMemberIds, remapClassMemberIds } from "@haptic/assets";
+import type { EnumMember } from "@haptic/scripting";
 import { patchClassMember } from "../lib/class-members";
 import { beginPlay, compileDocs, type ClassDoc } from "../testing/class-model-kit";
 
@@ -38,14 +39,16 @@ const patched = (doc: ClassDoc, memberId: string, patch: Partial<GraphClassMembe
   ({ ...doc, graph: patchClassMember(doc.graph, memberId, patch, doc.name) });
 
 /** One Play session of `doc` with one placed instance carrying the Class's components, on `storage`. */
-async function session(doc: ClassDoc, storage: MemoryStorage) {
+async function session(doc: ClassDoc, storage: MemoryStorage, options: { definition?: SaveGameDefinition; enumMembers?: EnumMember[] } = {}) {
+  const enumAsset = options.enumMembers ? [{ guid: MODE_GUID, name: "Mode", type: "Enum" as const, payload: { kind: "enum", guid: MODE_GUID, name: "Mode", members: options.enumMembers } }] : [];
   const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playSceneGuid: "save-scene",
+    seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playSceneGuid: "save-scene", dataAssets: enumAsset,
     playScene: { name: "Kit", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [],
       actors: [createActor("a0", "Hero 1", { classId: doc.name, components: structuredClone(doc.graph.components ?? []) })] },
   });
-  const service = runtime.configureSaveGame({ projectId: "project", definition: DEFINITION, storage });
-  await runtime.loadScripts(compileDocs([doc]));
+  const service = runtime.configureSaveGame({ projectId: "project", definition: options.definition ?? DEFINITION, storage });
+  const enums = options.enumMembers ? { [MODE_GUID]: { name: "Mode", members: options.enumMembers } } : undefined;
+  await runtime.loadScripts(compileDocs([doc], enums ? { enums } : {}));
   await runtime.realizePlayWorld();
   runtime.start();
   return {
@@ -54,6 +57,27 @@ async function session(doc: ClassDoc, storage: MemoryStorage) {
     diagnostics: () => runtime.getDiagnostics().entries().map((entry) => `${entry.severity} ${entry.code}: ${entry.message}`),
     stop: () => runtime.stop(),
   };
+}
+
+const MODE_GUID = "enum-mode";
+const SLOW: EnumMember = { id: "m-slow", name: "Slow", value: 0 };
+const FAST: EnumMember = { id: "m-fast", name: "Fast", value: 1 };
+const MODE: GraphClassMember = { id: "var-mode", kind: "variable", name: "Mode", typeId: "enum", typeClassId: MODE_GUID, defaultValue: SLOW.id };
+/** Save Data with an Enum field; the game's definition holds names (the editor translates its defaults). */
+const PACE_DEFINITION: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [{ id: "pace", name: "Pace", type: "enum", enumId: MODE_GUID, defaultValue: "Slow" }] };
+const racer = (): ClassDoc => ({ name: "Hero", parent: "Actor", graph: { nodes: [beginPlay()], edges: [], members: [MODE], components: [saveComponent([MODE.id])] } });
+
+/** Saves Mode and Save Data Pace as Fast while Mode is `[Slow, Fast]`, then loads into a session where Mode is `members`. */
+async function saveModeThenLoad(members: EnumMember[]) {
+  const storage = new MemoryStorage();
+  const first = await session(racer(), storage, { definition: PACE_DEFINITION, enumMembers: [SLOW, FAST] });
+  try {
+    first.actor().setVariable("Mode", "Fast");
+    first.service.getSaveData().Pace = "Fast";
+    expect((await first.service.saveGame()).ok).toBe(true);
+  } finally { first.stop(); }
+  const next = await session(racer(), storage, { definition: PACE_DEFINITION, enumMembers: members });
+  return { next, result: await next.service.loadGame(), storage };
 }
 
 /** Saves Health 42 and Score 7 with `saved`, then loads with `loaded`; returns the loaded session (stop it). */
@@ -115,6 +139,34 @@ describe("Save Game by Class member id", () => {
       expect(result.ok).toBe(true);
       expect(next.actor().getVariable("Vitality")).toBe(42);
       expect(next.actor().getVariable("Score")).toBe(7);
+    } finally { next.stop(); }
+  });
+
+  it("rename an Enum member: a saved game's Enum values still mean the same member", async () => {
+    const { next, result, storage } = await saveModeThenLoad([SLOW, { ...FAST, name: "Quick" }]);
+    try {
+      expect(result.ok).toBe(true);
+      expect(next.actor().getVariable("Mode")).toBe("Quick");
+      expect(next.service.getSaveData().Pace).toBe("Quick");
+      // The save file keys Enum values by member id, as documents do.
+      const [file] = [...storage.files.values()];
+      const body = JSON.parse(file!.slice(file!.indexOf("\n") + 1)) as { fields: Record<string, unknown>; state: { actors: Array<{ id: string; variables: Record<string, unknown> }> } };
+      expect(body.fields).toEqual({ pace: FAST.id });
+      expect(body.state.actors.find((actor) => actor.id === "a0")?.variables).toEqual({ [MODE.id]: FAST.id });
+      expect(next.diagnostics()).toEqual([]);
+    } finally { next.stop(); }
+  });
+
+  it("delete an Enum member: a saved value naming it loads as the default and is reported", async () => {
+    const { next, result } = await saveModeThenLoad([SLOW]);
+    try {
+      expect(result.ok).toBe(true);
+      expect(next.actor().getVariable("Mode")).toBe("Slow");
+      expect(next.service.getSaveData().Pace).toBe("Slow");
+      expect(next.diagnostics()).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Mode saved value names an Enum member that no longer exists \(m-fast\); it uses the default\./),
+        expect.stringMatching(/^warning save\.values_not_restored: .*Saved field “Pace” names an Enum member that no longer exists; it uses the default\./),
+      ]));
     } finally { next.stop(); }
   });
 });

@@ -126,14 +126,17 @@ export interface SaveFailed {
  * `useOpenDocumentsOfKinds`, `useOpenDocumentTabs`, `useTabOrder`) or
  * `getOpenDocuments()`.
  */
-/** An Enum member that its open tab removed or renamed, whose stored values follow (`rewriteEnumMemberValues`). */
+/**
+ * An Enum member that its open tab removed, whose stored values (member ids) are reset to `replacement`, the id of
+ * the first member left (`rewriteEnumMemberValues`). A rename needs none: values hold the member's id.
+ */
 export interface EnumMemberValuesRewrite {
   enumDocumentId: string;
   enumGuid: string;
-  /** The member's name before the change. */
+  memberId: string;
+  /** The member's name, for messages. */
   memberName: string;
-  /** Removed: values become `replacement` (the first member left). Renamed: values follow to the new name. */
-  change: { kind: "remove"; replacement: string } | { kind: "rename"; name: string };
+  change: { kind: "remove"; replacement: string };
 }
 
 export interface DocumentContextValue {

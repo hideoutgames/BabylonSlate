@@ -35,6 +35,15 @@ export function declaredClassMemberIds(document: Json): string[] {
 }
 
 /**
+ * The member ids an Enum document declares. A member without one (name identity) has none to renew. Enum member ids
+ * are UUIDs, so a folder copy's values naming a copied Enum's members follow through `remapClassMemberIds`.
+ */
+export function declaredEnumMemberIds(document: Json): string[] {
+  if (!isRecord(document) || !Array.isArray(document.members)) return [];
+  return document.members.flatMap((member) => isRecord(member) && typeof member.id === "string" && member.id ? [member.id] : []);
+}
+
+/**
  * `value` with every string equal to an id in `ids` (and every object key, as function graphs are keyed) replaced by
  * its new id, and every `classId` naming `selfClass.from` replaced by `selfClass.to`. Returns `value` itself when
  * nothing changes.

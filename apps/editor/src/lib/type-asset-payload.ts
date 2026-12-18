@@ -22,6 +22,7 @@ export function asEnumAsset(payload: Record<string, unknown>): EnumAsset {
     members: members.map((raw) => {
       const row = asRecord(raw);
       return {
+        ...(typeof row.id === "string" && row.id.trim() ? { id: row.id.trim() } : {}),
         name: typeof row.name === "string" ? row.name : "Member",
         value: typeof row.value === "number" ? clampEnumValue(row.value) : 0,
       };

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { buildDataTreeIndex, type DataTreeEntry } from "@haptic/core";
 import { createDataEntryForDefinition, customEasingCurveEnumLabel, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, curveKindForStruct, rangeKindForStruct, reconcileDataEntry, type StructField } from "@haptic/scripting";
@@ -88,7 +89,7 @@ function parseTsv(text: string): string[][] {
   if (rows.some((entry) => entry.length !== rows[0]!.length)) throw new Error("Paste a rectangular table with the same number of columns in every row.");
   return rows;
 }
-function parseCell(text: string, field: StructField, enums: Record<string, string[]>): unknown {
+function parseCell(text: string, field: StructField, enums: EnumMemberChoices): unknown {
   const label = humanizePropertyLabel(field.name);
   if (field.container === "array" || field.container === "map") throw new Error(`${label}: Edit collection values in Values.`);
   if (field.typeId === "string") return text;
@@ -104,8 +105,9 @@ function parseCell(text: string, field: StructField, enums: Record<string, strin
     throw new Error(`${label}: Enter True or False.`);
   }
   if (field.typeId === "enum") {
-    const value = (enums[field.typeClassId ?? ""] ?? []).find((entry) => entry === text.trim() || dataEnumLabel(field, entry) === text.trim());
-    if (value !== undefined) return value;
+    // Pasted text names a member by name or label (or is a copied id); the value stored is its id.
+    const value = (enums[field.typeClassId ?? ""] ?? []).find((entry) => entry.id === text.trim() || entry.name === text.trim() || dataEnumLabel(field, entry.name) === text.trim());
+    if (value !== undefined) return value.id;
     throw new Error(`${label}: Choose an existing Enum value.`);
   }
   throw new Error(`${label}: Edit this field in Values.`);
@@ -116,7 +118,7 @@ function tsvCell(value: unknown): string {
 }
 function DataEntryCell({ field, value, label, editable, enums, onChange, preview }: {
   field: StructField; value: unknown; label: string; editable: boolean;
-  enums: Record<string, string[]>; onChange: (value: unknown) => void; preview: string;
+  enums: EnumMemberChoices; onChange: (value: unknown) => void; preview: string;
 }) {
   const { entries: tags } = useTags();
   const collection = field.container === "array" || field.container === "map";
@@ -148,9 +150,15 @@ function DataEntryCell({ field, value, label, editable, enums, onChange, preview
   if (field.typeId === "float" || field.typeId === "int") return <NumberField aria-label={label} className={cn(GRID_CONTROL, "tabular-nums")} value={typeof value === "number" ? value : 0} onChange={(next) => onChange(field.typeId === "int" ? Math.trunc(next) : next)} />;
   if (field.typeId === "bool") return <span className="flex px-1"><Checkbox aria-label={label} checked={value === true} onCheckedChange={(checked) => onChange(checked === true)} /></span>;
   if (field.typeId === "string") return <CommitTextInput aria-label={label} className={GRID_CONTROL} value={typeof value === "string" ? value : ""} onCommit={onChange} />;
-  if (field.typeId === "enum") return <SearchDropdown title={label} items={(enums[field.typeClassId ?? ""] ?? []).map((name) => ({ id: name, label: dataEnumLabel(field, name) }))} onSelect={onChange}>
-    <Button size="xs" variant="ghost" aria-label={label} className="w-full justify-start gap-1 px-1 font-normal pointer-coarse:h-11"><span className="min-w-0 flex-1 truncate text-left">{dataEnumLabel(field, String(value ?? "Choose"))}</span><ChevronDownIcon className="size-3 text-muted-foreground" /></Button>
-  </SearchDropdown>;
+  if (field.typeId === "enum") {
+    const members = enums[field.typeClassId ?? ""] ?? [];
+    const member = members.find((entry) => entry.id === value);
+    // A value naming a member the Enum no longer has stays until another is chosen.
+    const shown = member ? dataEnumLabel(field, member.name) : value === undefined || value === null || value === "" ? "Choose" : "Missing Member";
+    return <SearchDropdown title={label} items={members.map((entry) => ({ id: entry.id, label: dataEnumLabel(field, entry.name) }))} onSelect={onChange}>
+      <Button size="xs" variant="ghost" aria-label={label} className="w-full justify-start gap-1 px-1 font-normal pointer-coarse:h-11"><span className={cn("min-w-0 flex-1 truncate text-left", !member && shown === "Missing Member" ? "text-destructive" : undefined)}>{shown}</span><ChevronDownIcon className="size-3 text-muted-foreground" /></Button>
+    </SearchDropdown>;
+  }
   return <span title={preview} className="block truncate px-1 text-muted-foreground">{preview}</span>;
 }
 
