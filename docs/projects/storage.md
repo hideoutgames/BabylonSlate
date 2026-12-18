@@ -4,7 +4,7 @@ Each platform keeps projects in the app's own storage by default. In the apps, y
 
 ## Default storage
 
-The Homepage status bar names the default location for your platform.
+The Project Browser status bar names the default location for your platform.
 
 | Platform | Location | Notes |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ The Homepage status bar names the default location for your platform.
 | Mac, Windows and Linux | **Projects Folder** | A folder inside the app's data folder. |
 | Web | **Browser Storage** | Kept by this browser on this device. Clearing the browser's site data removes it. |
 
-Projects in default storage reopen from the Homepage without asking for a folder. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
+Projects in default storage reopen from the Project Browser without asking for a folder. If a listed project's files were deleted outside Haptic, opening it says that its files are missing; Haptic does not make a new empty project in its place. If a project's `project.json` can't be read, opening it says why and leaves the project closed, so another tab or window can open it once it's fixed.
 
 If you delete or move a project's folder while it's open, saving fails and names the missing folder; Haptic doesn't make the folder again. Put the folder back where it was, or close the project.
 
@@ -25,7 +25,7 @@ On Android and the web, nothing else holds a copy of your project. Use **Project
 
 ## One tab per project
 
-On the web, a project can be open in only one browser tab at a time. If you open it from the Homepage in a second tab, Haptic stays on the Homepage and shows **This project is open in another tab. Close it there and try again.** Editing or deleting the project from another tab is refused the same way.
+On the web, a project can be open in only one browser tab at a time. If you open it from the Project Browser in a second tab, Haptic stays in the Project Browser and shows **This project is open in another tab. Close it there and try again.** Editing or deleting the project from another tab is refused the same way.
 
 To open the project in the new tab, choose **Ask That Tab To Close It** on the message. The other tab comes forward if the browser allows it and closes the project the same way **Settings > Project Browser** does:
 
@@ -44,9 +44,9 @@ In the desktop app, a project is open in one window at a time too. Opening it in
 In the iPad, iPhone, Android and desktop apps you can keep a project anywhere you can pick a folder, such as iCloud Drive, a Git working copy (for example in Working Copy on iPad) or a folder on your computer.
 
 - **New project:** in **New Project**, open **Options** and set **Location** to **Choose Folder**. You pick the folder when you choose **Create**. Pick an empty folder.
-- **Existing project:** on the Homepage, choose **Open** and pick the project's folder (the one containing `project.json`).
+- **Existing project:** in the Project Browser, choose **Open** and pick the project's folder (the one containing `project.json`).
 
-The project is edited in place; Haptic does not copy it. It stays on the Homepage list, and Haptic remembers its access to the folder.
+The project is edited in place; Haptic does not copy it. It stays in the Project Browser list, and Haptic remembers its access to the folder.
 
 On the web, **Open** offers **Import Folder** and **Import ZIP** instead. Both copy the project into browser storage; the original stays as it was.
 
@@ -62,7 +62,7 @@ A project moves between the web, desktop and mobile apps, so every app accepts t
 
 ## Reconnect a folder
 
-If the folder moves, or the system withdraws access, the Homepage shows **Reconnect Project**.
+If the folder moves, or the system withdraws access, the Project Browser shows **Reconnect Project**.
 
 1. Choose **Reconnect**.
 2. Pick the same project's folder.

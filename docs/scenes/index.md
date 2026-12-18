@@ -9,7 +9,7 @@ A scene is a world: the actors you place in 3D or 2D space, plus settings for th
 
 Only one scene is open at a time. Opening another scene closes the current one; if it has unsaved changes, the editor asks you to save or discard them first.
 
-A new Scene starts in 3D and empty, on a black background. The **Basic 3D** starter on the Homepage creates a scene with an empty actor, a skybox, a directional light and a camera; the **Basic 2D** starter creates a 2D scene with only a camera; the **Blank** starter's scene is empty. See [2D](../2d/index.md).
+A new Scene starts in 3D and empty, on a black background. The **Basic 3D** starter in the Project Browser creates a scene with a Mannequin character (an animated model in a capsule collider), a skybox, a directional light and a camera; the **Basic 2D** starter creates a 2D scene with only a camera; the **Blank** starter's scene is empty. See [2D](../2d/index.md).
 
 ## Move around the viewport
 
@@ -86,7 +86,7 @@ Changing **Viewport** to 2D does not change **Physics World**. Set both for a 2D
 
 ## Scene modes
 
-The **Scene Mode** picker in the toolbar switches the open scene between **Design** (placing and editing actors), **Landscape** (sculpting terrain), **Foliage** (painting instanced models) and **Script** (the scene's own script). See [Landscape and Foliage](landscape.md) and [Scene Scripts](../scripting/scene-scripts.md).
+The **Scene Mode** picker in the toolbar switches the open scene between **Design** (placing and editing actors), **Landscape** (sculpting terrain), **Foliage** (painting instanced models), **Script** (the scene's own script) and **Timeline** (the scene's Timeline Clips); <kbd>Shift</kbd>+<kbd>1</kbd> to <kbd>Shift</kbd>+<kbd>5</kbd> pick them in that order. See [Landscape and Foliage](landscape.md), [Scene Scripts](../scripting/scene-scripts.md) and [Timeline](timeline.md).
 
 ## Play a scene
 

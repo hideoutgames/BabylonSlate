@@ -13,7 +13,7 @@ Haptic has two kinds of settings: **Engine Settings** belong to the app on this 
 ## Open settings
 
 - In the editor, choose **Settings > Project Settings** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>) or **Settings > Engine Settings** (<kbd>Mod</kbd>+<kbd>,</kbd>).
-- On the Homepage, open the account menu at the bottom of the sidebar and choose **Engine Settings**.
+- In the Project Browser, open the account menu at the bottom of the sidebar and choose **Engine Settings**.
 
 Use **Search settings** in either window to find a setting by name. Each result shows its page and sub-category, such as **Scalability › Shadows**. Choosing a result opens that page and sub-category at the setting. Part of a setting or page name is enough; a page also appears for a whole related word, such as **Debugger** for `snapshot`.
 
@@ -34,12 +34,12 @@ Every page groups its settings into sub-categories, such as **Environment Lighti
 | Projects | Templates, Engine Plugins, Engine Extensions, Source Control, Packaging |
 
 - **Undo And Saving**: history limits, and **Auto-Save** (on by default) with its **Auto-Save Interval** (1 to 60 minutes, default 2) for every project on this device. See [Undo and Saving](undo-and-saving.md#auto-save).
-- **Debugger**: Play debugging defaults and **Debug Mode**. See [Debugging](../debugging/index.md).
-- **Viewport**: **Viewport Frame Cap (FPS)** (default 60), **Half Rate When Idle** (default on: after a second without input, camera motion, edits or loading, editor viewports draw at half the Viewport Frame Cap, so animated materials, water and particles keep moving while the editor stays responsive; the first click, key, scroll or edit returns them to the full rate at once; Play and Preview Build are unchanged), **Camera Preview Frame Rate (FPS)** for the preview of a selected Camera or Render Target Capture (default 30), **Camera Speed**, **Joystick** (default on: the on-screen stick that flies the editor camera in every viewport; **Joystick** in each viewport's **Viewport Settings** menu is the same setting), **Disable Joystick In 2D Views** (default on, available while **Joystick** is on: viewports hide the stick while they show 2D, including every Scene Layer, and show it again in 3D), **Drop Distance**, **Place On Surfaces** with its **Placement Trace Distance** (new actors land on the surface in front of the camera within that many units, default 2500, 25 m), **Stack New 2D Actors** (**Disabled**, **Scenes Only**, **Scene Layers Only** or **Both**: new actors there go one Z-Order above the highest actor that draws; see [Draw order](../2d/index.md#draw-order)), **Drop Editor World During Simulation And Play** (default off: Play and Simulate keep the editor's Scene viewports in memory, paused, so the game starts and stops at once; turn it on to free them while the game runs and rebuild them when it stops, which uses less memory but makes Stop wait for the scene to load again; Preview Build always frees them), **Occlusion Culling**, which skips objects hidden behind solid shapes in Scene viewports (default on; Play and packaged games follow the project's **Occlusion Culling** in **Project Settings > Rendering**), and **Override Scalability**, which lets the editor preview use its own resolution, texture budget and post-processing instead of Scalability's.
+- **Debugger**: Play debugging defaults (**Pause On Errors**, and **Pause On Play**, which starts Play and Simulate paused), the [Profiler](../debugging/profiler.md#profiler-settings) and Trace budgets, **Debug Mode**, and **Trace Graphics Errors**, which checks every graphics call so **Copy Error** names the one that failed (rendering is much slower while it is on; it needs Debug Mode). See [Debugging](../debugging/index.md).
+- **Viewport**: **Viewport Frame Cap (FPS)** (default 60), **Half Rate When Idle** (default on: after a second without input, camera motion, edits or loading, editor viewports draw at half the Viewport Frame Cap, so animated materials, water and particles keep moving while the editor stays responsive; the first click, key, scroll or edit returns them to the full rate at once; Play and Preview Build are unchanged), **Camera Preview Frame Rate (FPS)** for the preview of a selected Camera or Render Target Capture (default 30), **Camera Speed**, **Joystick** (default on: the on-screen stick that flies the editor camera in every viewport; **Joystick** in each viewport's **Viewport Settings** menu is the same setting), **Disable Joystick In 2D Views** (default on, available while **Joystick** is on: viewports hide the stick while they show 2D, including every Scene Layer, and show it again in 3D), **Drop Distance**, **Place On Surfaces** with its **Placement Trace Distance** (new actors land on the surface in front of the camera within that many units, default 2500, 25 m), **Stack New 2D Actors** (**Disabled**, **Scenes Only**, **Scene Layers Only** or **Both**: new actors there go one Z-Order above the highest actor that draws; see [Draw order](../2d/index.md#draw-order)), **Drop Editor World During Simulation And Play** (default off: Play and Simulate keep the editor's Scene viewports in memory, paused, so the game starts and stops at once; turn it on to free them while the game runs and rebuild them when it stops, which uses less memory but makes Stop wait for the scene to load again; Preview Build always frees them), **Occlusion Culling**, which skips objects hidden behind solid shapes in Scene viewports (default on; Play and packaged games follow the project's **Occlusion Culling** in **Project Settings > Rendering**), and **Override Scalability**, which lets the editor preview use its own resolution (**Hardware Scaling Level**: 1 is native resolution, higher values render at a lower one) and **Post-Processing** instead of Scalability's, and turns on **Texture Memory Budget** in **Assets**.
 - **Scalability**: this device's rendering quality. **Quality** holds the presets (**Overall Quality** and one per group: Shadows, Resolution, Textures, Geometry, Water, Post Processing and Lighting) and every group's settings; **Shadows** holds the shadow settings this device decides. See [Scalability](#scalability).
 - **Graph**: default zoom, **Read-Only Pin Defaults**, **Cut Links Tool** (whether **Cut Links** stays chosen or returns to the previous tool after one cut) and **Add Node History** for node graphs. See [Scripting](../scripting/index.md#add-a-node).
-- **Assets**: model import scale, editor texture quality, and texture and audio memory budgets.
-- **Thumbnails**: turn Content Browser thumbnails on or off.
+- **Assets**: **Import** (**Model Import Default Scale**, **Generate MSDF Atlas For Fonts**, **HDR Import Face Size**), **Editor Textures** (**Editor Texture LOD** with its **Editor Texture Quality**, a percentage of each texture's size in the editor and Play preview, never in exports, and, while **Override Scalability** is on, **Texture Memory Budget** with **Texture Budget (MB)**, which releases unused textures when memory use reaches the budget), and the **Audio** memory budget and voice limit.
+- **Thumbnails**: **Generate Thumbnails** turns Content Browser thumbnails on or off.
 - **Focus**: which windows stay visible in Focus. See [Windows and Layout](index.md).
 - **Keybinds**: change shortcuts. See [Keyboard Shortcuts](../start/shortcuts.md).
 - **Interface**: **Compact Mode**. See [Compact Mode](#compact-mode).
@@ -51,7 +51,7 @@ Every page groups its settings into sub-categories, such as **Environment Lighti
 
 ## Theme
 
-Choose the editor's colors in **Manage Account > Application** on the Homepage, under **Theme**. Themes belong to this device, like Engine Settings.
+Choose the editor's colors in **Manage Account > Application** in the Project Browser, under **Theme**. Themes belong to this device, like Engine Settings.
 
 - The preview at the top shows how the editor looks with the selected theme. It is a picture only; you can't click it.
 - Pick a theme from the list below the preview. **Haptic Dark** is the default. The other built-in themes are **Haptic White** and ports of popular color schemes: **Dracula**, **Nord**, **One Dark**, **Monokai**, **Solarized Light** and **Catppuccin Mocha**.
@@ -67,7 +67,7 @@ Choose the editor's colors in **Manage Account > Application** on the Homepage, 
 - **On**: small buttons, menus and list rows for a mouse, trackpad or keyboard.
 - **Off**: the touch layout, with larger buttons, menu items and rows that are easy to tap.
 
-It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** on the Homepage. The editor updates as soon as you switch it.
+It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** in the Project Browser. The editor updates as soon as you switch it.
 
 Compact Mode changes only sizes. Touch gestures, such as holding to open a menu or to drag, work in both modes.
 
@@ -110,7 +110,7 @@ These apply to every graph editor: Class, Material, Animation Graph, Behaviour T
 
 ## Third-party notices
 
-Haptic is built with open-source software. To read the licences, open **Manage Account > Application** on the Homepage and choose **Third-Party Notices** at the bottom of the page.
+Haptic is built with open-source software. To read the licences, open **Manage Account > Application** in the Project Browser and choose **Third-Party Notices** at the bottom of the page.
 
 - Each row names a package, its version and its licence. Tap a row to read the licence text.
 - Rows marked **In Games** also ship in the games you export. Every exported game includes their notices in `legal/THIRD-PARTY-NOTICES.txt`.
@@ -157,6 +157,6 @@ Each topic's guide covers its settings: for example [Graphics](../graphics/index
 
 To build a playable copy of your game, choose **Settings > Packaging** in the toolbar (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>). See [Publishing](../publishing/index.md).
 
-To close the project and return to the Homepage, choose **Settings > Project Browser** in the toolbar.
+To close the project and return to the Project Browser, choose **Settings > Project Browser** in the toolbar.
 
 To read this documentation in the editor, choose **Settings > Documentation** in the toolbar. See [Documentation in the Editor](documentation.md).

@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > Animation > Animation Graph**.
 
 | Setting | Description |
 | --- | --- |
-| Animation Graph | The [3D or 2D Animation Graph](../assets/animation-graph.md) to run. When a 3D graph's Skeleton differs from the one the actor's Model is on, the row says so: the graph's Animations will not play on that Model. In Play, the **Session Report** and **Output Log** show a warning naming the actor, the graph and the Model. |
+| Animation Graph | The [3D or 2D Animation Graph](../assets/animation-graph.md) to run. When a 3D graph's Skeleton differs from the one the actor's Model is on, the row says so: the graph's Animations will not play on that Model. In Play, the **Preview Session Report** and **Output Log** show a warning naming the actor, the graph and the Model. |
 | Tick Mode | When the graph runs. **Always** (the default) runs it and poses the actor every frame. **When Visible** runs it every frame but poses the actor only while a camera can see it or its shadow, which saves time with many characters out of view. **Never** stops the graph: the actor holds its pose and no Animation Events fire. |
 
 ## Notes

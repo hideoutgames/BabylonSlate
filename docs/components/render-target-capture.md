@@ -20,7 +20,7 @@ Select an actor, then choose **Add Component > Camera > Render Target Capture**.
 | Capture Every Frame | Captures each frame in which something shows the image. Turn off to capture only when a script asks. Default on. |
 | Update Rate | How often Capture Every Frame captures in Play: **Every Frame**, **Every 2nd Frame** or **Every 4th Frame**. See [Update rate](#update-rate). Default Every Frame. |
 | Capture Only Actors | Captures only the actors in **Capture Actors**. Default off. |
-| Capture Actors | The actors to capture. Shown when Capture Only Actors is on. An empty list captures nothing. |
+| Capture Actors | The actors to capture. Shown when Capture Only Actors is on. An empty list captures nothing. On a component in a Class, pick the actors from the **Source Scene** shown above the list: it follows the open Scene until you pick one. |
 | Field Of View | Lens angle in degrees, 1 to 179. Default 60. |
 | Near Clip | Nothing closer is captured, in centimetres. Default 10. |
 | Far Clip | Nothing farther is captured, in centimetres. Default 100,000 (1 km). |

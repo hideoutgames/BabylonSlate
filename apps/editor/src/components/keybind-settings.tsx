@@ -56,7 +56,7 @@ function conflictMessage(
     for (const id of keybindConflicts(bindings, commandId, chord)) {
       others.add(editorCommand(id)?.label ?? id);
     }
-    if (commandId.startsWith("viewport.") && VIEWPORT_FLY_CHORDS.has(chord)) {
+    if (editorCommand(commandId)?.category === "Viewport" && VIEWPORT_FLY_CHORDS.has(chord)) {
       others.add("Viewport Fly");
     }
   }

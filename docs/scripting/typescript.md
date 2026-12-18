@@ -50,7 +50,7 @@ chance = extensions.weather.rainChance(humidity);
 
 ## Pin names
 
-Pin names are case-sensitive variable names. Each must be a valid identifier, must not be a reserved word or `extensions`, and must be unique across **Inputs** and **Outputs**. The **Inspector** shows an error under the lists when a name is not allowed, and the node fails when it runs.
+Pin names are case-sensitive variable names. Each must be a valid identifier, must not be a reserved word, `ctx` or `extensions`, and must be unique across **Inputs** and **Outputs**. The **Inspector** shows an error under the lists when a name is not allowed, and the node fails when it runs.
 
 ## Errors
 

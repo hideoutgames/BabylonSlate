@@ -704,6 +704,13 @@ describe("SettingsModal project authoring", () => {
     const field = await screen.findByTestId("settings-audio-reverb-decay-scale");
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
+  it("finds Generate MSDF Atlas For Fonts in Engine Settings and reveals its switch", async () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "msdf" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generate MSDF Atlas For Fonts/ }));
+    const field = await screen.findByTestId("setting-font-import-msdf");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+  });
   it("reopens a collapsed sub-category when search reveals its control", async () => {
     showRenderingSections("environment");
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);

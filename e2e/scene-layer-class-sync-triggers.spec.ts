@@ -87,11 +87,11 @@ async function openMainClass(page: Page) {
   await expect(page.getByTestId("actor-prefab-panel")).toBeVisible({ timeout: 15_000 });
 }
 
-async function pickParentClass(page: Page, classId: string) {
+async function pickParentClass(page: Page, classId: string, name: string) {
   await page.getByTestId("prefab-tree").getByTestId("tree-row-prefab-root").click();
   await page.getByTestId("inspector-parent-class").click();
   await page.getByTestId("inspector-parent-class-picker").getByTestId(`search-item-${classId}`).click();
-  await expect(page.getByTestId("inspector-parent-class")).toHaveText(classId);
+  await expect(page.getByTestId("inspector-parent-class")).toHaveText(name);
 }
 
 /** Writes Main's Class file as a change outside the editor, then runs the rescan the editor runs on focus. */
@@ -114,9 +114,9 @@ test("an open Scene Layer's instance follows a Class reparent, a discarded Class
 
   // Reparenting through the Inspector's Parent Class brings the new parent's row, and back again takes it away.
   await openMainClass(page);
-  await pickParentClass(page, "Frame");
+  await pickParentClass(page, "Frame", "Frame");
   await expect.poll(() => layerRows(page)).toEqual([["frame", "Frame"], ["title", "Before"]]);
-  await pickParentClass(page, "SceneLayerActor");
+  await pickParentClass(page, "SceneLayerActor", "Scene Layer Actor");
   await expect.poll(() => layerRows(page)).toEqual([["title", "Before"]]);
 
   // An unsaved Class edit reaches the layer; closing the Class tab with Discard returns it to the saved Class.

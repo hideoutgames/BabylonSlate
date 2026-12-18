@@ -506,10 +506,13 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
         parentClass,
       },
     });
+    // A Class asset's own name, or an engine class's display name (Game Instance, not GameInstance).
+    const parentClassName = (id: string) =>
+      classAssets.find((asset) => classIdFromClassAsset(asset) === id)?.header.name ?? engineClassDisplayName(id);
     // The parents that keep this Class's kind, from the same tree New Asset lists.
     const parentOptions: ClassPickerEntry[] = reparentParentOptions(selfClassId, classAssets, parentOf).map(({ id, group }) => ({
       id,
-      name: group === "Engine" ? engineClassDisplayName(id) : classAssets.find((asset) => classIdFromClassAsset(asset) === id)?.header.name ?? id,
+      name: group === "Engine" ? engineClassDisplayName(id) : parentClassName(id),
       group,
       ancestry: walkAncestry(id, parentOf),
     }));
@@ -528,7 +531,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
                 setParentClassPickOpen(true);
               }}
             >
-              {parentClass ?? "Actor"}
+              {parentClassName(parentClass ?? "Actor")}
             </Button>
             {parentClassError ? (
               <FieldError data-testid="inspector-parent-class-error">
