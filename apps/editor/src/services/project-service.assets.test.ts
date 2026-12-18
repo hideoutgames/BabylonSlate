@@ -325,6 +325,15 @@ describe("project documents as .hasset", () => {
     expect(documents.getDocument(id)?.ref.label).toBe("Hero Ship");
   });
 
+  it("names a duplicate after its shown name, not its file stem: the minimal project's Main Scene in main.scene.hasset", async () => {
+    const { service } = await scaffolded();
+    const registry = service.registry!;
+    const main = registry.getByPath(MAIN_SCENE_FILE)!;
+    const copy = await registry.duplicateAsset(main.header.guid, "project", "");
+    // The copy's file stem derives from the copy's display name (`Main 2`), whatever the source's file is called.
+    expect([main.header.name, copy.path, copy.header.name]).toEqual(["Main", "assets/Main_2.scene.hasset", "Main 2"]);
+  });
+
   it("points a duplicated Class's reference to itself at the copy, as a folder copy does", async () => {
     const { service } = await scaffolded();
     const registry = service.registry!;

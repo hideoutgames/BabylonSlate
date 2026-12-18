@@ -303,7 +303,7 @@ test.describe("Editor density and IA", () => {
     },
   );
 
-  test("New Asset refuses a name that already exists; Duplicate uses stem_N", async ({
+  test("New Asset refuses a name that already exists; Duplicate names the copy after the shown name", async ({
     page,
   }) => {
     await openTestProject(page);
@@ -329,12 +329,13 @@ test.describe("Editor density and IA", () => {
     );
     await sceneTile.click({ button: "right" });
     await page.getByTestId("context-menu-item-duplicate").click();
+    // The minimal project's Scene shows "Main" (its file is main.scene.hasset): the copy is "Main 2" in Main_2.
     await expect(
-      page.locator('[data-asset-path="assets/main_2.scene.hasset"]'),
+      page.locator('[data-asset-path="assets/Main_2.scene.hasset"]'),
     ).toBeVisible();
   });
 
-  test("multi-select Duplicate copies every asset; mixed menu hides Show References", async ({
+  test("multi-select Duplicate copies every asset as Name 2; mixed menu hides Show References", async ({
     page,
   }) => {
     await openTestProject(page);
