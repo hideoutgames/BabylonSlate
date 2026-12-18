@@ -1,5 +1,5 @@
 import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
-import { codeSourcePathFor, ENGINE_VERSION, isCodeAssetPath, SourceRevisionChangedError } from "@haptic/core";
+import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
@@ -26,10 +26,10 @@ import { buildClassAliasIndex, resolveDependenciesWithClassAliases, type ClassAl
 import { createAssetUnlocked, detachFromExistingAsset, importFile, type ImportFileExtras } from "./registry-import";
 import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
-import { copyFolder, duplicateAssetUnlocked } from "./registry-copy";
+import { copyFolder, duplicateAssetUnlocked, remapFolderCopyReferences } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked } from "./registry-folders";
-import { moveAssetUnlocked, renameAssetUnlocked } from "./registry-asset-moves";
-import { combinedCodeMtime, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
+import { moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
+import { combinedCodeMtime, companionPathFor, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
   alignCreatedTextures,
   isTextureAlignmentStale,
@@ -41,7 +41,8 @@ import {
 import { commitCompressedTexture, prepareAreaEmission, reconvertHdrEnvironment, setCompressionState } from "./registry-texture-rewrite";
 import { walkRoot } from "./registry-scan";
 import { AtlasReferrerIndex } from "./registry-atlas";
-import { buildFolderTree, isWithinFolder } from "./registry-paths";
+import { assetFileSuffix } from "./unique-names";
+import { buildFolderTree, isWithinFolder, joinRelative, joinRootPath, parentPath } from "./registry-paths";
 import {
   RegistryGenerationClock,
   type AreaEmissionProcessor,
@@ -70,7 +71,7 @@ export type {
   ThumbnailWriter,
   UnreadableAsset,
 } from "./registry-types";
-export { contentEntryNameError, renamedAssetPath } from "./registry-paths";
+export { contentEntryNameError } from "./registry-paths";
 
 const textDecoder = new TextDecoder();
 
@@ -198,7 +199,9 @@ export class AssetRegistry {
       removeKnownFolder: (path) => this.removeKnownFolder(path),
       isPathReserved: (path) => this.isPathReserved(path),
       reservePath: (path, conflict) => this.reservePath(path, conflict),
-      withReservedPath: (path, conflict, work) => this.withReservedPath(path, conflict, work),
+      withReservedPath: (path, conflict, work, own) => this.withReservedPath(path, conflict, work, own),
+      newAssetPath: (...args) => this.newAssetPath(...args),
+      isAssetNameTaken: (...args) => this.isAssetNameTaken(...args),
       withCreationWrite: (work) => this.withCreationWrite(work),
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
@@ -245,17 +248,32 @@ export class AssetRegistry {
   }
 
   private isPathReserved(path: string): boolean {
-    return this.pathReservations.has(path.toLowerCase());
+    return this.pathReservations.has(foldNameCase(path)) || this.isPathTakenIgnoringCase(path);
+  }
+
+  /**
+   * Whether an indexed asset, a known folder or a Code source holds `path` in any letter case (macOS,
+   * Windows and iOS disks fold case, so `dup` and `Dup` are one name there). `own` (the asset or folder
+   * a rename moves) does not count.
+   */
+  private isPathTakenIgnoringCase(path: string, own?: string): boolean {
+    const key = foldNameCase(path);
+    const holds = (other: string) => other !== own && foldNameCase(other) === key;
+    for (const other of this.byPath.keys()) if (holds(other)) return true;
+    for (const other of this.knownFolders) if (holds(other)) return true;
+    for (const other of this.sourceFiles) if (holds(other)) return true;
+    return false;
   }
 
   /**
    * Claim `path` for one write; the returned release is idempotent. Throws
-   * `conflict` when another operation holds it or an asset is indexed there.
-   * Call it before the operation's first await on that path.
+   * `conflict` when another operation holds it or an asset, folder or Code
+   * source has that path in any letter case (other than `own`, the entry a
+   * rename moves). Call it before the operation's first await on that path.
    */
-  private reservePath(path: string, conflict: string): () => void {
-    const key = path.toLowerCase();
-    if (this.pathReservations.has(key) || this.byPath.has(path)) throw new Error(conflict);
+  private reservePath(path: string, conflict: string, own?: string): () => void {
+    const key = foldNameCase(path);
+    if (this.pathReservations.has(key) || (this.byPath.has(path) && path !== own) || this.isPathTakenIgnoringCase(path, own)) throw new Error(conflict);
     this.pathReservations.add(key);
     let held = true;
     return () => {
@@ -265,8 +283,8 @@ export class AssetRegistry {
   }
 
   /** Reserve synchronously, then hold `path` until `work` settles. */
-  private async withReservedPath<T>(path: string, conflict: string, work: () => Promise<T>): Promise<T> {
-    const release = this.reservePath(path, conflict);
+  private async withReservedPath<T>(path: string, conflict: string, work: () => Promise<T>, own?: string): Promise<T> {
+    const release = this.reservePath(path, conflict, own);
     try {
       return await work();
     } finally {
@@ -750,8 +768,19 @@ export class AssetRegistry {
     }
   }
 
-  async renameAsset(guid: string, newName: string): Promise<IndexedAsset> {
-    return this.withAssetWrite(guid, () => renameAssetUnlocked(this.host, guid, newName));
+  /** The path `renameAsset(guid, newName, options)` would move the asset to now; throws what it would refuse. */
+  renamedAssetPath(guid: string, newName: string, options: { classIdTaken?: (classId: string) => boolean } = {}): string {
+    const asset = this.byGuid.get(guid);
+    if (!asset) throw new Error(`Unknown asset ${guid}`);
+    return renameTarget(this.host, asset, newName, options.classIdTaken).path;
+  }
+
+  /**
+   * Give an asset a new display name (its header name) and the file name that name's safe stem gives
+   * (`newAssetPath`). `classIdTaken` refuses class ids outside the registry (engine classes) for a Class.
+   */
+  async renameAsset(guid: string, newName: string, options: { classIdTaken?: (classId: string) => boolean } = {}): Promise<IndexedAsset> {
+    return this.withAssetWrite(guid, () => renameAssetUnlocked(this.host, guid, newName, options.classIdTaken));
   }
 
   /** With `signal`, an abort before the copy is written throws and writes nothing. */
@@ -762,9 +791,15 @@ export class AssetRegistry {
     options: AssetCopyOptions = {},
   ): Promise<IndexedAsset> {
     options.signal?.throwIfAborted();
-    const duplicate = await this.withCreationWrite(() => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal));
-    await alignCreatedTextures(this.host, [duplicate]);
-    return duplicate;
+    const source = this.byGuid.get(guid);
+    // First the copy is written with new member ids for a Class (`renewClassMemberIds`: its own calls follow them);
+    // then its references to its source asset (a variable of its own type) are pointed at the copy, as a folder
+    // copy's are, with the same member id map so nothing names an original member.
+    const memberIds = new Map<string, string>();
+    const duplicate = await this.withCreationWrite(() => duplicateAssetUnlocked(this.host, guid, rootId, targetFolderRelative, options.signal, memberIds));
+    const [copy] = source ? await remapFolderCopyReferences(this.host, [{ source, copy: duplicate }], memberIds) : [duplicate];
+    await alignCreatedTextures(this.host, [copy!]);
+    return copy!;
   }
 
   /** Copy into a folder (same as duplicate with an explicit destination folder). */
@@ -1065,6 +1100,59 @@ export class AssetRegistry {
    */
   sourceFilePaths(): ReadonlySet<string> {
     return this.sourceFiles;
+  }
+
+  /**
+   * The root-relative path an asset named `name` gets in `folderRelative`: its safe file stem
+   * (`uniqueAssetFileStem`) plus `suffix`, numbered (`_2`, `_3`) until no asset, folder, Code source or
+   * held reservation has that path in any letter case and, for a Class or Code asset (`classAsset`),
+   * no other Class or Code asset has that class id in any case and `classIdTaken` (engine classes)
+   * does not refuse it. `except` is the asset a rename names again, whose own path stays free to it.
+   */
+  newAssetPath(
+    rootId: string,
+    folderRelative: string,
+    name: string,
+    suffix: string,
+    options: { except?: string; classAsset?: boolean; classIdTaken?: (classId: string) => boolean } = {},
+  ): string {
+    const root = this.getRootOrThrow(rootId);
+    const { except } = options;
+    const exceptSource = except ? companionPathFor(except) ?? undefined : undefined;
+    const taken = (path: string, own?: string) =>
+      (this.pathReservations.has(foldNameCase(path)) && foldNameCase(path) !== (own === undefined ? undefined : foldNameCase(own))) || this.isPathTakenIgnoringCase(path, own);
+    const classIds = options.classAsset
+      ? new Set([...this.byGuid.values()]
+        .filter((asset) => !asset.placeholder && asset.path !== except && isClassAssetType(asset.header.type))
+        .map((asset) => foldNameCase(classIdForAssetPath(asset.path))))
+      : null;
+    const stem = uniqueAssetFileStem(name, (candidate) => {
+      const path = joinRootPath(root, joinRelative(folderRelative, `${candidate}${suffix}`));
+      if (taken(path, except)) return true;
+      const source = companionPathFor(path);
+      if (source && taken(source, exceptSource)) return true;
+      if (!classIds) return false;
+      // A Class's class id comes from its stem (`classIdForAssetPath`): ASCII stems are their own id.
+      const classId = classIdForAssetPath(path);
+      return classIds.has(foldNameCase(classId)) || options.classIdTaken?.(classId) === true;
+    }, { suffix });
+    return joinRelative(folderRelative, `${stem}${suffix}`);
+  }
+
+  /**
+   * Whether another asset in `folderRelative` whose file has `suffix` is shown as `name` (letter case
+   * ignored): New Asset and Rename refuse a second asset of one name and kind in a folder.
+   */
+  isAssetNameTaken(rootId: string, folderRelative: string, name: string, suffix: string, exceptGuid?: string): boolean {
+    const root = this.getRootOrThrow(rootId);
+    const folder = joinRootPath(root, folderRelative);
+    const wanted = foldNameCase(name.trim());
+    for (const asset of this.byGuid.values()) {
+      if (asset.placeholder || asset.header.guid === exceptGuid || parentPath(asset.path) !== folder) continue;
+      if (assetFileSuffix(asset.path.slice(folder.length + 1)) !== suffix) continue;
+      if (foldNameCase(asset.header.name.trim()) === wanted) return true;
+    }
+    return false;
   }
 
   private getRootOrThrow(rootId: string): ContentRoot {

@@ -814,6 +814,37 @@ describe("World tick", () => {
     expect(spawnIndexWrites).toBeLessThanOrEqual(survivors.length);
   });
 
+  it("runs the components' then the actor's destruction hook with both still valid, and flags them destroyed only after", () => {
+    const world = createTestWorld();
+    const seen: unknown[][] = [];
+    const state = (label: string) => seen.push([label, actor.destroyed, older.destroyed, newer.destroyed,
+      older.owner === actor, actor.components.length, world.findActor("doomed") === undefined]);
+    const actor = world.createActor({ classId: "Actor", guid: "doomed", hooks: { onDestroyed: () => {
+      state("actor");
+      // Destroying it again from its own hook neither queues a second hook nor resurrects it.
+      world.destroyActorInstance(actor);
+      world.destroyActor("doomed");
+    } } });
+    const older = world.createComponent({ classId: "ActorComponent", hooks: { onDestroyed: () => state("older") } });
+    const newer = world.createComponent({ classId: "ActorComponent", hooks: { onDestroyed: () => state("newer") } });
+    actor.attachComponent(older);
+    actor.attachComponent(newer);
+    world.addChangeObserver({ onActorDestroyed: () => state("observer") });
+    world.spawnActorNow(actor);
+    world.destroyActorInstance(actor);
+    world.flushPending();
+    // [hook, actor destroyed, older destroyed, newer destroyed, older's owner, components, left the guid index]
+    expect(seen).toEqual([
+      ["newer", false, false, false, true, 2, true],
+      ["older", false, false, false, true, 2, true],
+      ["actor", false, false, false, true, 2, true],
+      ["observer", true, true, true, false, 0, true],
+    ]);
+    world.flushPending();
+    expect(seen).toHaveLength(4);
+    expect([actor.destroyed, actor.destroying, actor.world]).toEqual([true, false, null]);
+  });
+
   it("releases a destroyed actor's and its components' state once every destruction hook ran", () => {
     const world = createTestWorld();
     const seen: unknown[] = [];

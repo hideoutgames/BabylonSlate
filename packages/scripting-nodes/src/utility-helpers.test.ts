@@ -3,7 +3,7 @@ import {
   arrayOf, BOOL, compileGraph, FLOAT, pin,
   type CodegenContext, type GraphNode, type GraphPin, type LogicGraph, type PinType,
 } from "@haptic/scripting";
-import { createDefaultNodeRegistry } from "./index";
+import { createDefaultNodeRegistry, localVariablePreamble } from "./index";
 import { utilityHelperNodes } from "./utility-helpers";
 
 /** Runs one node's generated code with literal inputs and returns its data outputs. */
@@ -16,6 +16,7 @@ function run(id: string, inputs: Record<string, unknown>, options: { pins?: Grap
     node: { id: "n", typeId: id, position: { x: 0, y: 0 }, pins: options.pins ?? def.pins({}), properties: {} },
     indent: "",
     input: (pinId: string) => `(${JSON.stringify(inputs[pinId])})`,
+    reference: () => "ctx.variable",
     isWired: () => true,
     output: (pinId: string) => `out_${pinId}`,
     emit: (line: string) => emits.push(line),
@@ -139,20 +140,27 @@ describe("utility helper nodes", () => {
     expect(calls).toEqual([["quadIn", 0.5]]);
   });
 
-  it("array helpers return a changed copy and leave the input array alone", () => {
+  it("array helpers change the wired variable's array, copying first one that something else also holds", () => {
+    /** Runs `id` on a variable holding `items`; the variable's array afterwards, and the node's other outputs. */
+    const change = (id: string, items: unknown[], inputs: Record<string, unknown>, pins?: GraphPin[]) => {
+      const variable = { value: items };
+      const outputs = run(id, inputs, { pins, ctx: { variable: { get: () => variable.value, set: (value: unknown[]) => { variable.value = value; } } } });
+      return { items: variable.value, ...outputs };
+    };
     const input = [3, 1, 2];
-    expect(run("array.sort", { array: input, descending: false }).out).toEqual([1, 2, 3]);
-    expect(run("array.sort", { array: input, descending: true }).out).toEqual([3, 2, 1]);
-    expect(run("array.sort", { array: ["b", "C", "a"], descending: false }).out).toEqual(["C", "a", "b"]);
-    expect(run("array.addUnique", { array: [1, 2], item: 2 })).toEqual({ out: [1, 2], index: 1 });
-    expect(run("array.addUnique", { array: [1, 2], item: 3 })).toEqual({ out: [1, 2, 3], index: 2 });
-    expect(run("array.swap", { array: ["a", "b", "c"], first: 0, second: 2 }).out).toEqual(["c", "b", "a"]);
-    expect(run("array.swap", { array: ["a", "b"], first: 0, second: 2 }).out).toEqual(["a", "b"]);
+    expect(change("array.sort", input, { descending: false })).toEqual({ items: [1, 2, 3] });
+    expect(change("array.sort", input, { descending: true })).toEqual({ items: [3, 2, 1] });
+    expect(change("array.sort", ["b", "C", "a"], { descending: false })).toEqual({ items: ["C", "a", "b"] });
+    expect(change("array.addUnique", [1, 2], { item: 2 })).toEqual({ items: [1, 2], index: 1 });
+    expect(change("array.addUnique", [1, 2], { item: 3 })).toEqual({ items: [1, 2, 3], index: 2 });
+    expect(change("array.swap", ["a", "b", "c"], { first: 0, second: 2 })).toEqual({ items: ["c", "b", "a"], success: true });
+    expect(change("array.swap", ["a", "b"], { first: 0, second: 2 })).toEqual({ items: ["a", "b"], success: false });
     const floats = createDefaultNodeRegistry().get("array.resize")!.pins({})
-      .map((entry) => entry.id === "out" || entry.id === "array" ? { ...entry, type: arrayOf(FLOAT) } : entry);
-    expect(run("array.resize", { array: [1, 2, 3], size: 1 }, { pins: floats }).out).toEqual([1]);
-    expect(run("array.resize", { array: [1], size: 3 }, { pins: floats }).out).toEqual([1, 0, 0]);
-    expect(run("array.resize", { array: [1], size: -2 }, { pins: floats }).out).toEqual([]);
+      .map((entry) => entry.id === "target" ? { ...entry, type: arrayOf(FLOAT) } : entry);
+    expect(change("array.resize", [1, 2, 3], { size: 1 }, floats)).toEqual({ items: [1] });
+    expect(change("array.resize", [1], { size: 3 }, floats)).toEqual({ items: [1, 0, 0] });
+    expect(change("array.resize", [1], { size: -2 }, floats)).toEqual({ items: [] });
+    // The variable got a sorted copy: whatever else held the array it started with keeps its order.
     expect(input).toEqual([3, 1, 2]);
   });
 
@@ -183,18 +191,26 @@ describe("utility helper nodes", () => {
     const exec = op.pins.some((entry) => entry.kind === "exec");
     const edge = (id: string, sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
       ({ id, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+    // "@items": the node changes a local Int Array variable, and the Log reads that variable afterwards.
+    const items = output === "@items";
+    const local = { variableName: "Items", typeId: "int", container: "array", scope: "local", implicitSelf: true };
     const graph: LogicGraph = {
       id: "g", kind: "event",
-      nodes: [node("begin", "flow.event.beginPlay"), node("read", "test.read"), op, node("log", "debug.log")],
+      nodes: [node("begin", "flow.event.beginPlay"), node("read", "test.read"), op, node("log", "debug.log"),
+        ...(items ? [node("target", "variables.get", local), node("after", "variables.get", local)] : [])],
       edges: [
         ...(exec
           ? [edge("e1", "begin", "execOut", "op", "execIn"), edge("e2", "op", "execOut", "log", "execIn")]
           : [edge("e1", "begin", "execOut", "log", "execIn")]),
         edge("e3", "read", "out", "op", input),
-        edge("e4", "op", output, "log", "message"),
+        ...(items
+          ? [edge("e4", "target", "value", "op", "target"), edge("e5", "after", "value", "log", "message")]
+          : [edge("e4", "op", output, "log", "message")]),
       ],
     };
-    const source = compileGraph(graph, { assetGuid: "a", registry, ...compile }).source.replace(/export\s+function\s+/g, "function ");
+    const localPreamble = items ? localVariablePreamble([{ name: "Items", typeId: "int", container: "array", defaultValue: [2, 9, 4, 7, 1] }]) : undefined;
+    const source = compileGraph(graph, { assetGuid: "a", registry, ...compile, ...(localPreamble ? { localPreamble } : {}) })
+      .source.replace(/export\s+function\s+/g, "function ");
     let reads = 0;
     const logged: unknown[] = [];
     (new Function(`${source}\nreturn onBeginPlay;`)() as (ctx: unknown) => void)({
@@ -219,7 +235,7 @@ describe("utility helper nodes", () => {
   });
 
   it("Sort Array reads Descending once, not once per comparison", () => {
-    expect(runCompiled("array.sort", "descending", "out", BOOL, () => true, { "default:array": [2, 9, 4, 7, 1] }))
+    expect(runCompiled("array.sort", "descending", "@items", BOOL, () => true))
       .toEqual({ reads: 1, logged: [[9, 7, 4, 2, 1]] });
   });
 });

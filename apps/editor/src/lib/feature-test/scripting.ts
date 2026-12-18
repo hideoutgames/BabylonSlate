@@ -1796,6 +1796,8 @@ async function saveDataProbe(
   const lootSeed = varMember("ft-data-var-loot-seed", "LootSeed", "struct", { Seed: LOOT_SEED, Step: 0 }, {
     typeClassId: "engine:Seed",
   });
+  // Shuffle Array reorders this variable in place.
+  const lootTable = varMember("ft-data-var-loot-table", "LootTable", "int", [10, 20, 30], { container: "array", category: "Random" });
   const seedByReference = { id: "Seed", name: "Seed", typeId: "struct", typeClassId: "engine:Seed", direction: "in" as const, byReference: true };
   const rollLoot = fnMember("ft-data-fn-roll-loot", "RollLoot", [seedByReference, { id: "Roll", name: "Roll", typeId: "int", direction: "out" }], {
     category: "Random",
@@ -1803,7 +1805,7 @@ async function saveDataProbe(
   const rewindLoot = fnMember("ft-data-fn-rewind-loot", "RewindLoot", [seedByReference], { category: "Random" });
   const graph = classGraph({
     actorDefaults: { properties: { [ACTOR_TAGS_PROPERTY]: { Tags: [types.tags.scripting] } } },
-    members: [spawnCount, damageFalloff, lootSeed, rollLoot, rewindLoot],
+    members: [spawnCount, damageFalloff, lootSeed, lootTable, rollLoot, rewindLoot],
     functionGraphs: {
       [rollLoot.id]: fnGraph(rollLoot, {
         nodes: [gNode("ft-data-roll", "random.seededIntInRange", 400, 240, { "default:min": 1, "default:max": 1000 })],
@@ -1905,8 +1907,9 @@ async function saveDataProbe(
       gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int In Range draw" }),
       gNode("weighted", "random.boolWithWeight", 10780, -380, { "default:weight": 1 }),
       gNode("assert-weighted", "debug.assert", 10780, -200, { "default:message": "Random Bool With Weight 1 returned false" }),
-      gNode("loot-table", "array.make", 11020, -560, { count: 3, itemType: { kind: "int" }, "default:item0": 10, "default:item1": 20, "default:item2": 30 }),
-      gNode("shuffled", "random.shuffleArray", 11020, -380),
+      getVar("loot-table", lootTable, 11020, -380),
+      gNode("shuffled", "random.shuffleArray", 11020, -200),
+      getVar("shuffled-table", lootTable, 11260, -560),
       gNode("shuffled-count", "array.length", 11260, -380),
       gNode("assert-shuffled", "debug.assertEqual", 11260, -200, { "default:expected": 3, "default:message": "Shuffle Array lost items" }),
       // Actor Tags (Scripting from Actor Defaults, Perf.Heavy from the placed probe), visibility, class and component reads.
@@ -1969,7 +1972,7 @@ async function saveDataProbe(
       ...gChain("assert-loot-roll", "assert-loot-step"),
       gWire("assert-loot-step", "execOut", "call-rewind-loot", "exec"),
       gWire("call-rewind-loot", "then", "assert-loot-rewound", "execIn"),
-      ...gChain("assert-loot-rewound", "set-global-seed", "assert-global-roll", "assert-global-step", "assert-weighted", "assert-shuffled",
+      ...gChain("assert-loot-rewound", "set-global-seed", "assert-global-roll", "assert-global-step", "assert-weighted", "shuffled", "assert-shuffled",
         "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "assert-disabled-skipped", "print"),
       gWire("own-tag", "out", "assert-own-tag", "condition"),
       gWire("class-tag", "out", "assert-class-tag", "condition"),
@@ -1998,8 +2001,8 @@ async function saveDataProbe(
       gWire("global-seed", "seed", "global-step", "seed"),
       gWire("global-step", "step", "assert-global-step", "actual"),
       gWire("weighted", "out", "assert-weighted", "condition"),
-      gWire("loot-table", "out", "shuffled", "array"),
-      gWire("shuffled", "out", "shuffled-count", "array"),
+      gWire("loot-table", "value", "shuffled", "target"),
+      gWire("shuffled-table", "value", "shuffled-count", "array"),
       gWire("shuffled-count", "out", "assert-shuffled", "actual"),
       gWire("get-global", "value", "assert-global", "actual"),
       gWire("delta", "deltaSeconds", "delta-positive", "a"),

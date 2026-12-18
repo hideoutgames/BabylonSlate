@@ -202,7 +202,7 @@ describe("ContentBrowserAssetTile", () => {
     expect(tile.textContent).toContain("Player.Idle");
   });
 
-  it("renames the file name inline in the title row, keeping the type line and a non-button host", () => {
+  it("renames the asset inline in the title row, starting from its shown name, keeping the type line and a non-button host", () => {
     const item = asset();
     item.path = "assets/Hero.hasset";
     item.header.name = "Hero Texture";
@@ -223,7 +223,8 @@ describe("ContentBrowserAssetTile", () => {
     const tile = screen.getByTestId(`content-item-${item.path}`);
     const field = screen.getByTestId(`content-item-rename-${item.path}`) as HTMLInputElement;
     expect(tile.tagName).toBe("DIV");
-    expect(field.value).toBe("Hero");
+    // The field starts from the display name, not the file stem.
+    expect(field.value).toBe("Hero Texture");
     expect(document.activeElement).toBe(field);
     // Same 20px row as the title on every pointer, so the type line stays put.
     expect(field.className).toContain("h-5");

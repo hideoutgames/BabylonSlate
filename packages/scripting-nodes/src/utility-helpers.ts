@@ -1,12 +1,10 @@
 import {
   pin,
-  type GraphPin,
   type NodeDefinition,
   type PinType,
   arrayOf,
   enumRef,
   BOOL,
-  EXEC,
   FLOAT,
   INT,
   RESOLVING_WILDCARD,
@@ -20,9 +18,9 @@ import {
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
 import { hasValueTypePin, valueIndexOf } from "./map";
+import { arrayMutator } from "./array-map";
 import { NEARLY_EQUAL_TOLERANCE } from "./math";
 
-type Ctx = Parameters<NodeDefinition["codegen"]>[0];
 type Input = [id: string, name: string, type: PinType, defaultValue?: unknown];
 
 const T = RESOLVING_WILDCARD;
@@ -214,25 +212,6 @@ const STRING_NODES: NodeDefinition[] = [
     "__util_formatFloat", "v, d", "(Number.isFinite(v) ? v.toFixed(Math.max(0, Math.min(Math.trunc(Number(d) || 0), 20))) : String(v))", ["to fixed", "decimal places", "float to string"]),
 ];
 
-/** An exec array node whose new array is `body(array, ...inputs)` over a copy, so the input array is never changed. */
-function arrayAction(id: string, title: string, inputs: readonly GraphPin[], extraOutputs: readonly GraphPin[],
-  body: (ctx: Ctx, array: string) => string, searchAliases?: string[]): NodeDefinition {
-  return {
-    id, title, category: "array", ...(searchAliases ? { searchAliases } : {}),
-    pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      pin("array", "Array", "in", arrayOf(T)),
-      ...inputs,
-      pin("out", "Out", "out", arrayOf(T)),
-      ...extraOutputs,
-    ],
-    codegen: (ctx) => {
-      ctx.emit(body(ctx, `((${ctx.input("array")}) ?? []).slice()`));
-    },
-  };
-}
-
 /** Max Of / Min Of a Float or Int array: the first extreme item's Index and Value; -1 and 0 when empty. */
 function extremeOf(id: string, title: string, type: PinType, max: boolean): NodeDefinition {
   return {
@@ -251,34 +230,45 @@ function extremeOf(id: string, title: string, type: PinType, max: boolean): Node
 }
 
 const ARRAY_NODES: NodeDefinition[] = [
-  {
-    id: "array.sort", title: "Sort Array", category: "array", pure: true,
+  arrayMutator({
+    id: "array.sort", title: "Sort Array",
     searchAliases: ["sort", "order"],
-    pins: () => [
-      pin("array", "Array", "in", arrayOf(T)),
-      pin("descending", "Descending", "in", BOOL, "data", true, false),
-      pin("out", "Out", "out", arrayOf(T)),
-    ],
-    // A module helper: Descending is read once, before the sort, as the comparator runs for every pair.
-    codegen: (ctx) => ({
-      out: hoistedCall(ctx, "__util_sort", "a, d",
-        "{ const dir = d === true ? -1 : 1; return (a ?? []).slice().sort((x, y) => (x < y ? -1 : x > y ? 1 : 0) * dir); }",
-        [ctx.input("array"), ctx.input("descending")]),
-    }),
-  },
-  arrayAction("array.addUnique", "Add Unique Array Item", [pin("item", "Item", "in", T)], [pin("index", "Index", "out", INT)],
-    (ctx, array) => {
-      const index = hasValueTypePin(ctx, "item") ? `${valueIndexOf(ctx)}(__a, __item)` : "__a.indexOf(__item)";
-      return `{ const __a = ${array}; const __item = ${ctx.input("item")}; let __i = ${index}; if (__i < 0) { __i = __a.length; __a.push(__item); } ${ctx.output("out")} = __a; ${ctx.output("index")} = __i; }`;
-    }, ["append unique", "add if missing"]),
-  arrayAction("array.swap", "Swap Array Items", [pin("first", "First Index", "in", INT), pin("second", "Second Index", "in", INT, "data", true, 1)], [pin("success", "Success", "out", BOOL)],
-    (ctx, array) => `{ const __a = ${array}; const __i = ${ctx.input("first")}, __j = ${ctx.input("second")}; ${ctx.output("success")} = Number.isInteger(__i) && Number.isInteger(__j) && __i >= 0 && __j >= 0 && __i < __a.length && __j < __a.length; if (${ctx.output("success")}) { const __t = __a[__i]; __a[__i] = __a[__j]; __a[__j] = __t; } ${ctx.output("out")} = __a; }`, ["swap", "exchange"]),
-  arrayAction("array.resize", "Resize Array", [pin("size", "Size", "in", INT)], [],
-    (ctx, array) => {
-      const item = ctx.node.pins.find((entry) => entry.id === "out")?.type;
-      const fill = defaultValueLiteral(item?.kind === "array" ? item.element : T);
-      return `{ const __a = ${array}; const __n = Math.max(0, Math.min(Math.trunc(Number(${ctx.input("size")}) || 0), 100000)); __a.length = Math.min(__a.length, __n); while (__a.length < __n) __a.push(${fill}); ${ctx.output("out")} = __a; }`;
-    }, ["set length", "set num", "resize"]),
+    inputs: [pin("descending", "Descending", "in", BOOL, "data", true, false)],
+    // Descending is read once, before the sort, as the comparator runs for every pair.
+    body: (_ctx, input) => `{ const __dir = ${input("descending")} === true ? -1 : 1; __c.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0) * __dir); }`,
+  }),
+  arrayMutator({
+    id: "array.addUnique", title: "Add Unique Array Item",
+    searchAliases: ["append unique", "add if missing"],
+    inputs: [pin("item", "Item", "in", T)],
+    outputs: [{ pin: pin("index", "Index", "out", INT), unchanged: "-1" }],
+    body: (ctx, input) => {
+      const index = hasValueTypePin(ctx, "item") ? `${valueIndexOf(ctx)}(__c, ${input("item")})` : `__c.indexOf(${input("item")})`;
+      return `{ let __i = ${index}; if (__i < 0) { __i = __c.length; __c.push(${input("item")}); } ${ctx.output("index")} = __i; }`;
+    },
+  }),
+  arrayMutator({
+    id: "array.swap", title: "Swap Array Items",
+    searchAliases: ["swap", "exchange"],
+    inputs: [pin("first", "First Index", "in", INT), pin("second", "Second Index", "in", INT, "data", true, 1)],
+    outputs: [{ pin: pin("success", "Success", "out", BOOL), unchanged: "false" }],
+    body: (ctx, input) => {
+      const success = ctx.output("success");
+      const [i, j] = [input("first"), input("second")];
+      return `${success} = Number.isInteger(${i}) && Number.isInteger(${j}) && ${i} >= 0 && ${j} >= 0 && ${i} < __c.length && ${j} < __c.length;`
+        + ` if (${success}) { const __t = __c[${i}]; __c[${i}] = __c[${j}]; __c[${j}] = __t; }`;
+    },
+  }),
+  arrayMutator({
+    id: "array.resize", title: "Resize Array",
+    searchAliases: ["set length", "set num", "resize"],
+    inputs: [pin("size", "Size", "in", INT)],
+    body: (ctx, input) => {
+      const target = ctx.node.pins.find((entry) => entry.id === "target")?.type;
+      const fill = defaultValueLiteral(target?.kind === "array" ? target.element : T);
+      return `{ const __n = Math.max(0, Math.min(Math.trunc(Number(${input("size")}) || 0), 100000)); __c.length = Math.min(__c.length, __n); while (__c.length < __n) __c.push(${fill}); }`;
+    },
+  }),
   extremeOf("array.maxOfFloat", "Max Of Float Array", FLOAT, true),
   extremeOf("array.minOfFloat", "Min Of Float Array", FLOAT, false),
   extremeOf("array.maxOfInt", "Max Of Int Array", INT, true),

@@ -156,6 +156,7 @@ describe("ProjectSearchIndex", () => {
     expect(actor?.target).toEqual({
       kind: "scene-actor",
       scenePath: "assets/main.scene.hasset",
+      sceneType: "Scene",
       actorId: "actor-1",
     });
 
@@ -327,6 +328,58 @@ describe("ProjectSearchIndex", () => {
           hit.target.graphPath === "assets/hero.class.hasset",
       ),
     ).toBe(true);
+  });
+
+  it("indexes the nodes of a Class's function graphs, not only its Event Graph", async () => {
+    const storage = await createStorage();
+    await writeDocument(storage, "assets/hero.class.hasset", {
+      guid: "class-1",
+      type: "Class",
+      name: "Hero",
+      payload: {
+        nodes: [{ id: "begin", type: "flow.event.beginPlay", data: {} }],
+        edges: [],
+        functionGraphs: {
+          "fn-heal": { nodes: [{ id: "heal-log", type: "debug.log", data: { "default:message": "healing now" } }], edges: [] },
+        },
+      },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage, { nodeTitles: { "debug.log": "Log" } });
+    await index.rebuild(registry);
+    expect(index.query("healing now").map((hit) => hit.target)).toEqual([
+      { kind: "graph-node", graphPath: "assets/hero.class.hasset", nodeId: "heal-log" },
+    ]);
+  });
+
+  it("indexes the actors and components of a Scene Layer", async () => {
+    const storage = await createStorage();
+    await writeDocument(storage, "assets/hud.layer.hasset", {
+      guid: "layer-1",
+      type: "SceneLayer",
+      name: "HUD",
+      payload: {
+        actors: [{ id: "health-bar", name: "Health Bar", classId: "Actor", components: [{ id: "bar", classId: "2DProgressBarComponent", properties: {} }] }],
+      },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage);
+    await index.rebuild(registry);
+    expect(index.query("health bar").find((hit) => hit.kind === "actor")?.target).toEqual({
+      kind: "scene-actor",
+      scenePath: "assets/hud.layer.hasset",
+      sceneType: "SceneLayer",
+      actorId: "health-bar",
+    });
+    expect(index.query("2dprogressbarcomponent").find((hit) => hit.kind === "component")?.target).toEqual({
+      kind: "scene-component",
+      scenePath: "assets/hud.layer.hasset",
+      sceneType: "SceneLayer",
+      actorId: "health-bar",
+      componentId: "bar",
+    });
   });
 
   it("indexes catalog class ids and Class asset headers", async () => {

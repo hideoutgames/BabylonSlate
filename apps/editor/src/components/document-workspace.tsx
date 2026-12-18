@@ -888,7 +888,7 @@ export function DocumentWorkspace() {
               <NavBakeProvider>
               <PrefabEditingProvider>
               <GraphEditingProvider>
-              {doc.ref.kind === "scene" ? (
+              {doc.ref.kind === "scene" || doc.ref.kind === "scene-layer" ? (
                 <PendingSceneSearchFocus scenePath={doc.ref.path} />
               ) : null}
               <DiagnosticSelection documentId={id} kind={doc.ref.kind} />

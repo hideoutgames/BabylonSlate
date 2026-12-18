@@ -34,9 +34,7 @@ import {
   buildSpriteAnimationAssetResult,
   buildTilesetAssetResult,
   classIdFromClassAsset,
-  derivedAssetNameFor,
-  isNewAssetNameTaken,
-  newAssetFileName,
+  newAssetFileSuffix,
   parentFolderPath,
   spriteAnimationNameFor,
   type CreatableAssetType,
@@ -54,6 +52,7 @@ import {
   materialTextureGroups,
 } from "../lib/content-browser-create-actions";
 import { createProjectAsset, uniqueNewAssetName } from "../lib/create-project-asset";
+import { isEngineClassId } from "../lib/class-asset-lookup";
 import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 import { contentBrowserFolderOps } from "../lib/plugin-ui";
 import { asStructureAsset } from "../lib/type-asset-payload";
@@ -150,16 +149,9 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     return { folder, browse };
   };
 
-  const freeName = (folder: string, type: CreatableAssetType, base: string, registry: AssetRegistry): string => {
-    const assets = registry.list();
-    const paths = assets.map((asset) => asset.path);
-    if (isClassAssetType(type)) {
-      // Class ids are file stems shared by the whole project.
-      const classIds = assets.filter((asset) => isClassAssetType(asset.header.type)).map((asset) => classIdFromClassAsset(asset));
-      return uniqueNewAssetName({ type, preferred: base, folderPath: folder, existingPaths: paths, classIds });
-    }
-    return derivedAssetNameFor(base, (candidate) => isNewAssetNameTaken(paths, folder, type, candidate));
-  };
+  /** A display name no asset of the type's kind beside `source` shows; the file name follows by the file-name rule. */
+  const freeName = (folder: string, type: CreatableAssetType, base: string, registry: AssetRegistry): string =>
+    uniqueNewAssetName({ type, preferred: base, folderPath: folder, assets: registry.list() });
 
   /** Creates a built document asset beside `source`, unsaved until Save All. */
   const writeBeside = async (
@@ -171,8 +163,8 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
   ): Promise<IndexedAsset> => {
     const { folder, browse } = besideFolder(source);
     const name = freeName(folder, type, base, registry);
-    const fileName = newAssetFileName(type, name);
-    return registry.createAsset(browse.rootId, browse.relative ? `${browse.relative}/${fileName}` : fileName, build(newAssetGuid(), name), { pending: true });
+    const path = registry.newAssetPath(browse.rootId, browse.relative, name, newAssetFileSuffix(type), { classAsset: isClassAssetType(type), classIdTaken: isEngineClassId });
+    return registry.createAsset(browse.rootId, path, build(newAssetGuid(), name), { pending: true });
   };
 
   /** Creates beside `source` through New Asset's path (Class parent checks, Data validation), unsaved until Save All. */

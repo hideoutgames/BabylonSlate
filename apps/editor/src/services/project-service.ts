@@ -147,7 +147,7 @@ import { sameRepository } from "../lib/source-control-mode";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry, requireClassGraphPayload } from "./graph-validation";
 import { syncExtensionNodes } from "./extension-nodes";
 import {
-  assetName,
+  storedAssetName,
   fallbackDocumentType,
   headerMetaForSave,
   parentDir,
@@ -1234,7 +1234,7 @@ export class ProjectService {
       ...(found.graphs.length ? [] : await this.keepExisting(document.graphs)),
     ]);
 
-    if (scenes.length && graphs.length) {
+    if (scenes.length) {
       return { ...document, scenes, graphs };
     }
 
@@ -1243,14 +1243,7 @@ export class ProjectService {
       await this.saveDocument("scene", MAIN_SCENE_FILE, createDefaultScene());
       scenes.push(MAIN_SCENE_FILE);
     }
-    if (!graphs.length && !(await this.storage.exists(MAIN_CLASS_FILE))) {
-      await this.saveDocument(
-        "graph",
-        MAIN_CLASS_FILE,
-        createDefaultLogicGraphSerialized(),
-      );
-      graphs.push(MAIN_CLASS_FILE);
-    }
+    // A project needs a Scene to open, but no Class: Blank, or a project whose last Class was deleted, stays without one.
     await this.mountAssetRegistry();
     return { ...document, scenes, graphs };
   }
@@ -2175,9 +2168,7 @@ export class ProjectService {
             "string" &&
           (content as { displayName: string }).displayName.trim() !== ""
             ? (content as { displayName: string }).displayName.trim()
-            : (isInputAssetType(type) || type === "DataDefinition" || type === "DataTree" || isExtensionAssetType(type)) && existing?.name
-              ? existing.name
-              : assetName(path),
+            : storedAssetName(existing, path),
         guid,
         version,
         payload: code ? { ...codeAssetSettings(code) } : payloadToSave,
@@ -2356,7 +2347,7 @@ export class ProjectService {
     const encoded = await encodeAssetDocument(
       {
         type,
-        name: assetName(path),
+        name: storedAssetName(existing, path),
         guid,
         version: this.migrations.currentVersion(type),
         payload: payloadToSave,
@@ -2497,7 +2488,7 @@ export class ProjectService {
     const encoded = await encodeAssetDocument(
       {
         type,
-        name: assetName(path),
+        name: storedAssetName(existing, path),
         guid: await this.guidForAsset(path),
         version: this.migrations.currentVersion(type),
         payload,

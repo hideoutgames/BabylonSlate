@@ -5,7 +5,7 @@
  * without that module. `content-browser-helpers` re-exports the names its importers use.
  */
 import type { AssetRegistry } from "@haptic/assets";
-import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
+import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, isClassAssetType, safeAssetFileStem } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { documentClassParentOf } from "@haptic/object-model";
 import { classIdForGraphPath } from "../services/script-compiler";
@@ -74,23 +74,24 @@ export function newAssetFileSuffix(type: CreatableAssetType | (string & {})): st
 }
 
 /**
- * The file name New Asset writes: the name exactly as typed (trimmed), then the type's suffix, or "" for a
- * blank name. The file stem is the asset's name; New Asset and Rename accept the same names
- * (`contentEntryNameError`). `type` may also be an extension asset type, written with the plain `.hasset` suffix.
+ * The file name the asset file-name rule gives a new asset named `name` before any collision number:
+ * its safe stem (`safeAssetFileStem`: `Player Ship` → `Player_Ship`, `Café` → `Cafe`, `日本` kept) and the
+ * type's suffix, or "" for a blank name. The name itself is the asset's display name, kept in its
+ * header; a collision adds `_2`, `_3` (`AssetRegistry.newAssetPath`). `type` may also be an extension
+ * asset type, written with the plain `.hasset` suffix.
  */
 export function newAssetFileName(
   type: CreatableAssetType | (string & {}),
   name: string,
 ): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "";
-  return `${trimmed}${newAssetFileSuffix(type)}`;
+  if (!name.trim()) return "";
+  const suffix = newAssetFileSuffix(type);
+  return `${safeAssetFileStem(name, { suffix })}${suffix}`;
 }
 
 /**
- * Compile class id for a Class or Code asset: its file stem with every character outside
- * `[A-Za-z0-9_]` replaced by `_` (`My Hero` → `My_Hero`), or without a path the stem New Asset
- * writes for its name.
+ * Compile class id for a Class or Code asset: its file stem through the file-name rule
+ * (`classIdForAssetPath`), or without a path the stem New Asset writes for its name.
  */
 export function classIdFromClassAsset(asset: ClassAssetRef): string {
   return classIdForGraphPath(asset.path ?? newAssetFileName(asset.header.type === CODE_ASSET_TYPE ? CODE_ASSET_TYPE : "Class", asset.header.name));

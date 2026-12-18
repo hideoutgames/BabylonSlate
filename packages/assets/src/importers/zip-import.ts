@@ -1,3 +1,4 @@
+import { safeAssetFileStem } from "@haptic/core";
 import { Inflate } from "fflate";
 import { crc32 } from "../crc32";
 import { contentEntryNameError } from "../registry-paths";
@@ -45,13 +46,10 @@ export function isZipFileName(fileName: string): boolean {
   return extensionOf(fileName) === "zip";
 }
 
-/** The folder a ZIP imports into: its file name without `.zip`, as a valid Content Browser name. */
+/** The folder a ZIP imports into: its file name without `.zip`, by the file-name rule folders follow (`Kenney Pack.zip` → `Kenney_Pack`). */
 export function zipImportFolderName(zipName: string): string {
   const stem = (zipName.split(/[\\/]/).pop() ?? zipName).replace(/\.zip$/i, "");
-  const name = Array.from(stem, (character) =>
-    /[\\/:*?"<>|]/.test(character) || character.charCodeAt(0) < 32 ? "_" : character,
-  ).join("").trim().replace(/\.+$/, "");
-  return contentEntryNameError(name) ? "Imported" : name;
+  return safeAssetFileStem(stem, { fallback: "Imported" });
 }
 
 const MIB = 1024 * 1024;

@@ -11,19 +11,29 @@ const startsAnyWord = (words: readonly string[], word: string) =>
 /** Search tiers, best first; a node outside every tier is dropped. */
 const MATCH = {
   exactTitle: 0,
-  titlePrefix: 1,
-  wordPrefixes: 2,
-  wordsInTitle: 3,
-  alias: 4,
-  detail: 5,
+  exactAlias: 1,
+  titlePrefix: 2,
+  wordPrefixes: 3,
+  aliasWords: 4,
+  wordsInTitle: 5,
+  detail: 6,
 } as const;
 
+/** Query words this short match only the start of a word, so `if` never matches inside `Shift`. */
+const SHORT_WORD = 3;
+
 /**
- * Ranks nodes for a typed query: exact title, title prefix, every query word
- * starting a title word, every query word inside the title (any order), alias,
- * then category or description. Within a tier the learned score (Add Node
- * history, `learnedScores` by row id) comes first, then the row's `weight`,
- * then the given order.
+ * Ranks nodes for a typed query, best first:
+ * 1. the title is the query (spaces optional);
+ * 2. an alias is the query (`if` for Branch, `to int` for Parse Int), so a name another tool uses wins over titles
+ *    that merely contain its words;
+ * 3. the title starts with the query;
+ * 4. every query word starts a title word;
+ * 5. every query word starts a word of one alias (never inside one: `print` does not find `footprint`);
+ * 6. every query word is inside the title, a word of three letters or fewer only at the start of a title word;
+ * 7. the query (over three letters) is in the title, category or description, or every query word starts a word there.
+ * Within a tier the learned score (Add Node history, `learnedScores` by row id) comes first, then the row's `weight`,
+ * then the given order. A query of symbols only (`+`, `?:`) matches aliases exactly and nothing else.
  */
 export function searchPaletteNodes(
   nodes: readonly PaletteNode[],
@@ -35,32 +45,29 @@ export function searchPaletteNodes(
   const formula = compact(needle);
   const symbolsOnly = /^[^\p{L}\p{N}\s]+$/u.test(formula);
   const queryWords = needle.split(/\s+/);
+  const inside = (text: string, words: readonly string[], word: string) =>
+    word.length > SHORT_WORD ? text.includes(word) : startsAnyWord(words, word);
 
   const tierOf = (node: PaletteNode): number | null => {
-    if (!symbolsOnly) {
-      // Spaces are optional against the Title Case title, so `BeginPlay`
-      // finds Event Begin Play.
-      const title = compact(node.title);
-      if (title === formula) return MATCH.exactTitle;
-      if (title.startsWith(formula)) return MATCH.titlePrefix;
-      const titleWords = wordsOf(node.title);
-      if (queryWords.every((word) => startsAnyWord(titleWords, word))) {
-        return MATCH.wordPrefixes;
-      }
-      if (queryWords.every((word) => title.includes(word))) return MATCH.wordsInTitle;
-    }
-    const aliasMatch = node.searchAliases?.some((alias) => {
-      const normalized = compact(alias);
-      return symbolsOnly ? normalized === formula : normalized.includes(formula);
-    });
-    if (aliasMatch) return MATCH.alias;
-    if (symbolsOnly) return null;
+    const aliases = node.searchAliases ?? [];
+    if (symbolsOnly) return aliases.some((alias) => compact(alias) === formula) ? MATCH.exactAlias : null;
+    // Spaces are optional against the Title Case title, so `BeginPlay`
+    // finds Event Begin Play.
+    const title = compact(node.title);
+    if (title === formula) return MATCH.exactTitle;
+    if (aliases.some((alias) => compact(alias) === formula)) return MATCH.exactAlias;
+    if (title.startsWith(formula)) return MATCH.titlePrefix;
+    const titleWords = wordsOf(node.title);
+    if (queryWords.every((word) => startsAnyWord(titleWords, word))) return MATCH.wordPrefixes;
+    if (aliases.some((alias) => {
+      const aliasWords = wordsOf(alias);
+      return queryWords.every((word) => startsAnyWord(aliasWords, word));
+    })) return MATCH.aliasWords;
+    if (queryWords.every((word) => inside(title, titleWords, word))) return MATCH.wordsInTitle;
     const detail = `${node.title} ${node.category} ${humanizePropertyLabel(node.category)} ${node.description ?? ""}`.toLowerCase();
-    if (detail.includes(needle)) return MATCH.detail;
-    if (queryWords.length > 1) {
-      const detailWords = wordsOf(detail);
-      if (queryWords.every((word) => startsAnyWord(detailWords, word))) return MATCH.detail;
-    }
+    const detailWords = wordsOf(detail);
+    if (needle.length > SHORT_WORD && detail.includes(needle)) return MATCH.detail;
+    if (queryWords.every((word) => startsAnyWord(detailWords, word))) return MATCH.detail;
     return null;
   };
 

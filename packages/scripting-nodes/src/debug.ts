@@ -213,6 +213,7 @@ export const debugNodes: NodeDefinition[] = [
   {
     id: "debug.printString",
     title: "Print String",
+    searchAliases: ["log", "printf", "console"],
     category: "debug",
     developmentOnlyByDefault: true,
     pins: () =>

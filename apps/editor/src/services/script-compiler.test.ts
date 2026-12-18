@@ -487,7 +487,7 @@ describe("script compiler service", () => {
   it("derives a stable class id from the graph path", () => {
     expect(classIdForGraphPath("assets/main.class.hasset")).toBe("main");
     expect(classIdForGraphPath("assets/hero.class.hasset")).toBe("hero");
-    expect(classIdForGraphPath("")).toBe("Graph");
+    expect(classIdForGraphPath("")).toBe("Asset");
     expect(classIdForGraphPath("assets/HUD.class.hasset")).toBe("HUD");
   });
 

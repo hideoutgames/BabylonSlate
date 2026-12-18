@@ -525,7 +525,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     get setBlackboard(): ScriptContext["setBlackboard"] { return this.#extras?.setBlackboard ?? NO_BT_HOOK; }
 
     static {
-      const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => {
+      /** The value a variable holds, as Get reads it, still owned by the variable alone (see `readVariableFrom`). */
+      const readStoredVariable = (object: EngineObject | null | undefined, name: string): unknown => {
         if (isReleasedObject(object)) {
           reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
           return null;
@@ -564,7 +565,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const pending = host.assetLoads.pendingValue(object, name);
           if (pending) return pending.value;
         }
-        const value = object?.getVariable(name);
+        return object?.getVariable(name);
+      };
+      // The reader becomes a second owner of an array or Map, so neither may change it in place.
+      const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => {
+        const value = readStoredVariable(object, name);
         markContainerShared(value);
         return value;
       };
@@ -679,6 +684,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               markContainerShared(value);
               return value;
             },
+            // A container node changes the value and stores it back through `set`: it takes no second ownership.
+            peek: () => object instanceof EngineObject ? readStoredVariable(object, name) : object.getVariable(name),
             set: (value) => {
               if (object instanceof EngineObject) writeVariableOnFor(callerSelf, object, name, value);
               else object.setVariable(name, value);

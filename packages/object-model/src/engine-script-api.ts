@@ -1042,7 +1042,6 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     classId: "AreaRectLightComponent",
     variables: [
       { name: "Enabled", typeId: "bool", propertyKey: "enabled" },
-      { name: "Reflects", typeId: "string", propertyKey: "reflects" },
       { name: "Width", typeId: "float", propertyKey: "width" },
       { name: "Height", typeId: "float", propertyKey: "height" },
       { name: "Color", typeId: "color", propertyKey: "color" },

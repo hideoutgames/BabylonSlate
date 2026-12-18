@@ -1424,7 +1424,8 @@ export type CommandMessage =
   /** Game pause: hold or release one voice whose owner does not tick while the game is paused. */
   | { type: "setVoicePaused"; voiceId: string; paused: boolean }
   | { type: "setChannelVolume"; channelGuid: string; volume: number }
-  | { type: "setGlobalVolume"; volume: number }
+  /** The session's master volume over the Audio Mixer's; null returns to the Audio Mixer's own. */
+  | { type: "setGlobalVolume"; volume: number | null }
   | {
       type: "assignParticle";
       slotId: number;

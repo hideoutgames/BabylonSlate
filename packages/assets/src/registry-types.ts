@@ -155,6 +155,8 @@ export interface RegistryHost extends Pick<
   | "setCompressionState"
   | "retryTextureEncoding"
   | "reconcileTextureAlignment"
+  | "newAssetPath"
+  | "isAssetNameTaken"
 > {
   readonly byGuid: Map<string, IndexedAsset>;
   readonly byPath: Map<string, IndexedAsset>;
@@ -182,7 +184,8 @@ export interface RegistryHost extends Pick<
   removeKnownFolder(path: string): void;
   isPathReserved(path: string): boolean;
   reservePath(path: string, conflict: string): () => void;
-  withReservedPath<T>(path: string, conflict: string, work: () => Promise<T>): Promise<T>;
+  /** `own`: the path a rename or move leaves, which may differ from `path` only in letter case. */
+  withReservedPath<T>(path: string, conflict: string, work: () => Promise<T>, own?: string): Promise<T>;
   withCreationWrite<T>(work: () => Promise<T>): Promise<T>;
   indexHeader(
     rootId: string,

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { FolderIcon, FolderPlusIcon, type LucideIcon } from "lucide-react";
-import { stripAssetFileSuffix, type IndexedAsset } from "@haptic/assets";
+import type { IndexedAsset } from "@haptic/assets";
 import {
   ContextMenuOverlay,
   TreeView,
@@ -97,7 +97,7 @@ export function ContentBrowserFolderNavigation({
           id: row.id,
           label: row.label,
           renamable,
-          ...(asset ? { renameValue: stripAssetFileSuffix(asset.path.split("/").at(-1) ?? asset.header.name) } : {}),
+          ...(asset ? { renameValue: asset.header.name } : {}),
           depth: row.depth,
           hasChildren: row.hasChildren,
           expanded: row.expanded,

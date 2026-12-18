@@ -13,20 +13,20 @@ Project-wide search (toolbar and `Mod+K`): the on-demand `ProjectSearchIndex`, i
 
 ## Why a second index
 
-The asset registry is header-only and must never open payloads to scan a project. Search needs actor names, node titles and variable names inside Scene/Class `document` chunks, so it reads those small JSON chunks on demand; texture, mesh, audio and other binary bytes stay unloaded.
+The asset registry is header-only and must never open payloads to scan a project. Search needs actor names, node titles and variable names inside Scene, Scene Layer and Class `document` chunks, so it reads those small JSON chunks on demand; texture, mesh, audio and other binary bytes stay unloaded.
 
 | Layer | Reads | Answers |
 | --- | --- | --- |
 | `AssetRegistry` | `.hasset` headers | guid, type, name, path, parentClass, dependencies |
-| `ProjectSearchIndex` | headers + Scene/Class `document` chunks | substring hits over assets, actors, components, graph nodes, classes, variables |
+| `ProjectSearchIndex` | headers + Scene, Scene Layer and Class `document` chunks | substring hits over assets, actors, components, graph nodes, classes, variables |
 
 ## Entry kinds and targets
 
 | Kind | Source | Opens |
 | --- | --- | --- |
 | `asset` | header name, type, path, guid, parentClass; description `<assetTypeLabel> · <path>` (extension titles through the `extensionAssetTypeTitle` option) | Document tab when `documentKindForAssetType` maps it, else Content Browser reveal |
-| `actor` / `component` | Scene `actors[]` and their `components[]` | Scene + select the (parent) actor |
-| `graph-node` | graph `nodes[]` type, id, catalog title, short string properties | Class graph + focus node |
+| `actor` / `component` | Scene and Scene Layer `actors[]` and their `components[]` (target `sceneType` picks the tab kind) | Scene or Scene Layer + select the (parent) actor |
+| `graph-node` | Event Graph `nodes[]` and every `functionGraphs[*].nodes[]`: type, id, catalog title, short string properties | Class graph + focus node (the Graph panel opens the function tab that owns it, `graphOwningNode`) |
 | `class` | Class headers + catalog engine class ids | Class graph tab; catalog-only ids are informational |
 | `variable` | `variables.get` / `set` / `getValidated` `variableName` | Containing graph at that node |
 

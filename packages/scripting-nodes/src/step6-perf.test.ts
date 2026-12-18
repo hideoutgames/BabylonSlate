@@ -33,13 +33,24 @@ function loadEntry(source: string, name: string): (ctx: Record<string, unknown>)
   return (new Function(`${body}\nreturn ${name};`)() as (ctx: Record<string, unknown>) => unknown);
 }
 
+/**
+ * A script context over `vars`: Get and Set Variable, and the references container nodes change a variable
+ * through, as Play gives them (`peek` reads without taking a second owner). Each write is appended to `stored`.
+ */
+function variableCtx(vars: Map<string, unknown>, extra: Record<string, unknown> = {}, stored: Array<[string, unknown]> = []): Record<string, unknown> {
+  const write = (k: string, v: unknown) => { vars.set(k, v); stored.push([k, v]); };
+  return {
+    getVariable: (k: string) => vars.get(k),
+    setVariable: write,
+    variableReference: (_target: unknown, k: string) => ({ get: () => vars.get(k), peek: () => vars.get(k), set: (v: unknown) => write(k, v) }),
+    ...extra,
+  };
+}
+
 function runBeginPlay(source: string): { vars: Map<string, unknown>; stored: Array<[string, unknown]> } {
   const vars = new Map<string, unknown>();
   const stored: Array<[string, unknown]> = [];
-  loadEntry(source, "onBeginPlay")({
-    getVariable: (k: string) => vars.get(k),
-    setVariable: (k: string, v: unknown) => { vars.set(k, v); stored.push([k, v]); },
-  });
+  loadEntry(source, "onBeginPlay")(variableCtx(vars, {}, stored));
   return { vars, stored };
 }
 
@@ -157,9 +168,9 @@ describe("zero-closure unboxing and frozen constants", () => {
 
 describe("COW containers and O(1) value-keyed Map", () => {
   const registry = createDefaultNodeRegistry();
+  const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
 
-  it("preserves value-copy isolation on aliased arrays while accumulating 10,000 items in linear time", () => {
-    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+  it("preserves value-copy isolation on aliased arrays while appending 10,000 items in linear time", () => {
     const graph: LogicGraph = {
       id: "cowArr",
       kind: "event",
@@ -172,7 +183,6 @@ describe("COW containers and O(1) value-keyed Map", () => {
         node(registry, "loop", "flow.forLoop", { "default:firstIndex": 2, "default:lastIndex": 10_000 }),
         node(registry, "getA2", "variables.get", arrProp("A")),
         node(registry, "append", "array.append"),
-        node(registry, "setA2", "variables.set", arrProp("A")),
       ],
       edges: [
         edge("x1", "begin", "execOut", "setA0", "execIn"),
@@ -180,31 +190,28 @@ describe("COW containers and O(1) value-keyed Map", () => {
         edge("x2", "setA0", "execOut", "setB", "execIn"),
         edge("d2", "getA1", "value", "setB", "value"),
         edge("x3", "setB", "execOut", "loop", "execIn"),
-        edge("x4", "loop", "loopBody", "setA2", "execIn"),
-        edge("d3", "getA2", "value", "append", "array"),
+        edge("x4", "loop", "loopBody", "append", "execIn"),
+        edge("d3", "getA2", "value", "append", "target"),
         edge("d4", "loop", "index", "append", "item"),
-        edge("d5", "append", "out", "setA2", "value"),
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain("__arr_append_cow");
+    expect(compiled.source).toContain("__refArray(");
     expect(compiled.source).toContain("__cowShare");
 
-    const vars = new Map<string, unknown>();
-    loadEntry(compiled.source, "onBeginPlay")({
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
-    });
+    const { vars, stored } = runBeginPlay(compiled.source);
     // B kept its isolated [1] snapshot while A accumulated all 10,000 items.
     expect(vars.get("B")).toEqual([1]);
     const a = vars.get("A") as number[];
     expect(a.length).toBe(10_000);
     expect(a[0]).toBe(1);
     expect(a[9_999]).toBe(10_000);
+    // A was copied once, on the first append (B shared its array); every later append changed that copy.
+    const arrays = new Set(stored.filter(([k]) => k === "A").map(([, v]) => v));
+    expect(arrays.size).toBe(2);
   });
 
-  it("keeps a Set Variable's Out isolated from a later in-place self-update, and updates in place when Out is unwired", () => {
-    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+  it("keeps a Set Variable's Out isolated from a later in-place change, and changes in place when Out is unwired", () => {
     const graph = (outWired: boolean): LogicGraph => ({
       id: "setOutChain",
       kind: "event",
@@ -215,27 +222,25 @@ describe("COW containers and O(1) value-keyed Map", () => {
         node(registry, "setBackup", "variables.set", arrProp("Backup")),
         node(registry, "getItems", "variables.get", arrProp("Items")),
         node(registry, "append", "array.append", { "default:item": 2 }),
-        node(registry, "setItems1", "variables.set", arrProp("Items")),
       ],
       edges: [
         edge("x1", "begin", "execOut", "setItems0", "execIn"),
         edge("d1", "make", "out", "setItems0", "value"),
         ...(outWired
           ? [edge("x2", "setItems0", "execOut", "setBackup", "execIn"), edge("d2", "setItems0", "out", "setBackup", "value"),
-            edge("x3", "setBackup", "execOut", "setItems1", "execIn")]
-          : [edge("x2", "setItems0", "execOut", "setItems1", "execIn")]),
-        edge("d3", "getItems", "value", "append", "array"),
-        edge("d4", "append", "out", "setItems1", "value"),
+            edge("x3", "setBackup", "execOut", "append", "execIn")]
+          : [edge("x2", "setItems0", "execOut", "append", "execIn")]),
+        edge("d3", "getItems", "value", "append", "target"),
       ],
     });
 
     const wired = compileGraph(graph(true), { assetGuid: "a", registry });
-    expect(wired.source).toContain("__arr_append_cow");
+    expect(wired.source).toContain("__refArray(");
     const { vars } = runBeginPlay(wired.source);
     expect(vars.get("Backup")).toEqual([1]);
     expect(vars.get("Items")).toEqual([1, 2]);
 
-    // Unwired Out: the self-update appends to the array the first Set stored.
+    // Unwired Out: Append Array Item changes the array the first Set stored.
     const unwired = compileGraph(graph(false), { assetGuid: "a", registry });
     const { vars: plainVars, stored } = runBeginPlay(unwired.source);
     expect(plainVars.get("Items")).toEqual([1, 2]);
@@ -243,8 +248,7 @@ describe("COW containers and O(1) value-keyed Map", () => {
     expect(stored[1]![1]).toBe(stored[0]![1]);
   });
 
-  it("keeps a Validated Get's copy isolated from a later in-place self-update", () => {
-    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+  it("keeps a Validated Get's copy isolated from a later in-place change", () => {
     const graph: LogicGraph = {
       id: "validatedGet",
       kind: "event",
@@ -256,7 +260,6 @@ describe("COW containers and O(1) value-keyed Map", () => {
         node(registry, "setBackup", "variables.set", arrProp("Backup")),
         node(registry, "getItems", "variables.get", arrProp("Items")),
         node(registry, "append", "array.append", { "default:item": 2 }),
-        node(registry, "setItems1", "variables.set", arrProp("Items")),
       ],
       edges: [
         edge("x1", "begin", "execOut", "setItems0", "execIn"),
@@ -264,20 +267,17 @@ describe("COW containers and O(1) value-keyed Map", () => {
         edge("x2", "setItems0", "execOut", "validated", "execIn"),
         edge("x3", "validated", "isValid", "setBackup", "execIn"),
         edge("d2", "validated", "value", "setBackup", "value"),
-        edge("x4", "setBackup", "execOut", "setItems1", "execIn"),
-        edge("d3", "getItems", "value", "append", "array"),
-        edge("d4", "append", "out", "setItems1", "value"),
+        edge("x4", "setBackup", "execOut", "append", "execIn"),
+        edge("d3", "getItems", "value", "append", "target"),
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain("__arr_append_cow");
     const { vars } = runBeginPlay(compiled.source);
     expect(vars.get("Backup")).toEqual([1]);
     expect(vars.get("Items")).toEqual([1, 2]);
   });
 
-  it("isolates two variables set from one container output when one is later updated in place", () => {
-    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
+  it("isolates two variables set from one container output when one is later changed in place", () => {
     const store = node(registry, "store", "functions.call", {
       classId: "Actor", functionName: "Store", implicitSelf: true,
       pins: [
@@ -285,9 +285,9 @@ describe("COW containers and O(1) value-keyed Map", () => {
         { name: "Q", typeId: "int", container: "array", direction: "in" },
       ],
     });
-    // "exec": Remove Array Item At's Out feeds Set A and Set B. "call": one Make Array feeds both
-    // arguments of a Call that stores them in A and B. Then A = Append(A, 9).
-    const graph = (source: "exec" | "call"): LogicGraph => ({
+    // "sets": one Make Array feeds Set A and Set B. "call": it feeds both arguments of a Call that
+    // stores them in A and B. Then Append Array Item adds 9 to A.
+    const graph = (source: "sets" | "call"): LogicGraph => ({
       id: `fanOut_${source}`,
       kind: "event",
       nodes: [
@@ -295,117 +295,90 @@ describe("COW containers and O(1) value-keyed Map", () => {
         node(registry, "make", "array.make", { count: 3, "default:item0": 1, "default:item1": 2, "default:item2": 3 }),
         node(registry, "getA", "variables.get", arrProp("A")),
         node(registry, "append", "array.append", { "default:item": 9 }),
-        node(registry, "setA1", "variables.set", arrProp("A")),
-        ...(source === "exec"
-          ? [
-            node(registry, "remove", "array.removeIndex", { "default:index": 0 }),
-            node(registry, "setA0", "variables.set", arrProp("A")),
-            node(registry, "setB", "variables.set", arrProp("B")),
-          ]
+        ...(source === "sets"
+          ? [node(registry, "setA0", "variables.set", arrProp("A")), node(registry, "setB", "variables.set", arrProp("B"))]
           : [store]),
       ],
       edges: [
-        ...(source === "exec"
-          ? [edge("x0", "begin", "execOut", "remove", "execIn"), edge("x1", "remove", "execOut", "setA0", "execIn"),
-            edge("x2", "setA0", "execOut", "setB", "execIn"), edge("x3", "setB", "execOut", "setA1", "execIn"),
-            edge("d0", "make", "out", "remove", "array"), edge("d1", "remove", "out", "setA0", "value"),
-            edge("d2", "remove", "out", "setB", "value")]
-          : [edge("x0", "begin", "execOut", "store", "execIn"), edge("x1", "store", "execOut", "setA1", "execIn"),
+        ...(source === "sets"
+          ? [edge("x1", "begin", "execOut", "setA0", "execIn"), edge("x2", "setA0", "execOut", "setB", "execIn"),
+            edge("x3", "setB", "execOut", "append", "execIn"),
+            edge("d1", "make", "out", "setA0", "value"), edge("d2", "make", "out", "setB", "value")]
+          : [edge("x0", "begin", "execOut", "store", "execIn"), edge("x1", "store", "execOut", "append", "execIn"),
             edge("d1", "make", "out", "store", "P"), edge("d2", "make", "out", "store", "Q")]),
-        edge("d3", "getA", "value", "append", "array"),
-        edge("d4", "append", "out", "setA1", "value"),
+        edge("d3", "getA", "value", "append", "target"),
       ],
     });
 
-    const exec = compileGraph(graph("exec"), { assetGuid: "a", registry });
-    expect(exec.source).toContain("__arr_append_cow");
-    const { vars: execVars } = runBeginPlay(exec.source);
-    expect(execVars.get("B")).toEqual([2, 3]);
-    expect(execVars.get("A")).toEqual([2, 3, 9]);
+    const { vars: setVars } = runBeginPlay(compileGraph(graph("sets"), { assetGuid: "a", registry }).source);
+    expect(setVars.get("B")).toEqual([1, 2, 3]);
+    expect(setVars.get("A")).toEqual([1, 2, 3, 9]);
 
-    const call = compileGraph(graph("call"), { assetGuid: "a", registry });
-    expect(call.source).toContain("__arr_append_cow");
     const vars = new Map<string, unknown>();
-    loadEntry(call.source, "onBeginPlay")({
+    loadEntry(compileGraph(graph("call"), { assetGuid: "a", registry }).source, "onBeginPlay")(variableCtx(vars, {
       self: { guid: "actor", destroyed: false },
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
       // Stands in for a Function whose graph sets A to P and B to Q.
       invokeFunction: (_target: unknown, _name: string, args: { P: unknown; Q: unknown }) => {
         vars.set("A", args.P);
         vars.set("B", args.Q);
       },
-    });
+    }));
     expect(vars.get("B")).toEqual([1, 2, 3]);
     expect(vars.get("A")).toEqual([1, 2, 3, 9]);
   });
 
-  it("isolates Maps shared through a Set Variable's Out or one Map Set output from a later in-place Map Remove", () => {
+  it("isolates Maps shared through a Set Variable's Out or one Make Map output from a later in-place Remove Map Key", () => {
     const mapProp = (name: string) => ({ variableName: name, typeId: "int", container: "map", keyTypeId: "string", implicitSelf: true });
     const graph = (shape: "setOut" | "fanOut"): LogicGraph => ({
       id: `cowMap_${shape}`,
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "makeMap", "map.make", { count: 0 }),
-        node(registry, "fill", "map.set", { "default:key": "k", "default:value": 1 }),
+        node(registry, "makeMap", "map.make", { count: 1, "default:key0": "k", "default:value0": 1 }),
         node(registry, "setM0", "variables.set", mapProp("M")),
         node(registry, "setSnap", "variables.set", mapProp("Snap")),
         node(registry, "getM", "variables.get", mapProp("M")),
         node(registry, "remove", "map.remove", { "default:key": "k" }),
-        node(registry, "setM1", "variables.set", mapProp("M")),
       ],
       edges: [
-        edge("x0", "begin", "execOut", "fill", "execIn"),
-        edge("d0", "makeMap", "out", "fill", "map"),
-        edge("x1", "fill", "execOut", "setM0", "execIn"),
-        edge("d1", "fill", "out", "setM0", "value"),
+        edge("x1", "begin", "execOut", "setM0", "execIn"),
+        edge("d1", "makeMap", "out", "setM0", "value"),
         edge("x2", "setM0", "execOut", "setSnap", "execIn"),
-        shape === "setOut" ? edge("d2", "setM0", "out", "setSnap", "value") : edge("d2", "fill", "out", "setSnap", "value"),
+        shape === "setOut" ? edge("d2", "setM0", "out", "setSnap", "value") : edge("d2", "makeMap", "out", "setSnap", "value"),
         edge("x3", "setSnap", "execOut", "remove", "execIn"),
-        edge("x4", "remove", "execOut", "setM1", "execIn"),
-        edge("d3", "getM", "value", "remove", "map"),
-        edge("d4", "remove", "out", "setM1", "value"),
+        edge("d3", "getM", "value", "remove", "target"),
       ],
     });
     for (const shape of ["setOut", "fanOut"] as const) {
       const compiled = compileGraph(graph(shape), { assetGuid: "a", registry });
-      expect(compiled.source).toContain("__map_cow");
+      expect(compiled.source).toContain("__refMap(");
       const { vars } = runBeginPlay(compiled.source);
       expect([shape, [...(vars.get("Snap") as Map<string, number>)]]).toEqual([shape, [["k", 1]]]);
       expect([shape, [...(vars.get("M") as Map<string, number>)]]).toEqual([shape, []]);
     }
   });
 
-  it("handles self-appendArray(a, a) without infinite looping", () => {
-    const arrProp = { variableName: "A", typeId: "int", container: "array", implicitSelf: true };
+  it("appends a variable to itself with Append Array once, without looping", () => {
     const graph: LogicGraph = {
       id: "selfConcat",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
         node(registry, "make", "array.make", { count: 2, "default:item0": 1, "default:item1": 2 }),
-        node(registry, "set0", "variables.set", arrProp),
-        node(registry, "get1", "variables.get", arrProp),
-        node(registry, "get2", "variables.get", arrProp),
+        node(registry, "set0", "variables.set", arrProp("A")),
+        node(registry, "get1", "variables.get", arrProp("A")),
+        node(registry, "get2", "variables.get", arrProp("A")),
         node(registry, "concat", "array.appendArray"),
-        node(registry, "set1", "variables.set", arrProp),
       ],
       edges: [
         edge("x1", "begin", "execOut", "set0", "execIn"),
         edge("d1", "make", "out", "set0", "value"),
-        edge("x2", "set0", "execOut", "set1", "execIn"),
-        edge("d2", "get1", "value", "concat", "array"),
+        edge("x2", "set0", "execOut", "concat", "execIn"),
+        edge("d2", "get1", "value", "concat", "target"),
         edge("d3", "get2", "value", "concat", "other"),
-        edge("d4", "concat", "out", "set1", "value"),
       ],
     };
-    const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    const vars = new Map<string, unknown>();
-    loadEntry(compiled.source, "onBeginPlay")({
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
-    });
+    const { vars } = runBeginPlay(compileGraph(graph, { assetGuid: "a", registry }).source);
     expect(vars.get("A")).toEqual([1, 2, 1, 2]);
   });
 
@@ -422,14 +395,12 @@ describe("COW containers and O(1) value-keyed Map", () => {
         node(registry, "getM", "variables.get", mapProp("M")),
         node(registry, "keyVec", "vector.make3", { "default:y": 0, "default:z": -0 }),
         node(registry, "mapSet", "map.set"),
-        node(registry, "setM", "variables.set", mapProp("M")),
-        // Alias M to Snapshot, then mutate M once more and verify Snapshot is isolated.
+        // Copy M to Snap, then change M once more and verify Snap is isolated.
         node(registry, "getM2", "variables.get", mapProp("M")),
         node(registry, "setSnap", "variables.set", mapProp("Snap")),
         node(registry, "getM3", "variables.get", mapProp("M")),
         node(registry, "extraKey", "vector.make3", { "default:x": -0, "default:y": 0, "default:z": 0 }),
         node(registry, "mapSet2", "map.set", { "default:value": 9999 }),
-        node(registry, "setM2", "variables.set", mapProp("M")),
         // Lookup with +0 matches -0 key.
         node(registry, "getM4", "variables.get", mapProp("M")),
         node(registry, "probeKey", "vector.make3", { "default:x": 0, "default:y": 0, "default:z": 0 }),
@@ -441,20 +412,16 @@ describe("COW containers and O(1) value-keyed Map", () => {
         edge("d1", "makeMap", "out", "setM0", "value"),
         edge("x2", "setM0", "execOut", "loop", "execIn"),
         edge("x3", "loop", "loopBody", "mapSet", "execIn"),
-        edge("x4", "mapSet", "execOut", "setM", "execIn"),
-        edge("d2", "getM", "value", "mapSet", "map"),
+        edge("d2", "getM", "value", "mapSet", "target"),
         edge("d3", "loop", "index", "keyVec", "x"),
         edge("d4", "keyVec", "out", "mapSet", "key"),
         edge("d5", "loop", "index", "mapSet", "value"),
-        edge("d6", "mapSet", "out", "setM", "value"),
         edge("x5", "loop", "completed", "setSnap", "execIn"),
         edge("d7", "getM2", "value", "setSnap", "value"),
         edge("x6", "setSnap", "execOut", "mapSet2", "execIn"),
-        edge("x7", "mapSet2", "execOut", "setM2", "execIn"),
-        edge("d8", "getM3", "value", "mapSet2", "map"),
+        edge("d8", "getM3", "value", "mapSet2", "target"),
         edge("d9", "extraKey", "out", "mapSet2", "key"),
-        edge("d10", "mapSet2", "out", "setM2", "value"),
-        edge("x8", "setM2", "execOut", "log", "execIn"),
+        edge("x8", "mapSet2", "execOut", "log", "execIn"),
         edge("d11", "getM4", "value", "mapGet", "map"),
         edge("d12", "probeKey", "out", "mapGet", "key"),
         edge("d13", "mapGet", "out", "log", "message"),
@@ -463,12 +430,10 @@ describe("COW containers and O(1) value-keyed Map", () => {
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
     const vars = new Map<string, unknown>();
     const logs: string[] = [];
-    loadEntry(compiled.source, "onBeginPlay")({
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
+    loadEntry(compiled.source, "onBeginPlay")(variableCtx(vars, {
       formatValue: (v: unknown) => String(v),
       log: (_sev: string, _cat: string, msg: string) => logs.push(msg),
-    });
+    }));
     expect(logs).toEqual(["9999"]);
     const m = vars.get("M") as Map<unknown, unknown>;
     const snap = vars.get("Snap") as Map<unknown, unknown>;
@@ -480,40 +445,34 @@ describe("COW containers and O(1) value-keyed Map", () => {
   });
 
   it("marks container inputs shared when passed to debug.executeScript so aliased JS references stay isolated", () => {
-    const arrProp = { variableName: "A", typeId: "int", container: "array", implicitSelf: true };
     const graph: LogicGraph = {
       id: "execScriptCow",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
         node(registry, "make", "array.make", { count: 1, "default:item0": 10 }),
-        node(registry, "setA0", "variables.set", arrProp),
-        node(registry, "getA1", "variables.get", arrProp),
+        node(registry, "setA0", "variables.set", arrProp("A")),
+        node(registry, "getA1", "variables.get", arrProp("A")),
         node(registry, "js", "debug.executeScript", {
           inputs: [{ name: "arr", type: { kind: "array", element: { kind: "int" } } }],
           outputs: [],
           body: "ctx.stashed = arr;",
         }),
-        node(registry, "getA2", "variables.get", arrProp),
+        node(registry, "getA2", "variables.get", arrProp("A")),
         node(registry, "append", "array.append", { "default:item": 20 }),
-        node(registry, "setA1", "variables.set", arrProp),
       ],
       edges: [
         edge("x1", "begin", "execOut", "setA0", "execIn"),
         edge("d1", "make", "out", "setA0", "value"),
         edge("x2", "setA0", "execOut", "js", "execIn"),
         edge("d2", "getA1", "value", "js", "in_arr"),
-        edge("x3", "js", "execOut", "setA1", "execIn"),
-        edge("d3", "getA2", "value", "append", "array"),
-        edge("d4", "append", "out", "setA1", "value"),
+        edge("x3", "js", "execOut", "append", "execIn"),
+        edge("d3", "getA2", "value", "append", "target"),
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
     const vars = new Map<string, unknown>();
-    const ctxObj: Record<string, unknown> = {
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
-    };
+    const ctxObj: Record<string, unknown> = variableCtx(vars);
     loadEntry(compiled.source, "onBeginPlay")(ctxObj);
     expect(ctxObj.stashed).toEqual([10]);
     expect(vars.get("A")).toEqual([10, 20]);
@@ -590,12 +549,11 @@ describe("COW containers and O(1) value-keyed Map", () => {
     expect(destroyedLogs.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("applies multi-step COW to linear chains while keeping alias isolation and rejecting self-reading side inputs", () => {
-    const arrProp = (name: string) => ({ variableName: name, typeId: "int", container: "array", implicitSelf: true });
 
-    // Multi-step linear chain: A = Reverse(Append(Append(A, 2), 3))
-    const chainGraph: LogicGraph = {
-      id: "multiCow",
+  it("copies a shared array once for a run of changes, and reads each node's inputs before its change", () => {
+    // B = A, then Append 2, Append 3 and Reverse on A: B keeps A's first items.
+    const runGraph: LogicGraph = {
+      id: "multiChange",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
@@ -603,69 +561,55 @@ describe("COW containers and O(1) value-keyed Map", () => {
         node(registry, "setA0", "variables.set", arrProp("A")),
         node(registry, "getA1", "variables.get", arrProp("A")),
         node(registry, "setB", "variables.set", arrProp("B")),
-        node(registry, "getA2", "variables.get", arrProp("A")),
-        node(registry, "app1", "array.append", { "default:item": 2 }),
-        node(registry, "app2", "array.append", { "default:item": 3 }),
-        node(registry, "rev", "array.reverse"),
-        node(registry, "setA1", "variables.set", arrProp("A")),
+        node(registry, "app1", "array.append", { "default:item": 2 }), node(registry, "t1", "variables.get", arrProp("A")),
+        node(registry, "app2", "array.append", { "default:item": 3 }), node(registry, "t2", "variables.get", arrProp("A")),
+        node(registry, "rev", "array.reverse"), node(registry, "t3", "variables.get", arrProp("A")),
       ],
       edges: [
         edge("x1", "begin", "execOut", "setA0", "execIn"),
         edge("d1", "make", "out", "setA0", "value"),
         edge("x2", "setA0", "execOut", "setB", "execIn"),
         edge("d2", "getA1", "value", "setB", "value"),
-        edge("x3", "setB", "execOut", "setA1", "execIn"),
-        edge("d3", "getA2", "value", "app1", "array"),
-        edge("d4", "app1", "out", "app2", "array"),
-        edge("d5", "app2", "out", "rev", "array"),
-        edge("d6", "rev", "out", "setA1", "value"),
+        edge("x3", "setB", "execOut", "app1", "execIn"),
+        edge("x4", "app1", "execOut", "app2", "execIn"),
+        edge("x5", "app2", "execOut", "rev", "execIn"),
+        edge("d3", "t1", "value", "app1", "target"),
+        edge("d4", "t2", "value", "app2", "target"),
+        edge("d5", "t3", "value", "rev", "target"),
       ],
     };
-    const chainCompiled = compileGraph(chainGraph, { assetGuid: "a", registry });
-    expect(chainCompiled.source).toContain("__arr_append_cow");
-    expect(chainCompiled.source).toContain("__arr_reverse_cow");
-    const vars = new Map<string, unknown>();
-    loadEntry(chainCompiled.source, "onBeginPlay")({
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
-    });
+    const { vars, stored } = runBeginPlay(compileGraph(runGraph, { assetGuid: "a", registry }).source);
     expect(vars.get("B")).toEqual([1]);
     expect(vars.get("A")).toEqual([3, 2, 1]);
+    const arrays = new Set(stored.filter(([k]) => k === "A").map(([, v]) => v));
+    expect(arrays.size).toBe(2);
 
-    // Self-reading side input: A = Append(Append(A, 99), Length(A)) -> Length(A) MUST see original length 1!
-    const sideAliasGraph: LogicGraph = {
-      id: "sideAliasCow",
+    // Append Array Item (A, Item: Length of A) reads the length before it adds: [10, 99] gets 2.
+    const sideGraph: LogicGraph = {
+      id: "sideRead",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
         node(registry, "make", "array.make", { count: 1, "default:item0": 10 }),
         node(registry, "setA0", "variables.set", arrProp("A")),
-        node(registry, "getA1", "variables.get", arrProp("A")),
-        node(registry, "getA2", "variables.get", arrProp("A")),
+        node(registry, "app1", "array.append", { "default:item": 99 }), node(registry, "t1", "variables.get", arrProp("A")),
+        node(registry, "app2", "array.append"), node(registry, "t2", "variables.get", arrProp("A")),
+        node(registry, "getA", "variables.get", arrProp("A")),
         node(registry, "len", "array.length"),
-        node(registry, "app1", "array.append", { "default:item": 99 }),
-        node(registry, "app2", "array.append"),
-        node(registry, "setA1", "variables.set", arrProp("A")),
       ],
       edges: [
         edge("x1", "begin", "execOut", "setA0", "execIn"),
         edge("d1", "make", "out", "setA0", "value"),
-        edge("x2", "setA0", "execOut", "setA1", "execIn"),
-        edge("d2", "getA1", "value", "app1", "array"),
-        edge("d3", "app1", "out", "app2", "array"),
-        edge("d4", "getA2", "value", "len", "array"),
+        edge("x2", "setA0", "execOut", "app1", "execIn"),
+        edge("x3", "app1", "execOut", "app2", "execIn"),
+        edge("d2", "t1", "value", "app1", "target"),
+        edge("d3", "t2", "value", "app2", "target"),
+        edge("d4", "getA", "value", "len", "array"),
         edge("d5", "len", "out", "app2", "item"),
-        edge("d6", "app2", "out", "setA1", "value"),
       ],
     };
-    const sideCompiled = compileGraph(sideAliasGraph, { assetGuid: "a", registry });
-    expect(sideCompiled.source).not.toContain("__arr_append_cow");
-    const sideVars = new Map<string, unknown>();
-    loadEntry(sideCompiled.source, "onBeginPlay")({
-      getVariable: (k: string) => sideVars.get(k),
-      setVariable: (k: string, v: unknown) => sideVars.set(k, v),
-    });
-    expect(sideVars.get("A")).toEqual([10, 99, 1]);
+    const { vars: sideVars } = runBeginPlay(compileGraph(sideGraph, { assetGuid: "a", registry }).source);
+    expect(sideVars.get("A")).toEqual([10, 99, 2]);
   });
 });
 
@@ -677,20 +621,18 @@ describe("COW containers read out of another value or a store", () => {
     const base = node(registry, id, typeId, { variableName: name, typeId: "int", implicitSelf: true });
     return { ...base, pins: base.pins.map((p) => (p.kind === "data" && p.id !== "target" ? { ...p, type } : p)) };
   };
-  /** `Set Y = <read>`, then the linear `Set Y = Append(Get Y, 2)`, after `first`'s exec chain. */
+  /** `Set Y = <read>`, then Append Array Item adds 2 to Y, after `first`'s exec chain. */
   const appendToY = (from: string, fromPin: string, readNode: string, readPin: string): { nodes: GraphNode[]; edges: GraphEdge[] } => ({
     nodes: [
       node(registry, "setY0", "variables.set", arrProp("Y")),
       node(registry, "getY", "variables.get", arrProp("Y")),
       node(registry, "appendY", "array.append", { "default:item": 2 }),
-      node(registry, "setY1", "variables.set", arrProp("Y")),
     ],
     edges: [
       edge("yx1", from, fromPin, "setY0", "execIn"),
       edge("yd1", readNode, readPin, "setY0", "value"),
-      edge("yx2", "setY0", "execOut", "setY1", "execIn"),
-      edge("yd2", "getY", "value", "appendY", "array"),
-      edge("yd3", "appendY", "out", "setY1", "value"),
+      edge("yx2", "setY0", "execOut", "appendY", "execIn"),
+      edge("yd2", "getY", "value", "appendY", "target"),
     ],
   });
 
@@ -719,7 +661,7 @@ describe("COW containers read out of another value or a store", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain("__arr_append_cow");
+    expect(compiled.source).toContain("__refArray(");
     const { vars } = runBeginPlay(compiled.source);
     expect(vars.get("S")).toEqual({ arr: [1] });
     expect(vars.get("Y")).toEqual([1, 2]);
@@ -752,7 +694,7 @@ describe("COW containers read out of another value or a store", () => {
         ],
       };
       const compiled = compileGraph(graph, { assetGuid: "a", registry });
-      expect(compiled.source).toContain("__arr_append_cow");
+      expect(compiled.source).toContain("__refArray(");
       const { vars } = runBeginPlay(compiled.source);
       expect([read, vars.get("Outer")]).toEqual([read, [[1]]]);
       expect([read, vars.get("Y")]).toEqual([read, [1, 2]]);
@@ -783,7 +725,7 @@ describe("COW containers read out of another value or a store", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain("__arr_append_cow");
+    expect(compiled.source).toContain("__refArray(");
     const { vars } = runBeginPlay(compiled.source);
     expect([...(vars.get("M") as Map<string, number[]>)]).toEqual([["k", [1]]]);
     expect(vars.get("Y")).toEqual([1, 2]);
@@ -808,15 +750,13 @@ describe("COW containers read out of another value or a store", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain("__arr_append_cow");
+    expect(compiled.source).toContain("__refArray(");
     const vars = new Map<string, unknown>();
     const board = new Map<string, unknown>();
-    loadEntry(compiled.source, "onBeginPlay")({
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
+    loadEntry(compiled.source, "onBeginPlay")(variableCtx(vars, {
       getBlackboard: (k: string) => board.get(k),
       setBlackboard: (k: string, v: unknown) => board.set(k, v),
-    });
+    }));
     expect(board.get("k")).toEqual([1]);
     expect(vars.get("Y")).toEqual([1, 2]);
   });
@@ -835,29 +775,25 @@ describe("COW containers read out of another value or a store", () => {
         }),
         node(registry, "getA", "variables.get", arrProp("A")),
         node(registry, "append", "array.append", { "default:item": 2 }),
-        node(registry, "setA", "variables.set", arrProp("A")),
       ],
       edges: [
         edge("x1", "begin", "execOut", "call", "execIn"),
-        edge("x2", "call", "execOut", "setA", "execIn"),
+        edge("x2", "call", "execOut", "append", "execIn"),
         edge("d1", "make", "out", "call", "Items"),
-        edge("d2", "getA", "value", "append", "array"),
-        edge("d3", "append", "out", "setA", "value"),
+        edge("d2", "getA", "value", "append", "target"),
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain("__arr_append_cow");
+    expect(compiled.source).toContain("__refArray(");
     const vars = new Map<string, unknown>();
-    loadEntry(compiled.source, "onBeginPlay")({
+    loadEntry(compiled.source, "onBeginPlay")(variableCtx(vars, {
       self: { guid: "actor", destroyed: false },
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
       // Stands in for two bound events: one sets A to Items, the other B.
       callDispatcher: (_target: unknown, _name: string, args: unknown[]) => {
         vars.set("A", args[0]);
         vars.set("B", args[0]);
       },
-    });
+    }));
     expect(vars.get("B")).toEqual([1]);
     expect(vars.get("A")).toEqual([1, 2]);
   });
