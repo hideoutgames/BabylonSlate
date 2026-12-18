@@ -110,21 +110,75 @@ function modifiersMatch(
   return true;
 }
 
+const MODIFIER_BITS = { shift: 1, ctrl: 2, alt: 4, meta: 8 } as const;
+
+function modifierMask(modifiers: BindingModifiers | ModifierState | undefined): number {
+  if (!modifiers) return 0;
+  return (modifiers.shift === true ? MODIFIER_BITS.shift : 0)
+    | (modifiers.ctrl === true ? MODIFIER_BITS.ctrl : 0)
+    | (modifiers.alt === true ? MODIFIER_BITS.alt : 0)
+    | (modifiers.meta === true ? MODIFIER_BITS.meta : 0);
+}
+
+function controlKey(binding: ActionBinding | AxisBinding): string {
+  return `${binding.device}:${binding.code}`;
+}
+
+/** A dead zone remapped so the value runs on from 0 at its edge: `magnitude` in [0, 1] → [0, 1]. */
+function deadZoneMagnitude(magnitude: number, deadZone: number): number {
+  if (magnitude < deadZone) return 0;
+  if (deadZone > 0 && deadZone < 1) return (magnitude - deadZone) / (1 - deadZone);
+  return magnitude;
+}
+
+/** Invert, Scale and Sensitivity: what a binding does after its dead zone. */
+function applyAxisTuning(value: number, binding: AxisBinding): number {
+  let tuned = binding.invert ? -value : value;
+  tuned *= binding.scale ?? 1;
+  tuned *= binding.sensitivity ?? 1;
+  return tuned;
+}
+
 function applyAxisShape(raw: number, binding: AxisBinding): number {
-  let value = raw;
-  const deadZone = binding.deadZone ?? 0;
-  if (Math.abs(value) < deadZone) {
-    value = 0;
-  } else if (deadZone > 0 && deadZone < 1) {
-    // Remap the live range onto [-1, 1] so a stick resting at the dead-zone
-    // edge does not produce a sudden jump.
-    const sign = Math.sign(value);
-    value = ((Math.abs(value) - deadZone) / (1 - deadZone)) * sign;
+  // Per axis: the live range is remapped onto [-1, 1] so a stick resting at the
+  // dead-zone edge does not produce a sudden jump.
+  return applyAxisTuning(Math.sign(raw) * deadZoneMagnitude(Math.abs(raw), binding.deadZone ?? 0), binding);
+}
+
+/**
+ * Bindings that read the two axes of one gamepad stick (`pad:2n` and `pad:2n+1`) onto X and Y of a 2D axis: each
+ * binding's index in `mapping.bindings` → its partner's index, both ways. Such a pair takes a radial dead zone.
+ */
+function stickPairs(mapping: AxisMapping): Map<number, number> {
+  const pairs = new Map<number, number>();
+  if (mapping.kind !== "2d") return pairs;
+  const byStick = new Map<string, { x: number[]; y: number[] }>();
+  mapping.bindings.forEach((binding, index) => {
+    if (binding.device !== "gamepadAxis" || !binding.code) return;
+    const [pad, axis] = binding.code.split(":").map(Number);
+    if (!Number.isInteger(pad) || !Number.isInteger(axis)) return;
+    const stick = `${pad}:${Math.floor(axis! / 2)}`;
+    const entry = byStick.get(stick) ?? { x: [], y: [] };
+    (binding.component === "y" ? entry.y : entry.x).push(index);
+    byStick.set(stick, entry);
+  });
+  for (const { x, y } of byStick.values()) {
+    // Exactly one binding per direction, on the stick's two different axes.
+    if (x.length !== 1 || y.length !== 1) continue;
+    if (mapping.bindings[x[0]!]!.code === mapping.bindings[y[0]!]!.code) continue;
+    pairs.set(x[0]!, y[0]!);
+    pairs.set(y[0]!, x[0]!);
   }
-  if (binding.invert) value = -value;
-  value *= binding.scale ?? 1;
-  value *= binding.sensitivity ?? 1;
-  return value;
+  return pairs;
+}
+
+/** Length clamp for a 2D value: a diagonal is as long as a straight push. */
+function clampLength(value: Axis2DValue): void {
+  const length = Math.hypot(value.x, value.y);
+  if (length > 1) {
+    value.x /= length;
+    value.y /= length;
+  }
 }
 
 function actionBindingHeld(
@@ -263,6 +317,12 @@ export class InputResolver {
   /** `mappingKeysShared` for the mappings object it was computed from; a binding change replaces that object. */
   private keysSharedFor: InputMappings | null = null;
   private keysShared = false;
+  /** `modifiersUsed` and `pairs` for the mappings object they were computed from; a binding change replaces it. */
+  private rulesFor: InputMappings | null = null;
+  /** Every modifier some binding on a control requires, by `device:code`. */
+  private modifiersUsed = new Map<string, number>();
+  /** Each axis mapping's stick pairs (`stickPairs`), by mapping index. */
+  private pairs: Array<Map<number, number>> = [];
   /** A gamepad's `${pad}:${index}` control keys by index, made once per pad and index. */
   private readonly padKeys = new Map<number, string[]>();
   // Scratch `resolve` rewrites each tick; none of it leaves the resolver.
@@ -381,12 +441,19 @@ export class InputResolver {
     axisValues.length = this.mappings.axes.length;
     // One pass reads every binding once and updates both per-asset `inputs` and
     // name-keyed `actions`.
+    this.refreshRules();
+    const modifiersUsed = this.modifiersUsed;
+    let heldModifiers = 0;
+    // A binding counts only if no held modifier it does not require is required by another binding on its control.
+    const yields = (binding: ActionBinding | AxisBinding) =>
+      heldModifiers !== 0 && (heldModifiers & (modifiersUsed.get(controlKey(binding)) ?? 0) & ~modifierMask(binding.modifiers)) !== 0;
     const sample = () => {
+      heldModifiers = modifierMask(this.state.modifiers);
       heldByName.clear();
       for (const mapping of this.mappings.actions) {
         let held = false;
         for (const binding of mapping.bindings) {
-          if (actionBindingHeld(binding, this.state)) {
+          if (!yields(binding) && actionBindingHeld(binding, this.state)) {
             held = true;
             break;
           }
@@ -407,16 +474,44 @@ export class InputResolver {
       }
       this.mappings.axes.forEach((mapping, index) => {
         const twoD = mapping.kind === "2d";
+        const pairs = this.pairs[index]!;
         let x = 0;
         let y = 0;
-        for (const binding of mapping.bindings) {
+        const bindings = mapping.bindings;
+        for (let i = 0; i < bindings.length; i++) {
+          const binding = bindings[i]!;
+          const partner = pairs.get(i);
+          if (partner !== undefined) {
+            const other = bindings[partner]!;
+            if (!yields(binding) && !yields(other)
+              && modifiersMatch(binding.modifiers, this.state.modifiers) && modifiersMatch(other.modifiers, this.state.modifiers)) {
+              // The pair is read once, at its X binding.
+              if (binding.component === "y") continue;
+              // One stick: the dead zone applies to its length, the larger of the two bindings' Dead Zones.
+              const rawX = this.state.gamepadAxes.get(binding.code) ?? 0;
+              const rawY = this.state.gamepadAxes.get(other.code) ?? 0;
+              const length = Math.hypot(rawX, rawY);
+              const live = deadZoneMagnitude(Math.min(1, length), Math.max(binding.deadZone ?? 0, other.deadZone ?? 0));
+              const factor = length > 0 ? live / length : 0;
+              x += applyAxisTuning(rawX * factor, binding);
+              y += applyAxisTuning(rawY * factor, other);
+              continue;
+            }
+          }
+          if (yields(binding)) continue;
           const amount = axisBindingValue(binding, this.state);
           if (twoD && binding.component === "y") y += amount;
           else x += amount;
         }
         const value = axisValues[index]!;
-        value.x = clamp(x);
-        value.y = clamp(y);
+        if (twoD) {
+          value.x = x;
+          value.y = y;
+          clampLength(value);
+        } else {
+          value.x = clamp(x);
+          value.y = 0;
+        }
         recordInput(mapping, twoD ? "2d" : "1d", twoD ? { x: value.x, y: value.y } : value.x);
       });
     };
@@ -601,7 +696,8 @@ export class InputResolver {
     const axes: Record<string, number> = {};
     const axes2D: Record<string, Axis2DValue> = {};
     for (const [name, sum] of sums2D) {
-      axes2D[name] = { x: clamp(sum.x), y: clamp(sum.y) };
+      clampLength(sum);
+      axes2D[name] = sum;
       // A 2D axis is also readable as its magnitude for getAxis callers.
       axes[name] = Math.hypot(axes2D[name]!.x, axes2D[name]!.y);
     }
@@ -729,6 +825,20 @@ export class InputResolver {
    * unchanged state again is a no-op. Mappings sharing a key fold into each
    * other's entry within one sample, so a repeat sample would change it.
    */
+  private refreshRules(): void {
+    if (this.rulesFor === this.mappings) return;
+    this.rulesFor = this.mappings;
+    const used = new Map<string, number>();
+    for (const row of [...this.mappings.actions, ...this.mappings.axes]) {
+      for (const binding of row.bindings) {
+        const mask = modifierMask(binding.modifiers);
+        if (mask) used.set(controlKey(binding), (used.get(controlKey(binding)) ?? 0) | mask);
+      }
+    }
+    this.modifiersUsed = used;
+    this.pairs = this.mappings.axes.map(stickPairs);
+  }
+
   private mappingKeysShared(): boolean {
     if (this.keysSharedFor !== this.mappings) {
       const rows = [...this.mappings.actions, ...this.mappings.axes];
@@ -747,8 +857,8 @@ export class InputResolver {
   }
 
   /**
-   * Whether `key` (an `engine:Key` member) is held as of the last resolved tick: exactly when an Input Action bound to
-   * that key alone, with no modifiers, is held. A name that is no key is never held.
+   * Whether `key` (an `engine:Key` member) is held as of the last resolved tick: the control itself, so a binding on it
+   * that yields to a modifier binding (`resolve`) does not change it. A name that is no key is never held.
    */
   isKeyDown(key: InputKey): boolean {
     const control = inputControlFromKey(key);

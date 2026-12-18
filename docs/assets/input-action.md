@@ -22,7 +22,7 @@ Double-tap the asset to open it. The window has **Bindings** and an **Inspector*
 
 | Setting | Description |
 | --- | --- |
-| Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard controls only. The control counts only while that modifier is held. |
+| Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard controls only. The control counts only while that modifier is held. A control on the same key without it stands aside while it is held: with Walk on <kbd>W</kbd> and Sprint on <kbd>Shift</kbd>+<kbd>W</kbd>, pressing <kbd>Shift</kbd> releases Walk and starts Sprint ([How controls combine](../input/index.md#how-controls-combine)). |
 
 Controls are alternatives: holding any one keeps the action active.
 

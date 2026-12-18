@@ -73,9 +73,9 @@ describe("bindingCodesForDevice", () => {
     });
   });
 
-  it("offers built-in touch controls to typed input pickers", () => {
+  it("offers only touch controls something emits: the 2D Joystick's axes, the gestures and motion", () => {
     expect(bindingCodesForDevice("touch").map((entry) => entry.code)).toEqual([
-      "joystick-x", "joystick-y", "dpad-x", "dpad-y", "Jump",
+      "joystick-x", "joystick-y", "dpad-x", "dpad-y",
       "tap", "double-tap", "long-press", "swipe-up", "swipe-down", "swipe-left", "swipe-right",
       "pinch", "two-finger-rotate", "two-finger-drag-x", "two-finger-drag-y",
       "tilt-x", "tilt-y", "shake",
