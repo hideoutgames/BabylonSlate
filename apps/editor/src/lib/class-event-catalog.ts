@@ -379,7 +379,8 @@ export function isScriptCatalogNodeAllowed(
   if (isDispatcherNodeType(nodeId)) {
     return false;
   }
-  if (nodeId === "flow.event.callParent") {
+  // Call Parent Event and Call <Function> Parent come from the event's Add Super Node and the override's own row.
+  if (nodeId === "flow.event.callParent" || nodeId === "functions.callParent") {
     return false;
   }
   if (nodeId === "interface.call") {

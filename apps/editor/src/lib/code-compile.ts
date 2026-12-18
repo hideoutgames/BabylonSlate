@@ -549,6 +549,8 @@ export function codeHeaderMeta(
             id: `code:${method.name}`,
             kind: "function",
             name: humanizePropertyLabel(method.name),
+            // A Code child overrides any method (JavaScript), so a graph child may too, and calls up with Call Parent.
+            overridable: true,
             // A Call of an `async` method waits for it, as for a latent function.
             async: method.isAsync,
             pins: [

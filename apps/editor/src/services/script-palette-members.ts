@@ -55,7 +55,9 @@ import {
   subsystemGetPaletteCategory,
   subsystemGetProperties,
   subsystemGetTitle,
+  CALL_PARENT_FUNCTION_NODE_ID,
 } from "@haptic/scripting-nodes";
+import { overrideOf, parentFunctionCallData } from "../lib/parent-function-call";
 import type { PaletteNode } from "@haptic/graph-ui";
 import {
   createEventNodeData,
@@ -182,6 +184,30 @@ export function callImplicitSelf(
   const parentOf =
     options?.parentOf ?? ((id: string) => engineParentOf(id) ?? null);
   return walkAncestry(localId, parentOf).includes(eventClassId);
+}
+
+/**
+ * Call <Function> Parent: only in an override's function graph, for the function it overrides (`overrideOf`), as
+ * Call <Event> Parent is only for an overridden event.
+ */
+export function callParentFunctionPaletteNodes(
+  nodeRegistry: NodeRegistry,
+  options?: ScriptPaletteOptions,
+): PaletteNode[] {
+  const def = nodeRegistry.get(CALL_PARENT_FUNCTION_NODE_ID);
+  const member = options?.graph ? overrideOf(options.graph, options.activeFunctionId) : undefined;
+  if (!def || !member) return [];
+  const defaultData = parentFunctionCallData(member);
+  return [{
+    id: `${CALL_PARENT_FUNCTION_NODE_ID}:${member.id}`,
+    nodeType: CALL_PARENT_FUNCTION_NODE_ID,
+    title: String(defaultData.title),
+    searchAliases: ["Parent", "Super", "Call Parent Function"],
+    category: def.category,
+    pins: def.pins(defaultData),
+    pure: member.pure === true,
+    defaultData,
+  }];
 }
 
 export function callCustomEventPaletteNodes(

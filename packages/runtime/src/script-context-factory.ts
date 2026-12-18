@@ -1117,6 +1117,20 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             loaded, eventName, self, deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
           );
         },
+        invokeParentFunction(parentClassId, functionName, fnArgs) {
+          const { self, deltaSeconds, tickIndex } = this;
+          const contextOwner = this.#owner, extras = this.#extras;
+          if (self && !host.canInvokeOwner(self)) return NO_ARGS;
+          if (typeof parentClassId !== "string" || !parentClassId.trim()) return NO_ARGS;
+          if (typeof functionName !== "string" || !functionName) return NO_ARGS;
+          // Resolved from the owning Class's parent, never from self's class: an override calling up skips itself.
+          const loaded = host.functionScriptsFor(parentClassId.trim(), functionName);
+          if (!loaded) return NO_ARGS;
+          return runFunctionChain(
+            loaded, 0, NO_ARGS, self, functionName, fnArgs ?? NO_ARGS,
+            deltaSeconds, tickIndex, extras, null, contextOwner, extras,
+          );
+        },
         invokeFunction(target, functionName, fnArgs) {
           const { deltaSeconds, tickIndex } = this;
           const contextOwner = this.#owner, extras = this.#extras;
