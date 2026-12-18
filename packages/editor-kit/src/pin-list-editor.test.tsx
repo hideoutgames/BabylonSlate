@@ -24,6 +24,9 @@ function StatefulPinList(props: Omit<PinListEditorProps, "rows" | "onChange"> & 
 async function pickAddType(trigger: string, type: string) {
   fireEvent.click(screen.getByTestId(trigger));
   fireEvent.click(await screen.findByTestId(`search-item-${type}`));
+  // The menu unmounts once its close animation ends, an animation frame later in real time: wait for it,
+  // or whether its search box is still there depends on how fast the machine ran the steps after this.
+  await waitFor(() => expect(screen.queryByTestId(`search-item-${type}`)).toBeNull());
 }
 
 const rows: PinListRow[] = [

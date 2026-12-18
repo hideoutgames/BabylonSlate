@@ -175,10 +175,27 @@ test("missing package-manager entry point reports a prerequisite failure", async
 
 test("other scripts do not qualify as full verification", async (t) => {
   const f = await fixture(t);
-  const result = await run({ ...local, script: "test" }, f.context);
+  const result = await run({ ...local, script: "test", args: ["fixture.mjs"] }, f.context);
   assert.equal(result.status, "success");
   assert.equal(result.deliveryEligible, false);
 });
+
+for (const [name, args] of [
+  ["no arguments", []],
+  ["only options", ["--reporter=dot"]],
+]) {
+  test(`local test with ${name} refuses to run the whole suite and starts nothing`, async (t) => {
+    const f = await fixture(t);
+    const result = await run({ ...local, script: "test", args }, f.context);
+    assert.equal(result.status, "failure");
+    assert.notEqual(result.exitCode, 0);
+    assert.equal(
+      result.message,
+      "No test files given: pass explicit paths; an empty list would run the whole suite.",
+    );
+    assert.doesNotMatch(await readFile(result.logPath, "utf8"), /\{"args":/);
+  });
+}
 
 for (const action of ["change", "untracked", "commit"]) {
   test(`${action} source invalidates a passing full verification`, async (t) => {
