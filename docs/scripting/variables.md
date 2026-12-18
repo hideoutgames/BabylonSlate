@@ -12,7 +12,7 @@ Variables store values on each object of a class, such as health, a score or a t
 
 | Setting | Description |
 | --- | --- |
-| Name | The name shown on its nodes. Renaming updates every Get and Set node. |
+| Name | The name shown on its nodes. Renaming updates every Get and Set node that uses it, in this class, its child classes and other classes. |
 | Category | Groups variables into folders in the **Class** window. Separate subfolders with a vertical bar, for example `Combat\|AI`. |
 | Expose On Spawn | Variables of Actor, Scene Layer Actor and plain Object Classes only (not a function's local variables, and not shown for a Game Instance, a subsystem or a Scene's or Scene Layer's script): [Spawn Actor](class/spawn-actor.md), [Spawn Actor Deferred](class/spawn-actor-deferred.md) and [Create Object](class/create-object.md) show an input for the variable when this Class, or a Class that inherits from it, is picked on them. The value is set before the actor's **Event Begin Play** or the object's **Event On Init** runs. Off by default. |
 | Type | The kind of value. See [Pin Types](pin-types.md). |

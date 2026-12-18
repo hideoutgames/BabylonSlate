@@ -681,12 +681,7 @@ function matchingAttachedComponents(
 }
 
 function isInheritedEventOverride(node: GraphNode): boolean {
-  const qualifier = stringProp(node.properties, "eventQualifier");
-  if (qualifier === "Inherited") return true;
-  return (
-    node.typeId === "flow.event.custom" &&
-    !!stringProp(node.properties, "parentClassId")
-  );
+  return node.typeId === "flow.event.custom" && stringProp(node.properties, "eventQualifier") === "Inherited";
 }
 
 function inheritedEventName(node: GraphNode): string | undefined {
@@ -700,13 +695,30 @@ function validateComponentAndInheritedBindings(
   const out: Diagnostic[] = [];
   const attachedIds = attachedComponentIds(ctx);
   for (const node of graph.nodes) {
-    if (ctx.parentEventNames && isInheritedEventOverride(node)) {
-      const name = inheritedEventName(node);
-      if (name && !ctx.parentEventNames.has(name)) {
+    // An inherited override and a custom event's Call Parent Event name the parent's event by id.
+    if (ctx.parentEventIds && isInheritedEventOverride(node)) {
+      const eventId = stringProp(node.properties, "eventId");
+      if (!eventId || !ctx.parentEventIds.has(eventId)) {
+        const name = inheritedEventName(node) ?? "Custom";
         out.push(
           diagnostic({
             code: "event.missing_inherited",
-            message: `Inherited event "${name}" is no longer declared on a parent class`,
+            message: `No parent Class has the custom event ${name} any more. Delete this override, or add a custom event of your own`,
+            assetGuid: ctx.assetGuid,
+            graphId: graph.id,
+            nodeId: node.id,
+          }),
+        );
+      }
+    }
+    if (ctx.parentEventIds && node.typeId === "flow.event.callParent" && stringProp(node.properties, "eventType") === "flow.event.custom") {
+      const eventId = stringProp(node.properties, "eventId");
+      if (!eventId || !ctx.parentEventIds.has(eventId)) {
+        const name = eventBindingName(stringProp(node.properties, "eventName")) ?? "Custom";
+        out.push(
+          diagnostic({
+            code: "member.missing_event",
+            message: `No parent Class has the custom event ${name} any more. Delete the node`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -843,8 +855,20 @@ function validateMemberBindings(
 
   if (members.length === 0) return out;
 
+  const classLabel = (classId: string | undefined) =>
+    classId ? (ctx.classDisplayName?.(classId) ?? classId) : "this Class";
+  // A message names the member and its Class, never the node: its node's title only repeats the member's name, and
+  // the diagnostic opens the node. The first sentence is the cause, which callers that quote a diagnostic carry.
+  const missing = (node: GraphNode, code: string, noun: string, name: string, bound: string | undefined) =>
+    diagnostic({
+      code,
+      message: `${classLabel(bound)} no longer has the ${noun} ${name}. Choose another ${noun} or delete the node`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+    });
   for (const node of graph.nodes) {
-    if (node.typeId === "variables.get" || node.typeId === "variables.set") {
+    if (node.typeId === "variables.get" || node.typeId === "variables.set" || node.typeId === "variables.getValidated") {
       if (stringProp(node.properties, "componentId")) continue;
       const variableId = stringProp(node.properties, "variableId");
       const variableName = stringProp(node.properties, "variableName");
@@ -857,17 +881,15 @@ function validateMemberBindings(
         ? members.find((member) => member.kind === "variable" && member.id === variableId)
         : undefined;
       if (!found) {
-        out.push(
-          diagnostic({
+        out.push(variableName
+          ? missing(node, "member.missing_variable", "variable", variableName, stringProp(node.properties, "classId") ?? ctx.classId)
+          : diagnostic({
             code: "member.missing_variable",
-            message: variableName
-              ? `Variable "${variableName}" is not declared`
-              : "This node's variable no longer exists. Choose a variable or delete the node.",
+            message: "This node's variable no longer exists. Choose a variable or delete the node.",
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
-          }),
-        );
+          }));
       } else if (local && found.functionId && found.functionId !== functionId) {
         out.push(
           diagnostic({
@@ -892,68 +914,26 @@ function validateMemberBindings(
       continue;
     }
     if (node.typeId === "functions.call") {
-      const functionName = stringProp(node.properties, "functionName");
-      const classId = stringProp(node.properties, "classId") ?? ctx.classId;
-      const found = members.find((member) => {
-        if (member.kind !== "function") return false;
-        if (member.name !== functionName) return false;
-        if (classId && member.classId !== classId) return false;
-        return true;
-      });
-      if (!found) {
-        out.push(
-          diagnostic({
-            code: "member.missing_function",
-            message: `Function "${functionName ?? "unknown"}" is not declared`,
-            assetGuid: ctx.assetGuid,
-            graphId: graph.id,
-            nodeId: node.id,
-          }),
-        );
+      const name = stringProp(node.properties, "functionName") ?? "Function";
+      const bound = stringProp(node.properties, "classId") ?? ctx.classId;
+      if (!referencedMember(node, "function", name, bound, members, ctx)) {
+        out.push(missing(node, "member.missing_function", "function", name, bound));
       }
       continue;
     }
     if (node.typeId === "flow.event.call") {
-      const eventName = eventBindingName(stringProp(node.properties, "name"));
-      const classId = stringProp(node.properties, "classId") ?? ctx.classId;
-      const found = members.find((member) => {
-        if (member.kind !== "event") return false;
-        if (eventBindingName(member.name) !== eventName) return false;
-        if (classId && member.classId !== classId) return false;
-        return true;
-      });
-      if (!found) {
-        out.push(
-          diagnostic({
-            code: "member.missing_event",
-            message: `Event "${eventName ?? "unknown"}" is not declared`,
-            assetGuid: ctx.assetGuid,
-            graphId: graph.id,
-            nodeId: node.id,
-          }),
-        );
+      const name = eventBindingName(stringProp(node.properties, "name")) ?? "Custom";
+      const bound = stringProp(node.properties, "classId") ?? ctx.classId;
+      if (!referencedMember(node, "event", name, bound, members, ctx)) {
+        out.push(missing(node, "member.missing_event", "custom event", name, bound));
       }
       continue;
     }
     if (node.typeId.startsWith("flow.dispatcher.")) {
-      const name = stringProp(node.properties, "name");
-      const classId = stringProp(node.properties, "classId") ?? ctx.classId;
-      const found = members.some(
-        (member) =>
-          member.kind === "dispatcher" &&
-          member.name === name &&
-          (!classId || member.classId === classId),
-      );
-      if (!found) {
-        out.push(
-          diagnostic({
-            code: "member.missing_dispatcher",
-            message: `Event Dispatcher "${name ?? "unknown"}" is not declared`,
-            assetGuid: ctx.assetGuid,
-            graphId: graph.id,
-            nodeId: node.id,
-          }),
-        );
+      const name = stringProp(node.properties, "name") ?? "Event Dispatcher";
+      const bound = stringProp(node.properties, "classId") ?? ctx.classId;
+      if (!referencedMember(node, "dispatcher", name, bound, members, ctx)) {
+        out.push(missing(node, "member.missing_dispatcher", "Event Dispatcher", name, bound));
       }
       continue;
     }
@@ -962,6 +942,85 @@ function validateMemberBindings(
     }
   }
 
+  return out;
+}
+
+/**
+ * The member a Call, Call Custom Event or dispatcher node names: by its `memberId`, declared on the bound Class or an
+ * ancestor. A node without one names an engine-owned member (`nameKeyed`) by name. Undefined when it dangles.
+ */
+function referencedMember(
+  node: GraphNode,
+  kind: ClassMemberSymbol["kind"],
+  name: string,
+  bound: string | undefined,
+  members: readonly ClassMemberSymbol[],
+  ctx: TypeContext,
+): ClassMemberSymbol | undefined {
+  const inLineage = (member: ClassMemberSymbol) =>
+    !bound || !ctx.hierarchy || member.classId === bound || ctx.hierarchy.isSubclassOf(bound, member.classId);
+  const memberId = stringProp(node.properties, "memberId");
+  if (memberId) {
+    return members.find((member) => member.kind === kind && member.id === memberId && member.nameKeyed !== true && inLineage(member));
+  }
+  const bodyName = kind === "event" ? eventBindingName(name) : name;
+  return members.find((member) =>
+    member.kind === kind &&
+    (kind === "event" ? eventBindingName(member.name) : member.name) === bodyName &&
+    (member.nameKeyed === true || (kind === "event" && stringProp(node.properties, "componentId") !== undefined)) &&
+    (!bound || member.classId === bound));
+}
+
+/**
+ * Once per `validateGraphs` call: this Class's own variables, functions and custom events against its ancestors'.
+ * The running game finds members by name, so one that would get an ancestor's runtime name (a variable's exact name,
+ * a function's or custom event's identifier) is `member.name_shadows_parent`; overrides and interface implementations
+ * have no name of their own. Two members sharing one id (a bad merge) are `member.duplicate_id`.
+ */
+function validateMemberDeclarations(
+  graphs: readonly LogicGraph[],
+  ctx: TypeContext,
+): Diagnostic[] {
+  const classId = ctx.classId;
+  if (!classId) return [];
+  const members = (ctx.members ?? []).filter((member) => member.nameKeyed !== true);
+  const own = members.filter((member) => member.classId === classId);
+  if (own.length === 0) return [];
+  const ancestors = members.filter((member) =>
+    member.classId !== classId && ctx.hierarchy?.isSubclassOf(classId, member.classId) === true);
+  const graphIds = new Set(graphs.map((graph) => graph.id));
+  const at = (member: ClassMemberSymbol) => ({
+    assetGuid: ctx.assetGuid,
+    graphId: member.kind === "function" && graphIds.has(member.id) ? member.id : (graphs[0]?.id ?? ""),
+  });
+  const label = (id: string) => ctx.classDisplayName?.(id) ?? id;
+  const named = (member: ClassMemberSymbol) =>
+    !member.functionId && !member.overrides && !member.implementsInterface && member.kind !== "dispatcher";
+  const runtimeName = (member: ClassMemberSymbol) =>
+    member.kind === "variable" ? member.name : jsIdent(member.kind === "event" ? (eventBindingName(member.name) ?? member.name) : member.name);
+  const out: Diagnostic[] = [];
+  const seenIds = new Map<string, ClassMemberSymbol>();
+  for (const member of own) {
+    const twin = seenIds.get(member.id) ?? ancestors.find((entry) => entry.id === member.id);
+    if (twin) {
+      out.push(diagnostic({
+        code: "member.duplicate_id",
+        message: `${member.name} and ${twin.name} of ${label(twin.classId)} share one id. Delete one of them and add it again`,
+        ...at(member),
+      }));
+    }
+    seenIds.set(member.id, member);
+    if (!named(member)) continue;
+    const parent = ancestors.find((entry) => named(entry) && entry.kind === member.kind && runtimeName(entry) === runtimeName(member));
+    if (!parent) continue;
+    const parentName = label(parent.classId);
+    const message = member.kind === "function"
+      ? `${member.name} has the same name as a function of ${parentName}. Rename it, or override ${parentName}'s ${parent.name} from Add Function`
+      : member.kind === "event"
+        ? `${member.name} has the same name as a custom event of ${parentName}. Rename it, or override ${parentName}'s ${parent.name} from Add Event`
+        : `${member.name} has the same name as a variable of ${parentName}. Rename it`;
+    out.push(diagnostic({ code: "member.name_shadows_parent", message, ...at(member) }));
+  }
   return out;
 }
 
@@ -996,17 +1055,11 @@ function validateCreateEvent(
   members: readonly ClassMemberSymbol[],
 ): Diagnostic[] {
   const memberName = stringProp(node.properties, "memberName");
+  const memberId = stringProp(node.properties, "memberId");
   const classId = stringProp(node.properties, "classId") ?? ctx.classId;
   const kind = node.properties.memberKind === "function" ? "function" : "event";
-  const member = memberName
-    ? members.find(
-        (entry) =>
-          entry.kind === kind &&
-          (kind === "event"
-            ? eventBindingName(entry.name) === eventBindingName(memberName)
-            : entry.name === memberName) &&
-          (!classId || entry.classId === classId),
-      )
+  const member = memberId
+    ? members.find((entry) => entry.kind === kind && entry.id === memberId)
     : undefined;
   const at = { assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: node.id };
   if (!member) {
@@ -1014,7 +1067,7 @@ function validateCreateEvent(
       diagnostic({
         code: "delegate.missing_member",
         message: memberName
-          ? `Create Event: "${memberName}" is not a ${kind === "function" ? "function" : "custom event"} of ${classId ?? "this class"}`
+          ? `${classId ? (ctx.classDisplayName?.(classId) ?? classId) : "This Class"} no longer has the ${kind === "function" ? "function" : "custom event"} ${memberName}. Choose another one on Create Event`
           : "Create Event has no function or event chosen",
         ...at,
       }),
@@ -1777,6 +1830,7 @@ export function validateGraphs(
   diagnostics.push(...validateFunctionExecPins(graphs, ctx));
   diagnostics.push(...validateCustomEventNames(graphs, ctx));
   diagnostics.push(...validateDispatcherDeclarations(graphs, ctx));
+  diagnostics.push(...validateMemberDeclarations(graphs, ctx));
   // Registered rules see every graph; their node diagnostics follow the same compiled-node filter.
   for (const rule of listValidationRules()) {
     for (const d of rule.run(graphs, ctx)) {

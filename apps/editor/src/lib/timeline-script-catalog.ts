@@ -96,6 +96,7 @@ export function timelineScriptSymbols(assets: readonly TimelineScriptAsset[]): C
     kind: "dispatcher" as const,
     classId: asset.classId,
     pins: dispatcher.pins,
+    nameKeyed: true as const,
   })));
   return [...timelines, ...ownedTimelineClipDispatcherSymbols(assets.flatMap((asset) => [...asset.clips, ...asset.clipAssets]))];
 }

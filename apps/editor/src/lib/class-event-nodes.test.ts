@@ -10,10 +10,13 @@ function node(id: string, type: string, x: number, y: number, data: Record<strin
 
 const beginPlay = node("begin", "flow.event.beginPlay", 80, 80, { title: "Event Begin Play" });
 const openDoorPins = [{ name: "Amount", typeId: "float", direction: "out" as const }];
+/** This Class's override of its parent's Open Door, which it names by id. */
 const openDoor = node("open-door", "flow.event.custom", 80, 400, {
-  title: "Event Open Door",
+  title: "Event Open Door (Inherited)",
   name: "Open Door",
   pins: openDoorPins,
+  eventQualifier: "Inherited",
+  eventId: "evt-open",
 });
 
 /** Hero's parent Base Hero, an Actor whose graph declares the custom event Open Door. */
@@ -39,8 +42,10 @@ describe("Add Super Node", () => {
       id: "call-parent-flow-event-beginPlay",
       type: "flow.event.callParent",
       position: { x: 480, y: 80 },
-      data: { title: "Call Begin Play Parent", eventType: "flow.event.beginPlay", parentClassId: "BaseHero" },
+      data: { title: "Call Begin Play Parent", eventType: "flow.event.beginPlay" },
     });
+    // The parent it calls is the Class's parent when it compiles, never a stored Class.
+    expect(added.graph.nodes[1]!.data).not.toHaveProperty("parentClassId");
     expect(added.graph.edges).toEqual([
       expect.objectContaining({
         source: "begin",
@@ -59,7 +64,7 @@ describe("Add Super Node", () => {
       title: "Call Open Door Parent",
       eventType: "flow.event.custom",
       eventName: "Open Door",
-      parentClassId: "BaseHero",
+      eventId: "evt-open",
       pins: openDoorPins,
     });
     expect(added.graph.edges).toContainEqual(

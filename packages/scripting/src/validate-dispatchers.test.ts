@@ -31,7 +31,7 @@ function bindGraph(createProperties: Record<string, unknown>): LogicGraph {
         pin("execOut", "then", "out", EXEC),
         { ...pin("target", "target", "in", objectRef("Pawn"), "data", true), selfWhenUnwired: true },
         pin("event", "Event", "in", delegate),
-      ], { name: "On Hit", classId: "Pawn", implicitSelf: true, pins: ON_HIT.pins }),
+      ], { memberId: ON_HIT.id, name: "On Hit", classId: "Pawn", implicitSelf: true, pins: ON_HIT.pins }),
       node("create", "flow.delegate.create", [
         { ...pin("object", "Object", "in", objectRef("Hero"), "data", true), selfWhenUnwired: true },
         pin("event", "Event", "out", delegate),
@@ -63,12 +63,12 @@ const EMPTY: LogicGraph = { id: "g", kind: "event", nodes: [], edges: [] };
 
 describe("Event Dispatcher validation", () => {
   it("accepts an inherited dispatcher bound to a Create Event whose inputs match its custom event", () => {
-    expect(codes(bindGraph({ memberName: "Took Hit", memberKind: "event", pins: TOOK_HIT.pins }), [ON_HIT, TOOK_HIT])).toEqual([]);
+    expect(codes(bindGraph({ memberId: TOOK_HIT.id, memberName: "Took Hit", memberKind: "event", pins: TOOK_HIT.pins }), [ON_HIT, TOOK_HIT])).toEqual([]);
   });
 
   it("reports Create Event over a custom event whose outputs changed since it was chosen", () => {
     const renamed = { ...TOOK_HIT, pins: [{ name: "Damage", typeId: "float", direction: "out" as const }] };
-    expect(codes(bindGraph({ memberName: "Took Hit", memberKind: "event", pins: TOOK_HIT.pins }), [ON_HIT, renamed]))
+    expect(codes(bindGraph({ memberId: TOOK_HIT.id, memberName: "Took Hit", memberKind: "event", pins: TOOK_HIT.pins }), [ON_HIT, renamed]))
       .toEqual(["delegate.signature_mismatch"]);
   });
 
@@ -80,8 +80,8 @@ describe("Event Dispatcher validation", () => {
         { name: "Healed", typeId: "bool", direction: "out" },
       ],
     };
-    expect(codes(bindGraph({ memberName: "Heal", memberKind: "function", pins: [heal.pins![0]] }), [ON_HIT, heal])).toEqual([]);
-    expect(codes(bindGraph({ memberName: "Heal", memberKind: "event", pins: [heal.pins![0]] }), [ON_HIT, heal]))
+    expect(codes(bindGraph({ memberId: heal.id, memberName: "Heal", memberKind: "function", pins: [heal.pins![0]] }), [ON_HIT, heal])).toEqual([]);
+    expect(codes(bindGraph({ memberId: heal.id, memberName: "Heal", memberKind: "event", pins: [heal.pins![0]] }), [ON_HIT, heal]))
       .toEqual(["delegate.missing_member"]);
   });
 

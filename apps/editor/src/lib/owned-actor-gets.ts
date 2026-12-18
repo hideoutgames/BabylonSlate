@@ -63,6 +63,7 @@ export function ownedTimelineClipDispatcherSymbols(clips: readonly OwnedTimeline
     kind: "dispatcher" as const,
     classId: clip.classId,
     pins: dispatcher.pins,
+    nameKeyed: true as const,
   })));
 }
 

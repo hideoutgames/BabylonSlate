@@ -46,7 +46,7 @@ import {
 } from "./graph-validation";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
 import { parentLookup } from "./graph-class-symbols";
-import { memberCallSignature } from "./graph-node-refresh";
+import { stampMemberReferences } from "./member-reference-stamp";
 import { spawnVariableLookup, spawnVariablesFingerprint, type SpawnVariableLookup } from "./spawn-variables";
 import { extensionNodesFingerprint } from "./extension-nodes";
 
@@ -164,6 +164,8 @@ export function compileGraphDocument(
   },
 ): ScriptBundleEntry | null {
   const graphId = options.graphId ?? "event-graph";
+  const classIdForStamp = options.classId?.trim() || classIdForGraphPath(options.path);
+  content = withMemberReferences({ content, parentClassId: options.parentClassId }, classIdForStamp, options).content;
   const serialized = isLogicGraphPayload(content) ? null : content;
   const typeOptions: HydrateGraphOptions = {
     inputAssets: options.inputAssets,
@@ -653,9 +655,9 @@ function spawnVariableLookupForCompile(
 }
 
 /**
- * What a Class's compile resolves its Calls' signatures from (`memberCallSignature`): every project Class it
+ * What a Class's compile resolves its member references from (`stampMemberReferences`): every project Class it
  * knows (`spawnClassGraphs`, else the Classes compiled with it) and the hierarchy. A Class it does not know
- * (one Play neither compiles nor lists, an Animation Graph's Animation Object) keeps the signature saved on the Call.
+ * (one Play neither compiles nor lists, an Animation Graph's Animation Object) keeps the names saved on its nodes.
  */
 function callSignatureOptions(
   classId: string,
@@ -669,22 +671,18 @@ function callSignatureOptions(
 }
 
 /**
- * The live signature of every Call Function and Call Custom Event in the document, so a function edited in
- * another Class (a Function Library) compiles its callers again although their documents did not change.
+ * The document with the current name, pins and type of every member its nodes reference, written in from their ids:
+ * what both the compile and its cache key read, so a member renamed or edited in any Class compiles its referrers
+ * again although their documents did not change.
  */
-function memberCallsFingerprint(content: SerializedGraph, classId: string, options: ClassPrefabContext): string | undefined {
-  const lookup = callSignatureOptions(classId, options);
-  const signatures: unknown[] = [];
-  const slices = [content, ...Object.values(content.functionGraphs ?? {})];
-  for (const slice of slices) {
-    for (const node of slice.nodes ?? []) {
-      const data = (node.data ?? {}) as Record<string, unknown>;
-      const typeId = typeof data.__nodeType === "string" ? data.__nodeType : node.type;
-      const live = memberCallSignature(typeId, data, content, lookup);
-      if (live) signatures.push([node.id, live]);
-    }
-  }
-  return signatures.length > 0 ? fnv1a(JSON.stringify(signatures)) : undefined;
+function withMemberReferences<T extends { content: SerializedGraph | LogicGraph; parentClassId?: string | null }>(
+  doc: T,
+  classId: string,
+  options: ClassPrefabContext,
+): T {
+  if (isLogicGraphPayload(doc.content)) return doc;
+  const content = stampMemberReferences(doc.content, callSignatureOptions(classId, { ...options, parentClassId: doc.parentClassId }));
+  return content === doc.content ? doc : { ...doc, content };
 }
 
 function graphDocumentCompileCacheKey(
@@ -744,10 +742,6 @@ function graphDocumentCompileCacheKey(
           ...options,
           parentClassId: doc.parentClassId,
         })),
-    // A called function's or Custom Event's signature is this Class's Call pins.
-    memberCalls: isLogicGraphPayload(doc.content)
-      ? undefined
-      : memberCallsFingerprint(doc.content, classId, { ...options, parentClassId: doc.parentClassId }),
   });
 }
 
@@ -874,6 +868,8 @@ function compileGraphDocumentCached(
   },
 ): ScriptBundleEntry | null {
   options = { ...options, transformScriptBody: transformFor(doc.content, options.transformScriptBody) };
+  // The key reads the member names the compile will: a rename in another Class changes it.
+  doc = withMemberReferences(doc, documentClassId(doc), options);
   const cache = options.cache;
   const key = cache ? graphDocumentCompileCacheKey(doc, options) : null;
   if (cache && key && cache.graphs.has(key)) {
@@ -1043,13 +1039,20 @@ export function compileGraphDocuments(
     options.dataDefinitions,
   );
   const dataFingerprint = fnv1a(JSON.stringify(options.dataAssets ?? []));
-  const project = projectLatentFunctions(documents, options.codeClasses);
-  const otherClassGraphs = serializedGraphsByClassId(documents);
+  const authoredGraphs = serializedGraphsByClassId(documents);
   // A spawned Class Play loads on demand is not compiled with its spawner, yet its exposed variables are inputs.
   // Merged once: each document's lookup reads only the Classes its spawn nodes pick.
+  const authoredSpawnGraphs = options.spawnClassGraphs ? { ...options.spawnClassGraphs, ...authoredGraphs } : authoredGraphs;
+  // Every document with its members' current names written in, before anything reads a name: a function body's
+  // Call of a renamed latent function still makes that function wait.
+  const parentByClass = new Map(documents.map((doc) => [documentClassId(doc), doc.parentClassId ?? null] as const));
+  const stampContext = { parentOf: (classId: string) => parentByClass.get(classId) ?? null, otherClassGraphs: authoredGraphs, spawnClassGraphs: authoredSpawnGraphs };
+  const stamped = documents.map((doc) => withMemberReferences(doc, documentClassId(doc), stampContext));
+  const project = projectLatentFunctions(stamped, options.codeClasses);
+  const otherClassGraphs = serializedGraphsByClassId(stamped);
   const spawnClassGraphs = options.spawnClassGraphs ? { ...options.spawnClassGraphs, ...otherClassGraphs } : otherClassGraphs;
   const scripts: ScriptBundleEntry[] = [];
-  for (const doc of documents) {
+  for (const doc of stamped) {
     const script = compileGraphDocumentCached(doc, {
       ...options,
       typesFingerprint,

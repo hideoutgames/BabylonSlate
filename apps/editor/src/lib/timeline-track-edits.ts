@@ -79,7 +79,7 @@ export function addTimelineObjects(clip: SerializedTimelineClip, actorIds: reado
 export function addTimelineTracks(
   clip: SerializedTimelineClip,
   actorId: string,
-  entries: readonly TimelinePropertyEntry[],
+  entries: readonly Pick<TimelinePropertyEntry, "target" | "valueType">[],
   newId: NewId,
 ): SerializedTimelineClip {
   const withObject = addTimelineObjects(clip, [actorId], newId);

@@ -6,6 +6,8 @@ import { customEventRows } from "../services/graph-class-symbols";
 /** A custom event or function Create Event can turn into a delegate. */
 export type CreateEventCandidate = {
   id: string;
+  /** The custom event's or function's member id, which Create Event stores. */
+  memberId: string;
   kind: "event" | "function";
   name: string;
   /** The Class declaring it. */
@@ -47,7 +49,7 @@ export function createEventCandidates(options: {
       const key = `event:${event.name}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      candidates.push({ id: `${key}:${classId}`, kind: "event", name: event.name, classId, implicitSelf, pins: asInputs(event.pins) });
+      candidates.push({ id: `${key}:${classId}`, memberId: event.id, kind: "event", name: event.name, classId, implicitSelf, pins: asInputs(event.pins) });
     }
     for (const member of graph.members ?? []) {
       if (member.kind !== "function") continue;
@@ -58,6 +60,7 @@ export function createEventCandidates(options: {
       seen.add(key);
       candidates.push({
         id: `${key}:${classId}`,
+        memberId: member.id,
         kind: "function",
         name: member.name,
         classId,
@@ -77,6 +80,7 @@ export function createEventCandidates(options: {
 /** Create Event's node data once `candidate` is picked. */
 export function createEventPickData(candidate: CreateEventCandidate): Record<string, unknown> {
   return {
+    memberId: candidate.memberId,
     memberName: candidate.name,
     memberKind: candidate.kind,
     classId: candidate.classId,

@@ -80,17 +80,18 @@ describe("Play source tracker: failed load requests", () => {
 
   it("reports a compile failure with the requested assets by name and each compile error at its node, never the requester's id", async () => {
     const compile = new PlayScriptCompileError(registry, [
-      stale("call-appear", 'Function "Trigger Appear" is not declared'), stale("call-hide", 'Function "Hide" is not declared'),
+      stale("call-appear", "Widget no longer has the function Trigger Appear. Choose another function or delete the node"),
+      stale("call-hide", "Widget no longer has the function Hide. Choose another function or delete the node"),
     ]);
-    const reason = 'Class "Widget" does not compile. Function "Trigger Appear" is not declared. 1 more compile error.';
+    const reason = 'Class "Widget" does not compile. Widget no longer has the function Trigger Appear. 1 more compile error.';
     const error = new PlayAssetPreparationError(`Asset preparation for rt-1 failed: ${compile.message}`,
       { assets: 'Scene Layer "HUD_Main"', reason: compile.message, cause: compile });
     expect(await failedResult(error)).toEqual({
       type: "assetPreloadResult", preloadId: "load-1", success: false, error: reason, assetLabel: 'Scene Layer "HUD_Main"',
       sources: [
-        { code: "member.missing_function", message: 'Class "Widget" does not compile. Function "Trigger Appear" is not declared.',
+        { code: "member.missing_function", message: 'Class "Widget" does not compile. Widget no longer has the function Trigger Appear.',
           assetGuid: widget.path, graphId: "graph:assets/Widget.class.hasset", nodeId: "call-appear" },
-        { code: "member.missing_function", message: 'Class "Widget" does not compile. Function "Hide" is not declared.',
+        { code: "member.missing_function", message: 'Class "Widget" does not compile. Widget no longer has the function Hide.',
           assetGuid: widget.path, graphId: "graph:assets/Widget.class.hasset", nodeId: "call-hide" },
       ],
     });

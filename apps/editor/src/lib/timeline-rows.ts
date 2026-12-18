@@ -63,9 +63,14 @@ export function timelineKeyShape(valueType: TimelineValueType, interpolation: Cu
 }
 
 const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+/** Two decimals; a value that rounds to zero reads 0.00, never -0.00. */
+const fixed = (value: unknown) => {
+  const text = number(value).toFixed(2);
+  return text === "-0.00" ? "0.00" : text;
+};
 const short = (value: unknown) => {
   const n = number(value);
-  return Number.isInteger(n) ? String(n) : n.toFixed(2);
+  return Number.isInteger(n) ? String(n) : fixed(n);
 };
 const field = (value: unknown, name: string) => (value && typeof value === "object" ? (value as Record<string, unknown>)[name] : undefined);
 const channel = (value: unknown) => Math.round(Math.min(1, Math.max(0, number(value))) * 255).toString(16).padStart(2, "0");
@@ -73,7 +78,7 @@ const channel = (value: unknown) => Math.round(Math.min(1, Math.max(0, number(va
 /** A key value as the track list shows it. */
 export function formatTimelineValue(valueType: TimelineValueType, value: unknown, assetName?: (guid: string) => string | undefined): string {
   switch (valueType) {
-    case "float": return number(value).toFixed(2);
+    case "float": return fixed(value);
     case "int": return String(Math.round(number(value)));
     case "bool": return value === true ? "True" : "False";
     case "vec2": return `${short(field(value, "x"))}, ${short(field(value, "y"))}`;

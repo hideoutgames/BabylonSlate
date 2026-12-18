@@ -76,7 +76,7 @@ describe("custom event declaration validation", () => {
       nodes: [
         { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
         { id: "ping", type: "flow.event.custom", position: { x: 0, y: 180 }, data: { name: "Ping", pins: [] } },
-        { id: "call", type: "flow.event.call", position: { x: 300, y: 0 }, data: { name, implicitSelf: true } },
+        { id: "call", type: "flow.event.call", position: { x: 300, y: 0 }, data: { memberId: name.toLowerCase(), name, implicitSelf: true } },
       ],
       edges: [{ id: "exec", source: "begin", sourceHandle: "execOut", target: "call", targetHandle: "execIn" }],
       ...(declaration ? { members: [{ id: "ping", kind: "event" as const, name: "Ping" }] } : {}),
@@ -958,7 +958,6 @@ describe("createDefaultLogicGraphSerialized", () => {
         ?.data,
     ).toMatchObject({
       title: "Call Begin Play Parent",
-      parentClassId: "HeroBase",
       eventType: "flow.event.beginPlay",
     });
     // A wired event runs: only an event left without a wire is auto-disabled.

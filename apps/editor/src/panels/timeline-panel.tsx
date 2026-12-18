@@ -770,7 +770,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
           label: entry.label,
           included: present.has(key),
           keywords: group.label,
-          trailing: <TypeColorMark colorVar={pinPickerColorVar(entry.valueType)} label={pinPickerLabel(entry.valueType)} />,
+          trailing: <TypeColorMark colorVar={pinPickerColorVar(entry.displayType)} label={pinPickerLabel(entry.displayType)} />,
           testId: `timeline-add-track-item-${key}`,
         };
       }),

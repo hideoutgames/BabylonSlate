@@ -14,10 +14,10 @@ const dir = dirname(fileURLToPath(import.meta.url));
 /** Each `<code>.json` is a broken graph plus the context its rule needs. */
 type Fixture = LogicGraph & {
   /** TypeContext fields; set-valued ones are stored as arrays. */
-  context?: Omit<TypeContext, "assetGuid" | "knownGuids" | "knownClassIds" | "parentEventNames"> & {
+  context?: Omit<TypeContext, "assetGuid" | "knownGuids" | "knownClassIds" | "parentEventIds"> & {
     knownGuids?: string[];
     knownClassIds?: string[];
-    parentEventNames?: string[];
+    parentEventIds?: string[];
   };
   /** Node types the registry marks pure (pure-evaluation dependencies). */
   pureTypeIds?: string[];
@@ -37,13 +37,13 @@ describe("validator diagnostic fixtures", () => {
     for (const id of pureTypeIds) {
       registry.register({ id, title: id, category: "fixture", pure: true, pins: () => [], codegen: () => undefined });
     }
-    const { knownGuids, knownClassIds, parentEventNames, ...rest } = context;
+    const { knownGuids, knownClassIds, parentEventIds, ...rest } = context;
     const ctx: TypeContext = {
       ...rest,
       assetGuid: "fixture",
       ...(knownGuids ? { knownGuids: new Set(knownGuids) } : {}),
       ...(knownClassIds ? { knownClassIds: new Set(knownClassIds) } : {}),
-      ...(parentEventNames ? { parentEventNames: new Set(parentEventNames) } : {}),
+      ...(parentEventIds ? { parentEventIds: new Set(parentEventIds) } : {}),
     };
     const diags = validateGraphs([graph], ctx, { registry });
     expect(diags.map((entry) => entry.code)).toContain(code);

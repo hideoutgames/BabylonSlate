@@ -19,7 +19,7 @@ it("deduplicates automatic preparation per owner and retries failed work after r
   manager.releaseOwner("actor");
   const retry = manager.prepare(["tree"], "actor");
   // The failure names the asset as the host does and keeps where its cause lies.
-  const source = { code: "member.missing_function", message: 'Class "Guard" does not compile. Function "Go" is not declared.',
+  const source = { code: "member.missing_function", message: 'Class "Guard" does not compile. Guard no longer has the function Go.',
     assetGuid: "assets/Guard.class.hasset", graphId: "graph:assets/Guard.class.hasset", nodeId: "call-go" };
   const rejected = expect(retry).rejects.toMatchObject({
     name: "RuntimeAssetLoadError", message: 'Behaviour Tree "Patrol" could not be loaded: Missing tree', sources: [source] });

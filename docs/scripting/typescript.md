@@ -58,7 +58,7 @@ Syntax errors in the body, TypeScript syntax included, appear in **Compiler Resu
 
 ## Trusted projects
 
-The body is not sandboxed: it runs with the same access as the rest of your game, in Play, in Simulate and in packaged games. So a project that came from somewhere else, such as a repository you cloned, a folder someone sent you or a template, must be trusted on this computer before its Execute Script runs. This is the same [Workspace Trust](../projects/extensions.md#trust-project-extensions) that holds back project extensions.
+The body is not sandboxed: it runs with the same access as the rest of your game, in Play, in Simulate and in packaged games. So a project that came from somewhere else, such as a repository you cloned, a folder someone sent you or a template, must be trusted on this computer before its Execute Script runs. This is the same [Workspace Trust](../projects/extensions.md#trust-project-extensions) that holds back project extensions. In Play and Simulate it runs inside the editor with the editor's own access ([what trusted code can reach](../projects/extensions.md#what-trusted-code-can-reach)).
 
 - In a project this computer does not trust, **Play**, **Simulate**, **Preview Build** and packaging stop with a message when anything they would run contains Execute Script with code in its body. A Scene, Class or other asset that a running game loads later and that contains it stops loading with the same message.
 - The banner above the documents then names the assets. Choose **Trust Project**, or turn on **Trust This Project** under **Editor Utility Objects** in **Project Settings > General**. It takes effect at once; play again. Turning **Trust This Project** off takes effect at once too.

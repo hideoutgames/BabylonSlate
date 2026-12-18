@@ -12,7 +12,7 @@ For example, an **Enemy** class declares **On Damaged** with a **Damage** input.
 
 | Setting | Description |
 | --- | --- |
-| Name | The dispatcher's name, shown on its nodes. Renaming it updates this class's nodes. |
+| Name | The dispatcher's name, shown on its nodes. Renaming it updates every node that uses it, in any class. |
 | Category | Groups dispatchers into folders in the **Class** window. |
 | Copy Signature From | Copies the inputs of a function, a custom event or another Event Dispatcher. The copy is made once; later changes to the source do not follow. |
 | Inputs | The values each Call passes. Integer, Float and Vector inputs can have a **Unit**. |

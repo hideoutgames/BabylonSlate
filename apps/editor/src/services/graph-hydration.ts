@@ -38,10 +38,10 @@ import {
   parentLookup,
 } from "./graph-class-symbols";
 import { applySpawnVariables, spawnVariableLookup } from "./spawn-variables";
+import { applyMemberReference, memberStampLineage, stampsMemberTitle } from "./member-reference-stamp";
 import {
   applyInterfaceCallPins,
   applyGlobalEventPins,
-  applyMemberCallSignature,
   applyStructEnumSchema,
   selectorPinProperties,
   castPinProperties,
@@ -235,8 +235,8 @@ export function hydrateSerializedGraphForEditor(
       typeof data.functionName === "string" ? data.functionName : "fn";
     return isLatentFunctionKey(classId, functionName, latentFunctions, parentOf);
   };
-  // Calls follow the functions and Custom Events they name, whichever Class declares them.
-  const memberOptions = { ...options, parentOf };
+  // Member nodes follow the members their ids name, whichever Class declares them.
+  const memberLineage = memberStampLineage(graph, { classId: options?.classId, otherClassGraphs: options?.otherClassGraphs, parentOf });
   const spawnVariables = options?.spawnVariables ?? spawnVariableLookup({
     classId: options?.classId,
     members: graph.members,
@@ -311,7 +311,7 @@ export function hydrateSerializedGraphForEditor(
       }
       if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
       applySaveFieldNodeSchema(typeId, properties, options?.saveGameDefinition);
-      applyMemberCallSignature(typeId, properties, graph, memberOptions);
+      applyMemberReference(typeId, properties, memberLineage, { classId: options?.classId });
       applySpawnVariables(typeId, properties, graph, node.id, spawnVariables);
 
       if (typeId === "flow.event.call") {
@@ -376,12 +376,9 @@ export function hydrateSerializedGraphForEditor(
             ...properties,
             ...(def
               ? {
-                  title: hydratedNodeTitle(
-                    typeId,
-                    properties,
-                    authoredTitle,
-                    def.title,
-                  ),
+                  title: stampsMemberTitle(typeId, properties) && typeof properties.title === "string"
+                    ? properties.title
+                    : hydratedNodeTitle(typeId, properties, authoredTitle, def.title),
                 }
               : authoredTitle
                 ? { title: authoredTitle }
@@ -493,6 +490,7 @@ export function materializeLogicGraph(
     otherClassGraphs: options?.otherClassGraphs,
     parentOf: parentLookup(options?.parentOf),
   });
+  const memberLineage = memberStampLineage(content, options ?? {});
   for (let i = 0; i < logic.nodes.length; i++) {
     const data = content.nodes[i]?.data as
       | { __pins?: LogicGraph["nodes"][0]["pins"]; __nodeType?: string }
@@ -512,7 +510,7 @@ export function materializeLogicGraph(
     }
     if (isGlobalEventNodeType(typeId)) applyGlobalEventPins(properties, options);
     applySaveFieldNodeSchema(typeId, properties, options?.saveGameDefinition);
-    applyMemberCallSignature(typeId, properties, content, options);
+    applyMemberReference(typeId, properties, memberLineage, { classId: options?.classId, stampParentClass: true });
     applySpawnVariables(typeId, properties, content, logic.nodes[i]!.id, spawnVariables);
     // Diagnostics and null-access messages name a Call by the function it calls, as the canvas does.
     if (typeId === "functions.call") {

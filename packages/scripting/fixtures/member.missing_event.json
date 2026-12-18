@@ -50,6 +50,7 @@
         }
       ],
       "properties": {
+        "memberId": "taunt",
         "name": "Taunt",
         "classId": "Hero",
         "implicitSelf": true

@@ -6,7 +6,7 @@ export type ClearDeletedAssetRefsResult<T> = {
   changed: boolean;
 };
 
-/** Engine default when a Class's parent asset is deleted. */
+/** Engine default when a deleted Class's own parent is not known either. */
 const DELETED_CLASS_PARENT_FALLBACK = "Object";
 
 function isDeletedAssetRef(
@@ -36,14 +36,23 @@ export function clearDeletedAssetRefs<T>(
   return { value: walked as T, changed: true };
 }
 
+/**
+ * The parent a Class keeps when its parent is deleted: the deleted Class's own parent (walking past every deleted
+ * one), so an Actor child of a deleted Actor Class stays an Actor; `Object` only when that parent is not known.
+ */
 export function fallbackParentClass(
   parentClass: string | null | undefined,
   deletedClassNames: ReadonlySet<string>,
+  deletedClassParent: (classId: string) => string | null | undefined = () => undefined,
 ): string | null {
-  if (parentClass && deletedClassNames.has(parentClass)) {
-    return DELETED_CLASS_PARENT_FALLBACK;
+  let parent = parentClass ?? null;
+  const seen = new Set<string>();
+  while (parent && deletedClassNames.has(parent)) {
+    if (seen.has(parent)) return DELETED_CLASS_PARENT_FALLBACK;
+    seen.add(parent);
+    parent = deletedClassParent(parent) ?? DELETED_CLASS_PARENT_FALLBACK;
   }
-  return parentClass ?? null;
+  return parent;
 }
 
 export function clearDeletedRefsFromProjectSettings(

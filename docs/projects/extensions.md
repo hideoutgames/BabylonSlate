@@ -39,8 +39,18 @@ A project's own extensions, its [Editor Utility Objects](../scripting/editor-scr
 - Trust belongs to this computer and to the project's folder. A copy of the project in another folder, or a different project in the same folder, asks again. Projects you create from scratch in Haptic are trusted. Projects made from a template, cloned or opened from a folder are not.
 - Pulling changes into a trusted project keeps it trusted, including any new extension code, Execute Script or Open URL nodes the changes bring. Review what you pull from people you do not know.
 - Engine extensions always run: they come with Haptic or you added them to this computer yourself.
+- Taking trust back does not remove an extension that was already copied into **Engine Settings > Engine Extensions**, for example with **Export To Engine Extensions**. Remove it there.
 
 Trust a project only if you trust where it came from.
+
+### What trusted code can reach
+
+Extensions, Editor Utility Objects, Code assets and Execute Script are not sandboxed. In a trusted project they run inside the editor with the editor's own access:
+
+- **Desktop app**: they can read your saved Git host sign-ins and your account session, reach the internet, and read and change your other projects in the Projects Folder and the extensions in **Engine Extensions**.
+- **Web editor**: they can read and change every project the editor stores in this browser.
+
+Engine extensions are copied into every new project, and a project you create in Haptic starts trusted, so an engine extension's code runs in each new project. Whether it starts enabled there is set by the extension itself: its **Enabled By Default** setting, which it carries in its archive and which you can change in **Engine Settings > Engine Extensions**.
 
 ## GLSL to Material
 
