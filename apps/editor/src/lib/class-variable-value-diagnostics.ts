@@ -2,11 +2,13 @@
  * Compiler Results warnings for stored values of Class variables (`ClassVariableValues`): a placed actor's or a
  * component's value, or a child Class's Class Default, whose variable is gone (`member.missing_variable`, a warning
  * here: the value is kept and ignored) or whose variable's type no longer takes it (`member.value_type_mismatch`: the
- * game uses the default). Worded by display names, cause first; an actor's warning opens the actor.
+ * game uses the default). A Structure value is also checked for a deleted field's key (`struct.missing_field`) and a
+ * value its retyped field no longer takes (`struct.value_type_mismatch`). Worded by display names, cause first; an
+ * actor's warning opens the actor.
  */
 import type { SerializedActor, SerializedGraph } from "@haptic/core";
-import { diagnostic, missingEnumMemberIn, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
-import { danglingEnumValueMessage } from "./enum-member-messages";
+import { diagnostic, missingEnumMemberIn, structValueProblemsIn, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
+import { danglingEnumValueMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
 import { lineageVariables, valueFitsVariable, valueTypeMismatchMessage, type LineageVariable } from "./class-variable-value-rows";
 
 export type ClassVariableValueContext = {
@@ -50,6 +52,13 @@ function storedValueDiagnostics(
         message: `${words.owner}'s ${variable.name}: ${danglingEnumValueMessage(schemas?.enums[missing.enumGuid]?.name)}; the game uses the first member`,
         ...anchor,
       }));
+      for (const problem of schemas ? structValueProblemsIn(variable, value, schemas) : []) {
+        const owner = `${words.owner}'s ${variable.name}`;
+        const structName = schemas?.structs[problem.structGuid]?.name;
+        out.push(problem.kind === "missingField"
+          ? diagnostic({ severity: "warning", code: "struct.missing_field", message: danglingStructFieldMessage(owner, structName), ...anchor })
+          : diagnostic({ severity: "warning", code: "struct.value_type_mismatch", message: structFieldTypeMismatchMessage(owner, structName, problem.field, problem.value), ...anchor }));
+      }
     }
   }
   return out;

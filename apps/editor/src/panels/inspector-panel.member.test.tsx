@@ -548,7 +548,7 @@ describe("Inspector class member details", () => {
     fireEvent.click(await screen.findByTestId("search-item-item-definition"));
     await waitFor(() => expect(applyGraphChange).toHaveBeenCalled());
     expect(applyGraphChange.mock.calls.at(-1)![1].members!.find((member) => member.id === "var-struct")).toMatchObject({
-      typeId: "struct", typeClassId: "item-definition", defaultValue: { Price: 12 },
+      typeId: "struct", typeClassId: "item-definition", defaultValue: { price: 12 },
     });
   });
 

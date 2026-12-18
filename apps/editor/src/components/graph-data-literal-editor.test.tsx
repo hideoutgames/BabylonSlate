@@ -33,7 +33,7 @@ function createGraph(type: string): SerializedGraph {
   return {
     nodes: [node("entry", "flow.event.editorStartup"), node("write", type, {
       definitionGuid: "inventory", "default:tree": "shop", "default:entryPath": "Sword", "default:name": "Sword",
-      "default:values": { Prices: [2, 4], Lookup: [{ key: { Code: "common" }, value: { Weight: 3, Samples: [6, 8] } }], Note: "Authored" },
+      "default:values": { prices: [2, 4], lookup: [{ key: { code: "common" }, value: { weight: 3, samples: [6, 8] } }], note: "Authored" },
     })],
     edges: [{ id: "exec", source: "entry", sourceHandle: "execOut", target: "write", targetHandle: "execIn" }],
   };
@@ -62,8 +62,10 @@ describe("Definition collection literals in the graph Inspector", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Values Lookup Value 1 Weight" }), { target: { value: "9" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Values Lookup Value 1 Samples Item 2" }), { target: { value: "12" } });
 
+    // The graph stores records keyed by field id; the compiled call hands the game the same values keyed by field name.
+    expect(authored.nodes[1]!.data["default:values"]).toEqual(
+      { prices: [2.5, 4], lookup: [{ key: { code: "rare" }, value: { weight: 9, samples: [6, 12] } }], note: "Authored" });
     const expected = { Prices: [2.5, 4], Lookup: [{ key: { Code: "rare" }, value: { Weight: 9, Samples: [6, 12] } }], Note: "Authored" };
-    expect(authored.nodes[1]!.data["default:values"]).toEqual(expected);
     expect(authored.nodes[1]!.data.dataSchema).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "Prices", container: "array", typeId: "float" }),
       expect.objectContaining({ name: "Lookup", container: "map", keyTypeId: "struct", keyTypeClassId: "key", keyFields: [expect.objectContaining({ id: "code", name: "Code", typeId: "string" })] }),
@@ -85,7 +87,7 @@ describe("Definition collection literals in the graph Inspector", () => {
       : [["shop", "Sword", "inventory", expected]]);
   });
 
-  it.each(["Cost", "Quantity"])("repairs a rename and an added field when %s is edited first", async (first) => {
+  it.each(["Cost", "Quantity"])("keeps a renamed field's value and repairs an added field when %s is edited first", async (first) => {
     const changedDefinitions = { ...definitions, inventory: { name: "Inventory", fields: [
       { id: "price", name: "Cost", typeId: "float", defaultValue: 99 },
       { id: "quantity", name: "Quantity", typeId: "float", defaultValue: 7 },
@@ -95,14 +97,15 @@ describe("Definition collection literals in the graph Inspector", () => {
       types: { ...catalog.types, dataDefinitions: Object.entries(changedDefinitions).map(([guid, schema]) => ({ guid, ...schema })) },
     };
     let authored = createGraph("editorData.addEntry");
-    authored.nodes[1]!.data["default:values"] = { Price: 5, RemovedIcon: "icon" };
+    authored.nodes[1]!.data["default:values"] = { price: 5, removed: "icon" };
     authored.nodes[1]!.data.dataSchema = [
       { id: "price", name: "Price", typeId: "float" },
       { id: "removed", name: "RemovedIcon", typeId: "asset", typeClassId: "Texture" },
     ];
     const projected = hydrateSerializedGraphForEditor(authored, undefined, changedSchemas);
-    expect(projected.nodes[1]!.data["default:values"]).toEqual({ Cost: 5, RemovedIcon: "icon" });
-    expect(authored.nodes[1]!.data["default:values"]).toEqual({ Price: 5, RemovedIcon: "icon" });
+    // Values are keyed by field id, so renaming Price to Cost moves nothing.
+    expect(projected.nodes[1]!.data["default:values"]).toEqual({ price: 5, removed: "icon" });
+    expect(authored.nodes[1]!.data["default:values"]).toEqual({ price: 5, removed: "icon" });
     expect(validateSerializedGraph(authored, { assetGuid: "tools", graphId: "graph", classId: "EditorUtilityObject", ...changedSchemas })
       .filter((issue) => issue.severity === "error")).toEqual([
       expect.objectContaining({ code: "data.missing-field", message: expect.stringContaining("Quantity") }),
@@ -125,8 +128,8 @@ describe("Definition collection literals in the graph Inspector", () => {
     });
     edit(first);
     expect(authored.nodes[1]!.data["default:values"]).toEqual(first === "Cost"
-      ? { Cost: 10, RemovedIcon: "icon" }
-      : { Cost: 5, Quantity: 2, RemovedIcon: "icon" });
+      ? { price: 10, removed: "icon" }
+      : { price: 5, quantity: 2, removed: "icon" });
     edit(first === "Cost" ? "Quantity" : "Cost");
     expect(validateSerializedGraph(authored, { assetGuid: "tools", graphId: "graph", classId: "EditorUtilityObject", ...changedSchemas })
       .filter((issue) => issue.severity === "error")).toEqual([]);
@@ -142,6 +145,7 @@ describe("Definition collection literals in the graph Inspector", () => {
     await execute({ editorData: { addEntry: async (...args: unknown[]) => {
       calls.push(args); return { success: true, value: "Sword", error: "" };
     } } });
-    expect(calls).toEqual([["shop", "", "Sword", "inventory", { Cost: 10, Quantity: 2, RemovedIcon: "icon" }]]);
+    // The game gets records keyed by field name; the retained value of the removed field has no name there and is left out.
+    expect(calls).toEqual([["shop", "", "Sword", "inventory", { Cost: 10, Quantity: 2 }]]);
   });
 });

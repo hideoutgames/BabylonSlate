@@ -48,7 +48,7 @@ describe("Animation data graph compilation", () => {
       ],
       edges: [
         { id: "shape", source: "make", sourceHandle: "out", target: "break", targetHandle: "in" },
-        { id: "condition", source: "break", sourceHandle: "Allowed", target: "enter", targetHandle: "value" },
+        { id: "condition", source: "break", sourceHandle: "allowed", target: "enter", targetHandle: "value" },
       ],
     });
     const cache = new GraphScriptCompileCache();

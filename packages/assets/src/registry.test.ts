@@ -1592,6 +1592,38 @@ describe("AssetRegistry", () => {
     expect(side).toMatchObject({ typeClassId: copiedTeam.header.guid, defaultValue: copiedBlue });
   });
 
+  it("duplicate a Structure asset: the copy's fields get their own ids, and a folder copy's values and pins follow its copied Structure", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets/kit", true);
+    const stats = { kind: "structure", guid: "stats", name: "Stats", fields: [{ id: "f-speed", name: "Speed", typeId: "float" }] };
+    await storage.writeBinary("assets/kit/Stats.hasset", await encodeAssetDocument({ type: "Structure", name: "Stats", guid: "stats", version: 1, payload: stats }));
+    const holder = {
+      nodes: [{ id: "make", type: "struct.make", position: { x: 0, y: 0 }, data: { structGuid: "stats", "default:f-speed": 3 } }],
+      edges: [{ id: "e", source: "make", sourceHandle: "out", target: "x", targetHandle: "in" }, { id: "w", source: "y", sourceHandle: "out", target: "make", targetHandle: "f-speed" }],
+      members: [{ id: "var-stats", kind: "variable", name: "Stats", typeId: "struct", typeClassId: "stats", defaultValue: { "f-speed": 2 } }],
+    };
+    await storage.writeBinary("assets/kit/Holder.class.hasset", await encodeAssetDocument(
+      { type: "Class", name: "Holder", guid: "holder", version: 1, payload: holder }, { parentClass: "Actor", dependencies: ["stats"] }));
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const copy = await registry.duplicateAsset("stats", "project", "kit");
+    const fields = ((await decodeAssetDocument(await storage.readBinary(copy.path))).payload as typeof stats).fields;
+    expect(fields.map((field) => field.name)).toEqual(["Speed"]);
+    expect(fields[0]!.id).not.toBe("f-speed");
+    const original = (await decodeAssetDocument(await storage.readBinary("assets/kit/Stats.hasset"))).payload as typeof stats;
+    expect(original.fields[0]!.id).toBe("f-speed");
+
+    expect(await registry.copyFolder("project", "kit", "")).toBe("kit_2");
+    const copiedStats = registry.list().find((entry) => entry.path === "assets/kit_2/Stats.hasset")!;
+    const copiedSpeed = ((await decodeAssetDocument(await storage.readBinary(copiedStats.path))).payload as typeof stats).fields[0]!.id;
+    expect(copiedSpeed).not.toBe("f-speed");
+    const copiedHolder = registry.list().find((entry) => entry.header.type === "Class" && entry.path.startsWith("assets/kit_2/"))!;
+    const payload = (await decodeAssetDocument(await storage.readBinary(copiedHolder.path))).payload as typeof holder;
+    expect(payload.members[0]).toMatchObject({ typeClassId: copiedStats.header.guid, defaultValue: { [copiedSpeed]: 2 } });
+    expect(payload.nodes[0]!.data).toEqual({ structGuid: copiedStats.header.guid, [`default:${copiedSpeed}`]: 3 });
+    expect(payload.edges[1]!.targetHandle).toBe(copiedSpeed);
+  });
+
   it("preserves .scene.hasset when duplicating a scene", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
@@ -1856,7 +1888,7 @@ describe("AssetRegistry", () => {
     }, { dependencies: ["class-enemy", "mat-wall", "class-base", "tex-stone"], classReferences: ["Enemy", "Base"] });
     // Its Definition is outside the folder: only that schema says Icon is an asset reference.
     await writeDocument("assets/kit/drops.datatree.hasset", "DataTree", "tree-drops", {
-      kind: "dataTree", entries: [{ id: "coin", definitionGuid: "def-loot", values: { Icon: "tex-brick" } }],
+      kind: "dataTree", entries: [{ id: "coin", definitionGuid: "def-loot", values: { icon: "tex-brick" } }],
     }, { dependencies: ["def-loot", "tex-brick"] });
     await writeDocument("assets/kit/sprites/hero.hasset", "Sprite", "sprite-hero", { textureGuid: "tex-brick" }, { dependencies: ["tex-brick"] });
 
@@ -1908,7 +1940,7 @@ describe("AssetRegistry", () => {
 
     expect(await documentAt(hero.path)).toEqual({ textureGuid: brick });
     expect(await documentAt(copyAt("assets/kit_2/drops.datatree.hasset").path)).toEqual({
-      kind: "dataTree", entries: [{ id: "coin", definitionGuid: "def-loot", values: { Icon: brick } }],
+      kind: "dataTree", entries: [{ id: "coin", definitionGuid: "def-loot", values: { icon: brick } }],
     });
     expect(hero.header.payload.atlasTextures).toEqual([brick]);
 

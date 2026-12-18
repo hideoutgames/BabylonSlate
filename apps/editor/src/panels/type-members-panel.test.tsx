@@ -31,7 +31,7 @@ function selectRow(id: string): void {
 }
 
 const applyAssetDocumentChange = vi.hoisted(() => vi.fn(async () => true));
-const rewriteEnumMemberValues = vi.hoisted(() => vi.fn(async () => ({ assets: 1, keptMapKeys: 0 })));
+const rewriteTypeMemberValues = vi.hoisted(() => vi.fn(async () => ({ assets: 1, keptMapKeys: 0 })));
 const harness = vi.hoisted(() => ({
   kind: "enum" as "enum" | "structure",
   content: {
@@ -73,7 +73,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     }] : []),
   ],
   applyAssetDocumentChange,
-  rewriteEnumMemberValues,
+  rewriteTypeMemberValues,
   assetRegistry: { list: () => [{ path: "assets/Item.datadefinition.hasset", header: {
     type: "DataDefinition", guid: "item", name: "Item", payload: { kind: "dataDefinition", fields: [
       { id: "price", name: "Price", typeId: "int", defaultValue: 12 },
@@ -86,7 +86,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 afterEach(() => {
   cleanup();
   applyAssetDocumentChange.mockClear();
-  rewriteEnumMemberValues.mockClear();
+  rewriteTypeMemberValues.mockClear();
   harness.user = null;
   harness.structures = [];
   harness.kind = "enum";
@@ -141,8 +141,8 @@ describe("type asset member table", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, Array<{ name: string }>>];
     expect(saved[kind === "enum" ? "members" : "fields"]![0]!.name).toBe("Renamed");
-    // Stored values hold the member's id (or the field's name): a rename rewrites nothing else.
-    expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
+    // Stored values hold the member's or field's id: a rename rewrites nothing else.
+    expect(rewriteTypeMemberValues).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -178,7 +178,7 @@ describe("type asset member table", () => {
     fireEvent.blur(details);
     expect(screen.getByTestId("property-row-name").textContent).toContain(reason);
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
-    expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
+    expect(rewriteTypeMemberValues).not.toHaveBeenCalled();
   });
 
   it("renames an enum member from Details when the edit ends, and rewrites no stored value", () => {
@@ -197,7 +197,7 @@ describe("type asset member table", () => {
     fireEvent.blur(details);
     const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, { members: Array<{ name: string }> }];
     expect(saved.members.map((member) => member.name)).toEqual(["Hit/Me:now", "Blue"]);
-    expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
+    expect(rewriteTypeMemberValues).not.toHaveBeenCalled();
   });
 
   it("keeps enum values whole numbers", () => {
@@ -320,7 +320,7 @@ describe("type asset member table", () => {
     fireEvent.click(screen.getByTestId("structure-field-type-asset"));
     fireEvent.click(await screen.findByTestId("search-item-item"));
     expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ fields: [{
-      id: "item-field", name: "Item", typeId: "struct", typeClassId: "item", defaultValue: { Price: 12 },
+      id: "item-field", name: "Item", typeId: "struct", typeClassId: "item", defaultValue: { price: 12 },
     }] }));
   });
 
@@ -358,6 +358,8 @@ describe("type asset member table", () => {
       remove: "enum-remove-member",
       title: "Delete Red?",
       left: { members: [{ name: "Blue", value: 1 }] },
+      rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "e1", memberName: "Red",
+        change: { kind: "removeEnumMember", memberId: "Red", replacement: "Blue" } },
     },
     {
       kind: "structure" as const,
@@ -367,13 +369,16 @@ describe("type asset member table", () => {
           { id: "make", type: "struct.make", position: { x: 0, y: 0 }, data: { structGuid: "s1" } },
           { id: "value", type: "literal.float", position: { x: 0, y: 0 }, data: {} },
         ],
-        edges: [{ id: "e", source: "value", target: "make", sourceHandle: "out", targetHandle: "Health" }],
+        // Make Structure pins are field ids.
+        edges: [{ id: "e", source: "value", target: "make", sourceHandle: "out", targetHandle: "health" }],
       },
       remove: "structure-remove-field",
       title: "Delete Health?",
       left: { fields: [] },
+      rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "s1", memberName: "Health",
+        change: { kind: "removeStructField", fieldId: "health" } },
     },
-  ])("asks before removing a $kind member a graph uses, then removes it", ({ kind, content, user, remove, title, left }) => {
+  ])("asks before removing a $kind member a graph uses, then removes it", ({ kind, content, user, remove, title, left, rewrite }) => {
     harness.kind = kind;
     harness.content = content;
     harness.user = user;
@@ -383,8 +388,10 @@ describe("type asset member table", () => {
     expect(screen.getByRole("heading", { name: title })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");
     expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(rewriteTypeMemberValues).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
     expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining(left));
+    expect(rewriteTypeMemberValues).toHaveBeenCalledWith(rewrite);
   });
 
   it("asks before removing an enum member held inside an Array of Structures in a Class variable's default", () => {
@@ -392,7 +399,7 @@ describe("type asset member table", () => {
     harness.structures = [{ guid: "loadout", fields: [{ id: "tint", name: "Tint", typeId: "enum", typeClassId: "e1" }] }];
     harness.user = {
       members: [{ id: "loadouts", kind: "variable", name: "Loadouts", typeId: "struct", typeClassId: "loadout", container: "array",
-        defaultValue: [{ Tint: "Red" }, { Tint: "Blue" }] }],
+        defaultValue: [{ tint: "Red" }, { tint: "Blue" }] }],
       nodes: [],
       edges: [],
     };
@@ -411,7 +418,7 @@ describe("type asset member table", () => {
       row: "member:1",
       description: "Blue is used 1 time in 1 asset. Values using Blue are set to Red. It cannot be undone.",
       left: [{ id: "m-red", name: "Red", value: 0 }],
-      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberId: "m-blue", memberName: "Blue", change: { kind: "remove", replacement: "m-red" } },
+      rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "e1", memberName: "Blue", change: { kind: "removeEnumMember", memberId: "m-blue", replacement: "m-red" } },
     },
     {
       label: "sets the values to the new first member when the first is deleted",
@@ -419,7 +426,7 @@ describe("type asset member table", () => {
       row: "member:0",
       description: "Blue is used 1 time in 1 asset. Values using Blue are set to Red. It cannot be undone.",
       left: [{ id: "m-red", name: "Red", value: 0 }],
-      rewrite: { enumDocumentId: "enum:assets/Colors.hasset", enumGuid: "e1", memberId: "m-blue", memberName: "Blue", change: { kind: "remove", replacement: "m-red" } },
+      rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "e1", memberName: "Blue", change: { kind: "removeEnumMember", memberId: "m-blue", replacement: "m-red" } },
     },
     {
       label: "says nothing about values and rewrites nothing for the last member",
@@ -442,8 +449,8 @@ describe("type asset member table", () => {
     expect(screen.getByTestId("delete-references-description").textContent).toBe(description);
     fireEvent.click(screen.getByTestId("delete-references-confirm"));
     expect(applyAssetDocumentChange).toHaveBeenCalledWith("enum:assets/Colors.hasset", expect.objectContaining({ members: left }));
-    if (rewrite) expect(rewriteEnumMemberValues).toHaveBeenCalledWith(rewrite);
-    else expect(rewriteEnumMemberValues).not.toHaveBeenCalled();
+    if (rewrite) expect(rewriteTypeMemberValues).toHaveBeenCalledWith(rewrite);
+    else expect(rewriteTypeMemberValues).not.toHaveBeenCalled();
   });
 
   it("says how many Map entries keep the deleted member as their key", () => {

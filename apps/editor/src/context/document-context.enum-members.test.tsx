@@ -111,7 +111,7 @@ async function openProject() {
   };
   await addVariable(ids.hero, hero.path, { id: "tint", name: "Tint", typeId: "enum", typeClassId: enumGuid, defaultValue: BLUE.id });
   await addVariable(ids.villain, villain.path, { id: "loadouts", name: "Loadouts", typeId: "struct", typeClassId: loadout.header.guid, container: "array",
-    defaultValue: [{ Tint: RED.id }, { Tint: BLUE.id }] });
+    defaultValue: [{ tint: RED.id }, { tint: BLUE.id }] });
   expect(await act(() => actions.saveAll())).toBe("saved");
   act(() => actions.closeDocument(ids.villain));
   act(() => actions.setActiveDocument(ids.colors));
@@ -126,7 +126,7 @@ afterEach(async () => {
   seen.documents = null;
 });
 
-describe("rewriteEnumMemberValues", () => {
+describe("rewriteTypeMemberValues", () => {
   it("sets a deleted member's values to the first member in an open Class, keeping its unsaved edits, and in a closed Class on disk", async () => {
     const { actions, ids, enumGuid, paths } = await openProject();
     // Hero has an unsaved edit the rewrite must keep.
@@ -134,8 +134,8 @@ describe("rewriteEnumMemberValues", () => {
     await act(() => actions.applyGraphChange(ids.hero, { ...hero, members: [...(hero.members ?? []), { id: "extra", kind: "variable", name: "Extra", typeId: "int" } as never] }));
     // The Enum tab removes Blue as its own edit, then the values follow.
     await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }));
-    const outcome = await act(() => actions.rewriteEnumMemberValues({
-      enumDocumentId: ids.colors, enumGuid, memberId: BLUE.id, memberName: "Blue", change: { kind: "remove", replacement: RED.id },
+    const outcome = await act(() => actions.rewriteTypeMemberValues({
+      typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Blue", change: { kind: "removeEnumMember", memberId: BLUE.id, replacement: RED.id },
     }));
     expect(outcome).toEqual({ assets: 2, keptMapKeys: 0 });
 
@@ -146,7 +146,7 @@ describe("rewriteEnumMemberValues", () => {
     expect(variable(savedHero, "tint")).toBe(RED.id);
     expect((savedHero.members as Variable[]).map((member) => member.id)).toEqual(["tint"]);
     const villain = await stored(paths.villain);
-    expect(variable(villain, "loadouts")).toEqual([{ Tint: RED.id }, { Tint: RED.id }]);
+    expect(variable(villain, "loadouts")).toEqual([{ tint: RED.id }, { tint: RED.id }]);
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, GREEN] });
 
     // Not undoable in the rewritten tab; the delete stays the Enum tab's own Undo step.
@@ -162,8 +162,8 @@ describe("rewriteEnumMemberValues", () => {
   it("writes nothing when no stored value uses the member", async () => {
     const { actions, ids, enumGuid, paths } = await openProject();
     await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, BLUE] }));
-    const outcome = await act(() => actions.rewriteEnumMemberValues({
-      enumDocumentId: ids.colors, enumGuid, memberId: GREEN.id, memberName: "Green", change: { kind: "remove", replacement: RED.id },
+    const outcome = await act(() => actions.rewriteTypeMemberValues({
+      typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Green", change: { kind: "removeEnumMember", memberId: GREEN.id, replacement: RED.id },
     }));
     expect(outcome).toEqual({ assets: 0, keptMapKeys: 0 });
     // The delete is still only the Enum tab's unsaved, undoable edit.

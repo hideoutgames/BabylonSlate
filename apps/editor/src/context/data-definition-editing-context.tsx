@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components -- context module */
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { carriesLoadingPolicy, normalizeDataDefinitionAsset, type AssetLoadingPolicy, type DataDefinitionField } from "@haptic/core";
-import { ENGINE_CURVE_STRUCT_IDS, ENGINE_RANGE_STRUCT_IDS, ENGINE_STRUCTS, reconcileDataDefinitionDefault, structInstanceDefaultWithSchema, validateDataDefinition } from "@haptic/scripting";
+import { ENGINE_CURVE_STRUCT_IDS, ENGINE_RANGE_STRUCT_IDS, ENGINE_STRUCTS, reconcileDataDefinitionDefault, structFieldKey, structInstanceDefaultWithSchema, validateDataDefinition } from "@haptic/scripting";
 import type { PinListRow } from "@haptic/editor-kit";
 import {
   useDocumentActions,
@@ -72,7 +72,7 @@ function useDataDefinitionState() {
         // An extension asset ships inside its library, so it is never loaded Hard.
         if (!carriesLoadingPolicy(field) || !offersAssetLoadingPolicy(field)) delete field.loading;
         const defaults = structInstanceDefaultWithSchema([{ ...field, defaultValue: undefined }], catalog.schemas);
-        Object.assign(field, defaults.schema[0], { defaultValue: defaults.values[field.name] });
+        Object.assign(field, defaults.schema[0], { defaultValue: defaults.values[structFieldKey(field)] });
         delete field.min;
         delete field.max;
       }

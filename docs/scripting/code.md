@@ -482,7 +482,7 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 | `Actor`, `ActorComponent` or another engine class; a Code class or graph Class of the project | An object reference of that class |
 | `Class` | A class reference |
 | `Texture`, `Material`, `Audio` or another asset type | An asset reference of that type |
-| The name of an Enum or Structure asset | That Enum or Structure: an Enum's value is its member's name as text (`"Red"`), a Structure's an object keyed by its fields' names as the Structure shows them (`stats["Max Health"]`) |
+| The name of an Enum or Structure asset | That Enum or Structure: an Enum's value is its member's name as text (`"Red"`), a Structure's an object keyed by its fields' current names as the Structure shows them (`stats["Max Health"]`) |
 | `T[]`, `readonly T[]`, `Array<T>` | An Array of `T` |
 | `Map<K, V>` | A Map from `K` to `V` |
 | `T \| null` | `T` |

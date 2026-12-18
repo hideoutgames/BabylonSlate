@@ -1,6 +1,6 @@
 import { isPureNode } from "./node-registry";
 import { enumSwitchMemberIdFromPinId } from "./enum-switch-pins";
-import { enumMemberId } from "./enum-member-values";
+import { enumMemberId } from "./type-member-values";
 import { tagCasesConstant, tagCasesOf, tagCasePinId } from "./tags";
 import { GATED_EVENT_TYPE_IDS, jsIdent } from "./compile-events";
 import {

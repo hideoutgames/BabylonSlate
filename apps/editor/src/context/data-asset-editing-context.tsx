@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { buildDataTreeIndex, createDataTreeEntry, isDataTreeAsset, type DataTreeAsset, type DataTreeEntry, type DataTreeIndex } from "@haptic/core";
+import { buildDataTreeIndex, createDataTreeEntry, isDataTreeAsset, structFieldKey, type DataTreeAsset, type DataTreeEntry, type DataTreeIndex } from "@haptic/core";
 import {
   createDataEntryForDefinition, dataEntryNeedsDefinitionApply, dataEntryStructuralIssue, reconcileDataEntry,
   validateDataDefinition, validateDataEntry, type DataValidationIssue,
@@ -227,7 +227,7 @@ function useDataTreeState() {
       if (dataEntryNeedsDefinitionApply(migration) || dataEntryStructuralIssue(migration)) throw new Error(`${entry.name}: Apply the Definition changes before editing values.`);
       const values = { ...entry.values };
       for (const [key, value] of Object.entries(update.values)) {
-        if (!definition.fields.some((field) => field.name === key)) throw new Error(`The field '${key}' is not in this entry's Definition.`);
+        if (!definition.fields.some((field) => structFieldKey(field) === key)) throw new Error(`The field '${key}' is not in this entry's Definition.`);
         values[key] = preserveAuthoredFields(values[key], value);
       }
       const next = reconcileDataEntry({ ...entry, values }, guid, definition.fields, schemas, { initializeMissingFields: false }).entry;

@@ -10,7 +10,7 @@ import {
 } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { declaredClassMemberIds, remapClassMemberIds } from "@haptic/assets";
-import type { EnumMember } from "@haptic/scripting";
+import type { EnumMember, StructField } from "@haptic/scripting";
 import { patchClassMember } from "../lib/class-members";
 import { beginPlay, compileDocs, type ClassDoc } from "../testing/class-model-kit";
 
@@ -39,16 +39,18 @@ const patched = (doc: ClassDoc, memberId: string, patch: Partial<GraphClassMembe
   ({ ...doc, graph: patchClassMember(doc.graph, memberId, patch, doc.name) });
 
 /** One Play session of `doc` with one placed instance carrying the Class's components, on `storage`. */
-async function session(doc: ClassDoc, storage: MemoryStorage, options: { definition?: SaveGameDefinition; enumMembers?: EnumMember[] } = {}) {
+async function session(doc: ClassDoc, storage: MemoryStorage, options: { definition?: SaveGameDefinition; enumMembers?: EnumMember[]; statsFields?: StructField[] } = {}) {
   const enumAsset = options.enumMembers ? [{ guid: MODE_GUID, name: "Mode", type: "Enum" as const, payload: { kind: "enum", guid: MODE_GUID, name: "Mode", members: options.enumMembers } }] : [];
+  const statsAsset = options.statsFields ? [{ guid: STATS_GUID, name: "Stats", type: "Structure" as const, payload: { kind: "structure", guid: STATS_GUID, name: "Stats", fields: options.statsFields } }] : [];
   const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playSceneGuid: "save-scene", dataAssets: enumAsset,
+    seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playSceneGuid: "save-scene", dataAssets: [...enumAsset, ...statsAsset],
     playScene: { name: "Kit", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [],
       actors: [createActor("a0", "Hero 1", { classId: doc.name, components: structuredClone(doc.graph.components ?? []) })] },
   });
   const service = runtime.configureSaveGame({ projectId: "project", definition: options.definition ?? DEFINITION, storage });
   const enums = options.enumMembers ? { [MODE_GUID]: { name: "Mode", members: options.enumMembers } } : undefined;
-  await runtime.loadScripts(compileDocs([doc], enums ? { enums } : {}));
+  const structs = options.statsFields ? { [STATS_GUID]: { name: "Stats", fields: options.statsFields } } : undefined;
+  await runtime.loadScripts(compileDocs([doc], { ...(enums ? { enums } : {}), ...(structs ? { structs } : {}) }));
   await runtime.realizePlayWorld();
   runtime.start();
   return {
@@ -77,6 +79,27 @@ async function saveModeThenLoad(members: EnumMember[]) {
     expect((await first.service.saveGame()).ok).toBe(true);
   } finally { first.stop(); }
   const next = await session(racer(), storage, { definition: PACE_DEFINITION, enumMembers: members });
+  return { next, result: await next.service.loadGame(), storage };
+}
+
+const STATS_GUID = "struct-stats";
+const POWER: StructField = { id: "f-power", name: "Power", typeId: "int" };
+const LUCK: StructField = { id: "f-luck", name: "Luck", typeId: "int" };
+const STATS: GraphClassMember = { id: "var-stats", kind: "variable", name: "Stats", typeId: "struct", typeClassId: STATS_GUID, defaultValue: {} };
+/** Save Data with a Structure field; the game's definition holds names (the editor translates its defaults). */
+const BEST_DEFINITION: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [{ id: "best", name: "Best", type: "struct", structId: STATS_GUID, defaultValue: {} }] };
+const fighter = (): ClassDoc => ({ name: "Hero", parent: "Actor", graph: { nodes: [beginPlay()], edges: [], members: [STATS], components: [saveComponent([STATS.id])] } });
+
+/** Saves Stats and Save Data Best as `{ Power: 7, Luck: 2 }` while Stats is `[Power, Luck]`, then loads where Stats is `fields`. */
+async function saveStatsThenLoad(fields: StructField[]) {
+  const storage = new MemoryStorage();
+  const first = await session(fighter(), storage, { definition: BEST_DEFINITION, statsFields: [POWER, LUCK] });
+  try {
+    first.actor().setVariable("Stats", { Power: 7, Luck: 2 });
+    first.service.getSaveData().Best = { Power: 9, Luck: 1 };
+    expect((await first.service.saveGame()).ok).toBe(true);
+  } finally { first.stop(); }
+  const next = await session(fighter(), storage, { definition: BEST_DEFINITION, statsFields: fields });
   return { next, result: await next.service.loadGame(), storage };
 }
 
@@ -128,6 +151,17 @@ describe("Save Game by Class member id", () => {
     } finally { next.stop(); }
   });
 
+  it("an unticked Save Game variable no longer makes a save incompatible: its value is ignored and reported once", async () => {
+    const unticked: ClassDoc = { ...hero(), graph: { ...hero().graph, components: [saveComponent([HEALTH.id])] } };
+    const { next, result } = await saveThenLoad(hero(), unticked);
+    try {
+      expect(result.ok).toBe(true);
+      expect(next.actor().getVariable("Health")).toBe(42);
+      expect(next.actor().getVariable("Score")).toBe(0);
+      expect(next.diagnostics()).toEqual([expect.stringMatching(/^warning save\.values_not_restored: .*Hero no longer saves Score; its saved value is ignored\./)]);
+    } finally { next.stop(); }
+  });
+
   it("Duplicate Class: the copy's saved selections use the copy's ids and its saves load after a rename", async () => {
     const original = hero();
     const ids = new Map(declaredClassMemberIds(original.graph).map((id) => [id, `copy-${id}`]));
@@ -154,6 +188,36 @@ describe("Save Game by Class member id", () => {
       expect(body.fields).toEqual({ pace: FAST.id });
       expect(body.state.actors.find((actor) => actor.id === "a0")?.variables).toEqual({ [MODE.id]: FAST.id });
       expect(next.diagnostics()).toEqual([]);
+    } finally { next.stop(); }
+  });
+
+  it("rename a Structure field: a saved game's Structure values keep the field's value under its new name", async () => {
+    const { next, result, storage } = await saveStatsThenLoad([{ ...POWER, name: "Strength" }, LUCK]);
+    try {
+      expect(result.ok).toBe(true);
+      // The game, Code and Log read field names.
+      expect(next.actor().getVariable("Stats")).toEqual({ Strength: 7, Luck: 2 });
+      expect(next.service.getSaveData().Best).toEqual({ Strength: 9, Luck: 1 });
+      // The save file keys Structure values by field id, as documents do.
+      const [file] = [...storage.files.values()];
+      const body = JSON.parse(file!.slice(file!.indexOf("\n") + 1)) as { fields: Record<string, unknown>; state: { actors: Array<{ id: string; variables: Record<string, unknown> }> } };
+      expect(body.fields).toEqual({ best: { "f-power": 9, "f-luck": 1 } });
+      expect(body.state.actors.find((actor) => actor.id === "a0")?.variables).toEqual({ [STATS.id]: { "f-power": 7, "f-luck": 2 } });
+      expect(next.diagnostics()).toEqual([]);
+    } finally { next.stop(); }
+  });
+
+  it("a saved Structure value loads after its Structure changed: a deleted field is dropped and reported, an added one takes its default", async () => {
+    const MORALE: StructField = { id: "f-morale", name: "Morale", typeId: "int", defaultValue: 5 };
+    const { next, result } = await saveStatsThenLoad([POWER, MORALE]);
+    try {
+      expect(result.ok).toBe(true);
+      expect(next.actor().getVariable("Stats")).toEqual({ Power: 7, Morale: 5 });
+      expect(next.service.getSaveData().Best).toEqual({ Power: 9, Morale: 5 });
+      expect(next.diagnostics()).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Stats saved value has fields its Structure no longer has \(Stats\.f-luck\); they are ignored\./),
+        expect.stringMatching(/^warning save\.values_not_restored: .*Saved field “Best” has fields its Structure no longer has \(Stats\.f-luck\); they are ignored\./),
+      ]));
     } finally { next.stop(); }
   });
 

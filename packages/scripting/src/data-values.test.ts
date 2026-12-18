@@ -44,12 +44,12 @@ describe("authored Data Tree entries", () => {
     expect(resolveDataEntryValues(original, "stats", schemas)).toBeNull();
     expect(validateDataEntry(original, "stats", schemas)).toContainEqual(expect.objectContaining({ code: "missing-field", path: "Mana" }));
     const migrated = reconcileDataEntry(original, "stats", fields, schemas);
-    expect(migrated.entry.values).toEqual({ Health: 10, Mana: 20 });
+    expect(migrated.entry.values).toEqual({ hp: 10, mana: 20 });
     expect(migrated.changes).toEqual([{ kind: "added", path: "Mana" }]);
-    expect(original.values).toEqual({ Health: 10 });
+    expect(original.values).toEqual({ hp: 10 });
   });
 
-  it("resolves stable field renames through nested Definitions and preserves removed authored values", () => {
+  it("keeps values through field renames in nested Definitions and preserves removed authored values", () => {
     const initial: TypeSchemas = {
       enums: {}, structs: {
         stats: { name: "Stats", fields: [
@@ -62,7 +62,7 @@ describe("authored Data Tree entries", () => {
     };
     initial.dataDefinitions = initial.structs;
     const asset = createDataEntryForDefinition("stats", initial.structs.stats!.fields, initial);
-    asset.values = { Health: 35, Config: { Damage: 8, Other: "retained" }, OldTexture: "texture-guid" };
+    asset.values = { hp: 35, nested: { damage: 8, Other: "retained" }, old: "texture-guid" };
     const current: TypeSchemas = {
       enums: {}, structs: {
         stats: { name: "Stats", fields: [
@@ -74,17 +74,17 @@ describe("authored Data Tree entries", () => {
     };
     current.dataDefinitions = current.structs;
     const runtime = resolveDataEntryValues(asset, "stats", current)!;
-    expect(runtime).toEqual({ HitPoints: 35, Settings: { Power: 8 } });
-    (runtime.Settings as { Power: number }).Power = 100;
-    expect(asset.values.Config).toEqual({ Damage: 8, Other: "retained" });
+    expect(runtime).toEqual({ hp: 35, nested: { damage: 8 } });
+    (runtime.nested as { damage: number }).damage = 100;
+    expect(asset.values.nested).toEqual({ damage: 8, Other: "retained" });
     const migrated = reconcileDataEntry(asset, "stats", current.structs.stats!.fields, current);
-    expect(migrated.entry.values).toEqual({ HitPoints: 35, Settings: { Power: 8, Other: "retained" }, OldTexture: "texture-guid" });
+    expect(migrated.entry.values).toEqual({ hp: 35, nested: { damage: 8, Other: "retained" }, old: "texture-guid" });
     expect(migrated.entry.schema).toContainEqual({ id: "old", name: "OldTexture", typeId: "asset", typeClassId: "Texture" });
-    expect(migrated.changes).toContainEqual({ kind: "renamed", path: "Settings", previousPath: "Config" });
-    expect(migrated.changes).toContainEqual({ kind: "renamed", path: "Settings.Power", previousPath: "Config.Damage" });
+    // The values are keyed by field id, so a rename moves nothing: only the retained values are reported.
+    expect(migrated.changes).toEqual([{ kind: "removed", path: "Settings.Other" }, { kind: "removed", path: "OldTexture" }]);
   });
 
-  it("supports simultaneous swapped names without overwriting either field", () => {
+  it("keeps both values when two fields swap names", () => {
     const asset = createDataEntryForDefinition("stats", [
       { id: "a", name: "Left", typeId: "int", defaultValue: 1 },
       { id: "b", name: "Right", typeId: "int", defaultValue: 2 },
@@ -93,24 +93,26 @@ describe("authored Data Tree entries", () => {
       { id: "a", name: "Right", typeId: "int" },
       { id: "b", name: "Left", typeId: "int" },
     ];
-    expect(resolveDataEntryValues(asset, "stats", schemasFor(fields))).toEqual({ Right: 1, Left: 2 });
-    expect(reconcileDataEntry(asset, "stats", fields).entry.values).toEqual({ Right: 1, Left: 2 });
+    expect(resolveDataEntryValues(asset, "stats", schemasFor(fields))).toEqual({ a: 1, b: 2 });
+    const migrated = reconcileDataEntry(asset, "stats", fields);
+    expect(migrated.entry.values).toEqual({ a: 1, b: 2 });
+    expect(migrated.changes).toEqual([]);
+    expect(migrated.entry.schema).toEqual([{ id: "a", name: "Right", typeId: "int" }, { id: "b", name: "Left", typeId: "int" }]);
   });
 
-  it("fails conflicting migrations atomically instead of discarding either value", () => {
+  it("keeps a retained value under a renamed field's new name apart from the field's own value", () => {
     const asset = createDataEntryForDefinition("stats", [{ id: "hp", name: "Health", typeId: "int", defaultValue: 5 }]);
     asset.values.HitPoints = 25;
     const fields: StructField[] = [{ id: "hp", name: "HitPoints", typeId: "int" }];
     const migrated = reconcileDataEntry(asset, "stats", fields, schemasFor(fields));
-    expect(migrated.entry).toBe(asset);
-    expect(migrated.entry.values).toEqual({ Health: 5, HitPoints: 25 });
-    expect(migrated.issues).toContainEqual(expect.objectContaining({ code: "rename-conflict", severity: "error" }));
-    expect(resolveDataEntryValues(asset, "stats", schemasFor(fields))).toBeNull();
-    expect(reconcileDataEntry(asset, "stats", fields, schemasFor(fields), { initializeMissingFields: false }).entry).toBe(asset);
+    expect(migrated.entry.values).toEqual({ hp: 5, HitPoints: 25 });
+    expect(migrated.changes).toEqual([{ kind: "removed", path: "HitPoints" }]);
+    expect(migrated.issues.filter((issue) => issue.severity === "error")).toEqual([]);
+    expect(resolveDataEntryValues(asset, "stats", schemasFor(fields))).toEqual({ hp: 5 });
   });
 
-  it("discards retained values on request, including one a new field's name conflicts with", () => {
-    // An entry written for another Definition (a duplicate whose Definition was changed): both share the name Health.
+  it("discards retained values on request, including one under a new field's name", () => {
+    // An entry written for another Definition (a duplicate whose Definition was changed): both have a field named Health.
     const previous: StructField[] = [
       { id: "old-health", name: "Health", typeId: "int", defaultValue: 7 },
       { id: "title", name: "Title", typeId: "string", defaultValue: "Scout" },
@@ -121,23 +123,26 @@ describe("authored Data Tree entries", () => {
     ];
     const schemas = schemasFor(fields);
     const asset = createDataEntryForDefinition("stats", previous, schemasFor(previous));
+    // Values are keyed by field id, so the other Definition's Health value never fills the new Health field.
     const kept = reconcileDataEntry(asset, "stats", fields, schemas);
-    expect(kept.entry).toBe(asset);
-    expect(kept.issues).toContainEqual(expect.objectContaining({ code: "rename-conflict", path: "Health", severity: "error" }));
+    expect(kept.entry.values).toEqual({ "old-health": 7, title: "Scout", health: 100, speed: 2 });
+    expect(kept.issues.map(({ code, path, severity }) => [code, path, severity])).toEqual([
+      ["unknown-field", "Health", "warning"], ["unknown-field", "Title", "warning"],
+    ]);
     const discarded = reconcileDataEntry(asset, "stats", fields, schemas, { discardRetained: true });
     expect(discarded.issues).toEqual([]);
-    expect(discarded.entry.values).toEqual({ Health: 100, Speed: 2 });
+    expect(discarded.entry.values).toEqual({ health: 100, speed: 2 });
     expect(discarded.entry.schema!.map((field) => field.id)).toEqual(["health", "speed"]);
     expect(discarded.changes).toEqual(expect.arrayContaining([
-      { kind: "added", path: "Health" }, { kind: "added", path: "Speed" }, { kind: "removed", path: "Title" },
+      { kind: "added", path: "Health" }, { kind: "added", path: "Speed" }, { kind: "removed", path: "Health" }, { kind: "removed", path: "Title" },
     ]));
     expect(validateDataEntry(discarded.entry, "stats", schemas)).toEqual([]);
-    // A rename onto a retained value's name keeps the renamed field's value.
+    // A rename onto a retained value's name keeps the renamed field's value and discards the retained one.
     const renamed = createDataEntryForDefinition("stats", [{ id: "hp", name: "Health", typeId: "int", defaultValue: 5 }]);
     renamed.values.HitPoints = 25;
     const renamedFields: StructField[] = [{ id: "hp", name: "HitPoints", typeId: "int" }];
     expect(reconcileDataEntry(renamed, "stats", renamedFields, schemasFor(renamedFields), { discardRetained: true }).entry.values)
-      .toEqual({ HitPoints: 5 });
+      .toEqual({ hp: 5 });
   });
 
   it("discards retained values inside nested records", () => {
@@ -147,16 +152,16 @@ describe("authored Data Tree entries", () => {
     } };
     initial.dataDefinitions = initial.structs;
     const asset = createDataEntryForDefinition("stats", initial.structs.stats!.fields, initial);
-    asset.values = { Config: { Damage: 8, Range: 3 } };
+    asset.values = { config: { damage: 8, range: 3 } };
     const current: TypeSchemas = { enums: {}, structs: {
       stats: initial.structs.stats!,
       inner: { name: "Inner", fields: [{ id: "damage", name: "Damage", typeId: "float" }] },
     } };
     current.dataDefinitions = current.structs;
     const fields = current.structs.stats!.fields;
-    expect(reconcileDataEntry(asset, "stats", fields, current).entry.values).toEqual({ Config: { Damage: 8, Range: 3 } });
+    expect(reconcileDataEntry(asset, "stats", fields, current).entry.values).toEqual({ config: { damage: 8, range: 3 } });
     const discarded = reconcileDataEntry(asset, "stats", fields, current, { discardRetained: true });
-    expect(discarded.entry.values).toEqual({ Config: { Damage: 8 } });
+    expect(discarded.entry.values).toEqual({ config: { damage: 8 } });
     expect(discarded.changes).toContainEqual({ kind: "removed", path: "Config.Range" });
     expect(validateDataEntry(discarded.entry, "stats", current)).toEqual([]);
   });
@@ -181,14 +186,14 @@ describe("authored Data Tree entries", () => {
     const asset = createDataEntryForDefinition("stats", initial.structs.stats!.fields, initial);
     const fields: StructField[] = [{ id: "field", name: "Config", typeId: "int" }];
     const migrated = reconcileDataEntry(asset, "stats", fields, schemasFor(fields));
-    expect(migrated.entry.values.Config).toEqual({ Texture: "texture-guid" });
+    expect(migrated.entry.values.field).toEqual({ texture: "texture-guid" });
     expect(migrated.entry.schema![0]).toMatchObject({
       typeId: "struct", typeClassId: "inner", fields: [{ name: "Texture", typeId: "asset", typeClassId: "Texture" }],
     });
-    migrated.entry.values.Config = 7;
+    migrated.entry.values.field = 7;
     const repaired = reconcileDataEntry(migrated.entry, "stats", fields, schemasFor(fields));
     expect(repaired.entry.schema![0]).toEqual({ id: "field", name: "Config", typeId: "int" });
-    expect(resolveDataEntryValues(repaired.entry, "stats", schemasFor(fields))).toEqual({ Config: 7 });
+    expect(resolveDataEntryValues(repaired.entry, "stats", schemasFor(fields))).toEqual({ field: 7 });
   });
 
   it("checks enum membership, finite numbers, reference kinds and live-instance values", () => {
@@ -250,7 +255,7 @@ describe("authored Data Tree entries", () => {
 });
 
 describe("Data Tree entry tags and typed collections", () => {
-  it("projects safe nested renames without adopting missing defaults across scalar, array and map records", () => {
+  it("keeps values through nested renames without adopting missing defaults across scalar, array and map records", () => {
     const fields: StructField[] = [
       { id: "item", name: "Item", typeId: "struct", typeClassId: "inner" },
       { id: "items", name: "Items", typeId: "struct", typeClassId: "inner", container: "array" },
@@ -263,8 +268,8 @@ describe("Data Tree entry tags and typed collections", () => {
     ] } };
     initial.dataDefinitions = initial.structs;
     let authored = createDataEntryForDefinition("stats", fields, initial);
-    const item = { Price: 7, RemovedIcon: "icon-guid" };
-    authored.values = { Item: { ...item }, Items: [{ ...item }], Lookup: [{ key: { ...item }, value: { ...item } }] };
+    const item = { price: 7, icon: "icon-guid" };
+    authored.values = { item: { ...item }, items: [{ ...item }], lookup: [{ key: { ...item }, value: { ...item } }] };
     // Populating collections authors their nested identities before subsequent
     // schema edits; empty collection defaults carry only shallow metadata.
     authored = reconcileDataEntry(authored, "stats", fields, initial).entry;
@@ -275,14 +280,16 @@ describe("Data Tree entry tags and typed collections", () => {
     ] } };
     current.dataDefinitions = current.structs;
     const projected = reconcileDataEntry(authored, "stats", current.structs.stats!.fields, current, { initializeMissingFields: false });
-    const renamed = { Cost: 7, RemovedIcon: "icon-guid" };
-    expect(projected.entry.values).toEqual({ Item: renamed, Items: [renamed], Lookup: [{ key: renamed, value: renamed }] });
+    // Keyed by field id, the renamed Price (now Cost) keeps its value and key; the removed icon is retained.
+    const renamed = { price: 7, icon: "icon-guid" };
+    expect(projected.entry.values).toEqual({ item: renamed, items: [renamed], lookup: [{ key: renamed, value: renamed }] });
+    expect(projected.changes.some((change) => change.kind === "renamed")).toBe(false);
     expect(projected.entry.schema![2]!.keyFields).toContainEqual({ id: "icon", name: "RemovedIcon", typeId: "asset", typeClassId: "Texture" });
     expect(projected.issues.filter((issue) => issue.code === "missing-field").map((issue) => issue.path)).toEqual([
       "Item.Quantity", "Items.0.Quantity", "Lookup.0.key.Quantity", "Lookup.0.value.Quantity", "Status",
     ]);
-    expect(authored.values.Item).toEqual(item);
-    expect(reconcileDataEntry(projected.entry, "stats", current.structs.stats!.fields, current).entry.values.Status).toBe("Ready");
+    expect(authored.values.item).toEqual(item);
+    expect(reconcileDataEntry(projected.entry, "stats", current.structs.stats!.fields, current).entry.values.status).toBe("Ready");
   });
 
   it("creates portable detached defaults and round-trips native Maps through authoring", () => {
@@ -340,8 +347,8 @@ describe("Data Tree entry tags and typed collections", () => {
     };
     const asset = createDataEntryForDefinition("stats", fields, schemas);
     asset.values = {
-      Spots: [{ key: { x: 1, y: 2, z: 3 }, value: "a" }, { key: { z: 3, y: 2, x: 1 }, value: "b" }],
-      Cells: [{ key: { X: 1 }, value: "a" }, { key: { X: 2 }, value: "b" }, { key: { X: 1 }, value: "c" }],
+      spots: [{ key: { x: 1, y: 2, z: 3 }, value: "a" }, { key: { z: 3, y: 2, x: 1 }, value: "b" }],
+      cells: [{ key: { x: 1 }, value: "a" }, { key: { x: 2 }, value: "b" }, { key: { x: 1 }, value: "c" }],
     };
     const duplicates = validateDataEntry(asset, "stats", schemas)
       .filter((entry) => entry.code === "duplicate-key").map((entry) => entry.path);
@@ -349,7 +356,7 @@ describe("Data Tree entry tags and typed collections", () => {
     expect(resolveDataEntryValues(asset, "stats", schemas)).toBeNull();
   });
 
-  it("migrates nested array/map key and value renames while retaining removed values and reference metadata", () => {
+  it("keeps nested array/map key and value records through renames while retaining removed values and reference metadata", () => {
     const fields: StructField[] = [
       { id: "Rows", name: "Rows", typeId: "struct", typeClassId: "inner", container: "array" },
       { id: "Lookup", name: "Lookup", typeId: "struct", typeClassId: "inner", container: "map", keyTypeId: "struct", keyTypeClassId: "key" },
@@ -365,8 +372,8 @@ describe("Data Tree entry tags and typed collections", () => {
     initial.dataDefinitions = initial.structs;
     let asset = createDataEntryForDefinition("stats", fields, initial);
     asset.values = {
-      Rows: [{ Health: 12, Icon: "texture-a" }, { Health: 30, Icon: "texture-b" }],
-      Lookup: [{ key: { Code: "first" }, value: { Health: 25, Icon: "texture-c" } }],
+      Rows: [{ hp: 12, icon: "texture-a" }, { hp: 30, icon: "texture-b" }],
+      Lookup: [{ key: { key: "first" }, value: { hp: 25, icon: "texture-c" } }],
     };
     // Authoring the formerly empty collections captures their populated
     // nested fields before a later Definition edit renames those fields.
@@ -378,21 +385,21 @@ describe("Data Tree entry tags and typed collections", () => {
     current.dataDefinitions = current.structs;
     const migrated = reconcileDataEntry(asset, "stats", fields, current);
     expect(migrated.entry.values).toEqual({
-      Rows: [{ HitPoints: 12, Rate: 2, Icon: "texture-a" }, { HitPoints: 30, Rate: 2, Icon: "texture-b" }],
-      Lookup: [{ key: { Id: "first" }, value: { HitPoints: 25, Rate: 2, Icon: "texture-c" } }],
+      Rows: [{ hp: 12, rate: 2, icon: "texture-a" }, { hp: 30, rate: 2, icon: "texture-b" }],
+      Lookup: [{ key: { key: "first" }, value: { hp: 25, rate: 2, icon: "texture-c" } }],
     });
     expect(migrated.entry.schema![0]!.fields).toContainEqual({ id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" });
     expect(migrated.entry.schema![1]!.keyFields).toEqual([{ id: "key", name: "Id", typeId: "string" }]);
     expect(resolveDataEntryValues(migrated.entry, "stats", current)).toEqual({
-      Rows: [{ HitPoints: 12, Rate: 2 }, { HitPoints: 30, Rate: 2 }],
-      Lookup: new Map([[{ Id: "first" }, { HitPoints: 25, Rate: 2 }]]),
+      Rows: [{ hp: 12, rate: 2 }, { hp: 30, rate: 2 }],
+      Lookup: new Map([[{ key: "first" }, { hp: 25, rate: 2 }]]),
     });
-    expect(asset.values.Rows).toEqual([{ Health: 12, Icon: "texture-a" }, { Health: 30, Icon: "texture-b" }]);
+    expect(asset.values.Rows).toEqual([{ hp: 12, icon: "texture-a" }, { hp: 30, icon: "texture-b" }]);
 
     // Invalid collection shapes remain authored data, not scalar records to migrate.
     const malformed = { ...asset, values: {
-      Rows: { Health: 12, Icon: "texture-a" },
-      Lookup: { Health: 25, Icon: "texture-c" },
+      Rows: { hp: 12, icon: "texture-a" },
+      Lookup: { hp: 25, icon: "texture-c" },
     } };
     const preserved = reconcileDataEntry(malformed, "stats", fields, current);
     expect(preserved.entry.values).toEqual(malformed.values);
@@ -512,11 +519,11 @@ describe("independent Data Definitions", () => {
     ]);
     expect(validateDataDefinition(definition, schemas, "definition")).toEqual([]);
     const row = createDataEntryForDefinition("definition", definition.fields, schemas, "Sword", "sword");
-    expect(row.values).toEqual({ Label: "", Stats: { Power: 5 } });
+    expect(row.values).toEqual({ label: "", stats: { power: 5 } });
     expect(validateDataEntry(row, "definition", schemas)).toContainEqual(expect.objectContaining({ code: "required", path: "Label", entryId: "sword" }));
-    row.values.Label = "Iron Sword";
-    expect(resolveDataEntryValues(row, "definition", schemas)).toEqual({ Label: "Iron Sword", Stats: { Power: 5 } });
-    row.values.Stats = { Power: 12 };
+    row.values.label = "Iron Sword";
+    expect(resolveDataEntryValues(row, "definition", schemas)).toEqual({ label: "Iron Sword", stats: { power: 5 } });
+    row.values.stats = { power: 12 };
     expect(validateDataEntry(row, "definition", schemas)).toContainEqual(expect.objectContaining({ code: "out-of-range", path: "Stats.Power" }));
     expect(definition.fields[0]).toMatchObject({ category: "Identity", description: "Display Label", required: true });
   });
@@ -548,24 +555,24 @@ describe("independent Data Definitions", () => {
       { guid: "second", name: "Second", type: "DataDefinition", payload: second },
     ]);
     const entries = [
-      createDataTreeEntry({ id: "parent", name: "Parent", values: { Health: 99 } }),
-      createDataTreeEntry({ id: "child", parentId: "parent", name: "Child", values: { Health: 5 } }),
+      createDataTreeEntry({ id: "parent", name: "Parent", values: { health: 99 } }),
+      createDataTreeEntry({ id: "child", parentId: "parent", name: "Child", values: { health: 5 } }),
       createDataTreeEntry({ id: "group", name: "Group", definitionGuid: null, values: { Retained: "authored" } }),
       createDataTreeEntry({ id: "group-child", parentId: "group", name: "Nested Group" }),
-      createDataTreeEntry({ id: "override", parentId: "group", name: "Typed", definitionGuid: "second", values: { Label: "Own" } }),
+      createDataTreeEntry({ id: "override", parentId: "group", name: "Typed", definitionGuid: "second", values: { label: "Own" } }),
     ];
     const tree = createDataTreeAsset("first", entries);
     expect(validateDataTree(tree, schemas)).toEqual([]);
-    expect(resolveDataEntryValues(tree.entries[1]!, "first", schemas)).toEqual({ Health: 5 });
+    expect(resolveDataEntryValues(tree.entries[1]!, "first", schemas)).toEqual({ health: 5 });
     expect(resolveDataEntryValues(tree.entries[2]!, null, schemas)).toBeNull();
-    expect(resolveDataEntryValues(tree.entries[4]!, "second", schemas)).toEqual({ Label: "Own" });
+    expect(resolveDataEntryValues(tree.entries[4]!, "second", schemas)).toEqual({ label: "Own" });
     tree.entries[1]!.parentId = "override";
     expect(validateDataTree(tree, schemas)).toContainEqual(expect.objectContaining({ code: "missing-field", path: "Label", entryId: "child" }));
-    expect(tree.entries[1]!.values).toEqual({ Health: 5 });
+    expect(tree.entries[1]!.values).toEqual({ health: 5 });
     const reconciled = reconcileDataEntry(tree.entries[1]!, "second", second.fields, schemas);
-    expect(reconciled.entry).toMatchObject({ id: "child", parentId: "override", name: "Child", values: { Health: 5, Label: "Default" } });
+    expect(reconciled.entry).toMatchObject({ id: "child", parentId: "override", name: "Child", values: { health: 5, label: "Default" } });
     expect(reconciled.entry.definitionGuid).toBeUndefined();
-    expect(tree.entries[1]!.values).toEqual({ Health: 5 });
+    expect(tree.entries[1]!.values).toEqual({ health: 5 });
   });
 });
 
@@ -576,7 +583,7 @@ describe("Data values naming a deleted Enum member", () => {
       structs: { unit: { name: "Unit", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }] } },
       dataDefinitions: { unit: { name: "Unit", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }] } },
     };
-    const entry = (side: unknown) => createDataTreeEntry({ id: "e", name: "Scout", parentId: null, definitionGuid: "unit", values: { Side: side } });
+    const entry = (side: unknown) => createDataTreeEntry({ id: "e", name: "Scout", parentId: null, definitionGuid: "unit", values: { "f-side": side } });
     expect(validateDataEntry(entry("m-gone"), "unit", schemas).map(({ code, severity, message }) => [code, severity, message])).toEqual([
       ["missing-enum-member", "warning", "Team no longer has the member this value was for. Choose another member."],
     ]);

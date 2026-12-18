@@ -58,7 +58,8 @@ Saved games keep an actor's variable values when you rename the variable in its 
 - A saved value whose variable you deleted is ignored. The load succeeds and reports it once as a warning in the Session Report.
 - A saved value the variable's new type cannot hold, such as text after you change the variable to an Integer, is not restored: the variable takes its default value, and the load reports it.
 - A variable you add, or select after saving, keeps its current value when an older save loads.
-- If you turn off a variable's checkbox in the Save Game component after saving, older saves that hold its value fail to load with `incompatible`.
+- A Structure value in a save (a variable's or a Save Game field's) keeps loading after you change the Structure: a renamed field keeps its value, a deleted field's value is ignored and reported, and an added field takes its default.
+- If you turn off a variable's checkbox in the Save Game component after saving, older saves that hold its value still load: that value is ignored, and the load reports it once, as for a deleted variable.
 
 ## Change the format
 

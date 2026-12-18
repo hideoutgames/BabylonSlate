@@ -235,7 +235,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     closeDocument: noop,
     closeDocumentsForPaths: noop,
     replaceClassReferencesBeforeDelete: resolved,
-    rewriteEnumMemberValues: async () => ({ assets: 0, keptMapKeys: 0 }),
+    rewriteTypeMemberValues: async () => ({ assets: 0, keptMapKeys: 0 }),
     repairAfterAssetDelete: resolved,
     setActiveDocument: noop,
     reorderTabs: noop,

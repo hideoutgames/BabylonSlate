@@ -8,9 +8,10 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Collect schema snapshots once, before any graph reads. Enum members keep their ids (the editor's document form);
- * `runtime` leaves them out, so in the running game a member's id is its name (`enumMemberId`) and every default it
- * derives is a name.
+ * Collect schema snapshots once, before any graph reads. Enum members and Structure fields keep their ids (the
+ * editor's document form); `runtime` leaves member ids out and gives each field its name as its id (without the stored
+ * defaults' id snapshots), so in the running game a member's id and a field's key are their names (`enumMemberId`,
+ * `structFieldKey`) and every default derived there is by name.
  */
 export function dataTypeSchemas(entries: readonly DataAssetCatalogEntry[], { runtime = false }: { runtime?: boolean } = {}): TypeSchemas {
   const structs: Record<string, StructSchema> = Object.create(null);
@@ -28,15 +29,15 @@ export function dataTypeSchemas(entries: readonly DataAssetCatalogEntry[], { run
         if ((field.required !== undefined && typeof field.required !== "boolean") ||
           (field.min !== undefined && typeof field.min !== "number") || (field.max !== undefined && typeof field.max !== "number")) return [];
         return [{
-          id: field.id, name: field.name, typeId: field.typeId,
+          id: runtime ? field.name : field.id, name: field.name, typeId: field.typeId,
           ...(typeof field.typeClassId === "string" ? { typeClassId: field.typeClassId } : {}),
           ...(field.container ? { container: field.container as "single" | "array" | "map" } : {}),
           ...(typeof field.keyTypeId === "string" ? { keyTypeId: field.keyTypeId } : {}),
           ...(typeof field.keyTypeClassId === "string" ? { keyTypeClassId: field.keyTypeClassId } : {}),
           ...softLoadingProperty(field),
           ...(field.defaultValue !== undefined ? { defaultValue: field.defaultValue } : {}),
-          ...(Array.isArray(field.fields) ? { fields: structuredClone(field.fields) as DataFieldSnapshot[] } : {}),
-          ...(Array.isArray(field.keyFields) ? { keyFields: structuredClone(field.keyFields) as DataFieldSnapshot[] } : {}),
+          ...(!runtime && Array.isArray(field.fields) ? { fields: structuredClone(field.fields) as DataFieldSnapshot[] } : {}),
+          ...(!runtime && Array.isArray(field.keyFields) ? { keyFields: structuredClone(field.keyFields) as DataFieldSnapshot[] } : {}),
           ...(typeof field.category === "string" ? { category: field.category } : {}),
           ...(typeof field.description === "string" ? { description: field.description } : {}),
           ...(typeof field.required === "boolean" ? { required: field.required } : {}),

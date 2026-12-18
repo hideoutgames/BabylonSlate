@@ -16,10 +16,10 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { ENUM_VALUE_MAX, enumMemberId } from "@haptic/scripting";
+import { ENUM_VALUE_MAX, enumMemberId, structFieldKey } from "@haptic/scripting";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { useFollowEnumMember } from "./use-follow-enum-member";
+import { useFollowTypeMember } from "./use-follow-type-member";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
@@ -61,7 +61,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
   const commit = (next: Record<string, unknown>) => {
     void applyAssetDocumentChange(documentId, next);
   };
-  const { followMember, rewriteError } = useFollowEnumMember(documentId);
+  const { followMember, rewriteError } = useFollowTypeMember(documentId);
   const { assetRegistry } = useRegistryState();
   const deleteCheck = useDeleteWithReferenceCheck();
   const owner = doc ? { path: doc.ref.path, content: doc.content } : null;
@@ -156,7 +156,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                   perform: remove,
                   performWithReferences: replacement === undefined ? undefined : () => {
                     remove();
-                    followMember(enumGuid, { id: enumMemberId(member), name: member.name }, { kind: "remove", replacement });
+                    followMember(enumGuid, member.name, { kind: "removeEnumMember", memberId: enumMemberId(member), replacement });
                   },
                 });
               }}
@@ -250,13 +250,20 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
               onClick={() => {
                 const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
                 if (selectedIndex === null || !field) return;
+                const structGuid = typeGuid(asset.guid);
+                const remove = () => {
+                  commit(removeStructureField(asset, selectedIndex));
+                  setSelectedMemberId(null);
+                };
+                // Stored values are keyed by field id: with references, every value of the Structure loses the field.
                 deleteCheck.requestDelete({
                   owner,
-                  targets: [{ kind: "structField", structGuid: typeGuid(asset.guid), fieldName: field.name }],
+                  targets: [{ kind: "structField", structGuid, fieldId: structFieldKey(field) }],
                   label: field.name,
-                  perform: () => {
-                    commit(removeStructureField(asset, selectedIndex));
-                    setSelectedMemberId(null);
+                  perform: remove,
+                  performWithReferences: () => {
+                    remove();
+                    followMember(structGuid, field.name, { kind: "removeStructField", fieldId: structFieldKey(field) });
                   },
                 });
               }}
@@ -309,6 +316,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             data-testid="structure-fields-tree"
           />
         </div>
+        {rewriteError ? <p role="alert" className="px-2 py-1 text-xs text-destructive" data-testid="structure-rewrite-error">{rewriteError}</p> : null}
         {deleteCheck.dialog}
       </PanelFrame>
     );

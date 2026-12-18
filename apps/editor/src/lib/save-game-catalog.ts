@@ -2,7 +2,7 @@ import {
   cloneSaveGameValue, parseMapDefaultEntries, validateSaveGameDefinition, validateSaveGameFieldValue,
   type SaveGameDefinition, type SaveGameField, type SaveGameFieldType, type SaveGameMapKeyType, type SaveGameValue,
 } from "@haptic/core";
-import { defaultValueForMember, slotValueForRuntime, structInstanceDefault, type StructField, type TypeSchemas } from "@haptic/scripting";
+import { defaultValueForMember, slotValueForRuntime, structFieldKey, structInstanceDefault, type StructField, type TypeSchemas } from "@haptic/scripting";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "./logic-graph-document";
 
 type SaveAsset = { path: string; header: { guid?: string; type: string; payload?: Record<string, unknown> } };
@@ -181,7 +181,7 @@ export function resolveSaveGameDefinition(stored: unknown, schemas: TypeSchemas)
     }
     names.add(source.name);
     field.defaultValue = validDefault(field, definition.defaults?.[field.id])
-      ?? validDefault(field, savedDataDefault(field, dataDefaults[source.name]))
+      ?? validDefault(field, savedDataDefault(field, dataDefaults[structFieldKey(source)]))
       ?? saveFieldDefault(field, schemas);
     fields.push(field);
   }
@@ -189,8 +189,8 @@ export function resolveSaveGameDefinition(stored: unknown, schemas: TypeSchemas)
 }
 
 /**
- * The definition as the game runs it: each field's default with its Enum values as member names, where the document
- * stores member ids. Play and Export hand the game this.
+ * The definition as the game runs it: each field's default with its Enum values as member names and its Structure
+ * records keyed by field name, where the document stores ids. Play and Export hand the game this.
  */
 export function runtimeSaveGameDefinition(definition: SaveGameDefinition, schemas: TypeSchemas): SaveGameDefinition {
   return {

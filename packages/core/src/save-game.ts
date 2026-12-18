@@ -19,7 +19,8 @@ export interface SaveGameField {
   container?: "array" | "map";
   /**
    * `struct` fields: the Structure's id (a project Structure or a built-in such as `engine:FloatRange`). Values
-   * are plain records of its fields; the editor offers only Structures that hold no object references.
+   * are plain records of its fields (keyed by field name in the game, by field id in a save file); the editor offers
+   * only Structures that hold no object references.
    */
   structId?: string;
   /** `enum` fields: the Enum asset's id. Values are member names in the game and member ids in a save file (`fieldValues`). */
@@ -100,13 +101,14 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
   /** Optional host codec can move encoding and hashing into a worker. */
   encode?: (value: SaveGameValue) => Promise<string>;
   /**
-   * The saved form of field values: the game holds Enum values as member names, the file as member ids, so a save
-   * made before a member rename still loads. `load` returns undefined for a value the game can no longer take (its
-   * member is gone): the field takes its default and `onValuesNotRestored` hears of it once the load is applied.
+   * The saved form of field values: the game holds Enum values as member names and Structure records keyed by field
+   * name, the file member ids and field ids, so a save made before a rename still loads. `load` returns undefined for a
+   * value the game can no longer take (its member is gone): the field takes its default and `onValuesNotRestored` hears
+   * of it once the load is applied; `report` adds another such problem (a saved Structure field that is gone).
    */
   fieldValues?: {
     save(field: SaveGameField, value: SaveGameValue): SaveGameValue;
-    load(field: SaveGameField, value: SaveGameValue): SaveGameValue | undefined;
+    load(field: SaveGameField, value: SaveGameValue, report: (problem: string) => void): SaveGameValue | undefined;
   };
   onValuesNotRestored?: (message: string) => void;
 }

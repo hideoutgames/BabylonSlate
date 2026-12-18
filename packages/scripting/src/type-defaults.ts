@@ -4,7 +4,7 @@ import { pinTypeForMember, pinTypeForVariable } from "./member-pin-type";
 import { ENGINE_ENUMS, ENGINE_STRUCTS, rangeKindForStruct } from "./engine-types";
 import { normalizeRange } from "@haptic/core";
 import type { EnumMember, StructField } from "./type-assets";
-import { enumMemberId } from "./enum-member-values";
+import { enumMemberId, structFieldKey } from "./type-member-values";
 import type { DataFieldSnapshot } from "@haptic/core";
 import { defaultFieldSnapshot, projectStoredDataDefault } from "./data-default-projection";
 
@@ -92,6 +92,7 @@ export function defaultValueForMember(
   return defaultValueForPinType(pinTypeForMember(typeId, typeClassId), schemas);
 }
 
+/** A Structure's default value: a record keyed by `structFieldKey` (field ids in the editor, names in the game). */
 export function structInstanceDefault(
   fields: readonly StructField[],
   schemas?: TypeSchemas,
@@ -111,7 +112,7 @@ export function structInstanceDefaultWithSchema(
     if (!field.name) continue;
     const entry = defaultValueForStructField(field, schemas, visiting);
     schema.push(entry.snapshot);
-    Object.defineProperty(result, field.name, {
+    Object.defineProperty(result, structFieldKey(field), {
       value: entry.value,
       enumerable: true,
       writable: true,
@@ -160,9 +161,10 @@ export function hydrateStructInstance(
   const result: Record<string, unknown> = {};
   for (const field of fields) {
     if (!field.name) continue;
-    result[field.name] = Object.prototype.hasOwnProperty.call(authored, field.name)
-      ? hydrateValue(pinTypeForVariable(field), authored[field.name], schemas)
-      : defaults[field.name];
+    const key = structFieldKey(field);
+    result[key] = Object.prototype.hasOwnProperty.call(authored, key)
+      ? hydrateValue(pinTypeForVariable(field), authored[key], schemas)
+      : defaults[key];
   }
   return result;
 }

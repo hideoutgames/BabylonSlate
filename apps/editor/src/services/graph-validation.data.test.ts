@@ -141,7 +141,7 @@ describe("Data graph integration", () => {
       visual: { name: "Visual", fields: [{ id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" }] },
       weapon: { name: "Weapon", fields: [{ id: "visual", name: "Visual", typeId: "struct", typeClassId: "visual" }] },
     };
-    const graph = { nodes: [node("create", "editorData.addEntry", { definitionGuid: "weapon", "default:values": { Visual: { Mesh: "mesh" } } })], edges: [] };
+    const graph = { nodes: [node("create", "editorData.addEntry", { definitionGuid: "weapon", "default:values": { visual: { mesh: "mesh" } } })], edges: [] };
     const hydrated = hydrateSerializedGraphForEditor(graph, undefined, { structs, dataDefinitions: structs });
     expect(hydrated.nodes[0]?.data.dataSchema).toEqual([
       { id: "visual", name: "Visual", typeId: "struct", typeClassId: "visual", fields: [
@@ -150,13 +150,13 @@ describe("Data graph integration", () => {
     ]);
     const renamed = { ...structs, weapon: { name: "Weapon", fields: [{ id: "visual", name: "Appearance", typeId: "struct", typeClassId: "visual" }] } };
     const updated = hydrateSerializedGraphForEditor(hydrated, undefined, { structs: renamed, dataDefinitions: renamed });
-    expect(updated.nodes[0]?.data["default:values"]).toEqual({ Appearance: { Mesh: "mesh" } });
+    expect(updated.nodes[0]?.data["default:values"]).toEqual({ visual: { mesh: "mesh" } });
     expect(updated.nodes[0]?.data.dataSchema).toEqual([
       { id: "visual", name: "Appearance", typeId: "struct", typeClassId: "visual", fields: [
         { id: "mesh", name: "Mesh", typeId: "asset", typeClassId: "Model" },
       ] },
     ]);
-    expect(hydrated.nodes[0]?.data["default:values"]).toEqual({ Visual: { Mesh: "mesh" } });
+    expect(hydrated.nodes[0]?.data["default:values"]).toEqual({ visual: { mesh: "mesh" } });
     const read = { nodes: [node("read", "data.readEntry", { definitionGuid: "weapon" })], edges: [] };
     expect(hydrateSerializedGraphForEditor(read, undefined, { structs, dataDefinitions: structs }).nodes[0]?.data.dataSchema).toEqual([
       { id: "visual", name: "Visual", typeId: "struct", typeClassId: "visual" },
@@ -165,7 +165,7 @@ describe("Data graph integration", () => {
   it("checks inherited typed additions against the parent and tree default and requires Override for dynamic parents", () => {
     const graph: SerializedGraph = { nodes: [node("add", "editorData.addEntry", {
       definitionGuid: "weapon", definitionMode: "inherit", "default:tree": "tree", "default:parentPath": "",
-      "default:values": { Damage: 15 },
+      "default:values": { damage: 15 },
     })], edges: [] };
     const catalog: DataGraphAssetEntry[] = [{ guid: "tree", name: "Items", type: "DataTree", defaultDefinitionGuid: "weapon", entries: [
       { id: "armor", path: "Armor", parentPath: "", effectiveDefinitionGuid: "armor" },

@@ -1,5 +1,5 @@
 import { isClassAssetType } from "@haptic/core";
-import { enumMemberId } from "@haptic/scripting";
+import { enumMemberId, structFieldKey } from "@haptic/scripting";
 import { useCallback, useMemo, type RefObject } from "react";
 import type { AssetDocumentKind, ProjectDocument } from "@haptic/core";
 import { documentId, removeAlwaysPackageFolders, isAssetDocumentKind } from "@haptic/core";
@@ -23,20 +23,26 @@ import type { DocumentService } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
-import { enumMemberValueRewriter, typedValueHolderGuids } from "../services/member-reference-scan";
-import type { DocumentActions, EnumMemberValuesRewrite } from "./document-context-types";
+import { typeMemberValueRewriter, typedValueHolderGuids } from "../services/member-reference-scan";
+import type { DocumentActions, TypeMemberValuesRewrite } from "./document-context-types";
 
-/** Thrown from `beforeWrite` when the Enum is the only asset an Enum member rewrite would write. */
+/** Thrown from `beforeWrite` when the Enum or Structure is the only asset a member rewrite would write. */
 const NOTHING_TO_REWRITE = Symbol("nothing to rewrite");
 
-/** The Enum payload without `request`'s member (by id); null when it does not hold the member. */
-function changedEnumPayload(content: unknown, request: EnumMemberValuesRewrite): Record<string, unknown> | null {
-  if (!content || typeof content !== "object" || !Array.isArray((content as { members?: unknown }).members)) return null;
-  const payload = content as Record<string, unknown> & { members: unknown[] };
-  const removed = (member: unknown) => !!member && typeof member === "object" && typeof (member as { name?: unknown }).name === "string" &&
-    enumMemberId(member as { id?: string; name: string }) === request.memberId;
-  if (!payload.members.some(removed)) return null;
-  return { ...payload, members: payload.members.filter((member) => !removed(member)) };
+/** The Enum or Structure payload without `request`'s member or field (by id); null when it does not hold it. */
+function changedTypePayload(content: unknown, request: TypeMemberValuesRewrite): Record<string, unknown> | null {
+  const list = request.change.kind === "removeEnumMember" ? "members" : "fields";
+  if (!content || typeof content !== "object" || !Array.isArray((content as Record<string, unknown>)[list])) return null;
+  const payload = content as Record<string, unknown>;
+  const rows = payload[list] as unknown[];
+  const change = request.change;
+  const removed = (row: unknown) => {
+    if (!row || typeof row !== "object" || typeof (row as { name?: unknown }).name !== "string") return false;
+    const named = row as { id?: string; name: string };
+    return change.kind === "removeEnumMember" ? enumMemberId(named) === change.memberId : structFieldKey(named) === change.fieldId;
+  };
+  if (!rows.some(removed)) return null;
+  return { ...payload, [list]: rows.filter((row) => !removed(row)) };
 }
 
 export interface AssetFileOperationDeps {
@@ -216,16 +222,17 @@ export function useAssetFileOperations({
     }
   }, [bump, collectGraphTypeSchemas, documentService, projectService, retireRewrittenHistory, saveProjectNow, setProjectDocument, projectDocumentRef, sourceControlRef]);
 
-  const rewriteEnumMemberValues = useCallback((request: EnumMemberValuesRewrite) => enqueueProjectWrite(async () => {
+  const rewriteTypeMemberValues = useCallback((request: TypeMemberValuesRewrite) => enqueueProjectWrite(async () => {
     cancelDebouncedSave();
     try {
       const registry = projectService.registry;
       if (!registry) return { assets: 0, keptMapKeys: 0 };
-      const target = { kind: "enumMember" as const, enumGuid: request.enumGuid, memberId: request.memberId };
-      const replacement = request.change.replacement;
+      const change = request.change;
       const loaded = () => documentService.getOpenDocumentsOrdered().filter((doc) =>
-        doc.content && isAssetDocumentKind(doc.ref.kind) && doc.ref.kind !== "trace" && doc.id !== request.enumDocumentId);
-      const rewriter = enumMemberValueRewriter(target, replacement, registry, loaded());
+        doc.content && isAssetDocumentKind(doc.ref.kind) && doc.ref.kind !== "trace" && doc.id !== request.typeDocumentId);
+      const rewriter = typeMemberValueRewriter(change.kind === "removeEnumMember"
+        ? { target: { kind: "enumMember", enumGuid: request.typeGuid, memberId: change.memberId }, replacement: change.replacement }
+        : { target: { kind: "structField", structGuid: request.typeGuid, fieldId: change.fieldId } }, registry, loaded());
       const openChanges = loaded().filter((doc) => rewriter(doc.content, doc.ref.path).content !== null);
       for (const { ref } of openChanges) {
         const asset = registry.getByPath(ref.path);
@@ -234,17 +241,17 @@ export function useAssetFileOperations({
         }
       }
       const openPaths = new Set(loaded().map((doc) => doc.ref.path));
-      const enumPath = registry.getByGuid(request.enumGuid)?.path;
-      const enumTab = documentService.getDocument(request.enumDocumentId);
+      const typePath = registry.getByGuid(request.typeGuid)?.path;
+      const typeTab = documentService.getDocument(request.typeDocumentId);
       let keptMapKeys = 0;
       let written: string[];
       try {
-        // As an asset rename: every asset that can hold a value of the Enum (`typedValueHolderGuids`), and the Enum
-        // itself, together or not at all.
+        // As an asset rename: every asset that can hold a value of the type (`typedValueHolderGuids`), and the Enum or
+        // Structure itself, together or not at all.
         written = await projectService.rewriteAssetDocuments(
-          [...typedValueHolderGuids(registry, request.enumGuid), ...openChanges.flatMap((doc) => registry.getByPath(doc.ref.path)?.header.guid ?? []), request.enumGuid],
+          [...typedValueHolderGuids(registry, request.typeGuid), ...openChanges.flatMap((doc) => registry.getByPath(doc.ref.path)?.header.guid ?? []), request.typeGuid],
           (content, asset) => {
-            if (asset.header.guid === request.enumGuid) return changedEnumPayload(content, request) as typeof content | null;
+            if (asset.header.guid === request.typeGuid) return changedTypePayload(content, request) as typeof content | null;
             const result = rewriter(content, asset.path);
             // An open tab's Map keys are counted from its current content below.
             if (!openPaths.has(asset.path)) keptMapKeys += result.keptMapKeys;
@@ -252,8 +259,8 @@ export function useAssetFileOperations({
           },
           {
             beforeWrite: (paths) => {
-              if (paths.every((path) => path === enumPath) && openChanges.length === 0) throw NOTHING_TO_REWRITE;
-              const locked = new Set([...paths, ...openChanges.map((doc) => doc.ref.path), ...(enumTab ? [enumTab.ref.path] : [])]);
+              if (paths.every((path) => path === typePath) && openChanges.length === 0) throw NOTHING_TO_REWRITE;
+              const locked = new Set([...paths, ...openChanges.map((doc) => doc.ref.path), ...(typeTab ? [typeTab.ref.path] : [])]);
               for (const path of locked) {
                 const error = sourceControlRef.current.refuseIfTheirs(path);
                 if (error) throw new Error(`${path}: ${error}`);
@@ -276,13 +283,13 @@ export function useAssetFileOperations({
         documentService.applyFileRewrite(open.id, result.content as NonNullable<typeof open.content>);
         rewritten.add(open.id);
       }
-      const enumOpen = documentService.getDocument(request.enumDocumentId);
-      const enumNext = changedEnumPayload(enumOpen?.content, request);
-      if (enumOpen && enumNext) documentService.applyFileRewrite(enumOpen.id, enumNext as NonNullable<typeof enumOpen.content>);
+      const typeOpen = documentService.getDocument(request.typeDocumentId);
+      const typeNext = changedTypePayload(typeOpen?.content, request);
+      if (typeOpen && typeNext) documentService.applyFileRewrite(typeOpen.id, typeNext as NonNullable<typeof typeOpen.content>);
       // Not undoable, as an asset rename: old edit commands must not bring the old values back.
       await retireRewrittenHistory(rewritten);
       bump();
-      const users = new Set([...written.filter((path) => path !== enumPath), ...openChanges.map((doc) => doc.ref.path)]);
+      const users = new Set([...written.filter((path) => path !== typePath), ...openChanges.map((doc) => doc.ref.path)]);
       return { assets: users.size, keptMapKeys };
     } finally {
       if (documentService.getDirtyDocuments().length || projectSaveState.current.isDirty(projectDocumentRef.current)) scheduleDebouncedSave();
@@ -480,20 +487,20 @@ export function useAssetFileOperations({
       | "renameAsset"
       | "replaceClassReferencesBeforeDelete"
       | "repairAfterAssetDelete"
-      | "rewriteEnumMemberValues"
+      | "rewriteTypeMemberValues"
     > => ({
       repathDocument,
       renameAsset,
       replaceClassReferencesBeforeDelete,
       repairAfterAssetDelete,
-      rewriteEnumMemberValues,
+      rewriteTypeMemberValues,
     }),
     [
       repathDocument,
       renameAsset,
       replaceClassReferencesBeforeDelete,
       repairAfterAssetDelete,
-      rewriteEnumMemberValues,
+      rewriteTypeMemberValues,
     ],
   );
 
