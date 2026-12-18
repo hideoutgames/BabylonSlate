@@ -94,6 +94,12 @@ export interface NodeApiFunction {
   strippedSource?: string;
   /** Written by hand (`node-api-handwritten.ts`) rather than compiled from a node; its `id` is no node's. */
   handWritten?: true;
+  /**
+   * Its node can end without running an exec output (a tween that is cancelled, `continueIf`), where a graph stops: its
+   * function then settles with `undefined`, and with `true` when the node ran one, so code awaiting it stops too
+   * (`CodeApiScope.waitCompleted`). A latent node with no data outputs only.
+   */
+  mayNotComplete?: true;
   /** For a hand-written function, the ids of the nodes whose work it does in code (none: code only). */
   graphNodes?: readonly string[];
   /** Arguments the compiler passes after the listed parameters (where the call is), never written by code. */
@@ -182,7 +188,8 @@ const API_NODES: readonly NodeDefinition[] = [
         ctx.hoist(COW_HELPERS);
         return `__cowShare(${expression})`;
       };
-      if (fields.length === 0) ctx.emit("return;");
+      // A node that can end without running an exec output (`NodeApiFunction.mayNotComplete`) says it ran one.
+      if (fields.length === 0) ctx.emit(ctx.node.properties.completed === true ? "return true;" : "return;");
       else if (fields.length === 1) ctx.emit(`return ${value(fields[0]!)};`);
       else ctx.emit(`return { ${fields.map((pin) => `${pin.name}: ${value(pin)}`).join(", ")} };`);
     },
@@ -281,16 +288,17 @@ function ruleExclusion(def: NodeDefinition, pins: readonly GraphPin[]): string |
 }
 
 /** What a node's code generation does besides emitting code: read properties, run outputs separately. */
-function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string>; runsOutputs: boolean } {
+function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string>; runsOutputs: boolean; continuesIf: boolean } {
   const reads = new Set<string>();
   let runsOutputs = false;
+  let continuesIf = false;
   const probe: CodegenContext = {
     graph: { id: "probe", kind: "function", nodes: [], edges: [] },
     node: { ...node, properties: recordingProperties(node.properties, reads) },
     indent: "  ",
     input: () => "undefined",
     reference: () => "undefined",
-    continueIf: () => undefined,
+    continueIf: () => { continuesIf = true; },
     branch: () => undefined,
     runOutputIf: () => { runsOutputs = true; },
     isWired: () => true,
@@ -307,7 +315,7 @@ function probeCodegen(def: NodeDefinition, node: GraphNode): { reads: Set<string
   } catch {
     // A node that cannot generate code for a probe still compiles below, or is excluded there.
   }
-  return { reads, runsOutputs };
+  return { reads, runsOutputs, continuesIf };
 }
 
 /** The pins a node's function has: all but those it leaves out (`nodeApiOmits`). */
@@ -316,8 +324,11 @@ function apiPins(def: NodeDefinition, pins: readonly GraphPin[]): GraphPin[] {
   return omits ? pins.filter((pin) => !omits.includes(pin.id)) : [...pins];
 }
 
-/** The graph of one node function: entry → node → a return on each exec output. */
-function functionGraph(def: NodeDefinition, properties: Record<string, unknown>, pins: GraphPin[]): LogicGraph {
+/**
+ * The graph of one node function: entry → node → a return on each exec output. With `completed`, each return says the
+ * node ran an output (`NodeApiFunction.mayNotComplete`).
+ */
+function functionGraph(def: NodeDefinition, properties: Record<string, unknown>, pins: GraphPin[], completed = false): LogicGraph {
   const node: GraphNode = { id: NODE_ID, typeId: def.id, position: { x: 0, y: 0 }, pins, properties };
   const inputs = pins.filter((pin) => pin.kind === "data" && pin.direction === "in");
   const outputs = apiPins(def, pins).filter((pin) => pin.kind === "data" && pin.direction === "out");
@@ -352,7 +363,7 @@ function functionGraph(def: NodeDefinition, properties: Record<string, unknown>,
         id: `out${index}`, name: pinFieldName(pin.name), kind: "data", direction: "in", type: pin.type,
       })),
     ],
-    properties: {},
+    properties: completed ? { completed: true } : {},
   });
   const execIn = pins.find((pin) => pin.kind === "exec" && pin.direction === "in");
   const execOuts = apiPins(def, pins).filter((pin) => pin.kind === "exec" && pin.direction === "out");
@@ -424,9 +435,10 @@ function compileNodeFunction(
   label: string,
   latent: { driver: string },
   tagRegistry?: TagRegistry,
+  completed = false,
 ): Compiled {
   const pins = def.pins(properties);
-  const graph = functionGraph(def, properties, pins);
+  const graph = functionGraph(def, properties, pins, completed);
   const compile = (stripDevelopmentOnly: boolean) =>
     compileGraph(graph, { assetGuid: "haptic-node-api", registry, className: label, exportName: "run", tagRegistry, stripDevelopmentOnly });
   const result = compile(false);
@@ -518,9 +530,15 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
       exclude(def, `Configured by node properties (${configuredBy.join(", ")}), which a call cannot set.`);
       continue;
     }
+    // A node that may not continue says when it did, which only a latent one with no data outputs can.
+    const mayNotComplete = probe.continuesIf && def.latent === true && !pins.some((pin) => pin.kind === "data" && pin.direction === "out");
+    if (probe.continuesIf && !mayNotComplete) {
+      exclude(def, "Can end without running an output, which only a waiting node with no outputs can say to code.");
+      continue;
+    }
     let compiled: Compiled;
     try {
-      compiled = compileNodeFunction(registry, def, {}, label, latent, options.tagRegistry);
+      compiled = compileNodeFunction(registry, def, {}, label, latent, options.tagRegistry, mayNotComplete);
     } catch (error) {
       exclude(def, `Does not compile on its own: ${error instanceof Error ? error.message : String(error)}`);
       continue;
@@ -529,7 +547,11 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
       exclude(def, "Only builds or reads an object from its inputs: use an object literal or property access.");
       continue;
     }
-    functions.push({ ...describe(def, apiPins(def, pins), namespace, name, compiled), ...(def.id.startsWith("tags.") ? { projectTags: true as const } : {}) });
+    functions.push({
+      ...describe(def, apiPins(def, pins), namespace, name, compiled),
+      ...(def.id.startsWith("tags.") ? { projectTags: true as const } : {}),
+      ...(mayNotComplete ? { mayNotComplete: true as const } : {}),
+    });
   }
   // Written by hand, so a session-wide build lists them after the nodes' functions.
   if (!options.only) functions.push(...NODE_API_HANDWRITTEN);

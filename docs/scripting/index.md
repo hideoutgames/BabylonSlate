@@ -140,7 +140,7 @@ Graphs are checked as you edit. Problems appear in **Compiler Results**, and eac
 2. Press Play. Play compiles the graphs the game uses: the scene it starts in, the Game Instance, the Game and Scene Subsystems, and every class they use, and checks the Behaviour Trees they use as the tree editor does. Other classes are not checked.
 3. If any of those graphs has errors, the **Compile Errors** dialog lists them, including errors in the Game Instance, a subsystem or a function library. Each row shows the message, then the error's code and where it is, such as `Hero › Print String` (the class and the node). Tap a row to open the class at the node, or choose **Play Anyway**. A Simulation does not start with compile errors: **Simulation Could Not Start** lists them the same way, without **Play Anyway**.
 
-Warnings never block Play. A loop that never ends stops Play and reports **Infinite loop detected**.
+Warnings never block Play. A loop that never ends, in a graph or a [Code](code.md) asset, stops Play and reports **Infinite loop detected** at its node or line ([Runaway loops](../debugging/index.md#runaway-loops)).
 
 Play also lists the warnings of every class it compiled in the **Compiler Results** of the document you played from, grouped by class. Tap one to see its details; double-tap it, or choose **Open** from its menu, to open that class at the node. Each open document keeps its results while you work in another, so you can go through them one by one; the next Play or Compile replaces them. A problem you fix in a class's graph, such as a required input you set, also leaves the results you played from; the problems that remain stay until the next Play.
 

@@ -177,6 +177,98 @@ describe("waiting node functions", () => {
   });
 });
 
+/** A graph Class whose Begin Play runs one Tween node (`args` as its pin values, the Target unwired) and logs "done" from Completed. */
+function tweenGraph(typeId: string, args: Record<string, unknown>): ScriptBundleEntry {
+  const registry = new NodeRegistry();
+  registry.registerAll(createDefaultNodeRegistry().list());
+  const tween = registry.get(typeId)!;
+  const properties = Object.fromEntries(Object.entries(args).map(([pin, value]) => [`default:${pin}`, value]));
+  const log = registry.get("debug.log")!;
+  const logProperties = { category: "Code", "default:message": "done" };
+  const nodes: GraphNode[] = [
+    { id: "begin", typeId: "flow.event.beginPlay", position: { x: 0, y: 0 }, pins: registry.get("flow.event.beginPlay")!.pins({}), properties: {} },
+    { id: "tween", typeId, position: { x: 0, y: 0 }, pins: tween.pins(properties), properties },
+    { id: "log", typeId: "debug.log", position: { x: 0, y: 0 }, pins: log.pins(logProperties), properties: logProperties },
+  ];
+  const edges: GraphEdge[] = [
+    { id: "e0", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "tween", targetPinId: "execIn" },
+    { id: "e1", sourceNodeId: "tween", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
+  ];
+  const result = compileGraph({ id: "tween", kind: "event", nodes, edges }, { assetGuid: "tween-graph", registry, className: "TweenGraph" });
+  return { assetGuid: "tween-graph", classId: "TweenGraph", className: "TweenGraph", parentClassId: "Actor", source: result.source, anchors: result.anchors,
+    entryPoints: result.entryPoints.map((point) => ({ name: point.name, event: point.event, isAsync: point.isAsync })) };
+}
+
+/** Whether a session's actor named Mover logged "done", and what it reported, the script's own label left out. */
+async function tweenOutcome(scripts: ScriptBundleEntry[], classId: string) {
+  const { runtime, logs, commands } = await session(scripts);
+  try {
+    runtime.spawnScriptedActor({ classId, variables: { name: "Mover" } });
+    await ticks(runtime, 12);
+    return {
+      done: logs().includes("done"),
+      reports: commands.flatMap((command) => command.type === "diagnostic" ? [`${command.code}: ${command.message}`]
+        : command.type === "log" && command.severity === "error" ? [`error: ${command.message}`] : [])
+        .map((text) => text.replace(/: [^:]*: Tween /, ": Tween ")),
+    };
+  } finally {
+    runtime.stop();
+  }
+}
+
+describe("tween functions and Tween nodes", () => {
+  it.each([
+    ["an empty Target: the null access report, and the tween never completes",
+      "tween.textFontSize", "Engine.Tween.tweenTextFontSize(null, 10, 20, 0.05)", { a: 10, b: 20, duration: 0.05 },
+      { done: false, reports: ["error: Tween Text Font Size (Target) tried to access null.", "runtime.log: Tween Text Font Size (Target) tried to access null."] }],
+    ["a Target it cannot tween (Self, a world Actor, for a Render Transform): reported once, and cancelled",
+      "tween.renderTransformRotation", "Engine.Tween.tweenRenderTransformRotation(undefined, 0, 90, 0.05)", { a: 0, b: 90, duration: 0.05 },
+      { done: false, reports: ["tween.unsupported_target: Tween cancelled: \"Mover\" is not a Scene Layer actor or one of its components."] }],
+    ["a Target it tweens (Self, for Actor Location): it completes",
+      "tween.actorPosition", "Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0.05)",
+      { a: { x: 0, y: 0, z: 0 }, b: { x: 1, y: 0, z: 0 }, duration: 0.05 }, { done: true, reports: [] }],
+  ])("end the same way in Code and in a graph with %s", async (_label, typeId, call, args, expected) => {
+    const { bundles, diagnostics } = await compile("TweenCode", `export default class TweenCode extends Actor {
+  override async beginPlay() {
+    await ${call};
+    this.log("done");
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    expect(await tweenOutcome(bundles, "TweenCode")).toEqual(expected);
+    expect(await tweenOutcome([tweenGraph(typeId, args)], "TweenGraph")).toEqual(expected);
+  });
+
+  it("stop the code awaiting a tween that a newer tween of the same value cancels, as its node never runs Completed", async () => {
+    const { bundles, diagnostics } = await compile("Retween", `export default class Retween extends Actor {
+  _started = false;
+  override async beginPlay() {
+    // Left to run, and cancelled by the next one at once: nothing is reported.
+    void Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0.05);
+    // Awaited, and cancelled by the one tick starts.
+    await Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, 0.05);
+    this.log("begin play went on");
+  }
+  override async tick(deltaSeconds: number) {
+    if (this._started) return;
+    this._started = true;
+    await Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }, 0.05);
+    this.log("tick's tween done", Engine.Transform.getActorLocation().x);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs, commands } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Retween" });
+      await ticks(runtime, 12);
+      expect(logs()).toEqual(["tick's tween done 3"]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
 describe("Math in Code", () => {
   it("keeps every JavaScript member and its behaviour for numbers, and adds the engine's", async () => {
     const { bundles, diagnostics } = await compile("Maths", `export default class Maths extends Actor {
@@ -680,5 +772,178 @@ describe("Tags functions", () => {
     expect(await run({ tagRegistry })).toEqual(["true Enemy.Boss false true"]);
     // Another project's table: no such tags.
     expect(await run({ tagRegistry: { tags: [], nextId: 1 } })).toEqual(["false  false false"]);
+  });
+});
+
+/** Each loop form's class body, run in `beginPlay` (`async` where it waits), and what it logs. */
+const LOOP_FORMS: ReadonlyArray<[label: string, body: string, expected: string]> = [
+  ["while with a braced body", "let i = 0, s = 0;\n    while (i < 5) { s += i; i++; }\n    this.log(s);", "10"],
+  ["while with one statement", "let i = 0, s = 0;\n    while (i < 5) s += i++;\n    this.log(s);", "10"],
+  ["while with an empty body", "let i = 0;\n    while (i++ < 5);\n    this.log(i);", "6"],
+  ["while whose body is on the next line", "let i = 0;\n    while (i < 3)\n      i++;\n    this.log(i);", "3"],
+  ["do while with a braced body and continue", "let i = 0, s = 0;\n    do { i++; if (i % 2) continue; s += i; } while (i < 6);\n    this.log(s);", "12"],
+  ["do while with one statement and no semicolon", "let i = 0, s = 0;\n    do s += i++; while (i < 5)\n    this.log(s);", "10"],
+  ["for with empty parts", "let i = 0, s = 0;\n    for (;;) { if (i >= 5) break; s += i++; }\n    this.log(s);", "10"],
+  ["for with its work in the update and an empty body", "let s = 0;\n    for (let k = 0; k < 5; s += k++);\n    this.log(s);", "10"],
+  ["for in", "let s = \"\";\n    for (const key in { a: 1, b: 2 }) s += key;\n    this.log(s);", "ab"],
+  ["for of", "let s = 0;\n    for (const v of [1, 2, 3]) s += v;\n    this.log(s);", "6"],
+  ["nested loops without braces", "let s = 0;\n    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) s++;\n    this.log(s);", "9"],
+  ["labels with continue and break", "const seen: string[] = [];\n    outer: for (let a = 0; a < 3; a++) {\n      for (let b = 0; b < 3; b++) { if (b === 1) continue outer; if (a === 2) break outer; seen.push(`${a}${b}`); }\n    }\n    this.log(seen.join(\",\"));", "00,10"],
+  ["a labelled block as the body", "let s = 0;\n    for (const v of [1, 2]) block: { if (v === 1) break block; s += v; }\n    this.log(s);", "2"],
+  ["a loop as an if's statement before else", "let i = 0;\n    if (i === 0) while (i < 3) i++; else i = -1;\n    this.log(i);", "3"],
+  ["a loop in an arrow function", "const sum = (n: number) => { let t = 0; while (n > 0) t += n--; return t; };\n    this.log(sum(4));", "10"],
+];
+
+describe("loops in Code", () => {
+  it.each(LOOP_FORMS)("run as written with the infinite-loop guard: %s", async (_label, body, expected) => {
+    const { bundles, diagnostics } = await compile("Looper", `export default class Looper extends Actor {\n  override beginPlay() {\n    ${body}\n  }\n}`);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Looper" });
+      expect(logs()).toEqual([expected]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("run in class fields, static blocks and for await", async () => {
+    const { bundles, diagnostics } = await compile("Places", `export default class Places extends Actor {
+  static counted = 0;
+  static { for (let k = 0; k < 4; k++) this.counted++; }
+  totals = [1, 2, 3].map((n) => { let t = 0; for (let k = 0; k < n; k++) t += 2; return t; });
+  override async beginPlay() {
+    this.log(Places.counted, this.totals.join(","));
+    let sum = 0;
+    for await (const v of [Promise.resolve(1), 2]) sum += v;
+    this.log(sum);
+  }
+}`);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles);
+    try {
+      runtime.spawnScriptedActor({ classId: "Places" });
+      await ticks(runtime, 4);
+      expect(logs()).toEqual(["4 2,4,6", "3"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  /** A session with the guard on at `loopCount`, as Play starts one with Infinite Loop Detection. */
+  async function guarded(scripts: ScriptBundleEntry[], loopCount: number) {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, infiniteLoopDetection: true, loopCount, onCommand: (command) => commands.push(command),
+      playSceneGuid: "code-scene", playScene: createDefaultScene(),
+    });
+    // Play keys each script by its asset's guid; its anchors keep the path the editor opens.
+    await runtime.loadScripts(scripts.map((script) => ({ ...script, assetGuid: `${script.classId}-guid` })));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    return {
+      runtime,
+      logs: () => commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []),
+      diagnostics: () => commands.flatMap((command) => command.type === "diagnostic"
+        ? [{ code: command.code, message: command.message, assetGuid: command.assetGuid, graphId: command.graphId, nodeId: command.nodeId, bodyLine: command.bodyLine, bodyColumn: command.bodyColumn }]
+        : []),
+    };
+  }
+
+  it("stop a runaway loop as graphs do: Infinite loop detected, at the Code asset's line and the loop's column", async () => {
+    const { bundles } = await compile("Spinner", `export default class Spinner extends Actor {
+  override tick(deltaSeconds: number) {
+    let n: number = 0;
+    while (n >= 0) { n += 1; }
+    this.log("after the loop");
+  }
+}`);
+    const { runtime, logs, diagnostics } = await guarded(bundles, 1000);
+    try {
+      runtime.spawnScriptedActor({ classId: "Spinner" });
+      expect(() => runtime.tick()).not.toThrow();
+      // The method stopped at the loop; the report names the asset, line 4 and the `while` at column 5.
+      expect(logs()).toEqual([]);
+      expect(diagnostics()).toEqual([{
+        code: "runtime.infinite_loop", message: "Infinite loop detected", assetGuid: "assets/Spinner.code.hasset",
+        graphId: "code:assets/Spinner.code.hasset", nodeId: "source", bodyLine: 4, bodyColumn: 5,
+      }]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("count every loop iteration of a tick against Loop Count, as graph loops do, from zero each tick", async () => {
+    const { bundles } = await compile("Counter", `export default class Counter extends Actor {
+  override tick(deltaSeconds: number) {
+    let n = 0;
+    for (let k = 0; k < 5; k++) n++;
+    this.log(n);
+  }
+}`);
+    // Five iterations a tick are within a Loop Count of 5, every tick.
+    const within = await guarded(bundles, 5);
+    try {
+      within.runtime.spawnScriptedActor({ classId: "Counter" });
+      for (let tick = 0; tick < 3; tick++) within.runtime.tick();
+      expect(within.logs()).toEqual(["5", "5", "5"]);
+      expect(within.diagnostics()).toEqual([]);
+    } finally {
+      within.runtime.stop();
+    }
+    // One more than Loop Count in one tick is a runaway loop.
+    const over = await guarded(bundles, 4);
+    try {
+      over.runtime.spawnScriptedActor({ classId: "Counter" });
+      over.runtime.tick();
+      expect(over.logs()).toEqual([]);
+      expect(over.diagnostics().map((entry) => [entry.code, entry.bodyLine])).toEqual([["runtime.infinite_loop", 4]]);
+    } finally {
+      over.runtime.stop();
+    }
+  });
+
+  it("count a loop that waits on each tick it runs in, its guard and the await on one line: an await into a later tick starts from that tick's count", async () => {
+    const { bundles } = await compile("Patient", `export default class Patient extends Actor {
+  override async beginPlay() {
+    let n = 0;
+    for (let k = 0; k < 8; k++) { n++; await Engine.Timers.delay(0.01); }
+    this.log(n);
+  }
+}`);
+    // Eight iterations in all, one or two a tick: never more than a Loop Count of 3 in one tick.
+    const { runtime, logs, diagnostics } = await guarded(bundles, 3);
+    try {
+      runtime.spawnScriptedActor({ classId: "Patient" });
+      await ticks(runtime, 12);
+      expect(logs()).toEqual(["8"]);
+      expect(diagnostics()).toEqual([]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("keep the authored column of a runtime error on a line whose loop carries the guard", async () => {
+    const { bundles } = await compile("Thrower", `export default class Thrower extends Actor {
+  override beginPlay(): void {
+    const items: any[] = [null];
+    for (const item of items) { const n: number = 1; item.boom(n); }
+  }
+}`);
+    const { runtime, diagnostics } = await guarded(bundles, 1000);
+    try {
+      runtime.spawnScriptedActor({ classId: "Thrower" });
+      // `boom` at column 59 as written, past the guard the module inserted and the `: number` the strip removed.
+      expect(diagnostics().map((entry) => [entry.code, entry.bodyLine, entry.bodyColumn])).toEqual([["runtime.uncaught", 4, 59]]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("carry no guard in a release export, as graphs compiled for one carry none", async () => {
+    const source = "export default class Plain extends Actor {\n  override beginPlay() { for (let k = 0; k < 2; k++) this.log(k); }\n}";
+    // The compiled text is the contract here: a release export's loops are exactly as written.
+    expect((await compileWith("Plain", "Actor", source, { stripDevelopmentOnly: true })).bundles[0]!.source.split("\n")[0]).toBe("export function __define(Actor) {");
+    expect((await compileWith("Plain", "Actor", source)).bundles[0]!.source).toContain("__hapticScope.loop();");
   });
 });

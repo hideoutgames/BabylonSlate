@@ -43,6 +43,7 @@ The command system is always present; only the debugger UI and debug-tier comman
 
 - Editor-only, per-tick iteration cap (Project Settings, default on, `DEFAULT_INFINITE_LOOP_COUNT = 1_000_000`). Play reads live settings; the count is never baked into generated JS.
 - `instrumentJsLoops` rewrites `while` / `for` / `do` bodies with a check carrying asset/graph/node identity; it must not rewrite strings, comments, templates, regexes or property names.
+- Code assets carry the same check, `__hapticScope.loop()` first in every loop body, on the same per-tick counter ([scripting.md](scripting.md#code-assets), Infinite-loop guard).
 - `runtime.infinite_loop` is session-fatal in overlay Play and Preview Build; ordinary `runtime.uncaught` is not. There is no time-based worker watchdog.
 
 ## Runtime error locations

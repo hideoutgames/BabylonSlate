@@ -28,4 +28,5 @@ Scales an actor from scale A to scale B over Duration seconds.
 
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
 - A new tween on the same property cancels the running one, which then never runs **Completed**.
+- An object this tween cannot change, such as one of another kind, cancels it too, with a warning in the **Output Log** naming the object.
 - Latent: the node finishes later without pausing the rest of the game.
