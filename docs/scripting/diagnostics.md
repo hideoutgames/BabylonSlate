@@ -101,6 +101,7 @@
 | `object.create_invalid_class` | **Create Object** names a Class that is not a plain Object Class. Choose a Class whose parent is Object. |
 | `saveGame.missing_field` | A Save Game node names a field the default Save Game no longer has. Choose another field, or delete the node. |
 | `assetRegistry.missing_path` | An Asset Registry node names a folder or asset that does not exist. Choose an existing one. |
+| `enum.missing_member` | A stored value names a member its Enum no longer has, so the first member is used. Choose another member. |
 
 ## Subsystems and editor utilities
 
@@ -138,6 +139,7 @@
 | `data.asset-type` | A field holds an asset of another type than it takes. Choose an asset of its type. |
 | `data.missing-asset` | A field names an asset that no longer exists. Choose another asset. |
 | `data.missing-enum` | A field's Enum no longer exists. Choose an existing Enum. |
+| `data.missing-enum-member` | A value names a member its Enum no longer has, so the first member is used. Choose another member. |
 | `data.missing-structure` | A field's Data Definition or engine type no longer exists. Choose an existing one. |
 | `data.unsupported-type` | A field has a type data assets cannot hold. Choose another type. |
 | `data.duplicate-key` | Two entries of a Map share a key. Change one of the keys. |
