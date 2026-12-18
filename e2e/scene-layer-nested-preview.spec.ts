@@ -152,6 +152,16 @@ test("a Scene Layer draws its Switcher's entry and its list's items as Play star
   await waitForSceneViewportReady(page);
   // The double-click's taps selected the list.
   await expect(workspace.getByTestId("tree-row-actor:list")).toHaveAttribute("aria-selected", "true");
+  // At a person's pace, with the selected list's 2D box drawn under the pointer, two clicks still open the Class: a
+  // click released in place inside the box selects what is under it.
+  await page.mouse.click(canvas.x + itemAt.x * canvas.width, canvas.y + itemAt.y * canvas.height);
+  await page.waitForTimeout(150);
+  await page.mouse.click(canvas.x + itemAt.x * canvas.width, canvas.y + itemAt.y * canvas.height);
+  await expect(graphTabs.filter({ hasText: "Item" })).toHaveCount(1);
+  await graphTabs.filter({ hasText: "Item" }).getByRole("button", { name: /^Close/ }).click();
+  await expect(graphTabs).toHaveCount(0);
+  await layerTab(page).click();
+  await waitForSceneViewportReady(page);
   await workspace.getByTestId("tree-row-actor:switcher").click();
 
   // Back on the Play-start entry, an unsaved edit of its Class in its own tab reaches the layer.

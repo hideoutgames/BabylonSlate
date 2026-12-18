@@ -676,6 +676,8 @@ export interface OverlayTransformBox {
   attachTo: (mesh: AbstractMesh | null, visuals?: AbstractMesh[], gestures?: OverlayBoxGestures) => void;
   attachedMesh: () => AbstractMesh | null;
   isDragging: () => boolean;
+  /** Whether a press on this picked part is a tap when released in place: the interior, which only moves the box. */
+  tapsThrough: (mesh: AbstractMesh | null | undefined) => boolean;
   setSnap: (snap: OverlayBoxSnap) => void;
   /** Linked Scale keeps the box's proportions (`OverlayBoxDragStart.linked`); read when a drag starts. */
   setLinkedScale: (linked: boolean) => void;
@@ -798,6 +800,18 @@ export function createOverlayTransformBox(
     knob.scaling.set(handleSize, handleSize, handleSize);
   };
 
+  /**
+   * World matrices of the pickable parts, now: a pick reads them, and Babylon keeps a matrix for the rest of the render
+   * it was computed in, so without this a press before the next frame would hit the box where it was drawn last.
+   */
+  const settlePickableParts = () => {
+    root.computeWorldMatrix(true);
+    boxScale.computeWorldMatrix(true);
+    interior.computeWorldMatrix(true);
+    knob.computeWorldMatrix(true);
+    for (const handle of handles.values()) handle.computeWorldMatrix(true);
+  };
+
   // Attach and drag always take the full path; the per-frame pass passes
   // `skipIfUnchanged` and returns early while nothing layout reads has moved.
   const layout = (skipIfUnchanged = false) => {
@@ -836,6 +850,7 @@ export function createOverlayTransformBox(
       root.rotationQuaternion ??= new Quaternion();
       root.rotationQuaternion.set(0, 0, 0, 1);
       placeBox(Math.max(rect.width, minOutline), Math.max(rect.height, minOutline), handleSize);
+      settlePickableParts();
       recordLayoutInputs(laidOutInputs, attached, sources, handleSize);
       laidOut = true;
       return;
@@ -874,6 +889,7 @@ export function createOverlayTransformBox(
       scratchWorld,
     ).length();
     placeBox(Math.max(worldWidth, minOutline), Math.max(worldHeight, minOutline), handleSize);
+    settlePickableParts();
     // Recorded after the bounds refresh, which may have corrected stale bounds.
     recordLayoutInputs(laidOutInputs, attached, sources, handleSize);
     laidOut = true;
@@ -965,6 +981,7 @@ export function createOverlayTransformBox(
     },
     attachedMesh: () => attached,
     isDragging: () => dragging,
+    tapsThrough: (mesh) => mesh === interior,
     setSnap: (next) => {
       snap = next.enabled ? next : undefined;
     },

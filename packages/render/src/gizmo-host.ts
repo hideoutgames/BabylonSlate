@@ -96,6 +96,15 @@ export interface GizmoHost {
     canvas?: PointerCanvasSize,
   ) => boolean;
   /**
+   * True when the gizmo part under the canvas point takes a press only to drag: the 2D transform box's interior. A
+   * press there released in place is the viewport's tap (`ViewportGestureOptions.tapsThrough`).
+   */
+  tapsThrough: (
+    canvasX: number,
+    canvasY: number,
+    canvas?: PointerCanvasSize,
+  ) => boolean;
+  /**
    * Drive PointerDragBehavior from a canvas that is not the Engine input
    * element (Scene registerView blit or Prefab RTT blit).
    */
@@ -766,6 +775,12 @@ export function createGizmoHost(
       const mapped = mapCanvasPointer(scene, canvasX, canvasY, canvasSize);
       const pick = layer.utilityLayerScene.pick(mapped.x, mapped.y);
       return pick?.hit === true;
+    },
+    tapsThrough: (canvasX, canvasY, canvasSize) => {
+      if (!overlayBox) return false;
+      const mapped = mapCanvasPointer(scene, canvasX, canvasY, canvasSize);
+      const pick = layer.utilityLayerScene.pick(mapped.x, mapped.y);
+      return pick?.hit === true && overlayBox.tapsThrough(pick.pickedMesh);
     },
     forwardPointer: (type, canvasX, canvasY, canvasSize) => {
       const mapped = mapCanvasPointer(scene, canvasX, canvasY, canvasSize);

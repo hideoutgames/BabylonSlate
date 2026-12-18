@@ -27,6 +27,12 @@ export interface ViewportGestureOptions {
    */
   blockLook?: (canvasX: number, canvasY: number) => boolean;
   /**
+   * With `onPointer`: when true at a pointer-down `blockLook` blocks (the 2D transform box's interior), the press is
+   * held from the gizmo until it moves past the tap tolerance. Released in place it is a tap; moved, the gizmo gets
+   * its down at the press point and the drag goes on from there.
+   */
+  tapsThrough?: (canvasX: number, canvasY: number) => boolean;
+  /**
    * When false, editor look / zoom / pan are ignored (Game Camera preview
    * has stolen `activeCamera`). Tap and marquee still run.
    */
@@ -126,6 +132,8 @@ export function attachViewportGestures(
    * started it, and a drag left running blocks every later one-finger pan.
    */
   let forwarded: { id: number; point: PointerSample } | null = null;
+  /** A tap-through press not yet given to `onPointer`: it gets its down when it moves past the tap tolerance. */
+  let heldDown: { id: number; point: PointerSample } | null = null;
 
   const acquireLease = () => {
     if (!releaseLease && options.scheduler) {
@@ -211,6 +219,7 @@ export function attachViewportGestures(
   const dropStalePointers = () => {
     for (const [pointerId, point] of pointers) forwardUp(pointerId, point);
     pointers.clear();
+    heldDown = null;
     lastMid = null;
     lastSpread = 0;
     pinchOrigin = null;
@@ -241,12 +250,18 @@ export function attachViewportGestures(
         event.metaKey === true ||
         event.shiftKey === true;
       dragSelectGesture = options.dragSelectActive?.() === true;
-      skipTap =
+      const blocked =
         !dragSelectGesture && options.blockLook?.(point.x, point.y) === true;
-      skipLook = dragSelectGesture || skipTap;
+      const tapsThrough = blocked && !!options.onPointer && options.tapsThrough?.(point.x, point.y) === true;
+      skipTap = blocked && !tapsThrough;
+      skipLook = dragSelectGesture || blocked;
       marqueeArmed = dragSelectGesture;
-      if (options.onPointer) forwarded = { id: event.pointerId, point };
-      options.onPointer?.("down", point.x, point.y, event.pointerId);
+      if (tapsThrough) {
+        heldDown = { id: event.pointerId, point };
+      } else {
+        if (options.onPointer) forwarded = { id: event.pointerId, point };
+        options.onPointer?.("down", point.x, point.y, event.pointerId);
+      }
       clearMarqueeTimer();
       if (!dragSelectGesture && controller.mode === "2d" && !skipLook) {
         marqueeTimer = setTimeout(() => {
@@ -257,6 +272,8 @@ export function attachViewportGestures(
       const samples = [...pointers.values()];
       recapturePinch(samples);
       lastPoint = null;
+      // A held tap-through press never reaches the gizmo once it is a pinch.
+      heldDown = null;
       // A second finger makes this a pinch/pan: drop Drag Select and any armed
       // or pending 2D hold marquee so the remaining finger cannot draw one.
       clearMarqueeTimer();
@@ -274,8 +291,6 @@ export function attachViewportGestures(
 
     if (samples.length === 1) {
       const point = samples[0]!;
-      if (forwarded?.id === event.pointerId) forwarded.point = point;
-      options.onPointer?.("move", point.x, point.y, event.pointerId);
       if (
         downPoint &&
         Math.hypot(point.x - downPoint.x, point.y - downPoint.y) >
@@ -283,6 +298,15 @@ export function attachViewportGestures(
       ) {
         moved = true;
       }
+      if (heldDown?.id === event.pointerId) {
+        if (!moved) return;
+        // Past the tolerance the press is the gizmo's drag, from where it was pressed.
+        forwarded = heldDown;
+        heldDown = null;
+        options.onPointer?.("down", forwarded.point.x, forwarded.point.y, event.pointerId);
+      }
+      if (forwarded?.id === event.pointerId) forwarded.point = point;
+      options.onPointer?.("move", point.x, point.y, event.pointerId);
       if (moved && (dragSelectGesture || marqueeArmed) && downPoint) {
         options.onMarqueeMove?.(canvasRect(downPoint, point));
         lastPoint = point;
@@ -349,6 +373,7 @@ export function attachViewportGestures(
   const endPointer = (event: PointerEvent, cancelled = false) => endPointerId(event.pointerId, cancelled);
   const endPointerId = (pointerId: number, cancelled: boolean) => {
     const point = pointers.get(pointerId);
+    if (heldDown?.id === pointerId) heldDown = null;
     pointers.delete(pointerId);
     forwardUp(pointerId, point);
     if (pointers.size === 1) {
