@@ -262,13 +262,13 @@ describe("Inspector custom event details", () => {
       nodes?: Array<{ data: { pins?: Array<{ name: string }> } }>;
     };
     expect(next.members?.[0]?.pins).toEqual([
-      { name: "NewOutput", typeId: "float", direction: "out" },
+      { id: expect.stringMatching(/^p_/), name: "NewOutput", typeId: "float", direction: "out" },
     ]);
     expect(next.nodes?.[0]?.data.pins).toEqual([
-      { name: "NewOutput", typeId: "float", direction: "out" },
+      { id: expect.stringMatching(/^p_/), name: "NewOutput", typeId: "float", direction: "out" },
     ]);
     expect(next.nodes?.[1]?.data.pins).toEqual([
-      { name: "NewOutput", typeId: "float", direction: "out" },
+      { id: expect.stringMatching(/^p_/), name: "NewOutput", typeId: "float", direction: "out" },
     ]);
   });
 });

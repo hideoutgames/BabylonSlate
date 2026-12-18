@@ -399,6 +399,12 @@ export interface DelegateSignatureType {
 
 /** Lightweight Class panel rows stored on the graph until class documents exist. */
 export interface GraphClassMemberPin {
+  /**
+   * The row's id, which its pins on Call, event, dispatcher and function Input / Output nodes take, so wires and typed
+   * values (`default:<id>`) survive a rename. Exec rows are `exec` / `then`. A row without one (an engine-owned
+   * signature, which the engine never renames) uses its name.
+   */
+  id?: string;
   container?: "single" | "array" | "map";
   name: string;
   typeId: string;

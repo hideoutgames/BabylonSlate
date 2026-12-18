@@ -3,6 +3,7 @@ import type { GraphClassMember } from "@haptic/core";
 import { replaceClassAssetReferences } from "@haptic/assets";
 import { patchClassMember, removeClassMember } from "../lib/class-members";
 import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-validation";
+import { refreshScriptGraphNodes } from "./refresh-graph-nodes";
 import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
 import {
   beginPlay, callEvent, callFn, callParent, chain, customEvent, dispatcherNode, errors, exec, fnGraph, fnMember, FLOAT,
@@ -240,5 +241,91 @@ describe("Class member references by id", () => {
     const watcher = after.find((entry) => entry.classId === "Watcher")!.source;
     expect(watcher).toContain('"HP"');
     expect(watcher).not.toContain('"Health"');
+  });
+});
+
+/** Signature rows have ids: their pins on every Call take them, so a rename keeps wires and typed values. */
+describe("Class signature pins by id", () => {
+  const AMOUNT = { id: "pin-amount", name: "Amount", typeId: "float", direction: "in" as const };
+  const VALUE = { id: "pin-value", name: "Value", typeId: "float", direction: "out" as const };
+  const ADD = fnMember("fn-add", "Add", [AMOUNT]);
+  const COMPUTE = fnMember("fn-compute", "Compute", [VALUE]);
+  const SCORED: GraphClassMember = { id: "disp-scored", kind: "dispatcher", name: "On Scored", pins: [{ id: "pin-points", name: "Points", typeId: "float", direction: "in" }] };
+
+  /** Base: Add(Amount) logs it; Compute() returns Value 7; its first Tick binds its own On Scored and fires it with 3. */
+  function base(): ClassDoc {
+    const add = fnGraph(ADD);
+    const addSay = say("add-say", "add", [["v", FLOAT]]);
+    add.nodes.push(addSay);
+    add.edges.push(exec(add.input, addSay), exec(addSay, add.output), link(add.input, "Amount", addSay, sayIn("v")));
+    const compute = fnGraph(COMPUTE, [], [], true);
+    compute.output.data["default:pin-value"] = 7;
+    const begin = node("b-tick", "flow.event.tick"), once = node("b-once", "flow.doOnce", {});
+    const handler = customEvent("b-scored", "Scored", [{ ...SCORED.pins![0]!, direction: "out" }]);
+    const heard = say("b-heard", "scored", [["v", FLOAT]]);
+    const bind = dispatcherNode("b-bind", SCORED, "bind", "Base");
+    const fire = dispatcherNode("b-fire", SCORED, "call", "Base", { "default:pin-points": 3 });
+    return { name: "Base", parent: "Actor", graph: {
+      nodes: [begin, once, bind, fire, handler, heard],
+      edges: [...chain(begin, once, bind, fire), link(handler, "Output Delegate", bind, "Event"), ...chain(handler, heard), link(handler, "Points", heard, sayIn("v"))],
+      members: [ADD, COMPUTE, SCORED, { id: "b-scored", kind: "event", name: "Scored", pins: [{ ...SCORED.pins![0]!, direction: "out" }] }],
+      functionGraphs: { [ADD.id]: { nodes: add.nodes, edges: add.edges }, [COMPUTE.id]: { nodes: compute.nodes, edges: compute.edges } },
+    } };
+  }
+
+  /** Child : Base calls Add with 5 typed in, then Compute, wired to a log, then logs "done". */
+  function child(): ClassDoc {
+    const begin = beginPlay("c-begin");
+    const add = callFn("c-add", ADD, "Base", { "default:pin-amount": 5 });
+    const compute = callFn("c-compute", COMPUTE, "Base");
+    const show = say("c-show", "computed", [["v", FLOAT]]);
+    const done = say("c-done", "done");
+    return { name: "Child", parent: "Base", graph: {
+      nodes: [begin, add, compute, show, done],
+      edges: [...chain(begin, add, compute, show, done), link(compute, "Value", show, sayIn("v"))],
+    } };
+  }
+
+  const patched = (patch: (graph: ClassDoc["graph"]) => ClassDoc["graph"]): ClassDoc[] => {
+    const b = base();
+    return [{ ...b, graph: patch(b.graph) }, child()];
+  };
+  const renamePin = (memberId: string, pinId: string, name: string) => (graph: ClassDoc["graph"]) => {
+    const member = graph.members!.find((entry) => entry.id === memberId)!;
+    return patchClassMember(graph, memberId, { pins: member.pins!.map((row) => row.id === pinId ? { ...row, name } : row) }, "Base");
+  };
+
+  it("baseline", async () => {
+    expect(await runLogs([base(), child()], ["Child"], 2)).toEqual(["add=[5]", "computed=[7]", "done", "scored=[3]"]);
+  });
+
+  it("rename a parent function's input and output: the child's typed value and wire stay", async () => {
+    const docs = patched((graph) => renamePin(COMPUTE.id, VALUE.id, "Result")(renamePin(ADD.id, AMOUNT.id, "Points")(graph)));
+    expect(errors(validateDoc(docs[1]!, docs))).toEqual([]);
+    expect(await runLogs(docs, ["Child"], 2)).toEqual(["add=[5]", "computed=[7]", "done", "scored=[3]"]);
+  });
+
+  it("Refresh Node on a Call whose input was renamed keeps the typed value", () => {
+    const docs = patched(renamePin(ADD.id, AMOUNT.id, "Points"));
+    const options = { classId: "Child", otherClassGraphs: Object.fromEntries(docs.map((doc) => [doc.name, doc.graph])), parentOf: parentLookup(docs) };
+    const shown = hydrateSerializedGraphForEditor(docs[1]!.graph, defaultNodeRegistry(), options);
+    const refreshed = refreshScriptGraphNodes(shown, ["c-add"], defaultNodeRegistry(), options) ?? shown;
+    const call = refreshed.nodes.find((entry) => entry.id === "c-add")!;
+    expect(call.data["default:pin-amount"]).toBe(5);
+    expect((call.data.__pins as Array<{ id: string; name: string }>).filter((pin) => pin.id === "pin-amount").map((pin) => pin.name)).toEqual(["Points"]);
+  });
+
+  it("turn Pure on for a parent function: the child's exec chain is rewired, not cut", async () => {
+    const docs = patched((graph) => patchClassMember(graph, COMPUTE.id, { pure: true }, "Base"));
+    expect(errors(validateDoc(docs[1]!, docs))).toEqual([]);
+    expect(await runLogs(docs, ["Child"], 2)).toEqual(["add=[5]", "computed=[7]", "done", "scored=[3]"]);
+  });
+
+  it("rename a dispatcher input: a bound custom event keeps its wire", async () => {
+    const docs = patched(renamePin(SCORED.id, "pin-points", "Score"));
+    const handler = docs[0]!.graph.nodes.find((entry) => entry.id === "b-scored")!;
+    expect(handler.data.pins).toEqual([{ id: "pin-points", name: "Score", typeId: "float", direction: "out" }]);
+    expect(docs[0]!.graph.edges.some((edge) => edge.source === "b-scored" && edge.sourceHandle === "pin-points")).toBe(true);
+    expect(await runLogs(docs, ["Child"], 2)).toEqual(["add=[5]", "computed=[7]", "done", "scored=[3]"]);
   });
 });

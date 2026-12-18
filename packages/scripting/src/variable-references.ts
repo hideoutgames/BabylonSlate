@@ -8,7 +8,9 @@ export const FUNCTION_INPUT_NODE_TYPE = "flow.function.input";
 export function isByReferenceFunctionInput(node: GraphNode, pin: GraphPin): boolean {
   if (node.typeId !== FUNCTION_INPUT_NODE_TYPE || pin.direction !== "out" || pin.kind !== "data") return false;
   const rows = Array.isArray(node.properties.pins) ? node.properties.pins as Array<Record<string, unknown>> : [];
-  return rows.some((row) => row?.direction === "in" && row.name === pin.id && row.byReference === true);
+  // The pin's id is its row's id (its name for a row without one).
+  return rows.some((row) => row?.direction === "in" && (typeof row.id === "string" && row.id ? row.id : row.name) === pin.id &&
+    row.byReference === true);
 }
 
 /** Where a Call node puts the references for its Pass-By-Reference arguments, beside their values. */
