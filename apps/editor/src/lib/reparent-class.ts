@@ -19,27 +19,44 @@ export type ParentOf = (id: string) => string | null | undefined;
  * The engine base that sets what kind of object a Class makes: the engine base nearest the root of its
  * ancestry under Object (Actor, Game Instance, Game Subsystem, Scene Subsystem, Function Library, a
  * Behaviour Tree node base, …). An Editor Function Library is its own kind, never a runtime Function Library.
- * A Class with no engine base under Object is an Object.
+ * A Class with no engine base under Object is an Object. Null when the ancestry does not reach Object (a parent
+ * asset that is missing or not loaded): the kind is unknown, never guessed.
  */
-export function classKindBase(classId: string, parentOf: ParentOf): string {
+export function classKindBase(classId: string, parentOf: ParentOf): string | null {
   const rootFirst = walkAncestry(classId, parentOf).reverse();
+  if (rootFirst[0] !== "Object") return null;
   if (rootFirst.includes("EditorFunctionLibrary")) return "EditorFunctionLibrary";
   const engineBases: readonly string[] = ENGINE_BASE_CLASSES;
   return rootFirst.find((id) => id !== "Object" && engineBases.includes(id)) ?? "Object";
 }
 
+/** The first parent up `classId`'s ancestry that cannot be found. */
+function missingAncestor(classId: string, parentOf: ParentOf): string {
+  return walkAncestry(classId, parentOf).at(-1)!;
+}
+
 /**
  * Why `newParentId` cannot become `classId`'s parent, or null when it can. Reparenting keeps the Class's kind
  * ({@link classKindBase}): a Game Instance stays under Game Instance, a subsystem under its subsystem base, an
- * Actor under Actor. The Inspector's Parent Class list (`reparentParentOptions`) and the reparent itself both use
- * this rule. This module stays free of the Content Browser barrel: the document provider on the boot path imports it.
+ * Actor under Actor. A parent of unknown kind is refused; a Class of unknown kind may take only an Actor parent,
+ * which is all the editor allowed before it knew kinds, so repairing a Class whose parent was deleted stays
+ * possible. The Inspector's Parent Class list (`reparentParentOptions`) and the reparent itself both use this rule.
+ * This module stays free of the Content Browser barrel: the document provider on the boot path imports it.
  */
 export function reparentRefusal(classId: string, newParentId: string, parentOf: ParentOf): string | null {
   if (newParentId === classId || walkAncestry(newParentId, parentOf).includes(classId)) {
     return `${classId} cannot be its own parent or the child of one of its subclasses.`;
   }
-  const kind = classKindBase(classId, parentOf);
   const targetKind = classKindBase(newParentId, parentOf);
+  if (targetKind === null) {
+    return `${newParentId}'s parent class ${missingAncestor(newParentId, parentOf)} cannot be found, so it cannot be a parent until that is fixed.`;
+  }
+  const kind = classKindBase(classId, parentOf);
+  if (kind === null) {
+    return targetKind === "Actor"
+      ? null
+      : `${classId}'s parent class ${missingAncestor(classId, parentOf)} cannot be found, so its kind is unknown and only an Actor parent is allowed.`;
+  }
   if (kind === targetKind) return null;
   const kindName = engineClassDisplayName(kind);
   const article = /^[AEIOU]/.test(kindName) ? "an" : "a";

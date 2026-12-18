@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tryReparentUserClass } from "./reparent-class";
+import { classKindBase, reparentRefusal, tryReparentUserClass } from "./reparent-class";
 import { reparentParentOptions } from "./reparent-class-options";
 import { classParentLookup } from "./class-asset-lookup";
 
@@ -115,6 +115,30 @@ describe("tryReparentUserClass", () => {
         "BaseGame",
       ]);
       expect(reparentParentOptions("Score", assets, parentOf).map((option) => option.id)).toEqual(["GameSubsystem"]);
+    });
+  });
+
+  describe("with a parent that cannot be found", () => {
+    // Orphan's parent asset is gone; Lost is a project Class under Orphan; Hero is an Actor Class.
+    const parents: Record<string, string> = { Orphan: "Missing", Lost: "Orphan", Hero: "Actor", MyGame: "GameInstance", Actor: "Object", GameInstance: "Object" };
+    const parentOf = (id: string) => parents[id] ?? null;
+
+    it("knows no kind for it rather than calling it an Object", () => {
+      expect(classKindBase("Orphan", parentOf)).toBeNull();
+      expect(classKindBase("Lost", parentOf)).toBeNull();
+      expect(classKindBase("Hero", parentOf)).toBe("Actor");
+    });
+
+    it.each([
+      // An unknown Class may take an Actor parent, as the editor always allowed, and nothing else.
+      ["Orphan", "Hero", null],
+      ["Orphan", "Actor", null],
+      ["Orphan", "MyGame", "Orphan's parent class Missing cannot be found, so its kind is unknown and only an Actor parent is allowed."],
+      // A parent whose own kind is unknown is never taken.
+      ["Hero", "Lost", "Lost's parent class Missing cannot be found, so it cannot be a parent until that is fixed."],
+      ["MyGame", "Orphan", "Orphan's parent class Missing cannot be found, so it cannot be a parent until that is fixed."],
+    ])("%s under %s: %s", (classId, newParentId, refusal) => {
+      expect(reparentRefusal(classId, newParentId, parentOf)).toBe(refusal);
     });
   });
 });
