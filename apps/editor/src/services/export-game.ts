@@ -100,6 +100,7 @@ export function assetsFromIndexed(
     consoleCommand: asset.header.consoleCommand,
     packageQueries: asset.header.packageQueries,
     rootId: asset.rootId,
+    ...(asset.header.type === CODE_ASSET_TYPE ? { codeHeader: asset.header.payload } : {}),
   }));
 }
 
@@ -450,7 +451,8 @@ export async function collectAndExportGame(
   // Stored Enum values are member ids; the game reads names (`documentValuesForRuntime`, shared with Play).
   const runtimeValues = runtimeValueContextFromAssets(params.assets.flatMap((asset) => {
     if (!RUNTIME_VALUE_CONTEXT_TYPES.has(asset.type)) return [];
-    const payload = asset.type === "Class" ? params.graphByGuid(asset.guid) : params.payloadByGuid?.(asset.guid);
+    const payload = asset.type === "Class" ? params.graphByGuid(asset.guid)
+      : asset.type === CODE_ASSET_TYPE ? asset.codeHeader : params.payloadByGuid?.(asset.guid);
     return payload ? [{ guid: asset.guid, type: asset.type, name: asset.name, path: asset.path, parentClass: asset.parentClass, payload }] : [];
   }), classGraphFromHeaderPayload);
   const requiredEmissions = new Set<string>();

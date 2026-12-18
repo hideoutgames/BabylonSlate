@@ -418,7 +418,9 @@ function playRuntimeValueContext(host: PlayAssetSourceHost, documents: ReadonlyM
   return runtimeValueContextFromAssets(host.registry.list().flatMap((asset) => {
     const { header } = asset;
     if (!RUNTIME_VALUE_CONTEXT_TYPES.has(header.type)) return [];
-    const payload = documents.get(header.guid)?.document.payload ?? host.documentOverrides?.get(header.guid)?.payload ?? header.payload;
+    // A Code asset's fields and their types are on its header; its document is its source.
+    const payload = header.type === CODE_ASSET_TYPE ? header.payload
+      : documents.get(header.guid)?.document.payload ?? host.documentOverrides?.get(header.guid)?.payload ?? header.payload;
     return [{ guid: header.guid, type: header.type, name: header.name, path: asset.path, parentClass: header.parentClass, payload }];
   }), classGraphFromHeaderPayload);
 }

@@ -476,8 +476,11 @@ describe("rewriteEnumMemberValues", () => {
     const tree = { blackboardGuid: "board", nodes: [{ id: "set", classId: "bt.task.setBlackboard", properties: { key: "Mode", value: "B" }, decorators: [], services: [] }] };
     const saveGame = { id: "progress", schemaVersion: 1, fields: [{ id: "f", name: "Pace", type: "enum", enumId: "mode", defaultValue: "B" }] };
     const racer = (classId: string) => classId === "Racer" ? [{ id: "v-mode", name: "Mode", typeId: "enum", typeClassId: "mode" }] : undefined;
+    // A Timeline Clip asset keys its Racer proxy's Mode.
+    const cutscene = { id: "cut", name: "Cut", proxies: [{ id: "p", name: "Racer", represents: "actor", classId: "Racer",
+      tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "B" }] }] }], eventTracks: [] };
     const results = rewriteEnumMemberValues(B, "A",
-      [doc("Level", scene), doc("Brain", tree), doc("Progress", saveGame), blackboard], { ...options, classVariables: racer });
+      [doc("Level", scene), doc("Brain", tree), doc("Progress", saveGame), blackboard, doc("Cutscene", cutscene)], { ...options, classVariables: racer });
     const by = Object.fromEntries(results.map((entry) => [entry.assetName, entry.content]));
     const level = by.Level as typeof scene;
     expect(level.actors[0]).toMatchObject({ variables: { "v-mode": "A" } });
@@ -486,6 +489,7 @@ describe("rewriteEnumMemberValues", () => {
     expect((by.Brain as typeof tree).nodes[0]!.properties).toEqual({ key: "Mode", value: "A" });
     expect((by.Progress as typeof saveGame).fields[0]!.defaultValue).toBe("A");
     expect((by.Board as typeof blackboard.content).keys[0]!.defaultValue).toBe("A");
+    expect((by.Cutscene as typeof cutscene).proxies[0]!.tracks[0]!.keys[0]!.Value).toBe("A");
   });
 
   it("counts exactly what countMemberReferences counts", () => {

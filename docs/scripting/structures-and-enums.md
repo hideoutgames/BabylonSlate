@@ -28,7 +28,7 @@ When you delete a member that stored values use, those values (and **Make** node
 
 Every value you store names its member, not the member's name, so renaming a member changes nothing else: stored values, **Make** nodes, pin defaults, Switch and Select pins and their wires, and saved games keep meaning the same member, and Undo in the Enum tab undoes the rename alone. Your game always sees the member's current name: Log, **To String**, comparisons and Code read names.
 
-A value whose member was deleted outside the **Delete** dialog (for example in another copy of the project) is kept: its list shows **Missing Member**, the row says the Enum no longer has that member, and **Compiler Results** warns about it until you choose another member. The game uses the Enum's first member for it.
+A value whose member was deleted outside the **Delete** dialog (for example in another copy of the project) is kept: its list shows **Missing Member**, the row says the Enum no longer has that member (in a Data Tree, a warning on the entry), and **Compiler Results** warns about it until you choose another member. The game uses the Enum's first member for it.
 
 An Enum value is always one of its members, never empty. An Enum input on a node, an Enum input of a function and an Enum variable start as the Enum's first member until you choose another, and they run with that member.
 

@@ -11,7 +11,7 @@ import {
 import type { StructField } from "./type-assets";
 import { defaultValueForMember, mergeEngineTypeSchemas, structInstanceDefaultWithSchema, type StructSchema, type TypeSchemas } from "./type-defaults";
 import { ENGINE_STRUCTS, isCustomEasingCurveEnumValue } from "./engine-types";
-import { enumMemberId } from "./enum-member-values";
+import { enumMemberId, isEngineEnumGuid } from "./enum-member-values";
 import { projectStoredDataDefault } from "./data-default-projection";
 
 export interface DataValidationIssue {
@@ -294,8 +294,14 @@ function validateFieldValue(
     case "enum": {
       const schema = schemaEntry(schemas.enums, field.typeClassId);
       if (!schema) issue(issues, "missing-enum", path, "Choose an existing Enum for this field.");
-      else valid = typeof value === "string" &&
-        (schema.members.some((member) => enumMemberId(member) === value) || isCustomEasingCurveEnumValue(field.typeClassId, value));
+      else {
+        valid = typeof value === "string";
+        // A value naming a member the Enum no longer has (by id) is kept and fixable: the game reads the first member.
+        if (valid && !schema.members.some((member) => enumMemberId(member) === value) && !isCustomEasingCurveEnumValue(field.typeClassId, value)) {
+          if (isEngineEnumGuid(field.typeClassId)) valid = false;
+          else issue(issues, "missing-enum-member", path, `${schema.name} no longer has the member this value was for. Choose another member.`, "warning");
+        }
+      }
       break;
     }
     case "class": valid = typeof value === "string"; break;

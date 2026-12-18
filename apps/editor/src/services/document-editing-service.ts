@@ -8,7 +8,7 @@ import {
   type SerializedGraph,
   type SerializedScene,
 } from "@haptic/core";
-import { documentValuesForDocument } from "../lib/runtime-document-values";
+import { capturedDocumentValues } from "../lib/runtime-document-values";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { discardSealedJournal, readSealedJournalLines, unsealJournal } from "@haptic/assets";
 import {
@@ -291,8 +291,9 @@ export class DocumentEditingService {
       release: lease.release,
       applyScene: async (captured) => {
         const path = lease.baseline.ref.path;
-        // The game wrote Enum values as member names; the document keeps member ids.
-        const candidate = documentValuesForDocument("Scene", captured,
+        // The game wrote Enum values as member names; the document keeps member ids, and a value the game left as
+        // Play handed it keeps its stored form.
+        const candidate = capturedDocumentValues("Scene", captured, lease.baseline.content,
           registryRuntimeValueContext(this.project.registry?.list() ?? [])) as SerializedScene;
         if (this.isInReadOnlyRoot(path)) return { ok: false, reason: "The Scene belongs to a read-only asset source." };
         if (isMutatingApplyBlocked(this.sourceControl, path, isPluginDocumentReadOnly(this.project.plugins, path), false)) {

@@ -2245,6 +2245,28 @@ describe("compileAnimGraphScripts", () => {
     }
   });
 
+  it("rename an Enum member: an Animation Graph transition rule comparing a stored member still means the same member", async () => {
+    // Animation Graph variables take no Enum type; its graphs hold Enum values as node pin defaults, by member id.
+    const { createDefaultAnimGraph } = await import("@haptic/anim-graph");
+    const { compileAnimGraphScripts } = await import("./script-compiler");
+    const doc = createDefaultAnimGraph();
+    doc.stateMachine.transitions.push({
+      id: "same-team", fromStateId: "idle", toStateId: "idle", blendSeconds: 0, priority: 0,
+      ruleGraph: {
+        nodes: [
+          { id: "enter", type: "anim.rule.enterState", position: { x: 200, y: 0 }, data: { __protected: true } },
+          { id: "equal", type: "enum.equals", position: { x: 0, y: 0 }, data: { enumGuid: "enum-team", "default:a": "m-blue", "default:b": "m-blue" } },
+        ],
+        edges: [{ id: "condition", source: "equal", sourceHandle: "out", target: "enter", targetHandle: "value" }],
+      },
+    });
+    const enums = { "enum-team": { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: "Navy", value: 1 }] } };
+    const rule = compileAnimGraphScripts([{ guid: "teams", path: "assets/Teams.anim3d.hasset", document: doc }], { enums })
+      .find((script) => script.classId === "AnimRule:teams:same-team");
+    expect(rule?.source).toContain('"Navy"');
+    expect(rule?.source).not.toContain("m-blue");
+  });
+
   it("compiles Animation Object lifecycle and each transition rule", async () => {
     const { createDefaultAnimGraph } = await import("@haptic/anim-graph");
     const { compileAnimGraphScripts } = await import("./script-compiler");

@@ -31,7 +31,9 @@ const formats = createDefaultMigrationRegistry();
  * actor's value, an Actor Switcher's spawn default and a Data Tree entry hold it by id.
  */
 function teamProject(): Array<{ guid: string; type: string; path: string; payload: Record<string, unknown> }> {
-  const hero = createActor("hero", "Hero", { classId: "Hero" });
+  // A Code Component of the Code class Mover holds its Enum field Mode's value by the field's member id `code:mode`.
+  const mover = { id: "mover", classId: "Mover", properties: {}, variables: { "code:mode": "m-blue" } };
+  const hero = createActor("hero", "Hero", { classId: "Hero", components: [mover] });
   const scene = {
     ...createDefaultScene(),
     actors: [{ ...hero, variables: { side: "m-blue", squad: ["m-red", "m-blue"] } }],
@@ -49,6 +51,11 @@ function teamProject(): Array<{ guid: string; type: string; path: string; payloa
       ],
     } },
     { guid: "scene", type: "Scene", path: "assets/Main.scene.hasset", payload: scene as unknown as Record<string, unknown> },
+    // A Code asset's header lists its fields as a Class header lists variables (`codeHeaderMeta`).
+    { guid: "mover-code", type: "Code", path: "assets/Mover.code.hasset", payload: {
+      source: "export default class Mover extends ActorComponent {\n  mode = \"Red\";\n}\n",
+      variables: [{ id: "code:mode", name: "mode", typeId: "enum", typeClassId: "team" }],
+    } },
     { guid: "def", type: "DataDefinition", path: "assets/Unit.hasset", payload: {
       kind: "dataDefinition", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }],
     } },
@@ -104,6 +111,8 @@ async function exportedGame() {
     renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d",
     playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")]]),
     alwaysPackageFolders: ["assets"],
+    // The fixture is the user's own project: its Code runs.
+    assertTrustGatedNodesAllowed: () => {},
   });
   if (!isOk(result)) throw new Error(result.error);
   const file = (guid: string) => {
@@ -118,9 +127,11 @@ describe("Enum values in what Play and Export hand the game", () => {
     const play = await playGame(["scene", "tree"]);
     const exported = await exportedGame();
     expect(play.scene?.actors[0]?.variables).toEqual({ side: "Navy", squad: ["Red", "Navy"] });
+    expect(play.scene?.actors[0]?.components.find((component) => component.id === "mover")?.variables).toEqual({ "code:mode": "Navy" });
     expect((play.tree as { entries: Array<{ values: unknown }> }).entries[0]?.values).toEqual({ Side: "Navy" });
     // Parity: the exported game reads exactly what Play hands the runtime.
     expect(exported.scene.actors[0].variables).toEqual(play.scene?.actors[0]?.variables);
+    expect(exported.scene.actors[0].components.find((component: { id: string }) => component.id === "mover")?.variables).toEqual({ "code:mode": "Navy" });
     expect(exported.tree.entries[0].values).toEqual((play.tree as { entries: Array<{ values: unknown }> }).entries[0]?.values);
   });
 });

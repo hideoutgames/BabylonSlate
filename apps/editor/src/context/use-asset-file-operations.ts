@@ -23,7 +23,7 @@ import type { DocumentService } from "../services/document-service";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { SourceControlService } from "../services/source-control-service";
-import { enumMemberValueRewriter } from "../services/member-reference-scan";
+import { enumMemberValueRewriter, typedValueHolderGuids } from "../services/member-reference-scan";
 import type { DocumentActions, EnumMemberValuesRewrite } from "./document-context-types";
 
 /** Thrown from `beforeWrite` when the Enum is the only asset an Enum member rewrite would write. */
@@ -239,9 +239,10 @@ export function useAssetFileOperations({
       let keptMapKeys = 0;
       let written: string[];
       try {
-        // As an asset rename: every asset that names the Enum, and the Enum itself, together or not at all.
+        // As an asset rename: every asset that can hold a value of the Enum (`typedValueHolderGuids`), and the Enum
+        // itself, together or not at all.
         written = await projectService.rewriteAssetDocuments(
-          [...registry.showReferences(request.enumGuid).inbound, ...openChanges.flatMap((doc) => registry.getByPath(doc.ref.path)?.header.guid ?? []), request.enumGuid],
+          [...typedValueHolderGuids(registry, request.enumGuid), ...openChanges.flatMap((doc) => registry.getByPath(doc.ref.path)?.header.guid ?? []), request.enumGuid],
           (content, asset) => {
             if (asset.header.guid === request.enumGuid) return changedEnumPayload(content, request) as typeof content | null;
             const result = rewriter(content, asset.path);

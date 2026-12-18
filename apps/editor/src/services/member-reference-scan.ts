@@ -11,6 +11,7 @@
  * is counted as unchecked instead of failing the delete.
  */
 import type { AssetRegistry, IndexedAsset } from "@haptic/assets";
+import { CODE_ASSET_TYPE } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { defaultNodeRegistry } from "./graph-hydration";
@@ -69,6 +70,42 @@ const SCRIPT_ASSET_TYPES = new Set(["Class", "Scene", "SceneLayer", "AnimationGr
  * name the clip by class id. Their candidates are every asset holding scripts.
  */
 const UNINDEXED_TARGET_KINDS = new Set<MemberReferenceTarget["kind"]>(["saveField", "interfaceMethod", "timelineTrack"]);
+
+/**
+ * Asset types through which a value of a type can reach other documents: they declare typed slots (variables, fields,
+ * keys, pins) that documents depending on them hold values of. A document of any other type holds values but nothing
+ * else holds values typed through it.
+ */
+const TYPE_CARRIER_TYPES = new Set(["Enum", "Structure", "DataDefinition", "Class", CODE_ASSET_TYPE, "Prefab", "Blackboard", "ScriptInterface",
+  "GlobalEvent", "AnimationGraph2D", "AnimationGraph3D", "Timeline"]);
+
+/**
+ * Every asset that can hold a value of the Enum or Structure `guid`: the assets depending on it, and transitively the
+ * assets depending on those that declare slots typed by it (`TYPE_CARRIER_TYPES`): a Scene holding a value of a
+ * Class variable, a Behaviour Tree setting a key of a Blackboard, a Data Tree typed by a Data Definition whose field
+ * is a Structure holding the Enum. Code assets list their fields' types on their header, not as dependencies, so a
+ * Code asset whose header names `guid` is one too. Reads only the registry's index.
+ */
+export function typedValueHolderGuids(
+  registry: Pick<AssetRegistry, "showReferences" | "getByGuid" | "list">,
+  guid: string,
+): string[] {
+  const found = new Set<string>();
+  const queue = [guid];
+  for (const asset of registry.list()) {
+    if (asset.header.type === CODE_ASSET_TYPE && JSON.stringify(asset.header.payload ?? {}).includes(JSON.stringify(guid))) queue.push(asset.header.guid);
+  }
+  while (queue.length > 0) {
+    const next = queue.shift()!;
+    if (found.has(next)) continue;
+    found.add(next);
+    const type = registry.getByGuid(next)?.header.type;
+    if (next !== guid && (!type || !TYPE_CARRIER_TYPES.has(type))) continue;
+    for (const inbound of registry.showReferences(next).inbound) if (!found.has(inbound)) queue.push(inbound);
+  }
+  found.delete(guid);
+  return [...found].sort();
+}
 
 /** Pins from the node catalog, as hydration builds them, for nodes saved without `__pins`. */
 function catalogPins(nodeType: string, data: Record<string, unknown>) {
@@ -165,6 +202,10 @@ export function scanMemberReferences(
       for (const inbound of showReferences.call(registry, guid).inbound) candidates.add(inbound);
     };
     referencing(ownerGuid);
+    // An Enum member's or Structure field's values sit in every document that can hold a value of the type.
+    if (targets.some((target) => target.kind === "enumMember" || target.kind === "structField") && registry.list) {
+      for (const holder of typedValueHolderGuids(registry as Pick<AssetRegistry, "showReferences" | "getByGuid" | "list">, ownerGuid)) candidates.add(holder);
+    }
     const assets = listed;
     // Subclasses inherit the member, so they and the assets that reference them can use it too.
     const classIds = new Set(targets.flatMap((target) => referenceTargetClassId(target) ?? []));

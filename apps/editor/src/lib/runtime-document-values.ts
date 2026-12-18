@@ -12,12 +12,13 @@
  * and adds the record-key translation beside these Enum visits.
  */
 import { walkAncestry } from "@haptic/editor-kit";
-import { classIdForAssetPath, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
   dataTypeSchemas,
   enumValueSlotOfPinType,
   isEngineEnumGuid,
   slotMayHoldEnum,
+  enumMemberId,
   enumValueForDocument,
   enumValueForRuntime,
   mapEnumValuesInSlot,
@@ -75,9 +76,12 @@ export function runtimeValueContext(input: {
 }
 
 /** The asset types a translation context reads (`runtimeValueContextFromAssets`). */
-export const RUNTIME_VALUE_CONTEXT_TYPES: ReadonlySet<string> = new Set(["Enum", "Structure", "DataDefinition", "Class", "Blackboard"]);
+export const RUNTIME_VALUE_CONTEXT_TYPES: ReadonlySet<string> = new Set(["Enum", "Structure", "DataDefinition", "Class", CODE_ASSET_TYPE, "Blackboard"]);
 
-/** An asset Play or Export reads: its catalog identity and its payload (a Class's whole graph or its header payload). */
+/**
+ * An asset Play or Export reads: its catalog identity and its payload (a Class's whole graph or its header payload; a
+ * Code asset's header payload, which lists its fields as a Class header lists variables, ids `code:<field>`).
+ */
 export type RuntimeValueAsset = {
   guid: string;
   type: string;
@@ -101,7 +105,7 @@ export function runtimeValueContextFromAssets(
   const classes = new Map<string, { parent: string | null; payload: Record<string, unknown> }>();
   const blackboards = new Map<string, unknown>();
   for (const asset of assets) {
-    if (asset.type === "Class" && asset.path && isRecord(asset.payload)) {
+    if ((asset.type === "Class" || asset.type === CODE_ASSET_TYPE) && asset.path && isRecord(asset.payload)) {
       classes.set(classIdForAssetPath(asset.path), { parent: asset.parentClass ?? null, payload: asset.payload });
     }
     if (asset.type === "Blackboard") blackboards.set(asset.guid, asset.payload);
@@ -183,6 +187,41 @@ export function documentValuesForRuntime(type: string, payload: unknown, context
  */
 export function documentValuesForDocument(type: string, payload: unknown, context: RuntimeValueContext): unknown {
   return translateDocumentValues(type, payload, context, "document");
+}
+
+/**
+ * A document the running game wrote (Keep Simulation Changes), as the document stores it: `captured`'s member names
+ * become member ids (`documentValuesForDocument`), except where the game left a value as Play handed it: there the
+ * stored value stays, so a dangling id the game read as the Enum's first member is not turned into that member.
+ * Arrays of records with an `id` (actors, components) are matched by id, others by index.
+ */
+export function capturedDocumentValues(type: string, captured: unknown, stored: unknown, context: RuntimeValueContext): unknown {
+  const translated = documentValuesForDocument(type, captured, context);
+  if (translated === captured) return captured;
+  const handed = documentValuesForRuntime(type, stored, context);
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+  const keyOf = (entry: unknown) => isRecord(entry) && typeof entry.id === "string" ? entry.id : undefined;
+  const merge = (game: unknown, next: unknown, original: unknown, before: unknown, depth: number): unknown => {
+    if (same(game, original)) return before;
+    if (depth > 64) return next;
+    if (Array.isArray(game) && Array.isArray(next) && Array.isArray(original) && Array.isArray(before)) {
+      const byId = game.every((entry) => keyOf(entry) !== undefined);
+      return game.map((entry, index) => {
+        const at = byId ? original.findIndex((candidate) => keyOf(candidate) === keyOf(entry)) : index;
+        return at < 0 || at >= original.length ? next[index] : merge(entry, next[index], original[at], before[at], depth + 1);
+      });
+    }
+    if (isRecord(game) && isRecord(next) && isRecord(original) && isRecord(before)) {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(next)) {
+        out[key] = Object.hasOwn(original, key) && Object.hasOwn(before, key)
+          ? merge(game[key], next[key], original[key], before[key], depth + 1) : next[key];
+      }
+      return out;
+    }
+    return next;
+  };
+  return merge(captured, translated, handed, stored, 0);
 }
 
 function translateDocumentValues(type: string, payload: unknown, context: RuntimeValueContext, direction: Direction): unknown {
@@ -314,9 +353,12 @@ export function mapDocumentEnumValues(
         for (const input of inputs) if (Object.hasOwn(values, input.name)) set(values, input.name, input);
       }
     }
-    // Timeline property tracks of a placed actor's Enum Class variables.
-    if (typeof record.actorId === "string" && Array.isArray(record.tracks)) {
-      const classId = actorClassById.get(record.actorId);
+    // Timeline property tracks of an Enum Class variable: a placed actor's (a Scene's clip), or a Timeline Clip asset's
+    // proxy's Class.
+    const tracksClassId = typeof record.actorId === "string" ? actorClassById.get(record.actorId)
+      : typeof record.classId === "string" && typeof record.represents === "string" ? record.classId : undefined;
+    if (Array.isArray(record.tracks)) {
+      const classId = tracksClassId;
       for (const track of classId ? record.tracks : []) {
         if (!isRecord(track) || track.valueType !== "enum" || !isRecord(track.target) || track.target.kind !== "variable" || !Array.isArray(track.keys)) continue;
         const slot = context.classVariables(classId!).find((variable) => variable.name === (track.target as Record<string, unknown>).property);
@@ -330,6 +372,25 @@ export function mapDocumentEnumValues(
   };
   walk(document, 0);
   return changed ? document : payload;
+}
+
+/**
+ * The stored Enum values in a document that name a member their project Enum no longer has (`enum.missing_member`):
+ * the same places `documentValuesForRuntime` translates. Values of Class variables on placed actors and components
+ * are also reported per actor by `class-variable-value-diagnostics.ts`.
+ */
+export function missingEnumMembersInDocument(payload: unknown, context: RuntimeValueContext): Array<{ enumGuid: string; value: string }> {
+  const found: Array<{ enumGuid: string; value: string }> = [];
+  const enums = context.schemas.enums;
+  mapDocumentEnumValues(payload, walkContext(context), (value, enumGuid) => {
+    if (typeof value !== "string" || value === "" || isEngineEnumGuid(enumGuid)) return value;
+    const members = enums[enumGuid]?.members;
+    if (members && !members.some((member) => enumMemberId(member) === value) && !found.some((entry) => entry.enumGuid === enumGuid && entry.value === value)) {
+      found.push({ enumGuid, value });
+    }
+    return value;
+  });
+  return found;
 }
 
 /** Each Data Tree entry's Definition: its own, else its parent's, else the tree's default. */
