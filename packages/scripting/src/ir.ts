@@ -33,7 +33,7 @@ export type GraphPin = {
   unit?: string;
   /**
    * The object the node reads, writes, calls or moves. A null value skips the node (a pure node
-   * returns its output defaults) and logs "<Class>: <Node> (<Pin>) tried to access null." each time.
+   * returns its output defaults) and reports a null access (`runtime.nullAccess`) at the node.
    * Inputs where null is a legitimate value never set it.
    */
   subject?: boolean;

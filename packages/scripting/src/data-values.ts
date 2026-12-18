@@ -43,7 +43,7 @@ function validateFieldRules(field: StructField, issues: DataValidationIssue[], p
     issue(issues, "invalid-range", path, "Field limits must be finite and Minimum cannot exceed Maximum.");
   }
   if ((rules.min !== undefined || rules.max !== undefined) && field.typeId !== "int" && field.typeId !== "float") {
-    issue(issues, "invalid-range", path, "Numeric limits apply only to Integer and Float fields.");
+    issue(issues, "invalid-range", path, "Numeric limits apply only to Int and Float fields. Remove the limits, or change the field to Int or Float.");
   }
 }
 

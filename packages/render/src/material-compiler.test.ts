@@ -2509,9 +2509,10 @@ describe("material compiler", () => {
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.diagnostics.map((row) => row.code)).toContain(
-      "material.missingTexture",
-    );
+    // By the node's title, never the Texture's guid.
+    expect(result.diagnostics.filter((row) => row.code === "material.missingTexture").map((row) => row.message)).toEqual([
+      "The Texture on \"Texture Sample\" could not be loaded. Reimport it, or choose another Texture.",
+    ]);
   });
 
   it("reports a disposed Texture the same as a missing one", () => {

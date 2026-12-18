@@ -34,5 +34,6 @@
         "typeId": "vector3"
       }
     ]
-  }
+  },
+  "message": "\"Speed\" has a type this editor does not know. Choose another type for it."
 }

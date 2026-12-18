@@ -39,7 +39,7 @@ describe("warnDebugTierConsoleCommands", () => {
         severity: "warning",
         code: "console.debug_tier",
         message:
-          "ExecuteConsoleCommand references debug-tier command 'showfps', which is stripped from non-debug exports",
+          "Execute Console Command runs 'showfps', a debugging command that exported games without the debugger do not have. Use it only in Play, or run another command.",
         assetGuid: "graph-1",
         graphId: "event-graph",
         nodeId: "cmd",
@@ -73,7 +73,7 @@ describe("warnDebugTierConsoleCommands", () => {
       {
         severity: "error",
         code: "console.reserved_name",
-        message: "Command Name 'pause' is reserved by the engine",
+        message: "Command Name 'pause' is reserved by the engine. Choose another Command Name.",
         assetGuid: "graph-1",
         graphId: "event-graph",
         nodeId: "run",

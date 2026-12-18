@@ -48,7 +48,7 @@ export function warnDebugTierConsoleCommands(
       out.push({
         severity: "warning",
         code: "console.debug_tier",
-        message: `ExecuteConsoleCommand references debug-tier command '${name}', which is stripped from non-debug exports`,
+        message: `Execute Console Command runs '${name}', a debugging command that exported games without the debugger do not have. Use it only in Play, or run another command.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: node.id,
@@ -73,7 +73,7 @@ export function warnReservedConsoleCommandNames(
       out.push({
         severity: "error",
         code: "console.reserved_name",
-        message: `Command Name '${raw.trim()}' is reserved by the engine`,
+        message: `Command Name '${raw.trim()}' is reserved by the engine. Choose another Command Name.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: node.id,

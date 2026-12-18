@@ -49,8 +49,8 @@ export type CompileOptions = {
   assetGuid: string;
   registry: NodeRegistry;
   /**
-   * Display name of the class whose graph this is. Null-access errors name it:
-   * "Hero: Destroy Actor (Target) tried to access null."
+   * Display name of the class whose graph this is. Null-access errors start with it:
+   * `Hero: "Target" on Destroy Actor is empty, so the node did nothing. …`
    */
   className?: string;
   /** Project definitions are embedded so numeric Tag matching survives export. */

@@ -67,7 +67,7 @@ describe("Inspector operand type rows of the math nodes", () => {
   it("offer every type against a number, and numbers or the same vector against a vector", () => {
     const [a, b] = operandRows({ nodes: [typed("math.mul", { aType: "vec3" })], edges: [] });
     expect(a).toMatchObject({ label: "A Type", value: "vec3" });
-    expect(a?.kind === "enum" && a.options.map((option) => option.label)).toEqual(["Integer", "Float", "Vector2", "Vector3", "Vector4"]);
+    expect(a?.kind === "enum" && a.options.map((option) => option.label)).toEqual(["Int", "Float", "Vector2", "Vector3", "Vector4"]);
     expect(b).toMatchObject({ label: "B Type", value: "float" });
     expect(b?.kind === "enum" && b.options.map((option) => option.value)).toEqual(["int", "float", "vec3"]);
   });

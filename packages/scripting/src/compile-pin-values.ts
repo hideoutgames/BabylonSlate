@@ -80,9 +80,8 @@ export function subjectAccessOf(node: GraphNode, registry: NodeRegistry): Subjec
 }
 
 /**
- * A node's subject inputs: the objects it reads, writes, calls or moves. The
- * message is logged each time one is null as the node runs; one holding a
- * destroyed object reports a destroyed access at the node's location.
+ * A node's subject inputs: the objects it reads, writes, calls or moves. One that is null as the node runs reports a
+ * null access with the message, and one holding a destroyed object a destroyed access, both at the node's location.
  */
 export function subjectPinsOf(
   node: GraphNode,
@@ -94,16 +93,15 @@ export function subjectPinsOf(
   if (!def || references.length === 0) return [];
   const catalog = def.pins(node.properties);
   const authored = typeof node.properties.title === "string" ? node.properties.title.trim() : "";
-  const where = `${className ? `${className}: ` : ""}${authored || def.title}`;
+  const title = authored || def.title;
+  const where = className ? `${className}: ` : "";
   return references
     .filter((pin) => (catalog.find((entry) => entry.id === pin.id) ?? pin).subject === true)
-    .map((pin) => {
-      const subject = `${where} (${humanizePropertyLabel(pin.name)})`;
-      return {
-        pin,
-        message: `${subject} tried to access null.`,
-      };
-    });
+    .map((pin) => ({
+      pin,
+      message: `${where}"${humanizePropertyLabel(pin.name)}" on ${title} is empty, so the node did nothing. ` +
+        "Connect an object that exists, or check it with Is Valid first.",
+    }));
 }
 
 /**
@@ -115,11 +113,16 @@ export function deadReference(name: string): string {
 }
 
 /**
- * The statement that reports why the reference in `name` is unusable, when it is: null logs the subject's
- * message, a destroyed object reports a destroyed access at `location` (a module-scope location constant).
+ * The statement that reports why the reference in `name` is unusable, when it is: null reports a null access with
+ * the subject's message, a destroyed object a destroyed access, both at `location` (a module-scope location constant).
  */
 export function reportDeadReference(subject: SubjectPin, name: string, location: string): string {
-  return `if (${name} == null) ctx.nullAccess(${JSON.stringify(subject.message)}); else if (${name}.destroyed === true) ctx.destroyedAccess(${location}, ${name});`;
+  return `if (${name} == null) ${nullAccessCall(subject, location)}; else if (${name}.destroyed === true) ctx.destroyedAccess(${location}, ${name});`;
+}
+
+/** The call that reports `subject` empty at `location`. */
+export function nullAccessCall(subject: SubjectPin, location: string): string {
+  return `ctx.nullAccess(${location}, ${JSON.stringify(subject.message)})`;
 }
 
 /**
@@ -140,7 +143,7 @@ export function guardPureExpression(
   const report = subjects
     .map((subject, index) => {
       const name = names[index];
-      const nullLog = `ctx.nullAccess(${JSON.stringify(subject.message)})`;
+      const nullLog = nullAccessCall(subject, location);
       const destroyedLog = `ctx.destroyedAccess(${location}, ${name})`;
       return `(${name} == null ? ${nullLog} : ${name}.destroyed === true && ${destroyedLog})`;
     })

@@ -70,5 +70,6 @@
       "targetNodeId": "attach",
       "targetPinId": "execIn"
     }
-  ]
+  ],
+  "message": "Required input \"Parent\" on Attach is not connected. Wire a value into it."
 }

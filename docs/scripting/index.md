@@ -199,3 +199,4 @@ A new class whose parent is an engine class, such as Actor, starts with greyed-o
 - [Editor Scripting](editor-scripting.md)
 - [Engine Functions](engine-functions.md)
 - [Scripts in TypeScript](typescript.md)
+- [Diagnostics](diagnostics.md)

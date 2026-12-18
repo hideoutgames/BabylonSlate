@@ -235,9 +235,10 @@ describe("operand B default", () => {
 
 describe("invalid operand types", () => {
   it.each([
-    ["math.add", { aType: "vec2", bType: "vec3" }],
-    ["math.mod", { aType: "vec3", bType: "float" }],
-  ] as const)("%s with %o reports a diagnostic and refuses to compile", (typeId, properties) => {
+    ["math.add", { aType: "vec2", bType: "vec3" }, "Cannot combine Vector2 with Vector3. Use the same vector size, or a number with a vector."],
+    // By the pin type menu's names: Int, never Integer.
+    ["math.mod", { aType: "vec3", bType: "float" }, "Modulo takes Int or Float operands, not Vector3 and Float. Choose Int or Float for A Type and B Type."],
+  ] as const)("%s with %o reports a diagnostic and refuses to compile", (typeId, properties, message) => {
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
@@ -248,7 +249,7 @@ describe("invalid operand types", () => {
       ],
     };
     expect(validateGraphs([graph], { assetGuid: "a" }).filter((d) => d.code === "math.operandTypes")).toEqual([
-      expect.objectContaining({ severity: "error", nodeId: "op" }),
+      expect.objectContaining({ severity: "error", nodeId: "op", message }),
     ]);
     expect(() => compileGraph(graph, { assetGuid: "a", registry })).toThrow(/cannot combine/);
   });

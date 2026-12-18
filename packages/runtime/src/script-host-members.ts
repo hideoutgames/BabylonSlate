@@ -1,4 +1,4 @@
-import { destroyedClassName, reportDestroyedAccess } from "./destroyed-access";
+import { destroyedClassName, reportDestroyedAccess, reportNullAccess } from "./destroyed-access";
 import {
   UNITS_PER_METRE,
   parseSpriteLook,
@@ -406,7 +406,9 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     loopGuard: services.loopGuard,
     log: (severity, category, message) =>
       services.log(severity, category, message),
-    nullAccess: (message) => services.log("error", "Script", message),
+    nullAccess: (location, message) => reportNullAccess(services, location
+      ? { message, location: { assetGuid: location.assetGuid, graphId: location.graphId, nodeId: location.nodeId } }
+      : { message }),
     destroyedAccess: (location, target) => {
       if (!(target instanceof EngineObject)) return;
       const { assetGuid, graphId, nodeId, kind, member } = location;

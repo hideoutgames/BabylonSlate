@@ -46,7 +46,9 @@ export function sessionReportNavigation(
   }
   const kind = documentKindForAssetType(asset.type);
   if (!kind) {
-    return { ...base, unavailable: `${asset.name} is a ${asset.type} asset, which has no editor to open.` };
+    // A type with no editor has no document label either: its words, never its header key.
+    const type = asset.type.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+    return { ...base, unavailable: `${asset.name} is ${/^[AEIOU]/.test(type) ? "an" : "a"} ${type} asset, which has no editor to open.` };
   }
   return { ...base, document: { kind, path: asset.path, label: asset.name } };
 }
@@ -107,7 +109,7 @@ export async function navigateToSessionReportEntry(
   const { document } = nav;
   if (!document) {
     const message = nav.unavailable ?? "There is no source to open.";
-    host.log(`${entry.code}: ${message}`);
+    host.log(message);
     return { opened: false, message };
   }
 

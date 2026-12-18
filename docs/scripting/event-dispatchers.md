@@ -66,7 +66,7 @@ A delegate pin is a square. While it is unconnected it is dark red inside a ligh
 - A bound event runs on every Call, even while an earlier run still waits on a latent node such as [Delay](class/delay.md). Each run waits on its own.
 - Events bound or unbound during a Call take effect from the next Call, except that an event unbound during a Call is not run later in that Call.
 - A dispatcher called again from its own bound events stops after 64 levels and reports an error in the **Output Log**.
-- An empty **Target** or **Event** does nothing and reports an error such as `Health Bar: Bind Event To On Damaged (Target) tried to access null.`.
+- An empty **Target** or **Event** does nothing and reports an error such as `Health Bar: "Target" on Bind Event To On Damaged is empty, so the node did nothing.`.
 - Bindings last until the object is destroyed or Play stops. They are not saved in [Save Games](save-games.md). The Game Instance and subsystems keep theirs across scene changes.
 
 ## In Code

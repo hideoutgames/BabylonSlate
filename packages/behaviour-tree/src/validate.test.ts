@@ -34,6 +34,8 @@ describe("validateBehaviourTree", () => {
     const sequence = doc.nodes.find((node) => node.id === root.children[0])!;
     sequence.children.push(root.id);
     expect(codes(doc)).toContain("bt.cycle");
+    expect(validateBehaviourTree(doc, { assetGuid: "tree-1" }).find((row) => row.code === "bt.cycle")?.message)
+      .toBe("The tree has a loop of parent and child connections. Remove a connection to break the loop.");
   });
 
   it("flags a node listed as a child more than once", () => {
@@ -65,6 +67,8 @@ describe("validateBehaviourTree", () => {
     sequence.kind = "parallel";
     sequence.classId = "bt.composite.parallel";
     expect(codes(doc)).toContain("bt.parallel_too_small");
+    expect(validateBehaviourTree(doc, { assetGuid: "tree-1" }).find((row) => row.code === "bt.parallel_too_small")?.message)
+      .toBe("Parallel needs at least two children. Add another child.");
   });
 
   it("flags a missing blackboard key when keys are provided", () => {

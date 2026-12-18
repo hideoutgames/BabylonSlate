@@ -65,6 +65,11 @@ export class SessionDiagnosticAggregator {
     });
   }
 
+  /** Whether a diagnostic from the same source (`diagnosticSourceKey`) is already listed. */
+  has(diag: RuntimeDiagnostic): boolean {
+    return this.map.has(diagnosticSourceKey(diag));
+  }
+
   entries(): SessionReportEntry[] {
     return [...this.map.values()];
   }

@@ -34,5 +34,6 @@
         "typeId": "enum"
       }
     ]
-  }
+  },
+  "message": "No Enum is chosen here. Choose one in the Inspector."
 }

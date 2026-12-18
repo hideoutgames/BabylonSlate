@@ -86,7 +86,8 @@ describe("Preview Saves manager", () => {
     render(<ProjectSaveGamesSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "Inspect typed" }));
     const typed = screen.getByRole("group", { name: "Save typed" });
-    await waitFor(() => expect(within(typed).getByText(/Saved field “Score” needs a schema migration/)).toBeTruthy());
+    // The reason alone, never led by its error code.
+    await waitFor(() => expect(within(typed).getByText(/^Saved field “Score” needs a schema migration/)).toBeTruthy());
     expect(screen.queryByText(/Saved Fields/)).toBeNull();
     const broken = screen.getByRole("group", { name: "Save broken" });
     expect(within(broken).getByText("Corrupt")).toBeTruthy();

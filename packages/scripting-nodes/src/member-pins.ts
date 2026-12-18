@@ -66,8 +66,10 @@ export function forwardedTargetExpr(actorExpr: string, componentClassId: string,
   const row = defaultActorClassForComponent(componentClassId);
   const actorTitle = row?.title ?? componentClassId;
   const componentTitle = (row?.title ?? componentClassId).replace(/ Actor$/, "");
-  const message = `${memberTitle} (Target): this ${actorTitle} has no ${componentTitle} component.`;
-  return `(ctx.getComponent(${actorExpr}, ${JSON.stringify(componentClassId)}) ?? ctx.nullAccess(${JSON.stringify(message)}))`;
+  const message = `"Target" of ${memberTitle} has no ${componentTitle} component, so the node did nothing. ` +
+    `Connect a ${actorTitle} that has one.`;
+  // No location: the report is placed at the node running, on the stack.
+  return `(ctx.getComponent(${actorExpr}, ${JSON.stringify(componentClassId)}) ?? ctx.nullAccess(null, ${JSON.stringify(message)}))`;
 }
 
 /**

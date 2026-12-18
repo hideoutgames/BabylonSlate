@@ -67,7 +67,7 @@ describe("a default actor's wrapper variables", () => {
       getComponent: (target: unknown, classId: string) => (target === actor ? components[classId] ?? null : null),
       getVariableFrom: (object: unknown, key: string) => (object ? stored[key] : undefined),
       setVariableOn: (object: unknown, key: string, value: unknown) => { if (object) stored[key] = value; },
-      nullAccess: (message: string) => { errors.push(message); },
+      nullAccess: (_location: unknown, message: string) => { errors.push(message); },
       formatValue: (value: unknown) => value,
       print: (value: unknown) => printed.push(value),
       log: (_severity: string, _category: string, value: unknown) => printed.push(value),
@@ -89,8 +89,8 @@ describe("a default actor's wrapper variables", () => {
     expect(stored.text).toBe("Ready");
     expect(printed).toContain("");
     expect(errors).toEqual([
-      "Set Text (Target): this 2D Text Actor has no 2D Text component.",
-      "Get Text (Target): this 2D Text Actor has no 2D Text component.",
+      "\"Target\" of Set Text has no 2D Text component, so the node did nothing. Connect a 2D Text Actor that has one.",
+      "\"Target\" of Get Text has no 2D Text component, so the node did nothing. Connect a 2D Text Actor that has one.",
     ]);
   });
 

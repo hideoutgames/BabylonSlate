@@ -237,10 +237,10 @@ describe("scene owner readiness", () => {
       // The only errors are scripts touching objects whose destruction finished: the probe's calls on the removed
       // layer's actor, and a final helper's call on its own component after its End awaited.
       expect(commands.flatMap((command) => command.type === "log" && command.severity === "error" ? [command.message] : []).sort()).toEqual([
-        'Tried to call "Touch" on null of type "LayerActor"',
-        'Tried to call "probe" on null of type "LayerActor"',
-        'Tried to call "touch" on null of type "LayerActor"',
-        'Tried to call "touch" on null of type "OwnedComponent"',
+        'Tried to call "Touch" on a destroyed LayerActor, so nothing happened. Check the object with Is Valid before using it.',
+        'Tried to call "probe" on a destroyed LayerActor, so nothing happened. Check the object with Is Valid before using it.',
+        'Tried to call "touch" on a destroyed LayerActor, so nothing happened. Check the object with Is Valid before using it.',
+        'Tried to call "touch" on a destroyed OwnedComponent, so nothing happened. Check the object with Is Valid before using it.',
       ]);
     } finally { runtime.stop(); }
   });

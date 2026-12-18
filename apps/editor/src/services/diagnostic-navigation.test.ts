@@ -15,7 +15,7 @@ const ASSETS: SessionReportAsset[] = [
   { guid: "arena-guid", path: "assets/Arena.scene.hasset", name: "Arena", type: "Scene" },
   { guid: "hud-guid", path: "assets/Hud.scenelayer.hasset", name: "Hud", type: "SceneLayer" },
   { guid: "rock-guid", path: "assets/Rock.model.hasset", name: "Rock", type: "Model" },
-  { guid: "legacy-guid", path: "assets/Legacy.hasset", name: "Legacy", type: "Retired" },
+  { guid: "legacy-guid", path: "assets/Legacy.hasset", name: "Legacy", type: "RetiredPreset" },
 ];
 
 /** Class scripts report their path, trees and physics their guid. */
@@ -91,6 +91,11 @@ describe("sessionReportNavigation", () => {
     expect(nav.unavailable).toBeTruthy();
   });
 
+  it("names an asset with no editor by its name and its type's display name", () => {
+    expect(sessionReportNavigation(entry({ assetGuid: "legacy-guid" }), findAsset).unavailable)
+      .toBe("Legacy is a Retired Preset asset, which has no editor to open.");
+  });
+
   it("has no source when resolving the asset throws", () => {
     const nav = sessionReportNavigation(entry({ assetGuid: "hero-guid" }), () => {
       throw new Error("registry closed");
@@ -156,7 +161,7 @@ describe("navigateToSessionReportEntry", () => {
   it("opens the Class a destroyed-object access came from and focuses the node that made it", async () => {
     const { host, calls, focusedNodes } = fakeHost();
     const result = await navigateToSessionReportEntry(entry({
-      code: "runtime.destroyedAccess", message: 'Tried to access "Health" from null of type "Enemy"',
+      code: "runtime.destroyedAccess", message: 'Tried to read "Health" of a destroyed Enemy, so nothing happened. Check the object with Is Valid before using it.',
       assetGuid: "hero-guid", graphId: "event-graph", nodeId: "read-health",
     }), host);
     expect(result).toEqual({ opened: true });
