@@ -1,6 +1,11 @@
 import { SaveGameError, newGuid, type SaveGameDefinition, type SaveGameValue, type Transform } from "@haptic/core";
-import { Actor, ActorComponent, EngineObject, type World } from "@haptic/object-model";
+import {
+  Actor, ActorComponent, EngineObject, classVariableValuesByName, hydrateClassVariableValue, isLockedEngineClassId,
+  type VariableDef, type World,
+} from "@haptic/object-model";
 import type { PhysicsPose } from "./physics-interpolation";
+import { enumValuesFromSaved, enumValuesToSaved } from "./save-game-enum-values";
+import type { TypeSchemas } from "@haptic/scripting";
 
 interface SavedActor {
   id: string;
@@ -10,7 +15,9 @@ interface SavedActor {
   destroyed: boolean;
   transform?: Transform;
   parent?: string | null;
+  /** Saved values by selection entry: a Class variable's member id, an engine-owned variable's name. */
   variables: Record<string, SaveGameValue>;
+  /** Per component (source id, else guid), its saved values keyed as `variables` is. */
   components: Record<string, Record<string, SaveGameValue>>;
 }
 interface WorldSave {
@@ -18,11 +25,20 @@ interface WorldSave {
   sceneId: string;
   actors: SavedActor[];
 }
+/** A Save Game Component's selection: entries are member ids (`resolveEntry`). */
 interface Selection {
   transform: boolean;
   destruction: boolean;
   variables: string[];
   components: Record<string, string[]>;
+}
+/** What a load writes to one object: saved values by the variable names they resolve to, and retyped variables' defaults. */
+interface StagedValues {
+  values: Array<[name: string, value: SaveGameValue]>;
+  defaults: Array<[name: string, def: VariableDef]>;
+}
+interface StagedActor extends StagedValues {
+  components: Array<[id: string, values: StagedValues]>;
 }
 interface TrackedActor {
   actor: Actor;
@@ -36,6 +52,10 @@ interface StagedWorldSave {
   snapshot: WorldSave;
   prepared: Map<string, Actor>;
   targets: Map<string, Actor>;
+  /** By saved actor id: the values a load writes, resolved from their member ids. */
+  plans: Map<string, StagedActor>;
+  /** Saved values the game no longer uses (a gone or retyped variable), reported once the load is applied. */
+  problems: string[];
   dataReferences?: string[];
 }
 export interface SaveGameWorldHost {
@@ -56,6 +76,10 @@ export interface SaveGameWorldHost {
    */
   copyTruePose?(actor: Actor, out: PhysicsPose): boolean;
   reportError(error: unknown): void;
+  /** A Session Report warning: a load that succeeded but did not restore every saved value as saved. */
+  reportWarning(code: string, message: string): void;
+  /** Project Enums with their member ids, which saved Enum values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
+  savedValueSchemas?(): Pick<TypeSchemas, "enums" | "structs">;
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
@@ -65,7 +89,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function strings(value: unknown): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item || reserved.has(item))) {
-    throw new SaveGameError("incompatible", "Save Game variable selections must contain variable names.");
+    throw new SaveGameError("incompatible", "Save Game variable selections must contain variable member ids.");
   }
   return [...new Set(value as string[])];
 }
@@ -86,6 +110,31 @@ function selection(actor: Actor): Selection | null {
     destruction: component.getVariable("persistDestruction") !== false,
     variables: strings(component.getVariable("actorVariables")), components,
   };
+}
+/**
+ * The variable a selection entry or saved key names on an object of `classId`: the Class variable whose member id it is
+ * (a Code field's is `code:<field>`), so a save made before a rename loads after it; else an engine-owned variable, which
+ * has no member id, or an engine class's property (a Layer Component's Space), by its name. Null when the Class has no
+ * such variable any more.
+ */
+function resolveEntry(world: World, classId: string, entry: string): { name: string; def?: VariableDef } | null {
+  const defs = world.classRegistry.inheritedVariables(classId);
+  const def = defs.find((candidate) => candidate.id === entry) ?? defs.find((candidate) => !candidate.id && candidate.name === entry);
+  if (def) return { name: def.name, def };
+  return isLockedEngineClassId(classId) ? { name: entry } : null;
+}
+/** Whether a saved value is one its variable still takes; `null` (an unset variable) always is. */
+function variableSlot(def: VariableDef) {
+  return { typeId: def.type, typeClassId: def.typeClassId, container: def.container, keyTypeId: def.keyTypeId, keyTypeClassId: def.keyTypeClassId };
+}
+
+function savedValueFits(def: VariableDef | undefined, value: SaveGameValue): boolean {
+  if (!def?.id || value === null) return true;
+  return Object.hasOwn(classVariableValuesByName([def], { [def.id]: value }), def.name);
+}
+const TYPE_LABELS: Record<string, string> = { float: "a Float", int: "an Integer", bool: "a Boolean", string: "a String" };
+function typeLabel(def: VariableDef): string {
+  return def.container === "array" ? "an Array" : def.container === "map" ? "a Map" : TYPE_LABELS[def.type] ?? `a ${def.type}`;
 }
 function componentId(component: ActorComponent): string { return component.sourceId ?? component.guid; }
 function findComponent(actor: Actor, id: string): ActorComponent | undefined {
@@ -254,12 +303,20 @@ export class SaveGameWorld {
       // Initial placed actors are registered before all parents have spawned.
       saved.parent = parent ? this.persistentId(parent) : typeof parentGuid === "string" ? parentGuid : null;
     }
-    for (const name of selected.variables) saved.variables[name] = this.encode(actor.getVariable(name));
-    for (const [id, names] of Object.entries(selected.components)) {
+    // Saved by member id; an entry whose variable is gone saves nothing (the Inspector offers to remove it).
+    const world = this.host.world;
+    for (const entry of selected.variables) {
+      const resolved = resolveEntry(world, actor.classId, entry);
+      if (resolved) saved.variables[entry] = this.saved(resolved.def, this.encode(actor.getVariable(resolved.name)));
+    }
+    for (const [id, entries] of Object.entries(selected.components)) {
       const component = findComponent(actor, id);
       if (!component) throw new SaveGameError("incompatible", `Selected component is unavailable: ${id}`);
       const values: Record<string, SaveGameValue> = {};
-      for (const name of names) values[name] = this.encode(component.getVariable(name));
+      for (const entry of entries) {
+        const resolved = resolveEntry(world, component.classId, entry);
+        if (resolved) values[entry] = this.saved(resolved.def, this.encode(component.getVariable(resolved.name)));
+      }
       saved.components[id] = values;
     }
     return saved;
@@ -352,6 +409,8 @@ export class SaveGameWorld {
     const snapshot = structuredClone(value) as unknown as WorldSave;
     const prepared = new Map<string, Actor>();
     const targets = this.liveTargets();
+    const plans = new Map<string, StagedActor>();
+    const problems: string[] = [];
     const ids = new Set<string>();
     for (const saved of snapshot.actors) {
       if (!record(saved) || typeof saved.id !== "string" || !saved.id || reserved.has(saved.id) || ids.has(saved.id) ||
@@ -386,24 +445,67 @@ export class SaveGameWorld {
       }
       const selected = selection(actor);
       if (!selected) throw new SaveGameError("incompatible", `Actor no longer has a Save Game Component: ${saved.id}`);
-      if (Object.keys(saved.variables).some((name) => !selected.variables.includes(name)) || (saved.transform && !selected.transform)) {
-        throw new SaveGameError("incompatible", `Saved actor selection changed: ${saved.id}`);
-      }
+      if (saved.transform && !selected.transform) throw new SaveGameError("incompatible", `Saved actor selection changed: ${saved.id}`);
+      const plan: StagedActor = { ...this.stageValues(actor.classId, actor.classId, saved.variables, selected.variables, problems, `Saved actor selection changed: ${saved.id}`), components: [] };
       for (const [id, variables] of Object.entries(saved.components)) {
         if (!record(variables)) throw new SaveGameError("corrupt", "Invalid component variables.");
-        if (!findComponent(actor, id) || Object.keys(variables).some((name) => !selected.components[id]?.includes(name))) {
-          throw new SaveGameError("incompatible", `Saved component selection changed: ${id}`);
-        }
+        const component = findComponent(actor, id);
+        if (!component) throw new SaveGameError("incompatible", `Saved component selection changed: ${id}`);
+        plan.components.push([id, this.stageValues(component.classId, `${component.classId} (${id})`, variables, selected.components[id] ?? [], problems, `Saved component selection changed: ${id}`)]);
       }
+      plans.set(saved.id, plan);
     }
     // Spawned actors absent from this checkpoint must not survive loading it.
     for (const entry of this.tracked.values()) if (entry.spawned && !ids.has(entry.id)) targets.delete(entry.id);
     this.validateReferences(snapshot, targets);
-    return { snapshot, prepared, targets };
+    return { snapshot, prepared, targets, plans, problems };
+  }
+
+  /**
+   * Resolve one object's saved values (`values`, keyed by member id) to the names its Class gives them now. A value whose
+   * variable is gone is dropped and reported, one its retyped variable no longer takes is replaced by the variable's
+   * default and reported; both leave `values`, so neither is checked for references nor kept as a reset point. A saved
+   * variable the selection no longer has refuses the load.
+   */
+  private stageValues(classId: string, label: string, values: Record<string, SaveGameValue>, selected: readonly string[], problems: string[], changed: string): StagedValues {
+    const staged: StagedValues = { values: [], defaults: [] };
+    for (const [key, value] of Object.entries(values)) {
+      const resolved = resolveEntry(this.host.world, classId, key);
+      if (!resolved) {
+        delete values[key];
+        problems.push(`${label} no longer has the variable a saved value was for (${key}); the value is ignored.`);
+        continue;
+      }
+      if (!selected.includes(key)) throw new SaveGameError("incompatible", changed);
+      if (!savedValueFits(resolved.def, value)) {
+        delete values[key];
+        staged.defaults.push([resolved.name, resolved.def!]);
+        problems.push(`${label}'s ${resolved.name} saved value ${JSON.stringify(value)} is not ${typeLabel(resolved.def!)} any more; it uses the default.`);
+        continue;
+      }
+      const loaded = resolved.def ? enumValuesFromSaved(variableSlot(resolved.def), value, this.savedValueSchemas()) : { value, missing: null };
+      if (loaded.missing !== null) {
+        delete values[key];
+        staged.defaults.push([resolved.name, resolved.def!]);
+        problems.push(`${label}'s ${resolved.name} saved value names an Enum member that no longer exists (${loaded.missing}); it uses the default.`);
+        continue;
+      }
+      staged.values.push([resolved.name, loaded.value as SaveGameValue]);
+    }
+    return staged;
+  }
+
+  private savedValueSchemas(): Pick<TypeSchemas, "enums" | "structs"> {
+    return this.host.savedValueSchemas?.() ?? { enums: {}, structs: {} };
+  }
+
+  /** A saved variable value with its Enum values by member id (`enumValuesToSaved`). */
+  private saved(def: VariableDef | undefined, value: SaveGameValue): SaveGameValue {
+    return def ? enumValuesToSaved(variableSlot(def), value, this.savedValueSchemas()) as SaveGameValue : value;
   }
 
   apply(staged: unknown): void {
-    const { snapshot, prepared, targets, dataReferences = [] } = staged as StagedWorldSave;
+    const { snapshot, prepared, targets, plans, problems, dataReferences = [] } = staged as StagedWorldSave;
     if (snapshot.sceneId !== this.host.sceneId()) throw new SaveGameError("incompatible", "The scene changed while the save was loading.");
     this.validateReferences(snapshot, new Map(targets));
     for (const id of dataReferences) {
@@ -427,11 +529,14 @@ export class SaveGameWorld {
         rollback.push({ actor, transform: structuredClone(actor.transform), variables: new Map(actor.variables), components: actor.components.map((component) => [component, new Map(component.variables)]) });
         if (saved.transform) actor.transform = structuredClone(saved.transform);
         if (saved.parent !== undefined) actor.setVariable("parentId", saved.parent ? targets.get(saved.parent)!.guid : null);
-        for (const [name, value] of Object.entries(saved.variables)) actor.setVariable(name, this.decode(value, targets));
-        for (const [id, variables] of Object.entries(saved.components)) {
+        const plan = plans.get(saved.id)!;
+        for (const [name, value] of plan.values) actor.setVariable(name, this.decode(value, targets));
+        for (const [name, def] of plan.defaults) actor.setVariable(name, hydrateClassVariableValue(def));
+        for (const [id, values] of plan.components) {
           const component = findComponent(actor, id)!;
-          for (const [name, value] of Object.entries(variables)) {
-            const decoded = this.decode(value, targets);
+          const writes = [...values.values.map(([name, value]) => [name, this.decode(value, targets)] as const),
+            ...values.defaults.map(([name, def]) => [name, hydrateClassVariableValue(def)] as const)];
+          for (const [name, decoded] of writes) {
             if (!Object.is(component.getVariable(name), decoded)) changed.push([component, name]);
             component.setVariable(name, decoded);
           }
@@ -481,6 +586,10 @@ export class SaveGameWorld {
     }
     this.finishCommit(() => this.host.world.flushPending());
     this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), []));
+    // One report per load: the load succeeded, but these saved values were not restored as saved.
+    if (problems.length) {
+      this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${problems.join(" ")}`));
+    }
   }
 
   /** After committing destruction, host notification faults are diagnostics,

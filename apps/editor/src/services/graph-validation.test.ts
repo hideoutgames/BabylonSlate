@@ -2770,7 +2770,7 @@ describe("scriptPaletteNodes", () => {
     ]);
   });
 
-  it("keeps a custom easing curve on Make and Select of a curve enum, even once its Class is gone, and resets other non-members", () => {
+  it("keeps a custom easing curve on Make and Select of a curve enum, even once its Class is gone, and keeps a project Enum value whose member is gone", () => {
     const curves = { name: "Easing Curve", members: [{ name: "linear", value: 0 }, { name: "class:Snap", value: 31 }] };
     const team = { name: "Team", members: [{ name: "Red", value: 1 }] };
     const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data });
@@ -2787,7 +2787,8 @@ describe("scriptPaletteNodes", () => {
     expect(hydrated.nodes[1]?.data["default:index"]).toBe("class:Deleted");
     expect((hydrated.nodes[2]?.data.__pins as Array<{ id: string; name: string }>).map((pin) => pin.name))
       .toEqual(["exec", "value", "Linear", "Snap (Custom)", "Default"]);
-    expect(hydrated.nodes[3]?.data.value).toBe("Red");
+    // Kept, by id, and reported (`enum.missing_member`); the game reads the first member.
+    expect(hydrated.nodes[3]?.data.value).toBe("class:Deleted");
   });
 
   it("keeps the last Switch enum guid after disconnect", () => {
@@ -3821,7 +3822,7 @@ describe("Format String and Select hydration", () => {
     ]);
   });
 
-  it("hydrates enum Select members, binds index default, and drops stale option wires", () => {
+  it("hydrates enum Select members, keeps its index default, and drops the wires of a deleted member's option", () => {
     const graph: SerializedGraph = {
       nodes: [
         {
@@ -3887,7 +3888,8 @@ describe("Format String and Select hydration", () => {
     });
     const data = hydrated.nodes.find((node) => node.id === "sel")?.data;
     expect(data?.title).toBe("Select Team");
-    expect(data?.["default:index"]).toBe("Red");
+    // A value naming a member the Enum no longer has stays; validation reports it.
+    expect(data?.["default:index"]).toBe("Green");
     const pins = data?.__pins as Array<{ id: string }>;
     expect(pins?.map((pin) => pin.id)).toEqual([
       "index",

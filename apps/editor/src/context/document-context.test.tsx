@@ -59,7 +59,7 @@ import {
   unmountDocumentProvider,
 } from "../testing/real-document-provider";
 import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
-import type { SaveAllOutcome } from "./document-context-types";
+import type { PulledReloadFailure, SaveAllOutcome } from "./document-context-types";
 import {
   DocumentProvider,
   useActiveDocumentId,
@@ -1378,6 +1378,66 @@ describe("DocumentProvider actions and route", () => {
       expect(await asked()).toEqual([MAIN_SCENE_FILE]);
     });
 
+    /** project.json on disk as another Git client wrote it, with Project Settings' version `version`. */
+    async function pullChangesProjectVersion(version: string) {
+      const storage = new OpfsStorageAdapter();
+      await storage.openDocumentsProject("Stable");
+      const other = new ProjectService(storage);
+      const { document, layouts } = await other.loadCurrentProject();
+      await other.saveProject({ ...document, metadata: { ...document.metadata, version } }, layouts);
+      await other.closeProject();
+    }
+
+    async function projectVersionOnDisk(): Promise<string> {
+      const storage = new OpfsStorageAdapter();
+      await storage.openDocumentsProject("Stable");
+      return (JSON.parse(await storage.readText(PROJECT_FILE)) as { metadata: { version: string } }).metadata.version;
+    }
+
+    it("holds a pulled Scene it could not read, names it, refuses Save All, and loads it when retried", async () => {
+      const actions = await openProject();
+      await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+      const before = firstActorPosition(MAIN_SCENE_ID);
+      const pulled = await pullChangesMain();
+      const read = vi.spyOn(ProjectService.prototype, "loadDocument").mockRejectedValue(new Error("Storage unavailable"));
+      let failure: PulledReloadFailure | null;
+      try {
+        failure = await act(() => actions.applyPulledChanges([MAIN_SCENE_FILE], holdForPull(actions)));
+      } finally {
+        read.mockRestore();
+      }
+      expect(failure).toMatchObject({ paths: [MAIN_SCENE_FILE], message: null });
+      expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(before);
+      // The old content can be neither edited nor saved over the pulled file.
+      expect(actions.getAuthoringLock()).toMatchObject({ readOnly: true, reason: "Read-only until the changed files are reloaded" });
+      expect(await act(() => actions.saveAll())).toBe("authoring-locked");
+
+      const retried = await act(() => actions.applyPulledChanges(failure!.paths, failure!));
+      expect(retried).toBeNull();
+      expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(pulled.actors[0]!.transform.position);
+      expect(actions.getAuthoringLock().readOnly).toBe(false);
+    });
+
+    it("never lets Save All write the old Project Settings over a pulled project.json the reload could not load", async () => {
+      const actions = await openProject();
+      await pullChangesProjectVersion("9.9");
+      const load = vi.spyOn(ProjectService.prototype, "loadCurrentProject").mockRejectedValueOnce(new Error("Storage unavailable"));
+      let failure: PulledReloadFailure | null;
+      try {
+        failure = await act(() => actions.applyPulledChanges([PROJECT_FILE], holdForPull(actions)));
+      } finally {
+        load.mockRestore();
+      }
+      expect(failure).toMatchObject({ paths: [PROJECT_FILE], message: "Storage unavailable" });
+      expect(documents().projectDocument!.metadata.version).not.toBe("9.9");
+      expect(await act(() => actions.saveAll())).toBe("authoring-locked");
+      expect(await projectVersionOnDisk()).toBe("9.9");
+
+      expect(await act(() => actions.applyPulledChanges(failure!.paths, failure!))).toBeNull();
+      expect(documents().projectDocument!.metadata.version).toBe("9.9");
+      expect(actions.getAuthoringLock().readOnly).toBe(false);
+    });
+
     it("leaves a pulled change it could not reload for the next foreground rescan", async () => {
       const actions = await openProject();
       await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
@@ -1668,9 +1728,9 @@ describe("DocumentProvider actions and route", () => {
     const captured = await actions.collectPlayPreviewScripts(required, snapshot);
     const current = await actions.collectPlayPreviewScripts(required);
     expect(captured.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
-      .toContainEqual({ name: "Speed", type: "float", defaultValue: 7 });
+      .toContainEqual({ id: expect.any(String), name: "Speed", type: "float", defaultValue: 7 });
     expect(current.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
-      .toContainEqual({ name: "Speed", type: "float", defaultValue: 19 });
+      .toContainEqual({ id: expect.any(String), name: "Speed", type: "float", defaultValue: 19 });
     expect(actions.getOpenDocuments().find(document => document.id === id)?.dirty).toBe(true);
   });
 

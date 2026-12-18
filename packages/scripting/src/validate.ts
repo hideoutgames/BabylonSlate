@@ -648,9 +648,11 @@ function validateExecuteScript(
     const body = stripped.code;
     // Parse the body the way the compiler wraps it, without evaluating it: a
     // strict-mode module function taking ctx and the inputs, with each output
-    // declared by `let`. Invalid row names are the node's own error, so they
-    // fall back to a bare wrapper here.
-    const ParseFunction = node.properties.async ? AsyncFunction : Function;
+    // declared by `let`, and the body in an arrow function of its own on the
+    // same line. Invalid row names are the node's own error, so they fall
+    // back to a bare wrapper here.
+    const isAsync = Boolean(node.properties.async);
+    const ParseFunction = isAsync ? AsyncFunction : Function;
     const inputs = executeScriptRowNames(node.properties.inputs);
     const outputs = executeScriptRowNames(node.properties.outputs);
     let params = ["ctx", ...inputs];
@@ -662,7 +664,7 @@ function validateExecuteScript(
       prologue = '"use strict";';
     }
     try {
-      new ParseFunction(...params, `${prologue}\n${body}`);
+      new ParseFunction(...params, `${prologue} ${isAsync ? "await (async " : "("}() => {\n${body}\n})();`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const match = /:(\d+):(\d+)/.exec(message);
@@ -671,9 +673,52 @@ function validateExecuteScript(
         match ? Math.max(1, Number(match[1]) - 1) : 1,
         match ? Number(match[2]) : 1,
       ));
+      continue;
+    }
+    if (params.length === 1 && inputs.length + outputs.length > 0) continue;
+    for (const hidden of hiddenExecuteScriptNames(body, ParseFunction, inputs, outputs)) {
+      out.push(diagnostic({
+        code: "execute_script.hidden_name",
+        message: hidden.message,
+        assetGuid: ctx.assetGuid,
+        graphId: graph.id,
+        nodeId: node.id,
+      }));
     }
   }
   return out;
+}
+
+/**
+ * The pin names and `ctx` an Execute Script body declares in its own scope
+ * (`let`, `const`, `var`, a function or a class at its top level, or a `var`
+ * anywhere outside an inner function): the compiled body is a function of its
+ * own, so such a declaration hides the output (which keeps its default), the
+ * input or the script context. The engine's own parser decides: the body
+ * declares a name exactly when declaring it once more with `let` in front of
+ * the body is refused while the body alone parses.
+ */
+function hiddenExecuteScriptNames(
+  body: string,
+  ParseFunction: FunctionConstructor,
+  inputs: readonly string[],
+  outputs: readonly string[],
+): { name: string; message: string }[] {
+  const parses = (code: string) => {
+    try {
+      new ParseFunction(code);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!parses(`"use strict";\n${body}`)) return [];
+  const names = [
+    { name: "ctx", message: "Execute Script declares ctx in its body, which hides the script context. Give the new value another name." },
+    ...inputs.map((name) => ({ name, message: `Execute Script declares ${name} in its body, which hides its ${name} input. Give the new value another name.` })),
+    ...outputs.map((name) => ({ name, message: `Execute Script declares ${name} in its body, which hides its ${name} output, so the output keeps its default. Assign ${name} without declaring it.` })),
+  ];
+  return names.filter(({ name }) => !parses(`"use strict"; let ${name};\n${body}`));
 }
 
 function stringProp(

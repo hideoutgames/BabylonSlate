@@ -1,11 +1,12 @@
 export const ENUM_SWITCH_CASE_PREFIX = "case:";
 
-export function enumSwitchCasePinId(memberName: string): string {
-  return `${ENUM_SWITCH_CASE_PREFIX}${memberName}`;
+/** A Switch On Enum case pin's id: the member's id (`enumMemberId`), so a rename keeps its wire. */
+export function enumSwitchCasePinId(memberId: string): string {
+  return `${ENUM_SWITCH_CASE_PREFIX}${memberId}`;
 }
 
-/** Member name from a Switch exec-out pin id (`case:Red`). Display names may Title Case. */
-export function enumSwitchMemberNameFromPinId(
+/** Member id from a Switch exec-out pin id (`case:<id>`). */
+export function enumSwitchMemberIdFromPinId(
   pinId: string,
 ): string | undefined {
   return pinId.startsWith(ENUM_SWITCH_CASE_PREFIX)

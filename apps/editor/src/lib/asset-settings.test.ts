@@ -31,23 +31,25 @@ describe("asset settings payloads", () => {
       name: "Colors",
       members: [{ name: "None", value: 0 }],
     });
+    // A new member gets an id of its own, which stored values name it by.
     expect(asset.members).toEqual([
       { name: "None", value: 0 },
-      { name: "NewMember", value: 1 },
+      { id: expect.any(String), name: "NewMember", value: 1 },
     ]);
+    const id = asset.members[1]!.id;
     asset = patchEnumMember(asset, 1, { name: "Red" });
     asset = moveEnumMember(asset, 1, -1);
     expect(asset.members.map((member) => member.name)).toEqual(["Red", "None"]);
     asset = removeEnumMember(asset, 1);
-    expect(asset.members).toEqual([{ name: "Red", value: 1 }]);
+    expect(asset.members).toEqual([{ id, name: "Red", value: 1 }]);
   });
 
   it.each<[string, string[], number, string | null]>([
-    ["a later member: the first member", ["Idle", "Walk", "Run"], 2, "Idle"],
-    ["the first member: the new first member", ["Idle", "Walk", "Run"], 0, "Walk"],
+    ["a later member: the first member's id", ["Idle", "Walk", "Run"], 2, "m-idle"],
+    ["the first member: the new first member's id", ["Idle", "Walk", "Run"], 0, "m-walk"],
     ["the last remaining member: none", ["Idle"], 0, null],
   ])("replaces values of a removed enum member with %s", (_label, names, index, expected) => {
-    const asset = { kind: "enum" as const, guid: "e1", name: "Moves", members: names.map((name, value) => ({ name, value })) };
+    const asset = { kind: "enum" as const, guid: "e1", name: "Moves", members: names.map((name, value) => ({ id: `m-${name.toLowerCase()}`, name, value })) };
     expect(enumMemberReplacement(asset, index)).toBe(expected);
   });
 
@@ -68,7 +70,8 @@ describe("asset settings payloads", () => {
     );
     expect(asset.members).toEqual([
       { name: "Zero", value: 0 },
-      { name: "Zero_2", value: 2 },
+      // The copy is a member of its own: values naming the original keep naming it.
+      { id: expect.any(String), name: "Zero_2", value: 2 },
       { name: "Zero_1", value: 1 },
       { name: "Last", value: 255 },
     ]);
@@ -206,7 +209,7 @@ describe("asset settings payloads", () => {
   });
 
   it.each([
-    // Enum values are stored and compared by member name, exactly.
+    // The game compares Enum values by member name, exactly (stored values are member ids).
     ["enum", "Green", null],
     ["enum", "Red", 'A member named "Red" already exists.'],
     ["enum", "red", null],

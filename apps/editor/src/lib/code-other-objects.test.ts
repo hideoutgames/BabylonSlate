@@ -284,6 +284,59 @@ describe("another Code object's members, on its reference", () => {
     }
   });
 
+  it("Code sees names: a graph object's Enum value stored by member id reads, prints, compares, switches and arrives through its dispatcher as the member's name", async () => {
+    // Team's member `m-blue` was renamed Navy after the graph stored values by its id.
+    const enums = { "team-guid": { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: "Navy", value: 1 }] } };
+    const SIDE: GraphClassMemberPin = { name: "Side", typeId: "enum", typeClassId: "team-guid", direction: "in" };
+    const holder: SerializedGraph = {
+      nodes: [],
+      edges: [],
+      members: [
+        { id: "v-side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team-guid", defaultValue: "m-blue" },
+        { id: "d-picked", kind: "dispatcher", name: "Picked", pins: [SIDE] },
+        { id: "fn-fire", kind: "function", name: "Fire", pins: EXEC },
+      ],
+      functionGraphs: {
+        "fn-fire": {
+          nodes: [
+            node("in", "flow.function.input", { __protected: true, pins: EXEC }),
+            node("call", "flow.dispatcher.call", { name: "Picked", memberId: "d-picked", classId: "Holder", implicitSelf: true, pins: [SIDE], "default:Side": "m-blue" }),
+            node("out", "flow.function.output", { __protected: true, pins: EXEC }),
+          ],
+          edges: [edge("in", "exec", "call", "execIn"), edge("call", "execOut", "out", "then")],
+        },
+      },
+    };
+    const { bundles, diagnostics } = await compileCode([{ name: "Reader", parent: "Actor", source: `export default class Reader extends Actor {
+  override async beginPlay() {
+    const holder: any = Engine.Actor.getActorOfClass(Holder);
+    holder.picked.bind(this.heard);
+    switch (holder.side) {
+      case "Navy": this.log("switched", holder.side, holder.side === "Navy"); break;
+      default: this.log("missed", holder.side);
+    }
+    holder.fire();
+  }
+
+  heard(side: string) {
+    this.log("picked", side, side === "Navy");
+  }
+}
+` }], ["Holder"]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const holderScript = compileGraphDocument(holder, { path: "assets/Holder.class.hasset", parentClassId: "Actor", enums })!;
+    const { runtime, logs, errors } = await session([holderScript, ...bundles]);
+    try {
+      runtime.spawnScriptedActor({ classId: "Holder" });
+      runtime.spawnScriptedActor({ classId: "Reader" });
+      await ticks(runtime, 4);
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["switched Navy true", "picked Navy true"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("runs a Code child's override, and gives undefined for a member the object's class does not have", async () => {
     const { bundles, diagnostics } = await compileCode([CODE_DOOR, { name: "HeavyDoor", parent: "CodeDoor", source: `export default class HeavyDoor extends CodeDoor {
   override openBy(degrees: number): number {

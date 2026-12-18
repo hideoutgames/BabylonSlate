@@ -257,7 +257,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     prefillSourceControlFromGit: unavailable("prefillSourceControlFromGit"),
     readSourceControlFolder: async () => ({ tier: null, hasGit: false }),
     withProjectWrites: (work) => work(),
-    applyPulledChanges: resolved,
+    applyPulledChanges: async () => null,
     cloneProject: unavailable("cloneProject"),
     publishToNewRepository: unavailable("publishToNewRepository"),
     summarizeProjectForPublish: unavailable("summarizeProjectForPublish"),

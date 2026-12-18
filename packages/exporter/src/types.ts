@@ -23,6 +23,8 @@ export type ExportIndexedAsset = {
   /** Asset Registry queries with literal arguments: every included asset each matches ships with this one. */
   packageQueries?: readonly AssetPackageQuery[];
   rootId: string;
+  /** A Code asset's saved header payload: its fields and their types, which stored values of them are translated by. */
+  codeHeader?: Record<string, unknown>;
 };
 
 export type ExportClosureInput = {

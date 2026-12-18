@@ -16,6 +16,7 @@ import {
   type NodeDefinition,
   type NodeRegistry,
   enumTypedNodeTitle,
+  enumMemberId,
   structTypedNodeTitle,
 } from "@haptic/scripting";
 import { animEventNodeTitle } from "../lib/anim-graph-events";
@@ -179,7 +180,7 @@ function enumPaletteNodes(
     const defaultData: Record<string, unknown> = {
       enumGuid: entry.guid,
       members: entry.members,
-      value: entry.members[0]?.name ?? "",
+      value: entry.members[0] ? enumMemberId(entry.members[0]) : "",
     };
     rows.push({
       id: `enum.make:${entry.guid}`,
@@ -236,7 +237,7 @@ function enumPaletteNodes(
     const selectData: Record<string, unknown> = {
       enumGuid: entry.guid,
       members: entry.members,
-      "default:index": entry.members[0]?.name ?? "",
+      "default:index": entry.members[0] ? enumMemberId(entry.members[0]) : "",
     };
     rows.push({
       id: `enum.select:${entry.guid}`,

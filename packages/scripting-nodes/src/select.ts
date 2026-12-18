@@ -19,6 +19,7 @@ import {
   assetRef,
   classRef,
   enumRef,
+  enumMemberId,
   objectRef,
 } from "@haptic/scripting";
 import { enumGuidOf, enumMemberPinName, enumMembersOf } from "./enum";
@@ -26,8 +27,9 @@ import { enumGuidOf, enumMemberPinName, enumMembersOf } from "./enum";
 const SELECT_OPTION_PIN_PREFIX = "option:";
 const SELECT_SEARCH_ALIASES = ["?:", "condition ? a : b", "ternary"] as const;
 
-export function selectOptionPinId(memberName: string): string {
-  return `${SELECT_OPTION_PIN_PREFIX}${encodeURIComponent(memberName)}`;
+/** A Select option pin's id: the member's id (`enumMemberId`), so a rename keeps its wire and value. */
+export function selectOptionPinId(memberId: string): string {
+  return `${SELECT_OPTION_PIN_PREFIX}${encodeURIComponent(memberId)}`;
 }
 
 /** `optional`: an unwired value is None (object references, which take no typed value) instead of a required input. */
@@ -65,10 +67,10 @@ function enumSelectCodegen(ctx: {
   }
   // The Index is read once; only the chosen option is evaluated. An Index
   // matching no member selects the first member's option, its default value.
-  let expr = ctx.input(selectOptionPinId(members[0]!.name));
+  let expr = ctx.input(selectOptionPinId(enumMemberId(members[0]!)));
   for (let i = members.length - 1; i >= 1; i -= 1) {
     const member = members[i]!;
-    const option = ctx.input(selectOptionPinId(member.name));
+    const option = ctx.input(selectOptionPinId(enumMemberId(member)));
     expr = `(i === ${JSON.stringify(member.name)} ? (${option}) : ${expr})`;
   }
   if (members.length === 1) return { out: expr };
@@ -118,7 +120,7 @@ export const selectNodes: NodeDefinition[] = [
         pin("index", "Index", "in", type),
         ...enumMembersOf(properties).map((member) =>
           pin(
-            selectOptionPinId(member.name),
+            selectOptionPinId(enumMemberId(member)),
             enumMemberPinName(enumGuidOf(properties), member.name),
             "in",
             RESOLVING_WILDCARD,

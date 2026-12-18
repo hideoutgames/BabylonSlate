@@ -11,6 +11,8 @@ import {
   customEasingCurveEnumLabel,
   enumRef,
   enumSwitchCasePinId,
+  enumMemberId,
+  isEngineEnumGuid,
 } from "@haptic/scripting";
 
 export function enumGuidOf(properties: Record<string, unknown>): string {
@@ -25,10 +27,11 @@ export function enumMembersOf(
   if (!Array.isArray(properties.members)) return [];
   return properties.members.flatMap((row) => {
     if (!row || typeof row !== "object") return [];
-    const member = row as { name?: unknown; value?: unknown };
+    const member = row as { id?: unknown; name?: unknown; value?: unknown };
     if (typeof member.name !== "string" || !member.name) return [];
     return [
       {
+        ...(typeof member.id === "string" && member.id ? { id: member.id } : {}),
         name: member.name,
         value: typeof member.value === "number" ? clampEnumValue(member.value) : 0,
       },
@@ -36,11 +39,25 @@ export function enumMembersOf(
   });
 }
 
+/** Make Enum's stored value: a member id, else the first member's. */
 export function enumValueOf(properties: Record<string, unknown>): string {
   if (typeof properties.value === "string" && properties.value) {
     return properties.value;
   }
-  return enumMembersOf(properties)[0]?.name ?? "";
+  const first = enumMembersOf(properties)[0];
+  return first ? enumMemberId(first) : "";
+}
+
+/**
+ * The member name the game reads for a stored member id on an Enum-typed node (its `members`): a value no member has
+ * is the first member's name, the default; an engine Enum's value (no member ids) is its name already.
+ */
+export function enumMemberNameForId(properties: Record<string, unknown>, id: string): string {
+  const members = enumMembersOf(properties);
+  const member = members.find((entry) => enumMemberId(entry) === id);
+  if (member) return member.name;
+  if (isEngineEnumGuid(enumGuidOf(properties))) return id;
+  return members[0]?.name ?? id;
 }
 
 function typedEnum(properties: Record<string, unknown>) {
@@ -75,7 +92,7 @@ function enumLookupCodegen(ctx: CodegenContext, table: "names" | "values") {
 export {
   ENUM_SWITCH_CASE_PREFIX,
   enumSwitchCasePinId,
-  enumSwitchMemberNameFromPinId,
+  enumSwitchMemberIdFromPinId,
 } from "@haptic/scripting";
 
 /** Display name for a Switch exec pin. Runtime values stay the member name. */
@@ -111,7 +128,7 @@ export const enumNodes: NodeDefinition[] = [
       pin("out", "out", "out", typedEnum(properties)),
     ],
     codegen: (ctx) => ({
-      out: JSON.stringify(enumValueOf(ctx.node.properties)),
+      out: JSON.stringify(enumMemberNameForId(ctx.node.properties, enumValueOf(ctx.node.properties))),
     }),
   },
   {
@@ -242,7 +259,7 @@ export const enumNodes: NodeDefinition[] = [
       pin("value", "value", "in", typedEnum(properties)),
       ...enumMembersOf(properties).map((member) =>
         pin(
-          enumSwitchCasePinId(member.name),
+          enumSwitchCasePinId(enumMemberId(member)),
           enumMemberPinName(enumGuidOf(properties), member.name),
           "out",
           EXEC,

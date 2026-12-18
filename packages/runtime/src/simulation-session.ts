@@ -173,7 +173,7 @@ export class SimulationSession {
           postProcessStack.push({ ...entry, parameters: overrides });
         }
         if (postProcessStack.some(entry => !this.ownedAssets.has(entry.materialGuid))) { fail("A post-process material has no prepared authoring asset.", "resource"); return; }
-        const schemas = dataTypeSchemas(this.dataAssets ?? []);
+        const schemas = dataTypeSchemas(this.dataAssets ?? [], { runtime: true });
         const physics = this.host.physics();
         resolve(captureSimulationScene({ world, baseline: this.baseline, identity, startingScene: this.start,
           quiescent: true, renderRevision: request.renderRevision, maxBytes: request.maxBytes,

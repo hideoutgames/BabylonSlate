@@ -1,4 +1,5 @@
 import { cn } from "@haptic/ui/lib/utils";
+import type { EnumMemberChoices } from "../lib/graph-inspector";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AttachPointPin, isAttachPointPin } from "../components/attach-point-pin";
 import { isEditorGraphClass } from "@haptic/core";
@@ -16,7 +17,7 @@ import { subclassClassEntries } from "../lib/component-property-rows";
 import { classParentLookup, filterInspectorPinPickerAssets } from "../lib/content-browser-helpers";
 import { graphPinMaterialDomain, materialDomainsFromAssets, materialSlotRowState } from "../lib/material-asset-filters";
 import {
-  assetPickerAllowedTypes, collectEnumMemberNames, dataNodePathOptions, inputEventBindingRow, inputTypeAssetTypes, pinDefaultPropertyRows,
+  assetPickerAllowedTypes, collectEnumMembers, dataNodePathOptions, inputEventBindingRow, inputTypeAssetTypes, pinDefaultPropertyRows,
 } from "../lib/graph-inspector";
 import { MATERIAL_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { DataTreeEntryField } from "../components/data-tree-entry-picker";
@@ -40,7 +41,7 @@ export interface GraphPinDefaultCatalogs {
   assetEntries: Array<{ id: string; name: string; type: string; path?: string }>;
   classEntries: ClassPickerEntry[];
   parentOf: (classId: string) => string | null;
-  enumMembers: Record<string, readonly string[]>;
+  enumMembers: EnumMemberChoices;
   materialDocuments: MaterialDocuments;
   dataTrees: readonly DataGraphAssetEntry[];
 }
@@ -176,7 +177,7 @@ export function GraphPinDefaultsProvider({ children }: { children: ReactNode }) 
     classEntries: subclassClassEntries("Object", assets, { editorGraph: true }),
     parentOf: classParentLookup(assets),
   }), [assets]);
-  const enumMembers = useMemo(() => collectEnumMemberNames(enumDocuments, assets), [enumDocuments, assets]);
+  const enumMembers = useMemo(() => collectEnumMembers(enumDocuments, assets), [enumDocuments, assets]);
   const dataTrees = useMemo(() => collectDataGraphAssets(assets, treeDocuments), [assets, treeDocuments]);
   const catalogs = useMemo<GraphPinDefaultCatalogs>(() => ({
     ...registryCatalogs, assets, materialDocuments, enumMembers, dataTrees,

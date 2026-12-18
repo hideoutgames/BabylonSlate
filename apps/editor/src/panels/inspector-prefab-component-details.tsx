@@ -19,6 +19,7 @@ import {
   type SerializedComponent,
   type SerializedTransform,
   type ViewportMode,
+  variableOverrideKey,
 } from "@haptic/core";
 import {
   AssetPicker,
@@ -39,7 +40,7 @@ import {
 } from "@haptic/editor-kit";
 import { useRegistryState } from "../context/document-context";
 import { useAreaEmissionStatus } from "../lib/use-area-emission-status";
-import { saveGameVariableNames } from "../lib/save-game-property-rows";
+import { saveGameVariables } from "../lib/save-game-property-rows";
 import { MODEL_MATERIALS_PICKER_ENTRY } from "../lib/mesh-material-properties";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
@@ -61,6 +62,7 @@ import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-ass
 import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
 import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
   MATERIAL_DOCUMENT_KINDS,
@@ -183,8 +185,8 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
         : undefined,
       // A component's stand-in is an actor carrying its blocks; a layout box is that actor's root box.
       componentClipping: laidOut ? (_targetId, component) => laidOut.clipping(component.id, isOverlayLayoutClass(component.classId) ? component.id : undefined) : undefined,
-      actorVariableNames: () => saveGameVariableNames(actorClassId, classGraphs, parentOf),
-      componentVariableNames: (classId) => saveGameVariableNames(classId, classGraphs, parentOf),
+      actorSaveVariables: () => saveGameVariables(actorClassId, classGraphs, parentOf),
+      componentSaveVariables: (classId) => saveGameVariables(classId, classGraphs, parentOf),
       sceneLayerClasses: sceneLayerClasses,
       ...layerRows,
       classAssetGuid,
@@ -296,6 +298,18 @@ export function PrefabComponentDetails({
   const sections = componentPropertySections(PREFAB_ROOT_ID, component, onUpdate, { ...context, onPickAsset: setAssetPick });
   sections.layout = applyPrefabPropertyDefaults(sections.layout, inherited);
   sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
+  // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
+  const classGraphs = useClassGraphs();
+  const classVariables = classGraphs[component.classId] ? lineageVariables(component.classId, classGraphs, parentOf) : [];
+  sections.own = [...sections.own, ...classVariableValueRows({
+    idPrefix: `${PREFAB_ROOT_ID}-${component.id}`,
+    ownerLabel: actorClassId,
+    className: component.classId,
+    variables: classVariables,
+    stored: component.variables,
+    showAll: classVariables.length > 0,
+    update: (memberId, value) => onUpdate(variableOverrideKey(memberId), value),
+  })];
   const documentation = useComponentDocumentation(component.classId);
   const headerMenu = useComponentHeaderMenu({ component, paste: onPaste, extraItems: documentation.menuItems });
   return (

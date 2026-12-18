@@ -1,8 +1,13 @@
 import { assetLocations } from "../lib/asset-locations";
+import type { SerializedActor } from "@haptic/core";
+import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { ENUM_VALUE_DIAGNOSTIC_TYPES, storedEnumValueDiagnostics } from "../lib/enum-value-diagnostics";
+import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
   CODE_ASSET_TYPE,
   documentId,
+  documentKindForAssetType,
   isEditorFunctionLibraryClass,
   isEditorOnlyAsset,
   normalizeInputAssetPayload,
@@ -458,7 +463,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * `Scene:<guid>` / `SceneLayer:<guid>` classes. Open tabs win over saved files.
    */
   const loadEmbeddedScriptDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
-    stored?: ReadonlyMap<string, StoredPlayDocument>): Promise<
+    stored?: ReadonlyMap<string, StoredPlayDocument>,
+    /** Each Scene's and Scene Layer's actors, scripted or not, for the checks of their stored values. */
+    onActors?: (entry: { path: string; kind: "scene" | "scene-layer"; actors: SerializedActor[] }) => void): Promise<
     EmbeddedScriptDocument[]
   > => {
     const assets = (projectService.registry?.list() ?? []).filter((asset) =>
@@ -478,6 +485,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
           return null;
         }
       }
+      if (Array.isArray(content?.actors)) onActors?.({ path: asset.path, kind, actors: content.actors as SerializedActor[] });
       const script = normalizeEmbeddedScript(content?.script);
       if (!script) return null;
       return {
@@ -642,7 +650,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const openDocuments = sourceDocuments ?? [...documentService.getState().openDocuments.values()].map((document) => ({ ...document }));
     const stored = compileOptions?.storedDocuments;
     const classDocuments = await loadProjectGraphDocuments(requiredGuids, openDocuments, strict, stored);
-    const embeddedDocuments = await loadEmbeddedScriptDocuments(requiredGuids, openDocuments, strict, stored);
+    const sceneActorSets: Array<{ path: string; kind: "scene" | "scene-layer"; actors: SerializedActor[] }> = [];
+    const embeddedDocuments = await loadEmbeddedScriptDocuments(requiredGuids, openDocuments, strict, stored, (entry) => sceneActorSets.push(entry));
     const documents = [...classDocuments, ...embeddedDocuments];
     const animDocuments = await loadProjectAnimGraphDocuments(requiredGuids, openDocuments, strict, stored);
     const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
@@ -780,6 +789,31 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         assetGuid: doc.path,
         graphId: documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path }),
       }));
+    }
+    // Stored Class variable values whose variable is gone or no longer takes them: warnings, the game ignores them.
+    const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas };
+    for (const set of sceneActorSets) {
+      diagnostics.push(...classVariableValueDiagnostics(set.actors, valueContext, { assetGuid: set.path, graphId: documentId({ kind: set.kind, path: set.path }) }));
+    }
+    for (const doc of classDocuments) {
+      if (!doc.content.classDefaults) continue;
+      const classId = doc.classId ?? classIdForGraphPath(doc.path);
+      diagnostics.push(...classDefaultsDiagnostics(doc.content, projectService.registry?.getByPath(doc.path)?.header.name ?? classId, doc.parentClassId ?? parentOf(classId), valueContext,
+        { assetGuid: doc.path, graphId: documentId({ kind: "graph", path: doc.path }) }));
+    }
+    // Stored Enum values naming a deleted member in the raw documents Play read (Data, Blackboards, Behaviour Trees,
+    // Timeline Clip assets, Save Games): warnings, the game reads the first member.
+    if (stored && projectService.registry) {
+      const registry = projectService.registry;
+      const rawDocuments = [...stored].flatMap(([guid, document]) => {
+        if (!ENUM_VALUE_DIAGNOSTIC_TYPES.has(document.type)) return [];
+        const asset = registry.getByGuid(guid);
+        const kind = documentKindForAssetType(document.type);
+        if (!asset || !kind) return [];
+        const open = openDocuments.find((entry) => entry.id === documentId({ kind, path: asset.path }));
+        return [{ type: document.type, path: asset.path, name: asset.header.name, graphId: documentId({ kind, path: asset.path }), payload: open?.content ?? document.payload }];
+      });
+      if (rawDocuments.length > 0) diagnostics.push(...storedEnumValueDiagnostics(rawDocuments, registryRuntimeValueContext(registry.list())));
     }
     for (const doc of embeddedDocuments) {
       diagnostics.push(...ownedGetDiagnostics(doc.content, doc.ownedActors,

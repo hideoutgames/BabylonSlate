@@ -1,4 +1,5 @@
 import { LayerComponents } from "./layer-components";
+import { recordDiagnostic } from "./runtime-error-reporting";
 import { sceneLayerDesignResolution } from "@haptic/core";
 import { createActorFromSerialized } from "@haptic/object-model";
 import { ActorRealization } from "./actor-realization";
@@ -127,6 +128,7 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     playScene: () => rt.playScene,
     playSceneGuid: () => rt.playSceneGuid,
     sceneLibrary: () => rt.sceneLibrary,
+    savedValueSchemas: () => rt.dataCatalog.savedValueSchemas(),
     scripts: () => rt.scriptHost,
     streams: () => rt.streams,
     blocks: () => rt.blocks,
@@ -152,6 +154,12 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     resetInputState: () => rt.resetInputState(),
     commandRevision: () => rt.commandRevision,
     reportError: (error) => { rt.reportError(error); },
+    reportWarning: (code, message) => {
+      const assetGuid = rt.world.currentScene?.assetGuid ?? rt.playSceneGuid;
+      const frameId = rt.frameId;
+      recordDiagnostic(rt, { code, message, severity: "warning", assetGuid, frameId, tickIndex: rt.world.clock.tickIndex });
+      rt.emit({ type: "diagnostic", code, message, assetGuid, frameId, severity: "warning" });
+    },
   });
 }
 

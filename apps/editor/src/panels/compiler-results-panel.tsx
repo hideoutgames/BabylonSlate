@@ -1,4 +1,6 @@
 import type { IDockviewPanelProps } from "dockview-react";
+import { classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { useDataCatalog } from "../lib/use-data-catalog";
 import { useCallback, useEffect, useMemo } from "react";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
 import {
@@ -143,7 +145,9 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const sceneDocuments = useOpenDocumentsOfKinds(SCENE_DOCUMENT_KINDS);
   // Class graphs for the Timeline track checks: a track whose Class variable or component is gone.
   const { graphs: classGraphs, parentOf: classParentOf } = useTimelinePropertyContext();
-  const timelineProperties = useMemo(() => ({ graphs: classGraphs, parentOf: classParentOf }), [classGraphs, classParentOf]);
+  // With the project's Enums, a stored value naming a deleted member is reported too.
+  const { schemas: typeSchemas } = useDataCatalog();
+  const timelineProperties = useMemo(() => ({ graphs: classGraphs, parentOf: classParentOf, schemas: typeSchemas }), [classGraphs, classParentOf, typeSchemas]);
 
   useEffect(() => {
     if (!documentId || documentId !== activeDocumentId) return;
@@ -162,6 +166,8 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       ...(mainScene ? actorTransformDiagnostics(actors, options) : []),
       ...timelineClipDiagnostics(scene?.timelineClips, options),
       ...(scene ? timelineTrackDiagnostics(scene, timelineProperties, options) : []),
+      // A placed actor's or component's Class variable value whose variable is gone or no longer takes it.
+      ...classVariableValueDiagnostics(actors, timelineProperties, options),
       ...timelineClipBindingDiagnostics(
         projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments), scenePath!, options,
         (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,

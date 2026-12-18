@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { EnumMemberChoices } from "../lib/graph-inspector";
 import { AssetPicker, ClassPicker, DisclosureSection, DocumentationOwnerContext, EntryListEditor, PropertyGrid, classRowIdentity, humanizePropertyLabel, walkAncestry, type ClassPickerEntry, type PropertyRow } from "@haptic/editor-kit";
 import { isClassAssetType, normalizeOverlayVisibility, parseMapDefaultEntries, sceneLayerActorSwitcherStartIndex, storedOverlayVisibility, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@haptic/ui/components/field";
@@ -9,7 +10,7 @@ import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
-import { collectEnumMemberNames, variableDefaultPropertyRows } from "../lib/graph-inspector";
+import { collectEnumMembers, variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 
 /** Open type tabs override saved Structures, Enums and Data Definitions. */
@@ -55,7 +56,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const className = (id: string) => classNames.get(id) ?? id;
   const entryClassIds = [...entries.map(entry => entry.classId), ...(classId ? [classId] : [])].join("\n");
   const schemas = useMemo(() => typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments: typeDocuments })), [assets, typeDocuments]);
-  const enumMembers = useMemo(() => collectEnumMemberNames(typeDocuments, assets), [assets, typeDocuments]);
+  const enumMembers = useMemo(() => collectEnumMembers(typeDocuments, assets), [assets, typeDocuments]);
   useEffect(() => {
     let active = true;
     setError(null);
@@ -91,7 +92,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   </Field></DocumentationOwnerContext.Provider>;
 }
 
-function SwitcherDefaults({ index, defaults, members, schemas, enumMembers, classes, assets, onChange }: { index: number; defaults: Record<string, unknown>; members: GraphClassMember[]; schemas: ReturnType<typeof typeSchemasFromGraphAssets>; enumMembers: Record<string, readonly string[]>; classes: ClassPickerEntry[]; assets: Array<{ guid: string; name: string; type: string; path: string }>; onChange: (defaults: Record<string, unknown>) => void }) {
+function SwitcherDefaults({ index, defaults, members, schemas, enumMembers, classes, assets, onChange }: { index: number; defaults: Record<string, unknown>; members: GraphClassMember[]; schemas: ReturnType<typeof typeSchemasFromGraphAssets>; enumMembers: EnumMemberChoices; classes: ClassPickerEntry[]; assets: Array<{ guid: string; name: string; type: string; path: string }>; onChange: (defaults: Record<string, unknown>) => void }) {
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState<{ kind: "asset" | "class"; constraint: string; change: (value: string | null) => void } | null>(null);
   const scalarRows = (member: GraphClassMember, value: unknown, change: (value: unknown) => void, suffix = ""): PropertyRow[] => {

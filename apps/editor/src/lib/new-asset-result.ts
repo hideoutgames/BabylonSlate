@@ -28,6 +28,7 @@ import {
   createInputAssetPayload,
   createSceneStreamingActor,
   isInputAssetType,
+  newGuid,
   type DataDefinitionAsset,
   type DataTreeAsset,
   type ViewportMode,
@@ -372,7 +373,7 @@ export function buildNewAssetResult(options: {
   if (type === "Enum" || type === "Structure" || type === "ScriptInterface") {
     const payload: Record<string, unknown> =
       type === "Enum"
-        ? { kind: "enum", guid, name, members: [{ name: "None", value: 0 }] }
+        ? { kind: "enum", guid, name, members: [{ id: newGuid(), name: "None", value: 0 }] }
         : type === "Structure"
           ? { kind: "structure", guid, name, fields: [] }
           : { kind: "scriptInterface", guid, name, methods: [] };

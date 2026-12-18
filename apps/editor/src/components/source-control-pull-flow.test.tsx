@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { SaveAllOutcome } from "../context/document-context-types";
+import type { PulledReloadFailure, SaveAllOutcome } from "../context/document-context-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SourceControlSyncService } from "../services/source-control-sync";
 import type { OpenDocument } from "../services/document-service";
@@ -12,11 +12,12 @@ const state = vi.hoisted(() => ({
   dirty: [] as OpenDocument[],
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
   reloadDocs: vi.fn<(paths: string[]) => Promise<void>>(async () => {}),
-  applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<void>>(async () => {}),
+  applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<PulledReloadFailure | null>>(async () => null),
   lockAuthoring: vi.fn<(reason: string) => () => void>(() => () => {}),
   withProjectWrites: null as (<T>(work: () => Promise<T>) => Promise<T>) | null,
   writes: 0,
   lock: null as { readOnly: true; reason: string; revision: number } | null,
+  closeProject: vi.fn(async () => ({ outcome: "closed" as const })),
 }));
 
 const headers: Record<string, { name: string; type: string; chunks: [] }> = {
@@ -34,6 +35,7 @@ vi.mock("../context/document-context", async () =>
     confirmExternalChangeReloadDocs: state.reloadDocs,
     applyPulledChanges: state.applyPulledChanges,
     lockAuthoring: state.lockAuthoring,
+    closeProject: state.closeProject,
     ...(state.lock ? { getAuthoringLock: () => state.lock! } : {}),
     withProjectWrites: async <T,>(work: () => Promise<T>) => {
       state.writes += 1;
@@ -54,7 +56,13 @@ afterEach(() => {
   state.withProjectWrites = null;
   state.writes = 0;
   state.lock = null;
+  state.closeProject.mockClear();
 });
+
+/** What the reload reports when the files it names could not be loaded. */
+function reloadFailure(paths: string[], message: string | null = null) {
+  return { paths, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
+}
 
 const dirtyForest: OpenDocument = {
   id: "scene:assets/Forest.scene.hasset",
@@ -136,6 +144,7 @@ describe("Pull", () => {
     state.applyPulledChanges.mockImplementation(async (paths, hold) => {
       events.push(`reload ${paths.join(", ")}${writing ? " in the write queue" : ""}`);
       hold?.release();
+      return null;
     });
     let finishPull!: () => void;
     const pulled = new Promise<void>((resolve) => { finishPull = resolve; });
@@ -158,28 +167,41 @@ describe("Pull", () => {
     expect(events).toEqual(["lock: Read-only while pulling", "reload assets/Rock.texture.hasset in the write queue", "release"]);
   });
 
-  it("ends and gives the documents back when the reload after the pull fails", async () => {
-    const { service, remote } = await integratedSync();
+  it("says which pulled files could not be reloaded and why, keeps them held through a failed Retry, and offers Close Project", async () => {
+    const { service, remote, storage } = await integratedSync();
     state.sync = service;
-    remote.commit({ "assets/Rock.texture.hasset": "R2" }, "Teammate");
-    let held = false;
-    state.lockAuthoring.mockImplementation(() => {
-      held = true;
-      return () => { held = false; };
-    });
-    state.applyPulledChanges.mockRejectedValue(new Error("The project could not be read."));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    remote.commit({ "assets/Rock.texture.hasset": "R2", "assets/Forest.scene.hasset": "F2" }, "Teammate");
+    const first = reloadFailure(["assets/Forest.scene.hasset", "assets/Rock.texture.hasset"], "The project could not be read.");
+    const second = reloadFailure(["assets/Rock.texture.hasset"]);
+    state.applyPulledChanges.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
     const onDone = vi.fn();
-    try {
-      render(<SourceControlPullFlow onDone={onDone} />);
-      await act(async () => {
-        fireEvent.click(screen.getByTestId("source-control-pull-confirm-action"));
-      });
-      await waitFor(() => expect(onDone).toHaveBeenCalled());
-      expect(held).toBe(false);
-    } finally {
-      warn.mockRestore();
-    }
+    render(<SourceControlPullFlow onDone={onDone} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-pull-confirm-action"));
+    });
+    const failed = await screen.findByTestId("source-control-pull-reload-failed");
+    expect(failed.textContent).toContain("Pulled from main, but 2 files could not be reloaded. The project could not be read.");
+    expect([...failed.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["assets/Forest.scene.hasset", "assets/Rock.texture.hasset"]);
+    // The pull went through.
+    expect(await storage.readText("assets/Rock.texture.hasset")).toBe("R2");
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-pull-reload-failed-retry"));
+    });
+    expect(state.applyPulledChanges).toHaveBeenLastCalledWith(["assets/Forest.scene.hasset", "assets/Rock.texture.hasset"], first);
+    const again = screen.getByTestId("source-control-pull-reload-failed");
+    expect(again.textContent).toContain("Pulled from main, but 1 file could not be reloaded.");
+    expect([...again.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["assets/Rock.texture.hasset"]);
+    expect(second.release).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-pull-reload-failed-close-project"));
+    });
+    // Released first: the close refuses while documents are read-only.
+    expect(second.release).toHaveBeenCalled();
+    expect(state.closeProject).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalled();
   });
 
   it("refuses to start while Play holds the documents, naming why", async () => {

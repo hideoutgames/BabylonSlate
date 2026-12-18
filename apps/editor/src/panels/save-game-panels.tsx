@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { EnumMemberChoices } from "../lib/graph-inspector";
 import type { IDockviewPanelProps } from "dockview-react";
 import { PlusIcon } from "lucide-react";
 import {
@@ -82,13 +83,13 @@ function mapKeyField(field: SaveGameField): SaveGameField {
 }
 
 /** A key no other entry uses where one can be made up, so Add Entry does not repeat a key. */
-function nextMapKey(field: SaveGameField, entries: readonly { key: SaveGameValue }[], schemas: TypeSchemas, enumMembers: Readonly<Record<string, readonly string[]>>): SaveGameValue {
+function nextMapKey(field: SaveGameField, entries: readonly { key: SaveGameValue }[], schemas: TypeSchemas, enumMembers: EnumMemberChoices): SaveGameValue {
   const keys = entries.map((entry) => entry.key);
   switch (field.keyType) {
     case "string": return nextCopyName("Key", keys.filter((key): key is string => typeof key === "string"));
     case "int":
     case "float": return Math.max(-1, ...keys.filter((key): key is number => typeof key === "number")) + 1;
-    case "enum": return enumMembers[field.keyEnumId ?? ""]?.find((name) => !keys.includes(name)) ?? saveTypeDefault("enum", field.keyEnumId, schemas);
+    case "enum": return enumMembers[field.keyEnumId ?? ""]?.find((member) => !keys.includes(member.id))?.id ?? saveTypeDefault("enum", field.keyEnumId, schemas);
     default: return saveTypeDefault(field.keyType ?? "string", field.keyStructId ?? field.keyEnumId, schemas);
   }
 }

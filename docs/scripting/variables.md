@@ -27,6 +27,12 @@ Variables store values on each object of a class, such as health, a score or a t
 
 Changing the type or container resets the default.
 
+## Values per Class and per actor
+
+A variable's **Default** is where its value starts. A child class can give an inherited variable its own starting value: with nothing selected in the **Class** window, the **Inspector** lists the inherited variables under **Class Defaults**. A placed actor, and a component of a Class of yours, can hold its own value too: the **Inspector** lists every variable of its class under the actor or the component, and keeps a value only where it differs from the class's (**Reset** returns to it). An actor uses its own value first, then its class's **Class Defaults**, then the nearest parent's, then the **Default**.
+
+These values stay with the variable when you rename it. When you delete a variable, the **Delete** dialog counts the values placed actors and child classes hold for it. A value whose variable is gone is kept and shows as **Unknown Variable** in the **Inspector**: choose **Remove Value** to clear it. A value that no longer fits its variable's type (after you change the type) is flagged in red, and the game uses the default instead. **Compiler Results** lists both as warnings, for the open Scene and when you Play; select one to open the actor.
+
 ## Get and set values
 
 - Drag a variable from the **Class** window onto the graph, then choose **Get** or **Set**. Single Object variables also offer **Validated Get**.

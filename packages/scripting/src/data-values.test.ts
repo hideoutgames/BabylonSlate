@@ -204,7 +204,8 @@ describe("authored Data Tree entries", () => {
     const asset = createEntry("Entry", { Team: "Red", Health: NaN, Texture: "material", Sound: "deleted", Target: "actor1" });
     const issues = validateDataEntry(asset, "stats", schemas, { assetTypeForGuid: (guid) => guid === "material" ? "Material" : null });
     expect(issues.map(({ path, code }) => [path, code])).toEqual(expect.arrayContaining([
-      ["Team", "type-mismatch"], ["Health", "type-mismatch"], ["Texture", "asset-type"], ["Sound", "missing-asset"], ["Target", "type-mismatch"],
+      // A project Enum value naming no member (a deleted member's id) is a warning, kept for fixing.
+      ["Team", "missing-enum-member"], ["Health", "type-mismatch"], ["Texture", "asset-type"], ["Sound", "missing-asset"], ["Target", "type-mismatch"],
     ]));
   });
 
@@ -221,7 +222,7 @@ describe("authored Data Tree entries", () => {
     const issues = (values: Record<string, unknown>) =>
       validateDataEntry(createEntry("Entry", values), "stats", schemas).map(({ path, code }) => [path, code]);
     expect(issues({ Ease: "class:Snap", Team: "Blue" })).toEqual([]);
-    expect(issues({ Ease: "class:", Team: "class:Snap" })).toEqual([["Ease", "type-mismatch"], ["Team", "type-mismatch"]]);
+    expect(issues({ Ease: "class:", Team: "class:Snap" })).toEqual([["Ease", "type-mismatch"], ["Team", "missing-enum-member"]]);
   });
 
   it("rejects malformed schemas and non-JSON values without mutating them", () => {
@@ -565,5 +566,21 @@ describe("independent Data Definitions", () => {
     expect(reconciled.entry).toMatchObject({ id: "child", parentId: "override", name: "Child", values: { Health: 5, Label: "Default" } });
     expect(reconciled.entry.definitionGuid).toBeUndefined();
     expect(tree.entries[1]!.values).toEqual({ Health: 5 });
+  });
+});
+
+describe("Data values naming a deleted Enum member", () => {
+  it("is a warning naming the Enum, never an error, so the entry stays readable and fixable", () => {
+    const schemas: TypeSchemas = {
+      enums: { team: { name: "Team", members: [{ id: "m-red", name: "Red", value: 0 }] } },
+      structs: { unit: { name: "Unit", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }] } },
+      dataDefinitions: { unit: { name: "Unit", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team" }] } },
+    };
+    const entry = (side: unknown) => createDataTreeEntry({ id: "e", name: "Scout", parentId: null, definitionGuid: "unit", values: { Side: side } });
+    expect(validateDataEntry(entry("m-gone"), "unit", schemas).map(({ code, severity, message }) => [code, severity, message])).toEqual([
+      ["missing-enum-member", "warning", "Team no longer has the member this value was for. Choose another member."],
+    ]);
+    expect(validateDataEntry(entry("m-red"), "unit", schemas)).toEqual([]);
+    expect(validateDataEntry(entry(3), "unit", schemas).map(({ severity }) => severity)).toContain("error");
   });
 });

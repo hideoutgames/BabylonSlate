@@ -3,6 +3,8 @@ import {
   prefabTemplateComponents, parseText2DProperties, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene,
 } from "@haptic/core";
+import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
+import { documentValuesForRuntime, runtimeValueContextFromAssets, runtimeValueContextKey, RUNTIME_VALUE_CONTEXT_TYPES, type RuntimeValueContext } from "../lib/runtime-document-values";
 import {
   AssetFormatVersionError, AssetLoadError, isAssetSourceRevisionChanged, AUDIO_DEFAULT_SOURCE_CHUNK, FONT_FACETYPE_CHUNK_ID, FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID,
   collectFoliageChunksForPlay,
@@ -406,6 +408,21 @@ function selectedChunks(asset: IndexedAsset, payload: Record<string, unknown>, f
   if (header.type === "Font") return [...(fonts.get(header.guid) ?? [])].filter((id) => header.chunks.some((entry) => entry.id === id));
   if (header.type === "Scene") return header.chunks.filter((entry) => entry.id === "navmesh" || entry.id === "audioReverb" || isLandscapeChunkId(entry.id) || isFoliageChunkId(entry.id)).map((entry) => entry.id);
   return [];
+}
+
+/**
+ * Play's translation context: every Enum, Structure, Data Definition, Class and Blackboard of the project, read from
+ * the closure's documents where Play read them (working documents included) and from catalog headers otherwise.
+ */
+function playRuntimeValueContext(host: PlayAssetSourceHost, documents: ReadonlyMap<string, RegistryLoadedAsset>): RuntimeValueContext {
+  return runtimeValueContextFromAssets(host.registry.list().flatMap((asset) => {
+    const { header } = asset;
+    if (!RUNTIME_VALUE_CONTEXT_TYPES.has(header.type)) return [];
+    // A Code asset's fields and their types are on its header; its document is its source.
+    const payload = header.type === CODE_ASSET_TYPE ? header.payload
+      : documents.get(header.guid)?.document.payload ?? host.documentOverrides?.get(header.guid)?.payload ?? header.payload;
+    return [{ guid: header.guid, type: header.type, name: header.name, path: asset.path, parentClass: header.parentClass, payload }];
+  }), classGraphFromHeaderPayload);
 }
 
 /** Editor Play holds Texture, Model and MSDF atlas bytes raw: the view installs them (`GameSourceContent` allows Blobs). */
@@ -847,6 +864,8 @@ async function acquirePlayAssetSourcesAttempt(
       }
       return chunks;
     });
+    // Stored Enum values are member ids; the runtime reads names (`documentValuesForRuntime`, shared with Export).
+    const runtimeValues = playRuntimeValueContext(host, documents);
     for (let index = 0; index < order.length; index++) {
       const guid = order[index]!;
       options.signal.throwIfAborted();
@@ -860,7 +879,8 @@ async function acquirePlayAssetSourcesAttempt(
       sourceBytes += [...value.chunks.values()].reduce((total, bytes) => total + bytes.byteLength, 0);
       documentBytes += documentByteEstimate(host, guid, document.payload);
       revisions.push([guid, preparedDocument.revision]);
-      const { type, payload } = document;
+      const type = document.type;
+      const payload = documentValuesForRuntime(type, document.payload, runtimeValues) as Record<string, unknown>;
       (game.decodedPayloads as Map<string, unknown>).set(guid, payload);
       if (type === "Scene") {
         const landscape = collectLandscapeChunksForPlay(normalizeScene(payload), value.chunks);
@@ -937,7 +957,7 @@ async function acquirePlayAssetSourcesAttempt(
     options.signal.throwIfAborted();
     const cpuBytes = documentBytes * 8;
     const cachedContent = root ? await scope.acquire(root, {
-      key: `play-content:metadata-v2:${JSON.stringify([revisions.sort(([a], [b]) => a.localeCompare(b)), workingInputs, playPrefabTemplateInputs(host, documents), [...fontModes].sort(([a], [b]) => a.localeCompare(b)).map(([guid, modes]) => [guid, [...modes].sort()]), project.settings.fonts, project.settings.twoD, project.settings.audio.audioMixerGuid])}`,
+      key: `play-content:metadata-v2:${JSON.stringify([revisions.sort(([a], [b]) => a.localeCompare(b)), workingInputs, playPrefabTemplateInputs(host, documents), [...fontModes].sort(([a], [b]) => a.localeCompare(b)).map(([guid, modes]) => [guid, [...modes].sort()]), project.settings.fonts, project.settings.twoD, project.settings.audio.audioMixerGuid, runtimeValueContextKey(runtimeValues)])}`,
       estimate: { sourceBytes: 0, decodedBytes: cpuBytes, temporaryBytes: sourceBytes },
       load: async (_asset, signal) => {
         signal.throwIfAborted();

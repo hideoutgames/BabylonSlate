@@ -34,7 +34,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { IconActionButton } from "./icon-action-button";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import {
-  collectEnumMemberNames,
+  collectEnumMembers,
   variableAssetPickerAllowedTypes,
   variableDefaultPropertyRows,
 } from "../lib/graph-inspector";
@@ -280,7 +280,7 @@ export function BlackboardInspector({ payload, onChange, selected }: BlackboardE
     [pickerAssets],
   );
   const enumMembers = useMemo(
-    () => collectEnumMemberNames(openDocuments, registryAssets),
+    () => collectEnumMembers(openDocuments, registryAssets),
     [openDocuments, registryAssets],
   );
   const commit = commitBoard(onChange);

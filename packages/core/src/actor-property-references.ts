@@ -4,11 +4,17 @@ import type { GraphClassMember } from "./project";
 
 export type ActorPropertyReferenceClass = { parentClassId?: string | null; members?: readonly GraphClassMember[] };
 
-/** Resolve typed instance/default overrides, never arbitrary authored text. Includes nested switcher entries. */
+/**
+ * Resolve typed instance/default overrides, never arbitrary authored text. Includes nested switcher entries. A record
+ * with a `classId` holds its Class variables' values in `variables` by member id, and engine properties (and a
+ * switcher entry's spawn defaults) in `properties` / `defaults` by key.
+ */
 export function actorPropertyReferences(value: unknown, classById: (classId: string) => ActorPropertyReferenceClass | null | undefined): { assetGuids: string[]; classIds: string[] } {
   const assetGuids = new Set<string>(), classIds = new Set<string>();
-  const schemas = new Map<string, GraphClassMember[]>();
-  const membersFor = (classId: string): GraphClassMember[] => {
+  // Per Class: its lineage's variables by stored key, a child's member replacing an ancestor's of the same key: by
+  // `propertyKey ?? name` for `properties` / `defaults`, by `propertyKey ?? id` for `variables`.
+  const schemas = new Map<string, { byName: GraphClassMember[]; byId: GraphClassMember[] }>();
+  const membersFor = (classId: string): { byName: GraphClassMember[]; byId: GraphClassMember[] } => {
     const cached = schemas.get(classId);
     if (cached) return cached;
     const chain: ActorPropertyReferenceClass[] = [], seen = new Set<string>();
@@ -20,9 +26,12 @@ export function actorPropertyReferences(value: unknown, classById: (classId: str
       chain.unshift(schema);
       current = schema.parentClassId;
     }
-    const members = new Map<string, GraphClassMember>();
-    for (const schema of chain) for (const member of schema.members ?? []) if (member.kind === "variable" && !member.functionId) members.set(member.propertyKey ?? member.name, member);
-    const result = [...members.values()];
+    const byName = new Map<string, GraphClassMember>(), byId = new Map<string, GraphClassMember>();
+    for (const schema of chain) for (const member of schema.members ?? []) if (member.kind === "variable" && !member.functionId) {
+      byName.set(member.propertyKey ?? member.name, member);
+      byId.set(member.propertyKey ?? member.id, member);
+    }
+    const result = { byName: [...byName.values()], byId: [...byId.values()] };
     schemas.set(classId, result);
     return result;
   };
@@ -31,10 +40,18 @@ export function actorPropertyReferences(value: unknown, classById: (classId: str
     if (Array.isArray(source)) { source.forEach(visit); return; }
     const record = source as Record<string, unknown>;
     if (typeof record.classId === "string") {
-      for (const candidate of [record.properties, record.defaults]) {
+      const lineage = membersFor(record.classId);
+      for (const [candidate, keyOf, list] of [
+        [record.properties, (member: GraphClassMember) => member.propertyKey ?? member.name, lineage.byName],
+        [record.defaults, (member: GraphClassMember) => member.propertyKey ?? member.name, lineage.byName],
+        [record.variables, (member: GraphClassMember) => member.propertyKey ? null : member.id, lineage.byId],
+      ] as const) {
         if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
         const properties = candidate as Record<string, unknown>;
-        const members = membersFor(record.classId).filter(member => Object.hasOwn(properties, member.propertyKey ?? member.name)).map(member => ({ ...member, defaultValue: properties[member.propertyKey ?? member.name] }));
+        const members = list.flatMap(member => {
+          const key = keyOf(member);
+          return key !== null && Object.hasOwn(properties, key) ? [{ ...member, defaultValue: properties[key] }] : [];
+        });
         for (const guid of assetVariableGuidsFromGraph({ nodes: [], edges: [], members })) assetGuids.add(guid);
         for (const id of classIdsFromVariableMembers(members)) classIds.add(id);
       }

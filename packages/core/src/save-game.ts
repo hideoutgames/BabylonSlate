@@ -22,7 +22,7 @@ export interface SaveGameField {
    * are plain records of its fields; the editor offers only Structures that hold no object references.
    */
   structId?: string;
-  /** `enum` fields: the Enum asset's id. Values are member names. */
+  /** `enum` fields: the Enum asset's id. Values are member names in the game and member ids in a save file (`fieldValues`). */
   enumId?: string;
   /** `map` fields: the key type, and its Structure or Enum like `structId` and `enumId`. */
   keyType?: SaveGameMapKeyType;
@@ -99,6 +99,16 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
   onGameLoaded?: (info: SaveGameInfo, data: TData) => void;
   /** Optional host codec can move encoding and hashing into a worker. */
   encode?: (value: SaveGameValue) => Promise<string>;
+  /**
+   * The saved form of field values: the game holds Enum values as member names, the file as member ids, so a save
+   * made before a member rename still loads. `load` returns undefined for a value the game can no longer take (its
+   * member is gone): the field takes its default and `onValuesNotRestored` hears of it once the load is applied.
+   */
+  fieldValues?: {
+    save(field: SaveGameField, value: SaveGameValue): SaveGameValue;
+    load(field: SaveGameField, value: SaveGameValue): SaveGameValue | undefined;
+  };
+  onValuesNotRestored?: (message: string) => void;
 }
 
 const forbiddenKeys = new Set(["__proto__", "prototype", "constructor"]);

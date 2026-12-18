@@ -17,6 +17,12 @@ import {
 export const MAX_CLASS_INHERITANCE_DEPTH = 16;
 
 export type VariableDef = {
+  /**
+   * The declaring Class member's id: a placed actor's, a component's or a child Class's stored value names the
+   * variable by it (`classVariableValuesByName`); the running object keeps its values by `name`. Engine-owned
+   * variables have none.
+   */
+  id?: string;
   name: string;
   type: string;
   typeClassId?: string;
@@ -43,6 +49,38 @@ export function hydrateClassVariableValue(variable: VariableDef): unknown {
   if (variable.container === "array") return Array.isArray(value) ? value : [];
   if (variable.container === "map") return mapFromDefaultEntries(value);
   return value;
+}
+
+/**
+ * Stored values of Class variables keyed by member id (`variables`), by the variable names `defs` give them. Values
+ * whose id names none of `defs`, or that a Float, Integer, Boolean or String variable does not take, are left out: the
+ * document keeps them and the editor reports them.
+ */
+export function classVariableValuesByName(
+  defs: readonly VariableDef[],
+  variables: Readonly<Record<string, unknown>> | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!variables) return out;
+  for (const def of defs) {
+    if (!def.id || !Object.hasOwn(variables, def.id)) continue;
+    // A value the variable's type no longer takes (it was retyped) leaves its default (`member.value_type_mismatch`).
+    if (!storedValueFits(def, variables[def.id])) continue;
+    out[def.name] = structuredClone(variables[def.id]);
+  }
+  return out;
+}
+
+function storedValueFits(def: VariableDef, value: unknown): boolean {
+  if (def.container === "array") return Array.isArray(value);
+  if (def.container === "map") return typeof value === "object" && value !== null;
+  switch (def.type) {
+    case "float": return typeof value === "number" && Number.isFinite(value);
+    case "int": return typeof value === "number" && Number.isInteger(value);
+    case "bool": return typeof value === "boolean";
+    case "string": return typeof value === "string";
+    default: return true;
+  }
 }
 
 export type ClassKind =

@@ -2,7 +2,12 @@
 import type { DataFieldSnapshot } from "@haptic/core";
 import type { VariableTypeSpec } from "./member-pin-type";
 
-export type EnumMember = { name: string; value: number };
+/**
+ * One Enum member. `id` is its stable identity: documents store Enum values as member ids, so a rename changes only
+ * `name`. Project Enum members get a UUID when made; a member without one (engine Enums, an Enum saved without ids,
+ * the runtime's schemas) takes its name as its id (`enumMemberId`).
+ */
+export type EnumMember = { id?: string; name: string; value: number };
 
 /** Enum member values are bytes: whole numbers from 0 to 255. */
 export const ENUM_VALUE_MAX = 255;

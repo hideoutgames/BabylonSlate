@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { SimulationInspectionProvider } from "./simulation-inspection-context";
 import { createStoredDocumentMemo } from "../services/stored-document-memo";
 import { prepareSaveGameConfiguration } from "../services/save-game-configuration";
-import { projectTypeSchemas, requireSaveGameDefinition } from "../lib/save-game-catalog";
+import { projectTypeSchemas, requireSaveGameDefinition, runtimeSaveGameDefinition } from "../lib/save-game-catalog";
 import { createSaveGameStorage, editorBuildPlatform, isTestModeEnabled } from "@haptic/vfs";
 import { acquirePlayStartupSources, playDocumentOverrides, requiredProjectAssets, type PlayAssetSourceHost } from "../services/play-asset-sources";
 import {
@@ -542,7 +542,9 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     const openDocuments = getOpenDocuments();
     const open = openDocuments.some((document) => document.ref.kind === "save-game" && document.ref.path === asset.path);
     const stored = await saveGameDocumentMemo(registry, guid, open, (path) => loadAssetDocument("save-game", path));
-    return requireSaveGameDefinition(stored, projectTypeSchemas(registry.list(), openDocuments));
+    const schemas = projectTypeSchemas(registry.list(), openDocuments);
+    // The game reads Enum values by member name.
+    return runtimeSaveGameDefinition(requireSaveGameDefinition(stored, schemas), schemas);
   }, [getOpenDocuments, loadAssetDocument, saveGameDocumentMemo]);
 
   useEffect(

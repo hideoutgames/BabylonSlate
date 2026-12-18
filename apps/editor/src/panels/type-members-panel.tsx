@@ -16,7 +16,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { ENUM_VALUE_MAX } from "@haptic/scripting";
+import { ENUM_VALUE_MAX, enumMemberId } from "@haptic/scripting";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useFollowEnumMember } from "./use-follow-enum-member";
@@ -149,13 +149,14 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                 };
                 deleteCheck.requestDelete({
                   owner,
-                  targets: [{ kind: "enumMember", enumGuid, memberName: member.name }],
+                  targets: [{ kind: "enumMember", enumGuid, memberId: enumMemberId(member) }],
                   label: member.name,
                   enumReplacement: replacement,
+                  enumReplacementName: asset.members.find((entry) => enumMemberId(entry) === replacement)?.name,
                   perform: remove,
                   performWithReferences: replacement === undefined ? undefined : () => {
                     remove();
-                    followMember(enumGuid, member.name, { kind: "remove", replacement });
+                    followMember(enumGuid, { id: enumMemberId(member), name: member.name }, { kind: "remove", replacement });
                   },
                 });
               }}
@@ -209,10 +210,9 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
               setRenamingId(null);
               const index = parseMemberIndex(id);
               const before = index === null ? undefined : asset.members[index];
-              // A refused name never reaches here; stored values follow only a committed rename.
+              // A refused name never reaches here. Stored values hold the member's id, so nothing else changes.
               if (name === null || index === null || !before || enumMemberNameError(asset, index, name)) return;
-              commit(patchEnumMember(asset, index, { name }));
-              if (name !== before.name) followMember(typeGuid(asset.guid), before.name, { kind: "rename", name });
+              if (name !== before.name) commit(patchEnumMember(asset, index, { name }));
             }}
             emptyLabel="No Members"
             aria-label="Enum Members"

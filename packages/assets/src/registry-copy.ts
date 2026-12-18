@@ -4,7 +4,7 @@ import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
 import { stableStringify } from "./bytes";
 import { replaceClassAssetReferences, type ClassAssetReplacement } from "./class-asset-refs";
-import { declaredClassMemberIds, remapClassMemberIds } from "./class-copy-ids";
+import { declaredClassMemberIds, declaredEnumMemberIds, remapClassMemberIds } from "./class-copy-ids";
 import type { DataDefinitionFieldsResolver } from "./data-asset-refs";
 import { newAssetGuid } from "./guid";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
@@ -97,6 +97,8 @@ export async function duplicateAssetUnlocked(
         to: classIdForAssetPath(candidate),
       });
     }
+    // A copied Enum's members get their own ids too; in a folder copy, the copies' values follow them.
+    if (decoded.header.type === "Enum") headerRest = renewEnumMemberIds(chunksById, copiedHeader, memberIds);
     stampDocumentChunkName(chunksById, uniqueName);
     // A Code asset's `.ts`, read once: what the copy gets and what its dependencies come from.
     const companion = await readCompanion(sourceStorage, asset.path);
@@ -150,6 +152,33 @@ function renewClassMemberIds<H extends { payload: Record<string, unknown> }>(
     if (next !== document) chunks.set(DOCUMENT_CHUNK_ID, { ...chunk, data: textEncoder.encode(JSON.stringify(next)) });
   }
   return { ...header, payload: remapClassMemberIds(header.payload, own, selfClass) };
+}
+
+/** An Enum copy's member ids, renewed in its document and header. */
+function renewEnumMemberIds<H extends { payload: Record<string, unknown> }>(
+  chunks: Map<string, ChunkInput>,
+  header: H,
+  memberIds: Map<string, string>,
+): H {
+  const chunk = chunks.get(DOCUMENT_CHUNK_ID);
+  let document: unknown;
+  try {
+    document = chunk ? JSON.parse(textDecoder.decode(chunk.data)) : header.payload;
+  } catch {
+    return header;
+  }
+  const own = new Map<string, string>();
+  for (const id of declaredEnumMemberIds(document)) {
+    const renewed = crypto.randomUUID();
+    own.set(id, renewed);
+    memberIds.set(id, renewed);
+  }
+  if (own.size === 0) return header;
+  if (chunk) {
+    const next = remapClassMemberIds(document, own);
+    if (next !== document) chunks.set(DOCUMENT_CHUNK_ID, { ...chunk, data: textEncoder.encode(JSON.stringify(next)) });
+  }
+  return { ...header, payload: remapClassMemberIds(header.payload, own) };
 }
 
 /** See `AssetRegistry.copyFolder`. */

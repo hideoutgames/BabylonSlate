@@ -7,8 +7,12 @@ function record(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
-/** Collect schema snapshots once, before any graph reads. */
-export function dataTypeSchemas(entries: readonly DataAssetCatalogEntry[]): TypeSchemas {
+/**
+ * Collect schema snapshots once, before any graph reads. Enum members keep their ids (the editor's document form);
+ * `runtime` leaves them out, so in the running game a member's id is its name (`enumMemberId`) and every default it
+ * derives is a name.
+ */
+export function dataTypeSchemas(entries: readonly DataAssetCatalogEntry[], { runtime = false }: { runtime?: boolean } = {}): TypeSchemas {
   const structs: Record<string, StructSchema> = Object.create(null);
   const dataDefinitions: Record<string, StructSchema> = Object.create(null);
   const enums: Record<string, EnumSchema> = Object.create(null);
@@ -51,7 +55,7 @@ export function dataTypeSchemas(entries: readonly DataAssetCatalogEntry[]): Type
       const members = payload.members.flatMap((raw) => {
         const member = record(raw);
         return member && typeof member.name === "string" && typeof member.value === "number" && Number.isFinite(member.value)
-          ? [{ name: member.name, value: clampEnumValue(member.value) }] : [];
+          ? [{ ...(!runtime && typeof member.id === "string" && member.id ? { id: member.id } : {}), name: member.name, value: clampEnumValue(member.value) }] : [];
       });
       if (members.length === payload.members.length) enums[entry.guid] = { name: entry.name, members };
     }

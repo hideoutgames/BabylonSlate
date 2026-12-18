@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { COLOR, FLOAT, STRING, VEC2, VEC4, assetRef, classRef, enumRef, mergeEngineTypeSchemas, objectRef, pin, type PinType } from "@haptic/scripting";
 import {
-  collectEnumMemberNames,
+  collectEnumMembers,
   commandParameterRows,
   connectedEnumGuidFromSerialized,
   connectedInputPinIds,
@@ -462,7 +462,7 @@ describe("pinDefaultPropertyRows", () => {
       ],
       onPatch,
       {
-        enumMembers: { "enum-1": ["None", "Idle", "Run"] },
+        enumMembers: { "enum-1": choices("None", "Idle", "Run") },
       },
     );
     expect(rows).toMatchObject([
@@ -497,7 +497,7 @@ describe("pinDefaultPropertyRows", () => {
     const rows = pinDefaultPropertyRows(
       [{ pinId: "state", name: "state", type: enumRef("enum-1"), value }],
       vi.fn(),
-      { enumMembers: { "enum-1": ["Idle", "Run"] } },
+      { enumMembers: { "enum-1": choices("Idle", "Run") } },
     );
     expect(rows[0]).toMatchObject({ kind: "enum", value: "Idle", defaultValue: "Idle" });
     if (rows[0]?.kind === "enum") {
@@ -505,27 +505,34 @@ describe("pinDefaultPropertyRows", () => {
     }
   });
 
-  it("keeps an authored enumRef value that is missing from the member list", () => {
+  it("keeps a stored value naming a member the Enum no longer has, as Missing Member with the Enum's no longer has message", () => {
     const rows = pinDefaultPropertyRows(
       [
         {
           pinId: "state",
           name: "state",
           type: enumRef("enum-1"),
-          value: "Custom",
+          value: "m-gone",
         },
       ],
       vi.fn(),
-      { enumMembers: { "enum-1": ["Idle"] } },
+      { enumMembers: { "enum-1": [{ id: "m-idle", name: "Idle" }] }, schemas: { enums: { "enum-1": { name: "Stance", members: [{ id: "m-idle", name: "Idle", value: 0 }] } }, structs: {} } },
     );
-    const state = rows[0];
-    expect(state?.kind).toBe("enum");
-    if (state?.kind === "enum") {
-      expect(state.options.map((option) => option.value)).toEqual([
-        "Idle",
-        "Custom",
-      ]);
-    }
+    expect(rows[0]).toMatchObject({
+      kind: "enum", value: "m-gone",
+      options: [{ value: "m-idle", label: "Idle" }, { value: "m-gone", label: "Missing Member" }],
+      error: "Stance no longer has the member this value was for. Choose another member",
+    });
+  });
+
+  it("lists an Enum's members by id, labelled by name, so the value it writes is the member's id", () => {
+    const onPatch = vi.fn();
+    const [row] = pinDefaultPropertyRows([{ pinId: "state", name: "state", type: enumRef("enum-1"), value: "m-run" }], onPatch,
+      { enumMembers: { "enum-1": [{ id: "m-idle", name: "Idle" }, { id: "m-run", name: "Run" }] } });
+    expect(row).toMatchObject({ kind: "enum", value: "m-run", options: [{ value: "m-idle", label: "Idle" }, { value: "m-run", label: "Run" }] });
+    expect(row).not.toHaveProperty("error");
+    if (row?.kind === "enum") row.onChange("m-idle");
+    expect(onPatch).toHaveBeenCalledWith({ "default:state": "m-idle" });
   });
 
   it("maps classRef defaults to class picker rows and skips object refs", () => {
@@ -618,16 +625,21 @@ describe("pinDefaultPropertyRows", () => {
   });
 });
 
-describe("collectEnumMemberNames", () => {
+/** Id-less members (engine Enums, or a project Enum's test rows): each name is its id. */
+function choices(...names: string[]) {
+  return names.map((name) => ({ id: name, name }));
+}
+
+describe("collectEnumMembers", () => {
   it("reads Enum assets and lets open documents override registry members", () => {
     expect(
-      collectEnumMemberNames(
+      collectEnumMembers(
         [
           {
             content: {
               kind: "enum",
               guid: "enum-1",
-              members: [{ name: "Idle" }, { name: "Run" }],
+              members: [{ id: "m-idle", name: "Idle" }, { name: "Run" }],
             },
           },
         ],
@@ -649,20 +661,14 @@ describe("collectEnumMemberNames", () => {
         ],
       ),
     ).toMatchObject({
-      "engine:Key": expect.arrayContaining(["KeyW", "MouseLeft", "Gamepad1Button0", "Gamepad1Axis0"]),
-      "engine:InputComponent": ["X", "Y"],
-      "engine:RenderMode": ["pbr", "cel"],
-      "engine:ScalabilityPreset": ["low", "medium", "high", "ultra"],
-      "enum-1": ["Idle", "Run"],
-      "enum-2": ["Red", "Blue"],
-      "engine:CollisionChannel": [
-        "All",
-        "Static",
-        "Dynamic",
-        "Character",
-        "Solid",
-        "Triggers",
-      ],
+      "engine:Key": expect.arrayContaining(choices("KeyW", "MouseLeft", "Gamepad1Button0", "Gamepad1Axis0")),
+      "engine:InputComponent": choices("X", "Y"),
+      "engine:RenderMode": choices("pbr", "cel"),
+      "engine:ScalabilityPreset": choices("low", "medium", "high", "ultra"),
+      // A member's id is its stored id, else its name.
+      "enum-1": [{ id: "m-idle", name: "Idle" }, { id: "Run", name: "Run" }],
+      "enum-2": choices("Red", "Blue"),
+      "engine:CollisionChannel": choices("All", "Static", "Dynamic", "Character", "Solid", "Triggers"),
     });
   });
 });
@@ -675,17 +681,17 @@ describe("custom easing curves in enum lists", () => {
   ];
 
   it("lists the project's curve Classes after the members of exactly the three curve enums", () => {
-    const members = collectEnumMemberNames([], assets);
+    const members = collectEnumMembers([], assets);
     for (const guid of ["engine:EasingCurve", "engine:CurveInterpolation", "engine:Text2DAppearTransition"]) {
-      expect(members[guid]!.slice(-2), guid).toEqual(["class:Overshoot", "class:Snap"]);
+      expect(members[guid]!.slice(-2), guid).toEqual(choices("class:Overshoot", "class:Snap"));
     }
-    expect(members["engine:EasingCurve"]![0]).toBe("linear");
-    expect(members["engine:TweenSpace"]).not.toContain("class:Snap");
-    expect(Object.values(members).flat().filter((name) => name === "class:Hero")).toEqual([]);
+    expect(members["engine:EasingCurve"]![0]).toEqual({ id: "linear", name: "linear" });
+    expect(members["engine:TweenSpace"]!.map((member) => member.id)).not.toContain("class:Snap");
+    expect(Object.values(members).flat().filter((member) => member.id === "class:Hero")).toEqual([]);
   });
 
   it("labels a stored curve after its Class, keeping one whose Class is gone", () => {
-    const enumMembers = collectEnumMemberNames([], assets);
+    const enumMembers = collectEnumMembers([], assets);
     const options = (value: string) => {
       const [row] = variableDefaultPropertyRows("enum", value, vi.fn(), { typeClassId: "engine:EasingCurve", enumMembers });
       if (row?.kind !== "enum") throw new Error("Expected an enum row");
@@ -716,7 +722,7 @@ describe("custom easing curves in enum lists", () => {
   });
 
   it("offers the curves as key interpolations in a curve value's editor", () => {
-    const enumMembers = collectEnumMemberNames([], assets);
+    const enumMembers = collectEnumMembers([], assets);
     const [row] = variableDefaultPropertyRows("struct", { Keys: [], Before: "constant", After: "constant" }, vi.fn(), {
       typeClassId: "engine:FloatCurve", enumMembers,
     });
@@ -759,7 +765,7 @@ describe("variableDefaultPropertyRows structs and enums", () => {
       {
         typeClassId: "struct-stats",
         schemas,
-        enumMembers: { "enum-team": ["Red", "Blue"] },
+        enumMembers: { "enum-team": choices("Red", "Blue") },
       },
     );
     expect(rows.map((row) => row.label)).toEqual([
@@ -812,7 +818,7 @@ describe("variableDefaultPropertyRows structs and enums", () => {
     const onChange = vi.fn();
     const rows = variableDefaultPropertyRows("enum", "Blue", onChange, {
       typeClassId: "enum-team",
-      enumMembers: { "enum-team": ["Red", "Blue"] },
+      enumMembers: { "enum-team": choices("Red", "Blue") },
     });
     expect(rows).toMatchObject([
       { kind: "enum", label: "Default", value: "Blue" },
