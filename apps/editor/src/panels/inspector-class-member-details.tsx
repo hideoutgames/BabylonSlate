@@ -603,6 +603,8 @@ function ClassMemberRows({
   if (member.kind === "function") {
     const interfaceImpl = member.implementsInterface;
     const lockSignature = Boolean(interfaceImpl);
+    // An override's and an implementation's name (and an override's Pure) are what they override or implement.
+    const lockName = lockSignature || Boolean(member.overrides);
     return (
       <div
         className="flex flex-col gap-3 p-3"
@@ -624,7 +626,7 @@ function ClassMemberRows({
               kind: "text",
               label: "Name",
               value: member.name,
-              disabled: lockSignature,
+              disabled: lockName,
               onChange: (name) => commit({ name }),
             },
             ...(lockSignature
@@ -638,14 +640,14 @@ function ClassMemberRows({
                     onChange: (overridable: boolean) =>
                       commit({ overridable: overridable ? true : undefined }),
                   },
-                  {
+                  ...(member.overrides ? [] : [{
                     id: "pure",
                     kind: "boolean" as const,
                     label: "Pure",
                     description: "Calls have no exec pins and run when a node reads their outputs.",
                     value: member.pure === true,
                     onChange: (pure: boolean) => commit({ pure: pure ? true : undefined }),
-                  },
+                  }]),
                 ]),
             categoryRow,
           ]}

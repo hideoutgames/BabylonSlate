@@ -113,6 +113,7 @@ import {
   implementComponentEvent,
   collectOverridableFunctionRows,
 } from "../lib/overridable-functions";
+import { addParentFunctionCall } from "../lib/parent-function-call";
 import { componentGraphMembersForClass } from "../lib/component-graph-members";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useClassGraphsWithEngineBases } from "../lib/use-class-graphs";
@@ -807,14 +808,15 @@ function ClassMembersView({
       row.kind === "interface" && functionNames.includes(row.name)
         ? nextCopyName(row.name, functionNames)
         : row.name;
-    selectAddedMember(
-      addClassMember(graph, "function", name, undefined, {
-        pins: row.pins,
-        ...(row.pure ? { pure: true } : {}),
-        implementsInterface: row.implementsInterface,
-        overrides: row.overrides,
-      }),
-    );
+    const added = addClassMember(graph, "function", name, undefined, {
+      pins: row.pins,
+      ...(row.pure ? { pure: true } : {}),
+      implementsInterface: row.implementsInterface,
+      overrides: row.overrides,
+    });
+    // A new override runs its parent's version, as an inherited event starts with Call <Event> Parent.
+    const overrideId = row.overrides ? added.members?.at(-1)?.id : undefined;
+    selectAddedMember(overrideId ? addParentFunctionCall(added, overrideId, { throughOutput: true })?.graph ?? added : added);
   };
   const createEmptyEvent = () => {
     if (!graph) return;

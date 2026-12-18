@@ -65,15 +65,15 @@ const GRAPH_MEMBERS: GraphClassMember[] = [
   { id: "15", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: null },
   { id: "16", kind: "variable", name: "Mode", typeId: "enum", typeClassId: "mode-guid", defaultValue: null },
   { id: "17", kind: "variable", name: "Stats", typeId: "struct", typeClassId: "stats-guid", defaultValue: null },
-  { id: "f1", kind: "function", name: "Sum", pins: [
+  { id: "f1", kind: "function", name: "Sum", overridable: true, pins: [
     { name: "Values", typeId: "float", container: "array", direction: "in" },
     { name: "Return Value", typeId: "float", direction: "out" },
   ] },
-  { id: "f2", kind: "function", name: "Table", pins: [
+  { id: "f2", kind: "function", name: "Table", overridable: true, pins: [
     { name: "Names", typeId: "float", container: "map", direction: "in" },
     { name: "Return Value", typeId: "float", container: "map", direction: "out" },
   ] },
-  { id: "f3", kind: "function", name: "Pick", pins: [
+  { id: "f3", kind: "function", name: "Pick", overridable: true, pins: [
     { name: "Actor", typeId: "object", typeClassId: "Actor", direction: "in" },
     { name: "Level", typeId: "enum", typeClassId: "mode-guid", direction: "in" },
     { name: "Return Value", typeId: "asset", typeClassId: "Texture", direction: "out" },

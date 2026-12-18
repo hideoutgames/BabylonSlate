@@ -144,6 +144,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === "flow.event.call" ||
     typeId === "flow.event.callParent" ||
     typeId === "functions.call" ||
+    // Call <Function> Parent's pins are its function's signature.
+    typeId === "functions.callParent" ||
     typeId === "interface.call" ||
     typeId === "flow.function.input" ||
     typeId === "flow.function.output" ||

@@ -12,6 +12,8 @@ import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
 import { isLockedEngineClassId } from "@haptic/object-model";
 import { resolveMember, type MemberLineage, type MemberReferenceKind } from "@haptic/scripting";
 import {
+  CALL_PARENT_FUNCTION_NODE_ID,
+  callParentFunctionTitle,
   CREATE_EVENT_NODE_TYPE_ID,
   DISPATCHER_NODE_TYPE_IDS,
   dispatcherNodeTitle,
@@ -19,6 +21,7 @@ import {
 } from "@haptic/scripting-nodes";
 import { stampVariableTypeOnData } from "../lib/class-member-nodes";
 import { engineClassGraph, type ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
+import { ensureFunctionExecPins } from "../lib/overridable-functions";
 import { applyInterfaceCallPins } from "./graph-node-refresh";
 import { customEventRows, parentLookup } from "./graph-class-symbols";
 
@@ -181,6 +184,19 @@ export function applyMemberReference(
     properties.title = formatEventTitle(member.name, "Inherited");
     return;
   }
+  if (typeId === CALL_PARENT_FUNCTION_NODE_ID) {
+    // The parent of the Class that owns the graph: an override calling up never reaches itself, whatever runs it.
+    if (options.stampParentClass && parentClassId) properties.parentClassId = parentClassId;
+    const member = parentClassId ? resolve("function", properties.memberId, parentClassId) : undefined;
+    if (!member) return;
+    properties.functionName = member.name;
+    properties.title = callParentFunctionTitle(member.name);
+    // The override's signature: a Code parent's header lists no exec rows, which a function that is not Pure has.
+    properties.pins = overridePins(member);
+    if (member.declaration?.pure === true) properties.pure = true;
+    else delete properties.pure;
+    return;
+  }
   if (typeId === "flow.event.callParent") {
     if (options.stampParentClass && parentClassId) properties.parentClassId = parentClassId;
     if (properties.eventType !== "flow.event.custom") return;
@@ -192,6 +208,11 @@ export function applyMemberReference(
   }
 }
 
+/** An override's rows from its declaration's, with exec rows unless it is Pure, as Add Function writes them. */
+function overridePins(declaration: StampMember): GraphClassMemberPin[] {
+  return declaration.declaration?.pure === true ? [...(declaration.pins ?? [])] : ensureFunctionExecPins(declaration.pins);
+}
+
 const MEMBER_REFERENCE_TYPES: ReadonlySet<string> = new Set([
   ...Object.keys(VARIABLE_ACCESS_TITLES),
   ...Object.keys(DISPATCHER_ACTIONS),
@@ -199,6 +220,7 @@ const MEMBER_REFERENCE_TYPES: ReadonlySet<string> = new Set([
   "flow.event.call",
   "flow.event.custom",
   "flow.event.callParent",
+  CALL_PARENT_FUNCTION_NODE_ID,
   "interface.call",
   CREATE_EVENT_NODE_TYPE_ID,
 ]);
@@ -221,7 +243,7 @@ export function stampDerivedFunctions(graph: SerializedGraph, context: MemberSta
     if (member.overrides && parent) {
       const root = resolveMember(lineage, parent, "function", member.overrides.memberId);
       if (root.status === "resolved") {
-        derived = { name: root.member.name, pins: root.member.pins ?? [], pure: root.member.declaration?.pure };
+        derived = { name: root.member.name, pins: overridePins(root.member), pure: root.member.declaration?.pure };
       }
     } else if (member.implementsInterface) {
       const implemented = member.implementsInterface;
@@ -253,7 +275,7 @@ export function stampDerivedFunctions(graph: SerializedGraph, context: MemberSta
 
 /** The node types `applyMemberReference` stamps a title on, so hydration shows it rather than the stored one. */
 export function stampsMemberTitle(typeId: string, properties: Record<string, unknown>): boolean {
-  return typeId in VARIABLE_ACCESS_TITLES || typeId in DISPATCHER_ACTIONS ||
+  return typeId in VARIABLE_ACCESS_TITLES || typeId in DISPATCHER_ACTIONS || typeId === CALL_PARENT_FUNCTION_NODE_ID ||
     (typeId === "flow.event.custom" && properties.eventQualifier === "Inherited");
 }
 

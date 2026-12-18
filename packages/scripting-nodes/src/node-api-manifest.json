@@ -883,6 +883,7 @@
     {"id":"variables.setByRef","reason":"Variables: use fields and local variables."},
     {"id":"variables.getValidated","reason":"Variables: use fields and local variables."},
     {"id":"functions.call","reason":"Function calls: call methods directly."},
+    {"id":"functions.callParent","reason":"Function calls: call methods directly."},
     {"id":"flow.dispatcher.call","reason":"Event Dispatchers: declare one as a field (name = new EventDispatcher<[…]>()) and use its call, bind, unbind and unbindAll on any object; pass a method or an arrow function as the event."},
     {"id":"flow.dispatcher.bind","reason":"Event Dispatchers: declare one as a field (name = new EventDispatcher<[…]>()) and use its call, bind, unbind and unbindAll on any object; pass a method or an arrow function as the event."},
     {"id":"flow.dispatcher.unbind","reason":"Event Dispatchers: declare one as a field (name = new EventDispatcher<[…]>()) and use its call, bind, unbind and unbindAll on any object; pass a method or an arrow function as the event."},

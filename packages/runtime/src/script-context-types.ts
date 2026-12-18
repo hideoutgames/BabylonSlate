@@ -721,6 +721,17 @@ export interface ScriptContext {
     functionName: string,
     args?: Record<string, unknown>,
   ): Record<string, unknown> | PromiseLike<Record<string, unknown>>;
+  /**
+   * Call <Function> Parent: runs function `functionName` of the nearest class in `parentClassId`'s lineage that has
+   * one, on `self`, and returns its outputs. `parentClassId` is the parent of the Class whose graph holds the node,
+   * never of `self`'s class. No implementation there (an engine base's, or none at all) returns no outputs, so each
+   * reads its default.
+   */
+  invokeParentFunction(
+    parentClassId: string,
+    functionName: string,
+    args?: Record<string, unknown>,
+  ): Record<string, unknown> | PromiseLike<Record<string, unknown>>;
   getPressedKeys?(): readonly InputKey[];
   /** Whether a key is held this tick: the control itself, whatever the modifier rule does to bindings (`InputResolver.isKeyDown`). */
   isKeyDown?(key: InputKey): boolean;
