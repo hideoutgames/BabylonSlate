@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { SaveAllOutcome } from "../context/document-context-types";
+import type { PulledReloadFailure, SaveAllOutcome } from "../context/document-context-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenDocument } from "../services/document-service";
 import type { SourceControlSyncService } from "../services/source-control-sync";
@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   sync: null as SourceControlSyncService | null,
   dirty: [] as OpenDocument[],
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
-  applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<void>>(async () => {}),
+  applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<PulledReloadFailure | null>>(async () => null),
   lockAuthoring: vi.fn<(reason: string) => () => void>(() => () => {}),
   writing: false,
   lock: null as { readOnly: true; reason: string; revision: number } | null,
@@ -66,6 +66,11 @@ const dirtyForest: OpenDocument = {
   dirty: true,
 };
 
+/** What the reload reports when the files it names could not be loaded. */
+function reloadFailure(paths: string[], message: string | null = null) {
+  return { paths, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
+}
+
 function renderFlow(branch: string, onDone = vi.fn()) {
   render(
     <SourceControlActionsProvider>
@@ -88,6 +93,7 @@ describe("Switch Branch", () => {
     });
     state.applyPulledChanges.mockImplementation(async (paths) => {
       events.push(`reload ${paths.join(", ")}${state.writing ? " in the write queue" : ""}`);
+      return null;
     });
     const onDone = renderFlow("art");
 
@@ -145,6 +151,39 @@ describe("Switch Branch", () => {
     expect(await storage.readText("assets/Rock.texture.hasset")).toBe("R");
     expect(service.getSnapshot().branch).toBe("main");
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("says which switched files could not be reloaded, stays open on Escape, and finishes when Retry loads them in the write queue", async () => {
+    const { service, remote } = await integratedSync({ files: { "project.json": projectJsonWith() } });
+    remote.commit({ "assets/Rock.texture.hasset": "R-art" }, "Art", "art");
+    state.sync = service;
+    const failure = reloadFailure(["assets/Rock.texture.hasset"]);
+    const retried: boolean[] = [];
+    state.applyPulledChanges.mockResolvedValueOnce(failure).mockImplementationOnce(async () => {
+      retried.push(state.writing);
+      return null;
+    });
+    const onDone = renderFlow("art");
+    await act(async () => {
+      fireEvent.click(await screen.findByTestId("source-control-switch-confirm-action"));
+    });
+    const failed = await screen.findByTestId("source-control-switch-reload-failed");
+    expect(failed.textContent).toContain("Switched to art, but 1 file could not be reloaded.");
+    expect(failed.querySelector("li")?.textContent).toBe("assets/Rock.texture.hasset");
+    expect(failed.textContent).toContain("open documents may show their old content, so documents stay read-only and nothing is saved over the new files.");
+    expect(service.getSnapshot().branch).toBe("art");
+    fireEvent.keyDown(failed, { key: "Escape" });
+    expect(screen.getByTestId("source-control-switch-reload-failed")).toBeTruthy();
+    expect(failure.release).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-switch-reload-failed-retry"));
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(state.applyPulledChanges).toHaveBeenLastCalledWith(["assets/Rock.texture.hasset"], failure);
+    expect(retried).toEqual([true]);
+    expect(failure.release).toHaveBeenCalled();
   });
 
   it("is refused while documents are read-only", async () => {

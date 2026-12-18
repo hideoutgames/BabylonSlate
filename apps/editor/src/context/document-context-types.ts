@@ -64,6 +64,22 @@ export interface AuthoringHold {
   release(): void;
 }
 
+/**
+ * What a reload after a pull, branch switch or revert could not load: the
+ * working copy changed but these files did not reach the editor. Until it is
+ * released the documents stay read-only and saves are refused (with
+ * `RELOAD_FAILED_REASON`), so neither an edit of the old content nor Save
+ * All (which writes Project Settings and edited documents without reading
+ * the files first) can write the old content over the new files. Passed back
+ * to `applyPulledChanges` as the hold, it retries.
+ */
+export interface PulledReloadFailure extends AuthoringHold {
+  /** The changed files the editor could not load. */
+  readonly paths: readonly string[];
+  /** Why the reload stopped; null when only some open documents could not be read. */
+  readonly message: string | null;
+}
+
 export interface CloneProjectRequest {
   repositoryUrl: string;
   branch: string;
@@ -529,9 +545,12 @@ export interface DocumentContextValue {
    * the registry and classifies the changes as the foreground rescan does,
    * reloads the whole project or the clean changed documents without asking,
    * releasing `hold` in the same step, and leaves changed documents with
-   * unsaved edits to the external-change prompt. Releases `hold` in any case.
+   * unsaved edits to the external-change prompt. Resolves null once
+   * everything it had to load is loaded (`hold` released); otherwise to a
+   * `PulledReloadFailure`, which takes over from `hold` and keeps documents
+   * read-only and saves refused until released or retried.
    */
-  applyPulledChanges: (paths: readonly string[], hold: AuthoringHold) => Promise<void>;
+  applyPulledChanges: (paths: readonly string[], hold: AuthoringHold) => Promise<PulledReloadFailure | null>;
   externalChangePrompt: ExternalChangeClassification | null;
   confirmExternalChangeReloadProject: () => Promise<void>;
   confirmExternalChangeReloadDocs: (paths: string[]) => Promise<void>;

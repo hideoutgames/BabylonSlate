@@ -22,11 +22,15 @@ import type { ProjectSaveState } from "../lib/project-save-state";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import type { DocumentService, OpenDocument } from "../services/document-service";
 import type { ProjectService } from "../services/project-service";
+import type { ProjectWriteLease } from "../services/project-write-admission";
 import type { SourceControlService } from "../services/source-control-service";
-import type { AuthoringHold, DocumentActions } from "./document-context-types";
+import type { AuthoringHold, DocumentActions, PulledReloadFailure } from "./document-context-types";
 
 /** A time no file has: the previous time of a file a pull wrote, so it always classifies as changed. */
 const PULLED_MTIME = -1;
+
+/** Why documents are read-only and saves refused while a pull's, switch's or revert's files are not loaded; Play and Save name it. */
+export const RELOAD_FAILED_REASON = "Read-only until the changed files are reloaded";
 
 /** Open documents read from disk, not yet in their tabs. */
 interface OpenDocumentReads {
@@ -104,6 +108,8 @@ export function useExternalChanges({
     projectJson: number | null;
   } | null>(null);
   const runForegroundRescanRef = useRef<() => Promise<void>>(async () => {});
+  /** The saves a failed pull reload refuses, until it is released or retried. */
+  const failedReloadWritesRef = useRef<ProjectWriteLease | null>(null);
 
   const captureMtimeSnapshot = useCallback(async () => {
     // Installed before the project.json read, so the editor's own writes that
@@ -329,13 +335,42 @@ export function useExternalChanges({
    * Settings is unsaved, else it is left to the prompt too. If another lock
    * arrived meanwhile nothing is applied and the snapshot stays, so the next
    * foreground rescan reports it.
+   *
+   * A file it could not load (an open document that could not be read, or a
+   * reload that stopped with an error: then every one of `paths`) makes it
+   * resolve to a failure that holds the documents read-only and the saves
+   * refused instead of `hold`: an edit of the old content, or a Save All
+   * writing the old Project Settings, would overwrite the new files. The
+   * failure's paths keep their old time in the snapshot, so a retry (the
+   * failure passed back as the hold) classifies them as changed again.
    */
-  const applyPulledChanges = useCallback(async (paths: readonly string[], hold: AuthoringHold) => {
+  const applyPulledChanges = useCallback(async (paths: readonly string[], hold: AuthoringHold): Promise<PulledReloadFailure | null> => {
+    // A retry reloads with saves admitted again, as the first reload did; the documents stay held.
+    failedReloadWritesRef.current?.release();
+    failedReloadWritesRef.current = null;
+    /** Documents read-only and saves refused, taken over from `hold` in one synchronous step. */
+    const fail = (failed: readonly string[], message: string | null): PulledReloadFailure => {
+      hold.release();
+      const unlock = documentService.lockAuthoring(RELOAD_FAILED_REASON);
+      const writes = projectService.lockAuthoringWrites(RELOAD_FAILED_REASON);
+      failedReloadWritesRef.current = writes;
+      bump();
+      return {
+        paths: failed,
+        message,
+        lock: documentService.getAuthoringLock(),
+        release: () => {
+          writes.release();
+          unlock();
+          bump();
+        },
+      };
+    };
     try {
       // Pulled, switched or reverted files: their next edit asks or locks again.
       sourceControlRef.current.filesChanged(paths);
       const previous = mtimeSnapshotRef.current;
-      if (!projectDocumentRef.current || !previous || paths.length === 0) return;
+      if (!projectDocumentRef.current || !previous || paths.length === 0) return null;
       await projectService.remountRegistry();
       // The pull already read the status after writing these files.
       noteRegistryReread();
@@ -365,7 +400,7 @@ export function useExternalChanges({
       const reloadProject = result.kind === "reload-project" && !unsaved;
       const project = reloadProject ? (await projectService.loadCurrentProject()).document : null;
       const reads = await readOpenDocuments(reloadProject ? openDocs.map((doc) => doc.path) : result.cleanChangedPaths);
-      if (documentService.getAuthoringLock() !== hold.lock) return;
+      if (documentService.getAuthoringLock() !== hold.lock) return null;
       hold.release();
       if (project) {
         projectSaveState.current.reset(project);
@@ -378,6 +413,10 @@ export function useExternalChanges({
       mtimeSnapshotRef.current = { assets: nextAssets, projectJson: nextProject };
       // The snapshot has moved on, so the next rescan will not report these again: ask now.
       if (result.dirtyChangedPaths.length > 0 || (result.kind === "reload-project" && !reloadProject)) setExternalChangePrompt(result);
+      return reads.failed.length > 0 ? fail(reads.failed, null) : null;
+    } catch (error) {
+      // Stopped before the snapshot moved on: every changed file keeps its old time.
+      return fail(paths, error instanceof Error ? error.message : String(error));
     } finally {
       hold.release();
     }
