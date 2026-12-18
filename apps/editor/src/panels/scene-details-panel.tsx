@@ -6,7 +6,7 @@ import { SceneLayerSwitcherFields } from "../components/scene-layer-switcher-fie
 import { sameActorTags, useInheritedActorTags, withActorTags } from "./actor-defaults-grid";
 
 import { isEnvironmentTexturePayload, normalizeModelPayload } from "@haptic/assets";
-import { MODEL_MATERIALS_PICKER_ENTRY, patchInspectorComponentProperty } from "../lib/mesh-material-properties";
+import { MODEL_MATERIALS_PICKER_ENTRY, patchInspectorComponentField, patchInspectorComponentProperty } from "../lib/mesh-material-properties";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAreaEmissionStatus } from "../lib/use-area-emission-status";
@@ -49,6 +49,7 @@ import {
   waterKindForClass,
   DEFORMER_COMPONENT_CLASS_ID,
   isClassAssetType,
+  variableOverrideKey,
 } from "@haptic/core";
 import { PlusIcon } from "lucide-react";
 import {
@@ -118,6 +119,7 @@ import {
   textFontPixelSize,
 } from "../lib/play-fonts";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
   mergedPrefabComponentsForClass,
@@ -699,24 +701,27 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           ...entry,
           components: entry.components.map((candidate) =>
             candidate.id === component.id
-              ? {
-                  ...candidate,
-                  properties: {
-                    ...patchInspectorComponentProperty(
-                      candidate,
-                      property,
-                      value,
-                    ),
-                    ...alsoSet,
-                  },
-                }
+              ? patchInspectorComponentField(candidate, property, value, alsoSet)
               : candidate,
           ),
         }));
       };
       const sections = componentPropertySections(owner.id, component, updateComponent, componentContext(owner));
       const layoutRows = applyPrefabPropertyDefaults(sections.layout, template);
-      const rows = applyPrefabPropertyDefaults(sections.own, template);
+      // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
+      const classVariables = classSaveGraphs[component.classId] ? lineageVariables(component.classId, classSaveGraphs, parentOf) : [];
+      const rows = [
+        ...applyPrefabPropertyDefaults(sections.own, template),
+        ...classVariableValueRows({
+          idPrefix: `${owner.id}-${component.id}`,
+          ownerLabel: actorsById.get(owner.id)?.name ?? owner.id,
+          className: component.classId,
+          variables: classVariables,
+          stored: component.variables,
+          showAll: classVariables.length > 0,
+          update: (memberId, value) => updateComponent(variableOverrideKey(memberId), value),
+        }),
+      ];
       const colliderRows =
         component.classId === "ColliderComponent" || component.classId === "SceneStreamingComponent"
           ? spatialTransformPropertyRows(
@@ -822,6 +827,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           entry.showExtras,
       );
   }, [
+    actorsById,
     selectedComponentOwners,
     hasScene,
     overlay,
@@ -1063,6 +1069,23 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       },
     },
     ...(tagsRow ? [tagsRow] : []),
+    // The placed actor's own values of its Class's variables (by member id), and any whose variable is gone.
+    ...(multiSelection ? [] : classVariableValueRows({
+      idPrefix: `actor-${actor.id}`,
+      ownerLabel: actor.name,
+      className: actor.classId,
+      variables: lineageVariables(actor.classId, classSaveGraphs, parentOf),
+      stored: actor.variables,
+      showAll: false,
+      update: (memberId, value) => updateActor((entry) => {
+        const variables = { ...(entry.variables ?? {}) };
+        if (value === undefined) delete variables[memberId];
+        else variables[memberId] = value;
+        const next: SerializedActor = { ...entry, variables };
+        if (Object.keys(variables).length === 0) delete next.variables;
+        return next;
+      }),
+    })),
   ];
 
   const visibleTransformRows = filterRows(transformRows, "Actor Transform");

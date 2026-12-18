@@ -22,7 +22,7 @@ import {
   type SerializedTransform,
 } from "@haptic/core";
 import { walkAncestry, type TreeDropPlacement } from "@haptic/editor-kit";
-import { patchInspectorComponentProperty } from "../lib/mesh-material-properties";
+import { patchInspectorComponentField } from "../lib/mesh-material-properties";
 import {
   useDocumentActions,
   useRegistryState,
@@ -492,17 +492,7 @@ export function PrefabEditingProvider({
       upsertLocalFromViews(
         views.map((component) =>
           component.id === componentId
-            ? {
-                ...component,
-                properties: {
-                  ...patchInspectorComponentProperty(
-                    component,
-                    property,
-                    value,
-                  ),
-                  ...alsoSet,
-                },
-              }
+            ? patchInspectorComponentField(component, property, value, alsoSet)
             : component,
         ),
       );

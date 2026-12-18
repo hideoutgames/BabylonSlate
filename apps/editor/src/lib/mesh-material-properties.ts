@@ -1,4 +1,4 @@
-import { patchComponentProperties, updateDeformerProperties, type SerializedComponent } from "@haptic/core";
+import { patchComponentProperties, updateDeformerProperties, variableOverrideMemberId, type SerializedComponent } from "@haptic/core";
 import { retargetCableProperties } from "./cable-property-rows";
 
 /** Picker-only value; persisted components store a source and an optional guid. */
@@ -33,4 +33,28 @@ export function patchInspectorComponentProperty(
     return properties;
   }
   return patchComponentProperties(component.properties, property, value);
+}
+
+/**
+ * `component` with one Details field written: a `var:<member id>` field (`variableOverrideKey`) is the value of a Class
+ * variable, kept in `variables` (undefined removes it, so the Class's value applies); any other is a property,
+ * written with `patchInspectorComponentProperty` and `alsoSet`.
+ */
+export function patchInspectorComponentField(
+  component: SerializedComponent,
+  property: string,
+  value: unknown,
+  alsoSet?: Readonly<Record<string, unknown>>,
+): SerializedComponent {
+  const memberId = variableOverrideMemberId(property);
+  if (memberId === null) {
+    return { ...component, properties: { ...patchInspectorComponentProperty(component, property, value), ...alsoSet } };
+  }
+  const variables = { ...(component.variables ?? {}) };
+  if (value === undefined) delete variables[memberId];
+  else variables[memberId] = value;
+  const next: SerializedComponent = { ...component };
+  if (Object.keys(variables).length > 0) next.variables = variables;
+  else delete next.variables;
+  return next;
 }

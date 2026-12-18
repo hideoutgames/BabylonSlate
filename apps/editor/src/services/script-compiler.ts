@@ -226,7 +226,8 @@ export function compileGraphDocument(
     options.instrumentInfiniteLoops ?? options.stripDevelopmentOnly !== true;
   const components = prefabComponentsForCompile(content, classId, options);
   const compiledPieces = [];
-  if (logic.nodes.length > 0 || components?.length) {
+  // A Class whose only content is its own defaults for inherited variables still registers, so they apply.
+  if (logic.nodes.length > 0 || components?.length || Object.keys(serialized?.classDefaults ?? {}).length > 0) {
     compiledPieces.push(
       compileGraph(logic, {
         assetGuid: options.path,
@@ -393,6 +394,7 @@ function classMetadataFromGraph(
   | "interfaceImplementations"
   | "dispatchers"
   | "actorDefaults"
+  | "classDefaults"
   | "gameInstanceDefaults"
 > {
   const members: GraphClassMember[] = isLogicGraphPayload(content)
@@ -419,6 +421,7 @@ function classMetadataFromGraph(
     const member = withVariableEnumDefault(entry, enums);
     return [
       {
+        id: member.id,
         name: member.name,
         ...(member.typeClassId ? { typeClassId: member.typeClassId } : {}),
         type: member.typeId === "struct" && member.typeClassId === "engine:TagContainer"
@@ -454,6 +457,11 @@ function classMetadataFromGraph(
     !isLogicGraphPayload(content) && content.actorDefaults
       ? content.actorDefaults
       : undefined;
+  // By member id: the runtime resolves each to the inherited variable when it registers the Class.
+  const classDefaults =
+    !isLogicGraphPayload(content) && content.classDefaults && Object.keys(content.classDefaults).length > 0
+      ? content.classDefaults
+      : undefined;
   const gameInstanceDefaults =
     !isLogicGraphPayload(content) && content.gameInstanceDefaults
       ? content.gameInstanceDefaults
@@ -467,6 +475,7 @@ function classMetadataFromGraph(
     ...(variables.length > 0 ? { variables } : {}),
     ...(dispatchers.length > 0 ? { dispatchers } : {}),
     ...(actorDefaults ? { actorDefaults } : {}),
+    ...(classDefaults ? { classDefaults } : {}),
     ...(gameInstanceDefaults ? { gameInstanceDefaults } : {}),
   };
 }
@@ -541,6 +550,7 @@ function documentCompileFingerprint(content: SerializedGraph): string {
     functionGraphs: compileFunctionGraphFingerprint(content.functionGraphs),
     // Copied onto the compiled bundle (`classMetadataFromGraph`).
     actorDefaults: content.actorDefaults ?? null,
+    ...(content.classDefaults ? { classDefaults: content.classDefaults } : {}),
     // Only Game Instance classes set it; omitting it keeps every other key as short as before.
     ...(content.gameInstanceDefaults ? { gameInstanceDefaults: content.gameInstanceDefaults } : {}),
   });

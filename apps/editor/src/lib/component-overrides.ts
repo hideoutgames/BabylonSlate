@@ -1,6 +1,8 @@
 import {
   identitySerializedTransform,
   normalizeMaterialInstanceOverrides,
+  variableOverrideKey,
+  variableOverrideMemberId,
   type SerializedComponent,
   type SerializedTransform,
 } from "@haptic/core";
@@ -113,6 +115,9 @@ export function overriddenComponentFields(row: SerializedComponent, template: Se
   for (const [key, value] of Object.entries(row.properties)) {
     if (!jsonEqual(value, template.properties[key])) keys.add(key);
   }
+  for (const [memberId, value] of Object.entries(row.variables ?? {})) {
+    if (!jsonEqual(value, template.variables?.[memberId])) keys.add(variableOverrideKey(memberId));
+  }
   if (!jsonEqual(row.transform ?? identitySerializedTransform(), template.transform ?? identitySerializedTransform())) {
     keys.add(PREFAB_TRANSFORM_OVERRIDE);
   }
@@ -137,8 +142,15 @@ export function withInheritedOverrides(base: SerializedComponent, row: Serialize
   const keys = new Set(row.overrideKeys ?? []);
   expandMeshMaterialOverrides(keys, base);
   const properties = { ...base.properties };
+  const variables: Record<string, unknown> = { ...(base.variables ?? {}) };
   for (const key of keys) {
     if (isFieldOverride(key)) continue;
+    const memberId = variableOverrideMemberId(key);
+    if (memberId !== null) {
+      if (row.variables && Object.hasOwn(row.variables, memberId)) variables[memberId] = row.variables[memberId];
+      else delete variables[memberId];
+      continue;
+    }
     if (key in row.properties) properties[key] = row.properties[key];
     else delete properties[key];
   }
@@ -147,12 +159,13 @@ export function withInheritedOverrides(base: SerializedComponent, row: Serialize
   const materialInstance = normalizeMaterialInstanceOverrides(
     keys.has(PREFAB_MATERIAL_INSTANCE_OVERRIDE) ? row.materialInstance : base.materialInstance,
   );
-  const { overrideKeys: _keys, name: _name, transform: _transform, materialInstance: _material, ...rest } = base;
-  void _keys; void _name; void _transform; void _material;
+  const { overrideKeys: _keys, name: _name, transform: _transform, materialInstance: _material, variables: _variables, ...rest } = base;
+  void _keys; void _name; void _transform; void _material; void _variables;
   return {
     ...rest,
     ...(name ? { name } : {}),
     properties,
+    ...(Object.keys(variables).length > 0 ? { variables } : {}),
     parentId: keys.has(PREFAB_PARENT_OVERRIDE) ? (row.parentId ?? null) : (base.parentId ?? null),
     ...(transform ? { transform } : {}),
     ...(materialInstance ? { materialInstance } : {}),

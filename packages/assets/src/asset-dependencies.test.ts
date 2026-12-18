@@ -597,7 +597,8 @@ describe("typed asset dependencies", () => {
     }, { parentClass: "Base", classes: [base] });
     expect(consumer.requiredVariableNames).toEqual(["inventory"]);
     const scene = collectAssetDependencyMetadata("Scene", {
-      actors: [{ classId: "Hero", properties: { inventory: "override-tree", Catalog: "unused-override" } }],
+      // An engine property by its key; a Class variable's value by its member id.
+      actors: [{ classId: "Hero", properties: { inventory: "override-tree" }, variables: { catalog: "unused-override" } }],
     }, { classes: [base, { guid: "hero", classId: "Hero", parentClassId: "Base", requiredVariableNames: consumer.requiredVariableNames }] });
     expect(scene.dependencies).toEqual(["hero", "override-tree", "unused-override"]);
     expect(scene.requiredDependencies).toEqual(["hero", "override-tree"]);
@@ -735,7 +736,7 @@ describe("typed asset dependencies", () => {
       ] });
       expect(hero.requiredVariableNames).toEqual(["Weapon"]);
       const scene = collectAssetDependencyMetadata("Scene", {
-        actors: [{ classId: "Hero", properties: { Weapon: "placed-weapon", Trophy: "placed-trophy" } }],
+        actors: [{ classId: "Hero", variables: { weapon: "placed-weapon", trophy: "placed-trophy" } }],
       }, { classes: [{ guid: "hero", classId: "Hero", members: header, requiredVariableNames: hero.requiredVariableNames }] });
       expect(scene.dependencies).toEqual(["hero", "placed-trophy", "placed-weapon"]);
       expect(scene.requiredDependencies).toEqual(["hero", "placed-weapon"]);

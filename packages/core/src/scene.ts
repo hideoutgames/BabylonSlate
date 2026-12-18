@@ -74,6 +74,11 @@ export interface SerializedComponent {
    */
   category?: string;
   properties: Record<string, unknown>;
+  /**
+   * A Class-typed component's values of its Class's variables, keyed by member id (`ClassVariableValues`); engine
+   * properties stay in `properties`. Omitted when it holds none.
+   */
+  variables?: ClassVariableValues;
   /** Prefab / actor component attach parent; missing documents normalize to null. */
   parentId?: string | null;
   /** Local TRS relative to parent component, or the actor origin when unparented. */
@@ -84,12 +89,35 @@ export interface SerializedComponent {
    */
   sourceId?: string;
   /**
-   * Property names plus `transform` / `parentId` that the scene instance owns.
-   * Prefab sync copies every other field from the Class prefab.
+   * Property names, `var:<member id>` for a Class variable value (`variableOverrideKey`), plus `transform` /
+   * `parentId` that the scene instance owns. Prefab sync copies every other field from the Class prefab.
    */
   overrideKeys?: string[];
   /** Private surface parameters, valid only for the named material assignment. */
   materialInstance?: MaterialInstanceOverrides;
+}
+
+/**
+ * Values of Class variables stored in a document (a placed actor, a Class-typed component, a child Class's defaults),
+ * keyed by the variable's member id, so renaming the variable keeps them. The running game reads them by the name the
+ * id resolves to when the object is made. A value whose id resolves to no variable is kept as it is and reported.
+ */
+export type ClassVariableValues = Record<string, unknown>;
+
+/** A component's `overrideKeys` entry for its value of Class variable `memberId`. */
+export function variableOverrideKey(memberId: string): string {
+  return `var:${memberId}`;
+}
+
+/** The member id an `overrideKeys` entry names, or null when it names a property or field. */
+export function variableOverrideMemberId(key: string): string | null {
+  return key.startsWith("var:") ? key.slice(4) : null;
+}
+
+function normalizeVariableValues(value: unknown): ClassVariableValues | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, unknown>).filter(([key, entry]) => key && entry !== undefined);
+  return entries.length ? structuredClone(Object.fromEntries(entries)) : undefined;
 }
 
 export interface SerializedActor {
@@ -102,8 +130,10 @@ export interface SerializedActor {
   visible: boolean;
   locked: boolean;
   components: SerializedComponent[];
-  /** Per-instance actor variable overrides, including SceneLayer switcher entries. */
+  /** Per-instance engine properties (Tags, SceneLayer switcher entries); never a Class variable's value. */
   properties?: Record<string, unknown>;
+  /** This instance's values of its Class's variables, keyed by member id (`ClassVariableValues`); omitted when none. */
+  variables?: ClassVariableValues;
   /** Removed Class prefab rows; source IDs survive actor/component duplication. */
   suppressedComponentSourceIds?: string[];
   /**
@@ -420,6 +450,7 @@ export function createActor(
     locked: overrides.locked ?? false,
     components: overrides.components ?? [],
     ...(overrides.properties ? { properties: structuredClone(overrides.properties) } : {}),
+    ...(overrides.variables && Object.keys(overrides.variables).length ? { variables: structuredClone(overrides.variables) } : {}),
     ...(overrides.suppressedComponentSourceIds?.length
       ? { suppressedComponentSourceIds: normalizeSuppressedComponentSourceIds(overrides.suppressedComponentSourceIds) } : {}),
     ...(overrides.prefabGuid ? { prefabGuid: overrides.prefabGuid } : {}),
@@ -485,6 +516,7 @@ function normalizeComponent(
       : undefined;
   const overrideKeys = normalizeOverrideKeys(source.overrideKeys);
   const materialInstance = normalizeMaterialInstanceOverrides(source.materialInstance);
+  const variables = normalizeVariableValues(source.variables);
   const name = typeof source.name === "string" ? source.name.trim() : "";
   return {
     id: typeof source.id === "string" ? source.id : `component-${index}`,
@@ -506,6 +538,7 @@ function normalizeComponent(
       source.classId === LIGHT_2D_CLASS_ID ? { ...parseLight2DProperties(source.properties) } : source.classId === "OutlineComponent" ? { ...parseOutlineProperties(source.properties) } : source.classId === SPRING_ARM_COMPONENT_CLASS_ID ? { ...parseSpringArmProperties(source.properties) } : typeof source.properties === "object" && source.properties !== null
         ? { ...(source.properties as Record<string, unknown>) }
         : {},
+    ...(variables ? { variables } : {}),
     parentId: typeof source.parentId === "string" ? source.parentId : null,
     transform: normalizeTransform(source.transform),
     ...(sourceId ? { sourceId } : {}),
@@ -567,6 +600,7 @@ function normalizeActor(value: unknown, index: number, takenIds: Set<string>): S
     ...(typeof source.prefabGuid === "string" && source.prefabGuid.trim() ? { prefabGuid: source.prefabGuid.trim() } : {}),
     ...(source.properties && typeof source.properties === "object" && !Array.isArray(source.properties)
       ? { properties: structuredClone(source.properties as Record<string, unknown>) } : {}),
+    ...(normalizeVariableValues(source.variables) ? { variables: normalizeVariableValues(source.variables) } : {}),
     folderId: asNullableString(source.folderId),
     ...layoutBlocks(source),
     ...(storedOverlayVisibility(source.visibility) ? { visibility: storedOverlayVisibility(source.visibility) } : {}),

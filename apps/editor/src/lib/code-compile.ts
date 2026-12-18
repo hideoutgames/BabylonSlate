@@ -439,6 +439,8 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
   const variables = analysis.fields.map((field) => {
     const { typeId, ...type } = codeFieldValueType(field, input.types);
     return {
+      // The header's member id (`code:<field>`), which placed and component values name it by.
+      id: `code:${field.name}`,
       name: field.variable,
       type: typeId,
       ...type,

@@ -550,6 +550,12 @@ export interface SerializedGraph {
   >;
   /** Prefab Root Actor Defaults copied onto spawned / scene-realized actors. */
   actorDefaults?: ActorDefaults;
+  /**
+   * This Class's own defaults for variables it inherits, keyed by the variable's member id (`ClassVariableValues` in
+   * `scene.ts`): a placed or spawned object's own value wins over it, and it wins over the declaration's default and
+   * any ancestor's. Omitted when it holds none.
+   */
+  classDefaults?: Record<string, unknown>;
   /** Game Instance class defaults, read when the session creates its Game Instance. */
   gameInstanceDefaults?: GameInstanceDefaults;
   /** Editor-only SceneLayerActor Prefab frame; never read by Play. */

@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import type { CommandMessage } from "@haptic/bridge";
+import {
+  actorPropertyReferences, createActor, createDefaultScene, normalizeScene, variableOverrideKey,
+  type GraphClassMember, type SerializedActor, type SerializedComponent,
+} from "@haptic/core";
+import { createInProcessRuntime } from "@haptic/runtime";
+import { declaredClassMemberIds, remapClassMemberIds } from "@haptic/assets";
+import { patchClassMember } from "../lib/class-members";
+import { countMemberReferences } from "../lib/member-references";
+import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
+import { pasteSceneActors } from "../lib/scene-actor-clipboard";
+import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
+import {
+  beginPlay, callFn, chain, compileDocs, fnGraph, fnMember, getVar, link, node, play, say, sayIn, type ClassDoc,
+} from "../testing/class-model-kit";
+
+const FLOAT = { kind: "float" } as const;
+const HEALTH: GraphClassMember = { id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 };
+
+/** Base declares Health (100); its Begin Play logs Health. */
+function base(members: GraphClassMember[] = [HEALTH]): ClassDoc {
+  const begin = beginPlay("b-begin");
+  const get = getVar("b-get", members[0]!, "Base");
+  const show = say("b-show", "health", [["v", FLOAT]]);
+  return { name: "Base", parent: "Actor", graph: {
+    nodes: [begin, get, show], edges: [...chain(begin, show), link(get, members[0]!.name, show, sayIn("v"))], members,
+  } };
+}
+/** Child : Base: only `classDefaults` when given (which compile to a script of their own), else a Tick of its own. */
+const child = (classDefaults?: Record<string, unknown>): ClassDoc =>
+  ({ name: "Child", parent: "Base", graph: { nodes: classDefaults ? [] : [node("c-tick", "flow.event.tick")], edges: [], ...(classDefaults ? { classDefaults } : {}) } });
+const renamed = (doc: ClassDoc, name: string): ClassDoc =>
+  ({ ...doc, graph: patchClassMember(doc.graph, HEALTH.id, { name }, doc.name) });
+
+/** Plays the Classes with `actors` placed, returning the Kit lines. */
+async function logs(docs: readonly ClassDoc[], actors: SerializedActor[]): Promise<string[]> {
+  const session = await play(compileDocs(docs), actors);
+  try {
+    await session.tick(1);
+    return session.logs();
+  } finally {
+    session.stop();
+  }
+}
+
+describe("Class variable values by member id", () => {
+  it("rename a parent variable: a value on a placed child actor survives", async () => {
+    const placed = createActor("a0", "Hero 1", { classId: "Child", variables: { [HEALTH.id]: 50 } });
+    expect(await logs([base(), child()], [placed])).toEqual(["health=[50]"]);
+    expect(await logs([renamed(base(), "Vitality"), child()], [placed])).toEqual(["health=[50]"]);
+  });
+
+  it("a child Class default of an inherited variable is used and survives a rename; a placed value wins over it", async () => {
+    const plain = createActor("a0", "Hero 1", { classId: "Child" });
+    expect(await logs([base(), child({ [HEALTH.id]: 75 })], [plain])).toEqual(["health=[75]"]);
+    expect(await logs([renamed(base(), "Vitality"), child({ [HEALTH.id]: 75 })], [plain])).toEqual(["health=[75]"]);
+    const own = createActor("a0", "Hero 1", { classId: "Child", variables: { [HEALTH.id]: 5 } });
+    expect(await logs([base(), child({ [HEALTH.id]: 75 })], [own])).toEqual(["health=[5]"]);
+  });
+
+  it("a value its variable's type no longer takes leaves the default, and Details flags it", async () => {
+    const placed = createActor("a0", "Hero 1", { classId: "Base", variables: { [HEALTH.id]: "lots" } });
+    expect(await logs([base()], [placed])).toEqual(["health=[100]"]);
+    const rows = classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
+      variables: lineageVariables("Base", { Base: base().graph }, () => null),
+      stored: placed.variables, showAll: false, update: () => undefined,
+    });
+    expect(rows.map((row) => [row.label, row.error])).toEqual([
+      ["Health", 'Hero 1\'s Health value "lots" is not a Float any more; it uses the default'],
+    ]);
+  });
+
+  it("a value for a variable that is gone is kept on save, shown with Remove Value, and ignored by the game", async () => {
+    const placed = createActor("a0", "Hero 1", { classId: "Base", variables: { "var-gone": 3, [HEALTH.id]: 40 } });
+    const saved = normalizeScene(JSON.parse(JSON.stringify({ ...createDefaultScene(), actors: [placed] })));
+    expect(saved.actors[0]!.variables).toEqual({ "var-gone": 3, [HEALTH.id]: 40 });
+    expect(await logs([base()], [saved.actors[0]!])).toEqual(["health=[40]"]);
+    const removed: Array<[string, unknown]> = [];
+    const rows = classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
+      variables: lineageVariables("Base", { Base: base().graph }, () => null),
+      stored: placed.variables, showAll: false, update: (id, value) => removed.push([id, value]),
+    });
+    expect(rows.map((row) => [row.label, row.error ?? null])).toEqual([
+      ["Health", null],
+      ["Unknown Variable", "Base no longer has the variable this value was for. Remove the value"],
+    ]);
+  });
+
+  it("delete a variable: the dialog counts placed values and Class Defaults", () => {
+    const scene = { ...createDefaultScene(), actors: [
+      createActor("a0", "Hero 1", { classId: "Child", variables: { [HEALTH.id]: 50 } }),
+      createActor("a1", "Hero 2", { classId: "Child" }),
+    ] };
+    const result = countMemberReferences(
+      [{ kind: "variable", classId: "Base", variableId: HEALTH.id }],
+      [
+        { assetGuid: "base", assetName: "Base", isThisAsset: true, selfClassId: "Base", content: base().graph },
+        { assetGuid: "child", assetName: "Child", isThisAsset: false, selfClassId: "Child", content: child({ [HEALTH.id]: 75 }).graph },
+        { assetGuid: "scene", assetName: "Arena", isThisAsset: false, content: scene },
+      ],
+      { parentOf: (id) => (id === "Child" ? "Base" : null) },
+    );
+    expect(result.byAsset.map((entry) => [entry.assetName, entry.count])).toEqual([["Base", 1], ["Arena", 1], ["Child", 1]]);
+  });
+
+  it("Duplicate Class: the original's placed values keep pointing at the original, the copy's instances use the copy's ids", async () => {
+    const original = base();
+    const ids = new Map(declaredClassMemberIds(original.graph).map((id) => [id, `copy-${id}`]));
+    const copy: ClassDoc = { name: "BaseCopy", parent: "Actor", graph: remapClassMemberIds(original.graph, ids, { from: "Base", to: "BaseCopy" }) };
+    expect(copy.graph.members?.[0]?.id).toBe("copy-var-health");
+    const placedOriginal = createActor("a0", "Hero", { classId: "Base", variables: { [HEALTH.id]: 50 } });
+    const placedCopy = createActor("a1", "Hero Copy", { classId: "BaseCopy", variables: { "copy-var-health": 60 } });
+    expect(await logs([original, copy], [placedOriginal])).toEqual(["health=[50]"]);
+    expect(await logs([original, copy], [placedCopy])).toEqual(["health=[60]"]);
+  });
+
+  it("Copy and Paste of an actor between Scenes keeps its values by member id", () => {
+    const placed = createActor("a0", "Hero 1", { classId: "Base", variables: { [HEALTH.id]: 50 } });
+    const target = { ...createDefaultScene(), actors: [createActor("a0", "Other", { classId: "Actor" })] };
+    const [pasted] = pasteSceneActors(target, [placed]);
+    expect(pasted!.id).not.toBe("a0");
+    expect(pasted!.variables).toEqual({ [HEALTH.id]: 50 });
+  });
+
+  it("prefab instance sync: a component's own value survives its Class's template change, the others follow it", () => {
+    const row = (variables: Record<string, unknown>, extra: Partial<SerializedComponent> = {}): SerializedComponent =>
+      ({ id: "comp", classId: "Gauge", properties: {}, variables, parentId: null, ...extra });
+    const template = [row({ [HEALTH.id]: 2 })];
+    const syncedActor = syncActorComponentsFromPrefab;
+    const actorWith = (component: SerializedComponent): SerializedActor =>
+      createActor("a0", "Hero", { classId: "Hero", components: [{ ...component, id: "inst", sourceId: "comp" }] });
+    const overridden = syncedActor(actorWith(row({ [HEALTH.id]: 5 }, { overrideKeys: [variableOverrideKey(HEALTH.id)] })), template);
+    const following = syncedActor(actorWith(row({ [HEALTH.id]: 1 })), template);
+    expect(overridden[0]!.variables).toEqual({ [HEALTH.id]: 5 });
+    expect(following[0]!.variables).toEqual({ [HEALTH.id]: 2 });
+  });
+
+  it("Play and export of a closed Scene read a placed asset value by member id", () => {
+    const texture: GraphClassMember = { id: "var-skin", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: null };
+    const scene = { ...createDefaultScene(), actors: [createActor("a0", "Hero", { classId: "Base", variables: { "var-skin": "tex-guid" } })] };
+    const references = actorPropertyReferences(scene, (classId) => (classId === "Base" ? { members: [texture] } : null));
+    expect(references.assetGuids).toEqual(["tex-guid"]);
+  });
+});
+
+describe("Call Parent Function: a plain Call of the same function inside its override", () => {
+  it("runs the override itself again until the call stack gives out, which Play reports, and the caller goes on", async () => {
+    const describeFn = fnMember("fn-describe", "Describe", [], { overridable: true });
+    const root = fnGraph(describeFn, [], [], true);
+    const override = fnMember("c-describe", "Describe", [], { overrides: { classId: "Base", memberId: describeFn.id } });
+    const body = fnGraph(override);
+    const again = callFn("c-again", describeFn, "Base");
+    body.nodes.push(again);
+    body.edges.push(...chain(body.input, again, body.output));
+    const begin = beginPlay("b-begin");
+    const call = callFn("b-call", describeFn, "Base");
+    const after = say("b-after", "after");
+    const docs: ClassDoc[] = [
+      { name: "Base", parent: "Actor", graph: { nodes: [begin, call, after], edges: chain(begin, call, after), members: [describeFn], functionGraphs: { [describeFn.id]: { nodes: root.nodes, edges: root.edges } } } },
+      { name: "Child", parent: "Base", graph: { nodes: [], edges: [], members: [override], functionGraphs: { [override.id]: { nodes: body.nodes, edges: body.edges } } } },
+    ];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playSceneGuid: "scene",
+      playScene: { ...createDefaultScene(), actors: [createActor("a0", "Child", { classId: "Child" })] },
+      onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts(compileDocs(docs));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      runtime.tick();
+      for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+      // The JavaScript call stack gives out; Play reports it and the caller's event goes on after the Call.
+      expect(commands.flatMap((command) => command.type === "diagnostic" ? [`${command.code}: ${command.message}`] : []))
+        .toEqual(["runtime.uncaught: Maximum call stack size exceeded"]);
+      expect(commands.flatMap((command) => command.type === "log" && command.category === "Kit" ? [command.message] : [])).toEqual(["after"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+});

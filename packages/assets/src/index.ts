@@ -112,3 +112,4 @@ export { materialParameterTextureAssetGuids } from "./material-parameter-texture
 export * from "./area-emission";
 export * from "./landscape-chunks";
 export * from "./foliage-chunks";
+export { declaredClassMemberIds, remapClassMemberIds } from "./class-copy-ids";

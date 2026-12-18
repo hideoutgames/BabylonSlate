@@ -1,6 +1,6 @@
-import { normalizeScene, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
+import { normalizeScene, variableOverrideKey, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
 import type { MaterialParameterValue, SceneSettings, SerializedActor, SerializedComponent, SerializedScene, SerializedTransform, Transform } from "@haptic/core";
-import { Actor, ActorComponent, EngineObject, engineScriptApiFor, sceneActorProvenance, sceneComponentProvenance, type VariableDef, type World } from "@haptic/object-model";
+import { Actor, ActorComponent, EngineObject, classVariableValuesByName, engineScriptApiFor, sceneActorProvenance, sceneComponentProvenance, type VariableDef, type World } from "@haptic/object-model";
 import { defaultComponentAuthoringProperties } from "./component-authoring";
 import { isCustomEasingCurveEnumValue } from "@haptic/scripting";
 
@@ -303,6 +303,23 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
       }
       return remapProperties(result, object instanceof Actor ? object : (object as ActorComponent).owner!);
     };
+    // The document keys Class variables' values by member id: what the object holds by name moves to `variables`, and a
+    // stored value whose id names no variable any more stays as it was (the editor reports it).
+    const classValues = (object: EngineObject, stored: { properties?: Record<string, unknown>; variables?: Record<string, unknown> } | undefined) => {
+      const defs = input.world.classRegistry.inheritedVariables(object.classId);
+      return { defs, base: { ...(stored?.properties ?? {}), ...classVariableValuesByName(defs, stored?.variables) } };
+    };
+    const splitValues = (record: Record<string, unknown>, defs: readonly VariableDef[], storedVariables: Record<string, unknown> | undefined) => {
+      const known = new Set(defs.flatMap((def) => def.id ? [def.id] : []));
+      const variables: Record<string, unknown> = Object.fromEntries(Object.entries(storedVariables ?? {}).filter(([key]) => !known.has(key)));
+      const rest: Record<string, unknown> = { ...record };
+      for (const def of defs) {
+        if (!def.id || !Object.hasOwn(rest, def.name)) continue;
+        variables[def.id] = rest[def.name];
+        delete rest[def.name];
+      }
+      return { properties: rest, variables };
+    };
     const transform = (value: Transform, path: string): SerializedTransform => encode({
       position: [value.position.x, value.position.y, value.position.z],
       rotation: [value.rotation.x, value.rotation.y, value.rotation.z, value.rotation.w],
@@ -329,13 +346,16 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         if (component.classId === "DynamicRuntimeMeshComponent") fail("resource", `${id}.${componentId}`, "Dynamic Runtime Mesh geometry has no authored resource representation.");
         const template = component.sourceId ? templates.find((entry) => entry.id === component.sourceId) : undefined;
         if (component.sourceId && !previous && !template) fail("reference", componentId, "The source prefab component is unavailable for instance override capture.");
+        const componentValues = classValues(component, previous);
+        const captured = component.classId === "LandscapeComponent"
+          ? { properties: { ...serializeLandscapeProperties(parseLandscapeProperties(Object.fromEntries(component.variables))) }, variables: {} }
+          : component.classId === "FoliageComponent"
+          ? { properties: { ...serializeFoliageProperties(parseFoliageProperties(Object.fromEntries(component.variables))) }, variables: {} }
+          : splitValues(properties(component, componentValues.base, defaultComponentAuthoringProperties(component.classId, input.baseline.settings.physicsWorld, input.baseline.viewportMode), `${id}.${componentId}`), componentValues.defs, previous?.variables);
         const row: SerializedComponent = {
           id: componentId, classId: component.classId,
-          properties: component.classId === "LandscapeComponent"
-            ? { ...serializeLandscapeProperties(parseLandscapeProperties(Object.fromEntries(component.variables))) }
-            : component.classId === "FoliageComponent"
-            ? { ...serializeFoliageProperties(parseFoliageProperties(Object.fromEntries(component.variables))) }
-            : properties(component, previous?.properties ?? {}, defaultComponentAuthoringProperties(component.classId, input.baseline.settings.physicsWorld, input.baseline.viewportMode), `${id}.${componentId}`),
+          properties: captured.properties,
+          ...(Object.keys(captured.variables).length ? { variables: captured.variables } : {}),
           parentId: null,
           transform: transform(component.transform, `${id}.${componentId}.transform`),
         };
@@ -350,6 +370,9 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
           const source = previous ?? template!;
           const overrides = new Set(previous?.overrideKeys ?? []);
           for (const name of new Set([...Object.keys(row.properties), ...Object.keys(source.properties)])) if (!same(row.properties[name], source.properties[name])) overrides.add(name);
+          for (const memberId of new Set([...Object.keys(row.variables ?? {}), ...Object.keys(source.variables ?? {})])) {
+            if (!same(row.variables?.[memberId], source.variables?.[memberId])) overrides.add(variableOverrideKey(memberId));
+          }
           if (!same(row.transform, source.transform)) overrides.add("transform");
           const sourceParent = previous ? source.parentId : components.find(entry => entry.sourceId === source.parentId)?.id
             ?? actor.components.filter(entry => !entry.destroyed).map(entry => ({ sourceId: entry.sourceId, id: references.get(entry)?.componentId })).find(entry => entry.sourceId === source.parentId)?.id;
@@ -375,7 +398,9 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         if (source && !sourceIds.has(source)) suppressed.add(source);
       }
       for (const sourceId of sourceIds) suppressed.delete(sourceId);
-      const actorProperties = properties(actor, before?.properties ?? {}, {}, `${id}.properties`);
+      const actorValues = classValues(actor, before);
+      const actorCaptured = splitValues(properties(actor, actorValues.base, {}, `${id}.properties`), actorValues.defs, before?.variables);
+      const actorProperties = actorCaptured.properties;
       const runtimeName = actor.getVariable("name");
       if (!before && runtimeName !== undefined && typeof runtimeName !== "string") fail("value", `${id}.name`, "Actor name is not a string.");
       const visible = actor.getVariable("visible");
@@ -385,6 +410,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         parentId: parentActorId(actor), transform: transform(actor.transform, `${id}.transform`),
         visible: visible !== false, locked: before?.locked ?? false, folderId: before?.folderId ?? null, components,
         ...(Object.keys(actorProperties).length || before?.properties ? { properties: actorProperties } : {}),
+        ...(Object.keys(actorCaptured.variables).length ? { variables: actorCaptured.variables } : {}),
         ...(suppressed.size ? { suppressedComponentSourceIds: [...suppressed] } : {}),
         ...(before?.prefabGuid ? { prefabGuid: before.prefabGuid } : {}),
       });

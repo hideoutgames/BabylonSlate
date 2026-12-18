@@ -43,6 +43,9 @@ import { classGraph, gChain, gExec, getVar, gNode, gWire, printString, setVar, v
 import { animationObjectHearing, playerNode, playerState, poseGraph, stateMachineGraph, type FeatureTestClip } from "./anim-pose-graphs";
 import { m, metrePoint, stressPoint } from "./layout";
 
+/** The locomotion Class's variables that placed actors set values of, by member id. */
+const ANIM_VAR = { phase: "ft-anim-var-phase", tickMode: "ft-anim-var-tick-mode" } as const;
+
 /**
  * Animation area: a four-state Mannequin locomotion AnimationGraph driven by
  * a Class graph (Speed and Cheer variables), a rigid node-animated door and
@@ -303,7 +306,7 @@ async function placeAnimationScene(ctx: FeatureTestContext, refs: AnimationRefs,
   const place = (placed: PlacedClass, id: string, name: string, x: number, phase: number) => {
     const placedActor = actor(id, name, tfm([x, 0, 0], facing), instanceComponents(id, placed.components), {
       classId: placed.ref.classId,
-      properties: { Phase: phase },
+      variables: { [ANIM_VAR.phase]: phase },
     });
     add(placedActor);
     return placedActor;
@@ -1179,10 +1182,10 @@ async function saveLocomotor(
   slotAttack?: { animationGuid: string },
 ): Promise<PlacedClass> {
   const elapsed = varMember("ft-anim-var-elapsed", "Elapsed", "float", 0, { category: "Locomotion" });
-  const phase = varMember("ft-anim-var-phase", "Phase", "float", 0, { category: "Locomotion" });
+  const phase = varMember(ANIM_VAR.phase, "Phase", "float", 0, { category: "Locomotion" });
   const cycleRate = varMember("ft-anim-var-cycle-rate", "CycleRate", "float", CYCLE_RATE, { category: "Locomotion" });
   // Begin Play hands it to the graph component: the FT_Stress crowd sets When Visible.
-  const tickMode = varMember("ft-anim-var-tick-mode", "TickMode", "enum", ANIMATION_TICK_MODE_LABELS.always, {
+  const tickMode = varMember(ANIM_VAR.tickMode, "TickMode", "enum", ANIMATION_TICK_MODE_LABELS.always, {
     typeClassId: ENGINE_ANIMATION_TICK_MODE_ENUM_ID,
     category: "Locomotion",
   });
@@ -1290,7 +1293,7 @@ function locomotorActor(
 ): SerializedActor {
   return actor(id, name, tf(position), instanceComponents(id, placed.components), {
     classId: placed.ref.classId,
-    properties: { Phase: phase, ...(tickMode ? { TickMode: ANIMATION_TICK_MODE_LABELS[tickMode] } : {}) },
+    variables: { [ANIM_VAR.phase]: phase, ...(tickMode ? { [ANIM_VAR.tickMode]: ANIMATION_TICK_MODE_LABELS[tickMode] } : {}) },
   });
 }
 

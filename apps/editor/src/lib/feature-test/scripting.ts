@@ -962,17 +962,24 @@ async function saveSpawned(ctx: FeatureTestContext, materialGuid: string | null)
  * calls the Score subsystem, Tick spins by `ComputeWave` (overridable, calls
  * the static library), `FT_ScriptPulse` pulses and `FT_ScriptNudge` slides.
  */
+/** The Spinner's variables that placed Spinners set values of, by member id. */
+const SPINNER_VAR = {
+  speedMode: "ft-script-var-speed-mode",
+  config: "ft-script-var-config",
+  actorTags: "ft-script-var-actor-tags",
+} as const;
+
 async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, materialGuid: string | null): Promise<PlacedClass> {
   const spinSpeed = varMember("ft-script-var-spin-speed", "SpinSpeed", "float", SPEED_BY_MODE.Medium, { category: "Spin" });
-  const speedMode = varMember("ft-script-var-speed-mode", "SpeedMode", "enum", "Medium", {
+  const speedMode = varMember(SPINNER_VAR.speedMode, "SpeedMode", "enum", "Medium", {
     typeClassId: types.speedMode.guid,
     category: "Spin",
   });
-  const config = varMember("ft-script-var-config", "Config", "struct", { Label: "Spinner", Rate: 1 }, {
+  const config = varMember(SPINNER_VAR.config, "Config", "struct", { Label: "Spinner", Rate: 1 }, {
     typeClassId: types.spinConfig,
     category: "Spin",
   });
-  const actorTags = varMember("ft-script-var-actor-tags", "ActorTags", "struct", { Tags: [types.tags.scripting] }, {
+  const actorTags = varMember(SPINNER_VAR.actorTags, "ActorTags", "struct", { Tags: [types.tags.scripting] }, {
     typeClassId: "engine:TagContainer",
   });
   const elapsed = varMember("ft-script-var-elapsed", "Elapsed", "float", 0, { category: "Spin" });
@@ -2478,7 +2485,7 @@ async function addStreamedRoom(ctx: FeatureTestContext, spinner: PlacedClass, fo
     instanceComponents("ft-scripting-room-spinner", spinner.components),
     {
       classId: spinner.ref.classId,
-      properties: { SpeedMode: "Fast", Config: { Label: "Streamed Spinner", Rate: 1.5 } },
+      variables: { [SPINNER_VAR.speedMode]: "Fast", [SPINNER_VAR.config]: { Label: "Streamed Spinner", Rate: 1.5 } },
     }));
   const saved = await ctx.addSceneDocument({
     kind: "scene",
@@ -2538,32 +2545,35 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
     placed: PlacedClass,
     position: Vec3,
     folderId: string,
-    options: { classId?: string; properties?: Record<string, unknown>; overrides?: Record<string, Record<string, unknown>> } = {},
+    // `properties` are engine properties (Tags); `variables` the Class's variables' values by member id.
+    options: { classId?: string; properties?: Record<string, unknown>; variables?: Record<string, unknown>; overrides?: Record<string, Record<string, unknown>> } = {},
   ) => add(actor(id, name, tf(position), instanceComponents(id, placed.components, options.overrides), {
     classId: options.classId ?? placed.ref.classId,
     ...(options.properties ? { properties: options.properties } : {}),
+    ...(options.variables ? { variables: options.variables } : {}),
   }), folderId);
 
   // Spinner grid: Speed Mode per row, an extra Perf.Heavy Tag on the last column.
   const { columns, rows, spacing } = SPINNER_GRID;
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
-      const properties: Record<string, unknown> = { SpeedMode: SPEED_MODES[row % SPEED_MODES.length] };
-      if (column === columns - 1) properties.ActorTags = { Tags: [types.tags.scripting, types.tags.perfHeavy] };
+      // The Spinner's variables' values, by member id.
+      const variables: Record<string, unknown> = { [SPINNER_VAR.speedMode]: SPEED_MODES[row % SPEED_MODES.length] };
+      if (column === columns - 1) variables[SPINNER_VAR.actorTags] = { Tags: [types.tags.scripting, types.tags.perfHeavy] };
       placeClass(
         `ft-scripting-spinner-${row + 1}-${column + 1}`,
         `Spinner ${row + 1}-${column + 1}`,
         refs.spinner,
         zone.at(-10 + column * spacing, 1.2, -10 + row * spacing),
         spinnersFolder,
-        { properties },
+        { variables },
       );
     }
   }
   const emissive = ctx.assets.materials.emissive;
   placeClass("ft-scripting-spinner-fast", "Fast Spinner", refs.spinner, zone.at(2, 1.2, -9), spinnersFolder, {
     classId: CLASS.spinnerFast,
-    properties: { SpeedMode: "Fast" },
+    variables: { [SPINNER_VAR.speedMode]: "Fast" },
     overrides: emissive ? { "prefab-mesh": { materialGuid: emissive } } : {},
   });
 
@@ -2571,7 +2581,7 @@ function placeScriptingZone(ctx: FeatureTestContext, refs: ScriptingRefs, types:
   const stepped = { ...refs.spinner, components: applyRootScaleToComponents(refs.spinner.components, SPINNER_STEPPED_ROOT_SCALE) };
   placeClass("ft-scripting-spinner-stepped", "Stepped Spinner", stepped, zone.at(2, 1.2, -6), spinnersFolder, {
     classId: CLASS.spinnerStepped,
-    properties: { SpeedMode: "Fast" },
+    variables: { [SPINNER_VAR.speedMode]: "Fast" },
   });
 
   placeClass("ft-scripting-interface-probe", "Interface Probe", refs.interfaceProbe, zone.at(4.5, 0.6, -9), probesFolder);

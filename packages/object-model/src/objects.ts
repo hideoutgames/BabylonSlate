@@ -656,6 +656,11 @@ export class ActorComponent extends EngineObject {
   private _assetGuid: Guid | null = null;
   /** Prefab component id when Place Actors remapped `guid`. */
   sourceId: string | null = null;
+  /**
+   * The document's values of Class variables (by member id) that the component's own class does not declare: a Code
+   * Component's, which its Code class resolves when it binds (`actor-realization.ts`).
+   */
+  storedClassValues: Readonly<Record<string, unknown>> | null = null;
   private readonly _transform: Transform;
   private _transformRevision = 0;
   private _parentId: string | null;

@@ -305,9 +305,9 @@ export default class Pulse extends Actor {
 }`,
     }]);
     expect(bundles[0]!.variables).toEqual([
-      { name: "Brightness", type: "float", defaultValue: 2 },
-      { name: "Label", type: "string", defaultValue: "lamp" },
-      { name: "Items", type: "string", container: "array" },
+      { id: "code:brightness", name: "Brightness", type: "float", defaultValue: 2 },
+      { id: "code:label", name: "Label", type: "string", defaultValue: "lamp" },
+      { id: "code:items", name: "Items", type: "string", container: "array" },
     ]);
     const { runtime, logs } = await session(bundles);
     try {
