@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { reparentParentOptions, tryReparentUserClass } from "./reparent-class";
+import { tryReparentUserClass } from "./reparent-class";
+import { reparentParentOptions } from "./reparent-class-options";
 import { classParentLookup } from "./class-asset-lookup";
 
 function classAsset(

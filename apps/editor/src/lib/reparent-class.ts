@@ -12,9 +12,8 @@ import {
   type ClassAssetRef,
 } from "./class-asset-lookup";
 import { engineClassDisplayName } from "./code-members";
-import { buildParentClassTreeRows, parentClassPickerScope } from "./content-browser-helpers";
 
-type ParentOf = (id: string) => string | null | undefined;
+export type ParentOf = (id: string) => string | null | undefined;
 
 /**
  * The engine base that sets what kind of object a Class makes: the engine base nearest the root of its
@@ -32,7 +31,8 @@ export function classKindBase(classId: string, parentOf: ParentOf): string {
 /**
  * Why `newParentId` cannot become `classId`'s parent, or null when it can. Reparenting keeps the Class's kind
  * ({@link classKindBase}): a Game Instance stays under Game Instance, a subsystem under its subsystem base, an
- * Actor under Actor. The Inspector's Parent Class list and the reparent itself both use this rule.
+ * Actor under Actor. The Inspector's Parent Class list (`reparentParentOptions`) and the reparent itself both use
+ * this rule. This module stays free of the Content Browser barrel: the document provider on the boot path imports it.
  */
 export function reparentRefusal(classId: string, newParentId: string, parentOf: ParentOf): string | null {
   if (newParentId === classId || walkAncestry(newParentId, parentOf).includes(classId)) {
@@ -44,21 +44,6 @@ export function reparentRefusal(classId: string, newParentId: string, parentOf: 
   const kindName = engineClassDisplayName(kind);
   const article = /^[AEIOU]/.test(kindName) ? "an" : "a";
   return `${classId} is ${article} ${kindName} Class, so its parent must be ${kindName} or a Class under it, not ${newParentId}. Create a new Class to make another kind.`;
-}
-
-/**
- * The parents the Inspector offers a Class: the rows New Asset's Parent Class tree lists for a Class
- * (`buildParentClassTreeRows`, so both lists hold the same candidates and depth limit), less those
- * {@link reparentRefusal} refuses. Tree order.
- */
-export function reparentParentOptions(
-  classId: string,
-  assets: ReadonlyArray<ClassAssetRef>,
-  parentOf: ParentOf,
-): { id: string; group: "Engine" | "Project" }[] {
-  return buildParentClassTreeRows(assets, parentClassPickerScope("Class"))
-    .filter((row) => row.selectable && reparentRefusal(classId, row.id, parentOf) === null)
-    .map((row) => ({ id: row.id, group: row.group }));
 }
 
 function editorClassRegistryFromAssets(

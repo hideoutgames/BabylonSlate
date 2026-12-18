@@ -54,7 +54,7 @@ import {
 } from "../lib/component-graph-members";
 import { classDocumentShowsPrefab, classIdFromClassAsset } from "../lib/content-browser-helpers";
 import { engineClassDisplayName } from "../lib/code-members";
-import { reparentParentOptions } from "../lib/reparent-class";
+import { reparentParentOptions } from "../lib/reparent-class-options";
 import { physicsWorldFromOpenDocuments } from "./add-component-catalog";
 import {
   applyLogicGraphCommit,
