@@ -2,10 +2,11 @@ import { useState, useSyncExternalStore } from "react";
 import { ShieldAlertIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Button } from "@haptic/ui/components/button";
+import { getHostPlatform } from "@haptic/vfs";
 import { useRegistryState } from "../context/document-context";
 import { useProjectTrust } from "./use-project-trust";
 import { useRegisteredEditorUtilities } from "./use-registered-editor-utilities";
-import { trustGateNodeLabel } from "../services/trust-gate";
+import { trustedCodeAccess, trustGateNodeLabel } from "../services/trust-gate";
 
 /**
  * Workspace Trust's prompt: shown while project code is held back because this
@@ -36,7 +37,7 @@ export function ProjectTrustBanner() {
       <ShieldAlertIcon />
       <AlertTitle>Project Code Is Not Running</AlertTitle>
       <AlertDescription>
-        This project's {held.length > 1 ? `${held.slice(0, -1).join(", ")} and ${held.at(-1)}` : held[0]} would run on this computer. Trust the project only if you trust where it came from.
+        This project's {held.length > 1 ? `${held.slice(0, -1).join(", ")} and ${held.at(-1)}` : held[0]} would run on this computer {trustedCodeAccess(getHostPlatform())} Trust the project only if you trust where it came from.
       </AlertDescription>
       <AlertAction className="flex gap-2">
         <Button variant="outline" size="sm" data-testid="project-trust-dismiss" onClick={() => setDismissed(dismissKey)}>

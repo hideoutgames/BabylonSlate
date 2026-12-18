@@ -46,6 +46,22 @@ describe("timelinePropertyGroups", () => {
     expect(groups[4]!.entries.map((entry) => entry.target)).toEqual([{ kind: "component", componentId: "audio", property: "volume" }]);
     expect(timelineTargetKey(groups[2]!.entries[0]!.target)).toBe("component:glow:enabled");
   });
+
+  it("names a text property the Inspector edits as a choice list an Enum, and a text Class variable a String", () => {
+    const actor: SerializedActor = {
+      ...createActor("crate", "Crate"),
+      classId: "Crate",
+      components: [
+        { id: "body", classId: "RigidBodyComponent", properties: {} },
+        { id: "cam", classId: "CameraComponent", properties: {} },
+      ],
+    };
+    const withGreeting: TimelinePropertyContext = { ...context, graphs: { Crate: graph([{ id: "g", kind: "variable", name: "Greeting", typeId: "string" }]) }, parentOf: () => null };
+    const shown = timelinePropertyGroups(actor, withGreeting).flatMap((group) => group.entries)
+      .filter((entry) => entry.valueType === "string")
+      .map((entry) => `${entry.label}:${entry.displayType}`);
+    expect(shown).toEqual(["Greeting:string", "Motion Type:enum", "Projection Mode:enum"]);
+  });
 });
 
 describe("authoredTimelineValue", () => {
