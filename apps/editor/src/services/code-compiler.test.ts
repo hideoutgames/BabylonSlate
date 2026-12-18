@@ -734,13 +734,13 @@ describe("codeHeaderMeta", () => {
       { id: "code:pos", name: "Pos", typeId: "vec3" },
     ]);
     expect(meta.functions).toEqual([
-      { id: "code:openBy", name: "Open By", pins: [
+      { id: "code:openBy", name: "Open By", overridable: true, pins: [
         // A parameter's pin id comes from its source name, so graphs' wires to it survive a renamed label.
         { id: "code:openBy:amount", name: "Amount", typeId: "float", direction: "in" },
         { id: "code:openBy:label", name: "Label", typeId: "string", direction: "in" },
         { name: "Return Value", typeId: "string", direction: "out" },
       ] },
-      { id: "code:shut", name: "Shut", pins: [] },
+      { id: "code:shut", name: "Shut", overridable: true, pins: [] },
     ]);
   });
 
@@ -938,11 +938,11 @@ describe("async methods called from graphs", () => {
   it("list the awaited type as their Return Value and are marked async in the header", async () => {
     const tools = await loadCodeTools();
     expect(codeHeaderMeta(tools.analyze(LOADER, "Actor")).functions).toEqual([
-      { id: "code:loadLater", name: "Load Later", async: true, pins: [
+      { id: "code:loadLater", name: "Load Later", overridable: true, async: true, pins: [
         { id: "code:loadLater:seconds", name: "Seconds", typeId: "float", direction: "in" },
         { name: "Return Value", typeId: "float", direction: "out" },
       ] },
-      { id: "code:plain", name: "Plain", pins: [] },
+      { id: "code:plain", name: "Plain", overridable: true, pins: [] },
     ]);
     // A graph reads the value, so returning one from an async method is no longer worth a warning.
     expect((await compile([{ name: "Loader", parent: "Actor", source: LOADER }])).diagnostics).toEqual([]);
@@ -951,7 +951,7 @@ describe("async methods called from graphs", () => {
     const promised = codeHeaderMeta(tools.analyze(`export default class P extends Actor {
   later(): Promise<number> { return Promise.resolve(1); }
 }`, "Actor")).functions;
-    expect(promised).toEqual([{ id: "code:later", name: "Later", pins: [{ name: "Return Value", typeId: "float", direction: "out" }] }]);
+    expect(promised).toEqual([{ id: "code:later", name: "Later", overridable: true, pins: [{ name: "Return Value", typeId: "float", direction: "out" }] }]);
   });
 
   it("are waited for by the calling graph, which reads the settled value", async () => {
@@ -1078,7 +1078,7 @@ describe("an open Code tab's members", () => {
         ["variable", "Stats", "struct", "stats-guid"],
         ["interface", "Usable", undefined, undefined],
       ]);
-    expect(openGraph.members?.find((member) => member.name === "Use")).toMatchObject({ implementsInterface: { assetGuid: "usable-guid", methodName: "Use" } });
+    expect(openGraph.members?.find((member) => member.name === "Use")).toMatchObject({ implementsInterface: { assetGuid: "usable-guid", methodId: "Use" } });
   });
 });
 

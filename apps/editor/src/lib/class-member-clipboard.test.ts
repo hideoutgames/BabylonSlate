@@ -87,8 +87,8 @@ const HEAL: GraphClassMember = {
   pins: FUNCTION_PINS,
   category: "Combat",
   overridable: true,
-  implementsInterface: { assetGuid: "iface-1", methodName: "Heal" },
-  overrides: { classId: "Base", name: "Heal" },
+  implementsInterface: { assetGuid: "iface-1", methodId: "Heal" },
+  overrides: { classId: "Base", memberId: "base-heal" },
 };
 const HELPER: GraphClassMember = { id: "fn-helper", kind: "function", name: "Helper", pins: FUNCTION_PINS };
 const ON_HEALED_NODE = node(

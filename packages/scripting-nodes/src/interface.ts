@@ -8,6 +8,7 @@ import {
   CALL_PIN_IDS,
   assignResultFields,
   memberArgPinId,
+  memberRowPinId,
   memberPinRows,
   memberTargetPin,
   objectLiteralKey,
@@ -44,7 +45,8 @@ function signaturePins(properties: Record<string, unknown>) {
       if (rowDir !== direction) return [];
       return [
         pin(
-          memberArgPinId(row.name!, CALL_PIN_IDS),
+          // The interface pin's id, so a renamed pin keeps its wires and typed value.
+          memberRowPinId(row, CALL_PIN_IDS),
           row.name!,
           direction,
           pinTypeForVariable(row),

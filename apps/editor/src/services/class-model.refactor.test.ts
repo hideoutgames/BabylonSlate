@@ -4,6 +4,8 @@ import { replaceClassAssetReferences } from "@haptic/assets";
 import { patchClassMember, removeClassMember } from "../lib/class-members";
 import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-validation";
 import { refreshScriptGraphNodes } from "./refresh-graph-nodes";
+import { countMemberReferences } from "../lib/member-references";
+import { collectOverridableFunctionRows } from "../lib/overridable-functions";
 import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
 import {
   beginPlay, callEvent, callFn, callParent, chain, customEvent, dispatcherNode, errors, exec, fnGraph, fnMember, FLOAT,
@@ -207,7 +209,7 @@ describe("Class member references by id", () => {
       ...docs[1]!.graph.members!,
       { id: "c-health", kind: "variable", name: "Health", typeId: "float" },
       fnMember("c-heal-fn", "Heal"),
-      fnMember("c-describe", "Heal Override", [], { overrides: { classId: "Base", name: "Heal" } }),
+      fnMember("c-describe", "Heal Override", [], { overrides: { classId: "Base", memberId: HEAL.id } }),
     ];
     expect(errors(validateDoc(docs[1]!, docs)).filter((line) => line.startsWith("member.name_shadows_parent")).sort()).toEqual([
       "member.name_shadows_parent: Heal has the same name as a function of Base. Rename it, or override Base's Heal from Add Function",
@@ -327,5 +329,98 @@ describe("Class signature pins by id", () => {
     expect(handler.data.pins).toEqual([{ id: "pin-points", name: "Score", typeId: "float", direction: "out" }]);
     expect(docs[0]!.graph.edges.some((edge) => edge.source === "b-scored" && edge.sourceHandle === "pin-points")).toBe(true);
     expect(await runLogs(docs, ["Child"], 2)).toEqual(["add=[5]", "computed=[7]", "done", "scored=[3]"]);
+  });
+});
+
+/** Overrides name the parent declaration, and implementations the interface function, by id. */
+describe("Class overrides and interface implementations by id", () => {
+  const LABEL = { id: "pin-label", name: "Label", typeId: "string", direction: "out" as const };
+  const DESCRIBE = fnMember("fn-describe", "Describe", [LABEL], { overridable: true });
+
+  /** Base: an overridable Describe returning "base"; Begin Play calls it on Self and logs its Label. */
+  function base(): ClassDoc {
+    const fn = fnGraph(DESCRIBE, [], [], true);
+    fn.output.data["default:pin-label"] = "base";
+    const begin = beginPlay("b-begin");
+    const call = callFn("b-call", DESCRIBE, "Base");
+    const show = say("b-show", "described", [["v", { kind: "string" }]]);
+    return { name: "Base", parent: "Actor", graph: {
+      nodes: [begin, call, show], edges: [...chain(begin, call, show), link(call, "Label", show, sayIn("v"))],
+      members: [DESCRIBE], functionGraphs: { [DESCRIBE.id]: { nodes: fn.nodes, edges: fn.edges } },
+    } };
+  }
+
+  /** Child : Base overrides Describe to return "child"; its name and pins are a snapshot of Base's. */
+  function child(): ClassDoc {
+    const override = fnMember("c-describe", "Describe", [LABEL], { overrides: { classId: "Base", memberId: DESCRIBE.id } });
+    const fn = fnGraph(override, [], [], true);
+    fn.output.data["default:pin-label"] = "child";
+    return { name: "Child", parent: "Base", graph: { nodes: [], edges: [], members: [override], functionGraphs: { [override.id]: { nodes: fn.nodes, edges: fn.edges } } } };
+  }
+
+  it("parent renames an overridable function: the override still overrides", async () => {
+    const b = base();
+    const docs = [{ ...b, graph: patchClassMember(b.graph, DESCRIBE.id, { name: "Explain" }, "Base") }, child()];
+    expect(errors(validateDoc(docs[1]!, docs))).toEqual([]);
+    expect(await runLogs(docs, ["Child"])).toEqual(['described=["child"]']);
+  });
+
+  it("parent deletes an overridden function: the override is reported, and the Delete dialog counts it", () => {
+    const b = base();
+    const result = countMemberReferences(
+      [{ kind: "function", classId: "Base", functionId: DESCRIBE.id, name: "Describe" }],
+      [b, child()].map((doc) => ({ assetGuid: doc.name, assetName: doc.name, isThisAsset: doc.name === "Base", selfClassId: doc.name, content: doc.graph })),
+      { parentOf: (id) => (id === "Child" ? "Base" : null) },
+    );
+    expect(result.byAsset.map((entry) => [entry.assetName, entry.count])).toEqual([["Base", 1], ["Child", 1]]);
+    const docs = [{ ...b, graph: removeClassMember(b.graph, DESCRIBE.id, { classId: "Base" }) }, child()];
+    expect(errors(validateDoc(docs[1]!, docs))).toEqual([
+      "member.override_missing: Base no longer has an overridable function Describe. Make Describe a plain function or delete it",
+    ]);
+  });
+
+  const IFACE = "iface-describable";
+  const catalog = (name = "Describe", pinName = "Label", extra: Array<{ id: string; name: string; pins: typeof LABEL[]; requireImplementation?: false }> = []) => [{
+    guid: IFACE, name: "Describable", methods: [{ id: "m-describe", name, pins: [{ ...LABEL, name: pinName }] }, ...extra],
+  }];
+
+  /** Hero implements Describable's Describe, returning "hero"; Watcher finds the Hero and logs what Describe returns. */
+  function hero(): ClassDoc {
+    const impl = fnMember("h-describe", "Describe", [LABEL], { implementsInterface: { assetGuid: IFACE, methodId: "m-describe" } });
+    const fn = fnGraph(impl, [], [], true);
+    fn.output.data["default:pin-label"] = "hero";
+    return { name: "Hero", parent: "Actor", graph: {
+      nodes: [], edges: [],
+      members: [{ id: "h-iface", kind: "interface", name: "Describable", assetGuid: IFACE }, impl],
+      functionGraphs: { [impl.id]: { nodes: fn.nodes, edges: fn.edges } },
+    } };
+  }
+  function watcher(): ClassDoc {
+    const begin = beginPlay("w-begin");
+    const find = node("w-find", "actor.getOfClass", { "default:classId": "Hero" });
+    const call = node("w-call", "interface.call", { interfaceGuid: IFACE, methodId: "m-describe", method: "Describe", implicitSelf: false, pins: [LABEL] });
+    const show = say("w-show", "described", [["v", { kind: "string" }]]);
+    return { name: "Watcher", parent: "Actor", graph: {
+      nodes: [begin, find, call, show],
+      edges: [...chain(begin, call, show), link(find, "Out", call, "target"), link(call, "Label", show, sayIn("v"))],
+    } };
+  }
+
+  it("interface function and pin renamed: the implementation and Call Interface follow", async () => {
+    const docs = [hero(), watcher()];
+    const renamed = { scriptInterfaces: catalog("Explain", "Text") };
+    for (const doc of docs) expect(errors(validateDoc(doc, docs, renamed)), doc.name).toEqual([]);
+    expect(await runLogs(docs, ["Hero", "Watcher"], 0, renamed)).toEqual(['described=["hero"]']);
+  });
+
+  // Validated as Play validates (no override or interface context passed in): the same checks as the graph panel's.
+  it("interface function added: implementing Classes list it as not implemented, an error unless Require Implementation is off", () => {
+    const docs = [hero(), watcher()];
+    const added = (requireImplementation?: false) => catalog("Describe", "Label",
+      [{ id: "m-brief", name: "Describe Briefly", pins: [LABEL], ...(requireImplementation === false ? { requireImplementation } : {}) }]);
+    expect(validateDoc(docs[0]!, docs, { scriptInterfaces: added() }).filter((d) => d.code === "interface.unimplemented").map((d) => d.severity)).toEqual(["error"]);
+    expect(validateDoc(docs[0]!, docs, { scriptInterfaces: added(false) }).filter((d) => d.code === "interface.unimplemented").map((d) => d.severity)).toEqual(["warning"]);
+    const rows = collectOverridableFunctionRows({ graph: docs[0]!.graph, classId: "Hero", scriptInterfaces: added() });
+    expect(rows.map((row) => [row.name, row.overwritten])).toEqual([["Describe", true], ["Describe Briefly", false]]);
   });
 });

@@ -144,6 +144,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === "flow.event.call" ||
     typeId === "flow.event.callParent" ||
     typeId === "functions.call" ||
+    // Call <Function> Parent's pins are its function's signature.
+    typeId === "functions.callParent" ||
     typeId === "interface.call" ||
     typeId === "flow.function.input" ||
     typeId === "flow.function.output" ||
@@ -632,10 +634,12 @@ export function applyInterfaceCallPins(
     typeof properties.interfaceGuid === "string"
       ? properties.interfaceGuid.trim()
       : "";
-  const method =
-    typeof properties.method === "string" ? properties.method.trim() : "";
+  // The function it calls, by id: its current name and pins. One the interface no longer has keeps its snapshot.
+  const methodId =
+    typeof properties.methodId === "string" ? properties.methodId.trim() : "";
   const iface = options?.scriptInterfaces?.find((entry) => entry.guid === guid);
-  const methodDef = iface?.methods.find((entry) => entry.name === method);
+  const methodDef = methodId ? iface?.methods.find((entry) => entry.id === methodId) : undefined;
+  if (methodDef) properties.method = methodDef.name;
   const live = methodDef?.pins;
   const snapshot = Array.isArray(properties.pins)
     ? (properties.pins as GraphClassMemberPin[])
@@ -752,10 +756,11 @@ export type HydrateGraphOptions = {
   classId?: string;
   otherClassGraphs?: Record<string, SerializedGraph>;
   functionGraphs?: SerializedGraph["functionGraphs"];
-  scriptInterfaces?: Array<{
+  /** The project's Script Interfaces: Call Interface nodes follow their functions by id. */
+  scriptInterfaces?: ReadonlyArray<{
     guid: string;
     name: string;
-    methods: Array<{ name: string; pins?: GraphClassMemberPin[] }>;
+    methods: ReadonlyArray<{ id: string; name: string; pins?: GraphClassMemberPin[]; requireImplementation?: false }>;
   }>;
   /** The project's Global Events: their nodes' pins and titles follow these. */
   globalEvents?: readonly GlobalEventCatalogEntry[];

@@ -18,6 +18,7 @@ pnpm --silent agent:wait slot --pr 123
 ```
 
 - Arguments after `--` go to the package script. On PowerShell, quote the separator as `'--'` when invoking `pnpm.ps1`.
+- `--script test` refuses to start without at least one test path or filter after `--` (options alone do not count): an empty list would run the whole unit suite. A file-list variable that expands to nothing fails here instead.
 - The default deadline is two hours; pass `--timeout-seconds <n>` before the separator for a longer wait. CI run discovery has its own ten-minute limit.
 - The helper prints a start record with the log path, then one result record. Full output goes to `output.log` and the summary to `result.json` in a new temporary directory.
 - Node, pnpm, git and, for `ci` and `slot`, an authenticated `gh` must already work. The helper inherits the environment and does not repair global configuration.

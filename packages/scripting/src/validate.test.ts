@@ -1263,12 +1263,51 @@ describe("validateGraphs", () => {
         {
           guid: "iface-1",
           name: "Damageable",
-          methods: [{ name: "Apply Damage", pins: [] }],
+          methods: [{ id: "m-apply", name: "Apply Damage", pins: [] }],
         },
       ],
       members: [],
     });
     expect(diags.some((d) => d.code === "interface.unimplemented")).toBe(true);
+  });
+
+  it.each([
+    ["on (the default): an error", undefined, "error"],
+    ["off: a warning", false as const, "warning"],
+  ])("reports an interface function no Class in the lineage implements, Require Implementation %s", (_label, requireImplementation, severity) => {
+    const diags = validateGraphs([{ id: "g", kind: "event", nodes: [], edges: [] }], {
+      assetGuid: "a",
+      classId: "Hero",
+      hierarchy: { isSubclassOf: (child, parent) => child === parent || (child === "Hero" && parent === "Base") },
+      implementedInterfaces: [{ guid: "iface-1", name: "Damageable", methods: [
+        { id: "m-apply", name: "Apply Damage", pins: [], ...(requireImplementation === false ? { requireImplementation } : {}) },
+        { id: "m-heal", name: "Heal", pins: [] },
+      ] }],
+      // Base implements Heal for Hero.
+      members: [{ id: "fn-heal", name: "Heal", kind: "function", classId: "Base", implementsInterface: { assetGuid: "iface-1", methodId: "m-heal" } }],
+    }).filter((d) => d.code === "interface.unimplemented");
+    expect(diags.map((d) => [d.severity, d.message])).toEqual([[severity, severity === "error"
+      ? "Hero has no Apply Damage function for Damageable. Add it from Add Function, or turn off Require Implementation on Damageable's Apply Damage"
+      : "Hero has no Apply Damage function for Damageable; a Call of it returns its outputs' defaults"]]);
+  });
+
+  it("reports an implementation of a function its interface no longer has, and an override of a function its parent no longer has", () => {
+    const diags = validateGraphs([{ id: "g", kind: "event", nodes: [], edges: [] }, { id: "fn-old", kind: "function", nodes: [], edges: [] }], {
+      assetGuid: "a",
+      classId: "Hero",
+      implementedInterfaces: [{ guid: "iface-1", name: "Damageable", methods: [] }],
+      parentFunctionSignatures: [{ classId: "Base", id: "base-measure", name: "Measure", overridable: false, pins: [] }],
+      members: [
+        { id: "fn-old", name: "Apply Damage", kind: "function", classId: "Hero", implementsInterface: { assetGuid: "iface-1", methodId: "m-gone" } },
+        { id: "fn-measure", name: "Measure", kind: "function", classId: "Hero", overrides: { classId: "Base", memberId: "base-measure" } },
+        { id: "fn-describe", name: "Describe", kind: "function", classId: "Hero", overrides: { classId: "Base", memberId: "base-describe" } },
+      ],
+    }).filter((d) => d.code === "interface.method_missing" || d.code === "member.override_missing");
+    expect(diags.map((d) => [d.code, d.graphId, d.message])).toEqual([
+      ["interface.method_missing", "fn-old", "Damageable no longer has the function Apply Damage. Make Apply Damage a plain function or delete it"],
+      ["member.override_missing", "g", "Base no longer has an overridable function Measure. Make Measure a plain function or delete it"],
+      ["member.override_missing", "g", "Base no longer has an overridable function Describe. Make Describe a plain function or delete it"],
+    ]);
   });
 
   it("errors when an interface implementation signature differs", () => {
@@ -1280,6 +1319,7 @@ describe("validateGraphs", () => {
           name: "Damageable",
           methods: [
             {
+              id: "m-apply",
               name: "Apply Damage",
               pins: [{ name: "amount", typeId: "float", direction: "in" }],
             },
@@ -1294,7 +1334,7 @@ describe("validateGraphs", () => {
           classId: "Hero",
           implementsInterface: {
             assetGuid: "iface-1",
-            methodName: "Apply Damage",
+            methodId: "m-apply",
           },
           pins: [{ name: "amount", typeId: "int", direction: "in" }],
         },
@@ -1481,7 +1521,7 @@ describe("validateGraphs", () => {
     const diags = validateGraphs([{ id: "g", kind: "event", nodes: [], edges: [] }], {
       assetGuid: "a",
       implementedInterfaces: [
-        { guid: "iface-1", name: "Damageable", methods: [{ name: "Apply Damage", pins: signature("array") }] },
+        { guid: "iface-1", name: "Damageable", methods: [{ id: "m-apply", name: "Apply Damage", pins: signature("array") }] },
       ],
       members: [
         {
@@ -1489,7 +1529,7 @@ describe("validateGraphs", () => {
           name: "Apply Damage",
           kind: "function",
           classId: "Hero",
-          implementsInterface: { assetGuid: "iface-1", methodName: "Apply Damage" },
+          implementsInterface: { assetGuid: "iface-1", methodId: "m-apply" },
           pins: signature("map"),
         },
       ],
@@ -2636,10 +2676,10 @@ describe("function exec pins", () => {
       validateGraphs([{ id: "event", kind: "event", nodes: [], edges: [] }], {
         assetGuid: "a",
         classId: "Hero",
-        parentFunctionSignatures: [{ classId: "Base", name: "Measure", pins, pure: true }],
+        parentFunctionSignatures: [{ classId: "Base", id: "base-measure", name: "Measure", overridable: true, pins, pure: true }],
         members: [{
           id: "fn-1", name: "Measure", kind: "function", classId: "Hero", pins,
-          overrides: { classId: "Base", name: "Measure" }, ...(pure ? { pure: true } : {}),
+          overrides: { classId: "Base", memberId: "base-measure" }, ...(pure ? { pure: true } : {}),
         }],
       }).filter((d) => d.code === "member.override_signature").length;
     expect(overrideOf(true)).toBe(0);

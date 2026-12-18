@@ -640,7 +640,8 @@ function engineOverride(id: string, base: string, fn: EngineOverridableFunction)
   return {
     id, kind: "function" as const, name: fn.name,
     pins: fn.pins.map((pin) => ({ ...pin })),
-    overrides: { classId: base, name: fn.name },
+    // The engine base's function, by its deterministic id (`withEngineClassGraphs`).
+    overrides: { classId: base, memberId: `engine:${base}:function:${fn.name}` },
   };
 }
 

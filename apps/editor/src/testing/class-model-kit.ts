@@ -124,8 +124,8 @@ export const parentLookup = (docs: readonly ClassDoc[]) => {
   return (id: string) => parents.get(id) ?? null;
 };
 
-/** Validate `doc` as Play and the project compile do. */
-export function validateDoc(doc: ClassDoc, docs: readonly ClassDoc[]): Diagnostic[] {
+/** Validate `doc` as Play and the project compile do: overrides and interface implementations checked from the Classes and `extra.scriptInterfaces`. */
+export function validateDoc(doc: ClassDoc, docs: readonly ClassDoc[], extra: Partial<Parameters<typeof validateSerializedGraph>[1]> = {}): Diagnostic[] {
   const parentOf = parentLookup(docs);
   const graphs = Object.fromEntries(docs.map((entry) => [entry.name, entry.graph]));
   return validateSerializedGraph(doc.graph, {
@@ -137,6 +137,7 @@ export function validateDoc(doc: ClassDoc, docs: readonly ClassDoc[]): Diagnosti
     knownClassIds: knownClassIdSet(parentOf, docs.map((entry) => entry.name)),
     parentOf,
     otherClassGraphs: graphs,
+    ...extra,
   });
 }
 export const errors = (diagnostics: readonly Diagnostic[]) =>
@@ -165,8 +166,13 @@ export async function play(scripts: readonly ScriptBundleEntry[], actors: Serial
 }
 
 /** Plays `docs` with one instance of each Class in `placed`, returns the Kit log lines after `ticks` frames. */
-export async function runLogs(docs: readonly ClassDoc[], placed: readonly string[], ticks = 0): Promise<string[]> {
-  const session = await play(compileDocs(docs), placed.map((classId, index) => createActor(`a${index}`, `a${index}`, { classId })));
+export async function runLogs(
+  docs: readonly ClassDoc[],
+  placed: readonly string[],
+  ticks = 0,
+  extra: Parameters<typeof compileGraphDocuments>[1] = {},
+): Promise<string[]> {
+  const session = await play(compileDocs(docs, extra), placed.map((classId, index) => createActor(`a${index}`, `a${index}`, { classId })));
   try {
     await session.tick(ticks);
     return session.logs();

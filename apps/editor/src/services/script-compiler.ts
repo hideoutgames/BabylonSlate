@@ -45,6 +45,7 @@ import {
   type HydrateGraphOptions,
 } from "./graph-validation";
 import { mergedPrefabComponentsForClass } from "../lib/prefab-instance-sync";
+import type { ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
 import { parentLookup } from "./graph-class-symbols";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { spawnVariableLookup, spawnVariablesFingerprint, type SpawnVariableLookup } from "./spawn-variables";
@@ -57,6 +58,8 @@ type ClassPrefabContext = {
   otherClassGraphs?: Record<string, SerializedGraph>;
   /** See `compileGraphDocument`: the Classes a spawn node may pick, beyond the ones compiled together. */
   spawnClassGraphs?: Record<string, SerializedGraph>;
+  /** The project's Script Interfaces (`GraphCompileCacheOptions.scriptInterfaces`). */
+  scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
 };
 
 function prefabComponentsForCompile(
@@ -161,6 +164,8 @@ export function compileGraphDocument(
     spawnClassGraphs?: Record<string, SerializedGraph>;
     /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
     transformScriptBody?: ScriptBodyTransform;
+    /** The project's Script Interfaces (`GraphCompileCacheOptions.scriptInterfaces`). */
+    scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
   },
 ): ScriptBundleEntry | null {
   const graphId = options.graphId ?? "event-graph";
@@ -175,6 +180,7 @@ export function compileGraphDocument(
     enums: options.enums,
     structs: options.structs,
     dataDefinitions: options.dataDefinitions,
+    ...(options.scriptInterfaces ? { scriptInterfaces: options.scriptInterfaces } : {}),
   };
   const classId = options.classId?.trim() || classIdForGraphPath(options.path);
   const className = options.className?.trim() || classDisplayNameForGraphPath(options.path);
@@ -402,7 +408,8 @@ function classMetadataFromGraph(
     return [
       {
         interfaceGuid: member.implementsInterface.assetGuid,
-        method: member.implementsInterface.methodName,
+        // The interface function's current name, which the compile's member stamp wrote onto the implementation.
+        method: member.name,
         exportName: jsIdent(member.name),
       },
     ];
@@ -610,6 +617,11 @@ export type GraphCompileCacheOptions = {
    * Call waits for as for a latent graph function. Only the answer per Call enters a cache key (`latentCallFingerprint`).
    */
   codeClasses?: readonly CodeGraphCompileClass[];
+  /**
+   * The project's Script Interfaces: implementations take their interface functions' names and pins, and Call
+   * Interface nodes theirs, by id. The stamped document is the cache key, so this needs no key of its own.
+   */
+  scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
 };
 
 /** A Code class as graphs compile against it: its parent and the Title Case names of its `async` methods. */
@@ -662,11 +674,12 @@ function spawnVariableLookupForCompile(
 function callSignatureOptions(
   classId: string,
   options: ClassPrefabContext,
-): Pick<HydrateGraphOptions, "classId" | "otherClassGraphs" | "parentOf"> {
+): Pick<HydrateGraphOptions, "classId" | "otherClassGraphs" | "parentOf"> & { scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[] } {
   return {
     classId,
     otherClassGraphs: options.spawnClassGraphs ?? options.otherClassGraphs,
     parentOf: options.parentOf ?? ((id) => (id === classId ? (options.parentClassId ?? null) : null)),
+    ...(options.scriptInterfaces ? { scriptInterfaces: options.scriptInterfaces } : {}),
   };
 }
 
@@ -897,6 +910,7 @@ function compileGraphDocumentCached(
       otherClassGraphs: options.otherClassGraphs,
       spawnClassGraphs: options.spawnClassGraphs,
       transformScriptBody: options.transformScriptBody,
+      scriptInterfaces: options.scriptInterfaces,
     });
     if (cache && key) cache.retainGraph(key, script);
     return script;
@@ -1046,7 +1060,7 @@ export function compileGraphDocuments(
   // Every document with its members' current names written in, before anything reads a name: a function body's
   // Call of a renamed latent function still makes that function wait.
   const parentByClass = new Map(documents.map((doc) => [documentClassId(doc), doc.parentClassId ?? null] as const));
-  const stampContext = { parentOf: (classId: string) => parentByClass.get(classId) ?? null, otherClassGraphs: authoredGraphs, spawnClassGraphs: authoredSpawnGraphs };
+  const stampContext = { parentOf: (classId: string) => parentByClass.get(classId) ?? null, otherClassGraphs: authoredGraphs, spawnClassGraphs: authoredSpawnGraphs, scriptInterfaces: options.scriptInterfaces };
   const stamped = documents.map((doc) => withMemberReferences(doc, documentClassId(doc), stampContext));
   const project = projectLatentFunctions(stamped, options.codeClasses);
   const otherClassGraphs = serializedGraphsByClassId(stamped);

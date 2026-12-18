@@ -1,5 +1,7 @@
+import type { InfiniteLoopCounter } from "@haptic/debugger";
 import type { ScriptContext } from "./script-context-types";
 import { CodeEventDispatcherDeclaration } from "./code-dispatchers";
+import { LatentCallAborted } from "./simulation-waits";
 
 /**
  * What a compiled Code asset's node API functions (`Engine.<Namespace>.<function>`, the engine
@@ -17,6 +19,19 @@ export interface CodeApiScope {
   resume<T>(saved: CodeApiCall | null, value: T): T;
   /** A latent node function's wait as a Promise, so code can `await` it or chain on it. */
   wait(thenable: PromiseLike<unknown>): Promise<unknown>;
+  /**
+   * `wait` for a node function that can end without its node running an exec output (`NodeApiFunction.mayNotComplete`:
+   * a tween that is cancelled): its function settles with `true` when the node ran one. Otherwise the Promise rejects
+   * with `LatentCallAborted`, so the code awaiting it stops there, quietly, as the graph stops at the node.
+   */
+  waitCompleted(thenable: PromiseLike<unknown>): Promise<void>;
+  /**
+   * First thing in every iteration of every loop in a Code module (`while`, `do`, `for`, `for…in`, `for…of`): the
+   * infinite-loop guard a graph's loop runs (`loopCheck` in the graph compiler), on the same per-tick counter. One
+   * increment and compare; past Loop Count the host's check throws `InfiniteLoopError`, reported where the stack
+   * shows (the Code asset and line).
+   */
+  loop(): void;
   /**
    * `Engine.GlobalEvents.bind`: `handler` receives Global Event `guid` (its arguments keyed by field id) as a call on
    * the object of the call in progress. Returns the unbind, or null when that call has no object.
@@ -74,6 +89,10 @@ export interface CodeApiCalls {
    * call of its own even when another object's call is on the stack (a spawn that makes the instance).
    */
   constructing?(): boolean;
+  /** The host's loop-guard counter (`ScriptHostServices.loopGuard`), read once; none in a host without the guard. */
+  readonly loopCounter?: InfiniteLoopCounter;
+  /** The host's loop-guard check (`ScriptHostServices.checkInfiniteLoop`): counts once more and throws past the limit. */
+  readonly checkInfiniteLoop?: () => void;
 }
 
 export const CODE_API_OUTSIDE_CALL =
@@ -91,6 +110,9 @@ export const CODE_API_OUTSIDE_CALL =
  * microtask turn, still sees that call.
  */
 export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
+  // As a graph's inline guard reads `ctx.loopGuard` and calls `ctx.checkInfiniteLoop` (`loopCheck`).
+  const counter = calls.loopCounter;
+  const checkInfiniteLoop = calls.checkInfiniteLoop;
   let resumed: CodeApiCall | null = null;
   let clearQueued = false;
   const clear = () => {
@@ -153,6 +175,21 @@ export function createCodeApiScope(calls: CodeApiCalls): CodeApiScope {
       return new Promise((resolve, reject) => {
         thenable.then(resolve, reject);
       });
+    },
+    waitCompleted(thenable) {
+      const completed = new Promise<void>((resolve, reject) => {
+        thenable.then((ran) => {
+          if (ran === true) resolve();
+          else reject(new LatentCallAborted("The engine function was cancelled before it completed."));
+        }, reject);
+      });
+      // A cancel is no failure: code that awaits it stops there (the host ends an aborted call quietly), and one that
+      // never awaits it (a tween started and left to run) hears nothing.
+      void completed.catch(() => undefined);
+      return completed;
+    },
+    loop() {
+      if (counter === undefined || ++counter.n > counter.max) checkInfiniteLoop?.();
     },
   };
 }

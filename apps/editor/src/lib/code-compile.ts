@@ -117,7 +117,7 @@ function withArticle(name: string): string {
  */
 function dispatcherDiagnostics(analysis: CodeSourceAnalysis, input: CodeCompileInput): CodeSourceDiagnostic[] {
   const diagnostics: CodeSourceDiagnostic[] = [];
-  // An Editor Utility Object runs with no object (`this.self` is null), as a Debug Command does.
+  // An Editor Utility Object runs on the editor's own object of its class, which no other code holds.
   if (input.engineBase && (!codeBaseIsReferencedObject(input.engineBase) || engineClassAncestry(input.engineBase).includes("EditorUtilityObject"))) {
     for (const dispatcher of analysis.dispatchers) {
       diagnostics.push({
@@ -399,12 +399,15 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
     });
   }
   // An interface this class names whose function a Code parent's method implements: this class's export runs it.
+  // A function the class leaves out (one its interface does not require) has no export: a call returns its defaults.
+  const implementedHere = (fn: CodeInterfaceFunction) => own.has(fn.methodName) || methodFor(fn.methodName, analysis, input.ancestors) !== undefined;
   for (const fn of codeInterfaceFunctions(declaredInterfaces).values()) {
-    if (own.has(fn.methodName)) continue;
+    if (own.has(fn.methodName) || !implementedHere(fn)) continue;
     interfaceExport(fn, methodFor(fn.methodName, analysis, input.ancestors)?.isAsync === true);
   }
   const implementedInterfaces = declaredInterfaces.map((iface) => iface.guid);
-  const interfaceImplementations = declaredInterfaces.flatMap((iface) => [...codeInterfaceFunctions([iface]).values()].map((fn) => ({
+  // The runtime keys an implementation's handler by the interface function's current name (graphs store its id).
+  const interfaceImplementations = declaredInterfaces.flatMap((iface) => [...codeInterfaceFunctions([iface]).values()].filter(implementedHere).map((fn) => ({
     interfaceGuid: iface.guid,
     method: fn.method.name,
     exportName: codeInterfaceExportName(fn),
@@ -539,13 +542,15 @@ export function codeHeaderMeta(
               async: method.isAsync,
               // A delegate pin's signature is the same type specs a class member's pins hold.
               pins: fn.method.pins.map(({ signature, ...pin }): ClassHeaderPin => ({ ...pin, ...(signature ? { signature: signature as ClassHeaderPin["signature"] } : {}) })),
-              implementsInterface: { assetGuid: fn.iface.guid, methodName: fn.method.name },
+              implementsInterface: { assetGuid: fn.iface.guid, methodId: fn.method.id },
             };
           }
           return {
             id: `code:${method.name}`,
             kind: "function",
             name: humanizePropertyLabel(method.name),
+            // A Code child overrides any method (JavaScript), so a graph child may too, and calls up with Call Parent.
+            overridable: true,
             // A Call of an `async` method waits for it, as for a latent function.
             async: method.isAsync,
             pins: [

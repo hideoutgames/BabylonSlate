@@ -1,0 +1,44 @@
+{
+  "id": "override-missing",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 9800,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    }
+  ],
+  "edges": [],
+  "context": {
+    "classId": "Hero",
+    "members": [
+      {
+        "id": "jump",
+        "name": "Jump",
+        "kind": "function",
+        "classId": "Hero",
+        "pins": [],
+        "overrides": {
+          "classId": "Actor",
+          "memberId": "actor-jump"
+        }
+      }
+    ],
+    "parentFunctionSignatures": []
+  }
+}

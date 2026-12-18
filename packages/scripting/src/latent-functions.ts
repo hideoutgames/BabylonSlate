@@ -28,6 +28,8 @@ function nodeIsLatentSource(
   node: { typeId: string; properties: Record<string, unknown> },
   registry: NodeRegistry,
   isLatentCall: (classId: string, functionName: string) => boolean,
+  /** The parent of the Class whose function holds the node: Call <Function> Parent's, before the compile stamps it. */
+  ownerParentClassId?: string | null,
 ): boolean {
   // A disabled node is never compiled, so it cannot make its function wait. A Development Only one
   // still counts: Play runs it, and a release export that strips it only leaves its callers
@@ -35,12 +37,14 @@ function nodeIsLatentSource(
   if (isUserDisabledNode(node)) return false;
   if (registry.get(node.typeId)?.latent) return true;
   if (node.typeId === EXECUTE_SCRIPT && node.properties.async === true) return true;
-  if (node.typeId !== CALL_FUNCTION) return false;
+  // Call <Function> Parent waits on the parent's implementation, named by the parent Class it stamps.
+  const classKey = node.typeId === CALL_FUNCTION ? "classId" : node.typeId === "functions.callParent" ? "parentClassId" : null;
+  if (!classKey) return false;
   const classId =
-    typeof node.properties.classId === "string" &&
-    node.properties.classId.trim()
-      ? node.properties.classId.trim()
-      : "";
+    typeof node.properties[classKey] === "string" &&
+    (node.properties[classKey] as string).trim()
+      ? (node.properties[classKey] as string).trim()
+      : classKey === "parentClassId" ? ownerParentClassId ?? "" : "";
   if (!classId) return false;
   const functionName =
     typeof node.properties.functionName === "string"
@@ -126,7 +130,7 @@ export function collectLatentFunctions(
       if (
         source.latent === true ||
         source.nodes.some((node) =>
-          nodeIsLatentSource(node, registry, isLatentCall),
+          nodeIsLatentSource(node, registry, isLatentCall, parentOf?.(source.classId)),
         )
       ) {
         latent.add(key);

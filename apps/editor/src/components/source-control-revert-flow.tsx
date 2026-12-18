@@ -77,8 +77,10 @@ export default function SourceControlRevertFlow({ request, onDone }: { request: 
     };
   }, [project, request.path, request.ref, sync]);
   const present = held?.present ?? null;
-  // A version Project Settings cannot be reverted to is refused before anything is saved or discarded.
+  // A version Project Settings cannot be reverted to is refused before anything is saved or discarded,
+  // so for Project Settings nothing offers to save or discard until the version has been read.
   const refusal = step.kind === "confirm" || step.kind === "unsaved" ? held?.refusal ?? null : null;
+  const checked = !project || held !== null;
 
   const revert = async () => {
     // A lock that arrived since the flow opened (Play, a pull) refuses it.
@@ -117,7 +119,7 @@ export default function SourceControlRevertFlow({ request, onDone }: { request: 
 
       <UnsavedDocumentsDialog
         {...unsavedDialog}
-        open={unsavedDialog.open && refusal === null}
+        open={unsavedDialog.open && checked && refusal === null}
         description={project
           ? "Save or discard your changes before reverting Project Settings: the project reloads afterwards."
           : `Save or discard your changes to ${request.name} before reverting it.`}

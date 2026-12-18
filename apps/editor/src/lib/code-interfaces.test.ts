@@ -33,7 +33,7 @@ const INTERACTABLE = {
   guid: GUID,
   name: "Interactable",
   methods: [
-    { name: "Interact", pins: [BY] },
+    { id: "Interact", name: "Interact", pins: [BY] },
     { name: "Get Weight", pins: [WEIGHT] },
     { name: "Describe", pins: [PREFIX, TEXT, COUNT] },
     { name: "Slow Weight", pins: [WEIGHT] },
@@ -63,7 +63,7 @@ const node = (id: string, type: string, data: Record<string, unknown> = {}) => (
 const edge = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
   ({ id: `${source}.${sourceHandle}-${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
 const EXEC: GraphClassMemberPin[] = [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }];
-const implementing = (methodName: string) => ({ implementsInterface: { assetGuid: GUID, methodName } });
+const implementing = (methodId: string) => ({ implementsInterface: { assetGuid: GUID, methodId } });
 
 /**
  * The graph Class GraphCrate implementing Interactable: Interact logs By; Get Weight returns 7; Describe returns Prefix
@@ -284,7 +284,7 @@ describe("a Code class implementing a Script Interface", () => {
     const assets = [INTERFACE_ASSET];
     const saved = await codeHeaderForSave({ source: CODE_CRATE.source }, "Actor", assets, "CodeCrate");
     expect(saved.meta.interfaces.map(({ name, assetGuid }) => ({ name, assetGuid }))).toEqual([{ name: "Interactable", assetGuid: GUID }]);
-    expect(saved.meta.functions.map((fn) => [fn.name, fn.implementsInterface?.methodName, fn.pins.map((pin) => pin.name)])).toEqual([
+    expect(saved.meta.functions.map((fn) => [fn.name, fn.implementsInterface?.methodId, fn.pins.map((pin) => pin.name)])).toEqual([
       ["Interact", "Interact", ["By"]],
       ["Get Weight", "Get Weight", ["Weight"]],
       ["Describe", "Describe", ["Prefix", "Text", "Count"]],
@@ -316,7 +316,7 @@ describe("a Code class implementing a Script Interface", () => {
 describe("an interface function named like an engine member", () => {
   it("is an error, as the method would only be the engine's entry point and Call Interface would run nothing", async () => {
     const touchable = { path: "assets/Touchable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Touchable", guid: "iface-touchable", payload: {
-      guid: "iface-touchable", name: "Touchable", methods: [{ name: "Begin Overlap", pins: [] }, { name: "Begin Play", pins: [] }, { name: "Touch", pins: [] }],
+      guid: "iface-touchable", name: "Touchable", methods: [{ id: "Begin Overlap", name: "Begin Overlap", pins: [] }, { name: "Begin Play", pins: [] }, { name: "Touch", pins: [] }],
     } } };
     const { bundles, diagnostics } = await compileCode([{ name: "Pad", parent: "Actor", source: `export default class Pad extends Actor implements Touchable {
   override beginOverlap(instigator: Actor, component: ActorComponent) {}
@@ -394,7 +394,7 @@ describe("the Interfaces examples in Classes in Code", () => {
   it("compile and run as the page says", async () => {
     const [door, caller] = [docsCodeBlock("scripting/code.md › Interfaces › 1"), docsCodeBlock("scripting/code.md › Interfaces › 2")];
     const usable = { path: "assets/Interactable.scriptinterface.hasset", header: { type: "ScriptInterface", name: "Interactable", guid: "iface-doc", payload: {
-      guid: "iface-doc", name: "Interactable", methods: [{ name: "Interact", pins: [BY] }, { name: "Get Weight", pins: [WEIGHT] }],
+      guid: "iface-doc", name: "Interactable", methods: [{ id: "Interact", name: "Interact", pins: [BY] }, { name: "Get Weight", pins: [WEIGHT] }],
     } } };
     const { bundles, diagnostics } = await compileCode([
       { name: "Door", parent: "Actor", source: door },

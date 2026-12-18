@@ -105,6 +105,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Call Function](call-function.md) | Calls a function defined on a class and continues when it returns. |
+| [Call Parent Function](call-parent-function.md) | Runs the parent class's version of the function this override replaces, and returns its outputs. |
 
 ## Event Dispatchers
 

@@ -243,7 +243,7 @@ The report closes only when you close it: choose **Close** or the close button i
 
 ## Runaway loops
 
-**Project Settings > General > Infinite Loop Detection** (on by default) stops Play or Preview Build when a script loop runs more than **Loop Count** times (default 1,000,000) in one tick, and reports the node. Release exports do not check.
+**Project Settings > General > Infinite Loop Detection** (on by default) stops Play or Preview Build when the loops of graphs and [Code](../scripting/code.md) assets run more than **Loop Count** times (default 1,000,000) in one tick, all loops of the tick counted together, and reports the node, or the Code asset's line. A loop that waits (a **Delay**, an `await`) counts toward each tick it runs in. Release exports do not check.
 
 ## In this section
 

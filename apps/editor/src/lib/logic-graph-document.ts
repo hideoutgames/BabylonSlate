@@ -395,12 +395,12 @@ export function classGraphFromHeaderPayload(
         typeof implementsInterface === "object" &&
         typeof (implementsInterface as { assetGuid?: unknown }).assetGuid ===
           "string" &&
-        typeof (implementsInterface as { methodName?: unknown }).methodName ===
+        typeof (implementsInterface as { methodId?: unknown }).methodId ===
           "string"
       ) {
         fn.implementsInterface = {
           assetGuid: (implementsInterface as { assetGuid: string }).assetGuid,
-          methodName: (implementsInterface as { methodName: string }).methodName,
+          methodId: (implementsInterface as { methodId: string }).methodId,
         };
       }
       const overrides = (entry as { overrides?: unknown }).overrides;
@@ -408,11 +408,11 @@ export function classGraphFromHeaderPayload(
         overrides &&
         typeof overrides === "object" &&
         typeof (overrides as { classId?: unknown }).classId === "string" &&
-        typeof (overrides as { name?: unknown }).name === "string"
+        typeof (overrides as { memberId?: unknown }).memberId === "string"
       ) {
         fn.overrides = {
           classId: (overrides as { classId: string }).classId,
-          name: (overrides as { name: string }).name,
+          memberId: (overrides as { memberId: string }).memberId,
         };
       }
       const fnCategory = normalizeClassMemberCategory(
@@ -543,14 +543,18 @@ export function classGraphFromHeaderPayload(
   };
 }
 
-type ScriptInterfacePaletteEntry = {
+/** A Script Interface as graphs read it: its functions by id, with their pins and whether a Class must implement them. */
+export type ScriptInterfaceCatalogEntry = {
   guid: string;
   name: string;
   methods: Array<{
+    id: string;
     name: string;
     pins?: GraphClassMemberPin[];
+    requireImplementation?: false;
   }>;
 };
+type ScriptInterfacePaletteEntry = ScriptInterfaceCatalogEntry;
 
 function methodsFromPayload(payload?: Record<string, unknown>): ScriptInterfacePaletteEntry["methods"] {
   const raw = payload?.methods;
@@ -560,9 +564,12 @@ function methodsFromPayload(payload?: Record<string, unknown>): ScriptInterfaceP
     if (!entry || typeof entry !== "object") continue;
     const name = (entry as { name?: unknown }).name;
     if (typeof name !== "string" || !name) continue;
+    const id = (entry as { id?: unknown }).id;
     methods.push({
+      id: typeof id === "string" && id ? id : name,
       name,
       pins: normalizeHeaderPins((entry as { pins?: unknown }).pins),
+      ...((entry as { requireImplementation?: unknown }).requireImplementation === false ? { requireImplementation: false as const } : {}),
     });
   }
   return methods;
@@ -638,6 +645,11 @@ const ENGINE_CLASS_GRAPHS: Readonly<Record<string, SerializedGraph>> = Object.fr
     })),
   }]),
 );
+
+/** The members-only graph of an engine base that declares functions for its Classes to override, if it declares any. */
+export function engineClassGraph(classId: string): SerializedGraph | undefined {
+  return ENGINE_CLASS_GRAPHS[classId];
+}
 
 /** `graphs` with the engine bases' overridable functions as parent graphs, as a fresh record. */
 export function withEngineClassGraphs(

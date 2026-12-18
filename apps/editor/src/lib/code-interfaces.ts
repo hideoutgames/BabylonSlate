@@ -45,7 +45,10 @@ export function codeInterfaceCatalog(assets: ReadonlyArray<ClassAssetRef>): Code
       guid: asset.header.guid,
       name: asset.header.name,
       path: asset.path ?? asset.header.name,
-      methods: Array.isArray(methods) ? methods as InterfaceMethod[] : [],
+      // A function saved without an id takes its name (`asScriptInterfaceAsset` reads it the same way).
+      methods: Array.isArray(methods)
+        ? (methods as Array<InterfaceMethod & { id?: string }>).map((method) => ({ ...method, id: method.id || method.name }))
+        : [],
     }];
   });
 }
@@ -126,9 +129,14 @@ export function codeInterfaceDiagnostics(
       }
       const own = analysis.methods.find((method) => method.name === fn.methodName);
       if (!own && !inherited.has(fn.methodName)) {
+        // A function the interface does not require may be left out: a warning, and a call returns its outputs' defaults.
+        const required = fn.method.requireImplementation !== false;
         diagnostics.push({
           code: "code.interface_method",
-          message: `${analysis.className || "This class"} implements ${written.name} but has no ${fn.methodName} method for its ${fn.method.name} function.`,
+          ...(required ? {} : { severity: "warning" as const }),
+          message: required
+            ? `${analysis.className || "This class"} implements ${written.name} but has no ${fn.methodName} method for its ${fn.method.name} function.`
+            : `${analysis.className || "This class"} implements ${written.name} without a ${fn.methodName} method for its ${fn.method.name} function; a call of it returns its outputs' defaults.`,
           ...at,
         });
         continue;

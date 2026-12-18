@@ -71,6 +71,7 @@ import { trustGateFindings, untrustedNodesMessage, type TrustGateFinding } from 
 const COMPILED_SCRIPT_EXPORT_TYPE = "CompiledScript";
 import { projectSaveGameDefinitionFrom, requireSaveGameDefinition } from "../lib/save-game-catalog";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
+import { collectScriptInterfacesForPalette } from "../lib/logic-graph-document";
 
 export function assetsFromIndexed(
   list: ReadonlyArray<IndexedAsset>,
@@ -750,6 +751,14 @@ export async function collectAndExportGame(
       tagRegistry: params.tagRegistry,
       // A Call of an `async` Code method waits for it.
       codeClasses,
+      // Implementations and Call Interface nodes follow their interfaces by id.
+      scriptInterfaces: collectScriptInterfacesForPalette({
+        assets: params.assets.flatMap((asset) => {
+          const payload = asset.type === "ScriptInterface" ? params.payloadByGuid?.(asset.guid) as Record<string, unknown> | null | undefined : undefined;
+          return payload ? [{ header: { type: asset.type, guid: asset.guid, name: asset.name, payload } }] : [];
+        }),
+        openDocuments: [],
+      }),
       throwOnError: true,
     };
     try {
