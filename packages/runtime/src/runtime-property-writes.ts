@@ -15,6 +15,7 @@ import {
   MaterialObject,
   PostProcessMaterialObject,
   SceneLayerPostProcessing,
+  type Actor,
   type ActorComponent,
   type MaterialInstanceObject,
   type World,
@@ -104,6 +105,17 @@ export class RuntimePropertyWrites {
     this.admission = admission;
     this.validateLegacyMeshParameters = options.validateLegacyMeshParameters;
     this.host = host;
+  }
+
+  /**
+   * Remove Component took a component off `owner`: what the actor draws is sent again without it, and a Scene Layer
+   * lays out again. Its body follows from the World's component change (physics sync).
+   */
+  componentRemoved(owner: Actor): void {
+    if (owner.destroyed) return;
+    const slotId = this.host.renderSlots().recordedSlot(owner);
+    if (slotId !== undefined) this.host.renderEmitter().emitMeshAssignment(owner, slotId);
+    if (owner.sceneLayerId) this.host.overlay().applyLayouts();
   }
 
   refreshComponent(component: ActorComponent, propertyName?: string): void {

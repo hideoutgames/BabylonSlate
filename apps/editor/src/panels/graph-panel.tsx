@@ -91,6 +91,7 @@ import {
   defaultNodeRegistry,
 } from "../services/graph-validation";
 import { stampDerivedFunctions } from "../services/member-reference-stamp";
+import { addParentFunctionCall, parentFunctionCallAvailability } from "../lib/parent-function-call";
 import type { HydrateGraphOptions } from "../services/graph-node-refresh";
 import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
@@ -900,17 +901,22 @@ export function GraphPanel(
     [graphContent, indexed?.header.type, otherClassGraphs, parentClass, parentOf],
   );
   /** Whether a node's menu offers Add Super Node: only on an editable Event Graph, where the event can have it. */
+  // In an override's function graph it is offered on the Input node and adds Call <Function> Parent.
   const superNodeStateFor = useCallback(
-    (nodeId: string) => graphContent && doc && !activeFunctionId && !editorReadOnly
-      ? superNodeAvailability(graphContent, nodeId, superNodeOptions)
-      : null,
+    (nodeId: string) => !graphContent || !doc || editorReadOnly
+      ? null
+      : activeFunctionId
+        ? parentFunctionCallAvailability(graphContent, activeFunctionId, nodeId)
+        : superNodeAvailability(graphContent, nodeId, superNodeOptions),
     [activeFunctionId, doc, editorReadOnly, graphContent, superNodeOptions],
   );
   // One graph change that adds the event's Call Parent node, then selects and frames it, as the Class panel does for
   // an event it adds.
   const addSuperNodeFor = useCallback((nodeId: string) => {
     if (!graphContent || !doc) return;
-    const added = addSuperNode(graphContent, nodeId, superNodeOptions);
+    const added = activeFunctionId
+      ? (parentFunctionCallAvailability(graphContent, activeFunctionId, nodeId) === "add" ? addParentFunctionCall(graphContent, activeFunctionId) : null)
+      : addSuperNode(graphContent, nodeId, superNodeOptions);
     if (!added) return;
     applyLogicGraphCommit(documentActions, documentId, commitLogicGraph(doc.ref.kind, doc.content, added.graph));
     setSelectedNodeIds([added.callNodeId]);
@@ -922,7 +928,7 @@ export function GraphPanel(
       graphId: documentId,
       nodeId: added.callNodeId,
     });
-  }, [doc, documentActions, documentId, graphContent, setFocusDiagnostic, setSelectedNodeIds, superNodeOptions]);
+  }, [activeFunctionId, doc, documentActions, documentId, graphContent, setFocusDiagnostic, setSelectedNodeIds, superNodeOptions]);
   // Add Super Node's shortcut adds it for the one selected event while the canvas has focus; otherwise the key passes.
   const superNodeChord = useKeybindChord("graph.addSuperNode");
   const superNodeTargetId = selectedNodeIds.length === 1 && superNodeStateFor(selectedNodeIds[0]!) === "add"

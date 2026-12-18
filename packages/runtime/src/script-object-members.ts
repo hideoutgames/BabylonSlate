@@ -35,7 +35,7 @@ type ObjectMemberKey =
   | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
   | "getActorWorldLocation" | "setActorWorldLocation" | "getActorWorldRotation" | "setActorWorldRotation"
-  | "getActorWorldScale" | "setActorWorldScale"
+  | "getActorWorldScale" | "setActorWorldScale" | "findNearestActor" | "directionToActor"
   | "teleportActor" | "getActorTags" | "setActorTags"
   | "getObjectClass" | "classIsChildOf" | "getDisplayName";
 
@@ -221,6 +221,37 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     setRenderTransformValue: (target, channel, value) => {
       const type = RENDER_TRANSFORM_CHANNEL_TYPES[channel];
       if (type) propertyTweenReference(target, `renderTransform.${channel}`, type, undefined, services)?.set(value);
+    },
+    findNearestActor: (origin, actors) => {
+      const point = finiteVector(origin as Parameters<typeof finiteVector>[0], 0);
+      let nearest: Actor | null = null;
+      let best = Infinity;
+      if (point && Array.isArray(actors)) {
+        for (const entry of actors) {
+          const actor = asActor(entry);
+          if (!actor || actor.destroyed) continue;
+          const at = actorParentGuid(actor) === null ? actor.transform.position : worldOf(actor)?.position;
+          if (!at) continue;
+          const distance = Math.hypot(at.x - point.x, at.y - point.y, at.z - point.z);
+          // The first of equally near actors wins.
+          if (distance < best) {
+            best = distance;
+            nearest = actor;
+          }
+        }
+      }
+      return { actor: nearest, distance: nearest ? best : 0 };
+    },
+    directionToActor: (a, b) => {
+      const from = asActor(a);
+      const to = asActor(b);
+      if (!from || from.destroyed || !to || to.destroyed) return { x: 0, y: 0, z: 0 };
+      const start = actorParentGuid(from) === null ? from.transform.position : worldOf(from)?.position;
+      const end = actorParentGuid(to) === null ? to.transform.position : worldOf(to)?.position;
+      if (!start || !end) return { x: 0, y: 0, z: 0 };
+      const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
+      const length = Math.hypot(dx, dy, dz);
+      return length > 0 ? { x: dx / length, y: dy / length, z: dz / length } : { x: 0, y: 0, z: 0 };
     },
     actorDistance: (a, b) => {
       const from = asActor(a);

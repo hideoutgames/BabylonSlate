@@ -14,6 +14,8 @@ describe("analyzeCodeSource diagnostics", () => {
     ["a second default export", "export default class A extends Actor {}\nexport default class B extends Actor {}\n", [["code.syntax", 2, 8]]],
     ["a named export", "export const speed = 1;\nexport default class A extends Actor {}\n", [["code.named_export", 1, 1]]],
     ["an import", "import x from \"y\";\nexport default class A extends Actor {}\n", [["code.import", 1, 1]]],
+    ["an import() in a method", "export default class A extends Actor {\n  async beginPlay() { await import(\"https://example.com/m.js\"); }\n}\n", [["code.import", 2, 29]]],
+    ["import.meta", "export default class A extends Actor {\n  url = import.meta.url;\n}\n", [["code.import", 2, 9]]],
     ["a missing extends", "export default class A {\n}\n", [["code.extends_missing", 1, 16]]],
     ["a tick setting declared as a field", "export default class A extends Actor {\n  tickInterval = 0.5;\n}\n", [["code.reserved_member", 2, 3]]],
     ["a syntax error", "export default class A extends Actor {\n  tick( {\n}\n", [["code.syntax", 4, 1]]],

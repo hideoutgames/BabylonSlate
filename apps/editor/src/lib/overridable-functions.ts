@@ -91,10 +91,11 @@ function interfaceMembersFromGraphs(
   return members;
 }
 
-function ensureFunctionExecPins(
-  pins: GraphClassMemberPin[] | undefined,
+/** A function's rows with exec ones first when it has none (a Code method's header lists only its parameters). */
+export function ensureFunctionExecPins(
+  pins: readonly GraphClassMemberPin[] | undefined,
 ): GraphClassMemberPin[] {
-  const list = pins ?? [];
+  const list = [...(pins ?? [])];
   if (list.some((pin) => pin.typeId === "exec")) return list;
   return [...DEFAULT_FUNCTION_PINS, ...list];
 }
@@ -247,7 +248,8 @@ export function collectParentFunctionSignatures(options: {
         id: member.id,
         name: member.name,
         ...(member.overridable === true ? { overridable: true } : { overridable: false }),
-        pins: member.pins ?? [],
+        // As its overrides have it (`overridePins`): a Code method's header lists no exec rows.
+        pins: member.pure === true ? member.pins ?? [] : ensureFunctionExecPins(member.pins),
         ...(member.pure === true ? { pure: true } : {}),
       });
     }

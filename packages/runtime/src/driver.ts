@@ -116,6 +116,7 @@ import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import { RuntimeVoices } from "./runtime-voices";
 import { GamePauseVoices } from "./runtime-game-pause";
+import { FrameRateMeter } from "./frame-rate";
 import { RuntimeGlobalParameters } from "./runtime-global-parameters";
 import { RuntimeParticles } from "./runtime-particles";
 import type { RuntimeParticleEffects } from "./runtime-particle-effects";
@@ -301,6 +302,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Voices `emit` started and has not stopped, for trace frames and restore; draws their clip and pitch. */
   readonly voices = new RuntimeVoices(() => this.seed);
   readonly particles = new RuntimeParticles();
+  /** Get Frames Per Second over the last second of real frames. */
+  readonly frameRate = new FrameRateMeter();
   /** Display blend of physics poses between fixed steps; every physics world reports to it. */
   readonly physicsInterpolation = new PhysicsInterpolation();
   /** Global Parameter Collection values for this Play session (Set/Get Global Parameter). */
@@ -462,6 +465,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
    */
   constructor(options: RuntimeDriverOptions) {
     this.texturePixelSizes = options.texturePixelSizes ?? {};
+    this.voices.setMixer(options.audioMixer ?? null);
     // 1. Core subsystems.
     this.admission = createAdmission(this);
     this.renderSlots = createRenderSlots(this);
@@ -987,6 +991,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   liveVoiceOwners(): Iterable<[voiceId: string, ownerGuid: string | null]> {
     return this.voices.liveVoiceOwners();
+  }
+
+  voicePausedByScript(voiceId: string): boolean {
+    return this.voices.isPaused(voiceId);
   }
 
   registerAnimGraph(guid: string, document: AnimGraphDocument): void {

@@ -94,6 +94,11 @@ function passedArgument(fn: NodeApiFunction, index: number, name: string): strin
   return param && isNodeApiEventType(param.type) ? `scope.delegate(${name}, ${JSON.stringify(`Engine.${fn.namespace}.${fn.name}`)})` : name;
 }
 
+/** How code waits for an async function: until it settles, or, when its node may not complete, until it completes. */
+function waitOf(fn: Pick<NodeApiFunction, "mayNotComplete">): string {
+  return fn.mayNotComplete ? "scope.waitCompleted" : "scope.wait";
+}
+
 /** The functions of `use` (null when it names none), Engine's in API order, then Math's own. */
 export function nodeApiModule(
   api: NodeApi,
@@ -120,7 +125,7 @@ export function nodeApiModule(
     // A function that never reads the context (pure math) works outside a call too.
     const args = [fn.usesContext ? "scope.ctx()" : "null", ...names.map((name, index) => passedArgument(fn, index, name)), ...(fn.passesScope ? ["scope"] : [])].join(", ");
     const body = `${constant.get(fn)}(${args})`;
-    return `(${params}) => ${fn.async ? `scope.wait(${body})` : body}`;
+    return `(${params}) => ${fn.async ? `${waitOf(fn)}(${body})` : body}`;
   };
   const lines: string[] = [];
   if (functions.some((fn) => fn.async)) lines.push(api.latentDriver);
@@ -177,9 +182,9 @@ function memberLines(members: readonly NodeApiMemberUse[], constant: ReadonlyMap
     compiled.push(`const ${name} = ${member.source};`);
     return name;
   };
-  const invoke = (fn: string, usesContext: boolean, args: readonly string[], async: boolean) => {
+  const invoke = (fn: string, usesContext: boolean, args: readonly string[], async: boolean, wait = "scope.wait") => {
     const body = `${fn}(${[usesContext ? "scope.ctx()" : "null", ...args].join(", ")})`;
-    return async ? `scope.wait(${body})` : body;
+    return async ? `${wait}(${body})` : body;
   };
   const installs: string[] = [];
   for (const member of members) {
@@ -189,7 +194,7 @@ function memberLines(members: readonly NodeApiMemberUse[], constant: ReadonlyMap
       const self = fn.selfParam!.index;
       const names = Array.from({ length: fn.params.length - 1 + (fn.hiddenParams ?? 0) }, (_, index) => `a${index}`);
       const args = [...names.slice(0, self), "this.self", ...names.slice(self)].map((name, index) => index === self ? name : passedArgument(fn, index, name));
-      descriptor = `{ value: function (${names.join(", ")}) { return ${invoke(constant.get(fn)!, fn.usesContext, args, fn.async)}; }, writable: true }`;
+      descriptor = `{ value: function (${names.join(", ")}) { return ${invoke(constant.get(fn)!, fn.usesContext, args, fn.async, waitOf(fn))}; }, writable: true }`;
     } else if (member.call) {
       const names = Array.from({ length: member.call.params - 1 }, (_, index) => `a${index}`);
       descriptor = `{ value: function (${names.join(", ")}) { return ${invoke(own(member.call), member.call.usesContext, ["this.self", ...names], member.call.async)}; }, writable: true }`;

@@ -71,9 +71,11 @@ Variables that only one function needs belong in **Local Variables**, which appe
 
 1. In the parent class, turn on **Overridable** for the function.
 2. In the child class, tap **+** next to **Functions**. The menu lists the parent's overridable functions, marked with the parent's name.
-3. Pick one. The child gets a function with the same name, inputs and outputs, and its version runs instead of the parent's.
+3. Pick one. The child gets a function with the same name, inputs and outputs, and its version runs instead of the parent's. It comes with [Call Parent Function](class/call-parent-function.md) wired between its input and output nodes, which runs the parent's version and returns its outputs: keep it to build on the parent's version, or delete it to replace it.
 
-An override's name, inputs, outputs and **Pure** setting are the parent function's and follow it: renaming the parent's function, or changing its inputs or outputs, changes the override too, and it keeps overriding. If the parent function is deleted, or **Overridable** is turned off, **Compiler Results** reports the override: make it a plain function or delete it. Deleting a function that a child class overrides asks first, counting the override. The same menu lists the methods of the class's [Script Interfaces](interfaces.md).
+An override's name, inputs, outputs and **Pure** setting are the parent function's and follow it, so **Details** shows them but you cannot change them there: renaming the parent's function, or changing its inputs or outputs, changes the override too, and it keeps overriding. If the parent function is deleted, or **Overridable** is turned off, **Compiler Results** reports the override: make it a plain function or delete it. Deleting a function that a child class overrides asks first, counting the override. The same menu lists the methods of the class's [Script Interfaces](interfaces.md).
+
+Inside an override, a plain Call of the same function on **Self** runs the object's own version, that is the override itself again; [Call Parent Function](class/call-parent-function.md) runs the version above instead. The public methods of a [Code](code.md#extend-it-with-a-graph-class) parent are overridable too.
 
 Some engine parent classes have functions of their own to override, which the engine calls: a **RichText2DLetterEffect** Class overrides **Get Keys** to list its [tag keywords](../components/2d-rich-text.md#tag-keywords), a **RichText2DDecorator** Class overrides **Get Tag** and **Decorate** to add a [custom tag](../components/2d-rich-text.md#custom-tags), and a **CustomEasingCurve** Class overrides **Evaluate** to shape its [easing curve](curves-and-ranges.md#custom-easing-curves).
 

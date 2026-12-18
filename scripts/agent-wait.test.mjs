@@ -298,7 +298,7 @@ const goodRun = {
 const jobs = [
   "static",
   "unit",
-  ...Array.from({ length: 5 }, (_, i) => `e2e (${i + 1})`),
+  ...Array.from({ length: 6 }, (_, i) => `e2e (${i + 1})`),
 ].map((name) => ({ name, status: "completed", conclusion: "success" }));
 async function github(t, scenario = {}) {
   const f = await fixture(t);

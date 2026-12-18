@@ -178,6 +178,8 @@ export interface ScriptHostServices {
   setTimeDilation?(rate: number): void;
   getGameTimeSeconds?(): number;
   getRealTimeSeconds?(): number;
+  /** Get Frames Per Second (`FrameRateMeter`). */
+  getFramesPerSecond?(): number;
   /** Set Game Paused: from the next tick only what ticks on pause runs. Absent outside a simulation. */
   setGamePaused?(paused: boolean): void;
   isGamePaused?(): boolean;
@@ -270,6 +272,10 @@ export interface ScriptHostServices {
   reportScriptDiagnostic?(report: ScriptDiagnosticReport): void;
   /** A failed Assert node: an error for the node that ran it. Without it, the failure is an Error log. */
   assertFailed?(message: string): void;
+  /** The physics world an actor's colliders are in: 2D for a Scene Layer actor, else the main Scene's. */
+  physicsWorldKindOf?(actor: Actor): "3d" | "2d";
+  /** Remove Component on a live, attached component. */
+  removeComponent?(component: ActorComponent): void;
   addComponent?(
     actor: Actor | null | undefined,
     classId: string,
@@ -524,6 +530,12 @@ export interface ScriptHostServices {
     volume(voiceId: string): number;
     setVolume(voiceId: string, volume: number): void;
     setPitch(voiceId: string, pitch: number): void;
+    /** The play-call pitch multiplier of a playing voice, 0 otherwise. */
+    pitch(voiceId: string): number;
+    /** Whether Pause Sound holds the voice. */
+    isPaused(voiceId: string): boolean;
+    /** Pause Sound / Resume Sound. */
+    setPaused(voiceId: string, paused: boolean): void;
     /** Ramp to `to` over `seconds` of real time, from `from` or the current volume, then stop when `stopAtEnd`. */
     fade(voiceId: string, seconds: number, to: number, options?: { from?: number; stopAtEnd?: boolean }): void;
   };
@@ -560,6 +572,10 @@ export interface ScriptHostServices {
   getGlobalParameter?(collection: unknown, name: unknown, types: readonly GlobalParameterType[]): { found: boolean; value: number[] };
   setChannelVolume?(channelGuid: string, volume: number): void;
   setGlobalVolume?(volume: number): void;
+  /** Get Channel Volume: the session's volume of the Audio Channel, else the Audio Mixer's; 1 when nothing scales it. */
+  channelVolume?(channelGuid: string): number;
+  /** Get Global Volume: the session's master volume, else the Audio Mixer's; 1 with no mixer. */
+  globalVolume?(): number;
   getScalability?(): ScalabilitySnapshot | null;
   requestScalability?(request: ScalabilityRequest): ScalabilityResult;
   setMaterialParameter?(

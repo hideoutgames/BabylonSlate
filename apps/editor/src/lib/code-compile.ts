@@ -117,7 +117,7 @@ function withArticle(name: string): string {
  */
 function dispatcherDiagnostics(analysis: CodeSourceAnalysis, input: CodeCompileInput): CodeSourceDiagnostic[] {
   const diagnostics: CodeSourceDiagnostic[] = [];
-  // An Editor Utility Object runs with no object (`this.self` is null), as a Debug Command does.
+  // An Editor Utility Object runs on the editor's own object of its class, which no other code holds.
   if (input.engineBase && (!codeBaseIsReferencedObject(input.engineBase) || engineClassAncestry(input.engineBase).includes("EditorUtilityObject"))) {
     for (const dispatcher of analysis.dispatchers) {
       diagnostics.push({
@@ -549,6 +549,8 @@ export function codeHeaderMeta(
             id: `code:${method.name}`,
             kind: "function",
             name: humanizePropertyLabel(method.name),
+            // A Code child overrides any method (JavaScript), so a graph child may too, and calls up with Call Parent.
+            overridable: true,
             // A Call of an `async` method waits for it, as for a latent function.
             async: method.isAsync,
             pins: [

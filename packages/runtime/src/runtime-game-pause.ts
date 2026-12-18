@@ -40,6 +40,8 @@ export interface GamePauseHost {
   readonly gamePaused: boolean;
   readonly timeDilation: number;
   liveVoiceOwners(): Iterable<[voiceId: string, ownerGuid: string | null]>;
+  /** Whether Pause Sound holds the voice: the game pause's end leaves it held. */
+  voicePausedByScript(voiceId: string): boolean;
   emit(command: CommandMessage): void;
 }
 
@@ -58,8 +60,13 @@ export class GamePauseVoices {
       for (const [voiceId, ownerGuid] of host.liveVoiceOwners()) this.holdUnlessTicking(host, voiceId, ownerGuid);
       return;
     }
-    for (const voiceId of this.held) host.emit({ type: "setVoicePaused", voiceId, paused: false });
+    for (const voiceId of this.held) if (!host.voicePausedByScript(voiceId)) host.emit({ type: "setVoicePaused", voiceId, paused: false });
     this.held.clear();
+  }
+
+  /** Whether the game pause holds the voice now: Resume Sound leaves it held until the pause ends. */
+  holds(voiceId: string): boolean {
+    return this.held.has(voiceId);
   }
 
   /** A sound that starts while the game is paused holds at once unless its owner ticks on pause. */

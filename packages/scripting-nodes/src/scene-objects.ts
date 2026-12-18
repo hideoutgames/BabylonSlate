@@ -183,6 +183,33 @@ export const sceneObjectNodes: NodeDefinition[] = [
     pins: () => [selfActorPin("target", "Target"), pin("other", "Other Actor", "in", objectRef("Actor")), pin("distance", "Distance", "out", FLOAT)],
     codegen: (ctx) => ({ distance: `ctx.actorDistance(${ctx.input("target")}, ${ctx.input("other")})` }),
   },
+  {
+    id: "actor.getDirectionTo",
+    title: "Get Direction To Actor",
+    category: "actor",
+    searchAliases: ["direction to", "look direction", "unit direction"],
+    pure: true,
+    pins: () => [selfActorPin("target", "Target"), pin("other", "Other Actor", "in", objectRef("Actor")), pin("direction", "Direction", "out", VEC3)],
+    codegen: (ctx) => ({ direction: `ctx.directionToActor(${ctx.input("target")}, ${ctx.input("other")})` }),
+  },
+  {
+    id: "actor.findNearest",
+    title: "Find Nearest Actor",
+    category: "actor",
+    searchAliases: ["closest actor", "nearest"],
+    pure: true,
+    pins: () => [
+      pin("origin", "Origin", "in", VEC3),
+      pin("actors", "Actors", "in", arrayOf(objectRef("Actor"))),
+      pin("actor", "Actor", "out", objectRef("Actor")),
+      pin("distance", "Distance", "out", FLOAT),
+    ],
+    codegen: (ctx) => {
+      const call = `ctx.findNearestActor(${ctx.input("origin")}, ${ctx.input("actors")})`;
+      const result = ctx.shared?.(call) ?? call;
+      return { actor: `(${result}).actor`, distance: `(${result}).distance` };
+    },
+  },
   // Actor Tags
   {
     id: "tags.getActorTags",

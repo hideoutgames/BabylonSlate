@@ -3,12 +3,13 @@ import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings } from "@haptic/core";
 import { createAudioHostBindings } from "./audio-particle-emitter";
 import { createInProcessRuntime } from "./driver";
+import { RuntimeVoices } from "./runtime-voices";
 
 describe("Emit Particle Burst commands", () => {
   it("sends whole positive counts, a slot only when one is chosen, and the component when one is named", () => {
     const commands: CommandMessage[] = [];
     const bindings = createAudioHostBindings({ frameId: () => 0, scriptVoiceId: () => "v", emit: (command) => commands.push(command),
-      voices: { isLive: () => false, fade: () => [], volumeOf: () => 0 } });
+      voices: new RuntimeVoices(() => 1), heldByGamePause: () => false });
     bindings.emitParticleBurst!("actor", 12.7, -1);
     bindings.emitParticleBurst!("actor", 3, 2, "sparks");
     bindings.emitParticleBurst!("actor", 0, 0);

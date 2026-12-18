@@ -190,6 +190,13 @@ vi.mock("../context/document-context", async () => {
             functionId: "fn-1",
           },
           {
+            id: "fn-override",
+            kind: "function",
+            name: "Describe",
+            pins: [],
+            overrides: { classId: "Base", memberId: "base-describe" },
+          },
+          {
             id: "fn-impl",
             kind: "function",
             name: "Apply Damage",
@@ -497,6 +504,16 @@ describe("Inspector class member details", () => {
     expect(screen.getByTestId("inspector-member-interface-impl")).toBeTruthy();
     expect(screen.queryByTestId("class-fn-in-add")).toBeNull();
     expect(screen.queryByTestId("property-overridable")).toBeNull();
+    expect(screen.queryByTestId("property-pure")).toBeNull();
+  });
+
+  it.each([
+    ["an interface implementation", "fn-impl"],
+    ["an override", "fn-override"],
+  ])("locks the Name of %s, which follows what it implements or overrides", (_label, memberId) => {
+    renderMemberInspector(memberId);
+    expect(screen.getByTestId("property-name")).toHaveProperty("disabled", true);
+    expect(screen.queryByTestId("class-fn-in-add")).toBeNull();
     expect(screen.queryByTestId("property-pure")).toBeNull();
   });
 

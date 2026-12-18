@@ -96,6 +96,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     createObject: (classId, values) => rt.createScriptedObject(classId, values),
     collectGarbage: () => rt.objectLifetime.request(),
     notePoseJump: (actor) => rt.snapshots.notePoseJump(actor),
+    physicsWorldKindOf: (actor) => (actor.sceneLayerId ? "2d" : rt.physics.kind),
     ...createActorHostBindings({
       world: () => rt.world,
       stopped: () => rt.stopped,
@@ -112,6 +113,10 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       continueSimulation,
       slot,
       emit,
+      componentRemoved: (owner, component) => {
+        rt.textAppear.remove(component);
+        rt.propertyWrites.componentRemoved(owner);
+      },
     }),
     ...createAssetHostBindings({
       world: () => rt.world,
@@ -184,7 +189,8 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     createTimelineClip: (timeline, assetGuid, inputs) => rt.timelines.createInstance(timeline, assetGuid, inputs),
     timelineProxy: (instance, action, proxyId, args) => timelineProxyControl(rt.timelines, instance, action, proxyId, args),
     timelineProxyGet: (instance, proxyId) => rt.timelines.bound(instance, proxyId),
-    ...createAudioHostBindings({ frameId, scriptVoiceId: () => rt.voices.scriptVoiceId(), emit, voices: rt.voices }),
+    ...createAudioHostBindings({ frameId, scriptVoiceId: () => rt.voices.scriptVoiceId(), emit, voices: rt.voices,
+      heldByGamePause: (voiceId) => rt.gamePauseVoices.holds(voiceId) }),
     ...createCameraShakeHostBindings({
       shakes: rt.cameraShakes,
       catalog: rt.cameraShakeCatalog,
@@ -244,6 +250,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     setTimeDilation: (rate) => rt.setTimeDilation(rate),
     getGameTimeSeconds: () => rt.gameTimeSeconds,
     getRealTimeSeconds: () => rt.realTimeSeconds,
+    getFramesPerSecond: () => rt.frameRate.framesPerSecond(),
     setGamePaused: (paused) => rt.setGamePaused(paused),
     isGamePaused: () => rt.gamePaused,
     // As the `quit` console command, but after the current step returns, so no script runs on a stopped session.

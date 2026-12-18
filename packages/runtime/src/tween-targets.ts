@@ -1,5 +1,5 @@
 import {
-  isOverlayLayoutClass, parseOverlayLayoutProperties, supportsOverlayOpacity, supportsOverlayVisualStyle,
+  humanizePropertyLabel, isOverlayLayoutClass, parseOverlayLayoutProperties, supportsOverlayOpacity, supportsOverlayVisualStyle,
   type TweenValueType,
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
@@ -38,6 +38,34 @@ export function tweenStorageValue(target: EngineObject, key: string, value: unkn
     }
   }
   return value;
+}
+
+/** What a property tween acts on, as its node's Target says: by property, else by its kind (`text` for `text.fontSize`). */
+const TWEEN_TARGETS: Readonly<Record<string, string>> = {
+  actor: "an actor",
+  component: "a component with a transform (Movement components have none)",
+  "overlay.opacity": "a 2D component with opacity",
+  "overlay.tint": "a 2D component with a tint",
+  scroll: "a 2D Scroll Box component",
+  layout: "a 2D layout component with a Fixed width or height",
+  text: "a 2D Text or 2D Rich Text component",
+  renderTransform: "a Scene Layer actor or one of its components",
+  layerCamera: "a Layer Camera",
+};
+
+/**
+ * The warning for a property tween given a live object it cannot tween (`propertyTweenReference` is null): the tween
+ * is cancelled, as its node's Target says, so its node never runs Completed and code awaiting it stops there.
+ */
+export function unsupportedTweenTargetMessage(target: EngineObject, property: string): string {
+  const actor = target instanceof ActorComponent ? target.owner : target instanceof Actor ? target : null;
+  const name = actor?.getVariable("name");
+  const actorLabel = actor ? `"${typeof name === "string" && name.trim() ? name : actor.classId}"` : "";
+  const label = target instanceof ActorComponent
+    ? `the ${humanizePropertyLabel(target.classId.replace(/Component$/, ""))} component${actor ? ` of ${actorLabel}` : ""}`
+    : actorLabel || `a ${humanizePropertyLabel(target.classId)}`;
+  const takes = TWEEN_TARGETS[property] ?? TWEEN_TARGETS[property.split(".")[0]!] ?? "an object it can tween";
+  return `Tween cancelled: ${label} is not ${takes}.`;
 }
 
 export function isReadOnlyTweenProperty(target: EngineObject, key: string): boolean {

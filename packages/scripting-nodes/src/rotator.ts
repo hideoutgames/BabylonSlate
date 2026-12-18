@@ -18,6 +18,9 @@ import {
 
 type Ctx = Parameters<NodeDefinition["codegen"]>[0];
 
+/** Module-scope helper: how far apart two angles are in degrees, wrapped to one turn (0 and 360 are 0 apart). */
+export const ROTATOR_AXIS_DELTA_HELPER = "var __rot_axisDelta = (x) => Math.abs((((x % 360) + 540) % 360) - 180);";
+
 function rotatorAxisUnboxed(ctx: Ctx, vx: number, vy: number, vz: number) {
   if (!ctx.allocTemp) return undefined;
   const r = readVectorAsUnboxed(ctx, "in", "rotator");
@@ -229,7 +232,7 @@ export const rotatorNodes: NodeDefinition[] = [
     ],
     // Each axis difference wraps to [-180, 180), so 0 and 360 are equal. Tolerance is in degrees.
     codegen: (ctx) => {
-      ctx.hoist("var __rot_axisDelta = (x) => Math.abs((((x % 360) + 540) % 360) - 180);");
+      ctx.hoist(ROTATOR_AXIS_DELTA_HELPER);
       if (ctx.allocTemp && ((ctx.isWired("a") && ctx.inputUnboxed?.("a")) || (ctx.isWired("b") && ctx.inputUnboxed?.("b")))) {
         const a = readVectorAsUnboxed(ctx, "a", "rotator");
         const b = readVectorAsUnboxed(ctx, "b", "rotator");

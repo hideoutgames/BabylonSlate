@@ -357,6 +357,10 @@ export interface ScriptContext {
   setRenderTransformValue(target: unknown, channel: import("./render-transform-writes").RenderTransformChannel, value: unknown): void;
   /** Get Distance To: between the two actors' world locations; 0 when either is missing. */
   actorDistance(a: unknown, b: unknown): number;
+  /** Find Nearest Actor: the live actor of `actors` nearest `origin`, and its distance; null and 0 when there is none. */
+  findNearestActor(origin: unknown, actors: unknown): { actor: Actor | null; distance: number };
+  /** Get Direction To Actor: the unit vector from `from` to `to`; zero when either is empty or they share a location. */
+  directionToActor(from: unknown, to: unknown): { x: number; y: number; z: number };
   addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
   addActorLocalOffsetXYZ(actor: unknown, dx: number, dy: number, dz: number): void;
   addActorLocalRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
@@ -415,6 +419,16 @@ export interface ScriptContext {
   isSoundPlaying(handle: unknown): boolean;
   /** Get Sound Volume: the play-call volume of a playing sound, 0 otherwise. */
   getSoundVolume(handle: unknown): number;
+  /** Get Sound Pitch: the pitch multiplier of a playing sound, 0 otherwise. */
+  getSoundPitch(handle: unknown): number;
+  /** Pause Sound / Resume Sound: holds or releases a playing sound where it is. */
+  pauseSound(handle: unknown): void;
+  resumeSound(handle: unknown): void;
+  /** Is Sound Paused: whether Pause Sound holds a playing sound. */
+  isSoundPaused(handle: unknown): boolean;
+  /** Get Channel Volume, Get Global Volume. */
+  getChannelVolume(channelGuid: unknown): number;
+  getGlobalVolume(): number;
   /** Get Physics Linear Velocity, or Angular Velocity In Degrees (`angular`): the body's, zero without one. */
   physicsVelocity(actor: unknown, angular: boolean): Vec3;
   /** Set Physics Linear Velocity, or Angular Velocity In Degrees (`angular`), optionally added to the current one. */
@@ -547,6 +561,8 @@ export interface ScriptContext {
     classId: string,
     transform?: unknown,
   ): unknown;
+  /** Remove Component: destroys the component and takes it off its actor; an object that is no component is reported. */
+  removeComponent(component: unknown): void;
   spawnActor(classId: string, transform?: unknown): Actor | null;
   /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose On Spawn values. */
   spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
@@ -606,6 +622,13 @@ export interface ScriptContext {
   getGameTimeSeconds(): number;
   /** Get Real Time In Seconds: the same steps without time dilation. */
   getRealTimeSeconds(): number;
+  /** Get Frames Per Second: frames per second over the last second of real time; 0 before the first frame. */
+  getFramesPerSecond(): number;
+  /** Format Time: seconds as `M:SS`, or `H:MM:SS` from one hour (`formatTimeSeconds`). */
+  formatTime(seconds: unknown): string;
+  /** Add Days To Date / Days Between Dates (`addDaysToDate`, `daysBetweenDates`). */
+  addDaysToDate(date: unknown, days: unknown): CalendarDate;
+  daysBetweenDates(from: unknown, to: unknown): number;
   /** Get Local Time Now: the engine Time Structure in the device's time zone. */
   getLocalTimeNow(): TimeOfDay;
   /** Get Local Date Now: the engine Date Structure in the device's time zone. */
@@ -721,6 +744,17 @@ export interface ScriptContext {
     functionName: string,
     args?: Record<string, unknown>,
   ): Record<string, unknown> | PromiseLike<Record<string, unknown>>;
+  /**
+   * Call <Function> Parent: runs function `functionName` of the nearest class in `parentClassId`'s lineage that has
+   * one, on `self`, and returns its outputs. `parentClassId` is the parent of the Class whose graph holds the node,
+   * never of `self`'s class. No implementation there (an engine base's, or none at all) returns no outputs, so each
+   * reads its default.
+   */
+  invokeParentFunction(
+    parentClassId: string,
+    functionName: string,
+    args?: Record<string, unknown>,
+  ): Record<string, unknown> | PromiseLike<Record<string, unknown>>;
   getPressedKeys?(): readonly InputKey[];
   /** Whether a key is held this tick: the control itself, whatever the modifier rule does to bindings (`InputResolver.isKeyDown`). */
   isKeyDown?(key: InputKey): boolean;
@@ -818,7 +852,7 @@ export interface ScriptContext {
     offset?: number,
   ): void;
   /** Play Sound: a Sound Handle naming the new voice (`script:<Id>`). */
-  playSound(asset: string, volume?: number): { Id: number };
+  playSound(asset: string, volume?: number, pitch?: unknown): { Id: number };
   /** Play Sound At Location: a voice at a fixed world position (spatial when its Audio has Sound Attenuation). */
   playSoundAtLocation(asset: string, location: unknown, volume?: number, pitch?: unknown): { Id: number };
   spawnParticlesAtLocation(system: unknown, location: unknown, rotation: unknown, scale: unknown, autoDestroy?: unknown): Actor | null;
@@ -923,6 +957,8 @@ export interface ScriptContext {
   setCameraFieldOfView(target: unknown, fov: number): void;
   getCameraOrthographicSize(target: unknown): number;
   setCameraOrthographicSize(target: unknown, size: number): void;
+  /** Set Collider Box / Sphere / Capsule Shape: the Collider's shape and size, its 2D kind in a 2D world. */
+  setColliderShape(target: unknown, kind: "box" | "sphere" | "capsule", size: { halfExtents?: unknown; radius?: unknown; halfHeight?: unknown }): void;
   setLightEnabled(target: unknown, enabled: boolean): void;
   setLightColor(
     target: unknown,
@@ -1028,11 +1064,12 @@ export type HostContextKey =
   | "addActorLocalOffset" | "addActorLocalOffsetXYZ" | "addActorLocalRotation" | "addActorLocalRotationPYR"
   | "addActorWorldRotation" | "addActorWorldRotationPYR"
   | "getActorWorldLocation" | "setActorWorldLocation" | "getActorWorldRotation" | "setActorWorldRotation"
-  | "getActorWorldScale" | "setActorWorldScale"
+  | "getActorWorldScale" | "setActorWorldScale" | "findNearestActor" | "directionToActor"
   | "teleportActor" | "getActorTags" | "setActorTags" | "getObjectClass" | "classIsChildOf" | "getDisplayName"
   | "playCameraShake" | "playCameraShakeOnSceneLayer" | "playWorldCameraShake" | "stopCameraShake" | "stopAllCameraShakes"
   | "setCameraShakePaused" | "setCameraShakeScale" | "isCameraShakePlaying" | "isCameraShakePaused"
   | "stopSoundHandle" | "setSoundVolume" | "setSoundPitch" | "fadeInSound" | "fadeOutSound" | "isSoundPlaying" | "getSoundVolume"
+  | "getSoundPitch" | "pauseSound" | "resumeSound" | "isSoundPaused" | "getChannelVolume" | "getGlobalVolume"
   | "easeAlpha" | "physicsVelocity" | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "setActorCollisionEnabled"
   | "isActorCollisionEnabled" | "setAxisLocks" | "getAxisLocks"
   | "clearTimer" | "setTimerPaused" | "timerExists" | "isTimerActive" | "isTimerPaused" | "timerRemaining" | "timerElapsed" | "clampToRange" | "isInRange" | "lerpFloatRange"
@@ -1043,7 +1080,7 @@ export type HostContextKey =
   | "getAssetLoadHandleState" | "getAssetLoadHandleProgress" | "getAssetLoadState" | "loadSceneAsync"
   | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
-  | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getLocalTimeNow"
+  | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getFramesPerSecond" | "formatTime" | "addDaysToDate" | "daysBetweenDates" | "getLocalTimeNow"
   | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
   | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
@@ -1058,7 +1095,7 @@ export type HostContextKey =
   | "getScalability" | "requestScalability" | "possessCamera" | "possessCameraWithBlend" | "getSceneCameraManager" | "getRenderTargetMode"
   | "getRenderTargetTextureTarget" | "convertTextureToSprite" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"
-  | "setCameraOrthographicSize" | "setLightEnabled" | "setLightColor" | "setLightIntensity" | "isLightEnabled" | "getLightColor" | "getLightIntensity" | "findPathTo"
+  | "setCameraOrthographicSize" | "setColliderShape" | "setLightEnabled" | "setLightColor" | "setLightIntensity" | "isLightEnabled" | "getLightColor" | "getLightIntensity" | "findPathTo"
   | "isPathValid" | "getClosestNavigablePoint" | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
   | "codeInvoke" | "codeTick";
 export type HostContextMembers = Pick<ScriptContext, HostContextKey>;

@@ -948,6 +948,29 @@ function validateMemberBindings(
       }
       continue;
     }
+    if (node.typeId === "functions.callParent") {
+      // Only an override has a parent version to run: the graph's own function must override the one it names.
+      const name = stringProp(node.properties, "functionName") ?? "Function";
+      const owner = members.find((member) => member.kind === "function" && member.id === graph.id &&
+        (!ctx.classId || member.classId === ctx.classId));
+      const memberId = stringProp(node.properties, "memberId");
+      if (!owner?.overrides || owner.overrides.memberId !== memberId) {
+        out.push(diagnostic({
+          code: "function.call_parent_invalid",
+          message: owner?.overrides
+            ? `Call ${name} Parent is in ${owner.name}, which does not override ${name}, so it has no parent version to run. Delete it`
+            : `Call ${name} Parent is outside an override of ${name}, so it has no parent version to run. Delete it`,
+          assetGuid: ctx.assetGuid,
+          graphId: graph.id,
+          nodeId: node.id,
+        }));
+      } else if (ctx.parentFunctionSignatures && !ctx.parentFunctionSignatures.some((signature) => signature.id === memberId)) {
+        // The override names a declaration that is gone (`member.override_missing` reports the override itself), read
+        // from the same parent signatures, which include the engine bases' overridable functions.
+        out.push(missing(node, "member.missing_function", "function", name, owner.overrides.classId));
+      }
+      continue;
+    }
     if (node.typeId === "flow.event.call") {
       const name = eventBindingName(stringProp(node.properties, "name")) ?? "Custom";
       const bound = stringProp(node.properties, "classId") ?? ctx.classId;

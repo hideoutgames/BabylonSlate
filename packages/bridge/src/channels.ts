@@ -340,6 +340,8 @@ export type ControlMessage =
       collisionPresets?: import("@haptic/core").CollisionPreset[];
       /** Project color palettes (`ProjectSettings.colorPalettes`): Palette Color values resolve against them. */
       colorPalettes?: import("@haptic/core").ColorPalette[];
+      /** The selected Audio Mixer's volumes (Project Settings), which Get Global Volume and Get Channel Volume read. */
+      audioMixer?: { globalVolume: number; channels: Array<{ channelGuid: string; volume: number }> } | null;
       /** Worker-resolvable URL for HavokPhysics.wasm (3d Play). */
       havokWasmUrl?: string;
       /** Session GameInstance class id from the scene/project picker. */
