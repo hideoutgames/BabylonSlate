@@ -960,6 +960,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Capture Render Target](capture-render-target.md) | Requests one capture from a Render Target Capture actor. |
+| [Clear Tile](clear-tile.md) | Empties one cell of an actor's Tilemap while the game runs. |
+| [Get Sprite Flip](get-sprite-flip.md) | Returns whether a Sprite component's image is mirrored left to right and top to bottom. |
+| [Get Sprite Tint](get-sprite-tint.md) | Returns the Tint a Sprite component's image is multiplied by. |
+| [Get Tile](get-tile.md) | Returns the tile on one cell of a Tilemap layer. |
 | [Recapture Reflection Probes](recapture-reflection-probes.md) | Recaptures every Reflection Probe in the play world. |
 | [Convert To Sprite](convert-to-sprite.md) | Turns a Texture into a Sprite value, so Set Sprite can show the whole image without a Sprite asset. |
 | [Get Capture Actors](get-capture-actors.md) | Returns the list of actors that a capture is limited to. |
@@ -980,7 +984,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Capture Near Clip](set-capture-near-clip.md) | Sets the near clip distance of a capture actor's camera. |
 | [Set Capture Only Actors](set-capture-only-actors.md) | Sets whether a capture draws only the actors in its list. |
 | [Set Capture Render Target](set-capture-render-target.md) | Changes the Render Target that a Render Target Capture actor draws into. |
+| [Set Sprite Flip](set-sprite-flip.md) | Mirrors a Sprite component's image left to right, top to bottom, or both. |
+| [Set Sprite Tint](set-sprite-tint.md) | Sets the colour a Sprite component's image is multiplied by, its Tint. |
+| [Set Tile](set-tile.md) | Places one tile on a cell of an actor's Tilemap while the game runs. |
 | [Spawn Decal](spawn-decal.md) | Projects a pooled runtime decal onto opaque world surfaces at a location and orientation. |
+| [Tile To World](tile-to-world.md) | Returns the world location of a Tilemap cell's centre. |
+| [World To Tile](world-to-tile.md) | Returns the Tilemap cell under a world location. |
 
 ## Scalability
 

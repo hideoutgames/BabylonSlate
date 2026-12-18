@@ -408,7 +408,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       if (component.classId === "MeshComponent")
         this.meshes.pushMeshDescriptor(descriptor, component);
       if (component.classId === "TilemapComponent")
-        this.tiles.pushTilemapDescriptor(descriptor);
+        this.tiles.pushTilemapDescriptor(descriptor, component);
       if (component.classId === "SpriteComponent")
         this.tiles.pushSpriteDescriptor(descriptor, actor, component);
     }

@@ -858,6 +858,8 @@ export type CommandMessage =
       orderInLayer?: number;
       /** Sprite / tilemap Shading Mode; absent is 2D. */
       shadingMode?: import("@haptic/core").SurfaceShadingMode;
+      /** A Sprite's Tint, Flip X and Flip Y; absent is white and unflipped. */
+      spriteLook?: import("@haptic/core").SpriteLook;
       /** The optimized actor mesh's shadow participation (no `parts`): its component's resolved Cast/Receive Shadows. */
       castShadows?: boolean;
       receiveShadows?: boolean;
@@ -965,6 +967,8 @@ export type CommandMessage =
         orderInLayer?: number;
         /** Sprite / tilemap Shading Mode; absent is 2D. */
         shadingMode?: import("@haptic/core").SurfaceShadingMode;
+        /** A Sprite's Tint, Flip X and Flip Y; absent is white and unflipped. */
+        spriteLook?: import("@haptic/core").SpriteLook;
       }>;
       skybox?: {
         size: number;
@@ -1239,6 +1243,24 @@ export type CommandMessage =
       slotId: number;
       componentId: string;
       poses: Float32Array | number[];
+    }
+  | {
+      /**
+       * Set Tile in Play: cells of one Tilemap component's session copy, each a layer id, a cell and the global tile id
+       * it now holds (0 empty). The asset and other actors drawing it keep their cells.
+       */
+      type: "setTilemapCells";
+      slotId: number;
+      componentId: string;
+      assetGuid: string;
+      writes: Array<{ layerId: string; x: number; y: number; gid: number }>;
+    }
+  | {
+      /** A Sprite's Tint, Flip X or Flip Y written in Play: its visual draws with them, unrebuilt. */
+      type: "setSpriteLook";
+      slotId: number;
+      componentId: string;
+      look: import("@haptic/core").SpriteLook;
     }
   | {
       type: "setOverlayVisualStyle";

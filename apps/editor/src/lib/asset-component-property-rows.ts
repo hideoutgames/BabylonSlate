@@ -8,6 +8,8 @@ import {
   PARTICLE_RETRIGGER_MODES,
   parseAnimationTickMode,
   parseParticleRetrigger,
+  parseSpriteLook,
+  SPRITE_LOOK_KEYS,
   type SerializedComponent,
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
@@ -46,12 +48,28 @@ export function spritePropertyRows(
     sortingLayerRow(actorId, component, update, context.sortingLayers),
     shadingModeRow(actorId, component, update),
     unlitCastShadowsRow(actorId, component, update),
+    ...spriteLookRows(actorId, component, update),
     ...genericRows(
       actorId,
       component,
       update,
-      new Set(["assetGuid", "sortingLayer", "castShadows", "shadingMode"]),
+      new Set(["assetGuid", "sortingLayer", "castShadows", "shadingMode", ...SPRITE_LOOK_KEYS]),
     ),
+  ];
+}
+
+/** A Sprite's Tint, Flip X and Flip Y (`SpriteLook`): how its image draws, not its size or collider. */
+function spriteLookRows(actorId: string, component: SerializedComponent, update: ComponentPropertyUpdate): PropertyRow[] {
+  const look = parseSpriteLook(component.properties);
+  return [
+    { kind: "color4", id: rowId(actorId, component.id, "tint"), label: "Tint", value: look.tint, defaultValue: [1, 1, 1, 1],
+      onChange: (value) => update("tint", value) },
+    { kind: "boolean", id: rowId(actorId, component.id, "flipX"), label: "Flip X", value: look.flipX, defaultValue: false,
+      description: "Mirrors the image left to right about its pivot. Its collider is unchanged.",
+      onChange: (value) => update("flipX", value) },
+    { kind: "boolean", id: rowId(actorId, component.id, "flipY"), label: "Flip Y", value: look.flipY, defaultValue: false,
+      description: "Mirrors the image top to bottom about its pivot. Its collider is unchanged.",
+      onChange: (value) => update("flipY", value) },
   ];
 }
 

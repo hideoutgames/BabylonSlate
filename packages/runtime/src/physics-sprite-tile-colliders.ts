@@ -28,6 +28,7 @@ import {
 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 import { componentColliderPhysicsId } from "./physics-collider-id";
+import { componentTilemap, tilemapCellsCopy } from "./runtime-tilemap-cells";
 import {
   componentAssetGuid,
   toMap,
@@ -106,12 +107,12 @@ export class SpriteTileColliders {
   /** Tilemap light outlines per component, with Enable Collision on and off; a destroyed component's entry goes with it. */
   private tilemapLightByComponent = new WeakMap<
     ActorComponent,
-    { assetGuid: string | null; on: Occluder2DShape[] | null; off: Occluder2DShape[] | null }
+    { assetGuid: string | null; cells: TilemapPayload | undefined; on: Occluder2DShape[] | null; off: Occluder2DShape[] | null }
   >();
   /** Tilemap chains per component; a destroyed component's entry goes with it. */
   private tilemapCollidersByComponent = new WeakMap<
     ActorComponent,
-    { assetGuid: string | null; colliders: readonly ColliderDesc[] }
+    { assetGuid: string | null; cells: TilemapPayload | undefined; colliders: readonly ColliderDesc[] }
   >();
   private pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
   /** A Scene Layer's world (`TileContent.layerSpace`): every pixel is one unit. */
@@ -189,9 +190,10 @@ export class SpriteTileColliders {
     this.spriteAnimations.clear();
   }
 
-  /** The tile installation a TilemapComponent's collision descriptor covers. */
-  pushTilemapDescriptor(descriptor: DescriptorScratch): void {
+  /** The tile installation a TilemapComponent's collision descriptor covers, and its Set Tile cells. */
+  pushTilemapDescriptor(descriptor: DescriptorScratch, component: ActorComponent): void {
     descriptor.push(this.tileInstallation);
+    descriptor.push(tilemapCellsCopy(component));
   }
 
   /**
@@ -222,11 +224,12 @@ export class SpriteTileColliders {
     );
     if (tilemap) {
       const assetGuid = componentAssetGuid(tilemap);
+      const cells = tilemapCellsCopy(tilemap);
       let prepared = this.tilemapCollidersByComponent.get(tilemap);
-      if (prepared?.assetGuid !== assetGuid) {
+      if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
         const collected = new Map<string, ColliderDesc>();
         this.collectTilemapColliders(actor, bodyId, tilemap, collected);
-        prepared = { assetGuid, colliders: [...collected.values()] };
+        prepared = { assetGuid, cells, colliders: [...collected.values()] };
         this.tilemapCollidersByComponent.set(tilemap, prepared);
       }
       // Chains follow the component's local transform and the actor's scale,
@@ -333,15 +336,16 @@ export class SpriteTileColliders {
 
   private tilemapLight(component: ActorComponent, collisionOn: boolean): Occluder2DShape[] {
     const assetGuid = componentAssetGuid(component);
+    const cells = tilemapCellsCopy(component);
     let prepared = this.tilemapLightByComponent.get(component);
-    if (prepared?.assetGuid !== assetGuid) {
-      prepared = { assetGuid, on: null, off: null };
+    if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
+      prepared = { assetGuid, cells, on: null, off: null };
       this.tilemapLightByComponent.set(component, prepared);
     }
     const key = collisionOn ? "on" : "off";
     const cached = prepared[key];
     if (cached) return cached;
-    const tilemap = assetGuid ? this.tilemaps.get(assetGuid) : undefined;
+    const tilemap = componentTilemap(component, assetGuid, this.tilemaps);
     let outlines: Occluder2DShape[] = [];
     if (tilemap && tilemapTilesetGuids(tilemap).length > 0) {
       const ppu = this.unitPixels();
@@ -392,7 +396,7 @@ export class SpriteTileColliders {
   ): void {
     const guid = componentAssetGuid(component);
     if (!guid) return;
-    const tilemap = this.tilemaps.get(guid);
+    const tilemap = componentTilemap(component, guid, this.tilemaps);
     if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return;
     const ppu = this.unitPixels();
     // One outline per layer: solid tiles merge across chunk borders, so no

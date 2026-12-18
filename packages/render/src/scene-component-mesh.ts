@@ -16,6 +16,8 @@ import {
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, PRIMITIVE_MESH_DIMENSIONS, UNITS_PER_METRE, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
   overlayButtonCurrentMaterial,
+  isDefaultSpriteLook,
+  parseSpriteLook,
 } from "@haptic/core";
 import type { TilemapPayload } from "@haptic/assets";
 import { parseColliderProperties } from "@haptic/physics";
@@ -44,6 +46,7 @@ import { createLandscapeMesh } from "./landscape-mesh";
 import { applyAlbedoTexture, applyTilemapAlbedoTextures, spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { createMirrorSurfaceMesh } from "./mirrors";
+import { applySpriteLook } from "./sprite-look";
 import { createOverlayPanelMesh } from "./overlay-panel-mesh";
 import { applyUserInterfaceFallback, createOverlayTextureQuad } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -175,6 +178,8 @@ export function createSpriteComponentMesh(
     : createPrimitiveMesh(scene, name, "sprite");
   applyAlbedoTexture(mesh, scene, payload?.textureGuid, assets, { shadingMode: parseSurfaceShadingMode(component.properties.shadingMode) });
   applyAuthoredComponentSorting(mesh, component, assets?.sortingLayers);
+  const look = parseSpriteLook(component.properties);
+  if (!isDefaultSpriteLook(look)) applySpriteLook(mesh, look);
   return mesh;
 }
 

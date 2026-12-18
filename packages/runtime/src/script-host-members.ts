@@ -1,6 +1,7 @@
 import { destroyedClassName, reportDestroyedAccess } from "./destroyed-access";
 import {
   UNITS_PER_METRE,
+  parseSpriteLook,
   addDaysToDate,
   daysBetweenDates,
   formatTimeSeconds,
@@ -82,7 +83,8 @@ import { createObjectMembers } from "./script-object-members";
 import { createPhysicsMembers } from "./script-physics-members";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { EMPTY_ASSET_CATALOG } from "./asset-catalog";
-import { textureSpriteId } from "@haptic/assets";
+import { encodeTileGid, getTile, textureSpriteId, tileInBounds, tilemapPivot, tilemapTileIdentity } from "@haptic/assets";
+import { componentWorldTransform } from "./tween-transforms";
 import { captureActorReferences, captureComponent, captureProperties, setCaptureProperty } from "./render-targets";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { DispatcherBindings } from "./script-dispatchers";
@@ -99,6 +101,10 @@ import {
   componentsOfType,
   finiteVector,
   lightComponentOf,
+  spriteComponentOf,
+  tilemapComponentOf,
+  transformPoint,
+  inverseTransformPoint,
   readActorLink,
   refuseParentCycle,
   requireSaveGameService,
@@ -273,7 +279,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
    * A node got a live object without the component it acts on: a warning at the node, once per node and object.
    * An empty or destroyed reference is left to the null and destroyed access reports.
    */
-  const reportMissingComponent = (target: unknown, sentence: string): void => {
+  const reportMissingComponent = (target: unknown, sentence: string, code = "script.missing_component"): void => {
     if (!(target instanceof EngineObject) || target.destroyed) return;
     const location = services.locateScriptNode?.() ?? null;
     const key = location ? `${location.assetGuid}|${location.graphId}|${location.nodeId}|${sentence}` : sentence;
@@ -285,8 +291,27 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     const name = owner?.getVariable("name");
     const message = sentence.replace("{name}", typeof name === "string" && name.trim() ? name : (owner ?? target).classId);
     if (services.reportScriptDiagnostic) {
-      services.reportScriptDiagnostic({ severity: "warning", code: "script.missing_component", category: "Script", message, location });
+      services.reportScriptDiagnostic({ severity: "warning", code, category: "Script", message, location });
     } else services.log("warning", "Script", message);
+  };
+  /** A Tilemap component's cells and where they sit in the world, or null (reported) for a target without one. */
+  const tilemapOf = (target: unknown, node: string) => {
+    const component = tilemapComponentOf(target);
+    if (!component) {
+      reportMissingComponent(target, `${node} has no effect on "{name}": it has no Tilemap component.`);
+      return null;
+    }
+    const cells = services.tilemapCells?.read(component);
+    const world = componentWorldTransform(component, (id) => services.findActor?.(id));
+    if (!cells || !world) return null;
+    return { ...cells, component, world, pivot: tilemapPivot(cells.map) };
+  };
+  /** A Tilemap layer by its name as the Tilemap's Layers list shows it; an empty name is the first layer. */
+  const tilemapLayer = (tiles: NonNullable<ReturnType<typeof tilemapOf>>, name: unknown, node: string) => {
+    const wanted = String(name ?? "").trim();
+    const layer = wanted ? tiles.map.layers.find((entry) => entry.name === wanted) : tiles.map.layers[0];
+    if (!layer) reportMissingComponent(tiles.component, `${node} has no effect on "{name}": its Tilemap has no layer named "${wanted}".`, "script.tilemap_layer");
+    return layer ?? null;
   };
   const writeIllumination = (target: unknown, component: ActorComponent | null | undefined, name: string, value: number | boolean | readonly number[], node: string): void => {
     if (!component) {
@@ -904,6 +929,87 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     setCameraOrthographicSize: (target, size) =>
       writeIllumination(target, cameraComponentOf(target), "orthographicSize", Number(size), "Set Orthographic Size"),
+    setSpriteTint: (target, tint) => {
+      const sprite = spriteComponentOf(target);
+      if (!sprite) {
+        reportMissingComponent(target, 'Set Sprite Tint has no effect on "{name}": it has no Sprite component.');
+        return;
+      }
+      const color = tint as { x?: unknown; y?: unknown; z?: unknown; w?: unknown } | null;
+      const next = parseSpriteLook({ tint: [color?.x, color?.y, color?.z, color?.w] }).tint;
+      const current = parseSpriteLook({ tint: sprite.getVariable("tint") }).tint;
+      if (next.every((channel, index) => channel === current[index])) return;
+      sprite.setVariable("tint", next);
+      host.applyComponentVariable(sprite, "tint", next);
+    },
+    setSpriteFlip: (target, flipX, flipY) => {
+      const sprite = spriteComponentOf(target);
+      if (!sprite) {
+        reportMissingComponent(target, 'Set Sprite Flip has no effect on "{name}": it has no Sprite component.');
+        return;
+      }
+      for (const [key, value] of [["flipX", flipX === true], ["flipY", flipY === true]] as const) {
+        if ((sprite.getVariable(key) === true) === value) continue;
+        sprite.setVariable(key, value);
+        host.applyComponentVariable(sprite, key, value);
+      }
+    },
+    getSpriteTint: (target) => {
+      const sprite = spriteComponentOf(target);
+      if (!sprite) reportMissingComponent(target, 'Get Sprite Tint reads nothing from "{name}": it has no Sprite component.');
+      const [x, y, z, w] = parseSpriteLook({ tint: sprite?.getVariable("tint") }).tint;
+      return { x, y, z, w };
+    },
+    getSpriteFlip: (target) => {
+      const sprite = spriteComponentOf(target);
+      if (!sprite) reportMissingComponent(target, 'Get Sprite Flip reads nothing from "{name}": it has no Sprite component.');
+      return { flipX: sprite?.getVariable("flipX") === true, flipY: sprite?.getVariable("flipY") === true };
+    },
+    worldToTile: (target, location) => {
+      const tiles = tilemapOf(target, "World To Tile");
+      const point = finiteVector(location as never, 0);
+      if (!tiles || !point) return { x: 0, y: 0, inBounds: false };
+      const local = inverseTransformPoint(tiles.world, point);
+      const x = Math.floor(local.x / tiles.tileWidth + tiles.pivot.x);
+      const y = Math.floor(local.y / tiles.tileHeight + tiles.pivot.y);
+      return { x, y, inBounds: tileInBounds(tiles.map, x, y) };
+    },
+    tileToWorld: (target, x, y) => {
+      const tiles = tilemapOf(target, "Tile To World");
+      const gx = Math.trunc(Number(x)), gy = Math.trunc(Number(y));
+      if (!tiles || !Number.isFinite(gx) || !Number.isFinite(gy)) return { location: { x: 0, y: 0, z: 0 }, inBounds: false };
+      const centre = { x: (gx + 0.5 - tiles.pivot.x) * tiles.tileWidth, y: (gy + 0.5 - tiles.pivot.y) * tiles.tileHeight, z: 0 };
+      return { location: transformPoint(tiles.world, centre), inBounds: tileInBounds(tiles.map, gx, gy) };
+    },
+    getTile: (target, layerName, x, y) => {
+      const tiles = tilemapOf(target, "Get Tile");
+      const layer = tiles ? tilemapLayer(tiles, layerName, "Get Tile") : null;
+      const gx = Math.trunc(Number(x)), gy = Math.trunc(Number(y));
+      if (!tiles || !layer || !Number.isFinite(gx) || !Number.isFinite(gy) || !tileInBounds(tiles.map, gx, gy)) return { tileset: "", tileId: 0, hasTile: false };
+      const identity = tilemapTileIdentity(tiles.map, getTile(tiles.map, layer.id, gx, gy));
+      return identity ? { tileset: identity.guid, tileId: identity.localId, hasTile: true } : { tileset: "", tileId: 0, hasTile: false };
+    },
+    setTile: (target, layerName, x, y, tileset, tileId) => {
+      const node = tileId === 0 && tileset === null ? "Clear Tile" : "Set Tile";
+      const tiles = tilemapOf(target, node);
+      const layer = tiles ? tilemapLayer(tiles, layerName, node) : null;
+      const gx = Math.trunc(Number(x)), gy = Math.trunc(Number(y));
+      if (!tiles || !layer || !Number.isFinite(gx) || !Number.isFinite(gy) || !tileInBounds(tiles.map, gx, gy)) return false;
+      let gid = 0;
+      if (node === "Set Tile") {
+        const ref = tiles.map.tilesets.find((entry) => entry.guid === String(tileset ?? ""));
+        const id = Math.trunc(Number(tileId));
+        if (!ref) {
+          reportMissingComponent(tiles.component, `Set Tile has no effect on "{name}": its Tilemap does not use that Tileset.`, "script.tilemap_tileset");
+          return false;
+        }
+        // Tile Id 0 empties the cell, as Clear Tile does.
+        if (!Number.isFinite(id) || id < 0 || id > ref.tileCount) return false;
+        gid = encodeTileGid(ref.firstGid, id);
+      }
+      services.tilemapCells?.write(tiles.component, layer.id, gx, gy, gid);
+      return true;
+    },
     setColliderShape: (target, kind, size) => {
       if (!(target instanceof ActorComponent) || target.classId !== "ColliderComponent" || !target.owner) {
         const node = kind === "box" ? "Set Collider Box Shape" : kind === "sphere" ? "Set Collider Sphere Shape" : "Set Collider Capsule Shape";
