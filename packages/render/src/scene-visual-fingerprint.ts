@@ -7,6 +7,7 @@ import {
   BACKGROUND_BLUR_CLASS_ID,
   parseBackgroundBlurProperties,
   isOverlayLayoutClass, isUIControl2DClass, LIGHT_2D_CLASS_ID, MIRROR_CLASS_ID, parseSurfaceShadingMode, overlayPanelDest, parseCableProperties,
+  isDefaultSpriteLook, parseSpriteLook,
   POST_PROCESSING_PANEL_CLASS_ID,
   parseFogVolumeProperties, parseDecalProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseReflectionProbeProperties, parseSkyboxFaces, parseSkyboxSize, parseSpringArmProperties, parseText2DProperties,
@@ -83,7 +84,7 @@ function componentVisualKind(
     );
     return `mesh:${kind}:${asset}:${collision}`;
   }
-  if (component.classId === "SpriteComponent") return `sprite:${asset}:${parseSurfaceShadingMode(component.properties.shadingMode)}`;
+  if (component.classId === "SpriteComponent") return `sprite:${asset}:${parseSurfaceShadingMode(component.properties.shadingMode)}${spriteLookKey(component.properties)}`;
   if (component.classId === "TilemapComponent") return `tilemap:${asset}:${parseSurfaceShadingMode(component.properties.shadingMode)}`;
   if (component.classId === "HemisphericFillLightComponent") {
     return editorBillboardKind("directional_light");
@@ -183,6 +184,12 @@ function componentVisualKind(
 }
 
 /** Fingerprint so EditorSceneSync rebuilds when visual parts change. */
+
+/** A Sprite's Tint and flips in its fingerprint, so a change rebuilds the editor visual; nothing at the defaults. */
+function spriteLookKey(properties: Record<string, unknown>): string {
+  const look = parseSpriteLook(properties);
+  return isDefaultSpriteLook(look) ? "" : `:look:${look.tint.join(",")}:${look.flipX ? 1 : 0}${look.flipY ? 1 : 0}`;
+}
 export function actorVisualFingerprint(
   actor: SerializedActor,
   assets?: MeshAssetContext,
@@ -223,7 +230,7 @@ export function editorMeshKindOf(
   if (typeof meshComponent?.properties.meshKind === "string") {
     return `${meshComponent.properties.meshKind}:${asset}`;
   }
-  if (spriteComponent) return `sprite:${asset}:${parseSurfaceShadingMode(spriteComponent.properties.shadingMode)}`;
+  if (spriteComponent) return `sprite:${asset}:${parseSurfaceShadingMode(spriteComponent.properties.shadingMode)}${spriteLookKey(spriteComponent.properties)}`;
   if (tilemapComponent) return `tilemap:${asset}:${parseSurfaceShadingMode(tilemapComponent.properties.shadingMode)}`;
   if (
     actor.components.some(

@@ -3,7 +3,8 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { CommandMessage } from "@haptic/bridge";
 import type { SpriteAnimationPayload, SpritePayload, TileUv } from "@haptic/assets";
 import { isWholeTextureUv, spriteAnimationFrameAt, WHOLE_TEXTURE_UV } from "@haptic/assets";
-import { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "./sprite-quad";
+import { createSpriteQuad, setSpriteQuadFlip, setSpriteQuadSize, setSpriteQuadUvs, spriteQuadFlip } from "./sprite-quad";
+import { setSpriteTint, spriteTintOf } from "./sprite-tint";
 import { applyAlbedoTexture, applySpriteVisibility, spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
 import type { AnimBoneModifier, AnimLayerBlend, AnimLayerMaskRef } from "@haptic/core";
@@ -145,6 +146,10 @@ function ensurePlaySpriteOverlayMesh(
     applyAlbedoTexture(overlay, mesh.getScene(), payload.textureGuid, binding, {
       shadingMode: binding.meshSorting.get(slotId)?.shadingMode ?? "2d",
     });
+    // The crossfade draws with the sprite's own Tint and flips (`applySpriteLook`).
+    const flip = spriteQuadFlip(mesh);
+    setSpriteQuadFlip(overlay, flip.flipX, flip.flipY);
+    setSpriteTint(overlay, spriteTintOf(mesh));
     binding.spriteOverlays.set(slotId, overlay);
   }
   return overlay;

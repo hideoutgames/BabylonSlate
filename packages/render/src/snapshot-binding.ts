@@ -11,6 +11,7 @@ import type {
 import type {
   OverlayVisualStyle,
   SkyboxFaces,
+  SpriteLook,
   Text2DProperties,
   Text3DProperties,
 } from "@haptic/core";
@@ -59,6 +60,10 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   text2dProps: Map<number, Text2DProperties>;
   overlayPanelProps: Map<number, OverlayPanelMeshOptions>;
   overlayStyles: Map<number, Map<string, OverlayVisualStyle>>;
+  /** Each slot's Sprite components' Tint and flips by component id (`assignMesh` `spriteLook`, `setSpriteLook`). */
+  spriteLooks: Map<number, Map<string, SpriteLook>>;
+  /** Each slot's Tilemap components' session cells by component id (Set Tile, `setTilemapCells`). */
+  tilemapCopies: Map<number, Map<string, import("@haptic/assets").TilemapPayload>>;
   /** Snap the Play camera to the pixel grid (project `twoD.pixelPerfect`). */
   pixelPerfect?: boolean;
   /** Worker simulation clock, retained while paused and across visual rebuilds. */
@@ -273,6 +278,8 @@ export function createSnapshotSceneBinding(): SnapshotSceneBinding {
     text2dProps: new Map(),
     overlayPanelProps: new Map(),
     overlayStyles: new Map(),
+    spriteLooks: new Map(),
+    tilemapCopies: new Map(),
     liveSlots: new Set(),
     snapshotMeshes: [],
     seenSlots: new Set(),

@@ -18,6 +18,7 @@ import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, drawsMultisam
 import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
 import { geometryOutputWrite } from "./geometry-surface-output-block";
 import { DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
+import { spriteTintOf } from "./sprite-tint";
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { noteRenderChange } from "./render-change-journal";
@@ -179,7 +180,7 @@ function vertexAlpha(mesh: AbstractMesh): boolean {
 export function unlitNeedsBlending(mesh: AbstractMesh): boolean {
   const binding = unlitBinding(mesh);
   const style = overlayVisualStyle(mesh);
-  if (style.opacity * style.tint[3] < 1) return true;
+  if (style.opacity * style.tint[3] * spriteTintOf(mesh)[3] < 1) return true;
   // Standard's alpha test blends only while the mesh fades (its alpha test and blend); alpha and vertex alpha it ignores.
   if (binding.cutoff > 0 && !binding.blend) return mesh.visibility > 0 && mesh.visibility < 1;
   return binding.blend || binding.alpha < 1 || mesh.visibility < 1 || drawsVertexAlpha(mesh);
@@ -223,7 +224,8 @@ function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTex
   effect.setFloat4(U.alpha, binding.cutoff, unlitAlphaUse(mesh, binding), textured && binding.textureAlpha && binding.texture?.hasAlpha ? 1 : 0, vertexAlpha(mesh) ? 1 : 0);
   effect.setFloat4(U.finish, mesh.visibility, 0, 0, 0);
   const { opacity, tint } = overlayVisualStyle(mesh);
-  effect.setFloat4(U.tint, tint[0], tint[1], tint[2], tint[3] * opacity);
+  const sprite = spriteTintOf(mesh);
+  effect.setFloat4(U.tint, tint[0] * sprite[0], tint[1] * sprite[1], tint[2] * sprite[2], tint[3] * opacity * sprite[3]);
   const scene = mesh.getScene();
   effect.setFloat4(U.geometry, binding.cutoff > 0 && !binding.blend ? 1 : 0, scene._mirroredCameraPosition ? -1 : 1, binding.twoSided ? 1 : 0, 0);
 }
@@ -434,7 +436,8 @@ export class UnlitFinishBlock extends NodeMaterialBlock {
     const finish = spriteBatchValue(state, SPRITE_BATCH_FINISH_KIND, U.finish);
     const output = this.output.associatedVariableName;
     state.compilationString += `${state._declareOutput(this.output)} = ${this.input.associatedVariableName};\n`;
-    state.compilationString += `${output}.a *= ${finish}.x;\n${output} *= ${tint};\n`;
+    // A world sprite batch's finish carries each sprite's Tint: its alpha in x, and in yzw what it takes from the colour.
+    state.compilationString += `${output}.a *= ${finish}.x;\n#ifdef HAPTIC_SPRITE_BATCH\n${output}.rgb *= vec3(1.0) - ${finish}.yzw;\n#endif\n${output} *= ${tint};\n`;
     return this;
   }
 }

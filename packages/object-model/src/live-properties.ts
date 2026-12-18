@@ -40,6 +40,8 @@ export function engineComponentPropertyCapability(
   if (classId === POST_PROCESSING_PANEL_CLASS_ID) return variable.propertyKey === "enabled" || variable.propertyKey === "materialGuid" ? "live" : undefined;
   // The runtime re-creates or updates a Layer Component's hosted content for any change.
   if (classId === LAYER_COMPONENT_CLASS_ID) return "live";
+  // A Sprite's Tint and flips change only how it draws (`setSpriteLook`).
+  if (classId === "SpriteComponent" && (variable.propertyKey === "tint" || variable.propertyKey === "flipX" || variable.propertyKey === "flipY")) return "live";
   if (!LIVE_COMPONENTS.has(classId)) return undefined;
   if (MESH_COMPONENTS.has(classId) && !LIVE_MESH_PROPERTIES.has(variable.propertyKey)) return undefined;
   return "live";

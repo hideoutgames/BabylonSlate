@@ -29,6 +29,7 @@ Select an actor, then choose **Add Component > Rendering > Tilemap**. You can al
 - Sorting Layers are listed back to front in **Project Settings > Game > Sorting Layers**. Layers further down the list draw in front.
 - In Play the tilemap becomes a static body, so it needs no Rigid Body. Only tile collision shapes that block physics in the [Tileset](../assets/tileset.md), on layers that have **Collision** turned on in the Tilemap asset, collide. Tiles with no shapes stay passable. Shapes that block light cast 2D light shadows on layers with **Blocks Light** on.
 - Paint tiles by opening the Tilemap asset.
+- Scripts read and change one actor's tiles while the game runs with [Get Tile](../scripting/class/get-tile.md), [Set Tile](../scripting/class/set-tile.md) and [Clear Tile](../scripting/class/clear-tile.md), and find cells with [World To Tile](../scripting/class/world-to-tile.md) and [Tile To World](../scripting/class/tile-to-world.md). Changes belong to that actor for the session only: the asset, the Scene and other actors drawing the same Tilemap keep their tiles, and Play starts again from the painted tiles.
 
 ## Related
 
