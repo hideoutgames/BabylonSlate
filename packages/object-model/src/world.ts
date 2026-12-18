@@ -997,19 +997,21 @@ export class World {
     for (const subsystem of this.takeSceneSubsystemAudience(actor)) {
       subsystem.callOnSceneActorDestroyed(actor);
     }
-    actor.destroyed = true;
+    // Each component's hook, newest first, then the actor's, as before; none is flagged destroyed until every one
+    // of them returned, so cleanup reads the actor and its components as valid. A Destroy Actor there finds the
+    // actor already removed and does nothing.
+    actor.destroying = true;
     const components = [...actor.components].reverse();
-    for (const component of components) {
-      if (!component.destroyed) {
-        component.destroyed = true;
-        component.callOnDestroyed();
-      }
-      component.owner = null;
-    }
-    actor.components.length = 0;
-    actor.destroyed = true;
+    const ending = components.filter((component) => !component.destroyed);
+    for (const component of ending) component.callOnDestroyed();
     this.destroyCount++;
     actor.callOnDestroyed();
+    // From here every reader sees the actor and its components destroyed.
+    for (const component of ending) component.destroyed = true;
+    actor.destroyed = true;
+    actor.destroying = false;
+    for (const component of components) component.owner = null;
+    actor.components.length = 0;
     actor.world = null;
     for (let i = 0; i < this.changeObservers.length; i++) {
       this.changeObservers[i]!.onActorDestroyed?.(actor);
