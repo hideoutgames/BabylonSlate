@@ -676,7 +676,7 @@ describe("Class tree kind icons", () => {
         { id: "fn", kind: "function", name: "Move", pins: [] },
         { id: "pure", kind: "function", name: "Measure", pins: [], pure: true },
         { id: "wait", kind: "function", name: "Wait", pins: [] },
-        { id: "impl", kind: "function", name: "Describe", pins: [], implementsInterface: { assetGuid: "i", methodName: "Describe" } },
+        { id: "impl", kind: "function", name: "Describe", pins: [], implementsInterface: { assetGuid: "i", methodId: "Describe" } },
         { id: "dispatcher", kind: "dispatcher", name: "On Hit", pins: [] },
         { id: "iface", kind: "interface", name: "Describable", assetGuid: "i" },
       ],

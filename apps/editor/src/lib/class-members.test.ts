@@ -57,11 +57,11 @@ describe("addClassMember", () => {
         { name: "exec", typeId: "exec", direction: "in" },
         { name: "amount", typeId: "float", direction: "in" },
       ],
-      implementsInterface: { assetGuid: "iface-1", methodName: "Apply Damage" },
+      implementsInterface: { assetGuid: "iface-1", methodId: "Apply Damage" },
     });
     expect(graph.members?.[0]).toMatchObject({
       name: "Apply Damage",
-      implementsInterface: { assetGuid: "iface-1", methodName: "Apply Damage" },
+      implementsInterface: { assetGuid: "iface-1", methodId: "Apply Damage" },
     });
     expect(graph.functionGraphs?.["fn-1"]?.nodes[0]?.data.pins).toEqual(
       expect.arrayContaining([

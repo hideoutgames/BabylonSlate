@@ -1,0 +1,50 @@
+{
+  "id": "method-missing",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 9800,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    }
+  ],
+  "edges": [],
+  "context": {
+    "classId": "Hero",
+    "members": [
+      {
+        "id": "take-damage",
+        "name": "TakeDamage",
+        "kind": "function",
+        "classId": "Hero",
+        "pins": [],
+        "implementsInterface": {
+          "assetGuid": "damageable",
+          "methodId": "removed-fn"
+        }
+      }
+    ],
+    "implementedInterfaces": [
+      {
+        "guid": "damageable",
+        "name": "Damageable",
+        "methods": []
+      }
+    ]
+  }
+}

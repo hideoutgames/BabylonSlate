@@ -35,7 +35,7 @@
         "pins": [],
         "implementsInterface": {
           "assetGuid": "damageable",
-          "methodName": "TakeDamage"
+          "methodId": "take-damage-fn"
         }
       }
     ],
@@ -45,6 +45,7 @@
         "name": "Damageable",
         "methods": [
           {
+            "id": "take-damage-fn",
             "name": "TakeDamage",
             "pins": [
               {

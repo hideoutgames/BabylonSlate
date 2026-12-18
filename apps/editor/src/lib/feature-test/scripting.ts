@@ -138,6 +138,9 @@ const SCORED_FIELDS = [
 ] as const;
 
 const DESCRIBE_METHOD = "Describe";
+const DESCRIBE_METHOD_ID = "ft-describable-describe";
+const DESCRIBE_BRIEFLY_METHOD = "Describe Briefly";
+const DESCRIBE_BRIEFLY_METHOD_ID = "ft-describable-describe-briefly";
 const DESCRIBE_PINS: GraphClassMemberPin[] = [{ id: "Label", name: "Label", typeId: "string", direction: "out" }];
 const WAVE_PINS: GraphClassMemberPin[] = [
   { id: "Time", name: "Time", typeId: "float", direction: "in", unit: "s" },
@@ -277,7 +280,12 @@ export async function buildFeatureTestScriptingTypes(ctx: FeatureTestContext): P
     payload: (payload) => ({ ...payload, fields: SPIN_CONFIG_FIELDS }),
   });
   const describable = await ctx.createAsset("ScriptInterface", TYPES_FOLDER, "FT_ScriptDescribable", {
-    payload: (payload) => ({ ...payload, methods: [{ name: DESCRIBE_METHOD, pins: DESCRIBE_PINS }] }),
+    // Describe must be implemented; Describe Briefly may be left out (Require Implementation off), so a Class that
+    // leaves it out gets a warning and a Call of it returns an empty Label.
+    payload: (payload) => ({ ...payload, methods: [
+      { id: DESCRIBE_METHOD_ID, name: DESCRIBE_METHOD, pins: DESCRIBE_PINS },
+      { id: DESCRIBE_BRIEFLY_METHOD_ID, name: DESCRIBE_BRIEFLY_METHOD, pins: DESCRIBE_PINS, requireImplementation: false },
+    ] }),
   });
   const scored = await ctx.createAsset("GlobalEvent", TYPES_FOLDER, "FT_ScriptScored", {
     payload: (payload) => ({ ...payload, name: SCORED_EVENT, fields: SCORED_FIELDS.map((field) => ({ ...field })) }),
@@ -706,7 +714,7 @@ const COMPUTE_WAVE = fnMember("ft-script-fn-compute-wave", "ComputeWave", WAVE_P
 
 function describeMember(id: string, interfaceGuid: string): GraphClassMember {
   return fnMember(id, DESCRIBE_METHOD, DESCRIBE_PINS, {
-    implementsInterface: { assetGuid: interfaceGuid, methodName: DESCRIBE_METHOD },
+    implementsInterface: { assetGuid: interfaceGuid, methodId: DESCRIBE_METHOD_ID },
   });
 }
 
@@ -742,6 +750,7 @@ function describeCall(interfaceGuid: string): Record<string, unknown> {
   return {
     title: `Call Interface ${DESCRIBE_METHOD}`,
     interfaceGuid,
+    methodId: DESCRIBE_METHOD_ID,
     method: DESCRIBE_METHOD,
     implicitSelf: false,
     pins: DESCRIBE_PINS,
@@ -767,7 +776,7 @@ async function saveEasingCurve(ctx: FeatureTestContext): Promise<void> {
   const evaluate: GraphClassMember = {
     id: "ft-script-fn-evaluate", kind: "function", name: CUSTOM_EASING_CURVE_EVALUATE_FUNCTION.name,
     pins: CUSTOM_EASING_CURVE_EVALUATE_FUNCTION.pins.map((pin) => ({ ...pin })),
-    overrides: { classId: CUSTOM_EASING_CURVE_CLASS_ID, name: CUSTOM_EASING_CURVE_EVALUATE_FUNCTION.name },
+    overrides: { classId: CUSTOM_EASING_CURVE_CLASS_ID, memberId: `engine:${CUSTOM_EASING_CURVE_CLASS_ID}:function:${CUSTOM_EASING_CURVE_EVALUATE_FUNCTION.name}` },
   };
   const graph = classGraph({
     members: [evaluate],
@@ -1168,7 +1177,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
 /** Child Class: overrides `ComputeWave` (reverses periodically) and the interface `Describe`. */
 async function saveSpinnerFast(ctx: FeatureTestContext, types: ScriptingTypes): Promise<void> {
   const wave = fnMember("ft-script-fn-compute-wave-fast", COMPUTE_WAVE.name, WAVE_PINS, {
-    overrides: { classId: CLASS.spinner, name: COMPUTE_WAVE.name },
+    overrides: { classId: CLASS.spinner, memberId: COMPUTE_WAVE.id },
     category: "Spin",
   });
   const describe = describeMember("ft-script-fn-describe-fast", types.describable);

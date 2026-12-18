@@ -49,6 +49,8 @@ export type StructureAsset = {
 };
 
 export type InterfaceMethodPin = {
+  /** The pin's id: its pins on implementations and Call Interface nodes take it, so a rename keeps their wires. */
+  id?: string;
   name: string;
   typeId: string;
   direction: "in" | "out";
@@ -58,8 +60,15 @@ export type InterfaceMethodPin = {
 };
 
 export type InterfaceMethod = {
+  /** The function's id, which implementations (`implementsInterface.methodId`) and Call Interface nodes store. */
+  id: string;
   name: string;
   pins: InterfaceMethodPin[];
+  /**
+   * Off (`false`): a Class implementing the interface may leave the function out, with a warning, and a Call returns
+   * each output's default. On, which is the absence of the property, a missing implementation is an error.
+   */
+  requireImplementation?: false;
 };
 
 export type ScriptInterfaceAsset = {

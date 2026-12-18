@@ -101,7 +101,7 @@ export type ScriptPaletteOptions = ClassEventOptions & {
   scriptInterfaces?: Array<{
     guid: string;
     name: string;
-    methods: Array<{ name: string; pins?: GraphClassMemberPin[] }>;
+    methods: Array<{ id: string; name: string; pins?: GraphClassMemberPin[]; requireImplementation?: false }>;
   }>;
   /** The project's Global Events: each gets a Call Global <Name> row, and an Add Global <Name> row where events go. */
   globalEvents?: readonly GlobalEventCatalogEntry[];
@@ -477,6 +477,7 @@ export function callInterfacePaletteNodes(
       const pins = method.pins ?? [];
       const defaultData: Record<string, unknown> = {
         interfaceGuid: iface.guid,
+        methodId: method.id,
         method: method.name,
         implicitSelf: true,
         pins,

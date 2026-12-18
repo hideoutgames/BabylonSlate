@@ -107,8 +107,8 @@ export type ClassHeaderFunction = {
   pins: ClassHeaderPin[];
   overridable?: boolean;
   pure?: boolean;
-  implementsInterface?: { assetGuid: string; methodName: string };
-  overrides?: { classId: string; name: string };
+  implementsInterface?: { assetGuid: string; methodId: string };
+  overrides?: { classId: string; memberId: string };
   category?: string;
   /** A function a Call waits for: a Code class's `async` method, or a graph Class's latent function in its saved header (`GraphClassMember.async`). */
   async?: true;
@@ -296,8 +296,8 @@ export function classHeaderMeta(graph: {
     assetGuid?: string;
     overridable?: boolean;
     pure?: boolean;
-    implementsInterface?: { assetGuid: string; methodName: string };
-    overrides?: { classId: string; name: string };
+    implementsInterface?: { assetGuid: string; methodId: string };
+    overrides?: { classId: string; memberId: string };
     async?: boolean;
     category?: string;
     loading?: "soft";
@@ -327,16 +327,16 @@ export function classHeaderMeta(graph: {
       if (member.overridable === true) fn.overridable = true;
       if (member.pure === true) fn.pure = true;
       if (member.async === true) fn.async = true;
-      if (member.implementsInterface?.assetGuid && member.implementsInterface.methodName) {
+      if (member.implementsInterface?.assetGuid && member.implementsInterface.methodId) {
         fn.implementsInterface = {
           assetGuid: member.implementsInterface.assetGuid,
-          methodName: member.implementsInterface.methodName,
+          methodId: member.implementsInterface.methodId,
         };
       }
-      if (member.overrides?.classId && member.overrides.name) {
+      if (member.overrides?.classId && member.overrides.memberId) {
         fn.overrides = {
           classId: member.overrides.classId,
-          name: member.overrides.name,
+          memberId: member.overrides.memberId,
         };
       }
       const fnCategory = normalizeClassMemberCategory(member.category);

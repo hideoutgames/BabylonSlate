@@ -18,6 +18,8 @@ import {
   type DispatcherNodeAction,
 } from "@haptic/scripting-nodes";
 import { stampVariableTypeOnData } from "../lib/class-member-nodes";
+import { engineClassGraph, type ScriptInterfaceCatalogEntry } from "../lib/logic-graph-document";
+import { applyInterfaceCallPins } from "./graph-node-refresh";
 import { customEventRows, parentLookup } from "./graph-class-symbols";
 
 /** A declaration a reference can resolve to. */
@@ -35,6 +37,8 @@ export type MemberStampContext = {
   classId?: string;
   otherClassGraphs?: Record<string, SerializedGraph>;
   parentOf?: (id: string) => string | null | undefined;
+  /** The project's Script Interfaces: implementations and Call Interface nodes follow their functions by id. */
+  scriptInterfaces?: ReadonlyArray<Omit<ScriptInterfaceCatalogEntry, "methods"> & { methods: ReadonlyArray<ScriptInterfaceCatalogEntry["methods"][number]> }>;
 };
 
 const VARIABLE_ACCESS_TITLES: Readonly<Record<string, string>> = {
@@ -82,7 +86,12 @@ export function memberStampLineage(
     membersOf(classId) {
       if (cache.has(classId)) return cache.get(classId);
       let members: StampMember[] | null | undefined;
-      if (isLockedEngineClassId(classId)) members = null;
+      // An engine base's members keep name identity, except the functions it lets Classes override, whose ids are
+      // deterministic (`engine:<Class>:function:<name>`, `withEngineClassGraphs`).
+      if (isLockedEngineClassId(classId)) {
+        const engine = engineClassGraph(classId);
+        members = engine ? declarationsOf(engine) : null;
+      }
       else if (classId === context.classId && ownGraph?.members) {
         // A function slice shows its own nodes; the Class's canvas-only custom events are on its saved Event Graph.
         members = declarationsOf(ownGraph, context.otherClassGraphs?.[classId]?.nodes);
@@ -190,8 +199,57 @@ const MEMBER_REFERENCE_TYPES: ReadonlySet<string> = new Set([
   "flow.event.call",
   "flow.event.custom",
   "flow.event.callParent",
+  "interface.call",
   CREATE_EVENT_NODE_TYPE_ID,
 ]);
+
+/**
+ * An override takes its name, pins and Pure flag from the parent declaration it names (`overrides.memberId`), and an
+ * interface implementation its name and pins from the interface function (`implementsInterface.methodId`), keeping
+ * its own exec rows; their Input and Output nodes take the pins too. One whose declaration is gone keeps what it has
+ * (validation reports it). Returns `graph` itself when nothing changes.
+ */
+export function stampDerivedFunctions(graph: SerializedGraph, context: MemberStampContext): SerializedGraph {
+  if (!graph.members?.some((member) => member.overrides || member.implementsInterface)) return graph;
+  const lineage = memberStampLineage(graph, context);
+  const parent = context.classId ? lineage.parentOf(context.classId) ?? undefined : undefined;
+  let functionGraphs = graph.functionGraphs;
+  let changed = false;
+  const members = graph.members.map((member) => {
+    if (member.kind !== "function") return member;
+    let derived: Pick<GraphClassMember, "name" | "pins" | "pure"> | undefined;
+    if (member.overrides && parent) {
+      const root = resolveMember(lineage, parent, "function", member.overrides.memberId);
+      if (root.status === "resolved") {
+        derived = { name: root.member.name, pins: root.member.pins ?? [], pure: root.member.declaration?.pure };
+      }
+    } else if (member.implementsInterface) {
+      const implemented = member.implementsInterface;
+      const method = context.scriptInterfaces?.find((entry) => entry.guid === implemented.assetGuid)
+        ?.methods.find((entry) => entry.id === implemented.methodId);
+      if (method) {
+        const exec = (member.pins ?? []).filter((pin) => pin.typeId === "exec");
+        derived = { name: method.name, pins: [...exec, ...(method.pins ?? []).filter((pin) => pin.typeId !== "exec")], pure: member.pure };
+      }
+    }
+    if (!derived) return member;
+    const next: GraphClassMember = { ...member, name: derived.name, pins: derived.pins };
+    if (derived.pure === true) next.pure = true;
+    else delete next.pure;
+    if (JSON.stringify(next) === JSON.stringify(member)) return member;
+    changed = true;
+    const slice = functionGraphs?.[member.id];
+    if (slice) {
+      const nodes = slice.nodes.map((node) => node.type === "flow.function.input" || node.type === "flow.function.output"
+        ? { ...node, data: { ...node.data, pins: next.pins } }
+        : node);
+      functionGraphs = { ...functionGraphs, [member.id]: { ...slice, nodes } };
+    }
+    return next;
+  });
+  if (!changed) return graph;
+  return { ...graph, members, ...(functionGraphs ? { functionGraphs } : {}) };
+}
 
 /** The node types `applyMemberReference` stamps a title on, so hydration shows it rather than the stored one. */
 export function stampsMemberTitle(typeId: string, properties: Record<string, unknown>): boolean {
@@ -204,7 +262,8 @@ export function stampsMemberTitle(typeId: string, properties: Record<string, unk
  * validation and the compiler read it. Returns `graph` itself when nothing changed, so cache keys built from it stay
  * equal while no referenced member changes.
  */
-export function stampMemberReferences(graph: SerializedGraph, context: MemberStampContext): SerializedGraph {
+export function stampMemberReferences(input: SerializedGraph, context: MemberStampContext): SerializedGraph {
+  const graph = stampDerivedFunctions(input, context);
   const lineage = memberStampLineage(graph, context);
   const stampNodes = (nodes: SerializedGraph["nodes"]) => {
     let changed = false;
@@ -213,7 +272,11 @@ export function stampMemberReferences(graph: SerializedGraph, context: MemberSta
       const typeId = typeof data.__nodeType === "string" ? data.__nodeType : node.type;
       if (!MEMBER_REFERENCE_TYPES.has(typeId)) return node;
       const properties = { ...data };
-      applyMemberReference(typeId, properties, lineage, { classId: context.classId });
+      if (typeId === "interface.call") {
+        if (context.scriptInterfaces) applyInterfaceCallPins(properties, { scriptInterfaces: context.scriptInterfaces });
+      } else {
+        applyMemberReference(typeId, properties, lineage, { classId: context.classId });
+      }
       if (Object.keys(properties).length === Object.keys(data).length &&
         Object.entries(properties).every(([key, value]) => value === data[key] ||
           JSON.stringify(value) === JSON.stringify(data[key]))) {

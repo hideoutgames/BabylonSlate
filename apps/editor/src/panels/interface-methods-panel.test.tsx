@@ -53,8 +53,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       id: "graph:assets/Door.class.hasset",
       ref: { kind: "graph", path: "assets/Door.class.hasset", label: "Door" },
       content: {
-        members: [{ id: "fn-hit", kind: "function", name: "OnHit", implementsInterface: { assetGuid: "i1", methodName: "OnHit" } }],
-        nodes: [{ id: "call", type: "interface.call", position: { x: 0, y: 0 }, data: { interfaceGuid: "i1", method: "OnHit" } }],
+        members: [{ id: "fn-hit", kind: "function", name: "OnHit", implementsInterface: { assetGuid: "i1", methodId: "OnHit" } }],
+        nodes: [{ id: "call", type: "interface.call", position: { x: 0, y: 0 }, data: { interfaceGuid: "i1", methodId: "OnHit", method: "OnHit" } }],
         edges: [],
       },
       layout: null,
@@ -99,8 +99,9 @@ describe("ScriptInterface methods and preview", () => {
       "script-interface:assets/IHit.hasset",
       expect.objectContaining({
         methods: [
-          { name: "OnHit", pins: [{ name: "amount", typeId: "float", direction: "in" }] },
-          { name: "OnHit_1", pins: [{ name: "amount", typeId: "float", direction: "in" }] },
+          // A method saved without an id takes its name; its copy gets an id of its own.
+          { id: "OnHit", name: "OnHit", pins: [{ name: "amount", typeId: "float", direction: "in" }] },
+          { id: expect.not.stringMatching(/^OnHit$/), name: "OnHit_1", pins: [{ name: "amount", typeId: "float", direction: "in" }] },
         ],
       }),
     );
@@ -191,7 +192,7 @@ describe("ScriptInterface methods and preview", () => {
       );
       fireEvent.click(screen.getByTestId("interface-add-method"));
       expect(applyAssetDocumentChange).toHaveBeenCalledWith("script-interface:assets/IHit.hasset", expect.objectContaining({
-        methods: [{ name: "NewMethod", pins: [] }, { name: "NewMethod_1", pins: [] }],
+        methods: [{ id: "NewMethod", name: "NewMethod", pins: [] }, { id: expect.any(String), name: "NewMethod_1", pins: [] }],
       }));
     });
   });

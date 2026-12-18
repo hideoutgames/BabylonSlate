@@ -89,7 +89,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
               const interfaceGuid = assetRegistry?.getByPath?.(doc.ref.path)?.header.guid ?? asset.guid;
               deleteCheck.requestDelete({
                 owner: { path: doc.ref.path, content: doc.content },
-                targets: [{ kind: "interfaceMethod", interfaceGuid, methodName: method.name }],
+                targets: [{ kind: "interfaceMethod", interfaceGuid, methodId: method.id }],
                 label: method.name,
                 perform: () => {
                   commit(removeScriptInterfaceMethod(asset, selectedIndex));

@@ -210,14 +210,7 @@ export type MembersForGraphOptions = {
   parentGraphs?: Record<string, SerializedGraph>;
   assetType?: string | null;
   classId?: string;
-  scriptInterfaces?: Array<{
-    guid: string;
-    name: string;
-    methods: Array<{
-      name: string;
-      pins?: import("@haptic/core").GraphClassMemberPin[];
-    }>;
-  }>;
+  scriptInterfaces?: import("../lib/logic-graph-document").ScriptInterfaceCatalogEntry[];
 };
 
 /** Body name for a custom/native event node (no leading "Event "). */

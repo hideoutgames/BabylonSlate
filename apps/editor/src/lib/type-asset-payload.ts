@@ -78,11 +78,16 @@ export function asScriptInterfaceAsset(
     methods: methods.map((raw) => {
       const row = asRecord(raw);
       const pins = Array.isArray(row.pins) ? row.pins : [];
+      const name = typeof row.name === "string" ? row.name : "Method";
       return {
-        name: typeof row.name === "string" ? row.name : "Method",
+        // Implementations and Call Interface nodes store it (`methodId`).
+        id: typeof row.id === "string" && row.id ? row.id : name,
+        name,
+        ...(row.requireImplementation === false ? { requireImplementation: false as const } : {}),
         pins: pins.map((pin) => {
           const pinRow = asRecord(pin);
           return {
+            ...(typeof pinRow.id === "string" && pinRow.id ? { id: pinRow.id } : {}),
             name: typeof pinRow.name === "string" ? pinRow.name : "Pin",
             typeId: typeof pinRow.typeId === "string" ? pinRow.typeId : "float",
             direction: pinRow.direction === "out" ? "out" : "in",

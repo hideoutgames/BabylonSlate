@@ -205,10 +205,10 @@ describe("countMemberReferences for other kinds", () => {
     edges: [{ id: "e1", source: "switch", target: "next", sourceHandle: "case:Green", targetHandle: "execIn" }],
   });
   const interfaceUser = doc("Interface User", {
-    members: [{ id: "f", kind: "function", name: "Interact", implementsInterface: { assetGuid: "i1", methodName: "Interact" } }],
+    members: [{ id: "f", kind: "function", name: "Interact", implementsInterface: { assetGuid: "i1", methodId: "m-interact" } }],
     nodes: [
-      node("call", "interface.call", { interfaceGuid: "i1", method: "Interact" }),
-      node("call-other", "interface.call", { interfaceGuid: "i1", method: "Inspect" }),
+      node("call", "interface.call", { interfaceGuid: "i1", methodId: "m-interact", method: "Interact" }),
+      node("call-other", "interface.call", { interfaceGuid: "i1", methodId: "m-inspect", method: "Inspect" }),
     ],
     edges: [],
   });
@@ -257,7 +257,7 @@ describe("countMemberReferences for other kinds", () => {
     ["an Enum value on Make Enum", { kind: "enumMember", enumGuid: "e1", memberName: "Red" }, [enumUser], 1],
     ["a wired Switch case", { kind: "enumMember", enumGuid: "e1", memberName: "Green" }, [enumUser], 1],
     ["a pin default and a variable default", { kind: "enumMember", enumGuid: "e1", memberName: "Blue" }, [enumUser], 2],
-    ["Interface Calls and implementations", { kind: "interfaceMethod", interfaceGuid: "i1", methodName: "Interact" }, [interfaceUser], 2],
+    ["Interface Calls and implementations", { kind: "interfaceMethod", interfaceGuid: "i1", methodId: "m-interact" }, [interfaceUser], 2],
     ["a key in node, decorator and service fields of trees on that Blackboard", { kind: "blackboardKey", blackboardGuid: "bb1", keyName: "Target" }, [tree, otherTree], 3],
     ["an Animation Graph variable in its Animation Object, state and rule graphs", { kind: "animVariable", variableId: "speed" }, [animGraph], 3],
     ["a Save Game field by id", { kind: "saveField", fieldId: "coins" }, [scene], 1],

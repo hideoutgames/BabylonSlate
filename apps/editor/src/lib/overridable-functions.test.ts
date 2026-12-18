@@ -23,7 +23,7 @@ describe("collectOverridableFunctionRows", () => {
         { name: "then", typeId: "exec", direction: "out" },
         { name: "Keys", typeId: "string", direction: "out", container: "array" },
       ],
-      overrides: { classId: "RichText2DLetterEffect", name: "Get Keys" },
+      overrides: { classId: "RichText2DLetterEffect", memberId: "engine:RichText2DLetterEffect:function:Get Keys" },
     }]);
     expect(rows("Wave", { nodes: [], edges: [], members: [{ id: "keys", kind: "function", name: "Get Keys" }] })[0]?.overwritten).toBe(true);
     expect(rows("Rise")).toEqual([]);
@@ -41,7 +41,7 @@ describe("collectOverridableFunctionRows", () => {
         id: "function:RichText2DDecorator:Get Tag", kind: "function", name: "Get Tag",
         description: "Parent · RichText2DDecorator", overwritten: false,
         pins: [...exec, { name: "Tag", typeId: "string", direction: "out" }],
-        overrides: { classId: "RichText2DDecorator", name: "Get Tag" },
+        overrides: { classId: "RichText2DDecorator", memberId: "engine:RichText2DDecorator:function:Get Tag" },
       },
       {
         id: "function:RichText2DDecorator:Decorate", kind: "function", name: "Decorate",
@@ -52,7 +52,7 @@ describe("collectOverridableFunctionRows", () => {
           { name: "Component", typeId: "object", typeClassId: "2DRichTextComponent", direction: "in" },
           { name: "Markup", typeId: "string", direction: "out" },
         ],
-        overrides: { classId: "RichText2DDecorator", name: "Decorate" },
+        overrides: { classId: "RichText2DDecorator", memberId: "engine:RichText2DDecorator:function:Decorate" },
       },
     ]);
     expect(rows("Wave").map((row) => row.name)).toEqual(["Get Keys"]);
@@ -76,7 +76,7 @@ describe("collectOverridableFunctionRows", () => {
         { name: "Alpha", typeId: "float", direction: "in" },
         { name: "Value", typeId: "float", direction: "out" },
       ],
-      overrides: { classId: "CustomEasingCurve", name: "Evaluate" },
+      overrides: { classId: "CustomEasingCurve", memberId: "engine:CustomEasingCurve:function:Evaluate" },
     }]);
     expect(rows("Snappier").map((row) => row.name)).toEqual(["Evaluate"]);
   });
@@ -119,6 +119,7 @@ describe("collectOverridableFunctionRows", () => {
           name: "Damageable",
           methods: [
             {
+              id: "Apply Damage",
               name: "Apply Damage",
               pins: [{ name: "amount", typeId: "float", direction: "in" }],
             },
@@ -153,12 +154,12 @@ describe("collectOverridableFunctionRows", () => {
             ...members,
           ],
         },
-        scriptInterfaces: [{ guid: "iface-1", name: "Damageable", methods: [{ name: "Apply Damage" }] }],
+        scriptInterfaces: [{ guid: "iface-1", name: "Damageable", methods: [{ id: "Apply Damage", name: "Apply Damage" }] }],
       }).find((row) => row.kind === "interface");
     expect(interfaceRow([{ id: "fn-1", kind: "function", name: "Apply Damage", pins: [] }])?.overwritten).toBe(false);
     expect(interfaceRow([{
       id: "fn-1", kind: "function", name: "Apply Damage", pins: [],
-      implementsInterface: { assetGuid: "iface-1", methodName: "Apply Damage" },
+      implementsInterface: { assetGuid: "iface-1", methodId: "Apply Damage" },
     }])?.overwritten).toBe(true);
   });
 });

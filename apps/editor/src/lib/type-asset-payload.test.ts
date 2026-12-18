@@ -146,6 +146,7 @@ describe("asScriptInterfaceAsset", () => {
       name: "Damageable",
       methods: [
         {
+          id: "ApplyDamage",
           name: "ApplyDamage",
           pins: [
             { name: "exec", typeId: "exec", direction: "in" },
@@ -159,7 +160,7 @@ describe("asScriptInterfaceAsset", () => {
             { name: "bad", typeId: "float", direction: "in" },
           ],
         },
-        { name: "Method", pins: [] },
+        { id: "Method", name: "Method", pins: [] },
       ],
     });
   });

@@ -1078,7 +1078,7 @@ describe("an open Code tab's members", () => {
         ["variable", "Stats", "struct", "stats-guid"],
         ["interface", "Usable", undefined, undefined],
       ]);
-    expect(openGraph.members?.find((member) => member.name === "Use")).toMatchObject({ implementsInterface: { assetGuid: "usable-guid", methodName: "Use" } });
+    expect(openGraph.members?.find((member) => member.name === "Use")).toMatchObject({ implementsInterface: { assetGuid: "usable-guid", methodId: "Use" } });
   });
 });
 

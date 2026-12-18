@@ -194,7 +194,7 @@ export function addScriptInterfaceMethod(
 ): ScriptInterfaceAsset {
   return {
     ...asset,
-    methods: [...asset.methods, { name: nextCopyName("NewMethod", asset.methods.map((method) => method.name)), pins: [] }],
+    methods: [...asset.methods, { id: newGuid(), name: nextCopyName("NewMethod", asset.methods.map((method) => method.name)), pins: [] }],
   };
 }
 
@@ -207,6 +207,7 @@ export function duplicateScriptInterfaceMethod(
   if (!method) return asset;
   const copy: InterfaceMethod = {
     ...structuredClone(method),
+    id: newGuid(),
     name: nextCopyName(method.name, asset.methods.map((entry) => entry.name)),
   };
   return { ...asset, methods: insertAfter(asset.methods, index, copy) };

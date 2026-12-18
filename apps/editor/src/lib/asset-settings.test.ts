@@ -79,7 +79,7 @@ describe("asset settings payloads", () => {
       kind: "scriptInterface" as const,
       guid: "i1",
       name: "IHit",
-      methods: [{ name: "OnHit", pins: [{ name: "Amount", typeId: "float", direction: "in" as const }] }],
+      methods: [{ id: "OnHit", name: "OnHit", pins: [{ name: "Amount", typeId: "float", direction: "in" as const }] }],
     };
     const asset = duplicateScriptInterfaceMethod(source, 0);
     expect(asset.methods.map((method) => method.name)).toEqual(["OnHit", "OnHit_1"]);
@@ -144,11 +144,12 @@ describe("asset settings payloads", () => {
       pins: [hit],
     });
     expect(asset.methods).toEqual([
-      { name: "NewMethod", pins: [] },
-      { name: "Interact", pins: [hit] },
+      // Each new method gets its own id, which implementations and Call Interface nodes store.
+      { id: expect.any(String), name: "NewMethod", pins: [] },
+      { id: expect.any(String), name: "Interact", pins: [hit] },
     ]);
     asset = removeScriptInterfaceMethod(asset, 0);
-    expect(asset.methods).toEqual([{ name: "Interact", pins: [hit] }]);
+    expect(asset.methods).toEqual([{ id: expect.any(String), name: "Interact", pins: [hit] }]);
   });
 
   it("patches texture usage without dropping compression state", () => {
@@ -227,7 +228,7 @@ describe("asset settings payloads", () => {
       ? enumMemberNameError({ kind: "enum", guid: "e", name: "Colors", members: [{ name: "Red", value: 0 }, { name: "Blue", value: 1 }] }, 1, name)
       : kind === "structure"
         ? structureFieldNameError({ kind: "structure", guid: "s", name: "Stats", fields: [{ id: "h", name: "Health", typeId: "int" }, { id: "m", name: "Mana", typeId: "int" }] }, 1, name)
-        : scriptInterfaceMethodNameError({ kind: "scriptInterface", guid: "i", name: "Usable", methods: [{ name: "Use", pins: [] }, { name: "Hit_Me", pins: [] }, { name: "Drop", pins: [] }] }, 2, name);
+        : scriptInterfaceMethodNameError({ kind: "scriptInterface", guid: "i", name: "Usable", methods: [{ id: "Use", name: "Use", pins: [] }, { id: "Hit_Me", name: "Hit_Me", pins: [] }, { id: "Drop", name: "Drop", pins: [] }] }, 2, name);
     expect(error).toBe(expected);
   });
 });
