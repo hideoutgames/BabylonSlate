@@ -216,6 +216,8 @@ import {
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
+  applySpriteLookCommand,
+  applyTilemapCellsCommand,
   applyBackgroundBlurCommand,
   applyComponentTransformsCommand,
   retainAssignMeshComponentTransforms,
@@ -3636,6 +3638,18 @@ function initializeEngine(
           }
         }
         applyText2DLetterPosesCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
+      if (command.type === "setTilemapCells") {
+        applyTilemapCellsCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
+      if (command.type === "setSpriteLook") {
+        const pending = pendingOverlayAssign.get(command.slotId);
+        const part = pending?.parts?.find((entry) => entry.componentId === command.componentId);
+        if (part) part.spriteLook = command.look;
+        if (pending?.primaryComponentId === command.componentId) pending.spriteLook = command.look;
+        applySpriteLookCommand(binding, command);
         scheduler.invalidate("asset");
       }
       if (command.type === "setOverlayVisualStyle") {

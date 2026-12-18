@@ -830,6 +830,9 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       },
       ...SORTING_VARIABLES,
       { name: "Shading Mode", typeId: "string", propertyKey: "shadingMode" },
+      { name: "Tint", typeId: "color", propertyKey: "tint" },
+      { name: "Flip X", typeId: "bool", propertyKey: "flipX" },
+      { name: "Flip Y", typeId: "bool", propertyKey: "flipY" },
     ],
   },
   {

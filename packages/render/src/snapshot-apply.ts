@@ -99,6 +99,7 @@ export {
   retainAssignMeshComponentTransforms,
   applyComponentTransformsCommand,
   applyOverlayVisualStyleCommand,
+  applySpriteLookCommand,
   applyBackgroundBlurCommand,
   applyText2DAppearCommand,
   applyText2DLetterPosesCommand,
@@ -106,6 +107,7 @@ export {
   applyPainter2DCommand,
 } from "./snapshot-component-commands";
 export { createPlayMesh, isPlayHelperMeshKind } from "./snapshot-visual-factory";
+export { applyTilemapCellsCommand } from "./tilemap-cells";
 export { applyAssignMesh, rebuildSlotForLoadedClip } from "./snapshot-assign-mesh";
 
 /** Scratch math objects — never allocate per actor per frame. */
@@ -187,6 +189,8 @@ export function retirePlaySlot(
   binding.meshSorting.delete(slotId);
   binding.primaryComponentIds.delete(slotId);
   binding.overlayStyles.delete(slotId);
+  binding.spriteLooks.delete(slotId);
+  binding.tilemapCopies.delete(slotId);
   forgetVisualAssignment(binding, slotId);
   binding.materialAssetGuids.delete(slotId);
   releaseRetainedMaterialOwners(binding, slotId, true);
@@ -615,6 +619,8 @@ export function disposeSnapshotBinding(binding: SnapshotSceneBinding): void {
   binding.meshSorting.clear();
   binding.primaryComponentIds.clear();
   binding.overlayStyles.clear();
+  binding.spriteLooks.clear();
+  binding.tilemapCopies.clear();
   forgetVisualAssignments(binding);
   binding.possessedCameraSlotId = null;
 }

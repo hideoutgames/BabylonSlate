@@ -3,6 +3,7 @@ import { EVENT_BY_TYPE_ID, NodeRegistry, type NodeDefinition } from "@haptic/scr
 import { catalogEventDefinitions, flowNodes } from "./flow";
 import { mathNodes } from "./math";
 import { equalityNodes } from "./equality";
+import { spriteTilemapNodes } from "./sprite-tilemap";
 import { mathExpressionNode, registerMathExpressionValidationRules } from "./math-expression";
 import { registerNumericOperatorValidationRules } from "./numeric-operators";
 import { vectorNodes } from "./vector";
@@ -76,6 +77,7 @@ export * from "./flow";
 export * from "./anim-pose";
 export * from "./math";
 export * from "./equality";
+export * from "./sprite-tilemap";
 export * from "./numeric-operators";
 export * from "./vector";
 export * from "./string";
@@ -181,6 +183,7 @@ export function allNodeDefinitions(): NodeDefinition[] {
     ...timelineProxyNodes,
     ...sceneLayerNodes,
     ...renderTargetNodes,
+    ...spriteTilemapNodes,
     ...scalabilityNodes,
     ...materialNodes,
     ...debugNodes,

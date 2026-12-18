@@ -277,6 +277,15 @@ export interface ScriptHostServices {
   reportScriptDiagnostic?(report: ScriptDiagnosticReport): void;
   /** A failed Assert node: an error for the node that ran it. Without it, the failure is an Error log. */
   assertFailed?(message: string): void;
+  /**
+   * The Tilemap nodes: a Tilemap component's cells (its Set Tile copy, else its asset's), the world size of one tile in
+   * its local space, and the installed Tilesets; `write` sets one cell of the component's copy (`runtime-tilemap-cells.ts`).
+   */
+  tilemapCells?: {
+    read(component: ActorComponent): { map: import("@haptic/assets").TilemapPayload; tileWidth: number; tileHeight: number;
+      tilesets: ReadonlyMap<string, import("@haptic/assets").TilesetPayload> } | null;
+    write(component: ActorComponent, layerId: string, x: number, y: number, gid: number): void;
+  };
   /** The physics world an actor's colliders are in: 2D for a Scene Layer actor, else the main Scene's. */
   physicsWorldKindOf?(actor: Actor): "3d" | "2d";
   /** Remove Component on a live, attached component. */

@@ -254,13 +254,15 @@ export async function buildFeatureTestTwoD(ctx: FeatureTestContext): Promise<voi
 
 /**
  * A robot Sprite with Shading Mode 3D in the main scene's Lights And Shadows zone, between the colour lights: the 3D
- * lights and the sun light it and it casts a shadow, as a lit Material surface does.
+ * lights and the sun light it and it casts a shadow, as a lit Material surface does. It is authored with a pale blue
+ * Tint and Flip X, so the lit path draws a tinted, mirrored sprite.
  */
 function placeThreeDShadedSprite(ctx: FeatureTestContext, sprites: SpriteGuids): void {
   const zone = ctx.zone("lights");
   ctx.addActor(actor("ft-2d-lit-3d-sprite", "3D Shaded Sprite", tf(zone.at(-3, 1, 7.5)), [
     comp("ft-2d-lit-3d-sprite-sprite", "SpriteComponent", {
       assetGuid: sprites.robotIdle, sortingLayer: "Default", orderInLayer: 0, shadingMode: "3d", castShadows: true,
+      tint: [0.8, 0.9, 1, 1], flipX: true,
     }),
   ], { folderId: zone.folderId }), { zone: "lights" });
 }
@@ -1057,9 +1059,25 @@ async function saveCameraProbe(ctx: FeatureTestContext) {
       gNode("check-component", "debug.assert", 480, 0, { "default:message": "Get Camera Component is not None on the Layer Camera" }),
       gNode("check-zoom", "debug.assert", 720, 0, { "default:message": "FT_2D's Layer Camera did not start at zoom 1" }),
       gNode("possess-none", "camera.possess", 960, 0),
+      // The Tilemap nodes on the first Tilemap (FT_2DMap): cell (2, 1)'s centre maps back to that cell, and Set Tile
+      // writing back the Ground grass tile Get Tile read there succeeds (the cells do not change).
+      gNode("tiles", "component.getFirstOfType", 960, 600, { "default:classId": "TilemapComponent" }),
+      gNode("cell-centre", "tilemap.tileToWorld", 1200, 600, { "default:x": 2, "default:y": 1 }),
+      gNode("cell-back", "tilemap.worldToTile", 1440, 600),
+      gNode("check-cell", "debug.assertEqual", 1200, 0, { "default:expected": 2, "default:message": "World To Tile did not map Tile To World's centre back to its cell" }),
+      gNode("read-tile", "tilemap.getTile", 1440, 800, { "default:layer": "Ground", "default:x": 2, "default:y": 1 }),
+      gNode("write-tile", "tilemap.setTile", 1440, 0, { "default:layer": "Ground", "default:x": 2, "default:y": 1 }),
+      gNode("check-tile", "debug.assertEqual", 1680, 0, { "default:message": "Set Tile of the tile Get Tile read did not succeed exactly when the cell held one" }),
     ],
     edges: [
-      ...gChain("begin", "check-actor", "check-component", "check-zoom", "possess-none"),
+      ...gChain("begin", "check-actor", "check-component", "check-zoom", "possess-none", "check-cell", "write-tile", "check-tile"),
+      ...["cell-centre", "cell-back", "read-tile", "write-tile"].map((target) => gWire("tiles", "out", target, "target")),
+      gWire("cell-centre", "location", "cell-back", "location"),
+      gWire("cell-back", "x", "check-cell", "actual"),
+      gWire("read-tile", "tileset", "write-tile", "tileset"),
+      gWire("read-tile", "tileId", "write-tile", "tileId"),
+      gWire("write-tile", "success", "check-tile", "actual"),
+      gWire("read-tile", "hasTile", "check-tile", "expected"),
       ...["camera-actor", "camera-component", "layer-camera"].map((target) => gWire("manager", "out", target, "target")),
       gWire("camera-actor", "value", "actor-valid", "target"),
       gWire("camera-component", "value", "component-valid", "target"),
@@ -1151,12 +1169,24 @@ async function saveTextureSprite(ctx: FeatureTestContext, sprites: SpriteGuids):
       gNode("check-sprite", "debug.assertEqual", 880, 0, {
         "default:message": "Get Sprite did not read back the Texture Convert To Sprite gave Set Sprite",
       }),
-      printString("report", 1320, 0, `FT_2D Texture Sprite shows the robot ${TEXTURE_SPRITE_FRAME} Texture through Convert To Sprite`),
+      // Its Sprite also takes a warm Tint and faces left (Flip X), which Get Sprite Flip reads back.
+      gNode("set-tint", "sprite.setTint", 1320, 0, { "default:tint": { x: 1, y: 0.85, z: 0.6, w: 1 } }),
+      gNode("set-flip", "sprite.setFlip", 1760, 0, { "default:flipX": true }),
+      gNode("get-flip", "sprite.getFlip", 1760, 340),
+      gNode("check-flip", "debug.assert", 2200, 0, { "default:message": "Get Sprite Flip did not read back the Flip X Set Sprite Flip gave" }),
+      printString("report", 2640, 0, `FT_2D Texture Sprite shows the robot ${TEXTURE_SPRITE_FRAME} Texture through Convert To Sprite`),
     ],
     edges: [
       gWire("begin", "execOut", "set-sprite", "execIn"),
       gWire("set-sprite", "execOut", "check-sprite", "execIn"),
-      gWire("check-sprite", "execOut", "report", "execIn"),
+      gWire("check-sprite", "execOut", "set-tint", "execIn"),
+      gWire("set-tint", "execOut", "set-flip", "execIn"),
+      gWire("set-flip", "execOut", "check-flip", "execIn"),
+      gWire("check-flip", "execOut", "report", "execIn"),
+      gWire("own-sprite", "out", "set-tint", "target"),
+      gWire("own-sprite", "out", "set-flip", "target"),
+      gWire("own-sprite", "out", "get-flip", "target"),
+      gWire("get-flip", "flipX", "check-flip", "condition"),
       gWire("own-sprite", "out", "set-sprite", "target"),
       gWire("own-sprite", "out", "get-sprite", "target"),
       gWire("convert", "sprite", "set-sprite", "value"),

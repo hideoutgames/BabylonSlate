@@ -17,6 +17,7 @@ import {
   OVERLAY_SURFACE_SIZE,
   parseMirrorProperties,
   parseOverlayPanelProperties,
+  type SpriteLook,
   type SurfaceShadingMode,
   type Text2DProperties,
   type Text3DProperties,
@@ -53,7 +54,9 @@ import {
 } from "./sorting";
 import { spriteWorldSize } from "@haptic/assets";
 import { sceneShadowController } from "./shadow-controller";
-import { createSpriteQuad } from "./sprite-quad";
+import { createSpriteQuad, isSpriteQuad } from "./sprite-quad";
+import { applySpriteLook } from "./sprite-look";
+import type { TilemapPayload } from "@haptic/assets";
 import { attachBatchedSprite, batchedSpriteOf, sceneWorldSpriteBatching } from "./world-sprite-batcher";
 import {
   createTilemapMeshes,
@@ -96,6 +99,7 @@ import { attachPlaySpringArms } from "./snapshot-spring-arms";
 import {
   notePlayVisualAttachment,
   rememberPlayVisualAncestors,
+  playVisualComponentsOf,
   rememberPlayVisualComponents,
   restoreComponentPoses,
 } from "./snapshot-component-commands";
@@ -106,6 +110,30 @@ function applyPartTransform(mesh: Mesh, part: AssignMeshPart): void {
     rotation: part.rotation,
     scale: part.scale,
   });
+}
+
+/**
+ * The cells a Play Tilemap component draws: its session copy (Set Tile, `setTilemapCells`), else the installed asset's.
+ * Copies live per slot and component, so another actor drawing the asset keeps the authored cells.
+ */
+export function playTilemapOf(binding: SnapshotSceneBinding, slotId: number, componentId: string | undefined, assetGuid: string): TilemapPayload | undefined {
+  return (componentId ? binding.tilemapCopies.get(slotId)?.get(componentId) : undefined) ?? binding.tilemaps?.get(assetGuid);
+}
+
+const DEFAULT_SPRITE_LOOK: SpriteLook = Object.freeze({ tint: [1, 1, 1, 1], flipX: false, flipY: false }) as SpriteLook;
+
+/**
+ * Every Sprite visual of the slot draws with its component's look (`binding.spriteLooks`), white and unflipped without
+ * one, whenever the visual is built or an `assignMesh` reuses it.
+ */
+function applyPlaySpriteLooks(root: Mesh, slotId: number, binding: SnapshotSceneBinding): void {
+  const looks = binding.spriteLooks.get(slotId);
+  const components = playVisualComponentsOf(root);
+  const targets: Array<[string | undefined, Mesh]> = components ? [...components] : [[binding.primaryComponentIds.get(slotId), root]];
+  for (const [componentId, mesh] of targets) {
+    if (!batchedSpriteOf(mesh) && !isSpriteQuad(mesh) && !(componentId && looks?.has(componentId))) continue;
+    applySpriteLook(mesh, (componentId && looks?.get(componentId)) || DEFAULT_SPRITE_LOOK);
+  }
 }
 
 /** Replay primary/part sorting whenever a snapshot visual is reconstructed. */
@@ -141,6 +169,7 @@ export function applyPlayVisualSorting(root: Mesh, slotId: number, binding: Snap
     // No participation: a mesh casts by default.
     sortSprite(root, true, true, primary?.shadingMode ?? "2d");
   }
+  applyPlaySpriteLooks(root, slotId, binding);
   const layers = binding.sortingLayers ?? DEFAULT_SORTING_LAYERS;
   const actorId = primary?.actorGuid ?? `actor-${slotId}`;
   if (partsNeedOrigin(parts)) {
@@ -357,7 +386,7 @@ export function createPlayMesh(
   if (meshKind === "landscape" && landscape) return createLandscapeMesh(scene, name, landscape, binding);
   if (meshKind === "foliage" && foliage) return createFoliageMesh(scene, name, foliage, binding);
   if (meshKind === "tilemap" && assetGuid && binding?.tilemaps) {
-    const tilemap = binding.tilemaps.get(assetGuid);
+    const tilemap = playTilemapOf(binding, slotId, illuminationPart?.componentId ?? binding.primaryComponentIds.get(slotId), assetGuid);
     const tilesets = binding.tilesets ?? new Map();
     if (tilemap && tilesets.size > 0) {
       const size = worldTileSize(tilemap, spritePixelsPerUnit(undefined, binding, layerSpace));
