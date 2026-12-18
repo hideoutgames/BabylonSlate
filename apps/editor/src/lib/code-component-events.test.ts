@@ -251,8 +251,11 @@ describe("component events in Code: collider events at run time, beside a graph 
     expect(codeDeaf.components).toEqual(["begin B b-col"]);
     const graphGone = await sensorPair([graphClass("Sensor", "Actor", GRAPH_SENSOR_OVERLAPS)], { then: destroy });
     const codeGone = await sensorPair(sensor, { then: destroy });
+    // B's End Overlap names the destroyed A, which is no longer valid, so its name reads empty.
+    expect(graphGone.values).toEqual(["B", "A", ""]);
     expect(codeGone.values).toEqual(graphGone.values);
-    expect(codeGone.components).toEqual(["begin A a-col", "begin B b-col"]);
+    // A runs nothing once destroyed; B, which survives, ends its overlap with A.
+    expect(codeGone.components).toEqual(["begin A a-col", "begin B b-col", "end B b-col"]);
   });
 
   it("inherits a Code parent's handler in a Code child, whose super reaches it", async () => {

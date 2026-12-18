@@ -25,7 +25,6 @@ const TOUCH_LABELS: Record<string, string> = {
   "joystick-y": "Joystick Y",
   "dpad-x": "D-Pad X",
   "dpad-y": "D-Pad Y",
-  Jump: "Jump",
 };
 
 /** Recognized from the touches themselves, listed after the on-screen controls. */

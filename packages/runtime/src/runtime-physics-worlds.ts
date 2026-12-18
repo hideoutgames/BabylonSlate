@@ -26,6 +26,7 @@ import {
 } from "@haptic/physics";
 import type { RuntimeDiagnostic } from "./diagnostics";
 import { componentIdFromColliderPhysicsId } from "./physics-collider-id";
+import { unjoinedConstraintMessage, type UnjoinedConstraint } from "./physics-constraint-sync";
 import { PhysicsWorldSync, type PhysicsPoseTracker } from "./physics-sync";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { sceneRealizationCancelled } from "./scene-realization-work";
@@ -56,6 +57,9 @@ interface RuntimePhysicsWorldsHost {
   emit(command: CommandMessage): void;
   /** A main-Scene body's 2D collider set changed or retired: its 2D light shadow casters follow (`occluders2D`). */
   occludersChanged?(actor: Actor): void;
+  /** A Session Report warning about `actor`, grouped under the asset that holds it. */
+  warnActor(actor: Actor, code: string, message: string): void;
+  actorName(actor: Actor): string;
 }
 
 interface RuntimePhysicsWorldsOptions {
@@ -169,6 +173,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     return false;
   };
   private readonly host: RuntimePhysicsWorldsHost;
+  /** An enabled Physics Constraint joins nothing: a Session Report warning on its actor. */
+  private readonly constraintUnjoined = (owner: Actor, problem: UnjoinedConstraint): void =>
+    this.host.warnActor(owner, "physics.constraint_unjoined", unjoinedConstraintMessage(owner, problem, (actor) => this.host.actorName(actor)));
+
   /** Only a 2D world's shapes cast 2D light shadows. */
   private readonly occludersChanged = (actor: Actor): void => {
     if (this.worldKind === "2d") this.host.occludersChanged?.(actor);
@@ -198,6 +206,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         collisionPresets: this.collisionPresets,
         interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
+        onConstraintUnjoined: this.constraintUnjoined,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics,
       },
     );
@@ -298,6 +307,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     for (const entry of this.layerWorlds.values()) entry.sync?.dispose();
     this.layerWorlds.clear();
     this.emptyDebugLayers.clear();
+    this.overlapActors.clear();
   }
 
   /**
@@ -372,6 +382,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       collisionPresets: this.collisionPresets,
       interpolation: this.interpolation,
       onCollidersPublished: this.occludersChanged,
+      onConstraintUnjoined: this.constraintUnjoined,
     });
     this.nativeLayerBackend = layerBackend;
     // Layer worlds already created move to native worlds with their own gravity.
@@ -427,6 +438,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         collisionPresets: this.collisionPresets,
         interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
+        onConstraintUnjoined: this.constraintUnjoined,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       });
       this.bindContent(sync);
@@ -688,6 +700,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       collisionPresets: this.collisionPresets,
       interpolation: this.interpolation,
       deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
+      onConstraintUnjoined: this.constraintUnjoined,
     });
     this.bindContent(sync);
     return sync;
@@ -731,10 +744,17 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     }
   }
 
+  /** The actors of begun overlaps by guid, so an overlap ending because one side was destroyed still names it. */
+  private readonly overlapActors = new Map<string, Actor>();
+
   private dispatchContacts(sync: PhysicsWorldSync): void {
     const events = sync.getBackend().pollContacts();
     const world = this.host.world();
     for (const event of events) {
+      if (event.kind === "overlapEnd") {
+        this.dispatchOverlapEnd(world, event);
+        continue;
+      }
       const actorA = world.findActor(event.actorAId);
       const actorB = world.findActor(event.actorBId);
       if (!actorA || !actorB || actorA.destroyed || actorB.destroyed) continue;
@@ -753,13 +773,31 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
           z: -event.normal.z,
         }, event.colliderBId);
       } else if (event.kind === "overlapBegin") {
+        this.overlapActors.set(actorA.guid, actorA);
+        this.overlapActors.set(actorB.guid, actorB);
         this.dispatchOverlap(actorA, actorB, "onBeginOverlap", event.colliderAId);
         this.dispatchOverlap(actorB, actorA, "onBeginOverlap", event.colliderBId);
-      } else if (event.kind === "overlapEnd") {
-        this.dispatchOverlap(actorA, actorB, "onEndOverlap", event.colliderAId);
-        this.dispatchOverlap(actorB, actorA, "onEndOverlap", event.colliderBId);
       }
     }
+    // A destroyed actor's overlaps end in the first poll after its body retired; after that it is forgotten.
+    if (this.overlapActors.size > 0) {
+      for (const [guid, actor] of this.overlapActors) if (actor.destroyed) this.overlapActors.delete(guid);
+    }
+  }
+
+  /**
+   * End Overlap reaches every live side; a side destroyed while overlapping (its body retired, so the World no
+   * longer finds it) is still the survivor's Instigator, so Begin and End stay paired.
+   */
+  private dispatchOverlapEnd(world: World, event: { actorAId: string; actorBId: string; colliderAId?: string; colliderBId?: string }): void {
+    const actorA = world.findActor(event.actorAId) ?? this.overlapActors.get(event.actorAId);
+    const actorB = world.findActor(event.actorBId) ?? this.overlapActors.get(event.actorBId);
+    if (!actorA || !actorB) return;
+    const liveA = !actorA.destroyed && this.host.canTickActor(actorA);
+    const liveB = !actorB.destroyed && this.host.canTickActor(actorB);
+    if ((!liveA && !actorA.destroyed) || (!liveB && !actorB.destroyed)) return;
+    if (liveA) this.dispatchOverlap(actorA, actorB, "onEndOverlap", event.colliderAId);
+    if (liveB) this.dispatchOverlap(actorB, actorA, "onEndOverlap", event.colliderBId);
   }
 
   private dispatchHit(

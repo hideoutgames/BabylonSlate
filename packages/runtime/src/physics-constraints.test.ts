@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { identityTransform, UNITS_PER_METRE } from "@haptic/core";
+import type { CommandMessage } from "@haptic/bridge";
+import { createActor, createDefaultSceneSettings, identityTransform, UNITS_PER_METRE, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { ClassRegistry, World, type Actor } from "@haptic/object-model";
 import { createSoftwarePhysicsBackend } from "@haptic/physics";
 import { HavokPhysicsBackend } from "@haptic/physics/havok-backend";
 import { PhysicsWorldSync } from "./physics-sync";
 import { PhysicsConstraintSync } from "./physics-constraint-sync";
 import { actorWorldTransforms } from "./actor-world-transform";
+import { createInProcessRuntime } from "./driver";
 
 function worldFixture() {
   return new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
@@ -59,7 +61,7 @@ describe("authored physics constraints", () => {
       const options = { world, findActor: (guid: string) => world.findActor(guid),
         worldScale: (actor: Actor) => transforms.get(actor.guid)!.scale,
         bodies: new Map(actors.map((actor) => [actor.guid, `body:${actor.guid}`])),
-        bodyOwners: new Map(actors.map((actor) => [actor.guid, actor])), eligible: () => true };
+        bodyOwners: new Map(actors.map((actor) => [actor.guid, actor])), eligible: () => true, hasBodySource: () => true };
       for (let warm = 0; warm < 20; warm++) constraints.sync(options);
       const samples: number[] = [];
       for (let tick = 0; tick < 100; tick++) {
@@ -191,9 +193,10 @@ describe("authored physics constraints", () => {
     const sync = new PhysicsWorldSync(backend);
     try {
       sync.syncFromWorld(world);
-      badJoint.setVariable("targetActorId", bad.guid);
+      badJoint.setVariable("kind", "hinge");
+      badJoint.setVariable("axisA", { x: 0, y: 0, z: 0 });
       bob.components.splice(bob.components.indexOf(bobJoint), 1);
-      expect(() => sync.syncFromWorld(world)).toThrow(/shared-joint on actor bad: A constraint must connect two different actors/);
+      expect(() => sync.syncFromWorld(world)).toThrow(/shared-joint on actor bad/);
       for (let tick = 0; tick < 30; tick++) backend.step(1 / 60);
       // The invalid edit keeps its usable joint; the removed one is released.
       expect(backend.getBodyTransform("body:bad")!.position.y).toBeCloseTo(0, 2);
@@ -212,5 +215,80 @@ describe("authored physics constraints", () => {
       expect(() => deferred.syncFromWorld(world)).not.toThrow();
       expect(() => explicit.syncFromWorld(world)).toThrow(/native physics backend/);
     } finally { deferred.dispose(); explicit.dispose(); }
+  });
+});
+
+describe("Physics Constraints that join nothing in Play", () => {
+  async function playWith(actors: SerializedActor[]) {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, dt: 1 / 60, physicsWorld: "3d", playSceneGuid: "constraint-scene",
+      onCommand: (command) => commands.push(command),
+      playScene: { name: "Constraints", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors },
+    });
+    await runtime.loadPhysics();
+    await runtime.realizePlayWorld();
+    runtime.start();
+    return {
+      runtime,
+      y: (id: string) => runtime.getWorld().findActor(id)!.transform.position.y,
+      warnings: () => commands.flatMap((command) => command.type === "diagnostic"
+        ? [{ code: command.code, message: command.message, severity: command.severity, assetGuid: command.assetGuid }] : []),
+    };
+  }
+  const M = UNITS_PER_METRE;
+  const placed = (id: string, name: string, y: number, components: Array<Omit<SerializedComponent, "parentId">>): SerializedActor => ({
+    ...createActor(id, id, {
+      transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: components.map((component) => ({ parentId: null, ...component }) as SerializedComponent),
+    }),
+    name,
+  });
+  const falling = (id: string, name: string, joints: Record<string, string>) => placed(id, name, 5 * M, [
+    { id: `${id}-body`, classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
+    { id: `${id}-collider`, classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.5 * M } } },
+    ...Object.entries(joints).map(([jointId, target]) => ({
+      id: jointId, classId: "PhysicsConstraintComponent", properties: { kind: "fixed", targetActorId: target },
+    })),
+  ]);
+
+  it("a Constraint whose Target Actor is its own actor warns once and the frame keeps running", async () => {
+    const game = await playWith([falling("swing", "Swing", { "swing-joint": "swing" })]);
+    try {
+      expect(() => { for (let tick = 0; tick < 30; tick++) game.runtime.tick(); }).not.toThrow();
+      expect(game.y("swing")).toBeLessThan(4.5 * M);
+      expect(game.warnings()).toEqual([{
+        code: "physics.constraint_unjoined",
+        message: 'The Physics Constraint on "Swing" joins nothing: its Target Actor is "Swing" itself. Pick another actor with a Rigid Body as its Target Actor.',
+        severity: "warning",
+        assetGuid: "constraint-scene",
+      }]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("a Constraint whose Target Actor has no body or is not in the scene warns once per constraint", async () => {
+    const game = await playWith([
+      falling("swing", "Swing", { "post-joint": "post", "lost-joint": "deleted-actor" }),
+      // A post with only a Mesh and no collision has no body to join.
+      placed("post", "Post", 6 * M, [{ id: "post-mesh", classId: "MeshComponent", properties: { meshKind: "box", collisionMode: "none" } }]),
+    ]);
+    try {
+      for (let tick = 0; tick < 30; tick++) game.runtime.tick();
+      expect(game.y("swing")).toBeLessThan(4.5 * M);
+      expect(game.warnings()).toEqual([
+        {
+          code: "physics.constraint_unjoined",
+          message: 'The Physics Constraint on "Swing" joins nothing: its Target Actor "Post" has no physics body. Give "Post" a Rigid Body, or pick another Target Actor.',
+          severity: "warning",
+          assetGuid: "constraint-scene",
+        },
+        {
+          code: "physics.constraint_unjoined",
+          message: 'The Physics Constraint on "Swing" joins nothing: its Target Actor is not in the scene. Pick an existing actor as its Target Actor.',
+          severity: "warning",
+          assetGuid: "constraint-scene",
+        },
+      ]);
+    } finally { game.runtime.stop(); }
   });
 });

@@ -121,6 +121,40 @@ describe("optional Actor pins that read Self", () => {
     if (testCase.pure) expect(printed).toEqual([testCase.typeId === "component.has" ? false : null]);
   });
 
+  describe("in a graph whose Self is not an Actor", () => {
+    const parents: Record<string, string> = {
+      Actor: "Object", GameInstance: "Object", Hero: "Actor", Gadget: "Object", MyGame: "GameInstance",
+    };
+    const hierarchy = {
+      isSubclassOf(child: string, parent: string): boolean {
+        for (let current: string | undefined = child; current; current = parents[current]) if (current === parent) return true;
+        return false;
+      },
+    };
+    const selfErrors = (testCase: (typeof CASES)[number], classId: string, wired = false) =>
+      validateGraphs([graphFor(registry, testCase, wired)], { assetGuid: "a", classId, hierarchy }, { registry })
+        .filter((d) => d.code === "pin.self_not_target")
+        .map(({ severity, message, nodeId, pinId }) => ({ severity, message, nodeId, pinId }));
+
+    it.each(CASES)("$typeId with its $label pin unwired is a compile error in an Object or Game Instance class", (testCase) => {
+      for (const classId of ["Gadget", "MyGame"]) {
+        expect(selfErrors(testCase, classId)).toEqual([{
+          severity: "error",
+          message: `"${testCase.label}" on ${testCase.title} reads Self while unwired, but Self here is not an Actor. Wire an Actor into it.`,
+          nodeId: "subject",
+          pinId: testCase.pin,
+        }]);
+      }
+    });
+
+    it.each(CASES)("$typeId reads Self without a report in an Actor class, and needs none once wired elsewhere", (testCase) => {
+      expect(selfErrors(testCase, "Hero")).toEqual([]);
+      expect(selfErrors(testCase, "Gadget", true)).toEqual([]);
+      // A class whose ancestry is not known is not judged.
+      expect(selfErrors(testCase, "Unknown")).toEqual([]);
+    });
+  });
+
   it("Possess Camera passes a wired None on without a null access, so the view returns to the Layer Camera", () => {
     const testCase = CASES.find((entry) => entry.typeId === "camera.possess")!;
     const { calls, logged } = runBeginPlay(registry, testCase, true);
