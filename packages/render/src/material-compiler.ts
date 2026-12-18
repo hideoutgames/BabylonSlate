@@ -45,7 +45,7 @@ import type {
   MaterialTextureFilter,
   MaterialValueType,
 } from "@haptic/shader-graph";
-import { fnv1a, globalParameterSelection } from "@haptic/core";
+import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition } from "@haptic/shader-graph";
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
@@ -334,6 +334,16 @@ export function materialCompileFailed(
 /** Diagnostics anchor to the outermost call node so tapping one navigates. */
 function anchorNodeId(operation: MaterialOperation): string {
   return operation.source.callPath[0] ?? operation.source.nodeId;
+}
+
+/** A node as a message names it: its catalog title, never its node type. */
+function operationTitle(operation: MaterialOperation): string {
+  return materialNodeDefinition(operation.nodeType)?.title ?? "A Material node";
+}
+
+/** An input as a message names it: its pin name, never its pin id. */
+function operationPinName(operation: MaterialOperation, pinId: string): string {
+  return materialNodeDefinition(operation.nodeType)?.inputs.find((pin) => pin.id === pinId)?.name ?? humanizePropertyLabel(pinId);
 }
 
 /**
@@ -677,14 +687,14 @@ export function compileMaterialPlan(
     if (!adapter) {
       diagnostics.push({
         code: "material.compile.unsupportedNode",
-        message: `No Babylon block is registered for "${operation.nodeType}"`,
+        message: `"${operationTitle(operation)}" cannot be built by this version of the engine. Delete the node or replace it.`,
         severity: "error",
         nodeId: anchorNodeId(operation),
       });
       return false;
     }
     if (operation.nodeType === "input.environmentSample" && !scene.getEngine().getCaps().textureLOD) {
-      diagnostics.push({ code: "material.capability", message: "Environment Sample requires explicit cube mip sampling (WebGL2).", severity: "error", nodeId: anchorNodeId(operation) });
+      diagnostics.push({ code: "material.capability", message: "Environment Sample needs cube mip sampling, which this device does not support. Use another node.", severity: "error", nodeId: anchorNodeId(operation) });
       return false;
     }
 
@@ -701,7 +711,7 @@ export function compileMaterialPlan(
     } catch (error) {
       diagnostics.push({
         code: "material.compile.blockFailed",
-        message: `"${operation.nodeType}" failed to build: ${
+        message: `"${operationTitle(operation)}" failed to build: ${
           error instanceof Error ? error.message : String(error)
         }`,
         severity: "error",
@@ -747,7 +757,7 @@ export function compileMaterialPlan(
       } catch (error) {
         diagnostics.push({
           code: "material.compile.connectionFailed",
-          message: `"${operation.nodeType}" could not accept "${pinId}": ${
+          message: `"${operationTitle(operation)}" could not accept "${operationPinName(operation, pinId)}": ${
             error instanceof Error ? error.message : String(error)
           }`,
           severity: "error",
@@ -767,7 +777,7 @@ export function compileMaterialPlan(
       } catch (error) {
         diagnostics.push({
           code: "material.compile.connectionFailed",
-          message: `"${operation.nodeType}" could not accept "uv": ${
+          message: `"${operationTitle(operation)}" could not accept "${operationPinName(operation, "uv")}": ${
             error instanceof Error ? error.message : String(error)
           }`,
           severity: "error",
@@ -1127,7 +1137,7 @@ export function compileMaterialPlan(
               if (dependenciesExpired) {
                 finishShaderCheck();
                 buildState = "failed";
-                settleBuild([{ code: "material.missingTexture", message: "Material textures did not become ready", severity: "error" }]);
+                settleBuild([{ code: "material.missingTexture", message: "The Material's Textures did not finish loading. Reopen the Material, or reimport its Textures.", severity: "error" }]);
                 return;
               }
               compileBound = createHeldThreadBound(CUSTOM_GLSL_COMPILE_TIMEOUT_MS, undefined, compileProgress);
@@ -1753,7 +1763,7 @@ function bindTexture(
   if (!texture || isDisposedGpuTexture(texture)) {
     diagnostics.push({
       code: "material.missingTexture",
-      message: `Texture "${binding.textureGuid}" could not be loaded`,
+      message: `The Texture on "${operationTitle(operation)}" could not be loaded. Reimport it, or choose another Texture.`,
       severity: "error",
       nodeId: anchorNodeId(operation),
     });

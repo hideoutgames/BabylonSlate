@@ -133,6 +133,7 @@ function guideSidebar(): SidebarItem[] {
       "scene-scripts",
       "editor-scripting",
       "typescript",
+      "diagnostics",
     ]),
     section("Graphics", "graphics", [
       "lighting",

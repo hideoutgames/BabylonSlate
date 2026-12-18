@@ -73,6 +73,7 @@ import {
   lineageNativeEventBases,
   nativeEventTitle,
 } from "../lib/class-members";
+import { engineClassDisplayName } from "../lib/code-members";
 import type { SubsystemClassEntry } from "../lib/logic-graph-document";
 import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 import { missingAssetLocation, type AssetLocations } from "../lib/asset-locations";
@@ -157,6 +158,8 @@ export type ValidateSerializedGraphOptions = {
   colorPalettes?: readonly ColorPalette[];
   /** The registry's folders and asset paths; with them, an Asset Registry literal naming neither is `assetRegistry.missing_path`. */
   assetLocations?: AssetLocations;
+  /** Names of Classes whose id is not their name (a Scene's, Scene Layer's or Timeline Asset's Class), for messages. */
+  classNames?: Readonly<Record<string, string>>;
 };
 
 /** Why a stored Palette Color resolves to nothing, or null when it is unset or resolves. */
@@ -348,15 +351,21 @@ function missingParentDiagnostics(options: ValidateSerializedGraphOptions, graph
   if (!parent || parent in classes || isLockedEngineClassId(parent) || engineParentOf(parent) !== undefined) return [];
   return [diagnostic({
     code: "class.missing_parent",
-    message: `${classId}'s parent Class ${parent} is missing. Choose another parent Class`,
+    message: `This Class's parent Class ${parent} is no longer in the project. Choose another parent Class.`,
     assetGuid: options.assetGuid,
     graphId,
   })];
 }
 
+/** A Class as messages name it: an engine Class by its display name (`Game Subsystem`), a project Class by its id. */
+function classLabel(classId: string): string {
+  return isLockedEngineClassId(classId) ? engineClassDisplayName(classId) : classId;
+}
+
 function joinClassIds(classIds: readonly string[]): string {
-  if (classIds.length <= 1) return classIds[0] ?? "";
-  return `${classIds.slice(0, -1).join(", ")} or ${classIds[classIds.length - 1]}`;
+  const labels = classIds.map(classLabel);
+  if (labels.length <= 1) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}`;
 }
 
 /**
@@ -412,7 +421,7 @@ function hostLineageDiagnostics(
         if ((chain.length > 1 || isLockedEngineClassId(String(classId))) && !isCreatableObjectChain(chain)) {
           report(
             "object.create_invalid_class",
-            `Create Object cannot create ${String(classId)}. Choose a Class whose parent is Object`,
+            `Create Object cannot create ${classLabel(String(classId))}. Choose a Class whose parent is Object`,
             node.id,
           );
         }
@@ -422,7 +431,7 @@ function hostLineageDiagnostics(
           "event.wrong_lineage",
           `${nativeEventTitle(node.typeId)} only runs on ${joinClassIds(
             lineageNativeEventBases(node.typeId),
-          )} classes`,
+          )} Classes, so it never runs here. Delete the event.`,
           node.id,
         );
         continue;
@@ -430,7 +439,7 @@ function hostLineageDiagnostics(
       if (node.typeId === GET_GAME_INSTANCE_NODE_ID && editorHost) {
         report(
           "gameInstance.editor_host",
-          "Get Game Instance is not available in editor utility graphs",
+          "Get Game Instance is not available in editor utility graphs, which run without a game. Delete the node.",
           node.id,
         );
         continue;
@@ -441,19 +450,19 @@ function hostLineageDiagnostics(
       if (editorHost) {
         report(
           "subsystem.editor_host",
-          `${title} is not available in editor utility graphs`,
+          `${title} is not available in editor utility graphs, which run without a game. Delete the node.`,
           node.id,
         );
         continue;
       }
       if (!classId) {
-        report("subsystem.missing_class", "Get Subsystem has no class", node.id);
+        report("subsystem.missing_class", "Get Subsystem has no Class chosen. Choose a subsystem Class on it.", node.id);
         continue;
       }
       if (!subsystemBaseClassIdOf(hierarchy, classId)) {
         report(
           "subsystem.not_subsystem",
-          `"${classId}" is not a GameSubsystem or SceneSubsystem class`,
+          `${classLabel(classId)} is not a Game Subsystem or Scene Subsystem Class. Choose a subsystem Class on Get Subsystem.`,
           node.id,
         );
         continue;
@@ -467,13 +476,13 @@ function hostLineageDiagnostics(
       if (leaves.length === 0) {
         report(
           "subsystem.no_instance",
-          `${title} matches no subsystem class that is created at runtime`,
+          `${title} matches no subsystem Class that is created at runtime. Choose a subsystem Class that is not abstract, or add one that inherits from it.`,
           node.id,
         );
       } else if (leaves.length > 1) {
         report(
           "subsystem.ambiguous",
-          `${title} is ambiguous because more than one subsystem is created for it (${leaves.join(", ")}). Get one of those classes instead`,
+          `${title} is ambiguous because more than one subsystem is created for it (${leaves.map(classLabel).join(", ")}). Get one of those Classes instead`,
           node.id,
         );
       }
@@ -505,12 +514,12 @@ function dataGraphDiagnostics(
         report("data.missing_definition", metadata.definitionPin ? "Pick a Data Definition on the Data Definition pin" : "Select a Data Definition in the node Inspector",
           metadata.definitionPin ? DATA_DEFINITION_PIN_ID : undefined);
       } else if (!grouping && metadata.schema !== false && guid && options.dataDefinitions && !options.dataDefinitions[guid]) {
-        report("data.unknown_definition", `The selected Data Definition '${guid}' is missing`, metadata.definitionPin ? DATA_DEFINITION_PIN_ID : undefined);
+        report("data.unknown_definition", "The Data Definition chosen here is no longer in this project. Choose another Data Definition.", metadata.definitionPin ? DATA_DEFINITION_PIN_ID : undefined);
       }
       if ((node.typeId === "editorData.addEntry" || node.typeId === "editorData.updateEntry") &&
         !grouping && guid && options.dataDefinitions?.[guid] && !wired("values") && node.properties["default:values"] !== undefined) {
         const value = dataLiteralEntry(node.id, node.properties);
-        if (!value) report("data.invalid-values", "Data entry values must be an object", "values");
+        if (!value) report("data.invalid-values", "The stored Values are not field values. Set Values again in the Inspector.", "values");
         for (const issue of value ? validateDataEntry(value, guid, { structs: options.structs ?? {}, enums: options.enums ?? {}, dataDefinitions: options.dataDefinitions }) : []) {
           out.push(diagnostic({
             code: `data.${issue.code}`, message: issue.path ? `${issue.path}: ${issue.message}` : issue.message,
@@ -533,8 +542,8 @@ function dataGraphDiagnostics(
       }
       if (!assets) continue;
       if (metadata.assetPin && !wired(metadata.assetPin) && typeof treeRef === "string" && treeRef) {
-        if (!tree) report("data.missing_asset", `The selected Data Tree '${treeRef}' is missing`, "tree");
-        else if (tree.invalid) report("data.invalid_tree", `The selected Data Tree '${tree.name}' has invalid hierarchy`, "tree");
+        if (!tree) report("data.missing_asset", "The Data Tree chosen here is no longer in this project. Choose another Data Tree.", "tree");
+        else if (tree.invalid) report("data.invalid_tree", `Data Tree '${tree.name}' cannot be read as a tree. Open it and fix the entries it reports.`, "tree");
       }
       if (!tree || tree.invalid || wired("tree")) continue;
       for (const pathPin of metadata.pathPins ?? []) {
@@ -544,7 +553,7 @@ function dataGraphDiagnostics(
         const entry = tree.entries.find((item) => item.path === path);
         if (!entry && path) {
           out.push(diagnostic({
-            code: "data.missing_entry", message: `'${tree.name}' has no entry at '${path}'`, severity: "warning",
+            code: "data.missing_entry", message: `'${tree.name}' has no entry at '${path}'. Choose an existing entry.`, severity: "warning",
             assetGuid: options.assetGuid, graphId: graph.id, nodeId: node.id, pinId: pathPin.pinId,
           }));
         } else if (entry && metadata.definitionPath === pathPin.pinId && guid && entry.effectiveDefinitionGuid !== guid) {
@@ -637,6 +646,7 @@ export function validateSerializedGraph(
     activeFunctionId: options.activeFunctionId,
     members: serialized ? withOwnStampedSymbols(options.members, serialized, options) : options.members,
     knownClassIds: options.knownClassIds,
+    classDisplayName: (classId: string) => options.classNames?.[classId] ?? classLabel(classId),
     // The graph panel, Play and the project compile check overrides and interface implementations alike: what the
     // caller does not pass is collected from the project's Classes and Script Interfaces.
     implementedInterfaces: options.implementedInterfaces ?? (serialized && options.scriptInterfaces && options.otherClassGraphs

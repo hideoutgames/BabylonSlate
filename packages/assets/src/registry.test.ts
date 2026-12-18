@@ -2328,8 +2328,8 @@ describe("AssetRegistry moves between content roots", () => {
     await registry.createFolder("project", "Props");
     await registry.createFolder("plugin:tools", "Props");
 
-    await expect(registry.moveAsset("wood", "plugin:tools", "Wood.hasset")).rejects.toThrow(`Target path already exists: ${PLUGIN}/Wood.hasset`);
-    await expect(registry.moveFolder("project", "Props", "", undefined, "plugin:tools")).rejects.toThrow(`Target path already exists: ${PLUGIN}/Props`);
+    await expect(registry.moveAsset("wood", "plugin:tools", "Wood.hasset")).rejects.toThrow(`"Wood" cannot go to ${PLUGIN}/Wood.hasset: a file of that name is already there. Choose another name or folder.`);
+    await expect(registry.moveFolder("project", "Props", "", undefined, "plugin:tools")).rejects.toThrow(`The folder cannot go to ${PLUGIN}/Props: something of that name is already there. Choose another name or folder.`);
 
     expect(await storage.readBinary(`${PLUGIN}/Wood.hasset`)).toEqual(new Uint8Array([7]));
     expect(registry.getByGuid("wood")).toMatchObject({ rootId: "project", path: "assets/Wood.hasset" });

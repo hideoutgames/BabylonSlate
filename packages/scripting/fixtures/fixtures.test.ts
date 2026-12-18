@@ -21,6 +21,8 @@ type Fixture = LogicGraph & {
   };
   /** Node types the registry marks pure (pure-evaluation dependencies). */
   pureTypeIds?: string[];
+  /** The message the first diagnostic of the fixture's code shows, as the Compiler Results row reads it. */
+  message?: string;
 };
 
 const FIXTURES = readdirSync(dir)
@@ -32,7 +34,7 @@ describe("validator diagnostic fixtures", () => {
     const fixture = JSON.parse(
       readFileSync(join(dir, `${code}.json`), "utf8"),
     ) as Fixture;
-    const { context = {}, pureTypeIds = [], ...graph } = fixture;
+    const { context = {}, pureTypeIds = [], message, ...graph } = fixture;
     const registry = new NodeRegistry();
     for (const id of pureTypeIds) {
       registry.register({ id, title: id, category: "fixture", pure: true, pins: () => [], codegen: () => undefined });
@@ -47,5 +49,6 @@ describe("validator diagnostic fixtures", () => {
     };
     const diags = validateGraphs([graph], ctx, { registry });
     expect(diags.map((entry) => entry.code)).toContain(code);
+    if (message !== undefined) expect(diags.find((entry) => entry.code === code)?.message).toBe(message);
   });
 });

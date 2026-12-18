@@ -3,6 +3,7 @@ import {
   diagnostic,
   listValidationRules,
   pinDefaultPropertyKey,
+  pinTypeDisplayName,
   registerValidationRule,
   FLOAT,
   INT,
@@ -505,13 +506,9 @@ export const numericOperatorNodes: NodeDefinition[] = [
   },
 ];
 
-const TYPE_NAMES: Readonly<Record<NumericOperandType, string>> = {
-  int: "Integer", float: "Float", vec2: "Vector2", vec3: "Vector3", vec4: "Vector4",
-};
-
-/** The Inspector and diagnostic name of an operand type. */
+/** The Inspector and diagnostic name of an operand type: the pin type's own display name (`Int`, `Vector3`). */
 export function numericOperandTypeName(type: NumericOperandType): string {
-  return TYPE_NAMES[type];
+  return pinTypeDisplayName({ kind: type });
 }
 
 /** A hand-edited graph can hold operand types no wire or Inspector pick gives: report them. */
@@ -525,8 +522,8 @@ function validateNumericOperands(graphs: readonly LogicGraph[], ctx: TypeContext
       out.push(diagnostic({
         code: "math.operandTypes",
         message: node.typeId === "math.mod"
-          ? `Modulo takes Integer or Float operands (got ${a} and ${b})`
-          : `Cannot combine ${a} with ${b}: use the same vector size, or a number with a vector`,
+          ? `Modulo takes Int or Float operands, not ${a} and ${b}. Choose Int or Float for A Type and B Type.`
+          : `Cannot combine ${a} with ${b}. Use the same vector size, or a number with a vector.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: node.id,

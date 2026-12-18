@@ -573,7 +573,7 @@ describe("functions.call of a default actor's wrapper", () => {
       self: "label-actor",
       getComponent: (actor: unknown, classId: string) => (actor === "label-actor" ? components[classId] ?? null : null),
       callComponentFunction: (...args: unknown[]) => { calls.push(args); return {}; },
-      nullAccess: (message: string) => { errors.push(message); },
+      nullAccess: (_location: unknown, message: string) => { errors.push(message); },
     });
     return { calls, errors };
   }
@@ -589,7 +589,7 @@ describe("functions.call of a default actor's wrapper", () => {
     const { calls, errors } = run({});
     // No component object reaches the runtime, which then does nothing, as with an empty Target.
     expect(calls).toEqual([[undefined, "setText", { text: "Score: 3" }]]);
-    expect(errors).toEqual(["Set Text (Target): this 2D Text Actor has no 2D Text component."]);
+    expect(errors).toEqual(["\"Target\" of Set Text has no 2D Text component, so the node did nothing. Connect a 2D Text Actor that has one."]);
   });
 });
 

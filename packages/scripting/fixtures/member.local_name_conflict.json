@@ -42,5 +42,6 @@
         "functionId": "heal"
       }
     ]
-  }
+  },
+  "message": "Local variable \"Health\" has the same name as a variable of this Class. Rename the local variable."
 }

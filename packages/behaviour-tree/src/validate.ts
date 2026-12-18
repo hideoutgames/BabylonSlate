@@ -149,7 +149,7 @@ export function validateBehaviourTree(
       out.push(
         diagnostic({
           code: "bt.parallel_too_small",
-          message: `${nodeTitle(node, node.id)} needs at least two children.`,
+          message: `${nodeTitle(node, node.id)} needs at least two children. Add another child.`,
           assetGuid: ctx.assetGuid,
           graphId,
           nodeId: node.id,
@@ -212,7 +212,7 @@ export function validateBehaviourTree(
     out.push(
       diagnostic({
         code: "bt.cycle",
-        message: "Tree has a parent-child cycle",
+        message: "The tree has a loop of parent and child connections. Remove a connection to break the loop.",
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: doc.rootId,

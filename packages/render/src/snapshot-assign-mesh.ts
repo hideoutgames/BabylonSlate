@@ -649,7 +649,7 @@ function rebuildVisual(assign: AssignMeshContext, existing: Mesh | undefined): v
       const failed = rejected ?? new Map<number, string>();
       failed.set(command.slotId, descriptor());
       rejectedTextAssignments.set(binding, failed);
-      console.warn(`[render] ${error.code}: ${error.message}`);
+      console.warn(`[render] ${error.message}`);
       return;
     }
   }

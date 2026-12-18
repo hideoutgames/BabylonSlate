@@ -313,15 +313,9 @@ describe("runtime behaviour tree evaluation", () => {
       ["scene-x", "error"], ["scene-x", "error"],
     ]);
     const [unset, unloaded] = emitted.map((diagnostic) => diagnostic.message);
-    expect(unset).toContain('"Guard"');
-    expect(unset).toContain("no Behaviour Tree set");
-    expect(unloaded).toContain('"Guard"');
-    expect(unloaded).toContain("not loaded");
-    for (const message of [unset!, unloaded!]) {
-      expect(message).not.toContain("treeGuid");
-      expect(message).not.toContain("BehaviourTreeComponent");
-      expect(message.startsWith("absent")).toBe(false);
-    }
+    // By the actor's name and the component's, never the tree's guid.
+    expect(unset).toBe('Behaviour Tree component on "Guard" has no Behaviour Tree set, so the actor has no AI. Choose one on the component.');
+    expect(unloaded).toBe('Behaviour Tree component on "Guard" uses a Behaviour Tree that is no longer in the project, so the actor has no AI. Choose another Behaviour Tree on the component.');
     // The report keeps one entry per reason (code, asset and, with no node, message), each with the same source.
     expect(runtime.getDiagnostics().entries().filter((entry) => entry.code === "bt.missing_tree")
       .map((entry) => [entry.assetGuid, entry.message])).toEqual([["scene-x", unset], ["scene-x", unloaded]]);

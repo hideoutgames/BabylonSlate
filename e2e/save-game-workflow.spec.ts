@@ -37,7 +37,7 @@ test("Save Game authoring preserves field identity and project defaults through 
     await expect(rename).toHaveCount(0);
   };
   await addField("Score");
-  const scoreRow = workspace.getByRole("treeitem", { name: "Score Integer", exact: true });
+  const scoreRow = workspace.getByRole("treeitem", { name: "Score Int", exact: true });
   await expect(scoreRow).toBeVisible();
   const identity = (await scoreRow.getAttribute("data-testid"))!.replace("tree-row-", "");
   expect(identity).not.toBe("");

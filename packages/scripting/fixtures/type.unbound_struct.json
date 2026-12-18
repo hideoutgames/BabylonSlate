@@ -34,5 +34,6 @@
         "typeId": "struct"
       }
     ]
-  }
+  },
+  "message": "No Structure is chosen here. Choose one in the Inspector."
 }

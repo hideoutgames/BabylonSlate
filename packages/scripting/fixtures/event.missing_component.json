@@ -33,5 +33,6 @@
         "classId": "BoxComponent"
       }
     ]
-  }
+  },
+  "message": "Event Hit belongs to a component this Class no longer has. Add the component again, or delete the event."
 }

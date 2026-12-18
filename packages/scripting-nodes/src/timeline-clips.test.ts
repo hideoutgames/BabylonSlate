@@ -47,6 +47,6 @@ describe("Timeline Clip nodes", () => {
     expect(source).toContain('ctx.timelineClipState(');
     expect(source).toMatch(/"setPosition", \{ "time": .*, "fireEvents": false \}\);/);
     // A null clip logs instead of running the node.
-    expect(source).toContain("Set Timeline Clip Play Rate (Target) tried to access null.");
+    expect(source).toContain('\\"Target\\" on Set Timeline Clip Play Rate is empty, so the node did nothing.');
   });
 });

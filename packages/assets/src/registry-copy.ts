@@ -15,6 +15,7 @@ import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
 import { assetFileSuffix, stripAssetFileSuffix } from "./unique-names";
 import { companionPathFor, companionSource, copyCompanion, readCompanion, withStoredCodeReferences } from "./registry-companions";
+import { MISSING_ASSET } from "./registry-asset-moves";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -33,7 +34,7 @@ export async function duplicateAssetUnlocked(
 ): Promise<IndexedAsset> {
   signal?.throwIfAborted();
   const asset = host.byGuid.get(guid);
-  if (!asset) throw new Error(`Unknown asset ${guid}`);
+  if (!asset) throw new Error(MISSING_ASSET);
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
   const sourceStorage = host.storageForAsset(asset);
@@ -304,7 +305,7 @@ async function rewriteCopiedReferences(
   memberIds: ReadonlyMap<string, string>,
 ): Promise<IndexedAsset> {
   const asset = host.byGuid.get(guid);
-  if (!asset) throw new Error(`Unknown asset ${guid}`);
+  if (!asset) throw new Error(MISSING_ASSET);
   const storage = host.storageForAsset(asset);
   const blobs = host.blobsForAsset(asset);
   const decoded = await decodeHasset(await storage.readBinary(asset.path), (sha256) => blobs.readBlob(sha256));

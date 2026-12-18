@@ -15,7 +15,7 @@ import type {
   WaterSample,
 } from "@haptic/core";
 import type { MaterialParameterValue } from "@haptic/bridge";
-import type { DestroyedAccess } from "./destroyed-access";
+import type { DestroyedAccess, NullAccess } from "./destroyed-access";
 import type { AnchorEntry } from "./stack-map";
 import type {
   Actor,
@@ -266,6 +266,11 @@ export interface ScriptHostServices {
    * member. A host without it logs the message as an error.
    */
   reportDestroyedAccess?(access: DestroyedAccess): void;
+  /**
+   * A compiled node skipped itself because an object input it acts on was empty: the host reports it once per node,
+   * counting later ones. A host without it logs the message as an error.
+   */
+  reportNullAccess?(access: NullAccess): void;
   /** The compiled node running now, mapped from the stack; null outside compiled script code. */
   locateScriptNode?(): ScriptNodeLocation | null;
   /** Logs a script warning or error and records it as a diagnostic at its node. Without it, the message is logged. */

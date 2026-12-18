@@ -97,5 +97,6 @@
       "targetNodeId": "text",
       "targetPinId": "out"
     }
-  ]
+  ],
+  "message": "A wire between Log and Make does not run from an output to an input. Delete the wire."
 }

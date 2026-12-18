@@ -268,7 +268,7 @@ describe("interface nodes", () => {
 
   it.each([
     [true, ["self"], []],
-    [undefined, [], ["Call (Target) tried to access null."]],
+    [undefined, [], ["\"Target\" on Call is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]],
   ] as const)("an unwired Target with implicitSelf %s calls on %j and logs %j", (implicitSelf, expected, logged) => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
@@ -294,7 +294,7 @@ describe("interface nodes", () => {
         targets.push(target);
         return {};
       },
-      nullAccess: (message: string) => reported.push(message),
+      nullAccess: (_location: unknown, message: string) => reported.push(message),
     });
     // Only a Self-bound row reads Self; any other unwired Target is empty and the call is skipped.
     expect(targets).toEqual(expected);

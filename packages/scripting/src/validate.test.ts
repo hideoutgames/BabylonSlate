@@ -335,7 +335,7 @@ describe("validateGraphs", () => {
         severity: "warning",
         nodeId: "spawn",
         pinId: "classId",
-        message: 'Required input "Class ID" on Spawn is not connected',
+        message: 'Required input "Class ID" on Spawn is not connected. Wire a value into it.',
       }),
     ]);
   });
@@ -1076,7 +1076,7 @@ describe("validateGraphs", () => {
       ],
     });
     expect(diags.filter((d) => d.code === "member.local_name_conflict")).toEqual([
-      expect.objectContaining({ message: 'Local variable "Move_Speed" collides with local variable "Move Speed"' }),
+      expect.objectContaining({ message: 'Local variables "Move Speed" and "Move_Speed" compile to the same name. Rename one of them.' }),
     ]);
   });
 

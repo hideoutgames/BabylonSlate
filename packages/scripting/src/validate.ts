@@ -190,7 +190,7 @@ function validateBreakContext(
     out.push(
       diagnostic({
         code: "flow.break_outside_loop",
-        message: "Break must be inside a loop body",
+        message: "Break is outside every loop body, so it has no loop to leave. Move it into a loop's Loop Body or delete it.",
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: brk.id,
@@ -242,7 +242,7 @@ function validateStructural(
   const execCycle = hasCycle(execAdjacency, compiled);
   if (execCycle) {
     out.push(diagnostic({ severity: "warning", code: "exec.cycle",
-      message: "Execution cycle may run indefinitely. Ensure it exits or yields through a latent action.",
+      message: `${nodeTitle(findNode(graph, execCycle)!, registry)} is in an execution loop that may never end. Add a Branch that leaves the loop, or a Delay inside it.`,
       assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: execCycle }));
   }
   for (const node of graph.nodes) {
@@ -250,7 +250,7 @@ function validateStructural(
     const condition = node.pins.find((pin) => pin.id === "condition");
     if (!condition || !isConstantTrue(graph, incoming, node, condition.id)) continue;
     out.push(diagnostic({ severity: "warning", code: "flow.constant_loop",
-      message: "While Loop condition is always True. Ensure the loop body breaks or yields.",
+      message: "The Condition of While Loop is always True, so the loop never ends by itself. Wire a Condition that can turn False, or add a Break to the Loop Body.",
       assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: node.id, pinId: condition.id }));
   }
 
@@ -334,7 +334,7 @@ function validatePinTyping(
       out.push(
         diagnostic({
           code: "pin.direction",
-          message: "Edge must connect an output pin to an input pin",
+          message: `A wire between ${nodeTitle(source, registry)} and ${nodeTitle(target, registry)} does not run from an output to an input. Delete the wire.`,
           assetGuid: ctx.assetGuid,
           graphId: graph.id,
           nodeId: source.id,
@@ -537,7 +537,7 @@ function validatePinTyping(
             diagnostic({
               severity: requiresReference || liveRef || interfaceOutput || mustBeSet ? "error" : "warning",
               code: "pin.missing_input",
-              message: `Required input ${pinPlace(pin, node, registry)} is not connected`,
+              message: `Required input ${pinPlace(pin, node, registry)} is not connected. Wire a value into it.`,
               assetGuid: ctx.assetGuid,
               graphId: graph.id,
               nodeId: node.id,
@@ -760,7 +760,7 @@ function validateComponentAndInheritedBindings(
         out.push(
           diagnostic({
             code: "event.missing_component",
-            message: `Component "${componentId}" is not attached to this class`,
+            message: `${eventTitle(node, undefined)} belongs to a component this Class no longer has. Add the component again, or delete the event.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -779,8 +779,8 @@ function validateComponentAndInheritedBindings(
         code: "event.missing_component",
         message:
           matches.length === 0
-            ? `Event "${node.typeId}" has no attached component that exposes it`
-            : `Event "${node.typeId}" is missing a component binding`,
+            ? `${eventTitle(node, undefined)} needs a component this Class does not have. Add a component that has this event, or delete the event.`
+            : `${eventTitle(node, undefined)} could belong to several components of this Class. Delete it and add it again from the component it is for.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
         nodeId: node.id,
@@ -814,10 +814,10 @@ function validateMemberBindings(
       diagnostic({
         code: "member.local_name_conflict",
         message: classHit
-          ? `Local variable "${local.name}" collides with a class variable`
+          ? `Local variable "${local.name}" has the same name as a variable of this Class. Rename the local variable.`
           : previous === local.name
-            ? `Local variable "${local.name}" is declared more than once`
-            : `Local variable "${local.name}" collides with local variable "${previous}"`,
+            ? `Local variable "${local.name}" is declared more than once in its function. Rename or delete one of them.`
+            : `Local variables "${previous}" and "${local.name}" compile to the same name. Rename one of them.`,
         assetGuid: ctx.assetGuid,
         graphId: graph.id,
       }),
@@ -834,7 +834,7 @@ function validateMemberBindings(
         out.push(
           diagnostic({
             code: "member.unknown_class",
-            message: `Unknown class "${member.typeClassId}"`,
+            message: `"${member.name}" uses a Class that is not in this project. Choose another Class for it.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
           }),
@@ -852,7 +852,7 @@ function validateMemberBindings(
         out.push(
           diagnostic({
             code: "member.unknown_class",
-            message: `Unknown class "${typeClassId}"`,
+            message: `${nodeTitle(node, undefined)} uses a Class that is not in this project. Choose another Class on it, or delete the node.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -868,7 +868,7 @@ function validateMemberBindings(
           out.push(
             diagnostic({
               code: "member.unknown_class",
-              message: `Unknown class "${pin.type.classId}"`,
+              message: `${pinPlace(pin, node, undefined)} takes a Class that is not in this project. Refresh the node, or delete it.`,
               assetGuid: ctx.assetGuid,
               graphId: graph.id,
               nodeId: node.id,
@@ -883,7 +883,7 @@ function validateMemberBindings(
   if (members.length === 0) return out;
 
   const classLabel = (classId: string | undefined) =>
-    classId ? (ctx.classDisplayName?.(classId) ?? classId) : "this Class";
+    classId ? classDisplayLabel(ctx, classId) : "this Class";
   // A message names the member and its Class, never the node: its node's title only repeats the member's name, and
   // the diagnostic opens the node. The first sentence is the cause, which callers that quote a diagnostic carry.
   const missing = (node: GraphNode, code: string, noun: string, name: string, bound: string | undefined) =>
@@ -921,7 +921,7 @@ function validateMemberBindings(
         out.push(
           diagnostic({
             code: "member.missing_variable",
-            message: `Local variable "${found.name}" belongs to another function`,
+            message: `Local variable "${found.name}" belongs to another function. Choose a variable of this function, or delete the node.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,
@@ -1043,7 +1043,7 @@ function validateMemberDeclarations(
     assetGuid: ctx.assetGuid,
     graphId: member.kind === "function" && graphIds.has(member.id) ? member.id : (graphs[0]?.id ?? ""),
   });
-  const label = (id: string) => ctx.classDisplayName?.(id) ?? id;
+  const label = (id: string) => classDisplayLabel(ctx, id);
   const named = (member: ClassMemberSymbol) =>
     !member.functionId && !member.overrides && !member.implementsInterface && member.kind !== "dispatcher";
   const runtimeName = (member: ClassMemberSymbol) =>
@@ -1117,7 +1117,7 @@ function validateCreateEvent(
       diagnostic({
         code: "delegate.missing_member",
         message: memberName
-          ? `${classId ? (ctx.classDisplayName?.(classId) ?? classId) : "This Class"} no longer has the ${kind === "function" ? "function" : "custom event"} ${memberName}. Choose another one on Create Event`
+          ? `${classId ? classDisplayLabel(ctx, classId) : "This Class"} no longer has the ${kind === "function" ? "function" : "custom event"} ${memberName}. Choose another one on Create Event`
           : "Create Event has no function or event chosen",
         ...at,
       }),
@@ -1128,7 +1128,7 @@ function validateCreateEvent(
   return [
     diagnostic({
       code: "delegate.signature_mismatch",
-      message: `Create Event: the inputs of "${memberName}" have changed; choose it again`,
+      message: `The inputs of ${memberName} have changed since Create Event chose it. Choose ${memberName} again on Create Event.`,
       ...at,
     }),
   ];
@@ -1167,7 +1167,7 @@ function validateDispatcherDeclarations(
         code: "dispatcher.name_collision",
         message:
           other.name === member.name
-            ? `Event Dispatcher "${member.name}" is declared more than once in this class and its parents`
+            ? `Event Dispatcher "${member.name}" is declared more than once in this Class and its parents. Rename or delete one of them.`
             : `Event Dispatchers "${other.name}" and "${member.name}" compile to the same name "${ident}"; rename one of them`,
         assetGuid: ctx.assetGuid,
         graphId,
@@ -1193,7 +1193,7 @@ function validateDispatcherDeclarations(
       diagnostic({
         severity: "warning",
         code: "delegate.signature_mismatch",
-        message: `Delegate "${label}" copies the inputs of ${source.name} (${source.classId}), which have changed; choose its Signature again`,
+        message: `Delegate "${label}" copies the inputs of ${source.name} of ${classDisplayLabel(ctx, source.classId)}, which have changed. Choose its Signature again.`,
         assetGuid: ctx.assetGuid,
         graphId,
       }),
@@ -1251,7 +1251,7 @@ function validateInterfaceAndOverrides(
     assetGuid: ctx.assetGuid,
     graphId: member && graphIds.has(member.id) ? member.id : eventGraphId,
   });
-  const label = (classId: string | undefined) => (classId ? (ctx.classDisplayName?.(classId) ?? classId) : "This Class");
+  const label = (classId: string | undefined) => (classId ? classDisplayLabel(ctx, classId) : "This Class");
   const functions = (ctx.members ?? []).filter((member) => member.kind === "function");
   const own = functions.filter((member) => !ctx.classId || member.classId === ctx.classId);
   // An implementation the Class inherits counts: a parent that implements the function implements it for its children.
@@ -1352,8 +1352,8 @@ function validateFunctionExecPins(
       diagnostic({
         code: pure ? "function.pure_exec_pins" : "function.missing_exec_pins",
         message: pure
-          ? `Pure function "${member.name}" needs both an exec input and an exec output, or neither`
-          : `Function "${member.name}" needs an exec input and an exec output; only a Pure function can leave them out`,
+          ? `Pure function "${member.name}" has an exec pin on only one of its Input and Output nodes. Add the other exec pin, or remove this one.`
+          : `Function "${member.name}" needs an exec input and an exec output; only a Pure function can leave them out. Add the missing exec pin, or turn on Pure.`,
         assetGuid: ctx.assetGuid,
         graphId: graph?.id ?? member.id,
         ...(endpoint ? { nodeId: endpoint.id } : {}),
@@ -1415,7 +1415,7 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: unboundCode,
-        message: `${label} type is not selected`,
+        message: `No ${label} is chosen here. Choose one in the Inspector.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId,
@@ -1428,7 +1428,7 @@ function reportTypeGuid(
     out.push(
       diagnostic({
         code: "ref.unknown_guid",
-        message: `Unknown ${label.toLowerCase()} "${guid}"`,
+        message: `The ${label} used here is no longer in this project. Choose another ${label}, or delete what uses it.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId,
@@ -1461,7 +1461,7 @@ function validateMemberTypes(
       out.push(
         diagnostic({
           code: "member.unknown_type",
-          message: `"${member.name}" uses unknown type "${typeId}"`,
+          message: `"${member.name}" has a type this editor does not know. Choose another type for it.`,
           assetGuid: ctx.assetGuid,
           graphId,
         }),
@@ -1580,6 +1580,11 @@ function validateFlowSwitchCases(
 }
 
 /** Struct and Enum guids to their names, for type display names. */
+/** A Class as messages name it: its display name, else its id without the `engine:` prefix. */
+function classDisplayLabel(ctx: TypeContext, classId: string): string {
+  return ctx.classDisplayName?.(classId) ?? classId.replace(/^engine:/, "");
+}
+
 function typeNames(ctx: TypeContext): Record<string, string> {
   const names: Record<string, string> = {};
   for (const [guid, entry] of Object.entries(ctx.enums ?? {})) names[guid] = entry.name;
@@ -1850,7 +1855,7 @@ function validateExtensionNodes(graph: LogicGraph, ctx: TypeContext, registry: V
     .filter((node) => node.typeId.startsWith(EXTENSION_NODE_TYPE_PREFIX) && !registry.get(node.typeId))
     .map((node) => diagnostic({
       code: "node.missing_extension",
-      message: `This node comes from an extension that is disabled, Editor Only or missing (${node.typeId.slice(EXTENSION_NODE_TYPE_PREFIX.length)}). Enable it or remove the node.`,
+      message: `${stringProp(node.properties, "title") ?? "This node"} comes from an extension that is turned off, Editor Only or no longer in the project. Turn the extension on, or delete the node.`,
       assetGuid: ctx.assetGuid,
       graphId: graph.id,
       nodeId: node.id,

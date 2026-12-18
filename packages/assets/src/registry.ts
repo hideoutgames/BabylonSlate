@@ -28,7 +28,7 @@ import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
 import { copyFolder, duplicateAssetUnlocked, remapFolderCopyReferences } from "./registry-copy";
 import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked } from "./registry-folders";
-import { moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
+import { MISSING_ASSET, moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
 import { combinedCodeMtime, companionPathFor, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
   alignCreatedTextures,
@@ -771,7 +771,7 @@ export class AssetRegistry {
   /** The path `renameAsset(guid, newName, options)` would move the asset to now; throws what it would refuse. */
   renamedAssetPath(guid: string, newName: string, options: { classIdTaken?: (classId: string) => boolean } = {}): string {
     const asset = this.byGuid.get(guid);
-    if (!asset) throw new Error(`Unknown asset ${guid}`);
+    if (!asset) throw new Error(MISSING_ASSET);
     return renameTarget(this.host, asset, newName, options.classIdTaken).path;
   }
 
