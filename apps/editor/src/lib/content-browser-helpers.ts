@@ -10,7 +10,11 @@ import {
   isDefaultActorClassId,
   CLASS_ASSET_TYPES,
   CODE_ASSET_TYPE,
+  FALLBACK_FOLDER_NAME,
+  foldNameCase,
   isExtensionAssetType,
+  safeFolderName,
+  uniqueAssetFileStem,
   isSceneWorkspaceKind,
   type SerializedScene,
   type ViewportMode,
@@ -616,7 +620,7 @@ export function isNewAssetNameTaken(
   type: CreatableAssetType | (string & {}),
   name: string,
 ): boolean {
-  const wanted = name.trim().toLowerCase();
+  const wanted = foldNameCase(name.trim());
   if (!wanted) return false;
   return shownInFolder(assets, folderPath, newAssetFileSuffix(type), wanted);
 }
@@ -633,41 +637,41 @@ function shownInFolder(
     if (asset.path === exceptPath || !asset.path.startsWith(prefix)) continue;
     const file = asset.path.slice(prefix.length);
     if (file.includes("/") || assetFileSuffix(file) !== suffix) continue;
-    if (asset.header.name.trim().toLowerCase() === wanted) return true;
-  }
-  return false;
-}
-
-export function isFolderNameTaken(
-  folderPaths: Iterable<string>,
-  parentPath: string,
-  name: string,
-): boolean {
-  const trimmed = name.trim();
-  if (!trimmed) return false;
-  const path = joinAssetFolderPath(parentPath, trimmed);
-  for (const existing of folderPaths) {
-    if (existing === path) return true;
+    if (foldNameCase(asset.header.name.trim()) === wanted) return true;
   }
   return false;
 }
 
 /**
- * `name`, or the first of `name_1`, `name_2`, … no folder in `parentPath`
- * has, ignoring case: iOS and macOS folders are case-insensitive, and a new
- * folder must not land in an existing one.
+ * Whether the folder `name` becomes (`safeFolderName`) is another folder's in `parentPath`, letter case
+ * ignored. `exceptPath` is the folder a rename names again.
+ */
+export function isFolderNameTaken(
+  folderPaths: Iterable<string>,
+  parentPath: string,
+  name: string,
+  exceptPath?: string,
+): boolean {
+  if (!name.trim()) return false;
+  const path = foldNameCase(joinAssetFolderPath(parentPath, safeFolderName(name)));
+  for (const existing of folderPaths) {
+    if (existing !== exceptPath && foldNameCase(existing) === path) return true;
+  }
+  return false;
+}
+
+/**
+ * The folder name `name` becomes by the file-name rule (`safeFolderName`), numbered `_2`, `_3`, … until
+ * no folder in `parentPath` has it, ignoring case: iOS, macOS and Windows folders are case-insensitive,
+ * and a new folder must not land in an existing one.
  */
 export function freeFolderName(
   folderPaths: Iterable<string>,
   parentPath: string,
   name: string,
 ): string {
-  const taken = new Set(Array.from(folderPaths, (path) => path.toLowerCase()));
-  let candidate = name;
-  for (let index = 1; taken.has(joinAssetFolderPath(parentPath, candidate).toLowerCase()); index += 1) {
-    candidate = `${name}_${index}`;
-  }
-  return candidate;
+  const taken = new Set(Array.from(folderPaths, (path) => foldNameCase(path)));
+  return uniqueAssetFileStem(name, (candidate) => taken.has(foldNameCase(joinAssetFolderPath(parentPath, candidate))), { fallback: FALLBACK_FOLDER_NAME });
 }
 
 /** Names shown in Delete (N) confirm — selected folders and assets, not flattened contents. */
@@ -731,7 +735,7 @@ export function isRenameNameTaken(
 ): boolean {
   if (contentEntryNameError(newName)) return false;
   const folder = currentPath.includes("/") ? currentPath.slice(0, currentPath.lastIndexOf("/")) : "";
-  return shownInFolder(assets, folder, assetFileSuffix(currentPath.slice(folder.length + 1)), newName.trim().toLowerCase(), currentPath);
+  return shownInFolder(assets, folder, assetFileSuffix(currentPath.slice(folder.length + 1)), foldNameCase(newName.trim()), currentPath);
 }
 
 /**

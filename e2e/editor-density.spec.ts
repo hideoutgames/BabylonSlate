@@ -270,8 +270,8 @@ test.describe("Editor density and IA", () => {
     "Delete confirm lists selected folder path and asset name",
     async ({ page }) => {
       await openTestProject(page);
-      await createContentBrowserFolder(page, "qa-folder");
-      const folderTile = page.getByTestId("content-folder-assets/qa-folder");
+      await createContentBrowserFolder(page, "qa_folder");
+      const folderTile = page.getByTestId("content-folder-assets/qa_folder");
       const sceneTile = page.locator(
         '[data-asset-path="assets/main.scene.hasset"]',
       );
@@ -294,7 +294,7 @@ test.describe("Editor density and IA", () => {
       const rows = list.locator("li");
       await expect(rows).toHaveCount(2);
       await expect(rows.nth(0)).toHaveText(
-        /^qa-folder\s*assets\/qa-folder\s*0 Assets$/,
+        /^qa_folder\s*assets\/qa_folder\s*0 Assets$/,
       );
       await expect(rows.nth(1)).toHaveText(
         /^Main\s*assets\/main\.scene\.hasset$/,

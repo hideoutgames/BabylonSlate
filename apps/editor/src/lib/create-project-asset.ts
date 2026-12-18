@@ -6,7 +6,7 @@ import {
   type AssetRegistry,
   type IndexedAsset,
 } from "@haptic/assets";
-import { isClassAssetType, nextAssetCopyName } from "@haptic/core";
+import { classIdForAssetPath, foldNameCase, isClassAssetType, nextAssetCopyName } from "@haptic/core";
 import type { DataDefinitionAsset, DataTreeAsset, SerializedGraph, ViewportMode } from "@haptic/core";
 import { validateDataDefinition, validateDataTree, type TypeSchemas } from "@haptic/scripting";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
@@ -112,7 +112,7 @@ export async function createProjectAsset(options: {
   const result = buildNewAssetResult({
     type,
     name,
-    fileStem: assetFileStemOf(relativePath),
+    classId: isClassAssetType(type) ? classIdForAssetPath(relativePath) : undefined,
     guid: newAssetGuid(),
     parentClass,
     parentOf: options.classParentOf,
@@ -163,12 +163,6 @@ function newAssetRelativePath(
   return registry.newAssetPath
     ? registry.newAssetPath(rootId, folderRelative, name, suffix, { classAsset: isClassAssetType(type), classIdTaken: isEngineClassId })
     : joinAssetFolderPath(folderRelative, newAssetFileName(type, name));
-}
-
-/** A path's file stem without its type suffix (`Levels/Hero_2.class.hasset` → `Hero_2`). */
-function assetFileStemOf(path: string): string {
-  const file = path.slice(path.lastIndexOf("/") + 1);
-  return file.replace(/\.[a-z0-9]+\.hasset$/i, "").replace(/\.hasset$/i, "");
 }
 
 /** New Asset's write for an extension asset type: `<Name>.hasset` holding every field's default, unsaved with `pending`. */
@@ -234,9 +228,9 @@ export function uniqueNewAssetName(options: {
   for (const asset of options.assets) {
     if (!asset.path.startsWith(prefix) || asset.path.slice(prefix.length).includes("/")) continue;
     if (assetFileSuffix(asset.path.slice(prefix.length)) !== suffix) continue;
-    shown.add(asset.header.name.trim().toLowerCase());
+    shown.add(foldNameCase(asset.header.name.trim()));
   }
-  return nextAssetCopyName(requested, (candidate) => shown.has(candidate.toLowerCase()));
+  return nextAssetCopyName(requested, (candidate) => shown.has(foldNameCase(candidate)));
 }
 
 /**

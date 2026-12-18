@@ -944,7 +944,7 @@ describe("ContentBrowserWorkspace grid window", () => {
 
     fireEvent.click(screen.getByTestId("content-browser-new-asset"));
     fireEvent.click(screen.getByTestId("search-item-folder"));
-    await waitFor(() => expect(createFolder).toHaveBeenCalledWith("project", "NewFolder_1"));
+    await waitFor(() => expect(createFolder).toHaveBeenCalledWith("project", "NewFolder_2"));
     expect(screen.queryByTestId("content-browser-new-asset-dialog")).toBeNull();
     expect(screen.queryByTestId("content-browser-name-dialog")).toBeNull();
 
@@ -985,6 +985,24 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     // Accepted inline: no dialog reopens with a reason.
     expect(screen.queryByTestId("content-browser-name-input")).toBeNull();
+  });
+
+  it("shows a folder name the file-name rule changes before renaming, and renames to that name", async () => {
+    installRegistry([], ["Characters"]);
+    const moveFolder = vi.fn().mockResolvedValue(undefined);
+    docs.assetRegistry = { ...(docs.assetRegistry as object), moveFolder };
+    render(<ContentBrowserWorkspace />);
+    fireEvent.contextMenu(screen.getByTestId("content-folder-assets/Characters"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const field = screen.getByTestId("content-folder-rename-assets/Characters");
+    fireEvent.change(field, { target: { value: "Old Props" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    // Not renamed silently: the dialog opens with the name the folder gets.
+    expect(moveFolder).not.toHaveBeenCalled();
+    expect(screen.getByTestId("content-browser-name-adjusted").textContent).toBe("The folder is named Old_Props.");
+    expect(screen.getByTestId("content-browser-name-confirm").hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByTestId("content-browser-name-confirm"));
+    await waitFor(() => expect(moveFolder).toHaveBeenCalledWith("project", "Characters", "", "Old_Props"));
   });
 
   describe("a new asset the Filter or search would hide", () => {
@@ -1224,8 +1242,8 @@ describe("ContentBrowserWorkspace grid window", () => {
     render(<ContentBrowserWorkspace />);
     const files = [
       zipFile("Props.zip", {
-        "Chair/chair.png": new Uint8Array([1]),
-        "Chair/notes.txt": new Uint8Array([2]),
+        "Old Chair/chair.png": new Uint8Array([1]),
+        "Old Chair/notes.txt": new Uint8Array([2]),
         "__MACOSX/Chair/._chair.png": new Uint8Array([3]),
         "lamp.png": new Uint8Array([4]),
       }),
@@ -1235,14 +1253,15 @@ describe("ContentBrowserWorkspace grid window", () => {
 
     expect(await screen.findByText("Import Partially Completed")).toBeTruthy();
     // A folder named props already exists, in another case; Tiles.zip's own Tiles folder is dropped.
-    expect(createFolder.mock.calls).toEqual([["project", "Props_1"], ["project", "Tiles"]]);
+    // Folders follow the file-name rule: `Props_2`, and `Old Chair` inside the ZIP is `Old_Chair`.
+    expect(createFolder.mock.calls).toEqual([["project", "Props_2"], ["project", "Tiles"]]);
     expect(importFile.mock.calls.map(([root, folder, name]) => [root, folder, name])).toEqual([
-      ["project", "Props_1/Chair", "chair.png"],
-      ["project", "Props_1", "lamp.png"],
+      ["project", "Props_2/Old_Chair", "chair.png"],
+      ["project", "Props_2", "lamp.png"],
       ["project", "Tiles", "grass.png"],
     ]);
     expect(screen.getByTestId("import-result-summary").textContent).toMatch(/3 files imported/);
-    expect(screen.getByText(/Props\.zip: Skipped 1 file .*: Chair\/notes\.txt\./)).toBeTruthy();
+    expect(screen.getByText(/Props\.zip: Skipped 1 file .*: Old Chair\/notes\.txt\./)).toBeTruthy();
     expect(screen.getByText(/Props\.zip: Skipped 1 macOS .*: __MACOSX\/Chair\/\._chair\.png\./)).toBeTruthy();
     expect(deleteFolder).not.toHaveBeenCalled();
   });
@@ -2745,8 +2764,8 @@ describe("ContentBrowserWorkspace creating assets", () => {
 
     fireEvent.contextMenu(screen.getByTestId("content-browser-folder-tree"));
     fireEvent.click(screen.getByTestId("context-menu-item-new-folder"));
-    expect(await screen.findByTestId("tree-rename-assets/NewFolder_1")).toBeTruthy();
-    expect(registry.folderTree("project").children.map((folder) => folder.path).sort()).toEqual(["assets/NewFolder", "assets/NewFolder_1"]);
+    expect(await screen.findByTestId("tree-rename-assets/NewFolder_2")).toBeTruthy();
+    expect(registry.folderTree("project").children.map((folder) => folder.path).sort()).toEqual(["assets/NewFolder", "assets/NewFolder_2"]);
     expect(screen.queryByTestId("content-browser-name-dialog")).toBeNull();
   });
 
@@ -2785,7 +2804,7 @@ describe("ContentBrowserWorkspace creating assets", () => {
       fireEvent.contextMenu(screen.getByTestId("content-browser-folder-tree"));
       touchTap(screen.getByTestId("context-menu-item-new-folder"));
       expect(document.activeElement).toBe(proxy());
-      const treeField = await screen.findByTestId("tree-rename-assets/NewFolder_1");
+      const treeField = await screen.findByTestId("tree-rename-assets/NewFolder_2");
       expect(document.activeElement).toBe(treeField);
       expect(proxy()).toBeNull();
     } finally {

@@ -1,4 +1,4 @@
-import { safeAssetFileStem } from "./asset-file-name";
+import { classIdForFileStem } from "./asset-file-name";
 import { ASSET_DOCUMENT_KINDS, assetTypeForDocumentKind, isExtensionPlaceholderAssetType, type AssetType } from "./document";
 
 /**
@@ -36,14 +36,14 @@ export const ASSET_TYPES: readonly AssetType[] = [
 ];
 
 /**
- * Class id of a Class or Code asset: its file stem through the asset file-name rule
- * (`safeAssetFileStem`), so a file the editor named has its stem as class id and an older or
- * hand-made file name (`My Hero`, `Café`) maps the same way (`My_Hero`, `Cafe`).
+ * Class id of a Class or Code asset: from its file stem by `classIdForFileStem`, so a file the editor named
+ * with ASCII letters has its stem as class id (`Hero_Ship`), one with other letters an ASCII id
+ * (`名前` → `Class_ae08bf`), and an older or hand-made name maps the same way (`My Hero` → `My_Hero`).
  */
 export function classIdForAssetPath(path: string): string {
   const file = path.split("/").pop() ?? path;
   const stem = file
     .replace(/\.(?:class|code)\.hasset$/, "")
     .replace(/\.hasset$/, "");
-  return safeAssetFileStem(stem);
+  return classIdForFileStem(stem);
 }

@@ -268,17 +268,20 @@ describe("createProjectAsset", () => {
     };
     const rows: Array<[string, ...string[]]> = [];
     for (const typed of [
-      "Hero Ship", "Café", "Москва", "日本", "名前", "Hero 🤖", "CON", " ..hidden ", "x".repeat(300), "dup", "Dup", "",
+      "Hero Ship", "Café", "Москва", "日本", "名前", "Hero 🤖", "🤖", "★", "CON", " ..hidden ", "x".repeat(300), "dup", "Dup", "",
     ]) rows.push([typed, ...(await create(typed))]);
     expect(rows).toEqual([
       ["Hero Ship", "assets/Names/Hero_Ship.hasset", "Hero Ship"],
       // `Cafe` is another asset's file: the transliterated stem is numbered.
       ["Café", "assets/Names/Cafe_2.hasset", "Café"],
       ["Москва", "assets/Names/Moskva.hasset", "Москва"],
-      // Nothing to transliterate: a usable stem, unique for the second name.
-      ["日本", "assets/Names/Asset.hasset", "日本"],
-      ["名前", "assets/Names/Asset_2.hasset", "名前"],
+      // Letters the table cannot transliterate stay in the file name.
+      ["日本", "assets/Names/日本.hasset", "日本"],
+      ["名前", "assets/Names/名前.hasset", "名前"],
       ["Hero 🤖", "assets/Names/Hero.hasset", "Hero 🤖"],
+      // Nothing left: a usable stem, unique for the second such name.
+      ["🤖", "assets/Names/Asset.hasset", "🤖"],
+      ["★", "assets/Names/Asset_2.hasset", "★"],
       ["CON", "assets/Names/CON_.hasset", "CON"],
       // Leading dots and outer spaces never reach the file (a trailing period is refused, as for folders).
       [" ..hidden ", "assets/Names/hidden.hasset", "..hidden"],
@@ -288,6 +291,16 @@ describe("createProjectAsset", () => {
       ["Dup", 'An asset named "Dup" already exists in this folder.'],
       ["", "Enter a name."],
     ]);
+  });
+
+  it("keeps a Japanese Class's file name and gives it an ASCII class id; a Code asset declares that id", async () => {
+    const registry = await registryWith([]);
+    const hero = await createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "勇者" });
+    expect([hero.path, hero.header.name, classIdFromClassAsset(hero)]).toEqual(["assets/勇者.class.hasset", "勇者", "Class_95b257"]);
+    const door = await createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Code", name: "勇者 Door", parentClass: "Actor" });
+    expect([door.path, classIdFromClassAsset(door)]).toEqual(["assets/勇者_Door.code.hasset", "Door_4a3e6b"]);
+    const read = await readCodeAsset(registry.storageFor("project"), door.path);
+    expect(read.source).toMatch(/^export default class Door_4a3e6b extends Actor \{/);
   });
 
   it("derives a spaced Class's class id from its safe file stem", async () => {

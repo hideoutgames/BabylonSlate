@@ -107,7 +107,7 @@ A `-`, `.` or space works in place of `_`, and case does not matter, so `Rock_al
 
 ## New folders
 
-**New Folder** creates a folder named `NewFolder` (`NewFolder_1`, `_2`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
+**New Folder** creates a folder named `NewFolder` (`NewFolder_2`, `_3`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
 
 Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the folder tree, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
 
@@ -120,13 +120,15 @@ An asset has two names: the name you type, which the editor shows everywhere (it
 | `Player Sprite` | `Player_Sprite` |
 | `Café`, `Straße` | `Cafe`, `Strasse` |
 | `Москва` | `Moskva` |
+| `日本 Level`, `名前` | `日本_Level`, `名前` |
 | `Hero 🤖` | `Hero` |
-| `名前` | `Asset` |
+| `🤖` | `Asset` |
 | `CON` | `CON_` |
 
-- Accented letters, and Greek and Cyrillic letters, become plain letters; anything else other than a letter, digit or `_` becomes `_`, and is dropped at the start and end.
-- A name with nothing left, such as Japanese or emoji only, gets the file name `Asset`.
-- File names are at most 64 characters, however long the name.
+- Accented letters, and Greek and Cyrillic letters, become plain letters. Letters of other writing systems, such as Japanese, Chinese, Korean, Arabic, Hebrew, Thai or Hindi, stay as you type them.
+- Emoji, symbols, punctuation and spaces become `_`, and are dropped at the start and end.
+- A name with nothing left, such as emoji only, gets the file name `Asset`.
+- File names are at most 64 characters, and short enough in bytes for every disk, however long the name.
 - When another file in the folder already has that file name, in any letter case, `_2`, `_3`, … is added: `Cafe` and `Café` in one folder are `Cafe` and `Cafe_2`.
 - **Rename** changes both names; the file follows the new name.
 
@@ -137,11 +139,11 @@ An asset has two names: the name you type, which the editor shows everywhere (it
 - a name that contains `/`, `\`, `:`, `*`, `?`, `"`, `<`, `>` or `|`
 - a name another asset of the same type in the folder already shows, in any letter case, such as `hero` beside `Hero`
 
-Assets of different types may share a name, such as a Material and a Float Curve both named `Rock`. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
+Assets of different types may share a name, such as a Material and a Float Curve both named `Rock`. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. Class names in scripts use only plain letters, digits and `_`: a Class whose file name keeps other letters gets a class name from its plain part, or `Class`, and a short code, such as `Level_c477a4` for `日本 Level`. A new Code asset's code declares that class name. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
 
 A file named some other way, such as one added outside the editor, keeps its file name until you rename it.
 
-Folders keep their names as you type them, but a folder whose name differs from another in the same folder only by letter case is refused.
+Folders are named by the same rule, and have no other name: **New Folder**, **Rename**, **Duplicate**, **Copy to Folder…** and imported ZIP folders all use it, so `Old Props` becomes the folder `Old_Props`. When the rule changes what you typed, **Rename Folder** opens and shows the name the folder gets (**The folder is named Old_Props.**) before you confirm. A folder whose name differs from another in the same folder only by letter case is refused. A folder named some other way keeps its name until you rename it.
 
 ## Rename
 

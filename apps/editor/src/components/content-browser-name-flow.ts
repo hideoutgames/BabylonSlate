@@ -11,6 +11,7 @@ import {
   type AssetRegistry,
   type IndexedAsset,
 } from "@haptic/assets";
+import { safeFolderName } from "@haptic/core";
 import { primeSoftKeyboard } from "@haptic/editor-kit";
 import type { useDocumentActions, useSourceControl } from "../context/document-context";
 import { applyLockTransfers } from "../lib/source-control-file-ops";
@@ -18,7 +19,6 @@ import {
   freeFolderName,
   isFolderNameTaken,
   isRenameNameTaken,
-  joinAssetFolderPath,
   parentFolderPath,
   remapPathAfterFolderMove,
   type ContentBrowserTreeRow,
@@ -126,12 +126,18 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
       return isRenameNameTaken(allAssets, asset.path, entry.value) ? "That name is already used in this folder." : null;
     }
     const parent = parentFolderPath(entry.path);
-    const next = joinAssetFolderPath(parent, entry.value.trim());
-    return next !== entry.path && isFolderNameTaken(existingFolderPaths, parent, entry.value)
+    return isFolderNameTaken(existingFolderPaths, parent, entry.value, entry.path)
       ? "That name is already used in this folder."
       : null;
   };
+  /** A folder takes the name the file-name rule gives (`safeFolderName`); when that differs from the text, it is shown before the rename. */
+  const nameEntryNote = (entry: NameEntry): string | null => {
+    if (entry.kind !== "rename-folder" || !entry.value.trim()) return null;
+    const safe = safeFolderName(entry.value);
+    return safe !== entry.value.trim() ? `The folder is named ${safe}.` : null;
+  };
   const nameDialogError = nameDialog ? nameEntryError(nameDialog) : null;
+  const nameDialogNote = nameDialog && !nameDialogError ? nameEntryNote(nameDialog) : null;
 
   const submitNameEntry = useCallback(async (nameDialog: NameEntry) => {
     if (!assetRegistry || busy) return;
@@ -144,8 +150,8 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
         if (from.readOnly) return;
         const destPath = parentFolderPath(fromPath, from.pathPrefix);
         const dest = contentBrowserFolderOps(destPath, browserRoots);
-        const newName = nameDialog.value.trim();
-        if (!newName) return;
+        if (!nameDialog.value.trim()) return;
+        const newName = safeFolderName(nameDialog.value);
         const nextFolder = `${destPath}/${newName}`;
         const contained = allAssets.filter(
           (asset) =>
@@ -275,15 +281,18 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
     const [next, ...rest] = waitingRenames;
     setWaitingRenames(rest);
     // Checked again: the operation it waited for may have taken the name.
-    if (nameEntryError(next!)) setNameDialog(next!);
+    if (nameEntryError(next!) || nameEntryNote(next!)) setNameDialog(next!);
     else void submitNameEntry(next!);
     // nameEntryError reads the same registry state submitNameEntry does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, waitingRenames, submitNameEntry]);
 
-  /** Inline renames commit directly; an invalid name reopens in the dialog with its error. */
+  /**
+   * Inline renames commit directly; an invalid name reopens in the dialog with its error, and a folder
+   * name the file-name rule changes reopens there with the name it gets, never changing silently.
+   */
   const commitInlineRename = (entry: NameEntry) => {
-    if (nameEntryError(entry)) setNameDialog(entry);
+    if (nameEntryError(entry) || nameEntryNote(entry)) setNameDialog(entry);
     else if (busy) setWaitingRenames((waiting) => [...waiting, entry]);
     else void submitNameEntry(entry);
   };
@@ -334,6 +343,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
     nameDialog,
     setNameDialog,
     nameDialogError,
+    nameDialogNote,
     operationError,
     busy,
     confirmNameDialog,

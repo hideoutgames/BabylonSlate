@@ -75,7 +75,7 @@ export function newAssetFileSuffix(type: CreatableAssetType | (string & {})): st
 
 /**
  * The file name the asset file-name rule gives a new asset named `name` before any collision number:
- * its safe ASCII stem (`safeAssetFileStem`: `Player Ship` → `Player_Ship`, `Café` → `Cafe`) and the
+ * its safe stem (`safeAssetFileStem`: `Player Ship` → `Player_Ship`, `Café` → `Cafe`, `日本` kept) and the
  * type's suffix, or "" for a blank name. The name itself is the asset's display name, kept in its
  * header; a collision adds `_2`, `_3` (`AssetRegistry.newAssetPath`). `type` may also be an extension
  * asset type, written with the plain `.hasset` suffix.
@@ -85,7 +85,8 @@ export function newAssetFileName(
   name: string,
 ): string {
   if (!name.trim()) return "";
-  return `${safeAssetFileStem(name)}${newAssetFileSuffix(type)}`;
+  const suffix = newAssetFileSuffix(type);
+  return `${safeAssetFileStem(name, { suffix })}${suffix}`;
 }
 
 /**

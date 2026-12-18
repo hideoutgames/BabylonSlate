@@ -58,7 +58,7 @@ A project moves between the web, desktop and mobile apps, so every app accepts t
 - A backslash (`\`) can't be part of a name.
 - Folders list their contents in the same order everywhere.
 - Two names that differ only by case, such as `Hero` and `hero`, are one file on macOS and Windows. A template or ZIP that holds such a pair is refused, naming both, and nothing is written; rename one of them and try again. In the editor, a new or renamed folder that differs from another only by case is refused, and an asset's file never takes such a name.
-- Assets you create, rename, duplicate or import get a plain file name made from the name you type, which is kept separately and shown in the editor: `Player Sprite` is the file `Player_Sprite`, `Café` is `Cafe`. See [Asset names](../editor/content-browser.md#asset-names).
+- Assets you create, rename, duplicate or import get a safe file name made from the name you type, which is kept separately and shown in the editor: `Player Sprite` is the file `Player_Sprite`, `Café` is `Cafe`, `日本 Level` is `日本_Level`. Folders are named the same way. See [Asset names](../editor/content-browser.md#asset-names).
 
 ## Reconnect a folder
 

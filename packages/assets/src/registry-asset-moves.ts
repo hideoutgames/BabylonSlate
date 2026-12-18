@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, isClassAssetType, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_TYPE, foldNameCase, isClassAssetType, SourceRevisionChangedError, type PendingWrites } from "@haptic/core";
 import { stampDocumentChunkName } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
@@ -21,7 +21,7 @@ export async function moveAssetUnlocked(host: RegistryHost, guid: string, rootId
   return host.withReservedPath(newPath, `Target path already exists: ${newPath}`, async () => {
     const bytes = await storage.readBinary(asset.path);
     const pending = host.pendingOf(root);
-    if (newPath.toLowerCase() !== asset.path.toLowerCase()) {
+    if (foldNameCase(newPath) !== foldNameCase(asset.path)) {
       await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
     }
     // The companion (a Code asset's `.ts`) moves first, so the moved asset finds its source.
@@ -165,7 +165,7 @@ async function rewriteRenamedAsset(host: RegistryHost, asset: IndexedAsset, safe
     const root = host.roots.get(asset.rootId);
     const pending = root ? host.pendingOf(root) : null;
     // A rename moves a Code asset's `.ts` with it; the source text (its class name) is left as written.
-    if (newPath.toLowerCase() !== asset.path.toLowerCase()) {
+    if (foldNameCase(newPath) !== foldNameCase(asset.path)) {
       await assertCompanionFree(storage, newPath, (path) => `Target path already exists: ${path}`);
     }
     await moveCompanion(host, { storage, pending, assetPath: asset.path }, { storage, pending, assetPath: newPath }, companion);

@@ -97,8 +97,8 @@ export function buildNewAssetResult(options: {
   parentOf?: (id: string) => string | null | undefined;
   /** The class name a Code parent's source declares, which a new Code child's `extends` names. */
   codeClassNameOf?: (classId: string) => string | undefined;
-  /** The file stem the asset is written with (a Class's or Code asset's class id); without it, `newAssetFileName`'s. */
-  fileStem?: string;
+  /** A Class's or Code asset's class id, from the path it is written at (`classIdForAssetPath`); without it, `newAssetFileName`'s. */
+  classId?: string;
   parentGraphs?: Record<string, import("@haptic/core").SerializedGraph>;
   /** New Material domain; pickers pass `particle` / `postProcess` / `landscape`. */
   materialDomain?: MaterialDomain;
@@ -192,7 +192,7 @@ export function buildNewAssetResult(options: {
   if (type === "Class") {
     // The class id is the file stem; an engine id would be swallowed by the
     // locked engine class of that name at runtime.
-    const classId = options.fileStem ?? classIdForGraphPath(newAssetFileName(type, name));
+    const classId = options.classId ?? classIdForGraphPath(newAssetFileName(type, name));
     if (isLockedEngineClassId(classId)) {
       throw new Error(`"${classId}" is an engine class name. Choose another Class name.`);
     }
@@ -252,9 +252,9 @@ export function buildNewAssetResult(options: {
   }
 
   if (type === "Code") {
-    // The class id is the file stem; the source declares it as its class, made an identifier when the stem
-    // is not one (`2D_Door` → `_2D_Door`).
-    const classId = options.fileStem ?? classIdForGraphPath(newAssetFileName(type, name));
+    // The source declares the class id (ASCII by `classIdForAssetPath`), made an identifier when it starts
+    // with a digit (`2D_Door` → `_2D_Door`).
+    const classId = options.classId ?? classIdForGraphPath(newAssetFileName(type, name));
     if (isLockedEngineClassId(classId) || engineParentOf(classId) !== undefined) {
       throw new Error(`"${classId}" is an engine class name. Choose another name.`);
     }

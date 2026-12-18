@@ -1,5 +1,5 @@
 import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
-import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, SourceRevisionChangedError, uniqueAssetFileStem } from "@haptic/core";
+import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
@@ -248,7 +248,7 @@ export class AssetRegistry {
   }
 
   private isPathReserved(path: string): boolean {
-    return this.pathReservations.has(path.toLowerCase()) || this.isPathTakenIgnoringCase(path);
+    return this.pathReservations.has(foldNameCase(path)) || this.isPathTakenIgnoringCase(path);
   }
 
   /**
@@ -257,8 +257,8 @@ export class AssetRegistry {
    * a rename moves) does not count.
    */
   private isPathTakenIgnoringCase(path: string, own?: string): boolean {
-    const key = path.toLowerCase();
-    const holds = (other: string) => other !== own && other.toLowerCase() === key;
+    const key = foldNameCase(path);
+    const holds = (other: string) => other !== own && foldNameCase(other) === key;
     for (const other of this.byPath.keys()) if (holds(other)) return true;
     for (const other of this.knownFolders) if (holds(other)) return true;
     for (const other of this.sourceFiles) if (holds(other)) return true;
@@ -272,7 +272,7 @@ export class AssetRegistry {
    * rename moves). Call it before the operation's first await on that path.
    */
   private reservePath(path: string, conflict: string, own?: string): () => void {
-    const key = path.toLowerCase();
+    const key = foldNameCase(path);
     if (this.pathReservations.has(key) || (this.byPath.has(path) && path !== own) || this.isPathTakenIgnoringCase(path, own)) throw new Error(conflict);
     this.pathReservations.add(key);
     let held = true;
@@ -1120,19 +1120,22 @@ export class AssetRegistry {
     const { except } = options;
     const exceptSource = except ? companionPathFor(except) ?? undefined : undefined;
     const taken = (path: string, own?: string) =>
-      (this.pathReservations.has(path.toLowerCase()) && path.toLowerCase() !== own?.toLowerCase()) || this.isPathTakenIgnoringCase(path, own);
+      (this.pathReservations.has(foldNameCase(path)) && foldNameCase(path) !== (own === undefined ? undefined : foldNameCase(own))) || this.isPathTakenIgnoringCase(path, own);
     const classIds = options.classAsset
       ? new Set([...this.byGuid.values()]
         .filter((asset) => !asset.placeholder && asset.path !== except && isClassAssetType(asset.header.type))
-        .map((asset) => classIdForAssetPath(asset.path).toLowerCase()))
+        .map((asset) => foldNameCase(classIdForAssetPath(asset.path))))
       : null;
     const stem = uniqueAssetFileStem(name, (candidate) => {
       const path = joinRootPath(root, joinRelative(folderRelative, `${candidate}${suffix}`));
       if (taken(path, except)) return true;
       const source = companionPathFor(path);
       if (source && taken(source, exceptSource)) return true;
-      return !!classIds && (classIds.has(candidate.toLowerCase()) || options.classIdTaken?.(candidate) === true);
-    });
+      if (!classIds) return false;
+      // A Class's class id comes from its stem (`classIdForAssetPath`): ASCII stems are their own id.
+      const classId = classIdForAssetPath(path);
+      return classIds.has(foldNameCase(classId)) || options.classIdTaken?.(classId) === true;
+    }, { suffix });
     return joinRelative(folderRelative, `${stem}${suffix}`);
   }
 
@@ -1143,11 +1146,11 @@ export class AssetRegistry {
   isAssetNameTaken(rootId: string, folderRelative: string, name: string, suffix: string, exceptGuid?: string): boolean {
     const root = this.getRootOrThrow(rootId);
     const folder = joinRootPath(root, folderRelative);
-    const wanted = name.trim().toLowerCase();
+    const wanted = foldNameCase(name.trim());
     for (const asset of this.byGuid.values()) {
       if (asset.placeholder || asset.header.guid === exceptGuid || parentPath(asset.path) !== folder) continue;
       if (assetFileSuffix(asset.path.slice(folder.length + 1)) !== suffix) continue;
-      if (asset.header.name.trim().toLowerCase() === wanted) return true;
+      if (foldNameCase(asset.header.name.trim()) === wanted) return true;
     }
     return false;
   }

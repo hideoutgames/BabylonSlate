@@ -1,3 +1,5 @@
+import { fnv1a } from "./fnv1a";
+
 /**
  * The one rule for the file name of an asset the editor names (New Asset, Rename, Duplicate, Copy,
  * Import, picker Create New, templates and scaffolds). The name a person types is the asset's display
@@ -5,11 +7,20 @@
  * or Code asset's class id.
  */
 
-/** Longest file stem the editor writes, in characters (all ASCII): far below a disk's 255-byte name limit with any suffix. */
+/** Longest file stem the editor writes, in characters, before the byte limit below. */
 export const MAX_ASSET_FILE_STEM_LENGTH = 64;
 
-/** Stem for a name with nothing left to keep (`名前`, `!!!`, empty). */
+/** The longest file or folder name every host's disk keeps (APFS, NTFS, ext4: 255), in UTF-8 bytes. */
+export const MAX_PROJECT_NAME_BYTES = 255;
+
+/** Bytes kept free for a collision number (`_1234567`). */
+const NUMBER_RESERVE_BYTES = 8;
+
+/** Stem for a name with nothing left to keep (`🤖`, `!!!`, empty). */
 export const FALLBACK_ASSET_FILE_STEM = "Asset";
+
+/** Name for a folder with nothing left to keep. */
+export const FALLBACK_FOLDER_NAME = "Folder";
 
 /** Letters Unicode decomposition does not reduce to ASCII. */
 const TRANSLITERATIONS: Readonly<Record<string, string>> = {
@@ -32,48 +43,119 @@ const TRANSLITERATIONS: Readonly<Record<string, string>> = {
 /** Names Windows reserves for devices, with or without an extension. */
 const RESERVED_STEM = /^(?:CON|PRN|AUX|NUL|COM\d|LPT\d)$/i;
 
+const utf8 = new TextEncoder();
+const byteLength = (text: string) => utf8.encode(text).byteLength;
+
+const isAscii = (character: string) => (character.codePointAt(0) ?? 0) < 0x80;
+
+/** A letter, digit or mark of a script the table does not cover: kept as typed. */
+const KEPT_LETTER = /^[\p{L}\p{N}\p{M}]$/u;
+
+/**
+ * Each character of `name` (NFC): through the table, else accent-stripped when that leaves ASCII
+ * (`é` → `e`, `ή` → `η` → `i`), else kept when it is a letter, digit or mark (`日`, `ガ`, `ि`),
+ * else a separator (emoji, symbols, punctuation, spaces, control characters).
+ */
 function transliterate(name: string): string {
   let out = "";
-  // Composed first, so the table sees `й` and `ё` whole; then decomposed accents are dropped (`é` → `e`).
   for (const character of name.normalize("NFC")) {
     const mapped = TRANSLITERATIONS[character];
     if (mapped !== undefined) {
       out += mapped;
       continue;
     }
-    // `ή` → `η` → `i`: the accentless letter goes through the table too.
-    for (const base of character.normalize("NFKD").replace(/\p{M}+/gu, "")) out += TRANSLITERATIONS[base] ?? base;
+    let base = "";
+    for (const part of character.normalize("NFKD").replace(/\p{M}+/gu, "")) base += TRANSLITERATIONS[part] ?? part;
+    if (/^[A-Za-z0-9_]*$/.test(base) && base !== "") out += base;
+    else if (/^[A-Za-z0-9_]$/.test(character) || (!isAscii(character) && KEPT_LETTER.test(character))) out += character;
+    else out += " ";
   }
   return out;
 }
 
+/** Whether a stem keeps `character`: ASCII letters, digits and `_`, and the letters, digits and marks `transliterate` kept. */
+const isStemCharacter = (character: string) => /^[A-Za-z0-9_]$/.test(character) || !isAscii(character);
+
+/** The longest prefix of `stem`, whole code points, within `maxChars` characters and `maxBytes` UTF-8 bytes. */
+function capStem(stem: string, maxChars: number, maxBytes: number): string {
+  let out = "";
+  let count = 0;
+  for (const character of stem) {
+    if (count >= maxChars || byteLength(out + character) > maxBytes) break;
+    out += character;
+    count += 1;
+  }
+  return out;
+}
+
+export interface SafeFileNameOptions {
+  /** The file's suffix (`.class.hasset`), counted against the byte limit. */
+  suffix?: string;
+  /** What a name with nothing left becomes. */
+  fallback?: string;
+}
+
+/** UTF-8 bytes a stem may use beside `suffix`, with room for a collision number. */
+function stemByteLimit(suffix = ""): number {
+  return MAX_PROJECT_NAME_BYTES - byteLength(suffix) - NUMBER_RESERVE_BYTES;
+}
+
 /**
- * The safe file stem for `name`: letters transliterated to ASCII where possible (`Café` → `Cafe`,
- * `Москва` → `Moskva`), every other run of characters outside `[A-Za-z0-9_]` one `_` (`Hero Ship` →
- * `Hero_Ship`) and dropped at either end, at most `MAX_ASSET_FILE_STEM_LENGTH` characters, a reserved
- * device name followed by `_` (`CON_`), and `Asset` when nothing is left (`名前`).
+ * The safe file stem for `name`. Latin with accents, Greek and Cyrillic are transliterated to ASCII
+ * (`Café` → `Cafe`, `Москва` → `Moskva`); letters of other scripts stay as typed, in NFC (`日本`);
+ * emoji, symbols, punctuation, spaces and control characters become one `_` per run and are dropped at
+ * either end (`日本 Level` → `日本_Level`, `Hero 🤖` → `Hero`). At most `MAX_ASSET_FILE_STEM_LENGTH`
+ * characters and as many UTF-8 bytes as fit `MAX_PROJECT_NAME_BYTES` with `suffix` and a collision
+ * number; a reserved device name gets `_` (`CON_`); nothing left gives `fallback` (`Asset`).
  */
-export function safeAssetFileStem(name: string): string {
-  const stem = transliterate(name.trim())
-    .replace(/^[^A-Za-z0-9_]+|[^A-Za-z0-9_]+$/g, "")
-    .replace(/[^A-Za-z0-9_]+/g, "_")
-    .slice(0, MAX_ASSET_FILE_STEM_LENGTH);
-  if (!stem) return FALLBACK_ASSET_FILE_STEM;
+export function safeAssetFileStem(name: string, options: SafeFileNameOptions = {}): string {
+  const characters = Array.from(transliterate(name.trim()), (character) => (isStemCharacter(character) ? character : " ")).join("");
+  const joined = characters.trim().replace(/ +/g, "_");
+  const capped = capStem(joined, MAX_ASSET_FILE_STEM_LENGTH, stemByteLimit(options.suffix));
+  // A cut that ends on a separator drops it, as at the end of any name.
+  const stem = capped.length < joined.length ? capped.replace(/_+$/, "") : capped;
+  if (!stem) return options.fallback ?? FALLBACK_ASSET_FILE_STEM;
   return RESERVED_STEM.test(stem) ? `${stem}_` : stem;
+}
+
+/** A folder's name by the same rule (folders have no separate display name); nothing left gives `Folder`. */
+export function safeFolderName(name: string): string {
+  return safeAssetFileStem(name, { fallback: FALLBACK_FOLDER_NAME });
+}
+
+/**
+ * The key two names compare by when letter case must not count (macOS, Windows and iOS disks): NFC,
+ * then lower case in every script that has case (`Ամառ` and `ամառ`, `Hero` and `hero`).
+ */
+export function foldNameCase(name: string): string {
+  return name.normalize("NFC").toLowerCase();
 }
 
 /**
  * `safeAssetFileStem(name)`, or with `_2`, `_3`, … when `taken` says a stem is used (callers compare
- * case-insensitively, since macOS, Windows and iOS disks do), still within the length limit.
+ * with `foldNameCase`, since macOS, Windows and iOS disks ignore case), still within the limits.
  */
-export function uniqueAssetFileStem(name: string, taken: (stem: string) => boolean): string {
-  const base = safeAssetFileStem(name);
+export function uniqueAssetFileStem(name: string, taken: (stem: string) => boolean, options: SafeFileNameOptions = {}): string {
+  const base = safeAssetFileStem(name, options);
   if (!taken(base)) return base;
   for (let index = 2; ; index += 1) {
-    const suffix = `_${index}`;
-    const candidate = `${base.slice(0, MAX_ASSET_FILE_STEM_LENGTH - suffix.length)}${suffix}`;
+    const number = `_${index}`;
+    const candidate = `${capStem(base, MAX_ASSET_FILE_STEM_LENGTH - number.length, stemByteLimit(options.suffix) + NUMBER_RESERVE_BYTES - number.length)}${number}`;
     if (!taken(candidate)) return candidate;
   }
+}
+
+/**
+ * The class id of a Class or Code asset whose file stem is `stem`: the stem by the rule above when it is
+ * ASCII (`Hero_Ship`); else, since class ids are keys and names in generated code, its ASCII part (or
+ * `Class`) and the first six hex digits of the stem's FNV-1a hash (`日本_Level` → `Level_c477a4`,
+ * `名前` → `Class_ae08bf`), stable for the file and distinct for distinct stems.
+ */
+export function classIdForFileStem(stem: string): string {
+  const safe = safeAssetFileStem(stem);
+  if (/^[A-Za-z0-9_]+$/.test(safe)) return safe;
+  const ascii = safe.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+  return `${ascii || "Class"}_${fnv1a(safe).slice(0, 6)}`;
 }
 
 /**

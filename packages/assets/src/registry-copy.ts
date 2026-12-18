@@ -1,4 +1,4 @@
-import { classIdForAssetPath, CODE_ASSET_TYPE, isClassAssetType, nextAssetCopyName } from "@haptic/core";
+import { classIdForAssetPath, CODE_ASSET_TYPE, FALLBACK_FOLDER_NAME, foldNameCase, isClassAssetType, nextAssetCopyName, uniqueAssetFileStem } from "@haptic/core";
 import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import { DOCUMENT_CHUNK_ID, stampDocumentChunkName } from "./asset-document";
@@ -13,7 +13,7 @@ import { writeCreatedFolder } from "./registry-folders";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
-import { assetFileSuffix, nextCopyName, stripAssetFileSuffix } from "./unique-names";
+import { assetFileSuffix, stripAssetFileSuffix } from "./unique-names";
 import { companionPathFor, companionSource, copyCompanion, readCompanion, withStoredCodeReferences } from "./registry-companions";
 
 const textEncoder = new TextEncoder();
@@ -194,7 +194,8 @@ export async function copyFolder(
   let destPath: string;
   let release: () => void;
   for (;;) {
-    const uniqueName = nextCopyName(folderName, siblingNames);
+    // Folders follow the file-name rule (`Props` → `Props_2`; a name from before it is made safe).
+    const uniqueName = uniqueAssetFileStem(folderName, (candidate) => siblingNames.some((name) => foldNameCase(name) === foldNameCase(candidate)), { fallback: FALLBACK_FOLDER_NAME });
     siblingNames.push(uniqueName);
     destRelative = joinRelative(targetParentRelative, uniqueName);
     destPath = joinRootPath(root, destRelative);

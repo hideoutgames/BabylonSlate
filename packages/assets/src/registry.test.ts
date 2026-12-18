@@ -1486,6 +1486,15 @@ describe("AssetRegistry", () => {
     await expect(registry.createFolder("project", "names")).rejects.toThrow("Folder already exists: assets/names");
   });
 
+  it("compares kept non-Latin letters without case too, and numbers within the byte limit", async () => {
+    const storage = await createStorage();
+    await writeAsset(storage, "assets/Names/ամառ.hasset", { guid: "summer", type: "Enum", name: "ամառ" });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    expect(registry.newAssetPath("project", "Names", "Ամառ", ".hasset")).toBe("Names/Ամառ_2.hasset");
+    expect(registry.newAssetPath("project", "Names", "名前", ".hasset")).toBe("Names/名前.hasset");
+  });
+
   it("never gives a copied or duplicated Class another Class's class id", async () => {
     const storage = await createStorage();
     await writeAsset(storage, "assets/a/Hero.class.hasset", { guid: "hero", type: "Class", name: "Hero" });
@@ -1752,18 +1761,18 @@ describe("AssetRegistry", () => {
     await registry.createFolder("project", "fx/nested");
 
     const copied = await registry.duplicateFolder("project", "fx");
-    expect(copied).toBe("fx_1");
+    expect(copied).toBe("fx_2");
     expect(registry.folderTree("project").children.map((c) => c.name).sort()).toEqual(
-      ["fx", "fx_1"],
+      ["fx", "fx_2"],
     );
-    const copyAsset = registry.list().find((a) => a.path === "assets/fx_1/spark.hasset");
+    const copyAsset = registry.list().find((a) => a.path === "assets/fx_2/spark.hasset");
     expect(copyAsset).toBeDefined();
     expect(copyAsset?.header.guid).not.toBe("spark-1");
     expect(copyAsset?.header.name).toBe("spark");
     expect(registry.getByGuid("spark-1")?.path).toBe("assets/fx/spark.hasset");
     const nested = registry
       .folderTree("project")
-      .children.find((c) => c.path === "assets/fx_1")
+      .children.find((c) => c.path === "assets/fx_2")
       ?.children.find((c) => c.name === "nested");
     expect(nested).toBeDefined();
   });
@@ -1824,7 +1833,7 @@ describe("AssetRegistry", () => {
 
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
-    expect(await registry.copyFolder("project", "kit", "")).toBe("kit_1");
+    expect(await registry.copyFolder("project", "kit", "")).toBe("kit_2");
 
     const copyAt = (path: string) => {
       const asset = registry.list().find((entry) => entry.path === path);
@@ -1832,13 +1841,13 @@ describe("AssetRegistry", () => {
       return asset!;
     };
     const documentAt = async (path: string) => (await decodeAssetDocument(await storage.readBinary(path))).payload;
-    const brick = copyAt("assets/kit_1/brick.hasset").header.guid;
-    const wall = copyAt("assets/kit_1/wall.hasset");
+    const brick = copyAt("assets/kit_2/brick.hasset").header.guid;
+    const wall = copyAt("assets/kit_2/wall.hasset");
     // Class ids come from file stems and stay unique, so the copies are Enemy_2 and Boss_2.
-    const enemy = copyAt("assets/kit_1/Enemy_2.class.hasset");
-    const boss = copyAt("assets/kit_1/Boss_2.class.hasset");
-    const arena = copyAt("assets/kit_1/levels/arena.scene.hasset");
-    const hero = copyAt("assets/kit_1/sprites/hero.hasset");
+    const enemy = copyAt("assets/kit_2/Enemy_2.class.hasset");
+    const boss = copyAt("assets/kit_2/Boss_2.class.hasset");
+    const arena = copyAt("assets/kit_2/levels/arena.scene.hasset");
+    const hero = copyAt("assets/kit_2/sprites/hero.hasset");
 
     expect(await documentAt(wall.path)).toEqual({
       nodes: [
@@ -1869,7 +1878,7 @@ describe("AssetRegistry", () => {
     expect(arena.header.classReferences).toEqual(["Enemy_2", "Base"]);
 
     expect(await documentAt(hero.path)).toEqual({ textureGuid: brick });
-    expect(await documentAt(copyAt("assets/kit_1/drops.datatree.hasset").path)).toEqual({
+    expect(await documentAt(copyAt("assets/kit_2/drops.datatree.hasset").path)).toEqual({
       kind: "dataTree", entries: [{ id: "coin", definitionGuid: "def-loot", values: { Icon: brick } }],
     });
     expect(hero.header.payload.atlasTextures).toEqual([brick]);
@@ -1881,7 +1890,7 @@ describe("AssetRegistry", () => {
     expect(registry.getByGuid("class-boss")?.header.parentClass).toBe("Enemy");
     expect(registry.showReferences("tex-brick").inbound).toEqual(["mat-wall", "sprite-hero", "tree-drops"]);
     expect(registry.showReferences(brick).inbound).toEqual(
-      [hero.header.guid, wall.header.guid, copyAt("assets/kit_1/drops.datatree.hasset").header.guid].sort(),
+      [hero.header.guid, wall.header.guid, copyAt("assets/kit_2/drops.datatree.hasset").header.guid].sort(),
     );
   });
 
@@ -2071,7 +2080,7 @@ describe("AssetRegistry", () => {
     await registry.mountRoot(projectContentRoot());
 
     const copies = await Promise.all([registry.duplicateFolder("project", "fx"), registry.duplicateFolder("project", "fx")]);
-    expect(copies.sort()).toEqual(["fx_1", "fx_2"]);
+    expect(copies.sort()).toEqual(["fx_2", "fx_3"]);
     for (const copy of copies) expect(registry.getByPath(`assets/${copy}/spark.hasset`)).toBeDefined();
   });
 });
