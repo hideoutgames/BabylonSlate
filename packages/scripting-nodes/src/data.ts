@@ -13,7 +13,10 @@ export function dataDefinitionPinGuid(properties: Record<string, unknown>): stri
   return typeof picked === "string" ? picked.trim() : "";
 }
 
-const definitionPin = () => pin(DATA_DEFINITION_PIN_ID, "Data Definition", "in", assetRef("DataDefinition"));
+// An empty pick is reported by the editor's `data.missing_definition` error, so `pin.missing_input` does not report it again.
+const definitionPin = () => ({ ...pin(DATA_DEFINITION_PIN_ID, "Data Definition", "in", assetRef("DataDefinition")), emptyIsValue: true });
+/** A Data Tree input: with none the node finds nothing (`whenEmpty`). */
+const treePin = (whenEmpty = "finds nothing") => ({ ...pin("tree", "Tree", "in", assetRef("DataTree")), whenEmpty });
 
 /** Data Definitions supply typed values; trees are navigated by exact name paths. */
 export const dataNodes: NodeDefinition[] = [
@@ -22,7 +25,7 @@ export const dataNodes: NodeDefinition[] = [
     searchAliases: ["data tree", "load data", "record", "configuration", "read data entry async"],
     pins: properties => [
       pin("execIn", "Exec", "in", EXEC), pin("completed", "Completed", "out", EXEC), pin("failed", "Failed", "out", EXEC),
-      pin("tree", "Tree", "in", assetRef("DataTree")), pin("entryPath", "Entry Path", "in", STRING), definitionPin(),
+      treePin("reads nothing and runs Failed"), pin("entryPath", "Entry Path", "in", STRING), definitionPin(),
       pin("value", "Value", "out", structRef(dataDefinitionPinGuid(properties))), pin("found", "Found", "out", BOOL), pin("error", "Error", "out", STRING),
     ],
     codegen: ctx => {
@@ -45,7 +48,7 @@ export const dataNodes: NodeDefinition[] = [
     searchAliases: ["data tree", "record", "configuration"],
     pure: true,
     pins: (properties) => [
-      pin("tree", "Tree", "in", assetRef("DataTree")),
+      treePin(),
       pin("entryPath", "Entry Path", "in", STRING),
       pin("value", "Value", "out", structRef(dataDefinitionGuidOf(properties))),
       pin("found", "Found", "out", BOOL),
@@ -64,7 +67,7 @@ export const dataNodes: NodeDefinition[] = [
     searchAliases: ["data tree", "record", "configuration", "dynamic"],
     pure: true,
     pins: (properties) => [
-      pin("tree", "Tree", "in", assetRef("DataTree")),
+      treePin(),
       pin("entryPath", "Entry Path", "in", STRING),
       definitionPin(),
       pin("value", "Value", "out", structRef(dataDefinitionPinGuid(properties))),
@@ -85,7 +88,7 @@ export const dataNodes: NodeDefinition[] = [
     searchAliases: ["data tree", "entries", "hierarchy"],
     pure: true,
     pins: () => [
-      pin("tree", "Tree", "in", assetRef("DataTree")),
+      treePin(),
       pin("entryPath", "Entry Path", "in", STRING),
       pin("paths", "Entry Paths", "out", arrayOf(STRING)),
       pin("found", "Found", "out", BOOL),
@@ -106,7 +109,7 @@ export const dataNodes: NodeDefinition[] = [
     searchAliases: ["data tree", "entries", "hierarchy"],
     pure: true,
     pins: () => [
-      pin("tree", "Tree", "in", assetRef("DataTree")),
+      treePin(),
       pin("entryPath", "Entry Path", "in", STRING),
       pin("parentPath", "Parent Path", "out", STRING),
       pin("found", "Found", "out", BOOL),

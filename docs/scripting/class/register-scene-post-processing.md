@@ -11,7 +11,7 @@ Adds a post-process Material after the current Scene's post-process passes and r
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Material | Material Asset | A Material with the Post Process domain, or a Material Instance of one. |
+| Material | Material Asset | A Material with the Post Process domain, or a Material Instance of one. Required: with none chosen, **Compiler Results** shows an error. A wired Material that is None when the node runs adds no pass, leaves **Pass** None and is reported once in the **Output Log**. |
 
 ## Outputs
 

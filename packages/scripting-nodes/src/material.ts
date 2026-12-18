@@ -39,7 +39,8 @@ function setter(
       pin("execOut", "Then", "out", EXEC),
       subject(pin("material", "Material", "in", objectRef("MaterialObject"))),
       { ...pin("name", "Name", "in", STRING), defaultValue: "" },
-      pin("value", "Value", "in", valueType),
+      // An empty Texture is a value to set: it clears the parameter.
+      { ...pin("value", "Value", "in", valueType), ...(kind === "Texture" ? { emptyIsValue: true } : {}) },
     ],
     codegen: (ctx) => {
       ctx.emit(
@@ -99,7 +100,8 @@ export const materialNodes: NodeDefinition[] = [
       pin("execIn", "Exec", "in", EXEC),
       pin("execOut", "Then", "out", EXEC),
       subject(pin("target", "Target", "in", objectRef("ActorComponent"))),
-      pin("instance", "Instance", "in", assetRef("MaterialInstance")),
+      // An empty Instance is a value to set: it clears the component's Material.
+      { ...pin("instance", "Instance", "in", assetRef("MaterialInstance")), emptyIsValue: true },
       pin("material", "Material", "out", objectRef("MaterialObject")),
     ],
     codegen: (ctx) =>

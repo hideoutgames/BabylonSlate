@@ -252,7 +252,7 @@ export const animationNodes: NodeDefinition[] = [
       pin("onBlendOut", "On Blend Out", "out", EXEC),
       pin("onCompleted", "On Completed", "out", EXEC),
       subject(pin("target", "Target", "in", objectRef("AnimationGraphComponent"))),
-      pin("animation", "Animation", "in", assetRef("Animation")),
+      { ...pin("animation", "Animation", "in", assetRef("Animation")), whenEmpty: "plays nothing and runs neither output" },
       pin("slotName", "Slot Name", "in", STRING, "data", true, "DefaultSlot"),
       pin("blendInTime", "Blend In Time", "in", FLOAT, "data", true, 0.25),
       pin("blendOutTime", "Blend Out Time", "in", FLOAT, "data", true, 0.25),

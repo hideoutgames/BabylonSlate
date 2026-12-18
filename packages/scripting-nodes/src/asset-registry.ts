@@ -33,7 +33,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
     category: "assetRegistry",
     pure: true,
     pins: () => [
-      pin("asset", "Asset", "in", ANY_ASSET),
+      { ...pin("asset", "Asset", "in", ANY_ASSET), whenEmpty: "finds nothing" },
       pin("assetData", "Asset Data", "out", ASSET_DATA),
       pin("found", "Found", "out", BOOL),
     ],
@@ -139,7 +139,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
     category: "assetRegistry",
     pure: true,
     pins: () => [
-      pin("asset", "Asset", "in", ANY_ASSET),
+      { ...pin("asset", "Asset", "in", ANY_ASSET), whenEmpty: "finds nothing" },
       pin("hardOnly", "Hard Only", "in", BOOL, "data", true, false),
       pin("assets", "Assets", "out", arrayOf(ANY_ASSET)),
     ],
@@ -153,7 +153,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
     category: "assetRegistry",
     pure: true,
     pins: () => [
-      pin("asset", "Asset", "in", ANY_ASSET),
+      { ...pin("asset", "Asset", "in", ANY_ASSET), whenEmpty: "finds nothing" },
       pin("hardOnly", "Hard Only", "in", BOOL, "data", true, false),
       pin("assets", "Assets", "out", arrayOf(ANY_ASSET)),
     ],

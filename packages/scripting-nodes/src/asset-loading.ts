@@ -24,8 +24,10 @@ type Subject = "asset" | "assets" | "class";
 function loadNode(
   id: string, title: string, subject: Subject, blocking: boolean, searchAliases: readonly string[],
 ): NodeDefinition {
-  const input = subject === "class" ? { ...pin("class", "Class", "in", CLASS), whenEmpty: "loads nothing" }
-    : subject === "assets" ? pin("assets", "Assets", "in", ASSETS) : pin("asset", "Asset", "in", ASSET);
+  // With no Class or Asset the node loads nothing and runs Failed; an empty Assets array has nothing to wait for.
+  const input = subject === "class" ? { ...pin("class", "Class", "in", CLASS), whenEmpty: "loads nothing and runs Failed" }
+    : subject === "assets" ? pin("assets", "Assets", "in", ASSETS)
+    : { ...pin("asset", "Asset", "in", ASSET), whenEmpty: "loads nothing and runs Failed" };
   // The Asset(s) pass through to an output of their own: an input and an output must not share an id.
   const passThrough = `${input.id}Out`;
   return {
@@ -47,8 +49,16 @@ function loadNode(
       const target = subject === "asset" ? `[${value}]` : value;
       const priority = blocking ? '"High"' : ctx.input("priority");
       ctx.emit(`const ${value} = ${ctx.input(input.id)};`);
-      ctx.emit(`const ${handle} = ctx.${request}(${target}, { priority: ${priority}, sessionWide: ${ctx.input("sessionWide")} });`);
-      ctx.emit(`const ${result} = (yield ctx.waitForAssetLoad(${handle}${blocking ? ", { blocking: true }" : ""}));`);
+      const load = `ctx.${request}(${target}, { priority: ${priority}, sessionWide: ${ctx.input("sessionWide")} })`;
+      const wait = `(yield ctx.waitForAssetLoad(${handle}${blocking ? ", { blocking: true }" : ""}))`;
+      if (subject === "assets") {
+        ctx.emit(`const ${handle} = ${load};`);
+        ctx.emit(`const ${result} = ${wait};`);
+      } else {
+        const none = JSON.stringify(`No ${subject === "class" ? "Class" : "asset"} was chosen, so nothing was loaded.`);
+        ctx.emit(`const ${handle} = ${value} ? ${load} : "";`);
+        ctx.emit(`const ${result} = ${value} ? ${wait} : { success: false, errorMessage: ${none} };`);
+      }
       if (subject !== "class") ctx.emit(`${ctx.output(passThrough)} = ${value};`);
       ctx.emit(`${ctx.output("handle")} = ${handle};`);
       ctx.emit(`${ctx.output("error")} = ${result}.errorMessage;`);
@@ -118,19 +128,19 @@ export const assetLoadingNodes: NodeDefinition[] = [
   {
     id: "assets.unload", title: "Unload Asset", category: "assets",
     searchAliases: ["release asset", "free asset", "unload", "evict"],
-    pins: () => [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC), pin("asset", "Asset", "in", ASSET), sessionWidePin()],
+    pins: () => [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC), { ...pin("asset", "Asset", "in", ASSET), whenEmpty: "unloads nothing" }, sessionWidePin()],
     codegen: ctx => { ctx.emit(`ctx.unloadAsset(${ctx.input("asset")}, { sessionWide: ${ctx.input("sessionWide")} });`); },
   },
   {
     id: "assets.getLoadState", title: "Get Asset Load State", category: "assets", pure: true,
     searchAliases: ["is loaded", "asset status", "load status"],
-    pins: () => [pin("asset", "Asset", "in", ASSET), pin("state", "State", "out", enumRef(ENGINE_ASSET_LOAD_STATE_ENUM_ID))],
+    pins: () => [{ ...pin("asset", "Asset", "in", ASSET), whenEmpty: "reads Unloaded" }, pin("state", "State", "out", enumRef(ENGINE_ASSET_LOAD_STATE_ENUM_ID))],
     codegen: ctx => ({ state: `ctx.getAssetLoadState(${ctx.input("asset")})` }),
   },
   {
     id: "assets.isLoaded", title: "Is Asset Loaded", category: "assets", pure: true,
     searchAliases: ["is asset ready", "has loaded", "load status"],
-    pins: () => [pin("asset", "Asset", "in", ASSET), pin("loaded", "Loaded", "out", BOOL)],
+    pins: () => [{ ...pin("asset", "Asset", "in", ASSET), whenEmpty: "reads false" }, pin("loaded", "Loaded", "out", BOOL)],
     codegen: ctx => ({ loaded: `(ctx.getAssetLoadState(${ctx.input("asset")}) === "Loaded")` }),
   },
 ];

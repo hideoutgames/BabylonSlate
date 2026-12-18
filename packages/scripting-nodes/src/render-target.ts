@@ -26,7 +26,8 @@ function propertyNodes(
     category: "render",
     pins: () => [
       pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC),
-      subject(pin("capture", "Capture", "in", CAPTURE)), pin("value", label, "in", type),
+      // An empty Render Target is a value to set: the capture then draws into none.
+      subject(pin("capture", "Capture", "in", CAPTURE)), { ...pin("value", label, "in", type), ...(type.kind === "assetRef" ? { emptyIsValue: true } : {}) },
     ],
     codegen: (ctx) => ctx.emit(`ctx.setRenderTargetCaptureProperty(${ctx.input("Capture")}, ${JSON.stringify(key)}, ${ctx.input(label)});`),
   }];
@@ -39,7 +40,7 @@ export const renderTargetNodes: NodeDefinition[] = [
     category: "render",
     pure: true,
     pins: () => [
-      pin("target", "Render Target", "in", assetRef("RenderTarget")),
+      { ...pin("target", "Render Target", "in", assetRef("RenderTarget")), whenEmpty: "reads Scene Color" },
       pin("mode", "Mode", "out", enumRef(ENGINE_RENDER_TARGET_MODE_ENUM_ID)),
     ],
     codegen: (ctx) => ({ Mode: `ctx.getRenderTargetMode(${ctx.input("Render Target")})` }),
@@ -50,7 +51,7 @@ export const renderTargetNodes: NodeDefinition[] = [
     category: "render",
     pure: true,
     pins: () => [
-      pin("texture", "Texture", "in", assetRef("RenderTargetTexture")),
+      { ...pin("texture", "Texture", "in", assetRef("RenderTargetTexture")), whenEmpty: "outputs None" },
       pin("target", "Render Target", "out", assetRef("RenderTarget")),
     ],
     codegen: (ctx) => ({ "Render Target": `ctx.getRenderTargetTextureTarget(${ctx.input("Texture")})` }),
@@ -62,7 +63,7 @@ export const renderTargetNodes: NodeDefinition[] = [
     pure: true,
     searchAliases: ["texture to sprite", "sprite from texture", "convert", "make sprite", "set sprite texture"],
     pins: () => [
-      pin("texture", "Texture", "in", assetRef("Texture")),
+      { ...pin("texture", "Texture", "in", assetRef("Texture")), whenEmpty: "outputs None" },
       pin("sprite", "Sprite", "out", assetRef("Sprite")),
     ],
     codegen: (ctx) => ({ Sprite: `ctx.convertTextureToSprite(${ctx.input("Texture")})` }),

@@ -29,8 +29,8 @@ const VALUES: Record<GlobalParameterKind, { type: PinType; defaultValue: unknown
 const KINDS: readonly GlobalParameterKind[] = ["Float", "Vector2", "Vector3", "Vector4", "Color"];
 
 /** Collection, then Parameter: the name of one of its parameters (a dropdown once Collection is set). */
-const targetPins = () => [
-  pin("collection", "Collection", "in", COLLECTION),
+const targetPins = (whenEmpty: string) => [
+  { ...pin("collection", "Collection", "in", COLLECTION), whenEmpty },
   { ...pin("parameter", "Parameter", "in", STRING), defaultValue: "" },
 ];
 
@@ -44,7 +44,7 @@ function setter(kind: GlobalParameterKind): NodeDefinition {
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      ...targetPins(),
+      ...targetPins("changes nothing"),
       pin("value", "Value", "in", value.type, "data", true, value.defaultValue),
     ],
     codegen: (ctx) => {
@@ -61,7 +61,7 @@ function getter(kind: GlobalParameterKind): NodeDefinition {
     pure: true,
     searchAliases: ["global parameter", "parameter collection", `get global ${kind.toLowerCase()}`],
     pins: () => [
-      ...targetPins(),
+      ...targetPins("finds nothing"),
       pin("value", "Value", "out", VALUES[kind].type),
       pin("found", "Found", "out", BOOL),
     ],

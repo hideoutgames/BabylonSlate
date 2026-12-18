@@ -15,7 +15,7 @@ Places one tile on a cell of an actor's Tilemap while the game runs.
 | Layer | String | The layer's name, as the Tilemap asset's Layers list shows it. Empty is the first layer. |
 | X | Integer | The cell's column. |
 | Y | Integer | The cell's row, counting up. |
-| Tileset | Tileset Asset | One of the Tilesets the Tilemap uses. |
+| Tileset | Tileset Asset | One of the Tilesets the Tilemap uses. With none chosen, **Compiler Results** shows a warning. A Tileset that is None when the node runs changes nothing, leaves **Success** false and is reported once in the **Output Log**. To empty a cell, use [Clear Tile](clear-tile.md). |
 | Tile ID | Integer | The tile's number in that Tileset, counting from 1. 0 empties the cell. Defaults to 1. |
 
 ## Outputs

@@ -11,7 +11,7 @@ Loads a Data Tree and the Data Definition picked on the node in the background, 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Tree | DataTree Asset | The Data Tree to read. |
+| Tree | DataTree Asset | The Data Tree to read. With none chosen or connected, the node runs **Failed** with an **Error**, and **Compiler Results** shows a warning. |
 | Entry Path | String | The entry's exact, case-sensitive name path from the tree root, such as Weapons/Swords/Iron Sword. |
 | Data Definition | DataDefinition Asset | The Data Definition that the entry's values must match. It also sets the type of **Value**, so pick it on the node; it cannot be connected. |
 

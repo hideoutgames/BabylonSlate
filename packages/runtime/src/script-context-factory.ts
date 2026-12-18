@@ -449,8 +449,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     return actor;
   };
   const playScriptSound = (self: EngineObject | null, asset: unknown, volume: unknown, extra: { location?: { x: number; y: number; z: number }; pitch?: number }) => {
+    const sound = String(asset ?? "").trim();
+    // No Sound plays nothing: the audio host never sees it, and the Handle (Id 0) names no voice.
+    if (!sound) return { Id: 0 };
     const voiceId = services.scriptVoiceId?.();
-    services.playSound?.(String(asset ?? ""), Number(volume ?? 1), {
+    services.playSound?.(sound, Number(volume ?? 1), {
       emitterActorGuid: self?.guid ?? null,
       ...(voiceId ? { voiceId } : {}),
       ...extra,
@@ -665,6 +668,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         async readDataEntryAsync(tree, path, definitionGuid) {
           const { self } = this;
+          // No Data Tree fails the same way on every host, before any load.
+          if (!String(tree ?? "").trim()) throw new Error("No Data Tree was chosen, so nothing was read.");
           if (services.prepareAssets) await services.prepareAssets([tree, ...(definitionGuid ? [definitionGuid] : [])], self);
           else if (!services.data?.hasTree(tree)) throw new Error(`Data Tree ${tree} is not prepared; this host cannot load cold data.`);
           if (self?.destroyed) throw new LatentCallAborted("The data reader was destroyed");

@@ -62,6 +62,10 @@ async function playEmpty(typeId: string, then = "execOut", properties: Record<st
       missing,
       /** Output Log errors. */
       errors: commands.flatMap((command) => command.type === "log" && command.severity === "error" ? [command.message] : []),
+      /** Output Log warnings. */
+      warnings: commands.flatMap((command) => command.type === "log" && command.severity === "warning" ? [command.message] : []),
+      /** The type of every other command Play sent. */
+      sent: commands.flatMap((command) => ["log", "diagnostic", "print", "stats"].includes(command.type) ? [] : [command.type]),
       /** What reaches the Session Report, one entry per frame (the report counts them). */
       reported: commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []),
       prints: commands.flatMap((command) => command.type === "print" ? [command.message] : []),
@@ -97,16 +101,6 @@ describe("an empty required input in Play", () => {
     expect(result.errors).toEqual([]);
     expect(result.reported).toEqual([]);
     expect(result.prints).toHaveLength(3);
-  });
-
-  it("stops the event of Create Scene Layer with no asset: an error", async () => {
-    const result = await playEmpty("scene-layer.create");
-    expect(result.missing).toEqual([[
-      "error", "\"Asset\" on Create Scene Layer has no asset chosen, so the node cannot create a Scene Layer: it fails and stops its event. Choose one or wire one in.",
-    ]]);
-    // The node throws each frame, so the Print after it never runs.
-    expect(result.reported).toEqual(Array(3).fill("Scene Layer  could not be prepared"));
-    expect(result.prints).toEqual([]);
   });
 
   it("warns about a Play Sound pick cleared to nothing exactly as about one never chosen", async () => {
@@ -147,5 +141,124 @@ describe("an empty required input in Play", () => {
     // The running Hero is an Actor, so a fallback to the base Class would find it.
     expect(result.prints).toEqual(["0", "0", "0"]);
     expect(result.errors).toEqual([]);
+  });
+
+  const createdNothing = "Hero: \"Asset\" on Create Scene Layer has no asset, so the node created nothing and its Layer is None. Choose an asset, or check the asset wired into it.";
+
+  it("refuses Create Scene Layer with no asset: an error, and in Play it creates nothing, the event goes on and it reports once", async () => {
+    const result = await playEmpty("scene-layer.create", "execOut", {}, { show: { pin: "out", via: "actor.isValid" } });
+    expect(result.missing).toEqual([[
+      "error", "\"Asset\" on Create Scene Layer has no asset chosen, so the node cannot create a Scene Layer. Choose one or wire one in.",
+    ]]);
+    expect(result.prints).toEqual(["false", "false", "false"]);
+    expect(result.errors).toEqual([createdNothing]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  const particlesNothing = "Hero: \"System\" on Spawn Particles At Location has no asset, so the node spawned nothing and its Effect is None. Choose an asset, or check the asset wired into it.";
+
+  it.each([
+    ["never chosen", {}],
+    ["cleared", { "default:system": "" }],
+  ])("refuses Spawn Particles with a Particle System %s: an error, and in Play it spawns nothing, outputs None and reports it once", async (_name, properties) => {
+    const result = await playEmpty("particles.spawnAtLocation", "execOut", properties, { show: { pin: "effect", via: "actor.isValid" } });
+    expect(result.missing).toEqual([[
+      "error", "\"System\" on Spawn Particles At Location has no asset chosen, so the node cannot spawn an effect. Choose one or wire one in.",
+    ]]);
+    expect(result.prints).toEqual(["false", "false", "false"]);
+    expect(result.errors).toEqual([particlesNothing]);
+    expect(result.reported).toEqual([particlesNothing, particlesNothing, particlesNothing]);
+    // Never the host's own note about a missing Particle System.
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("spawns no particles from a wired Particle System that is None as the node runs, and reports it once", async () => {
+    const result = await playEmpty("particles.spawnAtLocation", "execOut", {},
+      { show: { pin: "effect", via: "actor.isValid" }, wire: { pin: "system", typeId: "select.asset" } });
+    expect(result.missing).toEqual([]);
+    expect(result.prints).toEqual(["false", "false", "false"]);
+    expect(result.errors).toEqual([particlesNothing]);
+  });
+
+  it("refuses Spawn Particles Attached and Spawn Decal with no asset: errors", async () => {
+    expect((await playEmpty("particles.spawnAttached")).missing).toContainEqual([
+      "error", "\"System\" on Spawn Particles Attached has no asset chosen, so the node cannot spawn an effect. Choose one or wire one in.",
+    ]);
+    const decal = await playEmpty("decals.spawn");
+    expect(decal.missing).toEqual([[
+      "error", "\"Material\" on Spawn Decal has no asset chosen, so the node cannot spawn a decal. Choose one or wire one in.",
+    ]]);
+    expect(decal.errors).toEqual([
+      "Hero: \"Material\" on Spawn Decal has no asset, so the node spawned nothing. Choose an asset, or check the asset wired into it.",
+    ]);
+    expect(decal.prints).toHaveLength(3);
+  });
+
+  it("refuses Change Scene with no Scene: an error, and in Play it changes nothing and reports once", async () => {
+    const result = await playEmpty("scene.change");
+    expect(result.missing).toEqual([[
+      "error", "\"Scene\" on Change Scene has no asset chosen, so the node cannot change the Scene. Choose one or wire one in.",
+    ]]);
+    expect(result.errors).toEqual([
+      "Hero: \"Scene\" on Change Scene has no asset, so the node changed nothing. Choose an asset, or check the asset wired into it.",
+    ]);
+    // Not the host's "no scene asset loaded" note.
+    expect(result.warnings).toEqual([]);
+    expect(result.prints).toHaveLength(3);
+  });
+
+  it.each([
+    ["Load Class (Async)", "assets.asyncLoadClass", "Class"],
+    ["Load Class (Blocking)", "assets.loadClassBlocking", "Class"],
+    ["Load Asset (Async)", "assets.asyncLoad", "Asset"],
+    ["Load Asset (Blocking)", "assets.loadBlocking", "Asset"],
+  ])("runs Failed from %s with nothing to load: a warning", async (title, typeId, pinLabel) => {
+    expect((await playEmpty(typeId, "completed")).prints).toEqual([]);
+    const failed = await playEmpty(typeId, "failed");
+    expect(failed.prints).toHaveLength(3);
+    expect(failed.errors).toEqual([]);
+    const empty = pinLabel === "Class" ? "has no Class chosen" : "has no asset chosen";
+    const fix = pinLabel === "Class" ? "Choose a Class." : "Choose one or wire one in.";
+    expect(failed.missing).toEqual([["warning", `"${pinLabel}" on ${title} ${empty}, so the node loads nothing and runs Failed. ${fix}`]]);
+  });
+
+  it("changes no channel with Set Channel Volume and no Channel: a warning, and it reports once", async () => {
+    const result = await playEmpty("audio.setChannelVolume");
+    expect(result.missing).toEqual([[
+      "warning", "\"Channel\" on Set Channel Volume has no asset chosen, so the node changes nothing. Choose one or wire one in.",
+    ]]);
+    expect(result.sent).not.toContain("setChannelVolume");
+    expect(result.errors).toEqual([
+      "Hero: \"Channel\" on Set Channel Volume has no asset, so the node changed nothing. Choose an asset, or check the asset wired into it.",
+    ]);
+    expect(result.prints).toHaveLength(3);
+  });
+
+  it("plays no sound with Play Sound and no asset: nothing reaches the audio host", async () => {
+    expect((await playEmpty("audio.play")).sent).not.toContain("playSound");
+  });
+
+  it("unloads nothing with Unload Asset and no asset: a warning that says so", async () => {
+    const result = await playEmpty("assets.unload");
+    expect(result.missing).toEqual([[
+      "warning", "\"Asset\" on Unload Asset has no asset chosen, so the node unloads nothing. Choose one or wire one in.",
+    ]]);
+    expect(result.errors).toEqual([]);
+    expect(result.prints).toHaveLength(3);
+  });
+
+  it.each([
+    ["Set Material Texture Parameter", "material.setTextureParameter", "value"],
+    ["Set Material Instance", "material.setMaterialInstance", "instance"],
+    ["Set Capture Render Target", "render-target.setRenderTarget", "value"],
+  ])("reports nothing about an empty asset on %s, which clears it", async (_title, typeId, pinId) => {
+    for (const properties of [{}, { [`default:${pinId}`]: "" }]) {
+      const registry = createDefaultNodeRegistry();
+      const graph: LogicGraph = { id: "event-graph", kind: "event",
+        nodes: [node(registry, "tick", "flow.event.tick"), node(registry, "subject", typeId, properties)],
+        edges: [edge("tick", "execOut", "subject", "execIn")] };
+      const diagnostics = validateGraphs([graph], { assetGuid: "hero-asset" }, { registry });
+      expect(diagnostics.filter((entry) => entry.pinId === pinId)).toEqual([]);
+    }
   });
 });

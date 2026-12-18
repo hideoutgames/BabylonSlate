@@ -12,7 +12,7 @@ Assigns a Material Instance to a mesh component and returns its Material Object.
 | --- | --- | --- |
 | Exec | Exec |  |
 | Target | ActorComponent Reference | A Mesh or Dynamic Runtime Mesh component. |
-| Instance | MaterialInstance Asset |  |
+| Instance | MaterialInstance Asset | Leave it empty to clear the component's Material, as clearing **Material** in the **Inspector** does. |
 
 ## Outputs
 
