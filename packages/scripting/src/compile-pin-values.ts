@@ -105,6 +105,22 @@ export function subjectPinsOf(
 }
 
 /**
+ * The text Play reports when an input of `node` is empty as it runs: `<Class>: "<Pin>" on <Node Title> <tail>`,
+ * named as a subject's null access is.
+ */
+export function emptyInputMessage(
+  node: GraphNode,
+  pin: GraphPin,
+  registry: NodeRegistry,
+  className: string | undefined,
+  tail: string,
+): string {
+  const authored = typeof node.properties.title === "string" ? node.properties.title.trim() : "";
+  const title = authored || registry.get(node.typeId)?.title || node.typeId;
+  return `${className ? `${className}: ` : ""}"${humanizePropertyLabel(pin.name)}" on ${title} ${tail}`;
+}
+
+/**
  * Whether the reference held by `name` (a plain identifier, read once by the
  * caller) is unusable: empty, or an object that has been destroyed.
  */

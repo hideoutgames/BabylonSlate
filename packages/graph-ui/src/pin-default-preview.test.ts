@@ -185,7 +185,7 @@ describe("pinDefaultPreview", () => {
     ).toEqual({ kind: "color", rgb: "rgb(255, 128, 0)" });
   });
 
-  it("returns the class constraint type name in a text field", () => {
+  it("shows None for a Class pin with no Class chosen or a cleared one, and the chosen Class otherwise", () => {
     const classPin = pin({
       id: "classId",
       name: "classId",
@@ -193,10 +193,10 @@ describe("pinDefaultPreview", () => {
       direction: "in",
       type: { kind: "classRef", classId: "Actor" },
     });
-    expect(pinDefaultPreview(classPin, {}, false)).toEqual({
-      kind: "classRef",
-      text: "Actor",
-    });
+    const none = { kind: "classRef", text: "None", placeholder: true };
+    expect(pinDefaultPreview(classPin, {}, false)).toEqual(none);
+    expect(pinDefaultPreview(classPin, { "default:classId": "" }, false)).toEqual(none);
+    expect(pinDefaultPreview(classPin, { "default:classId": "Hero" }, false)).toEqual({ kind: "classRef", text: "Hero" });
   });
 
   it("shows the selected enum member with authored and catalog default precedence", () => {
@@ -237,7 +237,6 @@ describe("pinDefaultPreview", () => {
       properties: { "default:classId": "Mannequin", classId: "Actor" },
       want: "Mannequin",
     },
-    { properties: { "default:classId": "" }, want: "" },
   ])(
     "shows the selected class with defaults $properties",
     ({ properties, want }) => {

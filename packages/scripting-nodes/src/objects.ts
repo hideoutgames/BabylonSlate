@@ -1,6 +1,7 @@
 import { EXEC, classRef, objectRef, pin, type NodeDefinition } from "@haptic/scripting";
 import { pinDefaultClassId } from "./selector-typed-output";
 import { spawnVariablePin, spawnVariableRows, spawnVariableValues } from "./actor";
+import { withClass } from "./class-input";
 
 export const CREATE_OBJECT_NODE_ID = "object.create";
 const COLLECT_GARBAGE_NODE_ID = "object.collectGarbage";
@@ -16,13 +17,16 @@ export const objectNodes: NodeDefinition[] = [
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("class", "Class", "in", classRef("Object")),
+      // The Class decides what is created: with none the node creates nothing.
+      { ...pin("class", "Class", "in", classRef("Object")), requiredToRun: "create anything" },
       ...spawnVariableRows(properties).map(spawnVariablePin),
       pin("object", "Object", "out", objectRef(pinDefaultClassId(properties, "class", "Object"))),
     ],
     codegen: (ctx) => {
       const values = spawnVariableValues(ctx);
-      ctx.emit(`${ctx.output("object")} = ctx.createObject(${[ctx.input("class"), ...(values ? [values] : [])].join(", ")});`);
+      const out = ctx.output("object");
+      ctx.emit(withClass(ctx, "class", "created nothing", out, "Object", (classId) =>
+        `${out} = ctx.createObject(${[classId, ...(values ? [values] : [])].join(", ")});`));
     },
   },
   {

@@ -29,6 +29,17 @@ export type GraphPin = {
    * variable the node sets on the object it creates.
    */
   mustBeSet?: boolean;
+  /**
+   * What the node cannot do without this input (`spawn anything`): an empty, unwired one makes
+   * `pin.missing_input` an error that says so (`missingInputReport`). Set it where the input decides what the
+   * node makes, or where the node throws without it.
+   */
+  requiredToRun?: string;
+  /**
+   * What the node does when this input is empty (`plays nothing`), as the `pin.missing_input` warning says it;
+   * without it the warning names what the compiler passes instead (`missingInputReport`).
+   */
+  whenEmpty?: string;
   /** Display unit of a number or vector literal (`VALUE_UNITS`); values are never converted. */
   unit?: string;
   /**

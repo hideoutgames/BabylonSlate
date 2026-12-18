@@ -12,7 +12,7 @@ Adds a new component of a chosen type to an actor and returns it.
 | --- | --- | --- |
 | In | Exec |  |
 | Actor | Actor Reference | The actor that receives the component. Left unconnected the pin shows **Self** and is the actor running the graph. |
-| Class ID | ActorComponent Class |  |
+| Class ID | ActorComponent Class | The Component Class to add. Required: with none chosen, **Compiler Results** shows an error. A wired Class that is None when the node runs adds nothing, leaves **Out** None and is reported once in the **Output Log**. |
 | Transform | Transform | Starting transform of the new component. When not connected, it has no offset, no rotation and a scale of 1. |
 
 ## Outputs

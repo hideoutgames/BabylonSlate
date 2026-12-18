@@ -85,8 +85,8 @@ export function defaultJsValue(type: PinType): unknown {
       return "";
     case "structRef":
       return type.guid === "engine:TagContainer" ? { Tags: [] } : {};
+    // An unset Class holds no Class, as a cleared one does: never its pin type's base Class.
     case "classRef":
-      return type.classId;
     case "assetRef":
       return "";
     default:

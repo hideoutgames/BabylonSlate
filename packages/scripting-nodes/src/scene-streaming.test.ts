@@ -93,12 +93,12 @@ describe("Scene Streaming Actor nodes", () => {
     expect(observed).toEqual([value]);
   });
 
-  it("requires an explicit SceneStreamingActor target and rejects a generic Actor reference", () => {
+  it("warns on an unwired SceneStreamingActor target and rejects a generic Actor reference", () => {
     const { graph, registry } = graphFor("loadSceneAsync");
     graph.edges = graph.edges.filter((entry) => entry.targetPinId !== "target");
     graph.nodes.find((entry) => entry.id === "stream")!.properties.implicitSelf = true;
     expect(validateGraphs([graph], { assetGuid: "asset" }, { registry })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: "pin.missing_input", severity: "error", nodeId: "stream", pinId: "target" }),
+      expect.objectContaining({ code: "pin.missing_input", severity: "warning", nodeId: "stream", pinId: "target" }),
     ]));
     graph.edges.push(edge("target", "out", "stream", "target"));
     graph.nodes.find((entry) => entry.id === "target")!.pins[0]!.type = objectRef("Actor");

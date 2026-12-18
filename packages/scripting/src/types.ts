@@ -266,8 +266,8 @@ export function defaultValueLiteral(type: PinType): string {
       return type.guid === "engine:TagContainer" ? "{ Tags: [] }" : "{}";
     case "enumRef":
       return '""';
+    // An unset Class holds no Class, as a cleared one does: never its pin type's base Class.
     case "classRef":
-      return JSON.stringify(type.classId);
     case "assetRef":
       return '""';
   }

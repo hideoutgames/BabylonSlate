@@ -356,7 +356,7 @@ describe("material validation", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({ id: "tri", type: "texture.triplanar", position: { x: 0, y: 0 }, properties: { textureGuid: "tex-1" } });
     expect(validateMaterialDocument(doc, { textureExists: () => true }).filter((row) => row.code === "material.missingInput")).toEqual([
-      expect.objectContaining({ nodeId: "tri", pinId: "texture", message: "\"Triplanar\" needs a value on \"Texture\". Wire a value into it." }),
+      expect.objectContaining({ nodeId: "tri", pinId: "texture", message: "\"Triplanar\" needs a value on \"Texture\", so the graph cannot compile. Wire a value into it." }),
     ]);
   });
 

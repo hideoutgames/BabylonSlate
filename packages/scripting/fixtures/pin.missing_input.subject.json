@@ -1,0 +1,80 @@
+{
+  "code": "pin.missing_input",
+  "id": "missing-subject",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "finish",
+      "typeId": "actor.finishDeferredSpawn",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "actor",
+          "name": "Actor",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "objectRef",
+            "classId": "Actor"
+          },
+          "subject": true
+        }
+      ],
+      "properties": {
+        "title": "Finish Deferred Spawn Actor"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry.execOut->finish.execIn",
+      "sourceNodeId": "entry",
+      "sourcePinId": "execOut",
+      "targetNodeId": "finish",
+      "targetPinId": "execIn"
+    }
+  ],
+  "message": "\"Actor\" on Finish Deferred Spawn Actor is not connected, so the node does nothing. Wire an object into it.",
+  "severity": "warning"
+}

@@ -87,6 +87,11 @@ export type CodegenContext = {
    * reference escapes to a non-observer consumer and must be marked shared.
    */
   mustShareContainer?: boolean;
+  /**
+   * The statement that reports input `pinName` empty as the node runs (`runtime.nullAccess` at this node, once per
+   * node in the Output Log, counted in the Session Report): `"<Pin>" on <Node> <tail>`, after the Class name.
+   */
+  reportEmpty?(pinName: string, tail: string): string;
   /** Temp var name for an output data pin. */
   output(pinName: string): string;
   /** Emit a statement with an optional anchor override. */

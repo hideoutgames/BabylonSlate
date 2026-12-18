@@ -1,0 +1,81 @@
+{
+  "code": "pin.missing_input",
+  "id": "missing-class",
+  "kind": "event",
+  "nodes": [
+    {
+      "id": "entry",
+      "typeId": "flow.entry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": "spawn",
+      "typeId": "actor.spawn",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "pins": [
+        {
+          "id": "execIn",
+          "name": "exec",
+          "kind": "exec",
+          "direction": "in",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "execOut",
+          "name": "then",
+          "kind": "exec",
+          "direction": "out",
+          "type": {
+            "kind": "exec"
+          }
+        },
+        {
+          "id": "classId",
+          "name": "Class",
+          "kind": "data",
+          "direction": "in",
+          "type": {
+            "kind": "classRef",
+            "classId": "Actor"
+          },
+          "requiredToRun": "spawn anything"
+        }
+      ],
+      "properties": {
+        "title": "Spawn Actor",
+        "default:classId": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry.execOut->spawn.execIn",
+      "sourceNodeId": "entry",
+      "sourcePinId": "execOut",
+      "targetNodeId": "spawn",
+      "targetPinId": "execIn"
+    }
+  ],
+  "message": "\"Class\" on Spawn Actor has no Class chosen, so the node cannot spawn anything. Choose a Class.",
+  "severity": "error"
+}

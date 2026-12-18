@@ -29,7 +29,7 @@ function castPins(properties: Record<string, unknown>) {
     pin("success", "success", "out", EXEC),
     pin("failed", "failed", "out", EXEC),
     pin("object", "object", "in", objectRef("Object")),
-    pin("class", "class", "in", classRef("Object")),
+    { ...pin("class", "class", "in", classRef("Object")), whenEmpty: "never casts" },
     pin("result", "result", "out", castResultPinType(properties)),
   ];
 }

@@ -258,7 +258,7 @@ export const sceneObjectNodes: NodeDefinition[] = [
     title: "Class Is Child Of",
     category: "object",
     pure: true,
-    pins: () => [pin("testClass", "Test Class", "in", classRef("Object")), pin("parentClass", "Parent Class", "in", classRef("Object")), pin("out", "Out", "out", BOOL)],
+    pins: () => [{ ...pin("testClass", "Test Class", "in", classRef("Object")), whenEmpty: "reads false" }, { ...pin("parentClass", "Parent Class", "in", classRef("Object")), whenEmpty: "reads false" }, pin("out", "Out", "out", BOOL)],
     codegen: (ctx) => ({ out: `ctx.classIsChildOf(${ctx.input("testClass")}, ${ctx.input("parentClass")})` }),
   },
   {

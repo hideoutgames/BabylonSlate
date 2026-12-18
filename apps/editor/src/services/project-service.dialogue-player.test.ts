@@ -308,7 +308,7 @@ describe("Dialogue Player in Play", () => {
     const { graph, dialoguePin } = narratorGraph(service, null);
     expect(dialoguePin).toBeDefined();
     expect(compilerErrors(service, "Narrator", "Actor", graph)).toEqual([
-      ["pin.missing_input", "create", dialoguePin, 'Required input "Dialogue" on Create Object is not connected. Wire a value into it.'],
+      ["pin.missing_input", "create", dialoguePin, '"Dialogue" on Create Object is a required property of the Class it creates and has no asset chosen. Wire or set a value.'],
     ]);
   }, 120_000);
 
@@ -355,7 +355,7 @@ describe("Dialogue Player in Play", () => {
     expect(dialoguePin).toBeDefined();
     host.wire("begin", "execOut", "create", "execIn");
     expect(compilerErrors(service, "Host", "Actor", host.graph)).toEqual([
-      ["pin.missing_input", "create", dialoguePin, 'Required input "Dialogue" on Create Object is not connected. Wire a value into it.'],
+      ["pin.missing_input", "create", dialoguePin, '"Dialogue" on Create Object is a required property of the Class it creates and has no asset chosen. Wire or set a value.'],
     ]);
     host.graph.nodes.find((node) => node.id === "create")!.data[`default:${dialoguePin}`] = lantern;
     host.add("keep", "Set Kept");

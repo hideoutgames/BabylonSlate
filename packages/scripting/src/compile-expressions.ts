@@ -9,6 +9,7 @@ import {
   deadReference,
   disconnectedPinLiteral,
   disconnectedVectorComponents,
+  emptyInputMessage,
   guardPureExpression,
   nullAccessCall,
   pooledDefaultValueLiteral,
@@ -378,6 +379,11 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     inputType(pinName) {
       const p = pinForCodegen(node, pinName, "in");
       return p ? wiredSourceType(s.index, node, p.id, s.shouldStrip) : undefined;
+    },
+    reportEmpty(pinName, tail) {
+      const p = pinForCodegen(node, pinName, "in");
+      const message = p ? emptyInputMessage(node, p, s.options.registry, s.options.className, tail) : tail;
+      return `ctx.nullAccess(${accessLocation(s, node)}, ${JSON.stringify(message)})`;
     },
     output(pinName) {
       const p = pinForCodegen(node, pinName, "out");

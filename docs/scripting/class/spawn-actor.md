@@ -11,7 +11,7 @@ Creates a new actor from a Class, runs its **Event Begin Play** and returns a re
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Class ID | Actor Class |  |
+| Class ID | Actor Class | The Class to spawn. Required: with none chosen, **Compiler Results** shows an error. A wired Class that is None when the node runs spawns nothing, leaves **Out** None and is reported once in the **Output Log**. |
 | Transform | Transform | Where the new actor appears. When not connected, it appears at the origin with no rotation and a scale of 1. |
 
 ## Outputs

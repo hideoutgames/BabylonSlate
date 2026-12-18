@@ -11,7 +11,7 @@ Creates an object of a Class whose parent is Object, runs its **Event On Init**,
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Class | Object Class | The Class to create. The list shows only Classes whose parent is Object. |
+| Class | Object Class | The Class to create. The list shows only Classes whose parent is Object. Required: with none chosen, **Compiler Results** shows an error. A wired Class that is None when the node runs creates nothing, leaves **Object** None and is reported once in the **Output Log**. |
 
 ## Outputs
 

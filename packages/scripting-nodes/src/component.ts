@@ -8,6 +8,7 @@ import {
   BOOL,
   TRANSFORM,
 } from "@haptic/scripting";
+import { withClass } from "./class-input";
 import { selfActorPin, selfPin, subject } from "./self-pin";
 import { pinDefaultClassId } from "./selector-typed-output";
 
@@ -22,7 +23,7 @@ export const componentNodes: NodeDefinition[] = [
     category: "component",
     pure: true,
     pins: (properties) => [
-      pin("classId", "Class", "in", classRef("ActorComponent")),
+      { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "finds nothing" },
       pin("out", "Out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => ({
@@ -35,7 +36,7 @@ export const componentNodes: NodeDefinition[] = [
     category: "component",
     pure: true,
     pins: (properties) => [
-      pin("classId", "Class", "in", classRef("ActorComponent")),
+      { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "finds nothing" },
       pin("out", "Out", "out", arrayOf(objectRef(pickedComponentClass(properties)))),
     ],
     codegen: (ctx) => ({
@@ -49,7 +50,7 @@ export const componentNodes: NodeDefinition[] = [
     pure: true,
     pins: (properties) => [
       selfActorPin("actor"),
-      pin("classId", "classId", "in", classRef("ActorComponent")),
+      { ...pin("classId", "classId", "in", classRef("ActorComponent")), whenEmpty: "finds nothing" },
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => ({
@@ -92,7 +93,7 @@ export const componentNodes: NodeDefinition[] = [
     pure: true,
     pins: () => [
       selfActorPin("actor"),
-      pin("classId", "classId", "in", classRef("ActorComponent")),
+      { ...pin("classId", "classId", "in", classRef("ActorComponent")), whenEmpty: "reads false" },
       pin("out", "out", "out", BOOL),
     ],
     codegen: (ctx) => ({
@@ -107,15 +108,14 @@ export const componentNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       selfActorPin("actor"),
-      pin("classId", "classId", "in", classRef("ActorComponent")),
+      { ...pin("classId", "classId", "in", classRef("ActorComponent")), requiredToRun: "add a component" },
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => {
       const out = ctx.output("out");
-      ctx.emit(
-        `${out} = ctx.addComponent(${ctx.input("actor")}, ${ctx.input("classId")}, ${ctx.input("transform")});`,
-      );
+      ctx.emit(withClass(ctx, "classId", "added nothing", out, "Out", (classId) =>
+        `${out} = ctx.addComponent(${ctx.input("actor")}, ${classId}, ${ctx.input("transform")});`));
     },
   },
   {

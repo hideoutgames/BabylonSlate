@@ -20,7 +20,7 @@ export const decalNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("material", "Material", "in", assetRef("Material")),
+      { ...pin("material", "Material", "in", assetRef("Material")), whenEmpty: "spawns nothing" },
       pin("location", "Location", "in", VEC3),
       pin("rotation", "Rotation", "in", ROTATOR),
       pin("size", "Size", "in", VEC3, "data", true, { x: UNITS_PER_METRE, y: UNITS_PER_METRE, z: UNITS_PER_METRE }),

@@ -71,5 +71,6 @@
       "targetPinId": "execIn"
     }
   ],
-  "message": "Required input \"Parent\" on Attach is not connected. Wire a value into it."
+  "message": "\"Parent\" on Attach is not connected, so the node reads None. Wire an object into it.",
+  "severity": "warning"
 }
