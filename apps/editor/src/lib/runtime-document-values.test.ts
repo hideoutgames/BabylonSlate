@@ -102,3 +102,29 @@ describe("capturedDocumentValues (Keep Simulation Changes)", () => {
     ] });
   });
 });
+
+describe("Structure values by field id", () => {
+  /** Stats (`f-power` Power, `f-team` Team) and a Hero whose Stats variable holds one. */
+  const typed = runtimeValueContextFromAssets([
+    { guid: "team", type: "Enum", name: "Team", payload: { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }, { id: "m-blue", name: "Navy", value: 1 }] } },
+    { guid: "stats", type: "Structure", name: "Stats", payload: { kind: "structure", fields: [
+      { id: "f-power", name: "Power", typeId: "int" }, { id: "f-team", name: "Team", typeId: "enum", typeClassId: "team" },
+    ] } },
+    { guid: "hero-class", type: "Class", path: "assets/Hero.class.hasset", payload: { nodes: [], edges: [], members: [
+      { id: "stats", kind: "variable", name: "Stats", typeId: "struct", typeClassId: "stats" },
+    ] } },
+  ], classGraphFromHeaderPayload);
+  const placed = (stats: unknown) => ({ actors: [{ id: "a", classId: "Hero", properties: {}, variables: { stats }, components: [] }] });
+
+  it("hands the game field names, leaving out a deleted field's key and using the default for a value a retyped field no longer takes", () => {
+    expect(documentValuesForRuntime("Scene", placed({ "f-power": "high", "f-team": "m-blue", "f-gone": 1 }), typed))
+      .toEqual(placed({ Power: 0, Team: "Navy" }));
+  });
+
+  it("Keep Simulation Changes stores what the game wrote by field id, keeps a record the game left as it was, and keeps a dangling key", () => {
+    const stored = placed({ "f-power": 2, "f-team": "m-red", "f-gone": 1 });
+    expect(capturedDocumentValues("Scene", placed({ Power: 2, Team: "Red" }), stored, typed)).toEqual(stored);
+    // A changed record keeps the deleted field's key the game never saw.
+    expect(capturedDocumentValues("Scene", placed({ Power: 5, Team: "Navy" }), stored, typed)).toEqual(placed({ "f-power": 5, "f-team": "m-blue", "f-gone": 1 }));
+  });
+});

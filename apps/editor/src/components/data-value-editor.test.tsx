@@ -22,7 +22,7 @@ it("stops mutually recursive Definition branches without suppressing editable si
     types: { structures: [], enums: [], dataDefinitions: [] },
   };
   render(<DataValueEditor field={{ id: "Root", name: "Root", typeId: "struct", typeClassId: "a" }}
-    value={{ First: { Amount: 1 }, Second: { Amount: 2 } }} defaultValue={{}}
+    value={{ first: { amount: 1 }, second: { amount: 2 } }} defaultValue={{}}
     onChange={() => undefined} label="Root" path="root" disabled={false} catalog={catalog} issues={[]} />);
   expect(screen.getAllByRole("alert")).toHaveLength(2);
   expect((screen.getByRole("textbox", { name: "Root First Amount" }) as HTMLInputElement).value).toBe("1");

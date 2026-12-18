@@ -1781,8 +1781,8 @@ describe("DocumentProvider actions and route", () => {
     const saved = await create("DataDefinition", "Saved", { kind: "dataDefinition", fields: typedFields });
     const live = await create("DataDefinition", "Live", { kind: "dataDefinition", fields: storedFields });
     const payload: DataDefinitionAsset = { kind: "dataDefinition", fields: [
-      { id: "saved", name: "Saved", typeId: "struct", typeClassId: saved.header.guid, defaultValue: { Target: target.header.guid, Note: target.header.guid } },
-      { id: "live", name: "Live", typeId: "struct", typeClassId: live.header.guid, defaultValue: { Target: target.header.guid, Note: target.header.guid } },
+      { id: "saved", name: "Saved", typeId: "struct", typeClassId: saved.header.guid, defaultValue: { target: target.header.guid, note: target.header.guid } },
+      { id: "live", name: "Live", typeId: "struct", typeClassId: live.header.guid, defaultValue: { target: target.header.guid, note: target.header.guid } },
     ] };
     const parent = await create("DataDefinition", "Parent", payload, {
       structs: {}, enums: {}, dataDefinitions: {
@@ -1807,7 +1807,7 @@ describe("DocumentProvider actions and route", () => {
       await actions.repairAfterAssetDelete(deleting, new Set(["Disposable"]));
     });
     const expected = payload.fields.map(field => ({
-      ...field, category: "Unsaved Edit", defaultValue: { Target: replacement?.header.guid ?? "", Note: target.header.guid },
+      ...field, category: "Unsaved Edit", defaultValue: { target: replacement?.header.guid ?? "", note: target.header.guid },
     }));
     expect(documents().openDocuments.find(doc => doc.id === parentId)?.content).toEqual({ kind: "dataDefinition", fields: expected });
     expect(documents().dirtyDocuments.some(doc => doc.id === parentId)).toBe(true);

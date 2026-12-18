@@ -1,4 +1,5 @@
 import { buildDataTreeIndex, isDataDefinitionAsset, isDataTreeEntry, type DataAssetCatalogEntry, type DataTreeAsset } from "@haptic/core";
+import type { SavedValueSchemas } from "./save-game-typed-values";
 import { dataTypeSchemas, resolveDataEntryValues, structInstanceDefaultWithSchema, validateDataDefinition, type TypeSchemas } from "@haptic/scripting";
 
 export { dataTypeSchemas } from "@haptic/scripting";
@@ -49,8 +50,8 @@ function withoutDefaults<F extends { defaultValue?: unknown }>(fields: readonly 
 export class RuntimeDataCatalog implements RuntimeDataApi {
   private readonly trees = new Map<string, RuntimeTree>();
   private schemas: TypeSchemas = { enums: {}, structs: {} };
-  /** Each project Enum's members with their ids, which saved games store Enum values by (`savedEnumValues`). */
-  private enumIds: TypeSchemas["enums"] = {};
+  /** Project Enums and Structures with their member and field ids, which saved games store values by. */
+  private savedIds: Pick<TypeSchemas, "enums" | "structs"> = { enums: {}, structs: {} };
 
   constructor(catalog: readonly DataAssetCatalogEntry[] = []) { this.replace(catalog); }
 
@@ -58,7 +59,8 @@ export class RuntimeDataCatalog implements RuntimeDataApi {
     this.trees.clear();
     const schemas = dataTypeSchemas(catalog, { runtime: true });
     this.schemas = schemas;
-    this.enumIds = dataTypeSchemas(catalog).enums;
+    const ids = dataTypeSchemas(catalog);
+    this.savedIds = { enums: ids.enums, structs: ids.structs };
     // Only the schema gates reads. Entries resolve from their own values and never
     // read Definition defaults, so a stale default (for example one missing a field
     // added to a nested Definition) must not hide every entry at any nesting depth.
@@ -116,9 +118,9 @@ export class RuntimeDataCatalog implements RuntimeDataApi {
     }
   }
 
-  /** The Enum and Structure schemas a saved game translates its Enum values with: members with their ids. */
-  savedValueSchemas(): Pick<TypeSchemas, "enums" | "structs"> {
-    return { enums: this.enumIds, structs: this.schemas.structs };
+  /** The schemas a saved game translates its values with: members and fields with their ids, and the game's own. */
+  savedValueSchemas(): SavedValueSchemas {
+    return { ...this.savedIds, game: this.schemas };
   }
 
   private getTree(tree: unknown): RuntimeTree | undefined {

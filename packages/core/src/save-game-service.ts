@@ -300,7 +300,7 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
     return Object.fromEntries(this.definition.fields.map((field) => {
       let value = Object.hasOwn(fields, field.id) ? fields[field.id]! : field.defaultValue;
       if (Object.hasOwn(fields, field.id) && this.options.fieldValues) {
-        const loaded = this.options.fieldValues.load(field, value);
+        const loaded = this.options.fieldValues.load(field, value, (problem) => problems.push(problem));
         if (loaded === undefined) {
           problems.push(`Saved field “${field.name}” names an Enum member that no longer exists; it uses the default.`);
           value = field.defaultValue;

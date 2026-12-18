@@ -35,12 +35,16 @@ export function declaredClassMemberIds(document: Json): string[] {
 }
 
 /**
- * The member ids an Enum document declares. A member without one (name identity) has none to renew. Enum member ids
- * are UUIDs, so a folder copy's values naming a copied Enum's members follow through `remapClassMemberIds`.
+ * The member ids an Enum document or the field ids a Structure or Data Definition document declares. A member or field without one (name
+ * identity) has none to renew. These ids are UUIDs, so a folder copy's values naming a copied Enum's members or keyed by
+ * a copied Structure's or Data Definition's fields (Data Tree entry values and their `schema` snapshots included) follow
+ * through `remapClassMemberIds`.
  */
-export function declaredEnumMemberIds(document: Json): string[] {
-  if (!isRecord(document) || !Array.isArray(document.members)) return [];
-  return document.members.flatMap((member) => isRecord(member) && typeof member.id === "string" && member.id ? [member.id] : []);
+export function declaredTypeMemberIds(document: Json): string[] {
+  if (!isRecord(document)) return [];
+  const rows = Array.isArray(document.members) ? document.members
+    : (document.kind === "structure" || document.kind === "dataDefinition") && Array.isArray(document.fields) ? document.fields : [];
+  return rows.flatMap((row) => isRecord(row) && typeof row.id === "string" && row.id && !row.id.startsWith("engine:") ? [row.id] : []);
 }
 
 /**
@@ -71,7 +75,9 @@ export function remapClassMemberIds<T>(
     let changed = false;
     const next: Record<string, Json> = {};
     for (const [field, item] of Object.entries(entry)) {
-      const nextKey = ids.get(field) ?? field;
+      // A pin's typed value, `default:<pin id>`, follows its pin (a Make Structure field's pin id is the field id).
+      const pinDefault = field.startsWith("default:") ? ids.get(field.slice("default:".length)) : undefined;
+      const nextKey = pinDefault ? `default:${pinDefault}` : ids.get(field) ?? field;
       const mapped = walk(item, field);
       if (nextKey !== field || mapped !== item) changed = true;
       next[nextKey] = mapped;

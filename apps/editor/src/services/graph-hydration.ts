@@ -20,7 +20,7 @@ import {
   isLatentFunctionKey,
   drawsAsLatent,
   firstEnumMember,
-  enumValueSlotOfPinType,
+  typedValueSlotOfPinType,
   pinTypeKey,
   resolveWildcardPinTypes,
   slotValueForRuntime,
@@ -510,19 +510,19 @@ function fillEmptyEnumInputs(
 }
 
 /**
- * The compiled form reads Enum values as member names: each input's stored default (`default:<pin>`, member ids at any
- * depth in Arrays, Maps and Structures) becomes the name of the member it holds (`slotValueForRuntime`). The canvas
- * keeps ids; only this materialized graph, which validation and codegen read, carries names.
+ * The compiled form reads Enum values as member names and Structure records keyed by field name: each input's stored
+ * default (`default:<pin>`, member ids and field-id records at any depth in Arrays, Maps and Structures) is translated
+ * (`slotValueForRuntime`). The canvas keeps ids; only this materialized graph, which validation and codegen read, carries
+ * names.
  */
 function pinDefaultsForRuntime(node: LogicGraph["nodes"][number], options: HydrateGraphOptions | undefined): LogicGraph["nodes"][number] {
-  const enums = options?.enums;
-  if (!enums || options?.storedEnumValues) return node;
-  const schemas = { enums, structs: options?.structs ?? {} };
+  if ((!options?.enums && !options?.structs) || options?.storedEnumValues) return node;
+  const schemas = { enums: options?.enums ?? {}, structs: options?.structs ?? {} };
   const properties = { ...node.properties };
   let pins = node.pins;
   node.pins.forEach((pin, index) => {
     if (pin.direction !== "in" || pin.kind !== "data") return;
-    const slot = enumValueSlotOfPinType(pin.type);
+    const slot = typedValueSlotOfPinType(pin.type);
     if (!slot) return;
     const key = pinDefaultPropertyKey(pin.id);
     if (properties[key] !== undefined) properties[key] = slotValueForRuntime(slot, properties[key], schemas);
@@ -660,8 +660,8 @@ export function materializeLogicGraph(
  * Expected or Array Contains' Item, holds member ids like any Enum input: the compiled form reads names.
  */
 function wildcardDefaultsForRuntime(logic: LogicGraph, options: HydrateGraphOptions | undefined): void {
-  const enums = options?.enums;
-  if (!enums || options?.storedEnumValues) return;
+  if ((!options?.enums && !options?.structs) || options?.storedEnumValues) return;
+  const enums = options?.enums ?? {};
   const holders = logic.nodes.filter((node) => node.pins.some((pin) => pin.direction === "in" && pin.kind === "data" &&
     pin.type.kind === "resolvingWildcard" && node.properties[pinDefaultPropertyKey(pin.id)] !== undefined));
   if (holders.length === 0) return;
@@ -673,7 +673,7 @@ function wildcardDefaultsForRuntime(logic: LogicGraph, options: HydrateGraphOpti
     for (const pin of node.pins) {
       if (pin.direction !== "in" || pin.type.kind !== "resolvingWildcard") continue;
       const key = pinDefaultPropertyKey(pin.id);
-      const slot = enumValueSlotOfPinType(resolved.get(pinTypeKey(node.id, pin.id)));
+      const slot = typedValueSlotOfPinType(resolved.get(pinTypeKey(node.id, pin.id)));
       if (!slot || properties[key] === undefined) continue;
       const value = slotValueForRuntime(slot, properties[key], schemas);
       if (value === properties[key]) continue;

@@ -237,11 +237,12 @@ describe("runtime data catalog", () => {
     expect(data.readEntry("characters", "Hero")).toEqual({ Loadout: { Stats: stats(7) } });
   });
 
-  it("projects stable field renames without inheriting new defaults", () => {
+  it("reads a renamed field by its current name without inheriting new defaults", () => {
+    // The editor hands the runtime entries keyed by the current field names, without their schema snapshots.
     const data = new RuntimeDataCatalog([
       definition("stats", [{ id: "health", name: "MaxHealth", typeId: "int", defaultValue: 100 }]),
       tree("items", "stats", [
-        createDataTreeEntry({ id: "renamed", name: "Renamed", values: { Health: 12 }, schema: [{ id: "health", name: "Health", typeId: "int" }] }),
+        createDataTreeEntry({ id: "renamed", name: "Renamed", values: { MaxHealth: 12 } }),
         createDataTreeEntry({ id: "missing", name: "Missing" }),
       ]),
     ]);
@@ -251,10 +252,11 @@ describe("runtime data catalog", () => {
   });
 
   it("keeps typed entries readable after optional asset and Class references are deleted", () => {
+    // Ids equal to names, so the editor's id-keyed values are also the runtime's name-keyed values.
     const fields = [
-      { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
-      { id: "spawn", name: "Spawn", typeId: "class" },
-      { id: "label", name: "Label", typeId: "string" },
+      { id: "Icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
+      { id: "Spawn", name: "Spawn", typeId: "class" },
+      { id: "Label", name: "Label", typeId: "string" },
     ];
     const authored = createDataTreeAsset("item", [createDataTreeEntry({ id: "sword", name: "Sword", values: { Icon: "texture", Spawn: "Hero", Label: "texture" }, schema: fields })]);
     const cleared = clearDeletedAssetRefs(authored, new Set(["texture", "hero-guid"]), new Set(["Hero"]));

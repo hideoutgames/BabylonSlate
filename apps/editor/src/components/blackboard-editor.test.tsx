@@ -312,6 +312,6 @@ describe("BlackboardEditor", () => {
     render(<BlackboardEditor payload={{ name: "AI", keys: [{ name: "Item", type: { kind: "structRef", guid: "" } }] }} onChange={onChange} />);
     fireEvent.click(screen.getByTestId("property-type-asset"));
     fireEvent.click(await screen.findByTestId("search-item-item"));
-    expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ keys: [{ name: "Item", type: { kind: "structRef", guid: "item" }, defaultValue: { Price: 12 } }] });
+    expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ keys: [{ name: "Item", type: { kind: "structRef", guid: "item" }, defaultValue: { price: 12 } }] });
   });
 });

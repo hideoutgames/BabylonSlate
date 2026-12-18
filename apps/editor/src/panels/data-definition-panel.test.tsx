@@ -119,14 +119,14 @@ it("saves nested default identities and projects later renames without losing re
     { id: "count", name: "Count", typeId: "int" },
     { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
   ] };
-  const root = { kind: "dataDefinition", fields: [{ id: "child", name: "Child", typeId: "struct", typeClassId: "child", defaultValue: { Count: 2, Icon: "texture-guid" } }] };
+  const root = { kind: "dataDefinition", fields: [{ id: "child", name: "Child", typeId: "struct", typeClassId: "child", defaultValue: { count: 2, icon: "texture-guid" } }] };
   state.documents[0]!.content = root;
   state.assets[0]!.header.payload = root;
   state.assets.push({ ...state.assets[0]!, path: "assets/Child.datadefinition.hasset", header: { ...state.assets[0]!.header, guid: "child", name: "Child", payload: child } });
   const view = render(<View />);
   fireEvent.change(screen.getByRole("textbox", { name: "Default Value Count" }), { target: { value: "7" } });
   await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{
-    defaultValue: { Count: 7, Icon: "texture-guid" }, fields: [
+    defaultValue: { count: 7, icon: "texture-guid" }, fields: [
       { id: "count", name: "Count", typeId: "int" },
       { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
     ],
@@ -135,15 +135,16 @@ it("saves nested default identities and projects later renames without losing re
     ...asset, header: { ...asset.header, payload: { kind: "dataDefinition", fields: [{ id: "count", name: "Total", typeId: "int" }] } },
   } : asset);
   view.rerender(<View />);
+  // The default is keyed by field id, so the rename keeps the value under the same key.
   expect((screen.getByRole("textbox", { name: "Default Value Total" }) as HTMLInputElement).value).toBe("7");
   fireEvent.change(screen.getByRole("textbox", { name: "Default Value Total" }), { target: { value: "9" } });
   await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{
-    defaultValue: { Total: 9, Icon: "texture-guid" }, fields: [
+    defaultValue: { count: 9, icon: "texture-guid" }, fields: [
       { id: "count", name: "Total", typeId: "int" },
       { id: "icon", name: "Icon", typeId: "asset", typeClassId: "Texture" },
     ],
   }] }));
-  expect((state.documents[0]!.content.fields as { defaultValue: Record<string, unknown> }[])[0]!.defaultValue).not.toHaveProperty("Count");
+  expect((state.documents[0]!.content.fields as { defaultValue: Record<string, unknown> }[])[0]!.defaultValue).not.toHaveProperty("Total");
 });
 
 it("keeps recursive definitions editable without expanding their recursive defaults", () => {
@@ -191,7 +192,7 @@ it("switches a Tag Container to a nested Definition in Details and initializes i
   view.rerender(<View />);
   fireEvent.click(details.getByRole("button", { name: "Data Definition Type" }));
   fireEvent.click(await screen.findByTestId("search-item-stats"));
-  await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ id: "child", typeClassId: "stats", defaultValue: { Count: 5 } }] }));
+  await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ id: "child", typeClassId: "stats", defaultValue: { count: 5 } }] }));
   view.rerender(<View />);
   expect((details.getByRole("textbox", { name: "Default Value Count" }) as HTMLInputElement).value).toBe("5");
 });

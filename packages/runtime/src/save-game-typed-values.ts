@@ -1,0 +1,98 @@
+/**
+ * Saved games store Enum values by member id and Structure values keyed by field id, as documents do, so a save made
+ * before a member or field rename loads after it. The running game keeps names: a save translates names to ids, a load
+ * ids to names. A loaded value whose Enum member is gone is not restored: the caller uses the default and reports it. A
+ * loaded Structure value keeps loading when its Structure changed: a field that is gone is left out (and reported), a
+ * field added since the save takes its default, and a field whose retyped type no longer takes the saved value
+ * (`valueFitsSlot`, the Class variable fit rule) takes its default (and is reported).
+ *
+ * `schemas` are `RuntimeDataCatalog.savedValueSchemas()`: project Enum members and Structure fields with their ids, plus
+ * the game's own (`game`, keyed by name) for the defaults of added fields. Values are walked as `mapTypedValuesInSlot`
+ * walks them, plus a saved actor variable's encoded Map (`{ $saveReference: "map", entries }`).
+ */
+import {
+  DOCUMENT_FROM_RUNTIME_FIELD_KEYS,
+  enumMemberById,
+  enumMemberId,
+  isEngineEnumGuid,
+  mapTypedValuesInSlot,
+  schemaFieldsOf,
+  slotHoldsTypedValues,
+  structInstanceDefault,
+  type EnumValueVisitor,
+  type FieldKeys,
+  type TypedValueSlot,
+  type TypeSchemas,
+} from "@haptic/scripting";
+
+/** The schemas saves translate with: ids (`enums`, `structs`) and the game's names (`game`). */
+export type SavedValueSchemas = Pick<TypeSchemas, "enums" | "structs"> & { game?: TypeSchemas };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function walk(slot: TypedValueSlot, value: unknown, schemas: SavedValueSchemas, visit: EnumValueVisitor, keys: FieldKeys): unknown {
+  const fieldsOf = schemaFieldsOf(schemas);
+  // A saved actor variable's Map: `[key, value]` pairs.
+  if (slot.container === "map" && isRecord(value) && value.$saveReference === "map" && Array.isArray(value.entries)) {
+    const pairs: unknown[] = value.entries;
+    const mapKeys = pairs.map((pair) => Array.isArray(pair) ? pair[0] : undefined);
+    const entries = pairs.map((pair) => {
+      if (!Array.isArray(pair) || pair.length !== 2) return pair;
+      const key = slot.keyTypeId === "enum" && slot.keyTypeClassId ? visit(pair[0], slot.keyTypeClassId, mapKeys)
+        : mapTypedValuesInSlot({ typeId: slot.keyTypeId, typeClassId: slot.keyTypeClassId }, pair[0], fieldsOf, visit, keys);
+      const entry = mapTypedValuesInSlot({ typeId: slot.typeId, typeClassId: slot.typeClassId }, pair[1], fieldsOf, visit, keys);
+      return key === pair[0] && entry === pair[1] ? pair : [key, entry];
+    });
+    return entries.every((pair, index) => pair === pairs[index]) ? value : { ...value, entries };
+  }
+  return mapTypedValuesInSlot(slot, value, fieldsOf, visit, keys);
+}
+
+/** A saved value of `slot` with each Enum value (a member name in the game) as its member id and records keyed by field id. */
+export function typedValuesToSaved(slot: TypedValueSlot, value: unknown, schemas: SavedValueSchemas): unknown {
+  if (!slotHoldsTypedValues(slot)) return value;
+  return walk(slot, value, schemas, (entry, guid) => {
+    if (typeof entry !== "string" || isEngineEnumGuid(guid)) return entry;
+    const member = schemas.enums[guid]?.members.find((candidate) => candidate.name === entry);
+    return member ? enumMemberId(member) : entry;
+  }, DOCUMENT_FROM_RUNTIME_FIELD_KEYS);
+}
+
+/** The game's default for a Structure field the saved value lacks, by the field's name. */
+function addedFieldDefault(game: TypeSchemas | undefined, structGuid: string, name: string): unknown {
+  const field = game?.structs[structGuid]?.fields.find((candidate) => candidate.name === name);
+  return field ? structInstanceDefault([field], game, new Set([structGuid]))[name] : null;
+}
+
+/**
+ * A saved value of `slot` as the game reads it, each Enum value (a member id) as its member's name and each record keyed
+ * by field name; `missing` is the first value whose member is gone, so the caller restores the default instead;
+ * `droppedFields` names each saved Structure field the Structure no longer has (its value is left out), `misfitFields`
+ * each whose retyped field no longer takes the saved value (it takes the field's default).
+ */
+export function typedValuesFromSaved(slot: TypedValueSlot, value: unknown, schemas: SavedValueSchemas): { value: unknown; missing: string | null; droppedFields: string[]; misfitFields: string[] } {
+  if (!slotHoldsTypedValues(slot)) return { value, missing: null, droppedFields: [], misfitFields: [] };
+  let missing: string | null = null;
+  const droppedFields: string[] = [];
+  const misfitFields: string[] = [];
+  const next = walk(slot, value, schemas, (entry, guid) => {
+    if (typeof entry !== "string" || isEngineEnumGuid(guid)) return entry;
+    const members = schemas.enums[guid]?.members;
+    if (!members) return entry;
+    const member = enumMemberById(members, entry);
+    if (member) return member.name;
+    missing ??= entry;
+    return entry;
+  }, {
+    from: "id", to: "name",
+    onUnknownKey: (key, structGuid) => droppedFields.push(`${schemas.structs[structGuid]?.name ?? structGuid}.${key}`),
+    missingField: (field, structGuid) => addedFieldDefault(schemas.game, structGuid, field.name),
+    misfitField: (field, structGuid) => {
+      misfitFields.push(`${schemas.structs[structGuid]?.name ?? structGuid}.${field.name}`);
+      return addedFieldDefault(schemas.game, structGuid, field.name);
+    },
+  });
+  return { value: next, missing, droppedFields, misfitFields };
+}

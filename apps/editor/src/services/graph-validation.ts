@@ -39,13 +39,15 @@ import {
   type LogicGraph,
   type TypeSchemas,
   diagnostic,
-  enumValueSlotOfPinType,
+  typedValueSlotOfPinType,
   isLatentFunctionKey,
   missingEnumMemberIn,
+  structValueProblemsIn,
+  type TypedValueSlot,
   pinDefaultPropertyKey,
   readPinDefault,
 } from "@haptic/scripting";
-import { danglingEnumValueMessage } from "../lib/enum-member-messages";
+import { danglingEnumValueMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "../lib/enum-member-messages";
 import {
   TICKABLE_OBJECT_INTERFACE_GUID,
   engineEventTypeClassIds,
@@ -322,7 +324,9 @@ function globalEventDiagnostics(
 /**
  * Stored Enum values (member ids) naming a member their Enum no longer has: a Make Enum value, an input's default, a
  * variable's or a function input's default. The value is kept and the game reads the Enum's first member; a warning
- * names the Enum by its display name (`enum.missing_member`).
+ * names the Enum by its display name (`enum.missing_member`). Stored Structure values in the same places holding a
+ * deleted field's key (`struct.missing_field`, ignored by the game) or a value a retyped field no longer takes
+ * (`struct.value_type_mismatch`, the field's default in the game) are reported too.
  */
 function enumMemberDiagnostics(
   content: SerializedGraph,
@@ -353,7 +357,7 @@ function enumMemberDiagnostics(
       }
       for (const pin of node.pins) {
         if (pin.direction !== "in" || pin.kind !== "data") continue;
-        const slot = enumValueSlotOfPinType(pin.type);
+        const slot = typedValueSlotOfPinType(pin.type);
         if (!slot) continue;
         const missing = missingEnumMemberIn(slot, node.properties[pinDefaultPropertyKey(pin.id)], schemas)
           ?? missingEnumMemberIn(slot, pin.defaultValue, schemas);
@@ -363,6 +367,33 @@ function enumMemberDiagnostics(
   }
   for (const member of content.members ?? []) {
     if (member.kind === "variable") report(missingEnumMemberIn(member, member.defaultValue, schemas), member.name, member.functionId ?? options.graphId);
+  }
+  const reportStruct = (slot: TypedValueSlot, value: unknown, where: string, graphId: string, nodeId?: string) => {
+    const [problem] = structValueProblemsIn(slot, value, schemas);
+    if (!problem) return;
+    const structName = schemas.structs[problem.structGuid]?.name;
+    out.push(diagnostic({
+      severity: "warning",
+      ...(problem.kind === "missingField"
+        ? { code: "struct.missing_field", message: danglingStructFieldMessage(where, structName) }
+        : { code: "struct.value_type_mismatch", message: structFieldTypeMismatchMessage(where, structName, problem.field, problem.value) }),
+      assetGuid: options.assetGuid,
+      graphId,
+      ...(nodeId ? { nodeId } : {}),
+    }));
+  };
+  for (const graph of graphs) {
+    for (const node of graph.nodes) {
+      const title = typeof node.properties.title === "string" && node.properties.title ? node.properties.title : node.typeId;
+      for (const pin of node.pins) {
+        if (pin.direction !== "in" || pin.kind !== "data") continue;
+        const slot = typedValueSlotOfPinType(pin.type);
+        if (slot) reportStruct(slot, node.properties[pinDefaultPropertyKey(pin.id)], `${title} ${humanizePropertyLabel(pin.name)}`, graph.id, node.id);
+      }
+    }
+  }
+  for (const member of content.members ?? []) {
+    if (member.kind === "variable") reportStruct(member, member.defaultValue, member.name, member.functionId ?? options.graphId);
   }
   return out;
 }

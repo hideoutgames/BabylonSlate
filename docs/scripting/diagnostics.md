@@ -102,6 +102,8 @@
 | `saveGame.missing_field` | A Save Game node names a field the default Save Game no longer has. Choose another field, or delete the node. |
 | `assetRegistry.missing_path` | An Asset Registry node names a folder or asset that does not exist. Choose an existing one. |
 | `enum.missing_member` | A stored value names a member its Enum no longer has, so the first member is used. Choose another member. |
+| `struct.missing_field` | A stored Structure value holds a field its Structure no longer has, so the game ignores it. Set the value again to clear it. |
+| `struct.value_type_mismatch` | A stored Structure value no longer fits its field, whose type changed, so the game uses the field's default. Set the value again. |
 
 ## Subsystems and editor utilities
 
@@ -148,7 +150,6 @@
 | `data.ambiguous-schema` | Stored values cannot be matched to the Definition's fields. Check the fields, then save the entry again. |
 | `data.unknown-field` | A stored value belongs to a field the Data Definition no longer has; it is kept. Delete it, or add the field back. |
 | `data.missing-field` | A field has no stored value and uses its default. Set a value to keep it. |
-| `data.renamed-field` | A field was renamed and its value follows it. Nothing to do. |
 | `data.rename-conflict` | A renamed field's name is already used by a kept value. Resolve the conflict before applying the change. |
 | `data.type-changed` | A field's type changed, so its stored value no longer fits. Set the value again. |
 

@@ -22,7 +22,7 @@ Select an actor, then choose **Add Component > General > Save Game**.
 ## Notes
 
 - World scenes only.
-- Nothing is saved until a script saves the game. Each save records the selection as it is at that moment.
+- Nothing is saved until a script saves the game. Each save records the selection as it is at that moment. If you turn a checkbox off later, older saves still load; the value they hold for that variable is ignored and reported once as a warning.
 - Actors you spawn in a script are saved only after you register them with [Register Save Actor](../scripting/class/register-save-actor.md).
 - Actors in streamed scenes and in Scene Layers are not saved. Store progress that spans scenes in the [Save Game](../assets/save-game.md) asset's fields.
 - A save can only be loaded into the scene it was made in.

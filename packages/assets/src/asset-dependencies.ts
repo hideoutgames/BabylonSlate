@@ -1,5 +1,5 @@
 import { codeAssetReferences } from "./code-asset-references";
-import { findCodeNames } from "@haptic/core";
+import { findCodeNames, structFieldKey } from "@haptic/core";
 import { assetRegistryPackageQuery, type QueryGraphNode } from "./asset-registry-queries";
 import {
   areaEmissionTextureGuids,
@@ -111,6 +111,11 @@ export interface AssetDependencyContext {
 }
 
 type Row = Record<string, unknown>;
+/** A record's key for a Structure or Data field row: its id, or an engine field's name (`structFieldKey`). */
+function fieldKey(field: Record<string, unknown>): string {
+  return structFieldKey({ id: typeof field.id === "string" ? field.id : undefined, name: String(field.name) });
+}
+
 const row = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(row) : [];
 const values = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -292,7 +297,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         const next = new Set(seen).add(spec.guid);
         for (const field of context.definitionFields?.(spec.guid) ?? []) {
           const descriptor = row(field);
-          memberValue(descriptor, row(value)[String(descriptor.name)], needed, next, schemaNeeded);
+          memberValue(descriptor, row(value)[fieldKey(descriptor)], needed, next, schemaNeeded);
         }
       }
     } else if (spec.kind === "array") {
@@ -322,7 +327,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     const type = memberType(member);
     typeValue(member.container === "array" ? { kind: "array", element: type }
       : member.container === "map" ? { kind: "map", key: memberType(member, true), value: type } : type, value, needed, seen, schemaNeeded);
-    for (const field of rows(member.fields)) memberValue(field, row(value)[String(field.name)], needed, seen, schemaNeeded);
+    for (const field of rows(member.fields)) memberValue(field, row(value)[fieldKey(field)], needed, seen, schemaNeeded);
     for (const field of rows(member.keyFields)) memberValue(field, undefined, false, seen, schemaNeeded);
     for (const pin of rows(member.pins)) typeValue(memberType(pin), undefined, false);
     add(member.assetGuid, false);
@@ -610,7 +615,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         // Without a snapshot the Definition's fields type the values, as for reference tracking, and
         // their nested schemas stay references (`schemaNeeded` false).
         for (const field of stored ? declaredLoading(rows(entry.schema), declared) : rows(declared)) {
-          memberValue(field, row(entry.values)[String(field.name)], false, undefined, stored);
+          memberValue(field, row(entry.values)[fieldKey(field)], false, undefined, stored);
         }
       }
     }

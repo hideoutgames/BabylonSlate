@@ -29,15 +29,15 @@ describe("Data Definition and tree persistence", () => {
       const first = await createTree("Weapons");
       const second = await createTree("Starter Weapons");
       const loaded = await project.loadDocument("data-tree", first.path) as Record<string, unknown>;
-      expect(loaded.entries).toMatchObject([{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", name: "Iron Sword", values: { Damage: 24 } }]);
-      await project.saveDocument("data-tree", first.path, { ...loaded, entries: [parent, { ...entry, values: { Damage: 36 } }] });
+      expect(loaded.entries).toMatchObject([{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", name: "Iron Sword", values: { damage: 24 } }]);
+      await project.saveDocument("data-tree", first.path, { ...loaded, entries: [parent, { ...entry, values: { damage: 36 } }] });
       await project.remountRegistry();
-      expect(await project.loadDocument("data-tree", first.path)).toMatchObject({ entries: [{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", values: { Damage: 36 } }] });
-      expect(await project.loadDocument("data-tree", second.path)).toMatchObject({ entries: [{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", values: { Damage: 24 } }] });
+      expect(await project.loadDocument("data-tree", first.path)).toMatchObject({ entries: [{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", values: { damage: 36 } }] });
+      expect(await project.loadDocument("data-tree", second.path)).toMatchObject({ entries: [{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", values: { damage: 24 } }] });
       expect(await project.loadDocument("data-definition", definition.path)).toEqual({ kind: "dataDefinition", fields });
       const indexed = project.registry!.getByGuid(first.header.guid)!;
       expect(indexed.header.name).toBe("Weapons");
-      expect(indexed.header.payload.entries).toMatchObject([{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", values: { Damage: 36 } }]);
+      expect(indexed.header.payload.entries).toMatchObject([{ id: "weapons", parentId: null }, { id: "sword", parentId: "weapons", values: { damage: 36 } }]);
       expect(indexed.header.dependencies).toContain(definitionGuid);
       expect(project.registry!.list().filter(asset => asset.header.type === "Structure")).toHaveLength(0);
     } finally { project.dispose(); }
@@ -94,7 +94,7 @@ describe("Data Definition and tree persistence", () => {
       const tree = await createProjectAsset({ registry, rootId: "project", folderRelative: "Data", type: "DataTree", name: "Weapons", defaultDefinitionGuid: definitionGuid, typeSchemas,
         dataTree: { kind: "dataTree", defaultDefinitionGuid: definitionGuid, entries: [entry] },
       });
-      await project.saveDocument("data-tree", tree.path, { kind: "dataTree", defaultDefinitionGuid: definitionGuid, entries: [{ ...entry, values: { Mesh: "sword-mesh", Icon: "sword-icon" } }] });
+      await project.saveDocument("data-tree", tree.path, { kind: "dataTree", defaultDefinitionGuid: definitionGuid, entries: [{ ...entry, values: { mesh: "sword-mesh", icon: "sword-icon" } }] });
 
       const hero = await createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero" });
       const members = [
@@ -127,7 +127,7 @@ describe("Data Definition and tree persistence", () => {
       ] });
       const rig = await createProjectAsset({ registry: project.registry!, rootId: "project", folderRelative: "", type: "Class", name: "Rig" });
       await project.saveDocument("graph", rig.path, { nodes: [], edges: [], members: [
-        { id: "kit", kind: "variable", name: "Kit", typeId: "struct", typeClassId: kit.header.guid, defaultValue: { Sound: "kit-sound", Skin: "kit-skin" } },
+        { id: "kit", kind: "variable", name: "Kit", typeId: "struct", typeClassId: kit.header.guid, defaultValue: { sound: "kit-sound", skin: "kit-skin" } },
       ] } as never);
       const rigHeader = project.registry!.getByGuid(rig.header.guid)!.header;
       expect(rigHeader.dependencies).toEqual(expect.arrayContaining(["kit-sound", "kit-skin"]));

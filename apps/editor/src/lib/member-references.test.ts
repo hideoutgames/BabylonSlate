@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   countMemberReferences,
-  rewriteEnumMemberValues,
+  rewriteTypeMemberValues,
   type MemberReferenceDocument,
   type MemberReferenceSlot,
   type MemberReferenceTarget,
@@ -248,12 +248,12 @@ describe("countMemberReferences for other kinds", () => {
   const ownComponents = { ...scene, isThisAsset: true, selfClassId: "Hero", assetName: "Hero" };
 
   it.each<[string, MemberReferenceTarget, MemberReferenceDocument[], number]>([
-    ["a wired Make field", { kind: "structField", structGuid: "s1", fieldName: "Health" }, [structUser], 1],
-    ["a wired Break field", { kind: "structField", structGuid: "s1", fieldName: "Armor" }, [structUser], 1],
-    ["a field named like a fixed pin, by its default", { kind: "structField", structGuid: "s1", fieldName: "out" }, [structUser], 1],
-    ["an unwired field of that Structure", { kind: "structField", structGuid: "s1", fieldName: "Speed" }, [structUser], 0],
-    ["a typed Set Members field", { kind: "structField", structGuid: "s1", fieldName: "Mana" }, [structUser], 1],
-    ["a wired Set Members field", { kind: "structField", structGuid: "s1", fieldName: "Stamina" }, [structUser], 1],
+    ["a wired Make field", { kind: "structField", structGuid: "s1", fieldId: "Health" }, [structUser], 1],
+    ["a wired Break field", { kind: "structField", structGuid: "s1", fieldId: "Armor" }, [structUser], 1],
+    ["a field named like a fixed pin, by its default", { kind: "structField", structGuid: "s1", fieldId: "out" }, [structUser], 1],
+    ["an unwired field of that Structure", { kind: "structField", structGuid: "s1", fieldId: "Speed" }, [structUser], 0],
+    ["a typed Set Members field", { kind: "structField", structGuid: "s1", fieldId: "Mana" }, [structUser], 1],
+    ["a wired Set Members field", { kind: "structField", structGuid: "s1", fieldId: "Stamina" }, [structUser], 1],
     ["an Enum value on Make Enum", { kind: "enumMember", enumGuid: "e1", memberId: "Red" }, [enumUser], 1],
     ["a wired Switch case", { kind: "enumMember", enumGuid: "e1", memberId: "Green" }, [enumUser], 1],
     ["a pin default and a variable default", { kind: "enumMember", enumGuid: "e1", memberId: "Blue" }, [enumUser], 2],
@@ -284,7 +284,7 @@ describe("countMemberReferences for stored values and component lookups", () => 
   const data = doc("Data", {
     fields: [{ id: "f", name: "Saved", typeId: "enum", typeClassId: "e1", defaultValue: "Fast" }],
     keys: [{ name: "Mode", type: { kind: "enumRef", guid: "e1" }, defaultValue: "Fast" }],
-    entries: [{ id: "row", values: { Speed: "Fast" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "e1" }] }],
+    entries: [{ id: "row", values: { s: "Fast" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "e1" }] }],
   });
   const probe = doc("Probe", {
     nodes: [node("set", "saveGame.setField", { fieldId: "saved", typeId: "enum", typeClassId: "e1", "default:value": "Fast" })],
@@ -302,7 +302,7 @@ describe("countMemberReferences for stored values and component lookups", () => 
 
   it.each<[string, MemberReferenceTarget, MemberReferenceDocument[], Array<[string, number]>]>([
     ["placed actors' Enum values, single and in an Array", { kind: "enumMember", enumGuid: "e1", memberId: "Fast" }, [level], [["Level", 2]]],
-    ["a placed actor's Structure value that sets the field", { kind: "structField", structGuid: "s1", fieldName: "Rate" }, [level], [["Level", 1]]],
+    ["a placed actor's Structure value that sets the field", { kind: "structField", structGuid: "s1", fieldId: "Rate" }, [level], [["Level", 1]]],
     ["field, key and Data Tree values of the Enum", { kind: "enumMember", enumGuid: "e1", memberId: "Fast" }, [data], [["Data", 3]]],
     ["a pin default typed from the node catalog when no pin list is saved", { kind: "enumMember", enumGuid: "e1", memberId: "Fast" }, [probe], [["Probe", 1]]],
   ])("counts %s", (_label, target, docs, expected) => {
@@ -371,7 +371,7 @@ describe("countMemberReferences for values nested in Structures", () => {
       nodes: [node("n", "flow.custom", { __pins: [{ id: "kit", direction: "in", type: { kind: "structRef", guid: "kit" } }], "default:kit": { Main: { Mode: "B" } } })],
       edges: [],
     }), 1],
-    ["a Structure field set inside another Structure", { kind: "structField", structGuid: "loadout", fieldName: "Mode" },
+    ["a Structure field set inside another Structure", { kind: "structField", structGuid: "loadout", fieldId: "Mode" },
       variable({ typeId: "struct", typeClassId: "kit", defaultValue: { Main: { Mode: "A" } } }), 1],
     // Direct shapes, as controls.
     ["an Enum variable's default", B, variable({ typeId: "enum", typeClassId: "mode", defaultValue: "B" }), 1],
@@ -383,12 +383,12 @@ describe("countMemberReferences for values nested in Structures", () => {
 
   it("reads a Structure's fields from its open document, unsaved edits included", () => {
     const loadout = { ...doc("Loadout", { kind: "structure", fields: [{ id: "m", name: "Mode", typeId: "enum", typeClassId: "mode" }] }), assetGuid: "loadout" };
-    const hero = variable({ typeId: "struct", typeClassId: "loadout", container: "array", defaultValue: [{ Mode: "B" }] });
+    const hero = variable({ typeId: "struct", typeClassId: "loadout", container: "array", defaultValue: [{ m: "B" }] });
     expect(countMemberReferences([B], [loadout, hero]).byAsset.map((entry) => [entry.assetName, entry.count])).toEqual([["Hero", 1]]);
   });
 });
 
-describe("rewriteEnumMemberValues", () => {
+describe("rewriteTypeMemberValues for an Enum member", () => {
   /** Enum `mode` (A, B, C) loses B; Loadout has a `mode` field; Kit holds a Loadout and an Array of `mode`. */
   const fields: Record<string, MemberReferenceSlot[]> = {
     loadout: [{ name: "Mode", typeId: "enum", typeClassId: "mode" }],
@@ -401,7 +401,7 @@ describe("rewriteEnumMemberValues", () => {
   const B = { kind: "enumMember", enumGuid: "mode", memberId: "B" } as const;
   const variable = (slot: Record<string, unknown>) => ({ members: [{ id: "v", kind: "variable", name: "V", ...slot }], nodes: [], edges: [] });
   const rewrite = (content: unknown, replacement = "A") =>
-    rewriteEnumMemberValues(B, replacement, [doc("User", content)], options).map(({ assetName, content: next, count, keptMapKeys }) => ({ assetName, next, count, keptMapKeys }));
+    rewriteTypeMemberValues({ target: B, replacement: replacement }, [doc("User", content)], options).map(({ assetName, content: next, count, keptMapKeys }) => ({ assetName, next, count, keptMapKeys }));
 
   it.each<[string, Record<string, unknown>, unknown]>([
     ["an Enum variable's default", { typeId: "enum", typeClassId: "mode", defaultValue: "B" }, "A"],
@@ -423,7 +423,7 @@ describe("rewriteEnumMemberValues", () => {
   it("keeps a Map entry whose key would collide with an existing key of the replacement", () => {
     const slot = { typeId: "int", container: "map", keyTypeId: "enum", keyTypeClassId: "mode", defaultValue: [{ key: "A", value: 1 }, { key: "B", value: 2 }] };
     expect(rewrite(variable(slot))).toEqual([]);
-    const kept = rewriteEnumMemberValues(B, "A", [doc("User", variable(slot))], options, { includeUnchanged: true });
+    const kept = rewriteTypeMemberValues({ target: B, replacement: "A" }, [doc("User", variable(slot))], options, { includeUnchanged: true });
     expect(kept.map((entry) => [entry.assetName, entry.count, entry.keptMapKeys])).toEqual([["User", 0, 1]]);
   });
 
@@ -437,7 +437,7 @@ describe("rewriteEnumMemberValues", () => {
       ],
       edges: [{ id: "e", source: "switch", target: "make", sourceHandle: "case:B", targetHandle: "execIn" }],
       actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "B" }] } }],
-      entries: [{ id: "row", values: { Speed: "B" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
+      entries: [{ id: "row", values: { s: "B" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
       fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "B" } }],
     };
     const before = structuredClone(content);
@@ -457,7 +457,7 @@ describe("rewriteEnumMemberValues", () => {
           node("switch", "enum.switch", { enumGuid: "mode" }),
         ],
         actors: [{ id: "a", classId: "Hero", properties: { Loadouts: [{ Mode: "C" }] } }],
-        entries: [{ id: "row", values: { Speed: "C" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
+        entries: [{ id: "row", values: { s: "C" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "mode" }] }],
         fields: [{ id: "f", name: "Main", typeId: "struct", typeClassId: "loadout", defaultValue: { Mode: "C" } }],
       },
     });
@@ -479,7 +479,7 @@ describe("rewriteEnumMemberValues", () => {
     // A Timeline Clip asset keys its Racer proxy's Mode.
     const cutscene = { id: "cut", name: "Cut", proxies: [{ id: "p", name: "Racer", represents: "actor", classId: "Racer",
       tracks: [{ id: "t", target: { kind: "variable", property: "Mode" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "B" }] }] }], eventTracks: [] };
-    const results = rewriteEnumMemberValues(B, "A",
+    const results = rewriteTypeMemberValues({ target: B, replacement: "A" },
       [doc("Level", scene), doc("Brain", tree), doc("Progress", saveGame), blackboard, doc("Cutscene", cutscene)], { ...options, classVariables: racer });
     const by = Object.fromEntries(results.map((entry) => [entry.assetName, entry.content]));
     const level = by.Level as typeof scene;
@@ -495,5 +495,53 @@ describe("rewriteEnumMemberValues", () => {
   it("counts exactly what countMemberReferences counts", () => {
     const content = variable({ typeId: "struct", typeClassId: "kit", defaultValue: { Main: { Mode: "B" }, Modes: ["B", "B"] } });
     expect(rewrite(content)[0]?.count).toBe(countMemberReferences([B], [doc("User", content)], options).total);
+  });
+});
+
+describe("rewriteTypeMemberValues for a Structure field", () => {
+  /** Stats (Speed `f-speed`, Power `f-power`) loses Speed; Kit holds Stats; values are keyed by field id. */
+  const fields: Record<string, MemberReferenceSlot[]> = {
+    stats: [{ id: "f-speed", name: "Speed", typeId: "float" }, { id: "f-power", name: "Power", typeId: "int" }],
+    kit: [{ id: "f-main", name: "Main", typeId: "struct", typeClassId: "stats" }],
+    entry: [{ id: "d-stats", name: "Stats", typeId: "struct", typeClassId: "stats" }],
+  };
+  const options = {
+    structFields: (guid: string) => fields[guid],
+    classVariables: (classId: string) => classId === "Hero" ? [{ id: "v-kit", name: "Kit", typeId: "struct", typeClassId: "kit" }] : undefined,
+  };
+  const SPEED = { kind: "structField", structGuid: "stats", fieldId: "f-speed" } as const;
+
+  it("delete a field: stored values lose it by id, at any depth and in every kind of document, and Make loses its typed value", () => {
+    const content = {
+      members: [{ id: "v", kind: "variable", name: "V", typeId: "struct", typeClassId: "kit", defaultValue: { "f-main": { "f-speed": 2, "f-power": 3 } } }],
+      nodes: [
+        node("make", "struct.make", { structGuid: "stats", "default:f-speed": 4, "default:f-power": 5 }),
+        node("pin", "flow.custom", { __pins: [{ id: "s", direction: "in", type: { kind: "structRef", guid: "stats" } }], "default:s": { "f-speed": 1 } }),
+      ],
+      edges: [],
+      actors: [{ id: "a", classId: "Hero", properties: {}, variables: { "v-kit": { "f-main": { "f-speed": 6 } } }, components: [] }],
+      kind: "dataTree",
+      entries: [{ id: "row", parentId: null, definitionGuid: "entry", values: { "d-stats": { "f-speed": 7, "f-power": 8 } } }],
+    };
+    const before = structuredClone(content);
+    const [result] = rewriteTypeMemberValues({ target: SPEED }, [doc("User", content)], { ...options, structFields: (guid) => fields[guid] });
+    expect(content).toEqual(before);
+    expect(result?.count).toBe(5);
+    expect(result?.content).toEqual({
+      ...before,
+      members: [{ ...before.members[0], defaultValue: { "f-main": { "f-power": 3 } } }],
+      nodes: [
+        node("make", "struct.make", { structGuid: "stats", "default:f-power": 5 }),
+        node("pin", "flow.custom", { __pins: [{ id: "s", direction: "in", type: { kind: "structRef", guid: "stats" } }], "default:s": {} }),
+      ],
+      actors: [{ ...before.actors[0], variables: { "v-kit": { "f-main": {} } } }],
+      entries: [{ ...before.entries[0], values: { "d-stats": { "f-power": 8 } } }],
+    });
+    expect(countMemberReferences([SPEED], [doc("User", content)], options).total).toBe(5);
+  });
+
+  it("rename a field: nothing to rewrite, since values hold its id", () => {
+    const content = { members: [{ id: "v", kind: "variable", name: "V", typeId: "struct", typeClassId: "stats", defaultValue: { "f-power": 3 } }], nodes: [], edges: [] };
+    expect(rewriteTypeMemberValues({ target: SPEED }, [doc("User", content)], options)).toEqual([]);
   });
 });

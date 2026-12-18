@@ -149,7 +149,7 @@ const WAVE_PINS: GraphClassMemberPin[] = [
   { id: "Value", name: "Value", typeId: "float", direction: "out" },
 ];
 
-/** Data Definition fields (stable ids; Data Tree values are keyed by name). */
+/** Data Definition fields (stable ids; Data Tree values and Break pins are keyed by field id). */
 const ITEM_FIELDS: DataDefinitionField[] = [
   { id: "ft-data-field-damage", name: "Damage", typeId: "int", defaultValue: 10, min: 0, max: 999, category: "Combat" },
   { id: "ft-data-field-weight", name: "Weight", typeId: "float", defaultValue: 1, min: 0, category: "Physical" },
@@ -158,6 +158,12 @@ const ITEM_FIELDS: DataDefinitionField[] = [
   { id: "ft-data-field-damage-roll", name: "DamageRoll", typeId: "struct", typeClassId: "engine:FloatRange", defaultValue: { Min: 0, Max: 1 }, category: "Combat" },
 ];
 
+const ITEM_FIELD = {
+  damage: "ft-data-field-damage", weight: "ft-data-field-weight", label: "ft-data-field-label", damageRoll: "ft-data-field-damage-roll",
+} as const;
+
+/** FT_ScriptSpinConfig's fields; its values and Break pins are keyed by these ids. */
+const SPIN_FIELD = { label: "ft-script-field-label", rate: "ft-script-field-rate" } as const;
 const SPIN_CONFIG_FIELDS = [
   { id: "ft-script-field-label", name: "Label", typeId: "string", defaultValue: "Spinner" },
   { id: "ft-script-field-rate", name: "Rate", typeId: "float", defaultValue: 1, unit: "/s" },
@@ -503,6 +509,10 @@ async function saveDocumentGuid(
   return requireRef(ctx.registry.getByPath(path)?.header.guid, path);
 }
 
+/** An item entry's values, keyed by field id; DamageRoll is an engine range, keyed by name. */
+const itemValues = (damage: number, weight: number, label: string, damageRoll: { Min: number; Max: number }) =>
+  ({ [ITEM_FIELD.damage]: damage, [ITEM_FIELD.weight]: weight, [ITEM_FIELD.label]: label, [ITEM_FIELD.damageRoll]: damageRoll });
+
 /** Untyped Weapons / Consumables groups; typed entries name the Definition explicitly. */
 function itemEntries(definitionGuid: string) {
   const schema = ITEM_FIELDS.map(({ id, name, typeId, typeClassId }) => ({ id, name, typeId, ...(typeClassId ? { typeClassId } : {}) }));
@@ -510,10 +520,10 @@ function itemEntries(definitionGuid: string) {
     createDataTreeEntry({ id, name, parentId, definitionGuid, values, schema });
   return [
     createDataTreeEntry({ id: "ft-data-weapons", name: "Weapons", definitionGuid: null, values: {} }),
-    item("ft-data-sword", "Sword", "ft-data-weapons", { Damage: 25, Weight: 3.5, Label: "Iron Sword", DamageRoll: { Min: 20, Max: 30 } }),
-    item("ft-data-shield", "Shield", "ft-data-weapons", { Damage: 5, Weight: 6, Label: "Oak Shield", DamageRoll: { Min: 4, Max: 6 } }),
+    item("ft-data-sword", "Sword", "ft-data-weapons", itemValues(25, 3.5, "Iron Sword", { Min: 20, Max: 30 })),
+    item("ft-data-shield", "Shield", "ft-data-weapons", itemValues(5, 6, "Oak Shield", { Min: 4, Max: 6 })),
     createDataTreeEntry({ id: "ft-data-consumables", name: "Consumables", definitionGuid: null, values: {} }),
-    item("ft-data-potion", "Potion", "ft-data-consumables", { Damage: 0, Weight: 0.25, Label: "Health Potion", DamageRoll: { Min: 0, Max: 0 } }),
+    item("ft-data-potion", "Potion", "ft-data-consumables", itemValues(0, 0.25, "Health Potion", { Min: 0, Max: 0 })),
   ];
 }
 
@@ -977,7 +987,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
     typeClassId: types.speedMode.guid,
     category: "Spin",
   });
-  const config = varMember(SPINNER_VAR.config, "Config", "struct", { Label: "Spinner", Rate: 1 }, {
+  const config = varMember(SPINNER_VAR.config, "Config", "struct", { [SPIN_FIELD.label]: "Spinner", [SPIN_FIELD.rate]: 1 }, {
     typeClassId: types.spinConfig,
     category: "Spin",
   });
@@ -1146,7 +1156,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
       gWire("wave", "then", "turn", "execIn"),
       gWire("get-speed", "value", "rate", "a"),
       gWire("get-config", "value", "config-fields", "in"),
-      gWire("config-fields", "Rate", "rate", "b"),
+      gWire("config-fields", SPIN_FIELD.rate, "rate", "b"),
       gWire("tick", "deltaSeconds", "step", "a"),
       gWire("rate", "out", "step", "b"),
       gWire("wave", "Value", "factor", "a"),
@@ -1174,7 +1184,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
         ],
         edges: [
           gWire("describe-config", "value", "describe-fields", "in"),
-          gWire("describe-fields", "Label", outputId(describe), "Label"),
+          gWire("describe-fields", SPIN_FIELD.label, outputId(describe), "Label"),
         ],
       }),
     },
@@ -2041,8 +2051,8 @@ async function saveDataProbe(
       gWire("game-paused", "paused", "assert-not-paused", "actual"),
       gWire("falloff-object", "object", "falloff-at", "target"),
       gWire("falloff-at", "value", "assert-asset", "actual"),
-      gWire("fields", "Damage", "roll-in-range", "value"),
-      gWire("fields", "DamageRoll", "damage-roll-bounds", "in"),
+      gWire("fields", ITEM_FIELD.damage, "roll-in-range", "value"),
+      gWire("fields", ITEM_FIELD.damageRoll, "damage-roll-bounds", "in"),
       gWire("damage-roll-bounds", "Min", "roll-in-range", "min"),
       gWire("damage-roll-bounds", "Max", "roll-in-range", "max"),
       gWire("roll-in-range", "result", "assert-roll", "condition"),
@@ -2055,9 +2065,9 @@ async function saveDataProbe(
       gWire("read", "found", "assert-found", "condition"),
       gWire("child-count", "out", "assert-weapons", "actual"),
       gWire("read", "value", "fields", "in"),
-      gWire("fields", "Label", "text", fmtArg("label")),
-      gWire("fields", "Damage", "text", fmtArg("damage")),
-      gWire("fields", "Weight", "text", fmtArg("weight")),
+      gWire("fields", ITEM_FIELD.label, "text", fmtArg("label")),
+      gWire("fields", ITEM_FIELD.damage, "text", fmtArg("damage")),
+      gWire("fields", ITEM_FIELD.weight, "text", fmtArg("weight")),
       gWire("read", "found", "text", fmtArg("found")),
       gWire("children", "paths", "child-count", "array"),
       gWire("child-count", "out", "text", fmtArg("weapons")),
@@ -2490,7 +2500,7 @@ async function addStreamedRoom(ctx: FeatureTestContext, spinner: PlacedClass, fo
     instanceComponents("ft-scripting-room-spinner", spinner.components),
     {
       classId: spinner.ref.classId,
-      variables: { [SPINNER_VAR.speedMode]: SPEED_MODE_ID.Fast, [SPINNER_VAR.config]: { Label: "Streamed Spinner", Rate: 1.5 } },
+      variables: { [SPINNER_VAR.speedMode]: SPEED_MODE_ID.Fast, [SPINNER_VAR.config]: { [SPIN_FIELD.label]: "Streamed Spinner", [SPIN_FIELD.rate]: 1.5 } },
     }));
   const saved = await ctx.addSceneDocument({
     kind: "scene",

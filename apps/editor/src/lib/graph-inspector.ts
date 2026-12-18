@@ -57,6 +57,7 @@ import {
   pinTypeForMember,
   pinTypeForVariable,
   pinTypeKey,
+  structFieldKey,
   variableTypeFromPinType,
   vec3TupleToObject,
   vec4TupleToObject,
@@ -289,13 +290,15 @@ function flattenStructFieldRows(
     const label = labelPrefix
       ? `${labelPrefix} ${humanizePropertyLabel(field.name)}`
       : humanizePropertyLabel(field.name);
-    const fieldValue = instance[field.name];
+    // Stored values are keyed by field id (`structFieldKey`).
+    const key = structFieldKey(field);
+    const fieldValue = instance[key];
     if (type.kind === "structRef" && type.guid === "engine:InputType") {
-      rows.push(inputTypeRow(fieldValue, (next) => onChange({ ...instance, [field.name]: next }), mapping?.assetEntries, label, mapping?.inputAssetTypes));
+      rows.push(inputTypeRow(fieldValue, (next) => onChange({ ...instance, [key]: next }), mapping?.assetEntries, label, mapping?.inputAssetTypes));
       continue;
     }
     const range = type.kind === "structRef"
-      ? builtInStructRow(`${labelPrefix}:${field.name}`, label, type.guid, fieldValue, (next) => onChange({ ...instance, [field.name]: next }), field.unit, mapping?.enumMembers)
+      ? builtInStructRow(`${labelPrefix}:${field.name}`, label, type.guid, fieldValue, (next) => onChange({ ...instance, [key]: next }), field.unit, mapping?.enumMembers)
       : undefined;
     if (range) {
       rows.push(range);
@@ -310,7 +313,7 @@ function flattenStructFieldRows(
             nested.fields,
             fieldValue,
             (nestedValue) =>
-              onChange({ ...instance, [field.name]: nestedValue }),
+              onChange({ ...instance, [key]: nestedValue }),
             mapping,
             label,
             new Set([...visiting, type.guid]),
@@ -332,9 +335,9 @@ function flattenStructFieldRows(
           },
         ],
         (patch) => {
-          const key = pinDefaultPropertyKey(fieldPinId);
-          if (key in patch) {
-            onChange({ ...instance, [field.name]: patch[key] });
+          const patchKey = pinDefaultPropertyKey(fieldPinId);
+          if (patchKey in patch) {
+            onChange({ ...instance, [key]: patch[patchKey] });
           }
         },
         mapping,

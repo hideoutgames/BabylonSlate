@@ -11,9 +11,13 @@ import {
 import type { StructField } from "./type-assets";
 import { defaultValueForMember, mergeEngineTypeSchemas, structInstanceDefaultWithSchema, type StructSchema, type TypeSchemas } from "./type-defaults";
 import { ENGINE_STRUCTS, isCustomEasingCurveEnumValue } from "./engine-types";
-import { enumMemberId, isEngineEnumGuid } from "./enum-member-values";
+import { enumMemberId, isEngineEnumGuid, structFieldKey } from "./type-member-values";
 import { projectStoredDataDefault } from "./data-default-projection";
 
+/**
+ * Data values are records keyed by `structFieldKey`: a Data Definition field's id (an engine Structure's field by name),
+ * so a renamed field keeps its value; issue paths name fields by name.
+ */
 export interface DataValidationIssue {
   code: string;
   entryId?: string;
@@ -113,7 +117,7 @@ function snapshotFieldRecords(
     const keys: Record<string, unknown>[] = [];
     if (field.typeId === "struct" || (field.container === "map" && field.keyTypeId === "struct")) {
       for (const owner of records) {
-        const value = own(owner, field.name) ? owner[field.name] : undefined;
+        const value = own(owner, structFieldKey(field)) ? owner[structFieldKey(field)] : undefined;
         if (field.container === "array") {
           if (Array.isArray(value)) for (const item of value) if (record(item)) values.push(item);
         } else if (field.container === "map") {
@@ -225,16 +229,17 @@ function fieldSources(
   const names = new Set<string>();
   const ids = new Set<string>();
   const previousById = new Map(snapshot.map((field) => [field.id, field]));
-  const previousByName = new Map(snapshot.map((field) => [field.name, field]));
+  // Values are keyed by `structFieldKey`: two snapshot fields with one key are ambiguous; a retained field may share a
+  // current field's name.
   const seenSnapshotIds = new Set<string>();
-  const seenSnapshotNames = new Set<string>();
+  const seenSnapshotKeys = new Set<string>();
   for (const field of snapshot) {
     const id = field.id;
-    if (seenSnapshotIds.has(id) || seenSnapshotNames.has(field.name)) {
+    if (seenSnapshotIds.has(id) || seenSnapshotKeys.has(structFieldKey(field))) {
       issue(issues, "ambiguous-schema", path, "Stored field identities are ambiguous; repair the schema before reconciling.");
     }
     seenSnapshotIds.add(id);
-    seenSnapshotNames.add(field.name);
+    seenSnapshotKeys.add(structFieldKey(field));
   }
   return fields.map((field) => {
     const id = field.id;
@@ -245,12 +250,15 @@ function fieldSources(
     names.add(field.name);
     ids.add(id);
     const previous = previousById.get(id);
-    const sameName = previousByName.get(field.name);
-    // Never assign an old field's value to a new field which reused its name.
-    const source = previous && own(values, previous.name) ? previous.name :
-      (!sameName || sameName.id === id) && own(values, field.name) ? field.name : undefined;
+    const key = structFieldKey(field);
+    const source = previous && own(values, structFieldKey(previous)) ? structFieldKey(previous) : own(values, key) ? key : undefined;
     return { field, previous, source };
   });
+}
+
+/** The name a stored key had when its entry was saved (its snapshot field's), else the key itself. */
+function snapshotName(snapshot: readonly DataFieldSnapshot[], key: string): string {
+  return snapshot.find((field) => structFieldKey(field) === key)?.name ?? key;
 }
 
 function sameFieldType(a: StructField, b: DataFieldSnapshot): boolean {
@@ -347,8 +355,9 @@ export function serializeDataEntryValues(
   };
   const visitFields = (source: Record<string, unknown>, schema: readonly StructField[], depth: number): Record<string, unknown> => {
     const result = { ...source };
-    for (const field of schema) if (own(source, field.name)) {
-      Object.defineProperty(result, field.name, { value: visit(field, source[field.name], depth), enumerable: true, configurable: true, writable: true });
+    for (const field of schema) if (own(source, structFieldKey(field))) {
+      const key = structFieldKey(field);
+      Object.defineProperty(result, key, { value: visit(field, source[key], depth), enumerable: true, configurable: true, writable: true });
     }
     return result;
   };
@@ -430,20 +439,20 @@ function projectFields(
   const sourceNames = new Set(sources.flatMap((entry) => entry.source === undefined ? [] : [entry.source]));
   for (const { field, previous, source } of sources) {
     const at = fieldPath(path, field.name);
+    const key = structFieldKey(field);
     if (previous && !sameFieldType(field, previous)) issue(issues, "type-changed", at, "Definition field type changed; review the preserved value.", "warning");
     if (source === undefined) {
       issue(issues, "missing-field", at, "Field has no authored value; apply Definition changes or reset this field.");
       continue;
     }
     consumed.add(source);
-    if (source !== field.name && own(values, field.name) && !sourceNames.has(field.name)) {
+    if (source !== key && own(values, key) && !sourceNames.has(key)) {
       issue(issues, "rename-conflict", at, "A retained value already uses the renamed field's name.");
     }
-    if (source !== field.name) issue(issues, "renamed-field", at, `Field was renamed from ${source}; apply Definition changes to save the new name.`, "warning");
-    entries.push([field.name, projectFieldValue(field, previous, values[source], schemas, issues, options, at, depth)]);
+    entries.push([key, projectFieldValue(field, previous, values[source], schemas, issues, options, at, depth)]);
   }
   for (const key of Object.keys(values)) {
-    if (!consumed.has(key)) issue(issues, "unknown-field", fieldPath(path, key), "Field is no longer in the Data Definition. Its stored value is preserved.", "warning");
+    if (!consumed.has(key)) issue(issues, "unknown-field", fieldPath(path, snapshotName(snapshot, key)), "Field is no longer in the Data Definition. Its stored value is preserved.", "warning");
   }
   return Object.fromEntries(entries);
 }
@@ -657,33 +666,34 @@ function reconcileFields(
       ...(previous.keyFields ? { keyFields: previous.keyFields } : {}),
     } : field;
   });
-  const currentNames = new Set(fields.map((field) => field.name));
-  /** Current fields this pass wrote a value for. */
+  const currentKeys = new Set(fields.map((field) => structFieldKey(field)));
+  /** Current fields this pass wrote a value for, by key. */
   const assigned = new Set<string>();
-  // Read from the original values throughout: simultaneous renames cannot clobber one another.
+  // Read from the original values throughout: simultaneous rekeys cannot clobber one another.
   for (const { source, field } of sources) {
-    if (source !== undefined && source !== field.name && !currentNames.has(source)) delete result[source];
+    if (source !== undefined && source !== structFieldKey(field) && !currentKeys.has(source)) delete result[source];
   }
   for (const [index, { field, previous, source }] of sources.entries()) {
     const at = fieldPath(path, field.name);
+    const key = structFieldKey(field);
     if (previous && !sameFieldType(field, previous)) changes.push({ kind: "typeChanged", path: at });
-    // A retained value under this name blocks the field, unless the retained values are being discarded.
-    if (!mode.discardRetained && source !== field.name && own(values, field.name) && !consumed.has(field.name)) {
+    // A retained value under this key blocks the field, unless the retained values are being discarded.
+    if (!mode.discardRetained && source !== key && own(values, key) && !consumed.has(key)) {
       issue(issues, "rename-conflict", at, "An existing retained value already uses this name. Resolve the conflict before applying Definition changes.");
       continue;
     }
     if (source === undefined) changes.push({ kind: "added", path: at });
-    else if (source !== field.name) changes.push({ kind: "renamed", path: at, previousPath: fieldPath(previousPath, source) });
+    else if (source !== key) changes.push({ kind: "renamed", path: at, previousPath: fieldPath(previousPath, previous?.name ?? source) });
     if (source === undefined && !mode.initializeMissingFields) continue;
     const initialized = source === undefined ? structInstanceDefaultWithSchema([field], schemas, visiting) : undefined;
     let value = initialized
-      ? serializeDataEntryValues(initialized.values, [field], schemas)[field.name]
+      ? serializeDataEntryValues(initialized.values, [field], schemas)[key]
       : values[source!];
     if (initialized?.schema[0]) schema[index] = initialized.schema[0];
     // Only descend into compatible authored objects; never coerce an old field value.
     if (!previous || sameFieldType(field, previous)) {
       const reconciled = reconcileFieldValue(field, previous ?? initialized?.schema[0], value, schemas, changes, issues, at,
-        fieldPath(previousPath, source ?? field.name), visiting, depth, mode);
+        fieldPath(previousPath, previous?.name ?? field.name), visiting, depth, mode);
       value = reconciled.value;
       if (reconciled.fields) schema[index]!.fields = reconciled.fields;
       if (reconciled.keyFields) schema[index]!.keyFields = reconciled.keyFields;
@@ -698,24 +708,24 @@ function reconcileFields(
         schema[index] = { ...previous, name: field.name, id: field.id };
       }
     }
-    Object.defineProperty(result, field.name, { value, enumerable: true, configurable: true, writable: true });
-    assigned.add(field.name);
+    Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true });
+    assigned.add(key);
   }
-  const previousByName = new Map(snapshot.map((field) => [field.name, field]));
-  const snapshotNames = new Set(schema.map((field) => field.name));
+  const previousByKey = new Map(snapshot.map((field) => [structFieldKey(field), field]));
+  const snapshotKeys = new Set(schema.map((field) => structFieldKey(field)));
   const snapshotIds = new Set(schema.map((field) => field.id));
   for (const key of Object.keys(values)) {
     if (consumed.has(key)) continue;
-    changes.push({ kind: "removed", path: fieldPath(path, key) });
+    changes.push({ kind: "removed", path: fieldPath(path, snapshotName(snapshot, key)) });
     if (mode.discardRetained) {
-      // A current field that took the retained value's name already holds its own value.
+      // A current field that took the retained value's key already holds its own value.
       if (!assigned.has(key)) delete result[key];
       continue;
     }
-    const old = previousByName.get(key);
-    if (old && !snapshotNames.has(key) && !snapshotIds.has(old.id)) {
+    const old = previousByKey.get(key);
+    if (old && !snapshotKeys.has(key) && !snapshotIds.has(old.id)) {
       schema.push(old);
-      snapshotNames.add(key);
+      snapshotKeys.add(key);
       snapshotIds.add(old.id);
     }
   }

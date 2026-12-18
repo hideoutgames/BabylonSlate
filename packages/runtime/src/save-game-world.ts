@@ -4,8 +4,7 @@ import {
   type VariableDef, type World,
 } from "@haptic/object-model";
 import type { PhysicsPose } from "./physics-interpolation";
-import { enumValuesFromSaved, enumValuesToSaved } from "./save-game-enum-values";
-import type { TypeSchemas } from "@haptic/scripting";
+import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
 
 interface SavedActor {
   id: string;
@@ -78,8 +77,8 @@ export interface SaveGameWorldHost {
   reportError(error: unknown): void;
   /** A Session Report warning: a load that succeeded but did not restore every saved value as saved. */
   reportWarning(code: string, message: string): void;
-  /** Project Enums with their member ids, which saved Enum values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
-  savedValueSchemas?(): Pick<TypeSchemas, "enums" | "structs">;
+  /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
+  savedValueSchemas?(): SavedValueSchemas;
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
@@ -446,12 +445,12 @@ export class SaveGameWorld {
       const selected = selection(actor);
       if (!selected) throw new SaveGameError("incompatible", `Actor no longer has a Save Game Component: ${saved.id}`);
       if (saved.transform && !selected.transform) throw new SaveGameError("incompatible", `Saved actor selection changed: ${saved.id}`);
-      const plan: StagedActor = { ...this.stageValues(actor.classId, actor.classId, saved.variables, selected.variables, problems, `Saved actor selection changed: ${saved.id}`), components: [] };
+      const plan: StagedActor = { ...this.stageValues(actor.classId, actor.classId, saved.variables, selected.variables, problems), components: [] };
       for (const [id, variables] of Object.entries(saved.components)) {
         if (!record(variables)) throw new SaveGameError("corrupt", "Invalid component variables.");
         const component = findComponent(actor, id);
         if (!component) throw new SaveGameError("incompatible", `Saved component selection changed: ${id}`);
-        plan.components.push([id, this.stageValues(component.classId, `${component.classId} (${id})`, variables, selected.components[id] ?? [], problems, `Saved component selection changed: ${id}`)]);
+        plan.components.push([id, this.stageValues(component.classId, `${component.classId} (${id})`, variables, selected.components[id] ?? [], problems)]);
       }
       plans.set(saved.id, plan);
     }
@@ -464,10 +463,10 @@ export class SaveGameWorld {
   /**
    * Resolve one object's saved values (`values`, keyed by member id) to the names its Class gives them now. A value whose
    * variable is gone is dropped and reported, one its retyped variable no longer takes is replaced by the variable's
-   * default and reported; both leave `values`, so neither is checked for references nor kept as a reset point. A saved
-   * variable the selection no longer has refuses the load.
+   * default and reported; a value of a variable the selection no longer has (unticked since the save) is dropped and
+   * reported. All leave `values`, so none is checked for references nor kept as a reset point.
    */
-  private stageValues(classId: string, label: string, values: Record<string, SaveGameValue>, selected: readonly string[], problems: string[], changed: string): StagedValues {
+  private stageValues(classId: string, label: string, values: Record<string, SaveGameValue>, selected: readonly string[], problems: string[]): StagedValues {
     const staged: StagedValues = { values: [], defaults: [] };
     for (const [key, value] of Object.entries(values)) {
       const resolved = resolveEntry(this.host.world, classId, key);
@@ -476,32 +475,43 @@ export class SaveGameWorld {
         problems.push(`${label} no longer has the variable a saved value was for (${key}); the value is ignored.`);
         continue;
       }
-      if (!selected.includes(key)) throw new SaveGameError("incompatible", changed);
+      if (!selected.includes(key)) {
+        // Unticked in the Save Game Component since the save: ignored, as a deleted variable's value is.
+        delete values[key];
+        problems.push(`${label} no longer saves ${resolved.name}; its saved value is ignored.`);
+        continue;
+      }
       if (!savedValueFits(resolved.def, value)) {
         delete values[key];
         staged.defaults.push([resolved.name, resolved.def!]);
         problems.push(`${label}'s ${resolved.name} saved value ${JSON.stringify(value)} is not ${typeLabel(resolved.def!)} any more; it uses the default.`);
         continue;
       }
-      const loaded = resolved.def ? enumValuesFromSaved(variableSlot(resolved.def), value, this.savedValueSchemas()) : { value, missing: null };
+      const loaded = resolved.def ? typedValuesFromSaved(variableSlot(resolved.def), value, this.savedValueSchemas()) : { value, missing: null, droppedFields: [], misfitFields: [] };
       if (loaded.missing !== null) {
         delete values[key];
         staged.defaults.push([resolved.name, resolved.def!]);
         problems.push(`${label}'s ${resolved.name} saved value names an Enum member that no longer exists (${loaded.missing}); it uses the default.`);
         continue;
       }
+      if (loaded.droppedFields.length) {
+        problems.push(`${label}'s ${resolved.name} saved value has fields its Structure no longer has (${loaded.droppedFields.join(", ")}); they are ignored.`);
+      }
+      if (loaded.misfitFields.length) {
+        problems.push(`${label}'s ${resolved.name} saved value has fields that no longer take their saved values (${loaded.misfitFields.join(", ")}); they use their defaults.`);
+      }
       staged.values.push([resolved.name, loaded.value as SaveGameValue]);
     }
     return staged;
   }
 
-  private savedValueSchemas(): Pick<TypeSchemas, "enums" | "structs"> {
+  private savedValueSchemas(): SavedValueSchemas {
     return this.host.savedValueSchemas?.() ?? { enums: {}, structs: {} };
   }
 
-  /** A saved variable value with its Enum values by member id (`enumValuesToSaved`). */
+  /** A saved variable value with its Enum values by member id (`typedValuesToSaved`). */
   private saved(def: VariableDef | undefined, value: SaveGameValue): SaveGameValue {
-    return def ? enumValuesToSaved(variableSlot(def), value, this.savedValueSchemas()) as SaveGameValue : value;
+    return def ? typedValuesToSaved(variableSlot(def), value, this.savedValueSchemas()) as SaveGameValue : value;
   }
 
   apply(staged: unknown): void {

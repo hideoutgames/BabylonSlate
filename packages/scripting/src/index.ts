@@ -40,7 +40,7 @@ export * from "./type-defaults";
 export * from "./data-values";
 export * from "./data-catalog";
 export * from "./enum-switch-pins";
-export * from "./enum-member-values";
+export * from "./type-member-values";
 export * from "./struct-typed-nodes";
 export * from "./flow-switch-pins";
 export * from "./structured-flow";

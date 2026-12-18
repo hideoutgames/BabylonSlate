@@ -15,7 +15,11 @@ import {
   dataEntryStructuralIssue,
   reconcileDataEntry,
   resolveDataEntryValues,
+  schemasKeyedByName,
   serializeDataEntryValues,
+  slotValueForDocument,
+  slotValueForRuntime,
+  structFieldKey,
   validateDataDefinition,
   validateDataEntry,
   type EditorDataApi,
@@ -60,6 +64,20 @@ function validatedValues(values: unknown): Record<string, unknown> {
   return values;
 }
 
+/**
+ * Utility graphs hold values as the game does (Enum member names, records keyed by field name); entries store member
+ * ids and records keyed by field id. Reads and writes translate at this boundary.
+ */
+function valuesForGraph(values: Record<string, unknown>, definition: string, schemas: TypeSchemas): Record<string, unknown> {
+  return slotValueForRuntime({ typeId: "struct", typeClassId: definition }, values, schemas) as Record<string, unknown>;
+}
+/** Graph values (Maps included) as an entry stores them. */
+function valuesForDocument(values: Record<string, unknown>, definition: string, schemas: TypeSchemas): Record<string, unknown> {
+  const byName = schemasKeyedByName(schemas);
+  const plain = serializeDataEntryValues(values, byName.dataDefinitions?.[definition]?.fields ?? [], byName);
+  return slotValueForDocument({ typeId: "struct", typeClassId: definition }, plain, schemas) as Record<string, unknown>;
+}
+
 /** A typed read omits retained fields; writing it back must keep authored extras. */
 function mergeValues(
   current: Record<string, unknown>, patch: Record<string, unknown>,
@@ -70,12 +88,12 @@ function mergeValues(
   for (const field of fields) {
     if (field.typeId !== "struct" || !field.typeClassId ||
       field.container === "array" || field.container === "map" ||
-      !Object.prototype.hasOwnProperty.call(patch, field.name)) continue;
+      !Object.prototype.hasOwnProperty.call(patch, structFieldKey(field))) continue;
     const nested = schemas.structs[field.typeClassId];
-    const previous = current[field.name];
-    const value = patch[field.name];
+    const previous = current[structFieldKey(field)];
+    const value = patch[structFieldKey(field)];
     if (nested && record(previous) && record(value)) {
-      Object.defineProperty(next, field.name, {
+      Object.defineProperty(next, structFieldKey(field), {
         value: mergeValues(previous, value, nested.fields, schemas, depth + 1),
         enumerable: true, configurable: true, writable: true,
       });
@@ -234,7 +252,8 @@ export function createEditorDataAuthoringApi(
       const guid = requireDefinition(index.effectiveDefinitionById.get(entry.id), schemas, registry);
       if (args.definition && guid !== args.definition) throw new Error("The entry uses a different Data Definition.");
       validateEntry(entry, guid, schemas, registry);
-      const values = resolveDataEntryValues(entry, guid, schemas);
+      // Resolved as the game resolves it: keyed by field name, so typed Maps come back with name-keyed records too.
+      const values = resolveDataEntryValues({ ...entry, values: valuesForGraph(entry.values, guid, schemas), schema: undefined }, guid, schemasKeyedByName(schemas));
       if (!values) throw new Error("Apply Data Definition changes to this entry before it can be read.");
       return values;
     }),
@@ -267,7 +286,7 @@ export function createEditorDataAuthoringApi(
           const guid = requireDefinition(effective, schemas, registry);
           const fields = schemas.dataDefinitions![guid]!.fields;
           entry = createDataEntryForDefinition(guid, fields, schemas, args.name, undefined, parent);
-          entry.values = mergeValues(entry.values, serializeDataEntryValues(args.values, fields, schemas), fields, schemas);
+          entry.values = mergeValues(entry.values, valuesForDocument(args.values, guid, schemas), fields, schemas);
         }
         if (args.definition === undefined) delete entry.definitionGuid;
         else entry.definitionGuid = args.definition;
@@ -288,7 +307,7 @@ export function createEditorDataAuthoringApi(
         if (dataEntryNeedsDefinitionApply(migration) || dataEntryStructuralIssue(migration)) {
           throw new Error("Apply Data Definition changes to this entry before updating its values.");
         }
-        const supplied = serializeDataEntryValues(args.values, fields, schemas);
+        const supplied = valuesForDocument(args.values, guid, schemas);
         const next = { ...entry, values: mergeValues(entry.values, supplied, fields, schemas) };
         validateEntry(next, guid, schemas, registry);
         const reconciled = reconcileDataEntry(next, guid, fields, schemas).entry;

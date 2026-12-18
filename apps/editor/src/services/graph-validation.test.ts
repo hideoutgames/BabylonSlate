@@ -3178,7 +3178,7 @@ describe("scriptPaletteNodes", () => {
     expect(nodes.some((node) => node.id === "struct.setMembers")).toBe(false);
     const set = nodes.find((node) => node.id === "struct.setMembers:struct-stats");
     expect(set?.title).toBe("Set Stats Members");
-    expect(set?.pins?.map((pin) => pin.id)).toEqual(["in", "Health", "out"]);
+    expect(set?.pins?.map((pin) => pin.id)).toEqual(["in", "health", "out"]);
   });
 
   it.each([
@@ -3220,7 +3220,7 @@ describe("scriptPaletteNodes", () => {
       ] } },
     });
     expect(hydrated.nodes[0]?.data.title).toBe("Set Hero Stats Members");
-    expect((hydrated.nodes[0]?.data.__pins as Array<{ id: string }>).map((pin) => pin.id)).toEqual(["in", "Armor", "Label", "out"]);
+    expect((hydrated.nodes[0]?.data.__pins as Array<{ id: string }>).map((pin) => pin.id)).toEqual(["in", "armor", "label", "out"]);
   });
 
   it("passes typeClassId onto Get/Set palette rows", () => {

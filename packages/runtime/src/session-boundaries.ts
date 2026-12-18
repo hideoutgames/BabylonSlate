@@ -1,6 +1,5 @@
 import type { SessionBoundaryRequest, SessionBoundaryResult, SessionPauseReason } from "@haptic/bridge";
-import { enumValuesFromSaved, enumValuesToSaved } from "./save-game-enum-values";
-import type { TypeSchemas } from "@haptic/scripting";
+import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
 import { SaveGameError, SaveGameService, type SaveGameField, type SaveGameServiceOptions, type SaveGameValue, type SerializedScene } from "@haptic/core";
 import {
   Actor,
@@ -32,8 +31,8 @@ interface SessionBoundariesHost {
   playScene(): SerializedScene | undefined;
   playSceneGuid(): string;
   sceneLibrary(): ReadonlyMap<string, SerializedScene>;
-  /** Project Enums with their member ids, which saved Enum values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
-  savedValueSchemas(): Pick<TypeSchemas, "enums" | "structs">;
+  /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
+  savedValueSchemas(): SavedValueSchemas;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
   streams(): Pick<SceneStreams, "isStreamActor">;
   blocks(): Pick<SimulationBlocks, "active">;
@@ -173,11 +172,17 @@ export class SessionBoundaries {
     for (const actor of world.getActors()) state.register(actor, this.savedActors.has(actor));
     const service = new SaveGameService({
       ...options,
-      // Save Data's Enum values are member ids in the file, names in the game.
+      // Save Data's Enum values are member ids in the file and records are keyed by field id; the game has names.
       fieldValues: {
-        save: (field, value) => enumValuesToSaved(saveFieldSlot(field), value, this.host.savedValueSchemas()) as SaveGameValue,
-        load: (field, value) => {
-          const loaded = enumValuesFromSaved(saveFieldSlot(field), value, this.host.savedValueSchemas());
+        save: (field, value) => typedValuesToSaved(saveFieldSlot(field), value, this.host.savedValueSchemas()) as SaveGameValue,
+        load: (field, value, report) => {
+          const loaded = typedValuesFromSaved(saveFieldSlot(field), value, this.host.savedValueSchemas());
+          if (loaded.missing === null && loaded.droppedFields.length) {
+            report(`Saved field “${field.name}” has fields its Structure no longer has (${loaded.droppedFields.join(", ")}); they are ignored.`);
+          }
+          if (loaded.missing === null && loaded.misfitFields.length) {
+            report(`Saved field “${field.name}” has fields that no longer take their saved values (${loaded.misfitFields.join(", ")}); they use their defaults.`);
+          }
           return loaded.missing === null ? loaded.value as SaveGameValue : undefined;
         },
       },
@@ -308,7 +313,7 @@ export class SessionBoundaries {
   }
 }
 
-/** A Save Game field's value type as a typed slot (`enumValuesToSaved`). */
+/** A Save Game field's value type as a typed slot (`typedValuesToSaved`). */
 function saveFieldSlot(field: SaveGameField) {
   return {
     typeId: field.type, typeClassId: field.enumId ?? field.structId, container: field.container,

@@ -143,16 +143,17 @@ export interface SaveFailed {
  * `getOpenDocuments()`.
  */
 /**
- * An Enum member that its open tab removed, whose stored values (member ids) are reset to `replacement`, the id of
- * the first member left (`rewriteEnumMemberValues`). A rename needs none: values hold the member's id.
+ * An Enum member or Structure field that its open tab removed (`rewriteTypeMemberValues`): stored values holding the
+ * member (by id) are reset to `replacement`, the id of the first member left; stored records of the Structure lose the
+ * field (by `structFieldKey`). A rename needs none: values hold ids.
  */
-export interface EnumMemberValuesRewrite {
-  enumDocumentId: string;
-  enumGuid: string;
-  memberId: string;
-  /** The member's name, for messages. */
+export interface TypeMemberValuesRewrite {
+  /** The Enum's or Structure's tab. */
+  typeDocumentId: string;
+  typeGuid: string;
+  /** The member's or field's name, for messages. */
   memberName: string;
-  change: { kind: "remove"; replacement: string };
+  change: { kind: "removeEnumMember"; memberId: string; replacement: string } | { kind: "removeStructField"; fieldId: string };
 }
 
 export interface DocumentContextValue {
@@ -429,7 +430,7 @@ export interface DocumentContextValue {
    * written) and how many Map entries kept the member as their key because
    * their Map already had the replacement.
    */
-  rewriteEnumMemberValues: (request: EnumMemberValuesRewrite) => Promise<{ assets: number; keptMapKeys: number }>;
+  rewriteTypeMemberValues: (request: TypeMemberValuesRewrite) => Promise<{ assets: number; keptMapKeys: number }>;
   replaceClassReferencesBeforeDelete: (
     replacements: readonly ClassAssetReplacement[],
     deletingGuids: ReadonlySet<string>,
