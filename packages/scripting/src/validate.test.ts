@@ -153,7 +153,8 @@ describe("validateGraphs", () => {
     { async: false, body: "this is !!! invalid js {", parseError: true },
     // The compiled wrapper is strict-mode, takes the inputs as parameters and declares the outputs.
     { async: false, body: "with (ctx) { doubled = speed; }", parseError: true },
-    { async: false, body: "let doubled = speed;", parseError: true },
+    // An output declared again parses, as the compiled body does; it is an error of its own.
+    { async: false, body: "let doubled = speed;", parseError: false },
     { async: false, body: "doubled = speed * 2;", parseError: false },
   ])("validates Execute Script with its authored async flag ($async, $body)", ({ async, body, parseError }) => {
     const graph: LogicGraph = {
@@ -187,6 +188,53 @@ describe("validateGraphs", () => {
     };
     const diags = validateGraphs([graph], { assetGuid: "a" });
     expect(diags.some((d) => d.code === "ts.parse")).toBe(parseError);
+  });
+
+  describe("refuses an Execute Script body that declares a name that hides its pins or ctx", () => {
+    const hidden = (body: string, async = false) =>
+      validateGraphs([{
+        id: "g",
+        kind: "function",
+        nodes: [
+          { id: "in", typeId: "flow.function.input", position: { x: 0, y: 0 }, pins: [pin("execOut", "then", "out", EXEC)], properties: {} },
+          {
+            id: "js",
+            typeId: "debug.executeScript",
+            position: { x: 200, y: 0 },
+            pins: [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)],
+            properties: { async, body, inputs: [{ name: "speed", type: FLOAT }], outputs: [{ name: "doubled", type: FLOAT }] },
+          },
+        ],
+        edges: [execThen("in", "js")],
+      }], { assetGuid: "a" })
+        .filter((d) => d.code === "execute_script.hidden_name" || d.code === "ts.parse")
+        .map(({ severity, code, message, nodeId }) => ({ severity, code, message, nodeId }));
+    const OUTPUT = "Execute Script declares doubled in its body, which hides its doubled output, so the output keeps its default. Assign doubled without declaring it.";
+    const INPUT = "Execute Script declares speed in its body, which hides its speed input. Give the new value another name.";
+    const CONTEXT = "Execute Script declares ctx in its body, which hides the script context. Give the new value another name.";
+
+    it.each([
+      "let doubled = 2;",
+      "const doubled = 2;",
+      "var doubled = 2;",
+      "function doubled() {}",
+      "class doubled {}",
+      "if (true) { var doubled = 2; }",
+    ])("names an output the body declares at its top level (%s)", (body) => {
+      expect(hidden(body)).toEqual([{ severity: "error", code: "execute_script.hidden_name", message: OUTPUT, nodeId: "js" }]);
+    });
+
+    it("names an input and ctx, which a var or function declaration hides without any parse error", () => {
+      expect(hidden("var speed = speed * 2;\ndoubled = speed;")).toEqual([{ severity: "error", code: "execute_script.hidden_name", message: INPUT, nodeId: "js" }]);
+      expect(hidden("function ctx() {}\ndoubled = speed;")).toEqual([{ severity: "error", code: "execute_script.hidden_name", message: CONTEXT, nodeId: "js" }]);
+      expect(hidden("const doubled = await speed;", true)).toEqual([{ severity: "error", code: "execute_script.hidden_name", message: OUTPUT, nodeId: "js" }]);
+    });
+
+    it("leaves declarations in nested scopes and plain assignments alone", () => {
+      expect(hidden("if (speed > 0) { let doubled = speed; ctx.log(doubled); }")).toEqual([]);
+      expect(hidden("function twice(speed) { const doubled = speed * 2; return doubled; }\ndoubled = twice(speed);")).toEqual([]);
+      expect(hidden("doubled = speed * 2;")).toEqual([]);
+    });
   });
 
   describe("checks an Execute Script body as its transform leaves it", () => {

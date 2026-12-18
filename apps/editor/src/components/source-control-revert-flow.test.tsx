@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PROJECT_FILE } from "@haptic/core";
-import type { SaveAllOutcome } from "../context/document-context-types";
+import type { PulledReloadFailure, SaveAllOutcome } from "../context/document-context-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenDocument } from "../services/document-service";
 import type { SourceControlSyncService } from "../services/source-control-sync";
@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   reloadProject: vi.fn<() => Promise<void>>(async () => {}),
   saveAll: vi.fn(async (): Promise<SaveAllOutcome> => "saved"),
   reloadDocs: vi.fn<(paths: string[]) => Promise<void>>(async () => {}),
-  applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<void>>(async () => {}),
+  applyPulledChanges: vi.fn<(paths: readonly string[], hold?: { release: () => void }) => Promise<PulledReloadFailure | null>>(async () => null),
   lockAuthoring: vi.fn<(reason: string) => () => void>(() => () => {}),
   writing: false,
   lock: null as { readOnly: true; reason: string; revision: number } | null,
@@ -60,6 +60,12 @@ afterEach(() => {
 
 const PATH = "assets/Forest.scene.hasset";
 
+/** What the reload reports when the files it names could not be loaded. */
+function reloadFailure(paths: string[], message: string | null = null) {
+  return { paths, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
+}
+
+
 const dirtyForest: OpenDocument = {
   id: `scene:${PATH}`,
   ref: { kind: "scene", path: PATH, label: "Forest" },
@@ -88,6 +94,7 @@ describe("Revert Asset", () => {
     });
     state.applyPulledChanges.mockImplementation(async (paths) => {
       events.push(`reload ${paths.join(", ")}${state.writing ? " in the write queue" : ""}`);
+      return null;
     });
     const onDone = vi.fn();
     render(<SourceControlRevertFlow request={{ path: PATH, name: "Forest", ref: { kind: "head" } }} onDone={onDone} />);
@@ -156,6 +163,28 @@ describe("Revert Asset", () => {
   });
 });
 
+describe("Revert Asset that could not be reloaded", () => {
+  it("says the revert went through and which file could not be reloaded, rather than that it could not revert", async () => {
+    const { storage, base } = await edited();
+    state.applyPulledChanges.mockResolvedValueOnce(reloadFailure([PATH])).mockResolvedValueOnce(null);
+    const onDone = vi.fn();
+    render(<SourceControlRevertFlow request={{ path: PATH, name: "Forest", ref: { kind: "head" } }} onDone={onDone} />);
+    await screen.findByTestId("source-control-revert-confirm");
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-revert-confirm-action"));
+    });
+    const failed = await screen.findByTestId("source-control-revert-reload-failed");
+    expect(failed.textContent).toContain("Reverted Forest, but 1 file could not be reloaded.");
+    expect(failed.querySelector("li")?.textContent).toBe(PATH);
+    expect(screen.queryByTestId("source-control-revert-blocked")).toBeNull();
+    expect(await storage.readBinary(PATH)).toEqual(base.bytes);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("source-control-revert-reload-failed-retry"));
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+  });
+});
+
 describe("Revert Project Settings", () => {
   /** HEAD's Project Settings compile on save; the working copy's turned Compile On Save off. */
   async function editedSettings() {
@@ -174,6 +203,7 @@ describe("Revert Project Settings", () => {
     const events: string[] = [];
     state.applyPulledChanges.mockImplementation(async (paths) => {
       events.push(`reload ${paths.join(", ")}${state.writing ? " in the write queue" : ""}`);
+      return null;
     });
     const onDone = vi.fn();
     render(<SourceControlRevertFlow request={{ path: PROJECT_FILE, name: "Project Settings", ref: { kind: "head" } }} onDone={onDone} />);

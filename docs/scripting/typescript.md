@@ -33,7 +33,7 @@ died = newHealth <= 0;
 - Outputs start at their type's default value, such as 0, false or an empty string, and keep whatever you assign.
 - An early `return` ends the body; outputs keep the values assigned so far.
 - Arrays arrive as JavaScript arrays and Maps as JavaScript `Map` objects. Objects keep their identity, so you can pass them on to other pins.
-- The body runs in strict mode. Assign outputs directly; declaring one again with `let` or `const` is an error.
+- The body runs in strict mode. Assign outputs directly. Declaring an output, an input or `ctx` again in the body's own scope, with `let`, `const`, `var`, `function` or `class`, hides it: the output keeps its default value, or the body no longer sees the input or `ctx`. This is an error, shown in **Compiler Results** with the name, and the graph doesn't compile until you fix it. A declaration inside a block or an inner function is fine, except `var`, which belongs to the whole body.
 - The body runs straight through: **Out** continues as soon as it finishes, so `await` is not available.
 
 ## Types

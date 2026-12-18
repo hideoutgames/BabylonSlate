@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { PulledReloadFailure } from "../context/document-context-types";
 import { TriangleAlertIcon } from "lucide-react";
 import { isSyncError } from "@haptic/source-control";
 import {
@@ -15,14 +16,16 @@ import {
 import { useDocumentActions, useIntegratedSync, useRegistryState } from "../context/document-context";
 import { groupChanges, registryChangeLookup } from "../lib/source-control-changes";
 import { useSourceControlActions } from "./source-control-actions";
-import { RewriteProgress, useRewriteFlow } from "./source-control-rewrite";
+import { ReloadFailedDialog, RewriteProgress, useRewriteFlow } from "./source-control-rewrite";
 import { UnsavedDocumentsDialog } from "./source-control-unsaved-dialog";
 
 type Step =
   | { kind: "switching" }
   /** Uncommitted changes the switch would overwrite, by asset name. */
   | { kind: "refused"; names: readonly string[] }
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; message: string }
+  /** Switched, but some of the files that changed could not be loaded. */
+  | { kind: "reload-failed"; failure: PulledReloadFailure };
 
 /** Why documents are read-only while a switch rewrites files; Play and Simulation name it when they refuse to start. */
 const SWITCHING_REASON = "Read-only while switching branch";
@@ -33,48 +36,60 @@ const SWITCHING_REASON = "Read-only while switching branch";
  * with documents read-only behind the modal Switching step, the files that
  * differ are checked out in the project write queue and reloaded as a
  * pull's are. A file with uncommitted changes the switch would overwrite
- * refuses it, naming the assets, and nothing changes.
+ * refuses it, naming the assets, and nothing changes. A switch whose files
+ * could not all be loaded says so, with Retry (`ReloadFailedDialog`).
  */
 export default function SourceControlBranchFlow({ branch, onDone }: { branch: string; onDone: () => void }) {
   const sync = useIntegratedSync();
   const { assetRegistry } = useRegistryState();
-  const { withProjectWrites, applyPulledChanges } = useDocumentActions();
+  const { withProjectWrites } = useDocumentActions();
   const { openSourceControl } = useSourceControlActions();
-  const { step, setStep, done, hold, release, allowed, unsavedDialog } = useRewriteFlow<Step>({ reason: SWITCHING_REASON, onDone });
+  const { step, setStep, busy, done, hold, release, allowed, unsavedDialog, reload, retryReload, closeProjectAfterReload } = useRewriteFlow<Step>({ reason: SWITCHING_REASON, onDone });
   const lookup = useMemo(() => registryChangeLookup(assetRegistry), [assetRegistry]);
 
   const switchBranch = async () => {
     if (!allowed()) return;
     setStep({ kind: "switching" });
-    const held = hold();
-    let switched = false;
+    hold();
+    let failure: PulledReloadFailure | null;
     try {
-      await withProjectWrites(async () => {
+      failure = await withProjectWrites(async () => {
         const { changedPaths } = await sync.switchBranch(branch);
-        switched = true;
-        // In the same write-queue turn: a save queued behind the switch finds the reloaded documents.
-        await applyPulledChanges(changedPaths, held);
+        // In the same write-queue turn: a save queued behind the switch finds the reloaded documents,
+        // or is refused while they could not be loaded.
+        return reload(changedPaths);
       });
     } catch (error) {
-      if (!switched) {
-        if (isSyncError(error) && error.code === "uncommitted-changes" && error.paths) {
-          const names = groupChanges(error.paths.map((path) => ({ path, kind: "modified" as const })), lookup).rows.map((row) => row.name);
-          setStep({ kind: "refused", names: names.length > 0 ? names : error.paths });
-        } else {
-          setStep({ kind: "failed", message: error instanceof Error ? error.message : String(error) });
-        }
-        return;
-      }
-      // The switch went through; a reload that failed leaves its changes to the next foreground rescan.
-      console.warn("[editor] Could not reload the switched branch's files", error);
-    } finally {
       release();
+      if (isSyncError(error) && error.code === "uncommitted-changes" && error.paths) {
+        const names = groupChanges(error.paths.map((path) => ({ path, kind: "modified" as const })), lookup).rows.map((row) => row.name);
+        setStep({ kind: "refused", names: names.length > 0 ? names : error.paths });
+      } else {
+        setStep({ kind: "failed", message: error instanceof Error ? error.message : String(error) });
+      }
+      return;
     }
-    done();
+    settle(failure);
   };
+
+  /** Done once every switched file is loaded; otherwise the failure stays on screen. */
+  const settle = (failure: PulledReloadFailure | null) => {
+    if (failure) setStep({ kind: "reload-failed", failure });
+    else done();
+  };
+  const failure = step.kind === "reload-failed" ? step.failure : null;
 
   return (
     <>
+      <ReloadFailedDialog
+        summary={`Switched to ${branch}`}
+        failure={failure}
+        busy={busy}
+        onRetry={() => { if (failure) void retryReload(failure.paths).then(settle); }}
+        onCloseProject={() => { if (failure) void closeProjectAfterReload(failure.paths).then(settle); }}
+        testId="source-control-switch-reload-failed"
+      />
+
       <AlertDialog open={step.kind === "blocked" || step.kind === "failed"} onOpenChange={(open) => { if (!open) done(); }}>
         <AlertDialogContent data-testid="source-control-switch-blocked">
           <AlertDialogHeader>

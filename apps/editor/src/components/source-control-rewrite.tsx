@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { Button } from "@haptic/ui/components/button";
 import { Progress } from "@haptic/ui/components/progress";
 import { useDocumentActions, useIntegratedSync, useIntegratedSyncState, useSaveState } from "../context/document-context";
-import type { AuthoringHold } from "../context/document-context-types";
+import type { AuthoringHold, PulledReloadFailure } from "../context/document-context-types";
 import { transferLabel } from "../lib/source-control-labels";
 import { useTransferBytes } from "../lib/transfer-bytes";
 import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
+import { ProgressDialog, ProgressDialogContent, ProgressDialogFailure } from "./progress-dialog-parts";
 import type { UnsavedDocumentsDialog } from "./source-control-unsaved-dialog";
 
 /** Where a flow that rewrites working files stands before it runs. */
@@ -21,7 +23,10 @@ export type RewriteStart =
  * confirmation; from there `hold()` keeps documents read-only until its
  * files are reloaded (`applyPulledChanges`), released by `done()` or unmount.
  * `path` limits the documents to one asset's (Revert); otherwise every
- * unsaved document and Project Settings count.
+ * unsaved document and Project Settings count. A reload that could not load
+ * every changed file (`reload`) keeps documents read-only and saves refused
+ * until **Retry** loads them (`retryReload`) or **Close Project**
+ * (`closeProjectAfterReload`); the flow shows `ReloadFailedDialog` meanwhile.
  */
 // The hook and the progress it drives belong together.
 // eslint-disable-next-line react-refresh/only-export-components
@@ -32,7 +37,7 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
   onDone: () => void;
 }) {
   const { dirtyDocuments, unsavedAssets, projectDirty } = useSaveState();
-  const { saveAll, confirmExternalChangeReloadDocs, confirmExternalChangeReloadProject, discardUnsavedAssets, getAuthoringLock, lockAuthoring } = useDocumentActions();
+  const { saveAll, confirmExternalChangeReloadDocs, confirmExternalChangeReloadProject, discardUnsavedAssets, getAuthoringLock, lockAuthoring, applyPulledChanges, withProjectWrites, closeProject } = useDocumentActions();
   const dirty = path === undefined ? dirtyDocuments : dirtyDocuments.filter((doc) => doc.ref.path === path);
   const project = path === undefined && projectDirty;
   // A whole-project rewrite (pull, branch switch) asks about never-saved assets as it does about edits; one file's does not.
@@ -70,6 +75,48 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
       held.current = { lock: getAuthoringLock(), release: releaseLock };
     }
     return held.current;
+  };
+
+  /**
+   * Loads the files the flow changed, in its write-queue turn, under its hold:
+   * null once they are loaded, else what could not be (the failure holds the
+   * documents from then on, released by `done()`).
+   */
+  const reload = async (paths: readonly string[]): Promise<PulledReloadFailure | null> => {
+    const holding = hold();
+    const failure = await applyPulledChanges(paths, holding);
+    // The reload released it already; again is harmless.
+    if (!failure) holding.release();
+    held.current = failure ?? null;
+    return failure ?? null;
+  };
+
+  /** **Retry**: loads the files that were not loaded again, in a write-queue turn of its own. */
+  const retryReload = async (paths: readonly string[]): Promise<PulledReloadFailure | null> => {
+    setBusy(true);
+    try {
+      return await withProjectWrites(() => reload(paths));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * **Close Project** instead of retrying: nothing stays open with the old
+   * content (null once closed). A project that does not close (unsaved work
+   * a Revert left elsewhere) tries the reload again, so documents stay held
+   * if it fails.
+   */
+  const closeProjectAfterReload = async (paths: readonly string[]): Promise<PulledReloadFailure | null> => {
+    setBusy(true);
+    try {
+      // The close refuses while documents are read-only.
+      release();
+      if ((await closeProject()).outcome === "closed") return null;
+      return await withProjectWrites(() => reload(paths));
+    } finally {
+      setBusy(false);
+    }
   };
 
   /** False, and the flow shows why, when a lock arrived since it opened (Play, a pull). */
@@ -116,7 +163,47 @@ export function useRewriteFlow<Step extends { kind: string }>({ path, reason, on
     onSave: () => void saveFirst(),
   } satisfies Partial<ComponentProps<typeof UnsavedDocumentsDialog>>;
 
-  return { step, setStep, busy, setBusy, done, hold, release, allowed, unsavedDialog };
+  return { step, setStep, busy, setBusy, done, hold, release, allowed, unsavedDialog, reload, retryReload, closeProjectAfterReload };
+}
+
+/**
+ * The failed state of a flow whose working-copy change went through but
+ * whose files the editor could not load: what happened (`summary`, such as
+ * "Switched to art"), the files, and what holds until they load. No Close:
+ * Escape leaves it open, as a running job's dialog.
+ */
+export function ReloadFailedDialog({ summary, failure, busy, onRetry, onCloseProject, testId }: {
+  summary: string;
+  failure: PulledReloadFailure | null;
+  busy: boolean;
+  onRetry: () => void;
+  onCloseProject: () => void;
+  testId: string;
+}) {
+  const count = failure?.paths.length ?? 0;
+  return (
+    <ProgressDialog open={failure !== null}>
+      <ProgressDialogContent failed data-testid={testId}>
+        <ProgressDialogFailure
+          title="Files Not Reloaded"
+          description={`${summary}, but ${count === 1 ? "1 file" : `${count} files`} could not be reloaded.${failure?.message ? ` ${failure.message}` : ""}`}
+          actions={(
+            <>
+              <Button variant="outline" size="sm" disabled={busy} data-testid={`${testId}-close-project`} onClick={onCloseProject}>Close Project</Button>
+              <Button size="sm" disabled={busy} data-testid={`${testId}-retry`} onClick={onRetry}>Retry</Button>
+            </>
+          )}
+        >
+          <ul className="max-h-32 divide-y overflow-y-auto rounded-md border bg-muted/30 text-xs">
+            {failure?.paths.map((path) => <li key={path} className="min-w-0 truncate px-2 py-1" title={path}>{path}</li>)}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            Until they are reloaded, open documents may show their old content, so documents stay read-only and nothing is saved over the new files. Retry, or close the project and open it again.
+          </p>
+        </ProgressDialogFailure>
+      </ProgressDialogContent>
+    </ProgressDialog>
+  );
 }
 
 /** The running operation with its bytes, then what follows it (`after`); the only part of a flow that re-renders as bytes arrive. */
