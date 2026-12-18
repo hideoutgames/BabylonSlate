@@ -986,6 +986,8 @@ describe("FeatureTest starter", () => {
       "Feature Test scene script heard On Intro Line (Intro) through FT_Timeline", "FT_HUD script plays its own FT_HudPulse",
       // The HUD's rich text reveals on start; its Class hears each letter shown, then the reveal finish.
       "FT_UIRichText heard On Appear Finished (Markup)",
+      // The Card Switcher switches to Card B at 2.5 s, spawning it with its entry's Emphasis (a value stored by member id).
+      "FT_UICardB was switched in with Emphasis 0.75",
       // Each headless Step is one frame with exactly one physics step, so Event Physics Tick ran once per frame.
       "FT_PhysSpring ran 60 Event Physics Ticks over 60 frames",
       // A Global Event reaches its caller and the Game Instance, with its fields.

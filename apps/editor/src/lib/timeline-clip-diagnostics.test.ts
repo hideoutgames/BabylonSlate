@@ -63,7 +63,10 @@ describe("timelineTrackDiagnostics", () => {
       objects: [
         { id: "o1", actorId: "door", tracks: [
           { id: "ok", target: { kind: "transform" as const, property: "location" }, valueType: "vec3" as const, keys: [] },
-          { id: "var", target: { kind: "variable" as const, property: "Glow" }, valueType: "float" as const, keys: [] },
+          // Tracks name Class variables by member id: `speed` was renamed, `glow` was retyped to a Boolean, `gone` deleted.
+          { id: "renamed", target: { kind: "variable" as const, property: "speed" }, valueType: "float" as const, keys: [] },
+          { id: "retyped", target: { kind: "variable" as const, property: "glow" }, valueType: "float" as const, keys: [] },
+          { id: "var", target: { kind: "variable" as const, property: "gone" }, valueType: "float" as const, keys: [] },
           { id: "comp", target: { kind: "component" as const, componentId: "removed", property: "intensity" }, valueType: "float" as const, keys: [] },
         ] },
         { id: "o2", actorId: "gone", tracks: [
@@ -72,10 +75,15 @@ describe("timelineTrackDiagnostics", () => {
         ] },
       ],
     };
-    const diagnostics = timelineTrackDiagnostics({ actors: [createActor("door", "Door")], timelineClips: [clip] },
-      { graphs: {}, parentOf: () => null }, { assetGuid: "level", graphId: "doc" });
+    const door = { nodes: [], edges: [], members: [
+      { id: "speed", kind: "variable" as const, name: "Velocity", typeId: "float" },
+      { id: "glow", kind: "variable" as const, name: "Glow On", typeId: "bool" },
+    ] };
+    const diagnostics = timelineTrackDiagnostics({ actors: [createActor("door", "Door", { classId: "DoorClass" })], timelineClips: [clip] },
+      { graphs: { DoorClass: door }, parentOf: () => null }, { assetGuid: "level", graphId: "doc" });
     expect(diagnostics.map((entry) => [entry.severity, entry.code, entry.message])).toEqual([
-      ["warning", "timeline.property_unavailable", "Intro: Door › Glow can no longer be animated, or its type changed."],
+      ["warning", "timeline.property_unavailable", "Intro: Door › Glow On: the variable's type changed, so the track no longer animates it. Play skips the track."],
+      ["warning", "timeline.property_unavailable", "Intro: Door › the track animates a variable its Class no longer has. Play skips the track."],
       ["warning", "timeline.missing_target", "Intro: Door › Missing Component › intensity: its component no longer exists. Play skips the track."],
       ["warning", "timeline.missing_target", "Intro: the actor its 2 tracks animate no longer exists. Play skips them."],
     ]);

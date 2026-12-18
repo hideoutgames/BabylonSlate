@@ -212,8 +212,9 @@ export async function buildFeatureTestSceneLayers(ctx: FeatureTestContext): Prom
     },
   };
 
-  const cardA = await saveCard(ctx, base, NAMES.cardA, "Card A", [0.3, 0.55, 1, 0.95]);
-  const cardB = await saveCard(ctx, base, NAMES.cardB, "Card B", [1, 0.55, 0.25, 0.95]);
+  // Card A is listed by Class alone, so it keeps the default Emphasis; Card B's entry starts it at its own value.
+  const cardA = await saveCard(ctx, base, NAMES.cardA, "Card A", [0.3, 0.55, 1, 0.95], CARD_EMPHASIS.default);
+  const cardB = await saveCard(ctx, base, NAMES.cardB, "Card B", [1, 0.55, 0.25, 0.95], CARD_EMPHASIS.cardB);
   const refs: LayerRefs = {
     ...base,
     classes: {
@@ -1087,7 +1088,8 @@ function addClassRow(refs: LayerRefs, addActor: AddActor): void {
   add(classInstance(classes.switcher, "ft-ui-card-switcher", "Card Switcher", {
     parentId: row,
     properties: {
-      sceneLayerActors: [classes.cardA.ref.classId, { classId: classes.cardB.ref.classId, defaults: {} }],
+      // Card B starts with its own Emphasis: a Class variable's value, stored by its member id.
+      sceneLayerActors: [classes.cardA.ref.classId, { classId: classes.cardB.ref.classId, defaults: {}, variables: { [cardEmphasisId(NAMES.cardB)]: CARD_EMPHASIS.cardB } }],
       initialIndex: 0,
     },
   }));
@@ -1778,13 +1780,28 @@ async function saveGridItem(ctx: FeatureTestContext, refs: ClassBase): Promise<P
 }
 
 /** Switcher card: On Scene Layer Actor Switched To writes its slot index into the label. */
+/** A card Class's Emphasis variable's member id (member ids are unique across the project). */
+function cardEmphasisId(name: string): string {
+  return `ft-ui-var-${name.toLowerCase()}-emphasis`;
+}
+
+/** The cards' Emphasis: the variable's default, and what the Card Switcher's Card B entry starts it at. */
+const CARD_EMPHASIS = { default: 0.5, cardB: 0.75 } as const;
+
+/** The line a card prints once it has checked the Emphasis it was switched in with (the gate requires Card B's). */
+function featureTestCardEmphasisLine(name: string, emphasis: number): string {
+  return `${name} was switched in with Emphasis ${emphasis}`;
+}
+
 async function saveCard(
   ctx: FeatureTestContext,
   refs: ClassBase,
   name: string,
   label: string,
   tint: Rgba,
+  expectedEmphasis: number,
 ): Promise<PlacedClass> {
+  const emphasis = varMember(cardEmphasisId(name), "Emphasis", "float", CARD_EMPHASIS.default);
   const components = [
     ui("prefab-background", "2DMaterialComponent", { materialGuid: refs.overlayMaterial, tint },
       sized(CARD.width, CARD.height)),
@@ -1795,11 +1812,22 @@ async function saveCard(
     gNode("switched-to", "flow.event.sceneLayerActorSwitchedTo", 0, 0),
     gNode("format", "string.format", 280, 160, { "default:format": `${label} (slot {slot})` }),
     ...setTextNodes(540, 0),
+    // The Switcher spawned this card with its entry's values: Emphasis is what the entry (or the default) says.
+    getVar("get-emphasis", emphasis, 800, 200),
+    gNode("assert-emphasis", "debug.assertEqual", 1060, 0, {
+      "default:expected": expectedEmphasis, "default:message": `${name} was switched in with the wrong Emphasis`,
+    }),
+    printString("heard-emphasis", 1320, 0, featureTestCardEmphasisLine(name, expectedEmphasis)),
   ];
   const graph = classGraph({
+    // How strongly the card shows; a Switcher entry can start its card with its own value.
+    members: [emphasis],
     nodes,
     edges: [
       gWire("switched-to", "execOut", "set-text", "exec"),
+      gWire("set-text", "then", "assert-emphasis", "execIn"),
+      gExec("assert-emphasis", "heard-emphasis"),
+      gWire("get-emphasis", "value", "assert-emphasis", "actual"),
       gWire("switched-to", "index", "format", "arg:slot"),
       ...setTextEdges("format"),
     ],

@@ -85,7 +85,8 @@ describe("applyTimelineClipToScene", () => {
   it("keeps Class variables as script values and gives unset component properties arrays", () => {
     const crate = {
       ...createActor("crate", "Crate"),
-      properties: { Offset: { x: 0, y: 0, z: 0 } },
+      // Class variables' values by member id, which tracks name.
+      variables: { offset: { x: 0, y: 0, z: 0 } },
       components: [{ id: "label", classId: "2DTextComponent", properties: {} }],
     };
     const scene = { ...createDefaultScene(), actors: [crate] } as ReturnType<typeof createDefaultScene>;
@@ -93,9 +94,9 @@ describe("applyTimelineClipToScene", () => {
     const clip = {
       ...createTimelineClip("c", "C"),
       objects: [{ id: "o", actorId: "crate", tracks: [
-        track("vec3", [key(0, { x: 1, y: 2, z: 3 })], { kind: "variable", property: "Offset" }),
-        track("rotator", [key(0, { pitch: 0, yaw: 30, roll: 0 })], { kind: "variable", property: "Turn" }),
-        track("color", [key(0, red)], { kind: "variable", property: "Glow" }),
+        track("vec3", [key(0, { x: 1, y: 2, z: 3 })], { kind: "variable", property: "offset" }),
+        track("rotator", [key(0, { pitch: 0, yaw: 30, roll: 0 })], { kind: "variable", property: "turn" }),
+        track("color", [key(0, red)], { kind: "variable", property: "glow" }),
         track("color", [key(0, red)], { kind: "component", componentId: "label", property: "color" }),
         track("color", [key(0, red)], { kind: "component", componentId: "label", property: "tint" }),
         track("vec2", [key(0, { x: 4, y: 5 })], { kind: "component", componentId: "label", property: "wrap" }),
@@ -104,7 +105,7 @@ describe("applyTimelineClipToScene", () => {
 
     const [shown] = applyTimelineClipToScene(scene, clip, 0).actors;
 
-    expect(shown!.properties).toEqual({ Offset: { x: 1, y: 2, z: 3 }, Turn: { pitch: 0, yaw: 30, roll: 0 }, Glow: red });
+    expect(shown!.variables).toEqual({ offset: { x: 1, y: 2, z: 3 }, turn: { pitch: 0, yaw: 30, roll: 0 }, glow: red });
     expect(shown!.components[0]!.properties).toEqual({ color: [1, 0, 0], tint: [1, 0, 0, 1], wrap: [4, 5] });
   });
 

@@ -41,6 +41,8 @@ describe("timelinePropertyGroups", () => {
     ]);
     expect(groups[0]!.entries.map((entry) => `${entry.label}:${entry.valueType}`)).toEqual(["Location:vec3", "Rotation:rotator", "Scale:vec3", "Visible:bool"]);
     expect(groups[1]!.entries.map((entry) => `${entry.label}:${entry.valueType}`)).toEqual(["Open Amount:float", "Locked:bool"]);
+    // A track names a Class variable by member id, so a rename keeps it.
+    expect(groups[1]!.entries.map((entry) => entry.target)).toEqual([{ kind: "variable", property: "1" }, { kind: "variable", property: "5" }]);
     expect(groups[2]!.entries.map((entry) => entry.label)).toContain("Intensity");
     expect(groups[3]!.entries.map((entry) => entry.target.property)).toEqual(["castShadows", "receiveShadows", "materialGuid"]);
     expect(groups[4]!.entries.map((entry) => entry.target)).toEqual([{ kind: "component", componentId: "audio", property: "volume" }]);
@@ -71,8 +73,9 @@ describe("authoredTimelineValue", () => {
     const rotation = authoredTimelineValue(actor, { kind: "transform", property: "rotation" }, "rotator", context) as { yaw: number };
     expect(rotation.yaw).toBeCloseTo(90);
     expect(authoredTimelineValue(actor, { kind: "visible", property: "visible" }, "bool", context)).toBe(true);
-    expect(authoredTimelineValue(actor, { kind: "variable", property: "Open Amount" }, "float", context)).toBe(0.25);
-    expect(authoredTimelineValue({ ...actor, properties: { "Open Amount": 0.5 } }, { kind: "variable", property: "Open Amount" }, "float", context)).toBe(0.5);
+    expect(authoredTimelineValue(actor, { kind: "variable", property: "1" }, "float", context)).toBe(0.25);
+    // The actor's own value, which it stores by member id.
+    expect(authoredTimelineValue({ ...actor, variables: { 1: 0.5 } }, { kind: "variable", property: "1" }, "float", context)).toBe(0.5);
     expect(authoredTimelineValue(actor, { kind: "component", componentId: "glow", property: "intensity" }, "float", context)).toBe(3);
     // Unset: the component's default.
     expect(authoredTimelineValue(actor, { kind: "component", componentId: "glow", property: "color" }, "color", context)).toEqual({ x: 1, y: 1, z: 1, w: 1 });

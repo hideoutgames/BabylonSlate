@@ -5,14 +5,19 @@
  * (`play-asset-sources.ts`, `export-game.ts`) so the two cannot drift; compiled graphs translate at codegen instead
  * (`materializeLogicGraph`, `script-compiler.ts`, both through `slotValueForRuntime`).
  *
- * Covered: placed actor and component values (`variables`, by member id), Actor Switcher entry spawn `defaults` (by
- * variable name), declared defaults (Structure, Data Definition and Save Game fields, Blackboard keys, Timeline event
+ * Covered: placed actor and component values (`variables`, by member id), Actor Switcher entry values (`variables`, by
+ * member id), declared defaults (Structure, Data Definition and Save Game fields, Blackboard keys, Timeline event
  * inputs), Data Tree entry values (by the entry's schema, else its Definition), Behaviour Tree Set Blackboard and
  * Compare Blackboard Value values (by the key's type), Timeline Enum keys on Class-variable tracks and event-track key
  * values. Data Tree entries lose their field-id `schema` snapshot on the way to the game, which keys them by name.
+ *
+ * Class variables are named by member id too, and the game gets names: an Actor Switcher entry's `variables` join its
+ * spawn `defaults` by variable name, and a Class-variable Timeline track's `target.property` (a member id) becomes the
+ * variable's name. A value or track whose variable is gone, a value the variable's type no longer takes and a track
+ * whose value type no longer matches its variable never reach the game; documents keep them (they are reported).
  */
 import { walkAncestry } from "@haptic/editor-kit";
-import { CODE_ASSET_TYPE, classIdForAssetPath, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
+import { CODE_ASSET_TYPE, classIdForAssetPath, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
   dataTypeSchemas,
   typedValueSlotOfPinType,
@@ -26,6 +31,7 @@ import {
   DOCUMENT_FROM_RUNTIME_FIELD_KEYS,
   runtimeFieldKeys,
   isEngineStructGuid,
+  valueFitsSlot,
   structValueProblemsIn,
   type StructValueProblem,
   slotValueForDocument,
@@ -45,6 +51,8 @@ export type RuntimeValueContext = {
   schemas: Pick<TypeSchemas, "enums" | "structs" | "dataDefinitions">;
   /** The variables a Class has, its own and its ancestors'. */
   classVariables: (classId: string) => readonly RuntimeVariableSlot[];
+  /** Whether the Class is a project Class (graph or Code) the context reads: only then is a member id it lacks dangling. */
+  knowsClass: (classId: string) => boolean;
   /** A Blackboard's keys, by guid. */
   blackboardKeys: (blackboardGuid: string) => ReadonlyArray<{ name: string; type?: PinType }> | undefined;
 };
@@ -74,6 +82,7 @@ export function runtimeValueContext(input: {
       }
       return slots;
     },
+    knowsClass: (classId) => Boolean(input.classGraph(classId)),
     blackboardKeys: (guid) => {
       const document = input.blackboard?.(guid);
       const keys = isRecord(document) && Array.isArray(document.keys) ? document.keys : undefined;
@@ -239,7 +248,7 @@ export function capturedDocumentValues(type: string, captured: unknown, stored: 
 }
 
 function translateDocumentValues(type: string, payload: unknown, context: RuntimeValueContext, direction: Direction): unknown {
-  if (!isRecord(payload) || !RUNTIME_VALUE_DOCUMENT_TYPES.has(type) || !hasProjectTypes(context)) return payload;
+  if (!isRecord(payload) || !RUNTIME_VALUE_DOCUMENT_TYPES.has(type) || (!hasProjectTypes(context) && !holdsClassVariableReferences(payload))) return payload;
   const enums = context.schemas.enums;
   return mapDocumentTypedValues(payload, walkContext(context), direction === "runtime"
     ? (value, guid) => enumValueForRuntime(value, guid, enums)
@@ -247,19 +256,41 @@ function translateDocumentValues(type: string, payload: unknown, context: Runtim
   direction === "runtime" ? runtimeFieldKeys(context.schemas) : DOCUMENT_FROM_RUNTIME_FIELD_KEYS);
 }
 
+/**
+ * Whether a document names Class variables by member id outside `variables` records the runtime resolves itself: an
+ * Actor Switcher entry's values or a Class-variable Timeline track. Such a document is translated even in a project
+ * without Enums or Structures.
+ */
+function holdsClassVariableReferences(value: unknown, depth = 0): boolean {
+  if (depth > 64 || typeof value !== "object" || value === null) return false;
+  if (Array.isArray(value)) return value.some((entry) => holdsClassVariableReferences(entry, depth + 1));
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.sceneLayerActors) && record.sceneLayerActors.some((entry) => isRecord(entry) && isRecord(entry.variables))) return true;
+  if (isRecord(record.target) && record.target.kind === "variable" && Array.isArray(record.keys)) return true;
+  return Object.values(record).some((child) => holdsClassVariableReferences(child, depth + 1));
+}
+
 /** What the stored-value walk reads: Structure and Data Definition fields, Class variables and Blackboard keys. */
 export type StoredValueWalkContext = {
   fieldsOf: StructFieldsOf;
-  /** A Class's variables, its own and inherited: placed values are keyed by `id`, spawn defaults by `name`. */
+  /** A Class's variables, its own and inherited, by `id` (the id-less rule: an engine variable without one by `name`). */
   classVariables: (classId: string) => ReadonlyArray<TypedValueSlot & { id?: string; name: string }>;
+  /** Whether a member id the Class lacks is dangling (a project Class); otherwise its references are left alone. */
+  knowsClass?: (classId: string) => boolean;
   blackboardKeys: RuntimeValueContext["blackboardKeys"];
 };
+
+/** A Class variable's identity in documents: its member id, else (an engine variable) its name. */
+function variableKey(slot: { id?: string; name: string }): string {
+  return slot.id ?? slot.name;
+}
 
 function walkContext(context: RuntimeValueContext): StoredValueWalkContext {
   const { structs, dataDefinitions } = context.schemas;
   return {
     fieldsOf: (guid) => dataDefinitions?.[guid]?.fields ?? structs[guid]?.fields,
     classVariables: context.classVariables,
+    knowsClass: context.knowsClass,
     blackboardKeys: context.blackboardKeys,
   };
 }
@@ -282,7 +313,9 @@ function saveFieldSlot(record: Record<string, unknown>): TypedValueSlot | null {
  * `onHolder` hears of each record whose value changed (a node, actor, component, field, key or entry). Copy on write:
  * `payload` itself when nothing changed. Documents are recognised by content: a Data Tree by `kind: "dataTree"`, a
  * Behaviour Tree by its `blackboardGuid`, Timeline clips by their tracks. Keyed for the game (`keys.to` is `"name"`), a
- * Data entry also loses its `schema` snapshot, whose field ids the game's schemas do not have.
+ * Data entry also loses its `schema` snapshot, whose field ids the game's schemas do not have, Actor Switcher entries'
+ * `variables` join their `defaults` by name, and Class-variable tracks name their variable (a track or value the game
+ * cannot take is left out). From the game (`keys.from` is `"name"`), both go back to member ids.
  */
 export function mapDocumentTypedValues(
   payload: unknown,
@@ -317,6 +350,42 @@ export function mapDocumentTypedValues(
   const effectiveDefinition = dataTreeDefinitions(dataTreeEntries, typeof document.defaultDefinitionGuid === "string" ? document.defaultDefinitionGuid : null);
   const blackboardKeys = typeof document.blackboardGuid === "string" && Array.isArray(document.nodes)
     ? context.blackboardKeys(document.blackboardGuid) : undefined;
+  const toGame = keys.to === "name" && keys.from === "id";
+  const fromGame = keys.from === "name" && keys.to === "id";
+  const switcherEntries = new WeakSet<object>();
+  /** The game's spawn values of an Actor Switcher entry: `defaults`, Class variables among them by name. */
+  const switcherEntryForGame = (entry: Record<string, unknown>, classId: string) => {
+    if (!isRecord(entry.variables)) return;
+    const variables = entry.variables;
+    const defaults: Record<string, unknown> = isRecord(entry.defaults) ? { ...entry.defaults } : {};
+    for (const slot of context.classVariables(classId)) {
+      const key = variableKey(slot);
+      // A value its retyped variable no longer takes leaves the variable's default (`member.value_type_mismatch`).
+      if (Object.hasOwn(variables, key) && valueFitsSlot(slot, variables[key])) defaults[slot.name] = variables[key];
+    }
+    entry.defaults = defaults;
+    delete entry.variables;
+    changed = true;
+    onHolder?.(entry);
+  };
+  /** An entry the game holds, as documents store it: its Class variables' values move from `defaults` to `variables`. */
+  const switcherEntryFromGame = (entry: Record<string, unknown>, classId: string) => {
+    if (!isRecord(entry.defaults)) return;
+    const defaults: Record<string, unknown> = { ...entry.defaults };
+    const variables: Record<string, unknown> = isRecord(entry.variables) ? { ...entry.variables } : {};
+    let moved = false;
+    for (const slot of context.classVariables(classId)) {
+      if (!slot.id || !Object.hasOwn(defaults, slot.name)) continue;
+      variables[slot.id] = defaults[slot.name];
+      delete defaults[slot.name];
+      moved = true;
+    }
+    if (!moved) return;
+    entry.defaults = defaults;
+    entry.variables = variables;
+    changed = true;
+    onHolder?.(entry);
+  };
   const walk = (value: unknown, depth: number) => {
     if (depth > 64 || typeof value !== "object" || value === null) return;
     if (Array.isArray(value)) {
@@ -331,21 +400,16 @@ export function mapDocumentTypedValues(
         : saveFieldSlot(record) ?? typedValueSlotOfPinType(isRecord(record.type) ? record.type as PinType : undefined);
       if (slot) set(record, "defaultValue", slot);
     }
+    // Actor Switcher entries: `{ classId, defaults, variables }` in a Switcher's `sceneLayerActors`.
+    if (Array.isArray(record.sceneLayerActors)) for (const entry of record.sceneLayerActors) if (isRecord(entry)) switcherEntries.add(entry);
+    const switcherEntry = switcherEntries.has(record) && typeof record.classId === "string";
+    if (switcherEntry && fromGame) switcherEntryFromGame(record, record.classId as string);
     if (typeof record.classId === "string") {
       const slots = context.classVariables(record.classId);
       // Placed actors and Class-typed components by member id.
       if (isRecord(record.variables)) {
         const variables = record.variables;
         for (const slot of slots) if (slot.id && Object.hasOwn(variables, slot.id)) set(variables, slot.id, slot);
-      } else if (isRecord(record.properties) && !Array.isArray(record.components)) {
-        // A Behaviour Tree node of a Class: its properties by variable name.
-        const properties = record.properties;
-        for (const slot of slots) if (Object.hasOwn(properties, slot.name)) set(properties, slot.name, slot);
-      }
-      // Actor Switcher entries' spawn defaults, by variable name.
-      if (isRecord(record.defaults)) {
-        const defaults = record.defaults;
-        for (const slot of slots) if (Object.hasOwn(defaults, slot.name)) set(defaults, slot.name, slot);
       }
       if (blackboardKeys && BLACKBOARD_VALUE_NODES.has(record.classId) && isRecord(record.properties)) {
         const properties = record.properties;
@@ -353,6 +417,8 @@ export function mapDocumentTypedValues(
         const slot = typedValueSlotOfPinType(key?.type);
         if (slot) set(properties, "value", slot);
       }
+      holder = record;
+      if (switcherEntry && toGame) switcherEntryForGame(record, record.classId);
     }
     // Data entries: a record of their effective Definition (in a Data Tree), else of their schema snapshot.
     if (isRecord(record.values) && typeof record.id === "string" && (dataTree || Array.isArray(record.schema))) {
@@ -382,14 +448,38 @@ export function mapDocumentTypedValues(
     // proxy's Class.
     const tracksClassId = typeof record.actorId === "string" ? actorClassById.get(record.actorId)
       : typeof record.classId === "string" && typeof record.represents === "string" ? record.classId : undefined;
-    if (Array.isArray(record.tracks)) {
-      const classId = tracksClassId;
-      for (const track of classId ? record.tracks : []) {
-        if (!isRecord(track) || track.valueType !== "enum" || !isRecord(track.target) || track.target.kind !== "variable" || !Array.isArray(track.keys)) continue;
-        const slot = context.classVariables(classId!).find((variable) => variable.name === (track.target as Record<string, unknown>).property);
+    if (Array.isArray(record.tracks) && tracksClassId) {
+      const slots = context.classVariables(tracksClassId);
+      const dangling = context.knowsClass?.(tracksClassId) === true;
+      const kept: unknown[] = [];
+      for (const track of record.tracks) {
+        if (!isRecord(track) || !isRecord(track.target) || track.target.kind !== "variable") {
+          kept.push(track);
+          continue;
+        }
+        const target = track.target;
+        const slot = fromGame
+          ? slots.find((variable) => variable.name === target.property)
+          : slots.find((variable) => variableKey(variable) === target.property);
+        // The game never animates a variable that is gone, or one whose type no longer matches the track's.
+        const animates = slot && (slot.container ?? "single") === "single" && timelineValueTypeFor(slot.typeId) === track.valueType;
+        if (toGame && !animates && (slot || dangling)) {
+          changed = true;
+          continue;
+        }
+        kept.push(track);
         if (!slot) continue;
-        for (const key of track.keys) if (isRecord(key)) { holder = key; set(key, "Value", slot); }
+        if (track.valueType === "enum" && Array.isArray(track.keys)) {
+          for (const key of track.keys) if (isRecord(key)) { holder = key; set(key, "Value", slot); }
+        }
+        const property = toGame ? slot.name : fromGame ? variableKey(slot) : target.property;
+        if (property !== target.property) {
+          track.target = { ...target, property };
+          changed = true;
+          onHolder?.(track);
+        }
       }
+      if (kept.length !== record.tracks.length) record.tracks = kept;
     }
     for (const child of Object.values(record)) {
       if (typeof child === "object" && child !== null) walk(child, depth + 1);

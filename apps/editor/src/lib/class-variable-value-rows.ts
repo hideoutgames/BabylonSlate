@@ -111,8 +111,24 @@ export function classVariableValueRows(input: {
       ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id]) }),
     } as PropertyRow));
   }
+  rows.push(...danglingVariableValueRows({ ...input, stored }));
+  return rows;
+}
+
+/**
+ * One row per value in `stored` whose id names none of `variables` (its variable was deleted): kept in the document,
+ * ignored by the game, shown as **Unknown Variable** with **Remove Value**, which calls `update(memberId, undefined)`.
+ */
+export function danglingVariableValueRows(input: {
+  idPrefix: string;
+  className: string;
+  variables: ReadonlyArray<{ id: string }>;
+  stored: Readonly<Record<string, unknown>> | undefined;
+  update: (memberId: string, value: unknown) => void;
+}): PropertyRow[] {
+  const rows: PropertyRow[] = [];
   const known = new Set(input.variables.map((variable) => variable.id));
-  for (const [memberId, value] of Object.entries(stored)) {
+  for (const [memberId, value] of Object.entries(input.stored ?? {})) {
     if (known.has(memberId)) continue;
     rows.push({
       kind: "custom",
