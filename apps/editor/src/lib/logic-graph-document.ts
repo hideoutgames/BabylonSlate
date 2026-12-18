@@ -147,7 +147,9 @@ function normalizeHeaderPins(value: unknown): GraphClassMemberPin[] {
     const name = (row as { name?: unknown }).name;
     if (typeof name !== "string" || !name) continue;
     const typeClassId = (row as { typeClassId?: unknown }).typeClassId;
+    const id = (row as { id?: unknown }).id;
     const pin: GraphClassMemberPin = {
+      ...(typeof id === "string" && id ? { id } : {}),
       name,
       typeId:
         typeof (row as { typeId?: unknown }).typeId === "string"

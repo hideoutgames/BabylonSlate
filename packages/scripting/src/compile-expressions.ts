@@ -255,7 +255,7 @@ function referenceExpr(s: CodegenState, node: GraphNode, pinName: string): strin
   if (!source || !sourcePin || !targetPin ||
       !typed || !isWritableVariableOutput(source, sourcePin)) return "null";
   // A Pass-By-Reference input forwards the reference its caller passed.
-  if (isByReferenceFunctionInput(source, sourcePin)) return byReferenceArgument(sourcePin.id);
+  if (isByReferenceFunctionInput(source, sourcePin)) return byReferenceArgument(sourcePin.name);
   const name = String(source.properties.variableName ?? "Value").trim() || "Value";
   if (source.properties.scope === "local") {
     const local = localVariableIdent(name);

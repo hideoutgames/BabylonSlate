@@ -99,11 +99,18 @@ async function codeCompileHeaderMeta(source: string, assets = ASSETS) {
   return (await codeHeaderForSave({ source }, "Actor", assets, "Saved")).meta;
 }
 
-/** Header members without their ids, which differ by design (`code:<field>`). */
-function withoutIds<T extends { id: string }>(entries: readonly T[]): Array<Omit<T, "id">> {
+/** Header members without their ids and their pins' ids, which differ by design (`code:<field>`, `code:<method>:<param>`). */
+function withoutIds<T extends { id: string; pins?: ReadonlyArray<{ id?: string }> }>(entries: readonly T[]): Array<Omit<T, "id">> {
   return entries.map((entry) => {
     const rest: Partial<T> = { ...entry };
     delete rest.id;
+    if (entry.pins) {
+      (rest as { pins?: unknown }).pins = entry.pins.map((pin) => {
+        const row = { ...pin };
+        delete row.id;
+        return row;
+      });
+    }
     return rest as Omit<T, "id">;
   });
 }
@@ -133,7 +140,7 @@ describe("Code member types, as a graph Class's", () => {
     ["values: Class", { typeId: "class" }],
   ])("types the pin of %s as a graph function pin can be", async (param, pin) => {
     const code = await codeCompileHeaderMeta(`export default class Lib extends FunctionLibrary {\n  take(${param}) {}\n}\n`, ASSETS);
-    expect(code.functions[0]!.pins).toEqual([{ name: "Values", ...pin, direction: "in" }]);
+    expect(code.functions[0]!.pins).toEqual([{ id: "code:take:values", name: "Values", ...pin, direction: "in" }]);
   });
 
   it("keeps a field Wildcard when its literal names no one type: an empty Array, mixed elements", async () => {

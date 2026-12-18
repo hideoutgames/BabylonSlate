@@ -17,8 +17,10 @@ import {
   syncVariableAccessNodes,
 } from "./class-member-nodes";
 import {
+  CALL_PIN_IDS,
   DISPATCHER_NODE_TYPE_IDS,
   OUTPUT_DELEGATE_PIN_ID,
+  memberRowPinId,
   functionCallNodes,
   type DispatcherNodeAction,
 } from "@haptic/scripting-nodes";
@@ -724,10 +726,11 @@ function delegateInputRows(
   if (node.type in DISPATCHER_ACTION_BY_TYPE && pinId === "event") {
     return dispatcherEventPins({ pins: rows });
   }
-  const row = rows.find((entry) => entry.name === pinId && entry.typeId === "delegate");
+  const row = rows.find((entry) => memberRowPinId(entry, CALL_PIN_IDS) === pinId && entry.typeId === "delegate");
   if (!row) return null;
   return (row.signature ?? []).map((input, index) => ({
     ...input,
+    id: crypto.randomUUID(),
     name: `Input ${index + 1}`,
     direction: "out" as const,
   }));

@@ -33,6 +33,7 @@ import {
   dataMemberPins,
   memberArgPinId,
   memberPinRows,
+  memberRowPinId,
   memberTargetPin,
   objectLiteralKey,
 } from "./member-pins";
@@ -111,13 +112,14 @@ function callParentArgs(properties: Record<string, unknown>): CallParentArg[] {
       return [];
     }
     if (row.typeId === "exec") return [];
+    const inId = memberRowPinId(row, EXEC_PIN_IDS);
     return [{
       key: row.name,
       name: row.name,
       // The whole row: a Delegate keeps its signature and an Array stays an Array.
       type: pinTypeForVariable(row),
-      inId: memberArgPinId(row.name, EXEC_PIN_IDS),
-      outId: `${row.name}__out`,
+      inId,
+      outId: `${inId}__out`,
     }];
   });
 }
@@ -805,7 +807,8 @@ export const flowNodes: NodeDefinition[] = [
       const out: Record<string, string> = {};
       for (const pinDef of ctx.node.pins) {
         if (pinDef.kind === "exec") continue;
-        out[pinDef.name] = isByReferenceFunctionInput(ctx.node, pinDef)
+        // Keyed by pin id (the row's id); the function's arguments arrive by name.
+        out[pinDef.id] = isByReferenceFunctionInput(ctx.node, pinDef)
           ? byReferenceArgumentValue(pinDef.name)
           : `ctx.args[${JSON.stringify(pinDef.name)}]`;
       }
@@ -825,7 +828,7 @@ export const flowNodes: NodeDefinition[] = [
       for (const pinDef of ctx.node.pins) {
         if (pinDef.direction !== "in" || pinDef.kind === "exec") continue;
         fields.push(
-          `${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.name)}`,
+          `${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.id)}`,
         );
       }
       ctx.emit(`return { ${fields.join(", ")} };`);
@@ -1026,6 +1029,7 @@ function functionEndpointPins(
 ) {
   const rows = Array.isArray(properties.pins)
     ? (properties.pins as Array<VariableTypeSpec & {
+        id?: string;
         name?: string;
         direction?: string;
         byReference?: boolean;
@@ -1043,7 +1047,8 @@ function functionEndpointPins(
     return [
       {
         ...pin(
-          row.name,
+          // The row's id, so a renamed input keeps its wires; exec rows are `exec` / `then`.
+          row.typeId !== "exec" && typeof row.id === "string" && row.id ? row.id : row.name,
           row.name,
           asDirection,
           row.typeId === "exec" ? EXEC : pinTypeForVariable(row),

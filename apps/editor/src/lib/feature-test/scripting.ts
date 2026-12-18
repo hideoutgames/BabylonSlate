@@ -138,10 +138,10 @@ const SCORED_FIELDS = [
 ] as const;
 
 const DESCRIBE_METHOD = "Describe";
-const DESCRIBE_PINS: GraphClassMemberPin[] = [{ name: "Label", typeId: "string", direction: "out" }];
+const DESCRIBE_PINS: GraphClassMemberPin[] = [{ id: "Label", name: "Label", typeId: "string", direction: "out" }];
 const WAVE_PINS: GraphClassMemberPin[] = [
-  { name: "Time", typeId: "float", direction: "in", unit: "s" },
-  { name: "Value", typeId: "float", direction: "out" },
+  { id: "Time", name: "Time", typeId: "float", direction: "in", unit: "s" },
+  { id: "Value", name: "Value", typeId: "float", direction: "out" },
 ];
 
 /** Data Definition fields (stable ids; Data Tree values are keyed by name). */
@@ -677,13 +677,13 @@ const LIB_WAVE: GraphClassMember = {
   name: "Wave",
   pure: true,
   pins: [
-    { name: "Time", typeId: "float", direction: "in" },
-    { name: "Amplitude", typeId: "float", direction: "in" },
-    { name: "Value", typeId: "float", direction: "out" },
+    { id: "Time", name: "Time", typeId: "float", direction: "in" },
+    { id: "Amplitude", name: "Amplitude", typeId: "float", direction: "in" },
+    { id: "Value", name: "Value", typeId: "float", direction: "out" },
   ],
 };
 const SCORE = varMember("ft-game-var-score", "Score", "int", 0, { category: "Score" });
-const ADD_SCORE = fnMember("ft-game-fn-add-score", "AddScore", [{ name: "Amount", typeId: "int", direction: "in" }]);
+const ADD_SCORE = fnMember("ft-game-fn-add-score", "AddScore", [{ id: "Amount", name: "Amount", typeId: "int", direction: "in" }]);
 const GI_BOOTED = varMember("ft-game-var-booted", "Booted", "bool", false);
 /** Set by the Game Instance on its Spawn Actor Deferred result before Begin Play; `ft_spawn` keeps the default. */
 const SPAWNED_BY = varMember("ft-script-var-spawned-by", "SpawnedBy", "string", "ft_spawn");
@@ -700,7 +700,7 @@ const DATA_OBJECT_NOTE = varMember("ft-script-var-note", "Note", "string", "Feat
 const KEPT_OBJECT_NOTE = "Made By Create Object";
 /** Pure with exec pins: its graph runs from Input to Output, and its Calls have no exec pins. */
 const DATA_OBJECT_DESCRIBE = fnMember("ft-script-fn-describe-object", "DescribeObject", [
-  { name: "Text", typeId: "string", direction: "out" },
+  { id: "Text", name: "Text", typeId: "string", direction: "out" },
 ], { pure: true });
 const COMPUTE_WAVE = fnMember("ft-script-fn-compute-wave", "ComputeWave", WAVE_PINS, { overridable: true, category: "Spin" });
 
@@ -972,20 +972,20 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
     id: "ft-script-evt-pulse",
     kind: "event",
     name: "Pulse",
-    pins: [{ name: "Strength", typeId: "float", direction: "out" }],
+    pins: [{ id: "Strength", name: "Strength", typeId: "float", direction: "out" }],
   };
   // Event Dispatcher: Begin Play binds Pulsed Echo to On Pulsed; each Pulse calls it.
   const onPulsed: GraphClassMember = {
     id: "ft-script-dispatcher-on-pulsed",
     kind: "dispatcher",
     name: "On Pulsed",
-    pins: [{ name: "Strength", typeId: "float", direction: "in" }],
+    pins: [{ id: "Strength", name: "Strength", typeId: "float", direction: "in" }],
   };
   const pulsedEcho: GraphClassMember = {
     id: "ft-script-evt-pulsed-echo",
     kind: "event",
     name: "Pulsed Echo",
-    pins: [{ name: "Strength", typeId: "float", direction: "out" }],
+    pins: [{ id: "Strength", name: "Strength", typeId: "float", direction: "out" }],
   };
   const onPulsedNode = (id: string, x: number, y: number, typeId: string, title: string) =>
     gNode(id, typeId, x, y, { title, memberId: onPulsed.id, name: onPulsed.name, implicitSelf: true, pins: onPulsed.pins });
@@ -1787,8 +1787,8 @@ async function saveDataProbe(
   const lootSeed = varMember("ft-data-var-loot-seed", "LootSeed", "struct", { Seed: LOOT_SEED, Step: 0 }, {
     typeClassId: "engine:Seed",
   });
-  const seedByReference = { name: "Seed", typeId: "struct", typeClassId: "engine:Seed", direction: "in" as const, byReference: true };
-  const rollLoot = fnMember("ft-data-fn-roll-loot", "RollLoot", [seedByReference, { name: "Roll", typeId: "int", direction: "out" }], {
+  const seedByReference = { id: "Seed", name: "Seed", typeId: "struct", typeClassId: "engine:Seed", direction: "in" as const, byReference: true };
+  const rollLoot = fnMember("ft-data-fn-roll-loot", "RollLoot", [seedByReference, { id: "Roll", name: "Roll", typeId: "int", direction: "out" }], {
     category: "Random",
   });
   const rewindLoot = fnMember("ft-data-fn-rewind-loot", "RewindLoot", [seedByReference], { category: "Random" });
@@ -2379,8 +2379,8 @@ async function saveStreamCommand(ctx: FeatureTestContext): Promise<void> {
 /** Editor Function Library (authored only) and the registered Editor Utility Object. */
 async function saveEditorClasses(ctx: FeatureTestContext): Promise<void> {
   const double = fnMember("ft-editor-fn-double", "DoubleIt", [
-    { name: "Value", typeId: "float", direction: "in" },
-    { name: "Result", typeId: "float", direction: "out" },
+    { id: "Value", name: "Value", typeId: "float", direction: "in" },
+    { id: "Result", name: "Result", typeId: "float", direction: "out" },
   ]);
   await saveClass(ctx, CLASS.editorMath, "EditorFunctionLibrary", classGraph({
     members: [double],

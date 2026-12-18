@@ -86,6 +86,8 @@ export function isEditorOnlyAsset(
 }
 
 export type ClassHeaderPin = {
+  /** The row's id (`GraphClassMemberPin.id`), so a closed Class's Calls keep their wires through a rename. */
+  id?: string;
   name: string;
   typeId?: string;
   direction?: "in" | "out";
@@ -264,6 +266,7 @@ function headerPinsFromMember(
 ): ClassHeaderPin[] {
   return (pins ?? []).map((pin) => {
     const next: ClassHeaderPin = {
+      ...(pin.id ? { id: pin.id } : {}),
       name: pin.name,
       typeId: pin.typeId,
       direction: pin.direction,

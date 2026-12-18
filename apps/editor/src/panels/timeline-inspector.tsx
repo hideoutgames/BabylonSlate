@@ -288,7 +288,12 @@ export function TimelineInspectorContent({ showClip = true }: { showClip?: boole
         if (track) commitScene(syncTimelineEventDispatcher(withTimelineClip(scene, next), clip.id, eventTrack.name, track));
       };
       const commitInputs = (rows: PinListRow[]) =>
-        commitTrack(setTimelineEventTrackInputs(clip, eventTrack.id, memberPinsFromRows(rows, [])));
+        // A track's inputs are a Timeline dispatcher's, which nodes name by name: its rows keep no ids.
+        commitTrack(setTimelineEventTrackInputs(clip, eventTrack.id, memberPinsFromRows(rows, []).map((pin) => {
+          const named = { ...pin };
+          delete named.id;
+          return named;
+        })));
       grids.push({ title: "Custom Event Track", testId: "timeline-inspector-event-track", rows: [
         { kind: "text", id: "timeline-event-track-name", label: "Event Name", value: eventTrack.name, onChange: () => {},
           onCommit: (name) => commitTrack(renameTimelineEventTrack(clip, eventTrack.id, name)),
