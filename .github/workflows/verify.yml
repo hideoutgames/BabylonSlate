@@ -17,7 +17,7 @@ env:
   HAPTIC_EXECUTION_POLICY: hosted-ci
 
 jobs:
-  # static + unit + 5 e2e shards = 7 jobs/PR. Four ready PRs use 28; GitHub
+  # static + unit + 6 e2e shards = 8 jobs/PR. Four ready PRs use 32; GitHub
   # queues jobs beyond the 20-job concurrency cap rather than failing them.
   #
   # Every job checks out the pull-request head with full history and merges the
@@ -163,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,7 +235,7 @@ jobs:
       - name: Check bundle size budgets
         if: matrix.shard == 1
         run: node scripts/bundle-report.mjs --budgets scripts/bundle-budgets-test-build.json apps/player/dist apps/editor/dist >> "$GITHUB_STEP_SUMMARY"
-      - run: pnpm test:e2e --partition=${{ matrix.shard }}/5
+      - run: pnpm test:e2e --partition=${{ matrix.shard }}/6
         env:
           HAPTIC_TEST_BUILD_MODE: ci-bundle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
