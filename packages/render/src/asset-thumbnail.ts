@@ -12,7 +12,7 @@ import { DEFAULT_THUMBNAIL_MAX_EDGE } from "@haptic/assets";
 import type { SerializedScene } from "@haptic/core";
 import type { MaterialDocument, MaterialFunctionDocument } from "@haptic/shader-graph";
 import { EditorSceneSync } from "./editor-scene-sync";
-import { isEditorBillboardMesh } from "./editor-billboard";
+import { isEditorBillboardMesh, trackEditorBillboardTextures } from "./editor-billboard";
 import { isEditorCameraModel } from "./editor-camera-model";
 import { isEditorVolumeMesh } from "./editor-volume";
 import { isColliderVisualMesh } from "./collider-visual";
@@ -235,6 +235,7 @@ export async function captureAssetThumbnailPng(
   const bounds: CaptureBounds = { budget: createHeldThreadBudget(), compiles, timedOut: false };
   const { budget } = bounds;
   const host = createMaterialPreviewScene(engine, { mesh: "sphere" });
+  const releaseCaptureIcons = trackEditorBillboardTextures(engine);
   const binding = bindResourceCacheToHandle(resourceCacheForEngine(engine));
   const controller = new AbortController();
   const current = () => shouldContinue() && !host.scene.isDisposed && performance.now() < compiles.ceiling;
@@ -336,5 +337,7 @@ export async function captureAssetThumbnailPng(
     // The Scene still holds cache-bound resources until its renderer releases.
     await host.whenReleased().catch(() => {});
     binding.dispose();
+    // The Engine keeps its icons; those only this capture loaded go with it.
+    releaseCaptureIcons();
   }
 }

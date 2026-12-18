@@ -245,6 +245,31 @@ export function applyEditorBillboardFromActor(
   update();
 }
 
+/**
+ * For a temporary Scene on the shared Engine (an Actor Prefab thumbnail): the returned call, once that Scene is
+ * disposed, disposes the icon textures loaded since this call that no billboard of a live Scene draws, so the
+ * Engine keeps only the icons it had before. Icons loaded earlier keep outliving their meshes.
+ */
+export function trackEditorBillboardTextures(engine: AbstractEngine): () => void {
+  const loaded = new Set(texturesByEngine.get(engine)?.keys());
+  return () => {
+    const byIcon = texturesByEngine.get(engine);
+    if (!byIcon) return;
+    const drawn = new Set<EditorBillboardIcon>();
+    for (const scene of engine.scenes) {
+      for (const mesh of scene.meshes) {
+        const icon = (mesh.metadata as { editorBillboard?: unknown } | null)?.editorBillboard;
+        if (typeof icon === "string" && isEditorBillboardIcon(icon)) drawn.add(icon);
+      }
+    }
+    for (const [icon, texture] of byIcon) {
+      if (loaded.has(icon) || drawn.has(icon)) continue;
+      texture.dispose();
+      byIcon.delete(icon);
+    }
+  };
+}
+
 function iconTexture(scene: Scene, icon: EditorBillboardIcon): Texture {
   const engine = scene.getEngine();
   let byIcon = texturesByEngine.get(engine);

@@ -4,6 +4,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import type { Scene } from "@babylonjs/core/scene";
 import { normalizeModelPayload } from "@haptic/assets";
@@ -11,6 +12,8 @@ import { createActor, createDefaultScene, createMeshComponent, identitySerialize
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureAssetThumbnailPng } from "./asset-thumbnail";
+import { createEditorBillboard } from "./editor-billboard";
+import { unlitBinding } from "./unlit-material-blocks";
 import { createTestEngine as createNullTestEngine } from "./test-support/test-engine";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 
@@ -299,6 +302,41 @@ describe("asset thumbnail capture", () => {
     expect(retained.resource.isReady()).toBe(true);
     expect(engine.scenes).toEqual([scene]);
     retained.release();
+  });
+
+  // The Prefab's location-only components get icons the image leaves out. An icon only the capture loaded must not stay
+  // on the shared Engine. One the Engine had already stays, even with no billboard drawing it (the editor's world is
+  // dropped under Play), and a later view gets a working icon again.
+  it("releases the editor icons only it loaded and keeps the Engine's earlier ones", async () => {
+    const { engine, scene } = fixture();
+    const editorBillboard = createEditorBillboard(scene, "editorActor:sun", "directional_light");
+    const editorIcon = unlitBinding(editorBillboard).texture!;
+    editorBillboard.dispose();
+    const captureIcons = new Map<string, BaseTexture>();
+    vi.spyOn(RenderTargetTexture.prototype, "readPixels").mockImplementation(function (this: RenderTargetTexture) {
+      for (const mesh of this.getScene()!.meshes) {
+        const icon = (mesh.metadata as { editorBillboard?: string } | null)?.editorBillboard;
+        if (icon) captureIcons.set(icon, unlitBinding(mesh).texture!);
+      }
+      return Promise.resolve(new Uint8Array(32 * 32 * 4));
+    });
+    const prefab = {
+      ...createDefaultScene(),
+      actors: [
+        createActor("box", "Box", { components: [createMeshComponent("box", "box")] }),
+        createActor("prefab-rigid-body", "Rigid Body", { components: [{ id: "prefab-rigid-body", classId: "RigidBodyComponent", properties: {} }] }),
+        createActor("prefab-light", "Light", { components: [{ id: "prefab-light", classId: "LightComponent", properties: { lightKind: "directional" } }] }),
+      ],
+    };
+    const png = pngOf(await captureAssetThumbnailPng(engine, { kind: "ActorPrefab", prefab, view: "3d", materials: new Map() }, undefined, 32));
+    expect(png?.subarray(0, 8)).toEqual(PNG_SIGNATURE);
+    expect([...captureIcons.keys()].sort()).toEqual(["default", "directional_light"]);
+    expect(captureIcons.get("directional_light")).toBe(editorIcon);
+    expect(editorIcon.getInternalTexture()).not.toBeNull();
+    expect(captureIcons.get("default")!.getInternalTexture()).toBeNull();
+    const later = unlitBinding(createEditorBillboard(scene, "editorActor:empty", "default")).texture!;
+    expect(later.getInternalTexture()).not.toBeNull();
+    expect(engine.scenes).toEqual([scene]);
   });
 
   it("discards a superseded readback and releases the temporary scene", async () => {
