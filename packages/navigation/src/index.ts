@@ -25,7 +25,11 @@ export {
   parseNavMeshActorSettings,
   parseNavMeshBlockerProperties,
   parseNavMeshSettings,
+  navMeshGenerateSettings,
+  navMeshRecastConfig,
+  NAV_MIN_WALKABLE_HEIGHT_CELLS,
   type NavMeshActorSettings,
+  type NavMeshRecastConfig,
   type NavMeshBlockerProperties,
 } from "./settings";
 export { mergeNavBakeMeshes, type NavBakeGeometry, type NavBakeMeshPart } from "./geometry";

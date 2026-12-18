@@ -48,7 +48,7 @@ const recastFine = {
   maxSimplificationError: 0.3,
   minRegionArea: 2,
   mergeRegionArea: 4,
-  walkableRadius: 0.3,
+  walkableRadius: 0.3 * M,
 };
 
 function corridorGenerateInput(tileCache = false) {

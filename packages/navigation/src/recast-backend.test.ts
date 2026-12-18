@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { importNavMesh } from "@recast-navigation/core";
 import { generateNavMesh } from "./bake";
+import { solidBlockerMesh } from "./blockers";
+import { mergeNavBakeMeshes } from "./geometry";
 import { NAV_UNITS_PER_METRE } from "./types";
 
 /** Lengths below are written in metres and scaled to world units (centimetres). */
@@ -288,5 +290,56 @@ describe("recast generate / import round-trip", () => {
     await expect(generateNavMesh({ positions: [], indices: [] })).rejects.toThrow(
       /generateNavMesh failed:/,
     );
+  });
+});
+
+describe("walkable limits in centimetres", () => {
+  /** A 10 m × 6 m floor (Recast XZ) with solids across its middle, at x = 0. */
+  async function bakeAcross(solids: { y: number; z: number; height: number; depth: number }[], settings = {}) {
+    const floor = { positions: [-500, 0, -300, 500, 0, -300, 500, 0, 300, -500, 0, 300], indices: [0, 3, 2, 0, 2, 1] };
+    const parts = solids.map(({ y, z, height, depth }) =>
+      solidBlockerMesh({ kind: "box", pose: { x: 0, y: y + height / 2, z }, size: { x: 40, y: height, z: depth } }));
+    return generateNavMesh({ ...mergeNavBakeMeshes([floor, ...parts]), settings });
+  }
+
+  function crosses(bytes: Uint8Array): boolean {
+    const nav = createNavigationBackend();
+    try {
+      nav.importNavMesh(bytes);
+      return nav.findPath({ x: -300, y: 0, z: 0 }, { x: 300, y: 0, z: 0 }).length > 0;
+    } finally {
+      nav.dispose();
+    }
+  }
+
+  /** A beam whose underside is `gap` above the floor, spanning the floor's whole depth. */
+  const beam = (gap: number) => [{ y: gap, z: 0, height: 200, depth: 800 }];
+  /** A 3 m wall across the floor with an opening `gap` wide at z = 0. */
+  const doorway = (gap: number) => [
+    { y: 0, z: gap / 2 + 200, height: 300, depth: 400 },
+    { y: 0, z: -gap / 2 - 200, height: 300, depth: 400 },
+  ];
+
+  it("keeps a 200 cm tall agent from walking under a 150 cm beam, and lets it under a 220 cm one", async () => {
+    expect(crosses(await bakeAcross(beam(150)))).toBe(false);
+    expect(crosses(await bakeAcross(beam(220)))).toBe(true);
+  });
+
+  it("keeps a 50 cm radius agent out of a 60 cm doorway, and lets it through a 120 cm one", async () => {
+    // 10 cm cells hold a 50 cm radius exactly; 20 cm cells would round it up to 60 cm.
+    const fine = { cellSize: 10, cellHeight: 10 };
+    expect(crosses(await bakeAcross(doorway(60), fine))).toBe(false);
+    expect(crosses(await bakeAcross(doorway(120), fine))).toBe(true);
+  });
+
+  it("stores the converted limits in the baked mesh, in centimetres", async () => {
+    const bytes = await bakeAcross([]);
+    const { navMesh } = importNavMesh(bytes);
+    try {
+      const header = navMesh!.getTile(0).header()!;
+      expect([header.walkableHeight(), header.walkableClimb(), header.walkableRadius()]).toEqual([200, 40, 60]);
+    } finally {
+      navMesh!.destroy();
+    }
   });
 });

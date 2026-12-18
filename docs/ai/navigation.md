@@ -24,7 +24,7 @@ Blocking Volumes are physics only and do not affect the NavMesh.
 | --- | --- |
 | Cell Size, Cell Height | Detail of the mesh, in world units. Default 20. Smaller values follow geometry more closely but bake more slowly. |
 | Walkable Slope Angle | Steepest walkable slope, in degrees. Default 60. |
-| Walkable Height, Walkable Climb, Walkable Radius | The clearance, step height and width of the agents the mesh is built for, counted in cells, not world units: Walkable Height and Walkable Climb in multiples of **Cell Height**, Walkable Radius in multiples of **Cell Size**. Defaults 2, 2 and 0.5. |
+| Walkable Height, Walkable Climb, Walkable Radius | The headroom, step height and radius of the agents the mesh is built for, in world units. Defaults 200, 40 and 50, which suit the default Nav Agent. The bake rounds them to whole cells. |
 | Generate | **Solo** (default) or **Tiled**. |
 | Support Dynamic Obstacles | Needed for blockers that move and for [Add Obstacle](../scripting/class/add-obstacle.md). Off by default. |
 | Auto Bake On Save | Rebakes when you save the scene. Off by default. |
