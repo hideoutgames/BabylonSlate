@@ -243,7 +243,7 @@ describe("hydrateSerializedGraphForEditor", () => {
         id: endpoint, type: `flow.function.${endpoint}`, position: { x: 0, y: 0 }, data: {},
       })),
       edges: [],
-      members: [{ id: "apply", kind: "function", name: "Apply", implementsInterface: { assetGuid: "iface", methodName: "Apply" } }],
+      members: [{ id: "apply", kind: "function", name: "Apply", implementsInterface: { assetGuid: "iface", methodId: "Apply" } }],
     };
     const hydrated = hydrateSerializedGraphForEditor(graph, registry, { functionId: "apply" });
     expect(hydrated.nodes.map((node) => node.data.__interface)).toEqual([true, true]);
@@ -460,6 +460,7 @@ describe("hydrateSerializedGraphForEditor", () => {
           position: { x: 0, y: 0 },
           data: {
             interfaceGuid: "iface-damageable",
+            methodId: "Apply Damage",
             method: "Apply Damage",
             implicitSelf: true,
             // Signature saved before the method was edited.
@@ -493,6 +494,7 @@ describe("hydrateSerializedGraphForEditor", () => {
           name: "Damageable",
           methods: [
             {
+              id: "Apply Damage",
               name: "Apply Damage",
               pins: [
                 { name: "amount", typeId: "float", direction: "in" },
@@ -1443,10 +1445,10 @@ describe("engine overridable functions", () => {
     }
   });
 
-  it("checks a Get Keys override against the engine's signature", () => {
+  it("gives a Get Keys override the engine's signature, whatever pins it was saved with", () => {
     const override = (pins: NonNullable<SerializedGraph["members"]>[number]["pins"]): Pick<SerializedGraph, "members"> => ({ members: [{
       id: "get-keys", kind: "function", name: "Get Keys", pins,
-      overrides: { classId: "RichText2DLetterEffect", name: "Get Keys" },
+      overrides: { classId: "RichText2DLetterEffect", memberId: "engine:RichText2DLetterEffect:function:Get Keys" },
     }] });
     const diagnostics = (graph: Pick<SerializedGraph, "members">) => validateSerializedGraph({ nodes: [], edges: [], ...graph }, {
       assetGuid: "wave", graphId: "wave", classId: "Wave", parentOf,
@@ -1455,7 +1457,8 @@ describe("engine overridable functions", () => {
     }).filter((diagnostic) => diagnostic.code === "member.override_signature");
     const exec = [{ name: "exec", typeId: "exec", direction: "in" as const }, { name: "then", typeId: "exec", direction: "out" as const }];
     expect(diagnostics(override([...exec, { name: "Keys", typeId: "string", direction: "out", container: "array" }]))).toEqual([]);
-    expect(diagnostics(override([...exec, { name: "Keys", typeId: "string", direction: "out" }]))).toHaveLength(1);
+    // A stale snapshot (Keys saved as a single String) is replaced by the engine's Array of String.
+    expect(diagnostics(override([...exec, { name: "Keys", typeId: "string", direction: "out" }]))).toEqual([]);
   });
 });
 
@@ -1542,6 +1545,7 @@ describe("scriptPaletteNodes", () => {
           name: "Damageable",
           methods: [
             {
+              id: "Apply Damage",
               name: "Apply Damage",
               pins: [
                 { name: "amount", typeId: "float", direction: "in" },

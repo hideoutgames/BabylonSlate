@@ -30,7 +30,7 @@ export type MemberReferenceTarget =
   | { kind: "componentLookup"; classId: string; deletedClassIds: readonly string[]; remainingClassIds: readonly string[] }
   | { kind: "structField"; structGuid: string; fieldName: string }
   | { kind: "enumMember"; enumGuid: string; memberName: string }
-  | { kind: "interfaceMethod"; interfaceGuid: string; methodName: string }
+  | { kind: "interfaceMethod"; interfaceGuid: string; methodId: string }
   /** A Global Event field: its pin on the asset's nodes, wired or (on a Call) holding a value. */
   | { kind: "globalEventField"; globalEventGuid: string; fieldId: string }
   /** An Animation Graph variable, read only inside its own graph. */
@@ -293,7 +293,7 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     }
     case "interfaceMethod":
       return node.type === "interface.call" && node.data.interfaceGuid === target.interfaceGuid &&
-        node.data.method === target.methodName;
+        node.data.methodId === target.methodId;
     case "globalEventField": {
       if (node.data.globalEventGuid !== target.globalEventGuid) return false;
       const pinId = globalEventFieldPinId(target.fieldId);
@@ -329,10 +329,14 @@ function selfComponentLookupClass(node: GraphNode, slice: GraphSlice): string | 
 
 /** Member rows (not nodes) a delete leaves broken: Interface implementations. */
 function memberMatches(target: MemberReferenceTarget, member: Record<string, unknown>): boolean {
+  // A child's override of the function: deleting it leaves the override overriding nothing.
+  if (target.kind === "function") {
+    return member.kind === "function" && isRecord(member.overrides) && member.overrides.memberId === target.functionId;
+  }
   if (target.kind === "interfaceMethod") {
     const implemented = member.implementsInterface;
     return member.kind === "function" && isRecord(implemented) &&
-      implemented.assetGuid === target.interfaceGuid && implemented.methodName === target.methodName;
+      implemented.assetGuid === target.interfaceGuid && implemented.methodId === target.methodId;
   }
   return false;
 }

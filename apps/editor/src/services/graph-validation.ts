@@ -52,7 +52,9 @@ import {
   type SubsystemClassHierarchy,
 } from "@haptic/object-model";
 import { mergedPrefabViewsForGraph } from "../lib/component-graph-members";
-import { collectParentEventIds } from "../lib/overridable-functions";
+import { collectImplementedInterfaceContexts, collectParentEventIds, collectParentFunctionSignatures } from "../lib/overridable-functions";
+import { classMemberSymbolsFromGraphs } from "./graph-class-symbols";
+import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
 import {
@@ -130,6 +132,8 @@ export type ValidateSerializedGraphOptions = {
   knownClassIds?: ReadonlySet<string>;
   implementedInterfaces?: readonly InterfaceMethodContext[];
   parentFunctionSignatures?: readonly ParentFunctionSignature[];
+  /** The project's Script Interfaces: implementations and Call Interface nodes are checked as they follow them. */
+  scriptInterfaces?: HydrateGraphOptions["scriptInterfaces"];
   knownGuids?: ReadonlySet<string>;
   enums?: TypeSchemas["enums"];
   structs?: TypeSchemas["structs"];
@@ -598,6 +602,23 @@ function namedSlotDiagnostics(content: SerializedGraph, options: ValidateSeriali
   return out;
 }
 
+/**
+ * The Class's own member symbols as the stamped document has them (an override's or implementation's name and pins
+ * are its declaration's), in place of the caller's, which it built from the saved documents.
+ */
+function withOwnStampedSymbols(
+  members: readonly ClassMemberSymbol[] | undefined,
+  content: SerializedGraph,
+  options: ValidateSerializedGraphOptions,
+): readonly ClassMemberSymbol[] | undefined {
+  const classId = options.classId;
+  if (!members || !classId || !content.members?.some((member) => member.overrides || member.implementsInterface)) return members;
+  const own = classMemberSymbolsFromGraphs({ [classId]: content }, { parentOf: options.parentOf })
+    .filter((symbol) => symbol.classId === classId && symbol.kind === "function");
+  const ownIds = new Set(own.map((symbol) => symbol.id));
+  return [...members.filter((symbol) => !(symbol.classId === classId && ownIds.has(symbol.id))), ...own];
+}
+
 export function validateSerializedGraph(
   authored: SerializedGraph | LogicGraph,
   options: ValidateSerializedGraphOptions,
@@ -605,17 +626,28 @@ export function validateSerializedGraph(
   // Every check reads the document as the compiler does: with the current names of the members its nodes reference.
   const content = isLogicGraphPayload(authored)
     ? authored
-    : stampMemberReferences(authored, { classId: options.classId, otherClassGraphs: options.otherClassGraphs, parentOf: options.parentOf });
+    : stampMemberReferences(authored, {
+      classId: options.classId, otherClassGraphs: options.otherClassGraphs, parentOf: options.parentOf, scriptInterfaces: options.scriptInterfaces,
+    });
   const serialized = isLogicGraphPayload(content) ? undefined : content;
   const ctx = {
     assetGuid: options.assetGuid,
     hierarchy: options.hierarchy,
     classId: options.classId,
     activeFunctionId: options.activeFunctionId,
-    members: options.members,
+    members: serialized ? withOwnStampedSymbols(options.members, serialized, options) : options.members,
     knownClassIds: options.knownClassIds,
-    implementedInterfaces: options.implementedInterfaces,
-    parentFunctionSignatures: options.parentFunctionSignatures,
+    // The graph panel, Play and the project compile check overrides and interface implementations alike: what the
+    // caller does not pass is collected from the project's Classes and Script Interfaces.
+    implementedInterfaces: options.implementedInterfaces ?? (serialized && options.scriptInterfaces && options.otherClassGraphs
+      ? collectImplementedInterfaceContexts({
+          graph: serialized, classId: options.classId, parentOf: options.parentOf, parentGraphs: options.otherClassGraphs,
+          scriptInterfaces: options.scriptInterfaces,
+        })
+      : undefined),
+    parentFunctionSignatures: options.parentFunctionSignatures ?? (options.classId && options.otherClassGraphs
+      ? collectParentFunctionSignatures({ classId: options.classId, parentOf: options.parentOf, parentGraphs: withEngineClassGraphs(options.otherClassGraphs) })
+      : undefined),
     knownGuids:
       options.knownGuids ??
       (options.enums || options.structs
@@ -671,6 +703,7 @@ export function validateSerializedGraph(
     // Calls check against the functions and Custom Events they name, as the canvas shows them.
     classId: options.classId,
     otherClassGraphs: options.otherClassGraphs,
+    scriptInterfaces: options.scriptInterfaces,
     // Spawn nodes check the inputs of the picked Class's Expose On Spawn variables, function graphs included.
     spawnVariables: spawnVariableLookup({
       classId: options.classId,

@@ -4,6 +4,7 @@ import { interfacePreviewGraph } from "./interface-preview";
 describe("interfacePreviewGraph", () => {
   it("builds a function node with exec pins and data pin directions", () => {
     const graph = interfacePreviewGraph({
+      id: "OnHit",
       name: "OnHit",
       pins: [
         { name: "amount", typeId: "float", direction: "in" },

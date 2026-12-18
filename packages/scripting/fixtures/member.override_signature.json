@@ -35,14 +35,16 @@
         "pins": [],
         "overrides": {
           "classId": "Actor",
-          "name": "Jump"
+          "memberId": "actor-jump"
         }
       }
     ],
     "parentFunctionSignatures": [
       {
         "classId": "Actor",
+        "id": "actor-jump",
         "name": "Jump",
+        "overridable": true,
         "pins": [
           {
             "name": "Height",

@@ -1194,61 +1194,83 @@ function validateInterfaceAndOverrides(
   ctx: TypeContext,
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
-  const graphId = graphs[0]?.id ?? "";
-  const functions = (ctx.members ?? []).filter(
-    (member) =>
-      member.kind === "function" &&
-      (!ctx.classId || member.classId === ctx.classId),
-  );
-  for (const iface of ctx.implementedInterfaces ?? []) {
+  const graphIds = new Set(graphs.map((graph) => graph.id));
+  const eventGraphId = graphs[0]?.id ?? "";
+  // A diagnostic about a function opens its graph.
+  const at = (member?: ClassMemberSymbol) => ({
+    assetGuid: ctx.assetGuid,
+    graphId: member && graphIds.has(member.id) ? member.id : eventGraphId,
+  });
+  const label = (classId: string | undefined) => (classId ? (ctx.classDisplayName?.(classId) ?? classId) : "This Class");
+  const functions = (ctx.members ?? []).filter((member) => member.kind === "function");
+  const own = functions.filter((member) => !ctx.classId || member.classId === ctx.classId);
+  // An implementation the Class inherits counts: a parent that implements the function implements it for its children.
+  const inLineage = (member: ClassMemberSymbol) =>
+    !ctx.classId || member.classId === ctx.classId || ctx.hierarchy?.isSubclassOf(ctx.classId, member.classId) === true;
+  const interfaces = ctx.implementedInterfaces;
+  for (const iface of interfaces ?? []) {
     for (const method of iface.methods) {
-      const impl = functions.find(
-        (member) =>
-          member.implementsInterface?.assetGuid === iface.guid &&
-          member.implementsInterface.methodName === method.name,
-      );
+      const impl = functions.find((member) =>
+        inLineage(member) &&
+        member.implementsInterface?.assetGuid === iface.guid &&
+        member.implementsInterface.methodId === method.id);
       if (!impl) {
-        out.push(
-          diagnostic({
-            code: "interface.unimplemented",
-            message: `Interface method "${method.name}" on ${iface.name} is not implemented`,
-            assetGuid: ctx.assetGuid,
-            graphId,
-          }),
-        );
+        const required = method.requireImplementation !== false;
+        out.push(diagnostic({
+          code: "interface.unimplemented",
+          severity: required ? "error" : "warning",
+          message: required
+            ? `${label(ctx.classId)} has no ${method.name} function for ${iface.name}. Add it from Add Function, or turn off Require Implementation on ${iface.name}'s ${method.name}`
+            : `${label(ctx.classId)} has no ${method.name} function for ${iface.name}; a Call of it returns its outputs' defaults`,
+          ...at(),
+        }));
         continue;
       }
+      if (ctx.classId && impl.classId !== ctx.classId) continue;
       const implData = (impl.pins ?? []).filter((pin) => pin.typeId !== "exec");
       const methodData = method.pins.filter((pin) => pin.typeId !== "exec");
       if (!pinsMatch(implData, methodData)) {
-        out.push(
-          diagnostic({
-            code: "interface.signature_mismatch",
-            message: `Interface implementation "${method.name}" does not match ${iface.name}`,
-            assetGuid: ctx.assetGuid,
-            graphId,
-          }),
-        );
+        out.push(diagnostic({
+          code: "interface.signature_mismatch",
+          message: `${impl.name} does not match ${iface.name}'s ${method.name}. Refresh its Input and Output nodes`,
+          ...at(impl),
+        }));
       }
     }
   }
-  for (const member of functions) {
-    if (!member.overrides) continue;
-    const parent = (ctx.parentFunctionSignatures ?? []).find(
-      (entry) =>
-        entry.classId === member.overrides?.classId &&
-        entry.name === member.overrides.name,
-    );
-    if (!parent) continue;
+  // An implementation of a function its interface no longer has, or of an interface the Class no longer implements.
+  if (interfaces) {
+    for (const member of own) {
+      const implemented = member.implementsInterface;
+      if (!implemented) continue;
+      const iface = interfaces.find((entry) => entry.guid === implemented.assetGuid);
+      if (iface?.methods.some((method) => method.id === implemented.methodId)) continue;
+      out.push(diagnostic({
+        code: "interface.method_missing",
+        message: `${iface ? iface.name : "Its Script Interface"} no longer has the function ${member.name}. Make ${member.name} a plain function or delete it`,
+        ...at(member),
+      }));
+    }
+  }
+  const parents = ctx.parentFunctionSignatures;
+  for (const member of own) {
+    const overrides = member.overrides;
+    if (!overrides || !parents) continue;
+    const parent = parents.find((entry) => entry.id === overrides.memberId);
+    if (!parent || parent.overridable === false) {
+      out.push(diagnostic({
+        code: "member.override_missing",
+        message: `${label(overrides.classId)} no longer has an overridable function ${member.name}. Make ${member.name} a plain function or delete it`,
+        ...at(member),
+      }));
+      continue;
+    }
     if (!pinsMatch(member.pins, parent.pins) || (member.pure === true) !== (parent.pure === true)) {
-      out.push(
-        diagnostic({
-          code: "member.override_signature",
-          message: `Override "${member.name}" does not match ${member.overrides.classId}.${member.overrides.name}`,
-          assetGuid: ctx.assetGuid,
-          graphId,
-        }),
-      );
+      out.push(diagnostic({
+        code: "member.override_signature",
+        message: `${member.name} does not match ${label(parent.classId)}'s ${parent.name}. Refresh its Input and Output nodes`,
+        ...at(member),
+      }));
     }
   }
   return out;

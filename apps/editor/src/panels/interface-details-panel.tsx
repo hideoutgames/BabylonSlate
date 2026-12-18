@@ -93,7 +93,7 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
               kind: "text",
               label: "Name",
               value: method.name,
-              // Implementations and calls key the method by name: it applies when the edit ends, if it is free.
+              // Implementations and calls name the method by id; its name must stay free, and applies when the edit ends.
               onChange: () => setNameError(null),
               onCommit: (value) => {
                 const refused = scriptInterfaceMethodNameError(asset, selectedIndex, value);
@@ -104,6 +104,19 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
               },
               ...(nameError ? { error: nameError } : {}),
             },
+            {
+              id: "method-require-implementation",
+              kind: "boolean",
+              label: "Require Implementation",
+              description: "Off: a Class may leave this function out (a warning), and calling it returns each output's default.",
+              value: method.requireImplementation !== false,
+              onChange: (value: boolean) => {
+                const next = { ...method };
+                if (value) delete next.requireImplementation;
+                else next.requireImplementation = false;
+                commit({ ...asset, methods: asset.methods.map((entry, index) => (index === selectedIndex ? next : entry)) });
+              },
+            },
           ]}
         />
         <PinListEditor
@@ -112,7 +125,7 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
           selectedId={selectedPinId}
           onSelect={setSelectedPinId}
           showDirection
-          // A pin's name is its pin id on the Call node and its argument key.
+          // A pin's name is its argument key; its id is its pin id on implementations and Call nodes.
           validateName={(name, others) => memberNameError(name, others.map((row) => row.name), { noun: "pin" })}
           showOptional={false}
           showDefault={false}
@@ -129,7 +142,10 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
             }),
           )}
           onChange={(nextRows) => {
+            // A row of a saved pin keeps that pin's id (a pin saved without one, its name); a new row's id is its own.
+            const saved = new Map(rows.map((row, index) => [row.id, method.pins[index]]));
             const pins = nextRows.map((row) => ({
+              id: saved.has(row.id) ? (saved.get(row.id)?.id ?? saved.get(row.id)?.name ?? row.id) : row.id,
               name: row.name,
               typeId: String(row.type),
               direction: row.direction === "out" ? ("out" as const) : ("in" as const),

@@ -131,8 +131,8 @@ export function headerMetaForSave(
           assetGuid?: string;
           overridable?: boolean;
           pure?: boolean;
-          implementsInterface?: { assetGuid: string; methodName: string };
-          overrides?: { classId: string; name: string };
+          implementsInterface?: { assetGuid: string; methodId: string };
+          overrides?: { classId: string; memberId: string };
           pins?: Array<{
             name: string;
             typeId?: string;

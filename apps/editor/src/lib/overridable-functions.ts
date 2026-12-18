@@ -27,14 +27,14 @@ type OverridableFunctionRow = {
   pins: GraphClassMemberPin[];
   /** An override of a Pure function is Pure. */
   pure?: boolean;
-  implementsInterface?: { assetGuid: string; methodName: string };
-  overrides?: { classId: string; name: string };
+  implementsInterface?: { assetGuid: string; methodId: string };
+  overrides?: { classId: string; memberId: string };
 };
 
 type ScriptInterfaceCatalogEntry = {
   guid: string;
   name: string;
-  methods: Array<{ name: string; pins?: GraphClassMemberPin[] }>;
+  methods: Array<{ id: string; name: string; pins?: GraphClassMemberPin[]; requireImplementation?: false }>;
 };
 
 function parentLookup(
@@ -51,14 +51,19 @@ function localFunctionNames(graph?: SerializedGraph): Set<string> {
   return names;
 }
 
-/** `guid:method` for each interface method a local function implements. */
+/** `guid:methodId` for each interface function a local function implements. */
 function localInterfaceImplementations(graph?: SerializedGraph): Set<string> {
   const keys = new Set<string>();
   for (const member of graph?.members ?? []) {
     const implemented = member.kind === "function" ? member.implementsInterface : undefined;
-    if (implemented) keys.add(`${implemented.assetGuid}:${implemented.methodName}`);
+    if (implemented) keys.add(`${implemented.assetGuid}:${implemented.methodId}`);
   }
   return keys;
+}
+
+/** The parent functions local overrides replace, by the member id of the declaration each names. */
+function localOverrides(graph?: SerializedGraph): Set<string> {
+  return new Set((graph?.members ?? []).flatMap((member) => member.kind === "function" && member.overrides ? [member.overrides.memberId] : []));
 }
 
 function interfaceMembersFromGraphs(
@@ -99,13 +104,14 @@ export function collectOverridableFunctionRows(options: {
   classId?: string;
   parentOf?: (id: string) => string | null | undefined;
   parentGraphs?: Record<string, SerializedGraph>;
-  scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
+  scriptInterfaces?: ReadonlyArray<Omit<ScriptInterfaceCatalogEntry, "methods"> & { methods: ReadonlyArray<ScriptInterfaceCatalogEntry["methods"][number]> }>;
 }): OverridableFunctionRow[] {
   const parentOf = parentLookup(options.parentOf);
   // A same-named local function replaces a parent function at runtime, but an
   // interface method is only implemented by a function declaring it.
   const taken = localFunctionNames(options.graph);
   const implemented = localInterfaceImplementations(options.graph);
+  const overridden = localOverrides(options.graph);
   const rows: OverridableFunctionRow[] = [];
   const seen = new Set<string>();
 
@@ -132,9 +138,9 @@ export function collectOverridableFunctionRows(options: {
         kind: "interface",
         name: method.name,
         description: `Interface · ${iface.name}`,
-        overwritten: implemented.has(`${guid}:${method.name}`),
+        overwritten: implemented.has(`${guid}:${method.id}`),
         pins: ensureFunctionExecPins(method.pins),
-        implementsInterface: { assetGuid: guid, methodName: method.name },
+        implementsInterface: { assetGuid: guid, methodId: method.id },
       });
     }
   }
@@ -154,11 +160,11 @@ export function collectOverridableFunctionRows(options: {
           kind: "function",
           name: member.name,
           description: `Parent · ${ancestor}`,
-          overwritten: taken.has(member.name),
+          overwritten: overridden.has(member.id) || taken.has(member.name),
           // A Pure parent may have no exec pins; its override keeps the same signature.
           pins: member.pure === true ? member.pins ?? [] : ensureFunctionExecPins(member.pins),
           ...(member.pure === true ? { pure: true } : {}),
-          overrides: { classId: ancestor, name: member.name },
+          overrides: { classId: ancestor, memberId: member.id },
         });
       }
     }
@@ -172,13 +178,15 @@ export function collectImplementedInterfaceContexts(options: {
   classId?: string;
   parentOf?: (id: string) => string | null | undefined;
   parentGraphs?: Record<string, SerializedGraph>;
-  scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
+  scriptInterfaces?: ReadonlyArray<Omit<ScriptInterfaceCatalogEntry, "methods"> & { methods: ReadonlyArray<ScriptInterfaceCatalogEntry["methods"][number]> }>;
 }): Array<{
   guid: string;
   name: string;
   methods: Array<{
+    id: string;
     name: string;
     pins: GraphClassMemberPin[];
+    requireImplementation?: false;
   }>;
 }> {
   const parentOf = parentLookup(options.parentOf);
@@ -205,8 +213,10 @@ export function collectImplementedInterfaceContexts(options: {
       guid,
       name: iface.name,
       methods: iface.methods.map((method) => ({
+        id: method.id,
         name: method.name,
         pins: method.pins ?? [],
+        ...(method.requireImplementation === false ? { requireImplementation: false as const } : {}),
       })),
     });
   }
@@ -219,12 +229,14 @@ export function collectParentFunctionSignatures(options: {
   parentGraphs?: Record<string, SerializedGraph>;
 }): Array<{
   classId: string;
+  id: string;
   name: string;
+  overridable?: boolean;
   pins: GraphClassMemberPin[];
   pure?: boolean;
 }> {
   const parentOf = parentLookup(options.parentOf);
-  const rows: Array<{ classId: string; name: string; pins: GraphClassMemberPin[]; pure?: boolean }> = [];
+  const rows: Array<{ classId: string; id: string; name: string; overridable?: boolean; pins: GraphClassMemberPin[]; pure?: boolean }> = [];
   if (!options.classId) return rows;
   for (const ancestor of walkAncestry(options.classId, parentOf)) {
     if (ancestor === options.classId) continue;
@@ -232,7 +244,9 @@ export function collectParentFunctionSignatures(options: {
       if (member.kind !== "function" || !member.name) continue;
       rows.push({
         classId: ancestor,
+        id: member.id,
         name: member.name,
+        ...(member.overridable === true ? { overridable: true } : { overridable: false }),
         pins: member.pins ?? [],
         ...(member.pure === true ? { pure: true } : {}),
       });

@@ -76,6 +76,7 @@ import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
 import { defaultSaveGameDefinition, loadProjectSaveGameDefinition, projectSaveGameDefinitionFrom } from "../lib/save-game-catalog";
 import {
   collectClassGraphsForPalette,
+  collectScriptInterfacesForPalette,
   collectGraphTypeAssets,
   collectSceneDocumentsForPalette,
   collectSubsystemClassesForPalette,
@@ -366,6 +367,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       codeClasses: codeGraphCompileClasses(openCode.bundles, assets),
       // As Play compiles them, so the warmed keys match.
       spawnClassGraphs: collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }),
+      scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
       inputAssets,
       globalEvents,
       saveGameDefinition,
@@ -614,6 +616,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         openDocuments: documentService.getOpenDocumentsOrdered(),
         classIdForPath: classIdForGraphPath,
       }),
+      scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments: documentService.getOpenDocumentsOrdered() }),
       transformScriptBody,
       inputAssets: inputAssetCatalog(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
       dataAssets: collectDataGraphAssets(projectService.registry?.list() ?? [], [...documentService.getState().openDocuments.values()]),
@@ -667,6 +670,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const globalEvents = collectGlobalEventCatalog(assets, openDocuments);
     const dataAssets = collectDataGraphAssets(assets, openDocuments);
     const materialDomains = materialDomainsFromAssets(assets, openDocuments);
+    // Implementations and Call Interface nodes follow their interfaces; Play checks them as the graph panel does.
+    const scriptInterfaces = collectScriptInterfacesForPalette({ assets, openDocuments });
     const hierarchy = classHierarchyFromParentOf(parentOf);
     const classGraphs = collectClassGraphsForPalette({
       assets,
@@ -710,6 +715,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const locations = projectService.registry ? assetLocations(projectService.registry) : undefined;
     const validationCatalogKey = fnv1a64(JSON.stringify({
       members: memberSymbols,
+      scriptInterfaces,
       knownClassIds: [...knownClassIds].sort(),
       inputAssets,
       globalEvents,
@@ -742,6 +748,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         hierarchy,
         members: memberSymbols,
         knownClassIds,
+        scriptInterfaces,
         inputAssets,
         globalEvents,
         saveGameDefinition,
@@ -793,6 +800,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         codeClasses: codeGraphCompileClasses(code.bundles, assets),
         // Spawn nodes take the Expose On Spawn inputs of Classes Play loads on demand.
         spawnClassGraphs: classGraphs,
+        scriptInterfaces,
         inputAssets,
         globalEvents,
         saveGameDefinition,

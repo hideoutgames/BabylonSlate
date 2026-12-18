@@ -25,8 +25,8 @@ export type ClassMemberSymbol = {
     typeClassId?: string;
     signature?: readonly VariableTypeSpec[];
   }>;
-  implementsInterface?: { assetGuid: string; methodName: string };
-  overrides?: { classId: string; name: string };
+  implementsInterface?: { assetGuid: string; methodId: string };
+  overrides?: { classId: string; memberId: string };
   /** Functions: a Pure function's Calls have no exec pins. */
   pure?: boolean;
   componentId?: string;
@@ -44,7 +44,10 @@ export type InterfaceMethodContext = {
   guid: string;
   name: string;
   methods: Array<{
+    id: string;
     name: string;
+    /** Off: a Class may leave it unimplemented, with a warning. */
+    requireImplementation?: false;
     pins: Array<{
       name: string;
       typeId: string;
@@ -57,7 +60,11 @@ export type InterfaceMethodContext = {
 
 export type ParentFunctionSignature = {
   classId: string;
+  /** The declaration's member id, which an override's `overrides.memberId` names. */
+  id: string;
   name: string;
+  /** Only an overridable declaration may be overridden. */
+  overridable?: boolean;
   /** An override is Pure exactly when the function it overrides is. */
   pure?: boolean;
   pins: Array<{

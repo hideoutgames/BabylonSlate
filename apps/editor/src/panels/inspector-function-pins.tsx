@@ -57,7 +57,8 @@ export function FunctionPinListEditors({
     setPinRowIds(committedPinRowIds(member.id, pins, nextInputs, nextOutputs));
     onChange(patchClassMember(graph, member.id, { pins }, classId));
   };
-  const readOnly = Boolean(member.implementsInterface);
+  // An implementation's and an override's pins are the interface function's or the parent function's.
+  const readOnly = Boolean(member.implementsInterface || member.overrides);
   return (
     <>
       {only !== "out" ? (

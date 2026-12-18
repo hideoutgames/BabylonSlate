@@ -425,14 +425,22 @@ export interface GraphClassMemberPin {
   signature?: DelegateSignatureType[];
 }
 
+/**
+ * The Script Interface function a Class function implements, by the function's id. The implementation's name and pins
+ * are the interface function's, written in when the Class is hydrated (`member-reference-stamp.ts`).
+ */
 export interface GraphClassMemberImplementsInterface {
   assetGuid: string;
-  methodName: string;
+  methodId: string;
 }
 
+/**
+ * The parent function an override replaces: its original declaration (never an intermediate override), by member id.
+ * The override's name, pins and Pure flag are that declaration's, written in when the Class is hydrated.
+ */
 export interface GraphClassMemberOverrides {
   classId: string;
-  name: string;
+  memberId: string;
 }
 
 export interface GraphClassMember {

@@ -9,7 +9,7 @@ const FN = "fn";
 /** A Class with function Heal (its Input and Output nodes) and an Add and a Print node in its graph. */
 function healGraph(extra: { implementsInterface?: boolean } = {}): SerializedGraph {
   const graph = addClassMember({ nodes: [], edges: [] }, "function", "Heal", () => FN, extra.implementsInterface
-    ? { implementsInterface: { assetGuid: "iface", methodName: "Heal" } }
+    ? { implementsInterface: { assetGuid: "iface", methodId: "Heal" } }
     : undefined);
   const slice = graph.functionGraphs![FN]!;
   return {

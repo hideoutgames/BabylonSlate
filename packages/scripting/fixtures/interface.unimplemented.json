@@ -41,6 +41,7 @@
         "name": "Damageable",
         "methods": [
           {
+            "id": "take-damage-fn",
             "name": "TakeDamage",
             "pins": []
           }

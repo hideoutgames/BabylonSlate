@@ -90,6 +90,7 @@ import {
   validateSerializedGraph,
   defaultNodeRegistry,
 } from "../services/graph-validation";
+import { stampDerivedFunctions } from "../services/member-reference-stamp";
 import type { HydrateGraphOptions } from "../services/graph-node-refresh";
 import { refreshScriptGraphNodes } from "../services/refresh-graph-nodes";
 import { isInputWired, wiredSource, wiredTargets } from "../lib/reroute-wires";
@@ -327,18 +328,22 @@ export function GraphPanel(
     return refreshTimelineClipNodes(owned, timelineAssets);
   }, [ownedActors, ownedTimelineClips, timelineAssets]);
   const graph = useMemo(() => {
+    // Overrides and interface implementations show the name and pins of what they override or implement.
+    const content = graphContent
+      ? stampDerivedFunctions(graphContent, { classId, otherClassGraphs, parentOf, scriptInterfaces })
+      : graphContent;
     const slice =
-      activeFunctionId && graphContent?.functionGraphs?.[activeFunctionId]
-        ? graphContent.functionGraphs[activeFunctionId]
+      activeFunctionId && content?.functionGraphs?.[activeFunctionId]
+        ? content.functionGraphs[activeFunctionId]
         : null;
     const visible: SerializedGraph | null = slice
       ? {
           nodes: slice.nodes,
           edges: slice.edges,
-          members: graphContent?.members,
-          components: graphContent?.components,
+          members: content?.members,
+          components: content?.components,
         }
-      : graphContent;
+      : content;
     return hydrateSerializedGraphForEditor(
       visible ? refreshOwnedNodes(visible) : defaultLogicGraphForHost({ parentClass, parentOf, assetType: hostAssetType }),
       defaultNodeRegistry(),
@@ -346,12 +351,15 @@ export function GraphPanel(
     );
   }, [
     activeFunctionId,
+    classId,
     graphContent,
     hostAssetType,
     hydrateOptions,
+    otherClassGraphs,
     parentClass,
     parentOf,
     refreshOwnedNodes,
+    scriptInterfaces,
   ]);
   // Refresh Node: the nodes rebuilt by the pipeline above, forced past the pins they were saved with.
   const refreshNodes = useCallback(
@@ -539,6 +547,7 @@ export function GraphPanel(
             parentOf,
             parentGraphs: otherClassGraphs,
           }),
+          scriptInterfaces,
           enums: typeSchemas.enums,
           inputAssets,
           dataAssets,

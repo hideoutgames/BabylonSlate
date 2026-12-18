@@ -196,7 +196,7 @@ vi.mock("../context/document-context", async () => {
             pins: [],
             implementsInterface: {
               assetGuid: "iface-1",
-              methodName: "Apply Damage",
+              methodId: "Apply Damage",
             },
           },
           {
