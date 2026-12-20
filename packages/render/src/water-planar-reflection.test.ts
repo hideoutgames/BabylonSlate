@@ -556,8 +556,10 @@ it.each(["readiness", "draw"] as const)("restores the view's rendering state aft
     pending = true;
     const renderPass = engine.currentRenderPassId, eyeAtCamera = FloatingOriginCurrentScene.eyeAtCamera;
     const framebuffer = engine._currentRenderTarget;
-    scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix());
+    // Built for the bound target, as Babylon builds a view's matrices, so a later read of the camera's projection in
+    // this frame (Water contact fields read it on a timer) does not rebuild the matrix the transform was made from.
     engine.bindFramebuffer(borrowed);
+    scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix());
     engine.setViewport(viewport, 8, 8);
     engine.currentRenderPassId = 3;
     engine.setDepthBuffer(false); engine.setDepthWrite(false);
