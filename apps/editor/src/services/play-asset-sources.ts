@@ -25,7 +25,7 @@ import { assetHeaderDependencyMetadata, classIdFromClassAsset } from "../lib/con
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
 import {
-  PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, PlayAssetPreparationError, PlayScriptCompileError,
+  PLAY_MISSING_ASSET_CODE, PLAY_UNREADABLE_ASSET_CODE, PLAY_UNSUPPORTED_ASSET_FORMAT_CODE, PlayAssetPreparationError, PlayContentError, PlayScriptCompileError,
   describePlayAssetForMessage, describePlayAssetsForMessage,
   playRequiredAssetError, playRequiredAssetErrorOf, type PlayAssetFailure, type PlayAssetProblemContext,
 } from "./play-asset-problems";
@@ -971,8 +971,13 @@ async function acquirePlayAssetSourcesAttempt(
     // Before anything of the acquisition reaches the runtime: Play, Simulate and every slot pass here.
     checkTrustGatedNodes(host, compiled.bundles);
     const diagnostics = [...compiled.diagnostics, ...contentDiagnostics];
-    const errors = diagnostics.filter((entry) => entry.severity === "error");
-    if (errors.length && !options.allowCompileErrors) throw new PlayScriptCompileError(host.registry, errors);
+    if (!options.allowCompileErrors) {
+      // Compile errors and content errors stop an acquisition alike, each worded as what it is.
+      const errors = compiled.diagnostics.filter((entry) => entry.severity === "error");
+      const contentErrors = contentDiagnostics.filter((entry) => entry.severity === "error");
+      if (errors.length) throw new PlayScriptCompileError(host.registry, errors, contentErrors);
+      if (contentErrors.length) throw new PlayContentError(host.registry, contentErrors);
+    }
     game.scripts = compiled.bundles;
     options.signal.throwIfAborted();
     const cpuBytes = documentBytes * 8;
@@ -1046,7 +1051,8 @@ async function acquirePlayAssetSourcesAttempt(
       if (!source) return null;
       return cookModelCollision(guid, source, game.modelPayloads.get(guid) ?? normalizeModelPayload({}), options.signal);
     };
-    const result = { game, content, sources, controls, required, audioChunks, diagnostics, release, cookComplexCollision };
+    // `contentDiagnostics`: the rows of `diagnostics` the content checks made, which Play's dialog words apart from compile errors.
+    const result = { game, content, sources, controls, required, audioChunks, diagnostics, contentDiagnostics, release, cookComplexCollision };
     if (compiledSource) compiledScriptsSources.set(result, compiledSource);
     return result;
   } catch (error) {

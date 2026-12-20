@@ -30,7 +30,7 @@ import type { TrustGateFinding } from "./trust-gate";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
 import type { OpenDocument } from "./document-service";
-import { PlayAssetPreparationError, PlayRequiredAssetError, PlayScriptCompileError, playRequiredAssetErrorOf } from "./play-asset-problems";
+import { PlayAssetPreparationError, PlayRequiredAssetError, PlayContentError, PlayScriptCompileError, playRequiredAssetErrorOf } from "./play-asset-problems";
 
 /** The PlayRequiredAssetError a preparation failed with, as the preparation error's cause. */
 const requiredAssetFailure = (preparing: Promise<unknown>) => preparing.then(
@@ -608,10 +608,21 @@ describe("Play source ownership", () => {
     const second = await acquirePlayAssetSources({ ...host, documentOverrides: overrides }, ["scene"], options);
     expect(fixture.host.compile).toHaveBeenCalledTimes(1);
     expect(second.diagnostics).toEqual([warning]);
-    // A content error stops an acquisition that takes no compile errors, as one would.
-    checkContent.mockResolvedValue([{ ...warning, severity: "error", code: "timeline.event_name_collision" }]);
-    await expect(acquirePlayAssetSources({ ...host, documentOverrides: overrides }, ["scene"], options)).rejects.toMatchObject({
-      cause: expect.any(PlayScriptCompileError), diagnostics: [expect.objectContaining({ code: "timeline.event_name_collision" })] });
+    expect(second.contentDiagnostics).toEqual([warning]);
+    // A content error stops an acquisition that takes no compile errors, as one would, worded as what it is.
+    const collision = 'Intro: "On Finished" is the name of a built-in Timeline Clip event.';
+    checkContent.mockResolvedValue([{ ...warning, severity: "error", code: "timeline.event_name_collision", message: collision }]);
+    const failed = acquirePlayAssetSources({ ...host, documentOverrides: overrides }, ["scene"], options);
+    await expect(failed).rejects.toMatchObject({ cause: expect.any(PlayContentError),
+      reason: `Scene "Original": ${collision}`,
+      diagnostics: [expect.objectContaining({ code: "timeline.event_name_collision", message: `Scene "Original": ${collision}` })] });
+    await expect(failed).rejects.not.toThrow(/compile/);
+    // With a compile error too, each keeps its own wording.
+    fixture.host.compile.mockResolvedValueOnce({ bundles: [], diagnostics: [{ severity: "error", code: "type.mismatch", message: "Bad wire.", assetGuid: "assets/script.hasset", graphId: "graph:assets/script.hasset" }] } as never);
+    const scripted: OpenDocument = { ...edited, content: { ...(edited.content as object), script: { nodes: [], edges: [] } } };
+    await expect(acquirePlayAssetSources({ ...host, documentOverrides: playDocumentOverrides(fixture.registry, [scripted]) }, ["scene"], options)).rejects.toMatchObject({
+      cause: expect.any(PlayScriptCompileError),
+      diagnostics: [expect.objectContaining({ message: 'Class "Script" does not compile. Bad wire.' }), expect.objectContaining({ message: `Scene "Original": ${collision}` })] });
     first.release(); second.release();
     fixture.loading.dispose();
   });
