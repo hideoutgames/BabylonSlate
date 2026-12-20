@@ -35,6 +35,11 @@
 | `flow.switch.invalid_int` | A **Switch On Int** case that was not a whole number was removed. Nothing to do. |
 | `flow.switch.invalid_string` | A **Switch On String** case that was not text was removed. Nothing to do. |
 | `array.sort_not_comparable` | **Sort Array** cannot order items of this type and leaves the array as it is. Sort numbers, strings, Booleans, Enums or Tags. |
+| `array.field_not_structure` | **Sort Array By Field** or **Find Array Item By Field** is connected to an Array whose items are not a Structure. Connect an Array of a Structure, then pick a field on the node. |
+| `array.field_not_picked` | **Sort Array By Field** or **Find Array Item By Field** has no field picked. Pick one from the dropdown on the node. |
+| `array.field_missing` | The field picked on **Sort Array By Field** or **Find Array Item By Field** was deleted from its Structure. Pick another field on the node. |
+| `array.field_not_sortable` | **Sort Array By Field** cannot order by the picked field's type. Pick an Int, Float, String, Bool, Enum or Tag field. |
+| `array.field_not_comparable` | **Find Array Item By Field** cannot compare an Array or a Map field. Pick another field. |
 | `math.operandTypes` | An operator's **A Type** and **B Type** cannot be combined. Use the same vector size, or a number with a vector; Modulo takes Int or Float only. |
 | `mathExpression.parse` | A **Math Expression** formula cannot be read. Fix the formula at the position shown. |
 | `mathExpression.limit` | A **Math Expression** formula is too long or nested too deeply. Split it into smaller formulas. |

@@ -973,6 +973,8 @@ async function saveSpawned(ctx: FeatureTestContext, materialGuid: string | null)
  * scales it, Actor Tags (TagContainer) gate a print, Pulse (custom event)
  * calls the Score subsystem, Tick spins by `ComputeWave` (overridable, calls
  * the static library), `FT_ScriptPulse` pulses and `FT_ScriptNudge` slides.
+ * Begin Play also sorts Configs (an Array of Config) by Rate, descending, and
+ * asserts that the slowest, Fast, is then last (Sort and Find Array Item By Field).
  */
 /** The Spinner's variables that placed Spinners set values of, by member id. */
 const SPINNER_VAR = {
@@ -994,6 +996,11 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
   const actorTags = varMember(SPINNER_VAR.actorTags, "ActorTags", "struct", { Tags: [types.tags.scripting] }, {
     typeClassId: "engine:TagContainer",
   });
+  const configs = varMember("ft-script-var-configs", "Configs", "struct", [
+    { [SPIN_FIELD.label]: "Slow", [SPIN_FIELD.rate]: 3 },
+    { [SPIN_FIELD.label]: "Fast", [SPIN_FIELD.rate]: 1 },
+    { [SPIN_FIELD.label]: "Mid", [SPIN_FIELD.rate]: 2 },
+  ], { typeClassId: types.spinConfig, container: "array", category: "Spin" });
   const elapsed = varMember("ft-script-var-elapsed", "Elapsed", "float", 0, { category: "Spin" });
   const pulseCount = varMember("ft-script-var-pulse-count", "PulseCount", "int", 0);
   const pulse: GraphClassMember = {
@@ -1032,12 +1039,20 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
     comp("prefab-pulse", CLASS.pulseComponent),
   ];
   const graph = classGraph({
-    members: [spinSpeed, speedMode, config, actorTags, elapsed, pulseCount, pulse, onPulsed, pulsedEcho, COMPUTE_WAVE, describable, describe],
+    members: [spinSpeed, speedMode, config, configs, actorTags, elapsed, pulseCount, pulse, onPulsed, pulsedEcho, COMPUTE_WAVE, describable, describe],
     components,
     nodes: [
-      // Begin Play: ready print | Speed Mode switch | Tag branch | bind On Pulsed, then a delayed Pulse.
+      // Begin Play: ready print | Speed Mode switch | Tag branch | bind On Pulsed, then a delayed Pulse | sort Configs.
       gNode("begin", "flow.event.beginPlay", 0, 0),
-      gNode("begin-steps", "flow.sequence", 220, 0, { count: 4 }),
+      gNode("begin-steps", "flow.sequence", 220, 0, { count: 5 }),
+      getVar("get-configs", configs, 220, -640),
+      gNode("sort-configs", "array.sortByField", 480, -520, { fieldId: SPIN_FIELD.rate, "default:descending": true }),
+      getVar("get-sorted-configs", configs, 480, -760),
+      gNode("find-fast", "array.findByField", 760, -760, { fieldId: SPIN_FIELD.label, "default:value": "Fast" }),
+      gNode("assert-sorted", "debug.assertEqual", 1000, -520, {
+        "default:expected": 2,
+        "default:message": "Sort Array By Field did not put Fast (the lowest Rate) last in Configs",
+      }),
       printText("ready", 480, -240, "ft-script-spinner", "FT_ScriptSpinner Begin Play"),
       getVar("get-mode", speedMode, 220, 160),
       gNode("mode-switch", "enum.switch", 480, -60, { enumGuid: types.speedMode.guid, members: types.speedMode.members }),
@@ -1113,6 +1128,11 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
       gWire("begin-steps", "then2", "tag-exec-knot", "in"),
       gWire("tag-exec-knot", "out", "tag-branch", "execIn"),
       gWire("begin-steps", "then3", "bind-pulsed", "execIn"),
+      gWire("begin-steps", "then4", "sort-configs", "execIn"),
+      gWire("get-configs", "value", "sort-configs", "target"),
+      gExec("sort-configs", "assert-sorted"),
+      gWire("get-sorted-configs", "value", "find-fast", "array"),
+      gWire("find-fast", "index", "assert-sorted", "actual"),
       gExec("bind-pulsed", "pulse-delay"),
       gWire(pulsedEcho.id, "OutputDelegate", "bind-pulsed", "event"),
       gExec(pulsedEcho.id, "pulsed-print"),

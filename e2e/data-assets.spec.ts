@@ -189,7 +189,7 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await expect(properties.getByTestId("property-definitionGuid")).toContainText("ArmorStats");
   await selectPath(page, inlinePath, "Weapons/Iron Sword");
   await expect(readNode.locator('[data-handleid="value"]')).toHaveAttribute("data-pin-type", "structRef");
-  await expect(readNode.getByRole("button", { name: /^\d+ errors?$/ })).toHaveCount(0);
+  await expect(readNode.getByRole("button", { name: /^\d+ Errors?$/ })).toHaveCount(0);
   await expect(readNode.getByRole("button", { name: "Open Asset", exact: true })).toHaveCount(0);
   await page.getByTestId("graph-add-node").click();
   await page.getByTestId("node-palette-search").fill("Break ItemStats Data");
@@ -231,6 +231,6 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await expect(inlinePath).toContainText("Missing Entry (Weapons/Iron Sword)");
   await expect(defaultPath).toContainText("Missing Entry (Weapons/Iron Sword)");
   await selectPath(page, inlinePath, "Weapons/Iron Sword Renamed");
-  await expect(readNode.getByRole("button", { name: /^\d+ errors?$/ })).toHaveCount(0);
+  await expect(readNode.getByRole("button", { name: /^\d+ Errors?$/ })).toHaveCount(0);
   await saveAllIfEnabled(page);
 });

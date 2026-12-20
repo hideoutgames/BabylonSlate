@@ -649,6 +649,7 @@ describe("the Classes in Code page's statements", () => {
     { reason: /^Execute Script: /, words: "**Execute Script**" },
     { reason: /^Configured by node properties/, words: "set up in the node's details" },
     { reason: /^Its field is set up in the node: use Engine\.SaveGame\./, words: "The Save Game field nodes" },
+    { reason: /^Its field is set up in the node: use Engine\.Array\.findArrayItemByField/, words: "**Find Array Item By Field**" },
     { reason: /^Writes a variable passed by reference/, words: "write a variable passed by reference" },
     { reason: /^Several exec outputs/, words: "**Play Slot Animation**" },
     { reason: /^Event Dispatchers: /, words: "Event Dispatcher nodes" },

@@ -1371,6 +1371,15 @@ describe("scriptPinCompatibility", () => {
     const wildcard = { ...target, type: { kind: "resolvingWildcard" } };
     expect(rule({ ...output, type: { kind: "int" } }, wildcard)).toBe(true);
     expect(rule({ ...output, type: { kind: "int" }, reference: undefined }, wildcard)).toBe(false);
+    // An Array node's Target Array (an Array of a wildcard) takes a writable Array variable of any items, never another shape.
+    const targetArray = { ...target, type: { kind: "array", element: { kind: "resolvingWildcard" } } };
+    const structs = { kind: "array", element: { kind: "structRef", guid: "stats" } };
+    expect(rule({ ...output, type: structs }, targetArray)).toBe(true);
+    expect(rule({ ...output, type: structs, reference: undefined }, targetArray)).toBe(false);
+    expect(rule({ ...output, type: { kind: "int" } }, targetArray)).toBe(false);
+    const targetMap = { ...target, type: { kind: "map", key: { kind: "resolvingWildcard", group: "K" }, value: { kind: "resolvingWildcard", group: "V" } } };
+    expect(rule({ ...output, type: { kind: "map", key: { kind: "string" }, value: structs.element } }, targetMap)).toBe(true);
+    expect(rule({ ...output, type: structs }, targetMap)).toBe(false);
   });
   it("restores read-only native access when loading a getter saved before reference metadata", () => {
     const graph: SerializedGraph = { nodes: [{ id: "progress", type: "variables.get", position: { x: 0, y: 0 },

@@ -308,6 +308,16 @@ export function scriptClassesRelated(hierarchy: ClassHierarchy): ClassRelationRu
     hierarchy.isSubclassOf(cast, dragged);
 }
 
+/** Whether a variable of type `variable` fits a reference input of type `input`: equal, a wildcard standing for any part. */
+function referenceTypeFits(variable: PinType, input: PinType): boolean {
+  if (input.kind === "resolvingWildcard") return true;
+  if (input.kind === "array" && variable.kind === "array") return referenceTypeFits(variable.element, input.element);
+  if (input.kind === "map" && variable.kind === "map") {
+    return referenceTypeFits(variable.key, input.key) && referenceTypeFits(variable.value, input.value);
+  }
+  return pinTypeEquals(variable, input);
+}
+
 export function scriptPinCompatibility(
   hierarchy?: ClassHierarchy,
 ): PinCompatibilityRule {
@@ -315,12 +325,12 @@ export function scriptPinCompatibility(
     adoptsDelegateSignature(outgoing, incoming) ||
     acceptedForRetype(outgoing, incoming, hierarchy) ||
     (incoming.reference !== "required" && producedForRetype(outgoing, incoming)) ||
-    // A reference input takes a writable variable of its exact type; a wildcard one (Set By-Ref Var) takes any.
+    // A reference input takes a writable variable of its exact type; a wildcard one (Set By-Ref Var) takes any, and
+    // one that holds a wildcard (an Array node's Target Array) any variable of its shape (an Array of anything).
     // A Reroute knot's output (`anyKind`) passes on whatever feeds it, which the rule cannot see: validation
     // reads the wire through the knot and reports `pin.invalid_reference` when that source is not writable.
     ((incoming.reference !== "required" || ((outgoing.reference === "writable" || outgoing.anyKind === true) &&
-      (incoming.type.kind === "resolvingWildcard" ||
-        pinTypeEquals(outgoing.type as PinType, incoming.type as PinType)))) &&
+      referenceTypeFits(outgoing.type as PinType, incoming.type as PinType))) &&
     isAssignable(outgoing.type as PinType, incoming.type as PinType, {
       hierarchy,
     }));

@@ -264,7 +264,7 @@ test.describe("Spawn Actor in a Scene Layer", () => {
     await expect(page.getByRole("menu")).toContainText("Badge");
     await page.keyboard.press("Escape");
     await page.screenshot({ path: testInfo.outputPath("finish-deferred-spawn.png"), clip: await around(deferred, finish) });
-    await expect(graph.getByRole("button", { name: /^\d+ errors?$/ })).toHaveCount(0);
+    await expect(graph.getByRole("button", { name: /^\d+ Errors?$/ })).toHaveCount(0);
     await noDiagnostics(page);
   });
 });
