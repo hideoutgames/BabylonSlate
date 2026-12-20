@@ -758,10 +758,13 @@ describe("SceneOutlinerPanel menus", () => {
     }
 
     const menu = screen.getByTestId(`outliner-menu-${clicked}`);
+    // A mouse press as a browser sends it: the menu opens on mousedown, a frame later, and ignores the click that follows.
     fireEvent.pointerDown(menu, { pointerType: "mouse", button: 0 });
+    fireEvent.mouseDown(menu, { button: 0 });
     fireEvent.pointerUp(menu, { pointerType: "mouse", button: 0 });
+    fireEvent.mouseUp(menu, { button: 0 });
     fireEvent.click(menu);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(applySceneChange).not.toHaveBeenCalled();
     expect(screen.getAllByRole("treeitem", { hidden: true }).map((row) =>

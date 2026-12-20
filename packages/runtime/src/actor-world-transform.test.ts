@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   AFFINE_SHEAR_TOLERANCE,
   composeAffineTransform,
@@ -141,8 +141,8 @@ describe("actor world transforms match the authored matrices", () => {
     expect(chained.y).toBeCloseTo(0.707107, 6);
   });
 
-  it("composes axis-aligned hierarchies with signed nonuniform scale exactly", () => {
-    fc.assert(
+  it("composes axis-aligned hierarchies with signed nonuniform scale exactly", async () => {
+    await fc.assert(
       fc.property(hierarchy(axisAlignedRotation), (nodes) => {
         const actors = spawnHierarchy(nodes);
         const expected = authoredWorlds(nodes);
@@ -159,8 +159,8 @@ describe("actor world transforms match the authored matrices", () => {
     );
   });
 
-  it("keeps every position exact through oblique hierarchies", () => {
-    fc.assert(
+  it("keeps every position exact through oblique hierarchies", async () => {
+    await fc.assert(
       fc.property(hierarchy(anyRotation), (nodes) => {
         const actors = spawnHierarchy(nodes);
         const expected = authoredWorlds(nodes);
@@ -198,13 +198,13 @@ describe("WorldTransformComposer", () => {
 
   // Reusing a composer every publish replaces per-actor allocation (about
   // eight objects per actor per frame) with in-place writes; no timing is asserted.
-  it("rewrites the same pose objects in place and matches a fresh composition exactly", () => {
+  it("rewrites the same pose objects in place and matches a fresh composition exactly", async () => {
     // Each actor's transform before and after an edit, so shear can appear or vanish between passes.
     const edited = hierarchy(anyRotation).chain((nodes) =>
       fc.tuple(fc.constant(nodes), fc.array(fc.tuple(fc.tuple(position, position, position), anyRotation,
         fc.tuple(signedScale, signedScale, signedScale)).map(([p, r, s]) => transform(p, r, s)),
       { minLength: nodes.length, maxLength: nodes.length })));
-    fc.assert(
+    await fc.assert(
       fc.property(edited, ([nodes, next]) => {
         const actors = spawnHierarchy(nodes);
         const world = actors[0]!.world as World;
@@ -269,11 +269,11 @@ describe("relativeTransform", () => {
     expect(back.scale.z).toBeCloseTo(-1, 12);
   });
 
-  it("inverts axis-aligned children of nonuniform parents", () => {
+  it("inverts axis-aligned children of nonuniform parents", async () => {
     const pose = fc
       .tuple(fc.tuple(position, position, position), fc.tuple(signedScale, signedScale, signedScale))
       .chain(([p, s]) => axisAlignedRotation.map((r) => transform(p, r, s)));
-    fc.assert(
+    await fc.assert(
       fc.property(pose, pose, (parent, local) => {
         const back = relativeTransform(parent, composeParentChildTransform(parent, local), local)!;
         expectMatrixClose(composeAffineTransform(back), composeAffineTransform(local));

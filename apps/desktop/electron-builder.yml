@@ -1,6 +1,6 @@
 appId: no.hideout.babylonslate
 productName: Haptic
-electronVersion: 44.13.3
+electronVersion: 45.8.2
 directories:
   app: dist/app
   output: dist/installers

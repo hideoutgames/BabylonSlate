@@ -21,7 +21,7 @@
     "@phosphor-icons/react": "^2.1.10",
     "@tabler/icons-react": "3.59.0",
     "@xyflow/react": "^12.12.1",
-    "lucide-react": "^0.552.0"
+    "lucide-react": "^1.94.0"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
@@ -30,7 +30,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "~6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "react": "^19.2.8",

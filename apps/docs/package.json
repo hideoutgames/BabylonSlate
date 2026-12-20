@@ -20,19 +20,19 @@
     "@haptic/particle-graph": "workspace:*",
     "@haptic/scripting-nodes": "workspace:*",
     "@haptic/shader-graph": "workspace:*",
+    "@lucide/vue": "^1.94.0",
     "@tailwindcss/node": "^4.3.5",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@xyflow/react": "^12.12.1",
     "esbuild": "0.28.2",
-    "lucide-vue-next": "^0.552.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "vitepress": "^1.6.4",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "vue": "^3.5.48"
   }
 }

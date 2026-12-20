@@ -11,6 +11,10 @@
 // same cycle is reported, whatever the load order. Hoisted function declarations are initialised before evaluation and
 // are exempt, except as an `extends` base. Reads inside function bodies run later and are ignored. Exits 1 when any
 // reported read exists; a cycle without one is listed but passes.
+//
+// It also fails when a chunk statically imports a bundled worker's entry file (a file some chunk starts with
+// `new Worker(new URL(...))`). Such a chunk is a lazy chunk of that worker: WebKit does not resolve its import to the
+// module the worker started from and evaluates the whole worker a second time.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
@@ -69,6 +73,9 @@ function readChunk(sourceFile, path, root) {
   }
   return { imports, exports, hoisted };
 }
+
+/** File names some chunk starts a bundled worker with: `new Worker(new URL(`/assets/w-1.js`, …))`, or a nested URL. */
+const WORKER_START = /new\s+Worker\(\s*new\s+URL\(\s*(?:new\s+URL\(\s*)?["'`]([^"'`]+\.m?js)["'`]/g;
 
 /** Tarjan's strongly connected components over `graph` (Map<node, node[]>); returns components of 2+ nodes. */
 export function stronglyConnected(graph) {
@@ -176,6 +183,7 @@ function evaluationTimeReads(sourceFile, names) {
 export function findChunkCycles(roots) {
   const cycles = [];
   const faults = [];
+  const workerImports = [];
   for (const rootArg of roots) {
     const root = resolve(rootArg);
     if (!statSync(root, { throwIfNoEntry: false })?.isDirectory())
@@ -183,16 +191,21 @@ export function findChunkCycles(roots) {
     // Syntax trees are kept only for cycle members, so a large bundle is parsed in bounded memory. A file whose text
     // names no relative module cannot import another chunk and is not parsed at all (vendored scripts, workers).
     const chunks = new Map();
+    const workerFiles = new Set();
     const parse = (name, path, text) =>
       ts.createSourceFile(name, text ?? readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     for (const path of listChunks(root)) {
       const name = relative(root, path).split(sep).join(posix.sep);
       const text = readFileSync(path, "utf8");
+      for (const match of text.matchAll(WORKER_START)) workerFiles.add(posix.basename(match[1]));
       chunks.set(name, RELATIVE_SPECIFIER.test(text)
         ? { path, ...readChunk(parse(name, path, text), path, root) }
         : { path, imports: [], exports: new Map(), hoisted: new Set() });
     }
     const graph = new Map([...chunks].map(([name, chunk]) => [name, chunk.imports.map((entry) => entry.from)]));
+    for (const [name, targets] of graph)
+      for (const worker of new Set(targets))
+        if (worker !== name && workerFiles.has(posix.basename(worker))) workerImports.push({ root: rootArg, chunk: name, worker });
     for (const component of stronglyConnected(graph)) {
       cycles.push({ root: rootArg, chunks: component });
       const members = new Set(component);
@@ -224,10 +237,10 @@ export function findChunkCycles(roots) {
       }
     }
   }
-  return { cycles, faults };
+  return { cycles, faults, workerImports };
 }
 
-export function formatReport({ cycles, faults }) {
+export function formatReport({ cycles, faults, workerImports = [] }) {
   const lines = [];
   if (cycles.length === 0) lines.push("No chunk import cycles.");
   for (const cycle of cycles) lines.push(`Chunk cycle in ${cycle.root}: ${cycle.chunks.join(" <-> ")}`);
@@ -238,12 +251,19 @@ export function formatReport({ cycles, faults }) {
         `\`${fault.name}\` (export \`${fault.imported}\` of ${fault.from}, in the same cycle) while it evaluates: ` +
         `…${fault.excerpt}…`,
     );
+  for (const { chunk, worker } of workerImports)
+    lines.push(`${chunk} imports the worker entry file ${worker}: WebKit evaluates that worker a second time.`);
   return lines.join("\n");
+}
+
+/** Whether a report fails the check: a read across a chunk cycle, or a chunk importing a worker's entry file. */
+export function chunkGraphFails(report) {
+  return report.faults.length > 0 || report.workerImports.length > 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const roots = process.argv.slice(2);
   const report = findChunkCycles(roots.length > 0 ? roots : ["apps/editor/dist"]);
   console.log(formatReport(report));
-  if (report.faults.length > 0) process.exitCode = 1;
+  if (chunkGraphFails(report)) process.exitCode = 1;
 }

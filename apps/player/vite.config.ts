@@ -8,6 +8,7 @@ import {
   leaveOutUnusedBabylonModules,
   rapierHostedWasmVitePlugin,
   recastHostedWasmVitePlugin,
+  workerCodeSplitting,
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
@@ -135,7 +136,7 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         entryFileNames: "worker-[name].js",
-        codeSplitting: { groups: [platformModuleGroup(platformModuleState)] },
+        codeSplitting: workerCodeSplitting([platformModuleGroup(platformModuleState)]),
       },
     },
   },

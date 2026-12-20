@@ -13,8 +13,8 @@ describe("2D XY ↔ Recast XZ remap", () => {
     expect(recastToWorld({ x: 3, y: 1.5, z: 7 })).toEqual({ x: 3, y: 7, z: 0 });
   });
 
-  it("round-trips finite world XY ignoring world Z", () => {
-    fc.assert(
+  it("round-trips finite world XY ignoring world Z", async () => {
+    await fc.assert(
       fc.property(finite, finite, finite, (x, y, z) => {
         const back = recastToWorld(worldToRecast({ x, y, z }));
         expect(back.x).toBe(x);

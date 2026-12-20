@@ -15,6 +15,8 @@ export default defineConfig({
       "./packages/render/src/test-support/light-block-engine.ts",
       "./packages/render/src/test-support/node-dom-polyfills.ts",
     ],
+    // Mock call history carries across a file's tests; a test that needs a clean history clears it itself.
+    clearMocks: false,
     fileParallelism: true,
     maxWorkers: Number(process.env.VITEST_MAX_WORKERS ?? 1),
   },

@@ -21,11 +21,11 @@
     "@haptic/vfs": "workspace:*",
     "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
-    "electron": "44.13.3",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "electron-updater": "6.8.11",
     "esbuild": "0.28.2",
     "typescript": "~6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

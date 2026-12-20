@@ -15,7 +15,9 @@ export const APP_BOOT_TIMEOUT_MS = 30_000;
  * A fresh profile's first load is not the one judged: the isolation service worker (`coi-serviceworker.js`) reloads
  * it once it controls the page, and a browser may fail that document's in-flight loads as it goes, as WebKit does.
  * The check waits for the page to be cross-origin isolated, as the tests do before they start, then judges a load of
- * the document that stays, which runs every chunk the first load would have run.
+ * the document that stays, which runs every chunk the first load would have run. The isolated document is still booting
+ * then, so the page leaves it for `about:blank` before the check listens: leaving fails its in-flight imports in WebKit
+ * too, and their errors belong to a document that is not judged.
  *
  * An on-disk profile, as `profile-context.ts` uses for WebKit, whose ephemeral contexts have no origin-private file
  * system. Nothing it stores reaches the tests' contexts.
@@ -37,6 +39,7 @@ export async function assertAppBoots(
     await page.waitForFunction(() => window.crossOriginIsolated, undefined, { timeout: timeoutMs }).catch(() => {
       throw new Error(`The editor did not boot: ${url} was not cross-origin isolated within ${timeoutMs / 1000} s`);
     });
+    await page.goto("about:blank", { timeout: timeoutMs });
     let reject!: (error: Error) => void;
     const pageError = new Promise<never>((_, fail) => {
       reject = fail;

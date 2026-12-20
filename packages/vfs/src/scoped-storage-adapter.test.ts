@@ -245,7 +245,7 @@ describe("ScopedStorageAdapter", () => {
       tier: "external",
     });
     expect(adapter.getCurrentFolder()).toEqual(handle);
-    expect(adapter.needsReconnect()).resolves.toBe(false);
+    await expect(adapter.needsReconnect()).resolves.toBe(false);
   });
 
   it("reads text from the current external folder", async () => {
@@ -400,7 +400,7 @@ describe("ScopedStorageAdapter", () => {
       code: "STALE",
       message: "bookmark stale",
     });
-    expect(adapter.needsReconnect()).resolves.toBe(true);
+    await expect(adapter.needsReconnect()).resolves.toBe(true);
     expect(prefs.get("haptic:scoped-stale")).toBe("1");
   });
 
