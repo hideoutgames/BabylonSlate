@@ -86,6 +86,17 @@ describe("Class variable values by member id", () => {
       .toBe(`${start}, so the game uses the variable's default. Set the value again.`);
   });
 
+  it("names a mismatched Enum value's Enum in the Inspector's rows when the schemas are given", () => {
+    const mood = { id: "var-mood", name: "Mood", typeId: "enum", typeClassId: "mood-guid", classId: "Base" } as const;
+    const rows = (schemas?: Parameters<typeof classVariableValueRows>[0]["schemas"]) => classVariableValueRows({
+      idPrefix: "a0", ownerLabel: "Hero 1", className: "Base", variables: [mood], stored: { "var-mood": 3 }, showAll: false,
+      update: () => undefined, ...(schemas ? { schemas } : {}),
+    }).map((row) => row.error);
+    expect(rows({ enums: { "mood-guid": { name: "Feeling", members: [] } }, structs: {} }))
+      .toEqual(["Hero 1's Mood value 3 is not a Feeling any more, so the game uses the variable's default. Set the value again."]);
+    expect(rows()).toEqual(["Hero 1's Mood value 3 is not an Enum any more, so the game uses the variable's default. Set the value again."]);
+  });
+
   it("a value for a variable that is gone is kept on save, shown with Remove Value, and ignored by the game", async () => {
     const placed = createActor("a0", "Hero 1", { classId: "Base", variables: { "var-gone": 3, [HEALTH.id]: 40 } });
     const saved = normalizeScene(JSON.parse(JSON.stringify({ ...createDefaultScene(), actors: [placed] })));
