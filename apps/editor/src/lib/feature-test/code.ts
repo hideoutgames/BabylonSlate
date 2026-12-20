@@ -506,7 +506,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
         "default:code:remember:value": 5,
       }),
       // A graph Class overriding its Code parent's method: the Code's own this.knock runs the override.
-      gNode("knocker", "actor.spawn", 3120, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.knocker, "default:transform": transform(knockerAt) }),
+      gNode("knocker", "actor.spawn", 3360, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.knocker, "default:transform": transform(knockerAt) }),
       gNode("history", "variables.get", 2880, 240, { variableName: "History", variableId: "code:history", typeId: "float", container: "array", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false }),
       gNode("history-length", "array.length", 3120, 240),
       gNode("report-text", "string.format", 3120, 400, {

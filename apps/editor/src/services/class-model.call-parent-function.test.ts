@@ -430,11 +430,11 @@ describe("graph overrides of a Code class's methods", () => {
     const describeMember = header.members!.find((member) => member.name === "Describe")!;
     const graphs = compileDocs([overrideLevel("Child", "Base", describeMember), overrideLevel("Grand", "Child", describeMember)], { spawnClassGraphs: { Base: header } });
     const scripts = [...bundles, ...graphs];
-    // Base alone runs its own; Child's override appends C; Grand's appends D after Child's, each calling up.
+    // Base alone runs its own; Child's override appends C; Grand's appends G after Child's, each calling up.
     expect(await codeLogs(scripts, ["Base"])).toEqual(["self Bp"]);
     expect(await codeLogs(scripts, ["Child"])).toEqual(["self BpC"]);
-    expect(await codeLogs(scripts, ["Grand"])).toEqual(["self BpCD"]);
-    expect(await codeLogs(scripts, ["Grand", "Peek"])).toEqual(["self BpCD", "other BqCD"]);
+    expect(await codeLogs(scripts, ["Grand"])).toEqual(["self BpCG"]);
+    expect(await codeLogs(scripts, ["Grand", "Peek"])).toEqual(["self BpCG", "other BqCG"]);
   });
 
   it("lists every public method in the override menu but a sealed or private one, and reports an override of a sealed one", async () => {
