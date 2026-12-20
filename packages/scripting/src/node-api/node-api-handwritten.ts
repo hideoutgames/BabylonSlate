@@ -222,12 +222,48 @@ const SET_MIGRATION_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
   };
 })()`;
 
+/**
+ * `Engine.Array.findArrayItemByField(array, field, value)`: Find Array Item By Field in code, the field named rather
+ * than picked: the first item whose field `field` equals `value`, with its index; `{ item: null, index: -1, found:
+ * false }` when none does. Values compare as the node compares them: Vectors, Rotators, Colors, Transforms and
+ * Structures (plain objects, Arrays and Maps inside them included) by value, object references and the rest by `===`.
+ */
+const FIND_ARRAY_ITEM_BY_FIELD_SOURCE = `(() => {
+  const has = Object.prototype.hasOwnProperty;
+  const isReference = (v) => typeof v.classId === "string" && v.variables instanceof Map;
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object" || isReference(a) || isReference(b)) return false;
+    if (a instanceof Map || b instanceof Map) {
+      if (!(a instanceof Map && b instanceof Map) || a.size !== b.size) return false;
+      for (const [key, entry] of a) if (!b.has(key) || !same(entry, b.get(key))) return false;
+      return true;
+    }
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) if (!has.call(b, key) || !same(a[key], b[key])) return false;
+    return true;
+  };
+  return function (ctx, array, field, value) {
+    const name = String(field);
+    if (Array.isArray(array)) {
+      for (let index = 0; index < array.length; index++) {
+        const item = array[index];
+        if (item !== null && typeof item === "object" && same(item[name], value)) return { item, index, found: true };
+      }
+    }
+    return { item: null, index: -1, found: false };
+  };
+})()`;
+
 /** The hand-written function a node set up in its properties is replaced by, by node id: what its exclusion names. */
 export const NODE_API_HANDWRITTEN_FOR: Readonly<Record<string, string>> = {
   "saveGame.getField": "Engine.SaveGame.getSaveField",
   "saveGame.setField": "Engine.SaveGame.setSaveField",
   "saveGame.migrationGetField": "Engine.SaveGame.getMigrationField",
   "saveGame.migrationSetField": "Engine.SaveGame.setMigrationField",
+  "array.findByField": "Engine.Array.findArrayItemByField",
 };
 
 /** A Save Game field function, by its node's title. */
@@ -263,6 +299,26 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     "Inside saveMigration: the staged save's field with this name, or with this permanent ID for a removed field."),
   saveFieldFunction("setMigrationField", "Set Migration Field", true, SET_MIGRATION_FIELD_SOURCE,
     "Inside saveMigration: sets the staged save's field with this name, or with this permanent ID."),
+  {
+    id: "handwritten:Engine.Array.findArrayItemByField",
+    title: "Find Array Item By Field",
+    namespace: "Array",
+    name: "findArrayItemByField",
+    params: [
+      { name: "array", type: "any[]", optional: false },
+      { name: "field", type: "String", optional: false },
+      { name: "value", type: "any", optional: false },
+    ],
+    returns: "{ item: any, index: Int, found: Bool }",
+    fields: ["item", "index", "found"],
+    description: "The first item whose field with this name equals the value, with its index, as Find Array Item By Field finds it.",
+    async: false,
+    source: FIND_ARRAY_ITEM_BY_FIELD_SOURCE,
+    usesContext: false,
+    handWritten: true,
+    graphNodes: ["array.findByField"],
+    declaration: "findArrayItemByField<T = any>(array: readonly T[], field: string, value: unknown): { item: T | null; index: number; found: boolean };",
+  },
   {
     id: "handwritten:Engine.Assets.loadAsset",
     title: "Load Asset",

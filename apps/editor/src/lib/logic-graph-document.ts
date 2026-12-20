@@ -49,6 +49,7 @@ import {
   type SubsystemBaseClassId,
 } from "@haptic/object-model";
 import { normalizeMakeContainerTypesInDocument } from "./make-container-types";
+import { withoutStructFieldNodeCopies } from "./struct-field-node-data";
 import { storeInputEventTitles } from "./input-event-title";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -890,6 +891,8 @@ export function commitLogicGraph(
 ): LogicGraphCommit {
   // Make Array and Make Map store the type of the values they hold in the same change.
   // Event Input nodes store the title their binding gives them in the same change.
+  // Sort and Find Array Item By Field store only their picked field; what hydration derives from their wire is dropped.
+  next = withoutStructFieldNodeCopies(next);
   next = storeInputEventTitles(normalizeMakeContainerTypesInDocument(clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next))));
   if ((kind === "scene" || kind === "scene-layer") && isRecord(content)) {
     // A script has no prefab: never store components or Actor Defaults on it.

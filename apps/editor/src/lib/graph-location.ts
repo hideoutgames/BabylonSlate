@@ -15,6 +15,7 @@ import {
   type LogicGraphCommit,
 } from "./logic-graph-document";
 import { normalizeMakeContainerTypes } from "./make-container-types";
+import { withoutStructFieldNodeCopies } from "./struct-field-node-data";
 
 /**
  * Which graph of a document the Inspector edits: the document's logic graph
@@ -57,7 +58,7 @@ export function commitGraphAtLocation(
 ): LogicGraphCommit | null {
   if (location.graph === "logic") return commitLogicGraph(kind, content, next);
   // Make Array and Make Map store the type of the values they hold in the same change, as in `commitLogicGraph`.
-  next = normalizeMakeContainerTypes(next);
+  next = normalizeMakeContainerTypes(withoutStructFieldNodeCopies(next));
   const parsed = parseAnimGraphDocument(content);
   if (!parsed) return null;
   if (location.graph === "anim-state") {

@@ -64,6 +64,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`sliceArray`](class/slice-array.md)`(array: any[], start: Int, end: Int)` | `any[]` | Returns a new array holding the items from a start index up to an end index. |
 | [`getFirstArrayItem`](class/get-first-array-item.md)`(array: any[])` | `any` | Returns the first item of an array. |
 | [`getLastArrayItem`](class/get-last-array-item.md)`(array: any[])` | `any` | Returns the last item of an array. |
+| `findArrayItemByField(array: any[], field: String, value: any)` | `{ item: any, index: Int, found: Bool }` | The first item whose field with this name equals the value, with its index, as Find Array Item By Field finds it. In graphs: [Find Array Item By Field](class/find-array-item-by-field.md). |
 
 ## AssetRegistry
 

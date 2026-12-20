@@ -11,6 +11,7 @@ import { stringNodes } from "./string";
 import { utilityHelperNodes } from "./utility-helpers";
 import { selectNodes } from "./select";
 import { arrayMapNodes } from "./array-map";
+import { arrayByFieldNodes } from "./array-by-field";
 import { mapNodes } from "./map";
 import { actorNodes } from "./actor";
 import { objectNodes } from "./objects";
@@ -156,6 +157,7 @@ export function allNodeDefinitions(): NodeDefinition[] {
     ...utilityHelperNodes,
     ...selectNodes,
     ...arrayMapNodes,
+    ...arrayByFieldNodes,
     ...mapNodes,
     ...actorNodes,
     ...objectNodes,

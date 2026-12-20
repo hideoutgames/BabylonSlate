@@ -27,7 +27,7 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
-import { classGraph, gExec, gNode, gWire } from "./graph";
+import { classGraph, gExec, gNode, gWire, printString } from "./graph";
 import { m, metrePoint, stressPoint } from "./layout";
 import { FEATURE_TEST_SPRITE_SHEET } from "./imports";
 import { FEATURE_TEST_MATERIAL_NAMES, featureTestMaterialAssetGuid } from "./materials";
@@ -142,6 +142,15 @@ export async function buildFeatureTestParticles(ctx: FeatureTestContext): Promis
 
 const spawners = new WeakMap<FeatureTestContext, FeatureTestClassRef>();
 
+/** What `FT_FxGlowPulse` sets Glow Rate to on Begin Play, and reads back. */
+const GLOW_RATE = 240;
+
+/** Lines the particle Classes print once their checks pass; the main scene's check requires each. */
+const FEATURE_TEST_PARTICLE_LINES = {
+  spawner: "FT_FxSpawner spawned FT_FxFlash at its location and attached",
+  glowPulse: `FT_FxGlowPulse read Glow Rate ${GLOW_RATE} back`,
+} as const;
+
 /**
  * Fire-and-forget effects: Begin Play spawns the flash above the actor with Spawn Particles
  * At Location and on the actor with Spawn Particles Attached, asserts both handles are valid,
@@ -159,6 +168,7 @@ async function saveSpawner(ctx: FeatureTestContext, flash: string): Promise<Feat
       gNode("check-at", "debug.assertIsValid", 740, 0, { "default:message": "Spawn Particles At Location returned no effect" }),
       gNode("attached", "particles.spawnAttached", 1000, 0, { "default:system": flash, "default:locationOffset": { x: 0, y: m(1), z: 0 } }),
       gNode("check-attached", "debug.assertIsValid", 1260, 0, { "default:message": "Spawn Particles Attached returned no effect" }),
+      printString("heard", 1520, 0, FEATURE_TEST_PARTICLE_LINES.spawner),
     ],
     edges: [
       gExec("begin", "wait"),
@@ -166,6 +176,7 @@ async function saveSpawner(ctx: FeatureTestContext, flash: string): Promise<Feat
       gExec("at", "check-at"),
       gExec("check-at", "attached"),
       gExec("attached", "check-attached"),
+      gExec("check-attached", "heard"),
       gWire("self", "out", "where", "target"),
       gWire("where", "out", "at", "location"),
       gWire("at", "effect", "check-at", "object"),
@@ -222,7 +233,7 @@ async function saveFlashRelay(ctx: FeatureTestContext, flash: string) {
         title: "Event On Particles Finished (Flash)",
       }),
       particleComponentRef("flash", -260, 300, { id: "prefab-flash", name: "Flash" }),
-      particleCall("playing", 0, 200, "Is Playing"),
+      particleCall("playing", 0, 200, "Is Playing", { pure: true }),
       gNode("stopped", "boolean.not", 240, 200),
       gNode("check", "debug.assert", 260, 0, { "default:message": "Is Playing read true in Event On Particles Finished" }),
       gNode("wait", "timers.delay", 520, 0, { "default:duration": 0.75 }),
@@ -239,9 +250,10 @@ async function saveFlashRelay(ctx: FeatureTestContext, flash: string) {
       gWire("playing", "playing", "stopped", "in"),
       gWire("stopped", "out", "check", "condition"),
       gExec("check", "wait"),
-      gExec("wait", "replay"),
+      // Particle component functions are Calls: their exec pins are `exec` and `then`.
+      gWire("wait", "execOut", "replay", "exec"),
       gExec("begin", "early"),
-      gExec("early", "retrigger"),
+      gWire("early", "execOut", "retrigger", "exec"),
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: NAMES.flashRelay, parentClass: "Actor", graph });
@@ -269,10 +281,13 @@ async function saveGlowPulse(ctx: FeatureTestContext, showcase: string, sparks: 
       gNode("begin", "flow.event.beginPlay", 0, 0),
       particleComponentRef("glow", 0, 260, { id: "prefab-glow", name: "Glow" }),
       particleComponentRef("sparks", 260, 260, { id: "prefab-sparks", name: "Sparks" }),
-      particleCall("rate", 260, 0, "Set Float Parameter", { "default:name": "Glow Rate", "default:value": 240 }),
+      particleCall("rate", 260, 0, "Set Float Parameter", { "default:name": "Glow Rate", "default:value": GLOW_RATE }),
       particleCall("tint", 520, 0, "Set Color Parameter", { "default:name": "Spark Tint", "default:value": { x: 1, y: 0.45, z: 0.1, w: 1 } }),
-      particleCall("read", 520, 220, "Get Float Parameter", { "default:name": "Glow Rate" }),
+      // Get Float Parameter has no exec pins: a Pure Call, read where the asserts need it.
+      particleCall("read", 520, 220, "Get Float Parameter", { "default:name": "Glow Rate", pure: true }),
       gNode("check", "debug.assert", 780, 0, { "default:message": "Get Float Parameter did not find Glow Rate" }),
+      gNode("check-rate", "debug.assertEqual", 910, 220, { "default:expected": GLOW_RATE, "default:message": "Get Float Parameter did not read the Glow Rate Set Float Parameter gave" }),
+      printString("heard", 910, -200, FEATURE_TEST_PARTICLE_LINES.glowPulse),
       gNode("wait", "timers.delay", 1040, 0, { "default:duration": 2 }),
       particleCall("reset", 1300, 0, "Reset Parameter", { "default:name": "Glow Rate" }),
     ],
@@ -281,12 +296,15 @@ async function saveGlowPulse(ctx: FeatureTestContext, showcase: string, sparks: 
       gWire("sparks", "value", "tint", "target"),
       gWire("glow", "value", "read", "target"),
       gWire("glow", "value", "reset", "target"),
-      gExec("begin", "rate"),
-      gExec("rate", "tint"),
-      gExec("tint", "check"),
+      gWire("begin", "execOut", "rate", "exec"),
+      gWire("rate", "then", "tint", "exec"),
+      gWire("tint", "then", "check", "execIn"),
       gWire("read", "found", "check", "condition"),
-      gExec("check", "wait"),
-      gExec("wait", "reset"),
+      gWire("read", "value", "check-rate", "actual"),
+      gExec("check", "check-rate"),
+      gExec("check-rate", "heard"),
+      gExec("heard", "wait"),
+      gWire("wait", "execOut", "reset", "exec"),
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: NAMES.glowPulse, parentClass: "Actor", graph });

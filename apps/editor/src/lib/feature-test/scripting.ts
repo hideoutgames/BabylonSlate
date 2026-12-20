@@ -973,6 +973,8 @@ async function saveSpawned(ctx: FeatureTestContext, materialGuid: string | null)
  * scales it, Actor Tags (TagContainer) gate a print, Pulse (custom event)
  * calls the Score subsystem, Tick spins by `ComputeWave` (overridable, calls
  * the static library), `FT_ScriptPulse` pulses and `FT_ScriptNudge` slides.
+ * Begin Play also sorts Configs (an Array of Config) by Rate, descending, and
+ * asserts that the slowest, Fast, is then last (Sort and Find Array Item By Field).
  */
 /** The Spinner's variables that placed Spinners set values of, by member id. */
 const SPINNER_VAR = {
@@ -994,6 +996,11 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
   const actorTags = varMember(SPINNER_VAR.actorTags, "ActorTags", "struct", { Tags: [types.tags.scripting] }, {
     typeClassId: "engine:TagContainer",
   });
+  const configs = varMember("ft-script-var-configs", "Configs", "struct", [
+    { [SPIN_FIELD.label]: "Slow", [SPIN_FIELD.rate]: 3 },
+    { [SPIN_FIELD.label]: "Fast", [SPIN_FIELD.rate]: 1 },
+    { [SPIN_FIELD.label]: "Mid", [SPIN_FIELD.rate]: 2 },
+  ], { typeClassId: types.spinConfig, container: "array", category: "Spin" });
   const elapsed = varMember("ft-script-var-elapsed", "Elapsed", "float", 0, { category: "Spin" });
   const pulseCount = varMember("ft-script-var-pulse-count", "PulseCount", "int", 0);
   const pulse: GraphClassMember = {
@@ -1032,12 +1039,20 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
     comp("prefab-pulse", CLASS.pulseComponent),
   ];
   const graph = classGraph({
-    members: [spinSpeed, speedMode, config, actorTags, elapsed, pulseCount, pulse, onPulsed, pulsedEcho, COMPUTE_WAVE, describable, describe],
+    members: [spinSpeed, speedMode, config, configs, actorTags, elapsed, pulseCount, pulse, onPulsed, pulsedEcho, COMPUTE_WAVE, describable, describe],
     components,
     nodes: [
-      // Begin Play: ready print | Speed Mode switch | Tag branch | bind On Pulsed, then a delayed Pulse.
+      // Begin Play: ready print | Speed Mode switch | Tag branch | bind On Pulsed, then a delayed Pulse | sort Configs.
       gNode("begin", "flow.event.beginPlay", 0, 0),
-      gNode("begin-steps", "flow.sequence", 220, 0, { count: 4 }),
+      gNode("begin-steps", "flow.sequence", 220, 0, { count: 5 }),
+      getVar("get-configs", configs, 220, -640),
+      gNode("sort-configs", "array.sortByField", 480, -520, { fieldId: SPIN_FIELD.rate, "default:descending": true }),
+      getVar("get-sorted-configs", configs, 480, -760),
+      gNode("find-fast", "array.findByField", 760, -760, { fieldId: SPIN_FIELD.label, "default:value": "Fast" }),
+      gNode("assert-sorted", "debug.assertEqual", 1000, -520, {
+        "default:expected": 2,
+        "default:message": "Sort Array By Field did not put Fast (the lowest Rate) last in Configs",
+      }),
       printText("ready", 480, -240, "ft-script-spinner", "FT_ScriptSpinner Begin Play"),
       getVar("get-mode", speedMode, 220, 160),
       gNode("mode-switch", "enum.switch", 480, -60, { enumGuid: types.speedMode.guid, members: types.speedMode.members }),
@@ -1113,6 +1128,11 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
       gWire("begin-steps", "then2", "tag-exec-knot", "in"),
       gWire("tag-exec-knot", "out", "tag-branch", "execIn"),
       gWire("begin-steps", "then3", "bind-pulsed", "execIn"),
+      gWire("begin-steps", "then4", "sort-configs", "execIn"),
+      gWire("get-configs", "value", "sort-configs", "target"),
+      gExec("sort-configs", "assert-sorted"),
+      gWire("get-sorted-configs", "value", "find-fast", "array"),
+      gWire("find-fast", "index", "assert-sorted", "actual"),
       gExec("bind-pulsed", "pulse-delay"),
       gWire(pulsedEcho.id, "OutputDelegate", "bind-pulsed", "event"),
       gExec(pulsedEcho.id, "pulsed-print"),
@@ -1193,7 +1213,13 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
   return { ref, components };
 }
 
-/** Child Class: overrides `ComputeWave` (reverses periodically) and the interface `Describe`. */
+/**
+ * The Fast Spinner's `ComputeWave` scale: it calls its parent's at twice the Time and triples it, so its wave is
+ * 1.5 × sin(2 × Time) (the parent's is 0.5 × sin(Time)). The Interface Probe asserts it at Time π/4.
+ */
+const FAST_WAVE = { timeScale: 2, valueScale: 3, probeTime: Math.PI / 4, probeValue: 1.5 } as const;
+
+/** Child Class: overrides `ComputeWave` (Call Parent Function at a faster rate, so it reverses sooner) and the interface `Describe`. */
 async function saveSpinnerFast(ctx: FeatureTestContext, types: ScriptingTypes): Promise<void> {
   const wave = fnMember("ft-script-fn-compute-wave-fast", COMPUTE_WAVE.name, WAVE_PINS, {
     overrides: { classId: CLASS.spinner, memberId: COMPUTE_WAVE.id },
@@ -1205,17 +1231,22 @@ async function saveSpinnerFast(ctx: FeatureTestContext, types: ScriptingTypes): 
     functionGraphs: {
       [wave.id]: fnGraph(wave, {
         nodes: [
-          gNode("fast-double", "math.mul", 300, 220, { "default:b": 2 }),
-          gNode("fast-sin", "math.sin", 500, 220),
-          gNode("fast-amplitude", "math.mul", 700, 220, { "default:b": 1.5 }),
+          gNode("fast-double", "math.mul", 300, 220, { "default:b": FAST_WAVE.timeScale }),
+          // Call ComputeWave Parent: the Spinner's own wave, at the doubled Time.
+          gNode("fast-parent", "functions.callParent", 500, 120, {
+            title: "Call ComputeWave Parent", memberId: COMPUTE_WAVE.id, functionName: COMPUTE_WAVE.name, pins: wave.pins,
+          }),
+          gNode("fast-amplitude", "math.mul", 760, 220, { "default:b": FAST_WAVE.valueScale }),
         ],
         edges: [
+          gWire(inputId(wave), "exec", "fast-parent", "exec"),
+          gWire("fast-parent", "then", outputId(wave), "then"),
           gWire(inputId(wave), "Time", "fast-double", "a"),
-          gWire("fast-double", "out", "fast-sin", "in"),
-          gWire("fast-sin", "out", "fast-amplitude", "a"),
+          gWire("fast-double", "out", "fast-parent", "Time"),
+          gWire("fast-parent", "Value", "fast-amplitude", "a"),
           gWire("fast-amplitude", "out", outputId(wave), "Value"),
         ],
-      }),
+      }, false),
       [describe.id]: literalOutput(describe, "Label", "Fast Spinner (override)"),
     },
     // Keeps spinning while `ft_system pause` pauses the game, beside the plain Spinners that stop.
@@ -1382,22 +1413,32 @@ async function saveInterfaceProbe(
       gNode("assert-fast", "debug.assertIsValid", 440, 0, { "default:message": "Interface Probe found no Fast Spinner" }),
       gNode("describe-fast", "interface.call", 660, 0, describeCall(types.describable)),
       gNode("describe-base", "interface.call", 880, 0, describeCall(types.describable)),
-      gNode("game-instance", "gameInstance.get", 880, 220),
-      cast("as-game-instance", 1100, 0, CLASS.gameInstance),
-      getVarOn("get-booted", GI_BOOTED, CLASS.gameInstance, 1340, 220),
-      gNode("assert-booted", "debug.assert", 1340, 0, { "default:message": "Game Instance did not run On Init before Begin Play" }),
-      gNode("assert-game-instance", "debug.assert", 1340, -160, {
+      // The Fast Spinner's ComputeWave override runs its parent's at twice the Time and triples it: 1.5 at π/4.
+      callOn("fast-wave", 1100, 0, CLASS.spinner, COMPUTE_WAVE, { "default:Time": FAST_WAVE.probeTime }),
+      gNode("assert-fast-wave", "debug.assertEqual", 1320, 0, {
+        "default:expected": FAST_WAVE.probeValue, "default:message": "The Fast Spinner's ComputeWave did not scale its parent's wave",
+      }),
+      gNode("game-instance", "gameInstance.get", 1320, 220),
+      cast("as-game-instance", 1540, 0, CLASS.gameInstance),
+      getVarOn("get-booted", GI_BOOTED, CLASS.gameInstance, 1780, 220),
+      gNode("assert-booted", "debug.assert", 1780, 0, { "default:message": "Game Instance did not run On Init before Begin Play" }),
+      gNode("assert-game-instance", "debug.assert", 1780, -160, {
         "default:condition": false,
         "default:message": `Get Game Instance did not return a ${CLASS.gameInstance}`,
       }),
-      getVarOn("get-object-class", GI_OBJECT_CLASS, CLASS.gameInstance, 1340, 340),
-      format("report-text", 1560, 220, "Describe {fast} | {base} - Game Instance booted {booted}, object class {object}"),
-      printText("report", 1800, 0, "ft-script-interface", undefined, 8),
-      gNode("call-scored", "globalEvent.call", 2040, 0, scoredNode(types.scored, "call", { "default:ft-scored-points": 5, "default:ft-scored-source": "Interface Probe" })),
+      getVarOn("get-object-class", GI_OBJECT_CLASS, CLASS.gameInstance, 1780, 340),
+      format("report-text", 2000, 220, "Describe {fast} | {base} - Game Instance booted {booted}, object class {object}"),
+      printText("report", 2240, 0, "ft-script-interface", undefined, 8),
+      gNode("call-scored", "globalEvent.call", 2480, 0, scoredNode(types.scored, "call", { "default:ft-scored-points": 5, "default:ft-scored-source": "Interface Probe" })),
       ...scored.nodes,
     ],
     edges: [
-      ...gChain("begin", "settle", "assert-fast", "describe-fast", "describe-base", "as-game-instance"),
+      ...gChain("begin", "settle", "assert-fast", "describe-fast", "describe-base"),
+      gWire("describe-base", "execOut", "fast-wave", "exec"),
+      gWire("fast-wave", "then", "assert-fast-wave", "execIn"),
+      gExec("assert-fast-wave", "as-game-instance"),
+      gWire("find-fast", "out", "fast-wave", "target"),
+      gWire("fast-wave", "Value", "assert-fast-wave", "actual"),
       gExec("as-game-instance", "assert-booted", "success"),
       gExec("as-game-instance", "assert-game-instance", "failed"),
       ...gChain("assert-booted", "report", "call-scored"),
@@ -1978,6 +2019,21 @@ async function saveDataProbe(
         "default:condition": false,
         "default:message": "A disabled node ran",
       }),
+      // Set Input Mode reads back through Get Input Mode, then returns to the default Scene & Layers.
+      gNode("input-layers", "input.setInputMode", 13900, -200, { "default:mode": "Layers Only" }),
+      gNode("read-input-layers", "input.getInputMode", 14140, -380),
+      gNode("assert-input-layers", "debug.assertEqual", 14140, -200, { "default:expected": "Layers Only", "default:message": "Get Input Mode did not read back Layers Only" }),
+      gNode("input-scene", "input.setInputMode", 14380, -200, { "default:mode": "Scene & Layers" }),
+      gNode("read-input-scene", "input.getInputMode", 14620, -380),
+      gNode("assert-input-scene", "debug.assertEqual", 14620, -200, { "default:expected": "Scene & Layers", "default:message": "Get Input Mode did not read back Scene & Layers" }),
+      // Sort Array (Descending) puts the shuffled LootTable back in order, whatever order the shuffle left.
+      getVar("sort-table", lootTable, 14860, -380),
+      gNode("sort-loot", "array.sort", 14860, -200, { "default:descending": true }),
+      getVar("sorted-table", lootTable, 15100, -560),
+      gNode("sorted-first", "array.get", 15100, -380, { "default:index": 0 }),
+      gNode("assert-sorted-first", "debug.assertEqual", 15100, -200, { "default:expected": 30, "default:message": "Sort Array (Descending) did not put 30 first" }),
+      gNode("sorted-last", "array.get", 15340, -380, { "default:index": 2 }),
+      gNode("assert-sorted-last", "debug.assertEqual", 15340, -200, { "default:expected": 10, "default:message": "Sort Array (Descending) did not put 10 last" }),
       gNode("assert-found", "debug.assert", 700, 0, { "default:message": "Data Probe could not read Weapons/Sword" }),
       gNode("assert-weapons", "debug.assertEqual", 700, 400, { "default:expected": 2, "default:message": "Data Probe expected two Weapons" }),
       printText("print", 2380, 0, "ft-data-probe", undefined, 8),
@@ -1992,7 +2048,15 @@ async function saveDataProbe(
       gWire("assert-loot-step", "execOut", "call-rewind-loot", "exec"),
       gWire("call-rewind-loot", "then", "assert-loot-rewound", "execIn"),
       ...gChain("assert-loot-rewound", "set-global-seed", "assert-global-roll", "assert-global-step", "assert-weighted", "shuffled", "assert-shuffled",
-        "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "assert-disabled-skipped", "print"),
+        "assert-own-tag", "assert-class-tag", "assert-tagged-found", "assert-not-hidden", "assert-mesh-visible", "assert-is-actor", "assert-mesh-at-origin", "assert-math-expression", "assert-disabled-skipped",
+        "input-layers", "assert-input-layers", "input-scene", "assert-input-scene", "sort-loot", "assert-sorted-first", "assert-sorted-last", "print"),
+      gWire("read-input-layers", "mode", "assert-input-layers", "actual"),
+      gWire("read-input-scene", "mode", "assert-input-scene", "actual"),
+      gWire("sort-table", "value", "sort-loot", "target"),
+      gWire("sorted-table", "value", "sorted-first", "array"),
+      gWire("sorted-first", "out", "assert-sorted-first", "actual"),
+      gWire("sorted-table", "value", "sorted-last", "array"),
+      gWire("sorted-last", "out", "assert-sorted-last", "actual"),
       gWire("own-tag", "out", "assert-own-tag", "condition"),
       gWire("class-tag", "out", "assert-class-tag", "condition"),
       gWire("tagged", "actors", "tagged-count", "array"),
@@ -2083,6 +2147,7 @@ async function saveDataProbe(
 /**
  * Load Game, increment the Visits Save Field, store a range and a curve in Structure Save Fields and a Tag and an
  * Enum member in their own fields, Save Game, then read them back and assert them; a Save Game Component keeps Visits.
+ * It then clears Visits and runs Load Game again, asserting the component restored Visits and the field reads 1.
  */
 async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, font: string, materialGuid: string | null): Promise<PlacedClass> {
   const savedSpeed = savedSpeedField(types.speedMode.guid);
@@ -2130,6 +2195,15 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gNode("save", "saveGame.saveGame", 1140, 0),
       format("saved-text", 1380, 220, "Saved visits {visits}"),
       printText("saved", 1620, 0, "ft-data-save", undefined, 8),
+      // Load Game reads the save back: Visits is cleared first, so only the Save Game Component's restore sets it.
+      setVar("clear-visits", visits, 1860, 0, 0),
+      gNode("reload", "saveGame.loadGame", 2100, 0),
+      getVar("reloaded-visits", visits, 2340, 220),
+      gNode("assert-reloaded-visits", "debug.assertEqual", 2340, 0, { "default:expected": 1, "default:message": "Load Game did not restore the saved Visits" }),
+      gNode("reloaded-field", "saveGame.getField", 2580, 220, VISITS_FIELD),
+      gNode("assert-reloaded-field", "debug.assertEqual", 2580, 0, { "default:expected": 1, "default:message": "Load Game did not read back the Visits Save Field" }),
+      printText("reloaded", 2820, 0, "ft-data-reload", "Save Probe loaded Visits 1 back from its save", 8),
+      gNode("assert-reload", "debug.assert", 2340, 380, { "default:condition": false }),
       format("failed-text", 1380, 380, "Save failed: {error}"),
       gNode("assert-saved", "debug.assert", 1380, 540, { "default:condition": false }),
       printText("save-failed", 1620, 220, "ft-data-save", undefined, 8),
@@ -2162,6 +2236,14 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gExec("assert-tag", "assert-speed"),
       gWire("stored-speed", "value", "assert-speed", "actual"),
       gExec("assert-speed", "saved"),
+      ...gChain("saved", "clear-visits"),
+      gWire("clear-visits", "execOut", "reload", "execIn"),
+      gWire("reload", "completed", "assert-reloaded-visits", "execIn"),
+      gWire("reloaded-visits", "value", "assert-reloaded-visits", "actual"),
+      ...gChain("assert-reloaded-visits", "assert-reloaded-field", "reloaded"),
+      gWire("reloaded-field", "value", "assert-reloaded-field", "actual"),
+      gWire("reload", "failed", "assert-reload", "execIn"),
+      gWire("reload", "error", "assert-reload", "message"),
       gWire("save", "failed", "assert-saved", "execIn"),
       gExec("assert-saved", "save-failed"),
       gWire("set-visits", "out", "saved-text", fmtArg("visits")),

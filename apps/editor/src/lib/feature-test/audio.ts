@@ -12,7 +12,8 @@ import {
   type SoundAttenuationPayload,
 } from "@haptic/assets";
 import { lookAtRotation, type SerializedActor } from "@haptic/core";
-import { actor, comp, meshComp, tf, type FeatureTestContext, type Vec3 } from "./context";
+import { actor, comp, meshComp, tf, type FeatureTestClassRef, type FeatureTestContext, type Vec3 } from "./context";
+import { classGraph, gExec, gNode, gWire, printString, type GraphEdge, type GraphNode } from "./graph";
 import { FEATURE_TEST_OPTIONAL_SLOTS } from "./engine-content-files";
 import { m } from "./layout";
 
@@ -51,6 +52,8 @@ const FEATURE_TEST_AUDIO_NAMES = {
   oneShot: "FT_AudioOneShot",
   /** Optional slot `FT_OneShot.*` imported again as a Cues sound on `FT_AudioShaped`. */
   shapedCue: "FT_AudioShapedCue",
+  /** Logic-only Class that checks the mixer and a sound handle in Play. */
+  mixProbe: "FT_AudioMixProbe",
 } as const;
 
 const NAMES = FEATURE_TEST_AUDIO_NAMES;
@@ -157,6 +160,7 @@ export async function buildFeatureTestAudio(ctx: FeatureTestContext): Promise<vo
   const mixer = (await ctx.createAsset("AudioMixer", FOLDER, NAMES.mixer, { payload: record(mixerPayload) })).guid;
 
   Object.assign(ctx.assets.audio, { loop, oneShot, shapedCue, mixer, channel: world, attenuation: near });
+  mixProbeByContext.set(ctx, await saveMixProbe(ctx, cues, oneShot));
   ctx.patchSettings((settings) => ({
     ...settings,
     audio: { ...settings.audio, audioMixerGuid: mixer, occlusionEnabled: true },
@@ -206,9 +210,88 @@ export async function placeFeatureTestAudio(ctx: FeatureTestContext): Promise<vo
     comp("ft-audio-listener-cam", "CameraComponent", { fieldOfView: 60, farClip: m(120) }),
   ]));
 
+  const mixProbe = mixProbeByContext.get(ctx);
+  if (!mixProbe) throw new Error("FeatureTest audio must be built before placement.");
+  add(actor("ft-audio-mix-probe", "Audio Mix Probe", tf(zone.at(0, 0, -6)), [], { classId: mixProbe.classId }));
+
   const slotLabel = (guid: string | null, label: string) => (guid ? label : `${label} (Empty Slot)`);
   add(caption("ft-audio-caption-loop", "Loop Caption", zone.at(-5, 0.3, -5), slotLabel(loop, "Spatial Loop"), font));
   add(caption("ft-audio-caption-cues", "Cue Caption", zone.at(4.5, 0.3, -5), slotLabel(oneShot, "Cue One Shot And Shaped Loop"), font));
+}
+
+// ---------------------------------------------------------------------------
+// Mix probe
+
+const mixProbeByContext = new WeakMap<FeatureTestContext, FeatureTestClassRef>();
+
+/** What the mix probe sets `FT_AudioCues` to and reads back, before restoring the mixer's value. */
+const PROBE_CUES_VOLUME = 0.5;
+
+/** The lines `FT_AudioMixProbe` prints once its checks pass (the gate requires them; the second only with the one-shot slot). */
+const FEATURE_TEST_AUDIO_PROBE_LINES = {
+  mixer: `FT_AudioMixProbe read the mixer and set FT_AudioCues to ${PROBE_CUES_VOLUME}`,
+  sound: "FT_AudioMixProbe played, paused and stopped FT_AudioOneShot",
+} as const;
+
+/**
+ * `FT_AudioMixProbe`: on Begin Play, Get Global Volume and Get Channel Volume read the project mixer's values
+ * (0.8 and the Cues channel's 0.75); Set Channel Volume sets Cues to 0.5, which reads back, then restores 0.75. With
+ * the one-shot slot it plays `FT_AudioOneShot` silently (Volume 0) and checks the handle: Is Sound Playing, Pause
+ * Sound and Is Sound Paused, Stop Sound and Is Sound Playing false. Each part prints a line the scene check requires.
+ */
+async function saveMixProbe(ctx: FeatureTestContext, cues: string, oneShot: string | null): Promise<FeatureTestClassRef> {
+  const nodes: GraphNode[] = [
+    gNode("begin", "flow.event.beginPlay", 0, 0),
+    gNode("global", "audio.getGlobalVolume", 240, 200),
+    gNode("assert-global", "debug.assertEqual", 240, 0, { "default:expected": MIXER_GLOBAL_VOLUME, "default:message": "Get Global Volume did not read the mixer's Global Volume" }),
+    gNode("cues", "audio.getChannelVolume", 500, 200, { "default:channel": cues }),
+    gNode("assert-cues", "debug.assertEqual", 500, 0, { "default:expected": CHANNEL_VOLUMES.cues, "default:message": "Get Channel Volume did not read the mixer's FT_AudioCues volume" }),
+    gNode("set-cues", "audio.setChannelVolume", 760, 0, { "default:channel": cues, "default:volume": PROBE_CUES_VOLUME }),
+    gNode("cues-set", "audio.getChannelVolume", 1020, 200, { "default:channel": cues }),
+    gNode("assert-cues-set", "debug.assertEqual", 1020, 0, { "default:expected": PROBE_CUES_VOLUME, "default:message": "Set Channel Volume did not change FT_AudioCues" }),
+    gNode("restore-cues", "audio.setChannelVolume", 1280, 0, { "default:channel": cues, "default:volume": CHANNEL_VOLUMES.cues }),
+    printString("heard-mixer", 1540, 0, FEATURE_TEST_AUDIO_PROBE_LINES.mixer),
+  ];
+  const edges: GraphEdge[] = [
+    gExec("begin", "assert-global"),
+    gExec("assert-global", "assert-cues"),
+    gExec("assert-cues", "set-cues"),
+    gExec("set-cues", "assert-cues-set"),
+    gExec("assert-cues-set", "restore-cues"),
+    gExec("restore-cues", "heard-mixer"),
+    gWire("global", "volume", "assert-global", "actual"),
+    gWire("cues", "volume", "assert-cues", "actual"),
+    gWire("cues-set", "volume", "assert-cues-set", "actual"),
+  ];
+  if (oneShot) {
+    nodes.push(
+      // Volume 0: the check is about the handle, so nothing is heard.
+      gNode("play", "audio.play", 1800, 0, { "default:asset": oneShot, "default:volume": 0 }),
+      gNode("playing", "audio.isSoundPlaying", 2060, 200),
+      gNode("assert-playing", "debug.assert", 2060, 0, { "default:message": "Is Sound Playing read false for a sound Play Sound started" }),
+      gNode("pause", "audio.pauseSound", 2320, 0),
+      gNode("paused", "audio.isSoundPaused", 2580, 200),
+      gNode("assert-paused", "debug.assert", 2580, 0, { "default:message": "Pause Sound did not pause the sound" }),
+      gNode("stop", "audio.stopSound", 2840, 0),
+      gNode("stopped", "audio.isSoundPlaying", 3100, 200),
+      gNode("assert-stopped", "debug.assertEqual", 3100, 0, { "default:expected": false, "default:message": "Is Sound Playing read true after Stop Sound" }),
+      printString("heard-sound", 3360, 0, FEATURE_TEST_AUDIO_PROBE_LINES.sound),
+    );
+    edges.push(
+      gExec("heard-mixer", "play"),
+      gExec("play", "assert-playing"),
+      gExec("assert-playing", "pause"),
+      gExec("pause", "assert-paused"),
+      gExec("assert-paused", "stop"),
+      gExec("stop", "assert-stopped"),
+      gExec("assert-stopped", "heard-sound"),
+      ...["playing", "pause", "paused", "stop", "stopped"].map((id) => gWire("play", "handle", id, "handle")),
+      gWire("playing", "playing", "assert-playing", "condition"),
+      gWire("paused", "paused", "assert-paused", "condition"),
+      gWire("stopped", "playing", "assert-stopped", "actual"),
+    );
+  }
+  return ctx.saveClass({ folder: FOLDER, name: NAMES.mixProbe, parentClass: "Actor", graph: classGraph({ actorDefaults: { eventTick: "disabled" }, nodes, edges }) });
 }
 
 // ---------------------------------------------------------------------------

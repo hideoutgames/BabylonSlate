@@ -37,6 +37,15 @@ import {
 import { isLoopKind } from "./structured-flow";
 import { ENUM_TYPED_NODE_IDS } from "./enum-switch-pins";
 import { STRUCT_TYPED_NODE_IDS } from "./struct-typed-nodes";
+import {
+  SORT_ARRAY_BY_FIELD_NODE_ID,
+  STRUCT_FIELD_NODE_IDS,
+  isComparableFieldType,
+  isSortableFieldType,
+  structFieldNodeArrayPinId,
+  structFieldNodeFieldId,
+  structFieldNodePickedField,
+} from "./struct-field-nodes";
 import { pinTypeDisplayName } from "./pin-type-display-name";
 import { eventNameForEntry, localVariableIdent } from "./compile";
 import { collapseReroutes } from "./reroute";
@@ -558,6 +567,7 @@ function validatePinTyping(
   }
 
   out.push(...sortArrayDiagnostics(graph, ctx, registry, wildcards.resolved));
+  out.push(...structFieldNodeDiagnostics(graph, ctx, registry, wildcards.resolved));
   out.push(...outdatedReferenceDiagnostics(graph, ctx, registry));
   return out;
 }
@@ -616,6 +626,64 @@ function sortArrayDiagnostics(
       nodeId: node.id,
       pinId: pin.id,
     }));
+  }
+  return out;
+}
+
+/**
+ * Sort Array By Field and Find Array Item By Field need an Array of a Structure and one of its fields they can order
+ * or compare. Each problem is an error: the node has no field to work on. An unwired Array is `pin.missing_input`'s,
+ * and an unresolved wildcard says nothing yet.
+ */
+function structFieldNodeDiagnostics(
+  graph: LogicGraph,
+  ctx: TypeContext,
+  registry: ValidateOptions["registry"],
+  resolved: ReadonlyMap<string, PinType>,
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const names = typeNames(ctx);
+  for (const node of graph.nodes) {
+    if (!STRUCT_FIELD_NODE_IDS.has(node.typeId)) continue;
+    const pin = pinById(node, structFieldNodeArrayPinId(node.typeId));
+    if (!pin) continue;
+    const type = resolved.get(pinTypeKey(node.id, pin.id)) ?? pin.type;
+    const item = type.kind === "array" ? type.element : undefined;
+    if (!item || UNRESOLVED_ITEM_KINDS.has(item.kind)) continue;
+    const title = nodeTitle(node, registry);
+    const report = (code: string, message: string, pinId?: string) => out.push(diagnostic({
+      code, message, assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: node.id, ...(pinId ? { pinId } : {}),
+    }));
+    if (item.kind !== "structRef") {
+      report("array.field_not_structure",
+        `${title} needs an Array of a Structure, but ${humanizePropertyLabel(pin.name)} holds ${pinTypeDisplayName(item, names)} items. Connect an Array of a Structure, then pick one of its fields on the node.`,
+        pin.id);
+      continue;
+    }
+    const structName = names[item.guid] ?? "the Structure";
+    const fieldId = structFieldNodeFieldId(node.properties);
+    if (!fieldId) {
+      report("array.field_not_picked", `${title} has no field picked. Pick a field of ${structName} on the node.`);
+      continue;
+    }
+    // Without the Structure's fields (one this editor does not know) there is nothing to check the field against.
+    if (!Array.isArray(node.properties.fields)) continue;
+    const field = structFieldNodePickedField(node.properties);
+    if (!field) {
+      report("array.field_missing", `${title}'s field is no longer in ${structName}. Pick another field on the node.`);
+      continue;
+    }
+    const fieldType = pinTypeForVariable(field);
+    const fieldLabel = `${humanizePropertyLabel(field.name)} (${pinTypeDisplayName(fieldType, names)})`;
+    if (node.typeId === SORT_ARRAY_BY_FIELD_NODE_ID) {
+      if (!isSortableFieldType(fieldType)) {
+        report("array.field_not_sortable",
+          `${title} cannot order ${structName} items by ${fieldLabel}. Pick an Int, Float, String, Bool, Enum or Tag field.`);
+      }
+    } else if (!isComparableFieldType(fieldType)) {
+      report("array.field_not_comparable",
+        `${title} cannot compare ${structName} items by ${fieldLabel}: an Array or a Map field is no single value. Pick another field.`);
+    }
   }
   return out;
 }
@@ -1901,6 +1969,71 @@ export function extensionClassFunctionNodeTypeId(extensionGuid: string, classId:
   return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${classId}.${functionId}`;
 }
 
+/** Exec pin ids of the built-in nodes, read when neither end of a dropped wire has the pin it names. */
+const EXEC_PIN_IDS = new Set(["execIn", "execOut", "exec", "then"]);
+
+/**
+ * A node of a type nothing registers (not an extension's: `node.missing_extension`) compiles to nothing, so it cannot
+ * do what was authored, wherever it sits.
+ */
+function validateUnknownNodeTypes(
+  graph: LogicGraph,
+  ctx: TypeContext,
+  registry: ValidateOptions["registry"],
+  skipped: (node: GraphNode) => boolean,
+): Diagnostic[] {
+  if (!registry) return [];
+  return graph.nodes
+    .filter((node) => !node.typeId.startsWith(EXTENSION_NODE_TYPE_PREFIX) && !registry.get(node.typeId) && !skipped(node))
+    .map((node) => diagnostic({
+      code: "node.unknown_type",
+      message: `${stringProp(node.properties, "title") ?? "This node"} is of a node type Haptic does not have ("${node.typeId}"), so it does nothing. Delete the node, or replace it with an existing node.`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+    }));
+}
+
+/**
+ * Saved wires that name a pin their node lacks (`LogicGraph.droppedEdges`): loading leaves them out, so they carry
+ * nothing. An error for an execution wire (the node after it never runs from there) or a wire into a required input,
+ * else a warning (the input reads its default). A wire at a node of an unknown type is reported with that node.
+ */
+function validateDroppedEdges(graph: LogicGraph, ctx: TypeContext, registry: ValidateOptions["registry"]): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const edge of graph.droppedEdges ?? []) {
+    const source = findNode(graph, edge.sourceNodeId);
+    const target = findNode(graph, edge.targetNodeId);
+    if (!source || !target) continue;
+    if (registry && [source, target].some((node) => !registry.get(node.typeId))) continue;
+    const sp = findPin(source, edge.sourcePinId);
+    const tp = findPin(target, edge.targetPinId);
+    const exec = sp?.kind === "exec" || tp?.kind === "exec"
+      || (!sp && !tp && (EXEC_PIN_IDS.has(edge.sourcePinId) || EXEC_PIN_IDS.has(edge.targetPinId)));
+    // An input that reads Self when unwired still works without the wire.
+    const required = tp?.kind === "data" && tp.selfWhenUnwired !== true
+      && (tp.mustBeSet === true || tp.requiredToRun !== undefined || tp.reference === "required" || tp.subject === true);
+    const from = nodeTitle(source, registry);
+    const to = nodeTitle(target, registry);
+    const [owner, missing] = tp ? [from, edge.sourcePinId] : [to, edge.targetPinId];
+    const named = `names pin "${missing}", which ${owner} does not have`;
+    const message = exec
+      ? `The execution wire from ${from} to ${to} ${named}, so ${to} never runs from it. Reconnect the wire to an existing pin, or delete it.`
+      : `The wire from ${from} to ${to}${tp ? ` input "${humanizePropertyLabel(tp.name)}"` : ""} ${named}, so ${to} reads ${required ? "nothing" : "its default"} there. Reconnect the wire to an existing pin, or delete it.`;
+    out.push(diagnostic({
+      severity: exec || required ? "error" : "warning",
+      code: "ref.missing_pin",
+      message,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: target.id,
+      ...(tp ? { pinId: tp.id } : {}),
+      relatedNodeId: source.id,
+    }));
+  }
+  return out;
+}
+
 /** An extension node whose definition is not registered: its extension is disabled, Editor Only or gone. */
 function validateExtensionNodes(graph: LogicGraph, ctx: TypeContext, registry: ValidateOptions["registry"]): Diagnostic[] {
   if (!registry) return [];
@@ -1954,6 +2087,8 @@ export function validateGraphs(
     diagnostics.push(...keep(validateTypeRefs(graph, ctx)));
     diagnostics.push(...keep(validateFlowSwitchCases(graph, ctx)));
     diagnostics.push(...keep(validateExtensionNodes(graph, ctx, options.registry)));
+    diagnostics.push(...validateUnknownNodeTypes(graph, ctx, options.registry, skipped));
+    diagnostics.push(...keep(validateDroppedEdges(graph, ctx, options.registry)));
   }
   diagnostics.push(...validateMemberTypes(graphs, ctx));
   diagnostics.push(...validateInterfaceAndOverrides(graphs, ctx));

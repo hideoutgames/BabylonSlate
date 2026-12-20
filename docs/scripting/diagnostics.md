@@ -19,7 +19,7 @@
 | `exec.cycle` | Execution wires form a loop that may never end. Add a Branch that leaves the loop, or a Delay inside it. |
 | `pure.cycle` | Data wires form a loop, so a value depends on itself. Remove a wire to break the loop. |
 | `ref.missing_node` | A wire leads to a node that no longer exists. Delete the wire. |
-| `ref.missing_pin` | A wire leads to a pin that no longer exists. Delete the wire. |
+| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Reconnect the wire to an existing pin, or delete it. |
 
 ## Nodes
 
@@ -27,6 +27,7 @@
 | --- | --- |
 | `node.outdated_pins` | The node changed since the graph was saved and lacks a new input. Right-click it and choose **Refresh Node**. |
 | `compile.codegen_failed` | A graph could not be turned into code when Play started. Fix or remove the node the message names, then Play again. |
+| `node.unknown_type` | The node is of a type Haptic does not have, so it does nothing. Delete the node, or replace it with an existing node. |
 | `node.missing_extension` | The node comes from an extension that is turned off, Editor Only or gone. Turn the extension on, or delete the node. |
 | `flow.break_outside_loop` | **Break** is outside every loop body. Move it into a loop's **Loop Body**, or delete it. |
 | `flow.constant_loop` | A **While Loop** Condition is always true. Wire a Condition that can turn false, or add a **Break**. |
@@ -35,6 +36,11 @@
 | `flow.switch.invalid_int` | A **Switch On Int** case that was not a whole number was removed. Nothing to do. |
 | `flow.switch.invalid_string` | A **Switch On String** case that was not text was removed. Nothing to do. |
 | `array.sort_not_comparable` | **Sort Array** cannot order items of this type and leaves the array as it is. Sort numbers, strings, Booleans, Enums or Tags. |
+| `array.field_not_structure` | **Sort Array By Field** or **Find Array Item By Field** is connected to an Array whose items are not a Structure. Connect an Array of a Structure, then pick a field on the node. |
+| `array.field_not_picked` | **Sort Array By Field** or **Find Array Item By Field** has no field picked. Pick one from the dropdown on the node. |
+| `array.field_missing` | The field picked on **Sort Array By Field** or **Find Array Item By Field** was deleted from its Structure. Pick another field on the node. |
+| `array.field_not_sortable` | **Sort Array By Field** cannot order by the picked field's type. Pick an Int, Float, String, Bool, Enum or Tag field. |
+| `array.field_not_comparable` | **Find Array Item By Field** cannot compare an Array or a Map field. Pick another field. |
 | `math.operandTypes` | An operator's **A Type** and **B Type** cannot be combined. Use the same vector size, or a number with a vector; Modulo takes Int or Float only. |
 | `mathExpression.parse` | A **Math Expression** formula cannot be read. Fix the formula at the position shown. |
 | `mathExpression.limit` | A **Math Expression** formula is too long or nested too deeply. Split it into smaller formulas. |

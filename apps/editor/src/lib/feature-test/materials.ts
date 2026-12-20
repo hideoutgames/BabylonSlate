@@ -1,4 +1,4 @@
-import { UNITS_PER_METRE, type MaterialParameterValue } from "@haptic/core";
+import { UNITS_PER_METRE, type MaterialParameterValue, type SerializedComponent } from "@haptic/core";
 import {
   createDefaultMaterialDocument,
   createDefaultMaterialFunctionDocument,
@@ -12,14 +12,18 @@ import {
   type MaterialInstanceDocument,
 } from "@haptic/shader-graph";
 import { newAssetFileName, type CreatableAssetType } from "../content-browser-helpers";
+import { engineScriptApiFor } from "@haptic/object-model";
 import {
   actor,
+  instanceComponents,
   meshComp,
   requireRef,
   tf,
+  type FeatureTestClassRef,
   type FeatureTestContext,
   type Vec3,
 } from "./context";
+import { classGraph, gExec, gNode, gWire, printString } from "./graph";
 import { m } from "./layout";
 
 /** Folder under `assets/FeatureTest/` for every Material, Material Function and Material Instance. */
@@ -32,6 +36,8 @@ export const FEATURE_TEST_MATERIAL_NAMES = {
   surface: "FT_MatSurface",
   surfaceInstance: "FT_MatSurfaceInstance",
   surfaceInstanceMetal: "FT_MatSurfaceInstanceMetal",
+  /** Class on the chained instance's sphere that reads and sets its parameters in Play. */
+  parameterProbe: "FT_MatParameterProbe",
   emissive: "FT_MatEmissive",
   perInstanceTint: "FT_MatPerInstanceTint",
   translucent: "FT_MatGlass",
@@ -127,16 +133,17 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   const surface = await saveMaterial(ctx, NAMES.surface, surfaceMaterial(NAMES.surface, colormap, tintGuid, pulseGuid));
   const surfaceInstance = await saveInstance(ctx, NAMES.surfaceInstance, surface, "surface", {
     Tint: color(1, 0.4, 0.32),
-    Brightness: float(1.15),
+    Brightness: float(METAL_PARAMETERS.inheritedBrightness),
     Roughness: float(0.25),
     "Emissive Color": color(0.05, 0.25, 0.8),
   });
   // A chained instance: inherits the coral tint, then swaps the albedo texture and goes metallic.
-  await saveInstance(ctx, NAMES.surfaceInstanceMetal, surfaceInstance, "surface", {
+  const surfaceInstanceMetal = await saveInstance(ctx, NAMES.surfaceInstanceMetal, surfaceInstance, "surface", {
     Metallic: float(1),
-    Roughness: float(0.3),
+    Roughness: float(METAL_PARAMETERS.roughness),
     Albedo: { kind: "texture", textureAssetGuid: pixelArt },
   });
+  parameterProbeByContext.set(ctx, await saveParameterProbe(ctx, surfaceInstanceMetal));
   const emissive = await saveMaterial(ctx, NAMES.emissive, emissiveMaterial(NAMES.emissive));
   await saveMaterial(ctx, NAMES.perInstanceTint, perInstanceTintMaterial(NAMES.perInstanceTint));
   const translucent = await saveMaterial(ctx, NAMES.translucent, glassMaterial(NAMES.translucent));
@@ -195,6 +202,67 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   });
 }
 
+/** Parameters of `FT_MatSurfaceInstanceMetal` the parameter probe reads: its own Roughness and the Brightness it inherits from `FT_MatSurfaceInstance`. */
+const METAL_PARAMETERS = { roughness: 0.3, inheritedBrightness: 1.15, probeRoughness: 0.8 } as const;
+
+const parameterProbeByContext = new WeakMap<FeatureTestContext, { ref: FeatureTestClassRef; components: SerializedComponent[] }>();
+
+/**
+ * `FT_MatParameterProbe`: a sphere in `FT_MatSurfaceInstanceMetal` whose Begin Play reads its Material (Get Material)
+ * with Get Material Float Parameter: its own Roughness 0.3 and the Brightness 1.15 it inherits through the chain. Set
+ * Material Float Parameter then sets Roughness 0.8, which reads back, and Reset Material Float Parameter returns it to
+ * 0.3. It prints a line the scene check requires.
+ */
+async function saveParameterProbe(ctx: FeatureTestContext, metal: string): Promise<{ ref: FeatureTestClassRef; components: SerializedComponent[] }> {
+  const getMaterial = engineScriptApiFor("MeshComponent")?.functions?.find((entry) => entry.name === "Get Material");
+  if (!getMaterial) throw new Error("MeshComponent has no Get Material function.");
+  const components = [meshComp("prefab-mesh", "sphere", { materialGuid: metal })];
+  const read = (id: string, x: number, name: string) => gNode(id, "material.getFloatParameter", x, 300, { "default:name": name });
+  const check = (id: string, x: number, expected: number, message: string) =>
+    gNode(id, "debug.assertEqual", x, 0, { "default:expected": expected, "default:message": message });
+  const graph = classGraph({
+    components,
+    actorDefaults: { eventTick: "disabled" },
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("mesh", "component.getNamed", 0, 300, { componentClassId: "MeshComponent", implicitSelf: true }),
+      // Get Material has no exec pins: a Pure Call.
+      gNode("material", "functions.call", 240, 300, {
+        functionName: getMaterial.name, classId: "MeshComponent", implicitSelf: false,
+        pins: getMaterial.pins.map((pin) => ({ ...pin })), runtime: getMaterial.runtime, pure: true,
+      }),
+      read("roughness", 480, "Roughness"),
+      check("assert-roughness", 480, METAL_PARAMETERS.roughness, "Get Material Float Parameter did not read FT_MatSurfaceInstanceMetal's Roughness"),
+      read("brightness", 740, "Brightness"),
+      check("assert-brightness", 740, METAL_PARAMETERS.inheritedBrightness, "Get Material Float Parameter did not read the Brightness the chained instance inherits"),
+      gNode("set-roughness", "material.setFloatParameter", 1000, 0, { "default:name": "Roughness", "default:value": METAL_PARAMETERS.probeRoughness }),
+      read("roughness-set", 1260, "Roughness"),
+      check("assert-roughness-set", 1260, METAL_PARAMETERS.probeRoughness, "Set Material Float Parameter did not change Roughness"),
+      gNode("reset-roughness", "material.resetFloatParameter", 1520, 0, { "default:name": "Roughness" }),
+      read("roughness-reset", 1780, "Roughness"),
+      check("assert-roughness-reset", 1780, METAL_PARAMETERS.roughness, "Reset Material Float Parameter did not restore Roughness"),
+      printString("heard", 2040, 0, "FT_MatParameterProbe read, set and reset FT_MatSurfaceInstanceMetal's Roughness"),
+    ],
+    edges: [
+      gExec("begin", "assert-roughness"),
+      gExec("assert-roughness", "assert-brightness"),
+      gExec("assert-brightness", "set-roughness"),
+      gExec("set-roughness", "assert-roughness-set"),
+      gExec("assert-roughness-set", "reset-roughness"),
+      gExec("reset-roughness", "assert-roughness-reset"),
+      gExec("assert-roughness-reset", "heard"),
+      gWire("mesh", "out", "material", "target"),
+      ...["roughness", "brightness", "set-roughness", "roughness-set", "reset-roughness", "roughness-reset"].map((id) => gWire("material", "material", id, "material")),
+      gWire("roughness", "value", "assert-roughness", "actual"),
+      gWire("brightness", "value", "assert-brightness", "actual"),
+      gWire("roughness-set", "value", "assert-roughness-set", "actual"),
+      gWire("roughness-reset", "value", "assert-roughness-reset", "actual"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: NAMES.parameterProbe, parentClass: "Actor", graph });
+  return { ref, components };
+}
+
 /**
  * `FT_MatGlobalTint`: Base Color is the Sky Tint parameter of `FT_GlobalParams`, through a
  * Global Parameter node. Built once the scripting types created the collection.
@@ -249,7 +317,11 @@ export async function placeFeatureTestMaterials(ctx: FeatureTestContext): Promis
   // Middle row: one shape per Material or Material Instance.
   place("surface", "Surface Material", "sphere", zone.at(-9.6, 0.75, -1), surface);
   place("instance", "Material Instance", "sphere", zone.at(-6.4, 0.75, -1), surfaceInstance);
-  place("instance-metal", "Chained Material Instance", "sphere", zone.at(-3.2, 0.75, -1), metal);
+  // The chained instance's sphere is `FT_MatParameterProbe`, which reads and sets its parameters in Play.
+  const probe = parameterProbeByContext.get(ctx);
+  if (!probe || !metal) throw new Error("FeatureTest Materials must be built before placement.");
+  ctx.addActor(actor("ft-mat-instance-metal", "Chained Material Instance", tf(zone.at(-3.2, 0.75, -1)),
+    instanceComponents("ft-mat-instance-metal", probe.components), { classId: probe.ref.classId }), { zone: "meshes" });
   const privateOverrides = place("private", "Private Overrides", "sphere", zone.at(0, 0.75, -1), surface);
   privateOverrides.components[0]!.materialInstance = {
     materialGuid: surface,

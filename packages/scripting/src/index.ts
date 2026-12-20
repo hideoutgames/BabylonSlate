@@ -42,6 +42,7 @@ export * from "./data-catalog";
 export * from "./enum-switch-pins";
 export * from "./type-member-values";
 export * from "./struct-typed-nodes";
+export * from "./struct-field-nodes";
 export * from "./flow-switch-pins";
 export * from "./structured-flow";
 export * from "./editor-data-api";

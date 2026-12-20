@@ -29,7 +29,7 @@ export function makeMapPairCount(properties: Record<string, unknown>): number {
 }
 
 /** Pin kinds whose runtime values are plain data objects, compared by value. */
-const VALUE_KEY_KINDS = new Set<PinType["kind"]>([
+export const VALUE_KEY_KINDS: ReadonlySet<PinType["kind"]> = new Set<PinType["kind"]>([
   "vec2",
   "vec3",
   "vec4",

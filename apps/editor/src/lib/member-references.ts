@@ -12,7 +12,7 @@
 import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
 import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
-import { DOCUMENT_FIELD_KEYS, structFieldKey, type PinType } from "@haptic/scripting";
+import { DOCUMENT_FIELD_KEYS, STRUCT_FIELD_NODE_IDS, structFieldKey, type PinType } from "@haptic/scripting";
 import { mapDocumentTypedValues, type StoredValueWalkContext } from "./runtime-document-values";
 
 export type MemberReferenceTarget =
@@ -275,6 +275,9 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     }
     case "structField": {
       if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
+      // Sort Array By Field and Find Array Item By Field store only the field they work on, by its id (unique to its
+      // Structure): the Structure is their wire's, which documents do not store.
+      if (STRUCT_FIELD_NODE_IDS.has(node.type)) return node.data.fieldId === target.fieldId;
       if (node.data.structGuid !== target.structGuid) return false;
       if (node.type === "struct.make") {
         const pinId = memberArgPinId(target.fieldId, MAKE_FIXED_PINS);
