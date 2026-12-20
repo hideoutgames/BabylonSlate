@@ -2,7 +2,7 @@ import {
   DEFAULT_INPUT_MODE, INPUT_MODE_LABELS, inputModeReachesLayers, inputModeReachesScene, parseInputMode,
   type DeviceMotionState, type InputKey, type InputMode, type InputTypeValue, type InputValueState, type TouchInput,
 } from "@haptic/core";
-import { InputResolver, InputSideGate, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
+import { InputResolver, InputSideGate, type HeldControls, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
 import { Actor, ActorComponent, SceneLayer, type EngineObject } from "@haptic/object-model";
 
 /** Which side of the input mode an object is on: a Scene Layer's (the layer, its actors and their components) or the Scene's (everything else). */
@@ -19,6 +19,7 @@ const NO_TOUCHES: readonly TouchInput[] = Object.freeze([]);
 const NO_KEYS: readonly InputKey[] = Object.freeze([]);
 const NO_EVENTS: readonly RawInputEvent[] = Object.freeze([]);
 const IDLE_CURSOR = Object.freeze({ x: 0, y: 0, pressed: false });
+const NOTHING_HELD: HeldControls = Object.freeze({ keys: [], pointers: [], pads: [], padButtons: [], padAxes: [], touchAxes: [], motion: false });
 type GamepadConnections = ReadonlyArray<ResolvedInputTick["gamepadConnections"][number]>;
 
 /**
@@ -46,6 +47,10 @@ export class RuntimeInputMode {
   private sceneTick: ResolvedInputTick;
   /** What a switch has the Scene's resolver take before this tick's events: releases, or the pads as they stand. */
   private switchEvents: readonly RawInputEvent[] = NO_EVENTS;
+  /** The same gate for Scene Layer controls' focus navigation, which Scene Only silences (`controlEvents`). */
+  private readonly controlsGate = new InputSideGate();
+  private controlsSwitchEvents: readonly RawInputEvent[] = NO_EVENTS;
+  private controls: readonly RawInputEvent[] = NO_EVENTS;
 
   /** The session's resolver, which hears every event. */
   private readonly device: InputResolver;
@@ -79,10 +84,15 @@ export class RuntimeInputMode {
   sync(): InputMode | null {
     if (this.requested === this.applied) return null;
     const before = inputModeReachesScene(this.applied);
+    const layersBefore = inputModeReachesLayers(this.applied);
     this.applied = this.requested;
     const after = inputModeReachesScene(this.applied);
+    const layersAfter = inputModeReachesLayers(this.applied);
     if (before && !after) this.switchEvents = this.gate.silence(this.scene.heldControls());
     else if (!before && after) this.switchEvents = this.gate.restore(this.device.heldControls(), this.scene.heldControls());
+    // Focus navigation's resolvers hold at most what the device holds: releasing all of it lets go of theirs.
+    if (layersBefore && !layersAfter) this.controlsSwitchEvents = this.controlsGate.silence(this.device.heldControls());
+    else if (!layersBefore && layersAfter) this.controlsSwitchEvents = this.controlsGate.restore(this.device.heldControls(), NOTHING_HELD);
     return this.applied;
   }
 
@@ -92,12 +102,26 @@ export class RuntimeInputMode {
     const switched = this.switchEvents;
     this.switchEvents = NO_EVENTS;
     this.sceneTick = this.scene.resolve(switched.length > 0 ? [...switched, ...passed] : passed, deltaSeconds, inputSeconds);
+    const controls = this.controlsGate.filter(events);
+    this.controls = this.controlsSwitchEvents.length > 0 ? [...this.controlsSwitchEvents, ...controls] : controls;
+    this.controlsSwitchEvents = NO_EVENTS;
+  }
+
+  /**
+   * This tick's events as Scene Layer controls' focus navigation receives them: none while Scene Only lasts, after a
+   * release of everything held, and none from a control held when it ends until that control is released.
+   */
+  controlEvents(): readonly RawInputEvent[] {
+    return this.controls;
   }
 
   /** The session's input was reset: the Scene's side holds nothing either, and nothing stays blocked. */
   reset(): void {
     this.gate.reset();
+    this.controlsGate.reset();
     this.switchEvents = NO_EVENTS;
+    this.controlsSwitchEvents = NO_EVENTS;
+    this.controls = NO_EVENTS;
     this.sceneTick = this.scene.reset();
   }
 

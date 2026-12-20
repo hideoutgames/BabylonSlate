@@ -46,7 +46,7 @@ export function runTick(rt: RuntimeComposition): void {
   for (const command of rt.voices.advance(realDt)) rt.emit(command);
   const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
-  tickWorld(rt, pending, simDt);
+  tickWorld(rt, simDt);
   if (rt.stopped) return;
   tickSceneSystems(rt, simDt);
   if (rt.stopped) return;
@@ -99,7 +99,7 @@ export function requestDeviceMotion(rt: RuntimeComposition): void {
 }
 
 /** Tick phase 2. An infinite-loop abort ends the phase early. */
-function tickWorld(rt: RuntimeComposition, pending: readonly RawInputEvent[], simDt: number): void {
+function tickWorld(rt: RuntimeComposition, simDt: number): void {
   rt.loopGuard.reset();
   const gamePaused = rt.world.gamePaused;
   // While the game is paused only what ticks on pause advances: its tweens, text reveals and painters.
@@ -115,7 +115,8 @@ function tickWorld(rt: RuntimeComposition, pending: readonly RawInputEvent[], si
   try {
     // Before any script ticks: Event Tick reads this tick's stick, as its Input Axis values do.
     rt.overlay.tickJoysticks(rt.resolver);
-    rt.overlay.tickFocus(pending, rt.resolvedInput, simDt);
+    // Focus navigation hears the device through the input mode's gate for Scene Layer controls.
+    rt.overlay.tickFocus(rt.inputMode.controlEvents(), rt.resolver, simDt);
     // Layer Components refused at the cap while places freed since the last tick show from this one.
     rt.layerComponents.admitRefused();
     rt.world.tick();

@@ -21,4 +21,4 @@ Returns how the phone or tablet is tilted, moving and turning.
 - Tilt starts from the device lying flat. Use [Calibrate Tilt](calibrate-tilt.md) to start from how the player holds it.
 - Reading this node turns on the device's motion sensors. On iPhone and iPad the player is asked to allow motion on their next tap.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
-- While [**Set Input Mode**](set-input-mode.md) gives input to Scene Layers only, everything outside them reads tilt, acceleration and rotation as zero; **Available** still says whether the device has motion.
+- While [**Set Input Mode**](set-input-mode.md) gives input to Scene Layers only, everything outside them reads tilt, acceleration and rotation as zero; **Available** still says whether the device has motion. When input comes back, motion reads again from the device's next sample, about a frame later: tilt is not held back the way a held key or stick is.

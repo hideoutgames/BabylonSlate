@@ -102,6 +102,11 @@ async function play() {
   menu.actors = [createActor("menu", "Menu", {
     classId: "Menu",
     components: [{ id: "button", classId: "2DButtonComponent", properties: { focusInitial: true } }],
+  }), createActor("above", "Above", {
+    // A second button over the first, for focus navigation to move Up to.
+    classId: "SceneLayerActor",
+    components: [{ id: "button", classId: "2DButtonComponent", properties: {} }],
+    transform: { position: [0, 200, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
   })];
   const runtime = createInProcessRuntime({
     seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, inputAssets,
@@ -132,6 +137,7 @@ async function play() {
   const player = runtime.getWorld().findActor("player")!;
   const menuActor = runtime.getWorld().findActor(`${layer.guid}:menu`)!;
   const button = menuActor.components.find((component) => component.guid === "button")!;
+  const above = runtime.getWorld().findActor(`${layer.guid}:above`)!.components.find((component) => component.guid === "button")!;
   let seen = 0;
   /** The log lines (`category:message`) since the last call. */
   const lines = () => {
@@ -153,7 +159,7 @@ async function play() {
     runtime.invokeScriptEvent("Probe", "Axes", runtime.getWorld().findActor("player-probe")!);
     runtime.invokeScriptEvent("Probe", "Axes", menuActor);
   };
-  return { runtime, commands, layer, player, menuActor, button, lines, step, call, poll, probe, axes };
+  return { runtime, commands, layer, player, menuActor, button, above, lines, step, call, poll, probe, axes };
 }
 
 const space = (phase: "down" | "up") => ({ kind: "key", code: "Space", phase });
@@ -453,6 +459,35 @@ describe("Set Input Mode", () => {
       expect(pads().sort()).toEqual(["scene-pad-off:0", "scene-pad-on:2"]);
       run.step({ kind: "gamepadDisconnect", gamepadIndex: 2 });
       expect(pads()).toEqual(["scene-pad-off:2", "layer-pad-off:2"]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+  it("keeps a direction held when Scene Only ends from focus navigation until released, while a fresh Activate works at once", async () => {
+    const run = await play();
+    const arrow = (phase: "down" | "up") => key("ArrowUp", phase);
+    const enter = (phase: "down" | "up") => key("Enter", phase);
+    const state = () => [run.button.getVariable("focused"), run.button.getVariable("pressed"), run.above.getVariable("focused")];
+    try {
+      run.step();
+      run.call("SceneOnly");
+      run.step();
+      // Up, pressed while Scene Layer controls take no input, is still held as they get it back.
+      run.step(arrow("down"));
+      run.call("Both");
+      run.step();
+      run.step();
+      expect(state()).toEqual([false, false, false]);
+      // A fresh Enter activates at once: the first button takes focus and is pressed, though Up is still held.
+      run.step(enter("down"));
+      expect(state()).toEqual([true, true, false]);
+      run.step(enter("up"));
+      expect(state()).toEqual([true, false, false]);
+      // Up's release moves nothing; only its next press moves focus up.
+      run.step(arrow("up"));
+      expect(state()).toEqual([true, false, false]);
+      run.step(arrow("down"), arrow("up"));
+      expect(state()).toEqual([false, false, true]);
     } finally {
       run.runtime.stop();
     }

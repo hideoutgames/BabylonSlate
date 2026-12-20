@@ -1,7 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { decodeAssetDocument, encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
-import { MAIN_CLASS_FILE, normalizeInputAssetPayload, type SerializedGraph } from "../packages/core/src/index";
+import {
+  classHeaderMeta, createActor, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE, normalizeInputAssetPayload,
+  type SerializedComponent, type SerializedGraph, type SerializedScene,
+} from "../packages/core/src/index";
+import { readHassetHeader } from "../packages/assets/src/hasset";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { placedInstanceRows } from "./class-instance";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
@@ -11,18 +17,21 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
 type PlayHost = { __hapticPlayTest: { tickIndex(): number; problemLogs(): Array<{ severity: string; message: string }> } };
 
-/** The minimal project's starter Jump (Space) and Confirm (Enter) Input Actions. */
+/** The minimal project's starter Jump (Space) Input Action. */
 const JUMP = { Name: "Jump", Asset: "10000000-0000-4000-8000-000000000001" };
-const CONFIRM = { Name: "Confirm", Asset: "10000000-0000-4000-8000-000000000002" };
+/** L gives input to Scene Layers alone for a while, O silences Scene Layer controls for a while (Enter and Space activate focus). */
+const LAYERS_KEY = { Name: "Layers Key", Asset: "20000000-0000-4000-8000-000000000003" };
+const SCENE_KEY = { Name: "Scene Key", Asset: "20000000-0000-4000-8000-000000000004" };
+const LAYER_GUID = "20000000-0000-4000-8000-000000000010";
 /** A Tap gesture Input Action and a Pinch gesture Input Axis. */
 const TAP = { Name: "Tap", Asset: "20000000-0000-4000-8000-000000000001" };
 const PINCH = { Name: "Pinch", Asset: "20000000-0000-4000-8000-000000000002" };
-/** How long Confirm gives input to Scene Layers alone, in game seconds. */
+/** How long L gives input to Scene Layers alone, and O to the Scene alone, in game seconds. */
 const LAYERS_ONLY_SECONDS = 2;
 
 /**
- * The Main Class, on the Scene's side: Confirm sets Layers Only for two seconds, then Scene & Layers again. It logs, as
- * warnings the test reads, `MODE layers` and `MODE back` as it switches, and what the Scene receives: Jump's Started and
+ * The Main Class, on the Scene's side: L sets Layers Only, and O Scene Only, for two seconds, then Scene & Layers again.
+ * It logs, as warnings the test reads, `MODE layers`, `MODE scene` and `MODE back` as it switches, and what the Scene receives: Jump's Started and
  * Released, each touch beginning and ending, Tap and the start of a Pinch.
  */
 function inputModeGraph(): SerializedGraph {
@@ -33,7 +42,13 @@ function inputModeGraph(): SerializedGraph {
   const log = (id: string, x: number, y: number, message: string) => node(id, "debug.log", x, y, { severity: "warning", "default:message": message });
   return {
     nodes: [
-      node("confirm", "input.actionEvent", 0, 0, { valueType: "button", "default:binding": { Input: CONFIRM } }),
+      node("confirm", "input.actionEvent", 0, 0, { valueType: "button", "default:binding": { Input: LAYERS_KEY } }),
+      node("scene-key", "input.actionEvent", 0, 1300, { valueType: "button", "default:binding": { Input: SCENE_KEY } }),
+      node("scene-only", "input.setInputMode", 260, 1300, { "default:mode": "Scene Only" }),
+      log("log-scene", 520, 1300, "MODE scene"),
+      node("scene-wait", "timers.delay", 780, 1300, { "default:duration": LAYERS_ONLY_SECONDS }),
+      node("scene-both", "input.setInputMode", 1040, 1300, { "default:mode": "Scene & Layers" }),
+      log("log-scene-back", 1300, 1300, "MODE back"),
       node("layers-only", "input.setInputMode", 260, 0, { "default:mode": "Layers Only" }),
       log("log-layers", 520, 0, "MODE layers"),
       node("wait", "timers.delay", 780, 0, { "default:duration": LAYERS_ONLY_SECONDS }),
@@ -53,6 +68,11 @@ function inputModeGraph(): SerializedGraph {
     ],
     edges: [
       wire("confirm", "started", "layers-only", "execIn"),
+      wire("scene-key", "started", "scene-only", "execIn"),
+      wire("scene-only", "execOut", "log-scene", "execIn"),
+      wire("log-scene", "execOut", "scene-wait", "execIn"),
+      wire("scene-wait", "execOut", "scene-both", "execIn"),
+      wire("scene-both", "execOut", "log-scene-back", "execIn"),
       wire("layers-only", "execOut", "log-layers", "execIn"),
       wire("log-layers", "execOut", "wait", "execIn"),
       wire("wait", "execOut", "both", "execIn"),
@@ -69,8 +89,64 @@ function inputModeGraph(): SerializedGraph {
   } as unknown as SerializedGraph;
 }
 
+/**
+ * A Scene Layer Class holding one 2D Button (`focusInitial` on Button A): On Click logs `LAYER click <name>`. Its instance
+ * is placed at layer y `y` on a 3200 × 1800 px canvas, high above where the touches land.
+ */
+async function buttonClass(name: string, focusInitial: boolean) {
+  const button: SerializedComponent = {
+    id: "button", classId: "2DButtonComponent", parentId: null, properties: { focusInitial },
+    transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 1] },
+  };
+  const graph = {
+    members: [], components: [button],
+    nodes: [
+      { id: "click", type: "flow.event.onClick", position: { x: 0, y: 0 }, data: { componentId: "button", eventQualifier: "Button", __nodeType: "flow.event.onClick" } },
+      { id: "log", type: "debug.log", position: { x: 260, y: 0 }, data: { severity: "warning", "default:message": `LAYER click ${name}`, __nodeType: "debug.log" } },
+    ],
+    edges: [{ id: "click-log", source: "click", sourceHandle: "execOut", target: "log", targetHandle: "execIn" }],
+  };
+  return { button, graph };
+}
+
 async function inputModeProject(): Promise<Map<string, Uint8Array>> {
   const files = await minimalProjectFiles();
+  const versions = createDefaultMigrationRegistry();
+  for (const [{ Name, Asset }, code] of [[LAYERS_KEY, "KeyL"], [SCENE_KEY, "KeyO"]] as const) {
+    const payload = normalizeInputAssetPayload("InputAction", { bindings: [{ id: "binding-1", device: "key", code }] });
+    files.set(`assets/Input/${Name}.inputaction.hasset`, await encodeAssetDocument(
+      { guid: Asset, type: "InputAction", name: Name, version: 1, payload: payload as unknown as Record<string, unknown> },
+      { headerMeta: { valueType: "button" } },
+    ));
+  }
+  // Two buttons in a Scene Layer, B above A, for focus navigation.
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+  const classGuids: string[] = [];
+  for (const [index, [name, y]] of ([["A", 600], ["B", 800]] as const).entries()) {
+    const { button, graph } = await buttonClass(name, name === "A");
+    const guid = `20000000-0000-4000-8000-00000000002${index}`;
+    classGuids.push(guid);
+    files.set(`assets/Click${name}.class.hasset`, await encodeAssetDocument(
+      { guid, type: "Class", name: `Click${name}`, version: versions.currentVersion("Class"), payload: graph as unknown as Record<string, unknown> },
+      { parentClass: "SceneLayerActor", headerMeta: classHeaderMeta(graph as Parameters<typeof classHeaderMeta>[0]) as unknown as Record<string, unknown> },
+    ));
+    layer.actors.push(createActor(`button-${name}`, `Button ${name}`, {
+      classId: `Click${name}`, components: placedInstanceRows([button]),
+      transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    }));
+  }
+  files.set("assets/Buttons.scenelayer.hasset", await encodeAssetDocument({
+    guid: LAYER_GUID, type: "SceneLayer", name: "Buttons", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
+  }, { dependencies: classGuids }));
+  const sceneFile = files.get(MAIN_SCENE_FILE)!;
+  const sceneDocument = await decodeAssetDocument(sceneFile);
+  const scene = sceneDocument.payload as unknown as SerializedScene;
+  scene.settings.sceneLayers = [{ assetGuid: LAYER_GUID, zOrder: 0, enabled: true }];
+  files.set(MAIN_SCENE_FILE, await encodeAssetDocument(
+    { ...sceneDocument, payload: scene as unknown as Record<string, unknown> },
+    { dependencies: [...readHassetHeader(sceneFile).dependencies, LAYER_GUID] },
+  ));
   for (const [{ Name, Asset }, type, valueType, code] of [[TAP, "InputAction", "button", "tap"], [PINCH, "InputAxis", "1d", "pinch"]] as const) {
     const payload = normalizeInputAssetPayload(type, { valueType, bindings: [{ id: "binding-1", device: "touch", code }] });
     files.set(`assets/Input/${Name}.${type === "InputAction" ? "inputaction" : "inputaxis"}.hasset`, await encodeAssetDocument(
@@ -86,13 +162,17 @@ async function inputModeProject(): Promise<Map<string, Uint8Array>> {
   return files;
 }
 
-/** The game's log lines (its warnings), oldest first. */
-const gameLines = (page: Page) => page.evaluate(() =>
-  (window as unknown as PlayHost).__hapticPlayTest.problemLogs().map((log) => log.message).filter((message) => /^(MODE|SCENE) /.test(message)));
+/** Which of the game's lines a test reads: the Scene's (the default) or the Scene Layer buttons', with the mode's. */
+const SCENE_LINES = "^(MODE|SCENE) ";
+const LAYER_LINES = "^(MODE|LAYER) ";
+
+/** The game's log lines (its warnings) that `pattern` matches, oldest first. */
+const gameLines = (page: Page, pattern = SCENE_LINES) => page.evaluate((pattern) =>
+  (window as unknown as PlayHost).__hapticPlayTest.problemLogs().map((log) => log.message).filter((message) => new RegExp(pattern).test(message)), pattern);
 
 /** The lines logged after the first `since` lines. */
-async function linesSince(page: Page, since: number): Promise<string[]> {
-  return (await gameLines(page)).slice(since);
+async function linesSince(page: Page, since: number, pattern = SCENE_LINES): Promise<string[]> {
+  return (await gameLines(page, pattern)).slice(since);
 }
 
 /** Starts Play and waits until the game runs and its view takes keys. */
@@ -108,17 +188,17 @@ async function play(page: Page) {
   return canvas;
 }
 
-/** Confirm (Enter) gives input to Scene Layers alone for two seconds; resolves once Layers Only is in effect. */
+/** L gives input to Scene Layers alone for two seconds; resolves once Layers Only is in effect. */
 async function startLayersOnly(page: Page): Promise<number> {
   const since = (await gameLines(page)).length;
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("KeyL");
   await expect.poll(() => linesSince(page, since), { timeout: 30_000 }).toEqual(["MODE layers"]);
   return since + 1;
 }
 
-/** Waits until the Scene has input again, and a few frames more. */
-async function waitForSceneInput(page: Page, since: number): Promise<number> {
-  await expect.poll(() => linesSince(page, since), { timeout: 30_000 }).toEqual(["MODE back"]);
+/** Waits until both sides have input again, and a few frames more. */
+async function waitForSceneInput(page: Page, since: number, pattern = SCENE_LINES): Promise<number> {
+  await expect.poll(() => linesSince(page, since, pattern), { timeout: 30_000 }).toEqual(["MODE back"]);
   const tick = await page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.tickIndex());
   await expect.poll(() => page.evaluate(() => (window as unknown as PlayHost).__hapticPlayTest.tickIndex())).toBeGreaterThan(tick + 3);
   return since + 1;
@@ -180,4 +260,27 @@ test("a finger put down while the Scene has no input and held as it gets input b
   await touch("touchEnd", []);
   await expect.poll(() => linesSince(page, since + 2)).toEqual(["SCENE touch began", "SCENE touch ended", "SCENE tap"]);
   await session.detach();
+});
+
+test("a direction held as Scene Layer controls get input back moves focus only when pressed again, while a fresh Enter activates at once", async ({ page }) => {
+  test.setTimeout(180_000);
+  await play(page);
+  const lines = (since: number) => linesSince(page, since, LAYER_LINES);
+  const begin = (await gameLines(page, LAYER_LINES)).length;
+  await page.keyboard.press("KeyO");
+  await expect.poll(() => lines(begin), { timeout: 30_000 }).toEqual(["MODE scene"]);
+  // Up, pressed while Scene Layer controls take no input, is still held as they get it back.
+  await page.keyboard.down("ArrowUp");
+  const back = await waitForSceneInput(page, begin + 1, LAYER_LINES);
+  // A fresh Enter activates the first button at once, though Up is still held.
+  await page.keyboard.press("Enter");
+  await expect.poll(() => lines(back)).toEqual(["LAYER click A"]);
+  // Up's release moves nothing: Enter still clicks A.
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => lines(back)).toEqual(["LAYER click A", "LAYER click A"]);
+  // Pressed again, Up moves focus to B above.
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => lines(back)).toEqual(["LAYER click A", "LAYER click A", "LAYER click B"]);
 });
