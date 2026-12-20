@@ -654,6 +654,8 @@ describe("FeatureTest starter", () => {
     });
     const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+    // Nor a wire to a missing pin, or an input reading a node that never runs, even where those are warnings.
+    expect(diagnostics.filter((diagnostic) => ["ref.missing_pin", "pin.unexecuted_source"].includes(diagnostic.code))).toEqual([]);
     // Play loads each generated module the same way; a codegen collision only surfaces here.
     const loadErrors: string[] = [];
     for (const bundle of bundles) {
@@ -1038,6 +1040,10 @@ describe("FeatureTest starter", () => {
       "FT_MatParameterProbe read, set and reset FT_MatSurfaceInstanceMetal's Roughness",
       // Physics: Line Trace Distance onto a static box, Box Overlap Actors counting the untouched stack.
       "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
+      // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.
+      "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
+      // The overlay camera rig sets and reads back its layer's Z-Order.
+      "FT_UICameraRig set its layer's Z-Order and read it back",
       // AI: Set and Get Blackboard Value, Is Path Valid, Find Path To and Get Closest Navigable Point on the baked navmesh.
       "FT_AISentryBrain read Reaction Time back and found a path across the arena",
       // Particles: both spawn nodes' handles, and a Particle component's parameter set and read back.
