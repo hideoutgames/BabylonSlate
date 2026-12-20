@@ -87,7 +87,7 @@ export function requestCompilesAhead(
 }
 
 /**
- * The meshes an ObjectRenderer's readiness scan walks (Babylon 9.29
+ * The meshes an ObjectRenderer's readiness scan walks (Babylon 9.40
  * `_checkReadiness`): its render list, or without one (an object list whose
  * meshes are null) the scene's meshes while a frame graph renders the scene,
  * and its active meshes otherwise.

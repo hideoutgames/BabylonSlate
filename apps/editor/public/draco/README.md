@@ -12,7 +12,7 @@ The asm.js fallback (`draco_decoder_gltf.js`, Babylon's `fallbackUrl`) is not
 vendored: Haptic requires WebAssembly, and Babylon loads the fallback only when
 the wasm URLs or WebAssembly are missing.
 
-Copied from `https://cdn.babylonjs.com/draco_*_gltf.*` (Babylon 9.20; the decoder configuration is unchanged through 9.29).
+Copied from `https://cdn.babylonjs.com/draco_*_gltf.*` (Babylon 9.20; the decoder configuration is unchanged through 9.40).
 The editor serves them at `/draco/`.
 
 ## Provenance

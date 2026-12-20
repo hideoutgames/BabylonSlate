@@ -26,7 +26,7 @@ class Carrier extends Material {
 let functions: string | undefined;
 
 /** Babylon owns fetching and interpolation. Only stage, boundary derivative,
- * and the analytic differential are adapted here, checked against 9.29 hooks. */
+ * and the analytic differential are adapted here, checked against 9.40 hooks. */
 export function latticeShaderFunctions(scene: Scene): string {
   if (functions) return functions;
   const carrier = new Carrier(scene);

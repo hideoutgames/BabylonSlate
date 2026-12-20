@@ -90,7 +90,7 @@ describe("LogicalGeometryTask", () => {
     const { frame, draw } = fixture({ clearsDepth: true, discardsDepth: true });
     expect(await frame()).toEqual([
       "bind",
-      // Normals and reflectivity at Babylon's zero; never the view depth, which Babylon 9.29 would clear to zero first.
+      // Normals and reflectivity at Babylon's zero; never the view depth, which Babylon 9.40 would clear to zero first.
       { clear: [0, 0, 0, 0], attachments: [0, 0x8ce1, 0x8ce2], flags: [true, false, false], bound: true },
       // The view depth at the camera's far plane and the depth in one clear.
       { clear: [250, 0, 0, 1], attachments: [0x8ce0, 0, 0], flags: [true, true, false], bound: true },

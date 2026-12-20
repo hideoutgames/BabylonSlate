@@ -65,7 +65,7 @@ export function scaleBasicEmitterPlan(plan: BasicEmitterPlan, scale: number): Ba
 type ScaledParticle = Particle & { hapticEffectScale?: number };
 
 /**
- * Babylon 9.29 CPU vertex layout (`ThinParticleSystem._appendParticleVertex`): position (3), colour (4) and angle (1),
+ * Babylon 9.40 CPU vertex layout (`ThinParticleSystem._appendParticleVertex`): position (3), colour (4) and angle (1),
  * then size X and Y, in every configuration; the optional attributes (sprite cell, direction for Stretched or
  * non-billboard, ramp data, corner offsets without instancing) all follow size. `babylon-internals-contract.test.ts`
  * checks it for each configuration a graph slot can have.

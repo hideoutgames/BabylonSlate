@@ -1035,7 +1035,7 @@ export class ShadowMapRefresh {
   }
 
   private readBuffers(geometry: Geometry, shared: GeometryState): void {
-    // Babylon 9.29 has no public index-mutability getter. updateIndices skips
+    // Babylon 9.40 has no public index-mutability getter. updateIndices skips
     // onGeometryUpdated for an existing dynamic buffer, including GPU-only
     // updates, so only the known immutable state is eligible for caching.
     shared.indices = Reflect.get(geometry, "_indexBufferIsUpdatable") !== false;

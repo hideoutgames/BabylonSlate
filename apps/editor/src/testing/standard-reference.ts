@@ -41,7 +41,7 @@ export class StandardFogPlugin extends MaterialPluginBase {
 }
 
 /**
- * The Standard shader's geometry-pass reflectivity write in Babylon 9.29 (`default.fragment`): the
+ * The Standard shader's geometry-pass reflectivity write in Babylon 9.40 (`default.fragment`): the
  * specular map or specular color, as the F0 that Real-Time Reflections read. Group 1 is that native body.
  */
 const STANDARD_REFLECTIVITY_WRITE =

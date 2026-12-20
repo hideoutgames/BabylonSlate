@@ -15,7 +15,7 @@ function basename(path: string): string {
 }
 
 /**
- * The selected image for an FBX texture path. Babylon 9.29's ASCII FBX parser
+ * The selected image for an FBX texture path. Babylon 9.40's ASCII FBX parser
  * reads `Textures\albedo.png` as `Texturesalbedo.png`, so a path that matches
  * no basename falls back to the longest selected name it ends with.
  */

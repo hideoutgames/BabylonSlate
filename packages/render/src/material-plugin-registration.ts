@@ -6,7 +6,7 @@ const registered = new Map<string, PluginMaterialFactory>();
 /**
  * Registers a global material plugin factory that survives the last Engine's disposal.
  *
- * Babylon 9.29 unregisters every global factory when the Engine count reaches zero:
+ * Babylon 9.40 unregisters every global factory when the Engine count reaches zero:
  * the homepage Engine unmounting before the project's exists, a project closing, a
  * lone conversion NullEngine. Factories run only as a Material is constructed, so
  * materials built for the next Engine would silently lack the plugin. That cleanup

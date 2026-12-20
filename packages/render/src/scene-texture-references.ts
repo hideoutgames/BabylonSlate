@@ -43,7 +43,7 @@ export function internalTexturesHeldByScene(scene: Scene): Set<InternalTexture> 
 }
 
 /**
- * Babylon 9.29 `FrameGraphTextureManager` storage: one entry per handle (aliases share a native texture) and the
+ * Babylon 9.40 `FrameGraphTextureManager` storage: one entry per handle (aliases share a native texture) and the
  * ping-pong pairs of history textures.
  */
 type GraphTextureStorage = {

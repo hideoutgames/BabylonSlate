@@ -63,7 +63,7 @@ export function createParticleReadinessTexture(scene: Scene): BaseTexture {
 
 /** GPU particle random data, per Engine: two `GPU_RANDOM_TEXELS` by 1 tables of four random floats a texel. */
 const randomTables = new WeakMap<AbstractEngine, { tables: [RawTexture, RawTexture]; size: number }>();
-/** Babylon 9.29 sizes each system's tables to the device's largest texture; one Engine-wide pair of this size serves all. */
+/** Babylon 9.40 sizes each system's tables to the device's largest texture; one Engine-wide pair of this size serves all. */
 const GPU_RANDOM_TEXELS = 8192;
 
 function engineRandomTables(engine: AbstractEngine): { tables: [RawTexture, RawTexture]; size: number } {
@@ -89,14 +89,14 @@ function engineRandomTables(engine: AbstractEngine): { tables: [RawTexture, RawT
   return created;
 }
 
-/** Babylon 9.29 GPU particle random tables (`gpuParticleSystem.pure.js` constructor, update uniform `randomTextureSize`). */
+/** Babylon 9.40 GPU particle random tables (`gpuParticleSystem.pure.js` constructor, update uniform `randomTextureSize`). */
 type GpuRandomInternals = {
   _randomTexture: BaseTexture | null;
   _randomTexture2: BaseTexture | null;
   _randomTextureSize: number;
 };
 
-/** Babylon 9.29 GPU internals behind the ring claim and in-place gradient edits. */
+/** Babylon 9.40 GPU internals behind the ring claim and in-place gradient edits. */
 type GpuInternals = {
   _currentActiveCount: number;
   _writePointer: number;
@@ -110,10 +110,10 @@ const GPU_INTERNAL_TYPES: Readonly<Record<keyof GpuInternals, string>> = {
   _refreshFactorGradient: "function",
 };
 
-/** Babylon 9.29's instanced wireframe index buffer, which its `dispose()` does not release. */
+/** Babylon 9.40's instanced wireframe index buffer, which its `dispose()` does not release. */
 type GpuLinesInternals = { _linesIndexBufferUseInstancing: DataBuffer | null };
 
-/** Babylon 9.29 ping-pong buffers the next draw reads; `_initialize` lays them out again when they are null. */
+/** Babylon 9.40 ping-pong buffers the next draw reads; `_initialize` lays them out again when they are null. */
 type GpuBufferInternals = { _sourceBuffer: unknown; _targetBuffer: unknown };
 
 /** Throws on any other layout, so a Babylon upgrade fails the slot instead of recycling live particles. */
@@ -179,7 +179,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
     }
   }
 
-  /** Babylon 9.29's animate clock, including prewarm. */
+  /** Babylon 9.40's animate clock, including prewarm. */
   override animate(preWarm = false): void {
     super.animate(preWarm);
     this.simulationDelta = this.updateSpeed *
@@ -188,7 +188,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
 
   /**
    * One simulation step per scene frame, however many views draw the system.
-   * Babylon 9.29 steps on every draw with a new render id or camera, and a
+   * Babylon 9.40 steps on every draw with a new render id or camera, and a
    * Render Target Capture draws in the scene view's frame: later draws in that
    * frame show the stepped buffers (the `paused` draw path).
    */
@@ -209,7 +209,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
   }
 
   /**
-   * Babylon 9.29 creates the instanced wireframe index buffer with the system (and again on a context restore) and
+   * Babylon 9.40 creates the instanced wireframe index buffer with the system (and again on a context restore) and
    * never releases it: without this every GPU system a Play built kept one index buffer for the Engine's life.
    */
   override dispose(disposeTexture = true): void {
@@ -223,7 +223,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
   }
 
   /**
-   * `reset()` zeroes the ring; claim it again. Babylon 9.29's reset also releases the particle buffers and the
+   * `reset()` zeroes the ring; claim it again. Babylon 9.40's reset also releases the particle buffers and the
    * platform's vertex arrays but keeps its source and target buffers, which the patched paused-draw guard reads as
    * laid out: a paused frame before the next running one (a compile hold, a paused Simulation, the editor world paused
    * under Play) would bind the released target's missing vertex arrays and throw ("reading 'position'"). Clearing them
@@ -238,7 +238,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
   }
 
   /**
-   * Rebake gradient textures after their keys were edited in place. Babylon 9.29 rebakes
+   * Rebake gradient textures after their keys were edited in place. Babylon 9.40 rebakes
    * an existing texture in place; unlike its public `forceRefreshGradients()`, which
    * resets on a structural change, this never resets, so live particles survive.
    */
@@ -478,7 +478,7 @@ export function boundParticlePreparation(
 }
 
 /**
- * Babylon 9.29 holds a CPU system unready (`_shadersLoaded`) until the dynamic import of the default particle sources
+ * Babylon 9.40 holds a CPU system unready (`_shadersLoaded`) until the dynamic import of the default particle sources
  * its constructor starts has settled: a later task, even when those modules were evaluated long ago. A view's readiness
  * probe asks every particle system, so each emitter made while the app runs (a Spawn Emitter's) held the image for the
  * frames until then. With the sources in the shader store, that import has nothing left to provide.

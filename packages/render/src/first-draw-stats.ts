@@ -86,7 +86,7 @@ type FirstDrawSession = {
   close(): void;
 };
 
-/** Babylon 9.29's draw sinks: every WebGL draw goes through one of them, with the Effect it drew as `_currentEffect`. */
+/** Babylon 9.40's draw sinks: every WebGL draw goes through one of them, with the Effect it drew as `_currentEffect`. */
 type Draw = (this: DrawEngine, fillMode: number, start: number, count: number, instancesCount?: number) => void;
 type DrawEngine = {
   _currentEffect: Effect | null;

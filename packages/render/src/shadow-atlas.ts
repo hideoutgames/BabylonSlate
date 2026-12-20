@@ -758,7 +758,7 @@ export class AtlasShadowGenerator extends ShadowGenerator implements AtlasShadow
   }
 
   /**
-   * Babylon 9.29 reads the owning light live everywhere except its transform cache. Receivers are not dirtied; the
+   * Babylon 9.40 reads the owning light live everywhere except its transform cache. Receivers are not dirtied; the
    * caller owns their transition.
    */
   moveTo(light: SpotLight | PointLight): void {
@@ -1138,7 +1138,7 @@ export function createAtlasCascadedShadowGenerator(
 }
 
 /**
- * Runs `build` with Babylon 9.29's `CascadedShadowGenerator.IsSupported`, which its constructor checks, asking
+ * Runs `build` with Babylon 9.40's `CascadedShadowGenerator.IsSupported`, which its constructor checks, asking
  * `light`'s Engine. Babylon asks the last-created Engine, which a model conversion's NullEngine (OBJ, FBX, STL) is
  * while it runs, and the rejected constructor throws, failing the sun's shadow until a settings change.
  */

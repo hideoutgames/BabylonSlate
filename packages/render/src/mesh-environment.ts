@@ -56,7 +56,7 @@ function noteBoundView(material: Material, view: BaseTexture | null, subMesh: Su
 }
 
 /**
- * Pinned 9.29 adapter: each wrapper resolves the mesh's cube and runs the original with it in the scene's backing
+ * Pinned 9.40 adapter: each wrapper resolves the mesh's cube and runs the original with it in the scene's backing
  * field, not its setter, which would mark every material dirty on each draw. Written out in both wrappers so a draw
  * allocates no closure.
  */

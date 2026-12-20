@@ -34,7 +34,7 @@ import { unfittedCameraPlanes } from "./ortho-depth-fit";
 import { type EffectiveShadowBias, type LocalShadowLight, type ShadowEntry as Entry } from "./shadow-entry";
 import { CASCADE_LOG_ANCHOR, CASCADE_UNIFORM_LAMBDA, cascadeSplit } from "./cascade-split";
 
-// Every Babylon 9.29 shadow filter returns fully lit at darkness 1.
+// Every Babylon 9.40 shadow filter returns fully lit at darkness 1.
 export const NEUTRAL_DARKNESS = 1;
 
 /** The list of a map layer that draws no caster; Babylon only reads a custom render list. */
@@ -82,7 +82,7 @@ export function fitLocalShadowDepth(light: Light, camera: Camera | null): void {
   const planes = camera ? unfittedCameraPlanes(camera) : null;
   const far = planes?.far || 10000;
   const ranged = Number.isFinite(light.range) && light.range > 0 && light.range < far;
-  // Babylon 9.29's camera defaults, the same values the unset fields resolve to.
+  // Babylon 9.40's camera defaults, the same values the unset fields resolve to.
   const maxZ = ranged ? light.range : camera ? far : undefined;
   const minZ = planes ? planes.near || 0 : undefined;
   const depth = light as { shadowMinZ: number | undefined; shadowMaxZ: number | undefined };
@@ -226,7 +226,7 @@ export function createShadowGenerator(
       -1,
       true,
     );
-  // Registered after Babylon 9.29's native observer: single-map view /
+  // Registered after Babylon 9.40's native observer: single-map view /
   // projection and the CSM layer are current, caster uniforms are not
   // bound yet. Never derive from the previous frame in applyShadowSettings.
   let preparedBias: EffectiveShadowBias | null = null;

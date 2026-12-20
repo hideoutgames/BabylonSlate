@@ -964,7 +964,7 @@ describe("bindResourceCacheToHandle", () => {
  * Image row (0 = top, as encoded) that NEAREST sampling at `v` reads from a
  * `rows`-row texture. The wrapper's texture matrix is applied as Babylon's
  * shaders do (`textureMatrix * vec4(uv, 1, 0)`). Upload behaviour is Babylon
- * 9.29's, which a NullEngine cannot run: an image or RGBA upload stores rows
+ * 9.40's, which a NullEngine cannot run: an image or RGBA upload stores rows
  * bottom-first when the InternalTexture's `invertY` is set, while a
  * block-compressed KTX2 upload never flips (it sets no `UNPACK_FLIP_Y_WEBGL`).
  */

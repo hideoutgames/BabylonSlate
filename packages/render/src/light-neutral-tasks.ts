@@ -2,7 +2,7 @@ import { FrameGraphGeometryRendererTask } from "@babylonjs/core/FrameGraph/Tasks
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 
 /*
- * Babylon 9.29 `_setLightsForShadow` writes `light.shadowEnabled` around every
+ * Babylon 9.40 `_setLightsForShadow` writes `light.shadowEnabled` around every
  * pass, readiness probe included, for every light that can cast a shadow (so
  * unshadowed lights too: their flag defaults to true). Each write that changes
  * the value walks every mesh and submesh to mark its material light defines

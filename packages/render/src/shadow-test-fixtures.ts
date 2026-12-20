@@ -2,7 +2,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { InternalTexture, InternalTextureSource } from "@babylonjs/core/Materials/Textures/internalTexture";
 
 /**
- * Babylon 9.29 NullEngine has no depth-array texture and ignores
+ * Babylon 9.40 NullEngine has no depth-array texture and ignores
  * `size.layers` for a render target's color attachment. Supply only those GPU
  * boundaries so the real CascadedShadowGenerator, its map and the native
  * per-layer render loop (which reads the array metadata) run headlessly.
@@ -34,7 +34,7 @@ export function enableHeadlessCascades(engine: AbstractEngine): void {
 }
 
 /**
- * Babylon 9.29 NullEngine creates a cube render target's texture without attaching it to the target, so a point
+ * Babylon 9.40 NullEngine creates a cube render target's texture without attaching it to the target, so a point
  * light's map never reports a texture. Attach it, so a point light can cast shadows headlessly.
  */
 export function enableHeadlessCubeTargets(engine: AbstractEngine): void {

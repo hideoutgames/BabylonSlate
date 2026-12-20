@@ -525,7 +525,7 @@ describe("particle-system-factory", () => {
     it("starts with every system Babylon makes, until a later task", () => {
       const { scene } = host();
       const system = new ParticleSystem("fresh", 16, scene);
-      // The 9.29 layout `adoptLoadedParticleShaders` reads.
+      // The 9.40 layout `adoptLoadedParticleShaders` reads.
       expect(waits(system)).toBe(true);
       system.dispose();
     });

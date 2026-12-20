@@ -316,7 +316,7 @@ async function spawnReveal() {
 
 /**
  * An actor spawns with a Material Play's load warmed (`warmSpawnables`, on a staged box it then disposed): no program
- * links, on the real context, and the box draws in its first frame. Babylon 9.29's `forceCompilation` compiles on a
+ * links, on the real context, and the box draws in its first frame. Babylon 9.40's `forceCompilation` compiles on a
  * temporary submesh it never disposes, whose reference keeps the Effect in the Engine's cache after the staged mesh
  * is gone.
  */

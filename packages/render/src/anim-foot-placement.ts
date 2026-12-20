@@ -244,7 +244,7 @@ function gatherGround(scene: Scene, actorRoot: unknown, min: Vector3, max: Vecto
 const instanceMatrix = new Matrix();
 const instanceWorld = new Matrix();
 const instanceInverse = new Matrix();
-/** What a thin-instanced mesh's pick reads beyond its public API (Babylon 9.29 internals, as `Scene.pickWithRay` reads them). */
+/** What a thin-instanced mesh's pick reads beyond its public API (Babylon 9.40 internals, as `Scene.pickWithRay` reads them). */
 type ThinInstanceData = { _thinInstanceDataStorage: { matrixData: Float32Array | null } };
 
 /**

@@ -45,7 +45,7 @@ export function registerCacheableShadowMaterial(material: NodeMaterial): void {
   });
 }
 
-// Installed Babylon 9.29's native plugins, Haptic's mip bias, foliage fade and Standard fog change
+// Installed Babylon 9.40's native plugins, Haptic's mip bias, foliage fade and Standard fog change
 // surface shading, not vertices. Alpha coverage is rejected separately below.
 // Exact constructors reject derived/custom plugins even when they use a native name.
 const nativePlugins = new Set<unknown>([
@@ -168,7 +168,7 @@ const fullyVisible = [false, true].map((hasVertexAlpha) => ({
 /**
  * The Material's part of `canCacheShadowMaterial` for a mesh that passes `canCacheShadowMesh` (so fully visible), given
  * only whether it has vertex alpha: the same for every such mesh. The stock vertex stage is asked first: only Babylon
- * 9.29's exact PBR, Standard and Node Materials pass it, and their `needAlphaBlendingForMesh` and
+ * 9.40's exact PBR, Standard and Node Materials pass it, and their `needAlphaBlendingForMesh` and
  * `needAlphaTestingForMesh` (Material's own) read nothing else of the mesh. A registered static cutout
  * (`registerStaticShadowCutout`) passes instead through `canCacheCutoutShadowFor`; its inputs are what
  * `writeCutoutShadowState` reads.

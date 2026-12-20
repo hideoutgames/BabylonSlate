@@ -16,7 +16,7 @@ import { isAutoLodSelector } from "./model-lod";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 
 /**
- * Lean preparation of a world object pass: Babylon 9.29's `ObjectRenderer._prepareRenderingManager` with the answers
+ * Lean preparation of a world object pass: Babylon 9.40's `ObjectRenderer._prepareRenderingManager` with the answers
  * that almost never change kept per mesh between frames, each with a complete invalidation, and everything with a
  * reader still done every frame as Babylon does it.
  *
@@ -569,7 +569,7 @@ function dispatchKept(renderer: RendererInternals, entry: Entry, owner: MeshInte
   }
 }
 
-/** Babylon 9.29's loop body for one mesh (`_prepareRenderingManager`), after its readiness. */
+/** Babylon 9.40's loop body for one mesh (`_prepareRenderingManager`), after its readiness. */
 function prepareMeshLive(renderer: RendererInternals, mesh: MeshInternals, renderId: number, camera: Nullable<Camera>,
   cameraForLOD: Camera, checkLayerMask: boolean, boxes: BoxRenderer | undefined): void {
   const scene = renderer._scene as SceneInternals;

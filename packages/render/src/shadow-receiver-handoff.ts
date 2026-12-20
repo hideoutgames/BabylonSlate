@@ -5,7 +5,7 @@ import type { MaterialDefines } from "@babylonjs/core/Materials/materialDefines"
 import type { Scene } from "@babylonjs/core/scene";
 import { notifySceneReceiversChanged } from "./scene-readiness-signal";
 
-/** Every per-light input of Babylon 9.29 PrepareDefinesForLight except the generator. */
+/** Every per-light input of Babylon 9.40 PrepareDefinesForLight except the generator. */
 function receiverSignature(light: Light): string {
   const defines: Record<string, unknown> = {};
   // Light subclasses that add a define key rebuild the define set (area-rect-light).

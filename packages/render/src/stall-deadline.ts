@@ -61,7 +61,7 @@ export const SCENE_CAPTURE_RETRY_CEILING_MS = SCENE_PREPARATION_CEILING_MS;
  * returns, and a cold two-core runner held the thread for 13 to 15 s. Shorter
  * links count as polling here; `DriverCompileWatch` renews the bounds for them
  * instead. A parallel-compile driver returns from the probe before the link
- * completes (iPad WebKit WebGL2, Babylon 9.29: twelve new lit effects came back
+ * completes (iPad WebKit WebGL2, Babylon 9.40: twelve new lit effects came back
  * from `createEffect` in 5 ms and were ready 281 ms later), but a draw's first
  * use of a program can still hold the thread there (about 100 ms a program in
  * raw WebGL on an iPad, which no readiness probe sees), so a frame that draws

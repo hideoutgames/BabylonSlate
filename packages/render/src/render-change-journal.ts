@@ -57,7 +57,7 @@ const MAX_ENTRIES = 1 << 16;
 const TRIM_ENTRIES = 1024;
 
 type JournalScene = Scene & { _hapticRenderChanges?: Journal };
-/** What the hooks read of a node or geometry beyond its public API (Babylon 9.29 internals). */
+/** What the hooks read of a node or geometry beyond its public API (Babylon 9.40 internals). */
 type Internals = {
   _scene?: JournalScene;
   _children?: Node[] | null;
@@ -423,7 +423,7 @@ type Accessor = { get?: () => unknown; set?: (value: unknown) => void };
 
 function accessor(prototype: object, name: string): Accessor & PropertyDescriptor {
   const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
-  if (!descriptor?.set) throw new Error(`Babylon 9.29 ${name} accessor not found`);
+  if (!descriptor?.set) throw new Error(`Babylon 9.40 ${name} accessor not found`);
   return descriptor;
 }
 
@@ -439,7 +439,7 @@ function install(): void {
 }
 
 /**
- * Pinned 9.29 adapter, installed once on the first reader: wraps the prototype methods and accessors where Babylon
+ * Pinned 9.40 adapter, installed once on the first reader: wraps the prototype methods and accessors where Babylon
  * writes what a visual draws, so each write notes its node in its Scene's journal. Prototype wrappers rather than a
  * hunk of the Babylon patch: they need no rebuild of the patched package, they stay out of every Scene without a
  * reader, and the pin review checks them in one place. Each wrapper calls the original first and notes only an actual
@@ -554,7 +554,7 @@ function hook(): void {
   // The only writer of a node's ready flag after construction; an instance reads its source's.
   const readyPrototype = Node.prototype as unknown as { _setReady: (this: Node, state: boolean) => void };
   const setReady = readyPrototype._setReady;
-  if (typeof setReady !== "function") throw new Error("Babylon 9.29 Node._setReady not found");
+  if (typeof setReady !== "function") throw new Error("Babylon 9.40 Node._setReady not found");
   readyPrototype._setReady = function (this: Node, state: boolean) {
     const storage = internals(this)._nodeDataStorage, was = storage._isReady;
     setReady.call(this, state);
@@ -566,7 +566,7 @@ function hook(): void {
   // An instance taking a source (its construction, an instance pool's re-key) reads that source's ready flag and visibility.
   const instancePrototype = Mesh.prototype as unknown as { addInstance: (this: Mesh, instance: InstancedMesh) => unknown };
   const addInstance = instancePrototype.addInstance;
-  if (typeof addInstance !== "function") throw new Error("Babylon 9.29 Mesh.addInstance not found");
+  if (typeof addInstance !== "function") throw new Error("Babylon 9.40 Mesh.addInstance not found");
   instancePrototype.addInstance = function (this: Mesh, instance: InstancedMesh) {
     const result = addInstance.call(this, instance);
     journalOf(instance)?.note(instance, RenderChange.Ready);
@@ -588,7 +588,7 @@ function hook(): void {
   const boundsPrototype = AbstractMesh.prototype as unknown as BoundsMethods;
   for (const name of ["setBoundingInfo", "buildBoundingInfo"] as const) {
     const original = boundsPrototype[name];
-    if (typeof original !== "function") throw new Error(`Babylon 9.29 AbstractMesh.${name} not found`);
+    if (typeof original !== "function") throw new Error(`Babylon 9.40 AbstractMesh.${name} not found`);
     boundsPrototype[name] = function (this: AbstractMesh, ...args: unknown[]) {
       const result = original.apply(this, args);
       journalOf(this)?.note(this, RenderChange.Bounds);
@@ -599,7 +599,7 @@ function hook(): void {
   // `centerOn`, `encapsulate`) and `scale` all end in these.
   for (const prototype of [BoundingBox.prototype, BoundingSphere.prototype] as unknown as Array<{ _update: (this: object, world: unknown) => void }>) {
     const update = prototype._update;
-    if (typeof update !== "function") throw new Error("Babylon 9.29 bounding _update not found");
+    if (typeof update !== "function") throw new Error("Babylon 9.40 bounding _update not found");
     prototype._update = function (this: object, world: unknown) {
       update.call(this, world);
       if (boundsReaders > 0) noteBoundsWrite(this);
@@ -633,12 +633,12 @@ function hook(): void {
     if (journal) noteMesh(journal, mesh!, RenderChange.Geometry);
   };
 
-  // Where Babylon 9.29 replaces a geometry's vertex buffers or index buffer, or their updatability: `removeVerticesData`
+  // Where Babylon 9.40 replaces a geometry's vertex buffers or index buffer, or their updatability: `removeVerticesData`
   // notifies nothing, so `onGeometryUpdated` alone cannot tell.
   const layoutPrototype = Geometry.prototype as unknown as Record<string, (this: Geometry, ...args: unknown[]) => unknown>;
   for (const name of ["setVerticesBuffer", "removeVerticesData", "setIndices", "setIndexBuffer"]) {
     const original = layoutPrototype[name];
-    if (typeof original !== "function") throw new Error(`Babylon 9.29 Geometry.${name} not found`);
+    if (typeof original !== "function") throw new Error(`Babylon 9.40 Geometry.${name} not found`);
     layoutPrototype[name] = function (this: Geometry, ...args: unknown[]) {
       const layout = this as unknown as LayoutGeometry;
       layout._hapticBufferLayout = (layout._hapticBufferLayout ?? 0) + 1;

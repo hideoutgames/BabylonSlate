@@ -57,7 +57,7 @@ export type PresentedFrameOptions = {
 /** Submits a single owner's synchronous draw and reports its GPU completion and the WebGL errors it raised. */
 export function submitPresentedFrame(engine: AbstractEngine, draw: () => void, options: PresentedFrameOptions = {}): PresentedFrame {
   const controller = new AbortController();
-  // Pinned Babylon 9.29 owning-context boundary. NullEngine has no context.
+  // Pinned Babylon 9.40 owning-context boundary. NullEngine has no context.
   const native = engine as AbstractEngine & { _gl?: WebGL2RenderingContext };
   const gl = native._gl;
   // Asked of the Engine, so `gl` keeps its optional type: a WebGL1 context lacks the sync calls the checks below ask for.

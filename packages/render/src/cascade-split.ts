@@ -48,7 +48,7 @@ interface CascadeSplit {
 }
 
 /**
- * The split Babylon 9.29's `_splitFrustum` draws for `input`, with the log split anchored at `input.anchor` where it
+ * The split Babylon 9.40's `_splitFrustum` draws for `input`, with the log split anchored at `input.anchor` where it
  * applies. Ends mirror Babylon's own computation, so they equal its `_viewSpaceFrustumsZ` for the same camera.
  */
 export function cascadeSplit(input: CascadeSplitInput): CascadeSplit {

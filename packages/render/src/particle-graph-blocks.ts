@@ -93,7 +93,7 @@ import { BUILTIN_PARTICLE_NOISE, type ParticleNoiseSource } from "./particle-noi
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 
 /**
- * Babylon 9.29 never initializes `NodeParticleBlock._buildId`: `createSystem` computes
+ * Babylon 9.40 never initializes `NodeParticleBlock._buildId`: `createSystem` computes
  * `undefined++` (NaN), so `build()` never recognizes an already built block and a value
  * node reached by N consumers runs `_build` N times. Seeding a finite id before
  * `createSystem` makes every block build once per system (.agents/reference/architecture/particles.md).
@@ -105,7 +105,7 @@ export class HapticSystemBlock extends SystemBlock {
 }
 
 /**
- * Babylon 9.29's Local Variable never drops its per-frame entries in Loop scope, and a second
+ * Babylon 9.40's Local Variable never drops its per-frame entries in Loop scope, and a second
  * Particle-scope variable replaces the first one's reset hook, so entries pile up. This one keeps,
  * per particle, a value tagged with the particle's id (a reset gives the particle a new id), and
  * in Loop scope only the current frame's value. Read outside a particle, Particle scope acts as Loop.
@@ -324,7 +324,7 @@ function babylonValue(type: ParticleNumericType, value: readonly number[]): numb
 }
 
 /**
- * Writes a parameter value onto its input block. Babylon 9.29 builds an input block's output as
+ * Writes a parameter value onto its input block. Babylon 9.40 builds an input block's output as
  * `() => this.value`, so the running system reads the new value on its next evaluation.
  */
 export function setParticleInputBlockValue(block: ParticleInputBlock, type: ParticleNumericType, value: readonly number[]): void {

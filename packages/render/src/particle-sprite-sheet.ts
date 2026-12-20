@@ -10,7 +10,7 @@ import type { ParticleSpriteSheetSettings } from "@haptic/particle-graph";
 
 type QueueItem = { process: (particle: Particle, system: ParticleSystem) => void; previousItem: QueueItem | null; nextItem: QueueItem | null };
 type SheetParticle = Particle & { _properties: Record<string, unknown> };
-/** The system as these blocks use it: Babylon 9.29's sheet flag, creation step and update queue. */
+/** The system as these blocks use it: Babylon 9.40's sheet flag, creation step and update queue. */
 type SheetSystem = Pick<ParticleSystem, "spriteCellWidth" | "spriteCellHeight" | "startSpriteCellID" | "endSpriteCellID"
   | "spriteCellLoop" | "spriteRandomStartCell" | "spriteCellChangeSpeed"> & {
   _isAnimationSheetEnabled: boolean;

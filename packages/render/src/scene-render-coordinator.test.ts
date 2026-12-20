@@ -397,7 +397,7 @@ it("keeps the parent drawing after cancel while native import and detached textu
   // abortable promise. Texture GPU work can outlive that pending-data record.
   const nativeImport = {};
   scene.addPendingData(nativeImport);
-  // Babylon 9.29 cube image loads register a bare GUID string per face.
+  // Babylon 9.40 cube image loads register a bare GUID string per face.
   const cubeImage = "cube-image-token";
   scene.addPendingData(cubeImage);
   const texture = RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, scene);
