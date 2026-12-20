@@ -7,7 +7,7 @@ description: "Babylon.js engine work in Haptic: packages/render and engine code 
 
 ## Version
 
-`@babylonjs/core`, `@babylonjs/loaders` and `@babylonjs/serializers` are **9.29.0**; `@babylonjs/havok` is 1.3.14. Core is pinned with one pnpm patch (`pnpm-workspace.yaml`, `patches/@babylonjs__core@9.29.0.patch`). There is no `@babylonjs/gui`, `@babylonjs/inspector` or `@babylonjs/materials`. Online docs and examples may describe another version: check the typings in `node_modules/@babylonjs/core` before using an API.
+`@babylonjs/core`, `@babylonjs/loaders` and `@babylonjs/serializers` are **9.40.0**; `@babylonjs/havok` is 1.3.14. Core is pinned with one pnpm patch (`pnpm-workspace.yaml`, `patches/@babylonjs__core@9.40.0.patch`). There is no `@babylonjs/gui`, `@babylonjs/inspector` or `@babylonjs/materials`. Online docs and examples may describe another version: check the typings in `node_modules/@babylonjs/core` before using an API.
 
 ## Read first
 
