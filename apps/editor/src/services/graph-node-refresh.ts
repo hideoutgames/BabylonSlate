@@ -34,6 +34,11 @@ import {
   enumTypedNodeTitle,
   STRUCT_TYPED_NODE_IDS,
   structTypedNodeTitle,
+  STRUCT_FIELD_NODE_IDS,
+  ENGINE_ENUMS,
+  structFieldNodeArrayPinId,
+  structFieldNodePickedField,
+  pinTypeEquals,
 } from "@haptic/scripting";
 import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
 import {
@@ -164,6 +169,8 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === TIMELINE_CREATE_CLIP_NODE_ID ||
     isTimelineProxyPickerNode(typeId) ||
     STRUCT_TYPED_NODE_IDS.has(typeId) ||
+    // Find Array Item By Field's Value follows the picked field of the Structure its Array holds.
+    STRUCT_FIELD_NODE_IDS.has(typeId) ||
     ENUM_TYPED_NODE_IDS.has(typeId) ||
     typeId === "string.format" ||
     typeId === "flow.sequence" ||
@@ -244,6 +251,77 @@ function connectedEnumGuid(
     if (guid) return guid;
   }
   return undefined;
+}
+
+/** How far `wiredStructGuid` follows wildcard nodes (Slice Array, Select) back to a typed Array. */
+const MAX_WIRED_STRUCT_DEPTH = 8;
+
+/**
+ * The Structure held by the Array wired into `pinId`, through Reroute knots: the source pin's own type, else, for a
+ * source whose output is a wildcard (Slice Array, Select), the Array wired into its input of the same wildcard type.
+ */
+function wiredStructGuid(
+  graph: SerializedGraph,
+  nodeId: string,
+  pinId: string,
+  nodeRegistry: NodeRegistry,
+  depth = 0,
+): string | undefined {
+  const edge = wiredSource(graph, nodeId, pinId);
+  if (!edge) return undefined;
+  const source = graph.nodes.find((node) => node.id === edge.nodeId);
+  if (!source) return undefined;
+  const rawData = { ...(source.data as Record<string, unknown>) };
+  const typeId = catalogTypeId({ type: source.type, data: rawData });
+  const properties = { ...rawData };
+  delete properties.__pins;
+  delete properties.__nodeType;
+  delete properties.title;
+  const pins = nodeRegistry.get(typeId)?.pins(properties) ?? [];
+  const sourcePin = pins.find((pin) => pin.id === edge.pinId || pin.name === edge.pinId);
+  const type = sourcePin?.type;
+  if (type?.kind === "array" && type.element.kind === "structRef") return type.element.guid.trim() || undefined;
+  if (!type || depth >= MAX_WIRED_STRUCT_DEPTH) return undefined;
+  const wildcard = type.kind === "resolvingWildcard" || (type.kind === "array" && type.element.kind === "resolvingWildcard");
+  if (!wildcard) return undefined;
+  for (const pin of pins) {
+    if (pin.direction !== "in" || pin.kind !== "data" || !pinTypeEquals(pin.type, type)) continue;
+    const guid = wiredStructGuid(graph, source.id, pin.id, nodeRegistry, depth + 1);
+    if (guid) return guid;
+  }
+  return undefined;
+}
+
+/**
+ * Sort Array By Field and Find Array Item By Field follow the Structure the Array wired into them holds: its guid,
+ * its current fields (the picked field's name and type come from them, by id) and, for an Enum field, the Enum's
+ * member names in order. With no Structure wired in they keep only the picked field's id.
+ */
+export function applyStructFieldNodeSchema(
+  typeId: string,
+  properties: Record<string, unknown>,
+  graph: SerializedGraph,
+  nodeId: string,
+  nodeRegistry: NodeRegistry,
+  options?: Pick<HydrateGraphOptions, "structs" | "enums">,
+): void {
+  if (!STRUCT_FIELD_NODE_IDS.has(typeId)) return;
+  const guid = wiredStructGuid(graph, nodeId, structFieldNodeArrayPinId(typeId), nodeRegistry);
+  const schema = guid ? options?.structs?.[guid] : undefined;
+  delete properties.enumMembers;
+  if (!guid) {
+    delete properties.structGuid;
+    delete properties.fields;
+    return;
+  }
+  properties.structGuid = guid;
+  // A Structure this editor does not know keeps the fields it was last seen with.
+  if (schema) properties.fields = schema.fields;
+  const field = structFieldNodePickedField(properties);
+  if (field?.typeId === "enum" && field.typeClassId && !field.container) {
+    const members = (options?.enums?.[field.typeClassId] ?? ENGINE_ENUMS.find((entry) => entry.id === field.typeClassId))?.members;
+    if (members) properties.enumMembers = members.map((member) => member.name);
+  }
 }
 
 function pinClassId(type: unknown): string | undefined {
@@ -586,6 +664,7 @@ export function applyStructEnumSchema(
       properties.title = structTypedNodeTitle(typeId, `${schema.name}${options?.dataDefinitions?.[guid] ? " Data" : ""}`);
     }
   }
+  applyStructFieldNodeSchema(typeId, properties, graph, nodeId, nodeRegistry, options);
   if (isEnumCatalogType(typeId)) {
     const wiredGuid = connectedEnumGuid(graph, nodeId, nodeRegistry);
     if (wiredGuid) properties.enumGuid = wiredGuid;
