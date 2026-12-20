@@ -387,13 +387,15 @@ describe("countMemberReferences for an Enum member across the project", () => {
         keys: [{ id: "k1", Time: 0, Value: "m-blue" }, { id: "k2", Time: 1, Value: "m-red" }] }] }],
       eventTracks: [{ id: "e", name: "On Turn", inputs: [{ name: "To", typeId: "enum", typeClassId: "team" }], keys: [{ id: "ek", time: 0, values: { To: "m-blue" } }] }] }],
     }),
+    // A Prefab's Class component value.
+    doc("Crate", { components: [{ id: "c0", classId: "Hero", name: "Guard", properties: {}, variables: { "v-side": "m-blue" } }] }),
     // A Data asset's entry.
     doc("Units", { entries: [{ id: "row", values: { s: "m-blue" }, schema: [{ id: "s", name: "Side", typeId: "enum", typeClassId: "team" }] }] }),
   ];
 
-  it("counts every stored value that uses it: graphs, Class Defaults, Scenes with their Timeline and Switcher values, and Data", () => {
+  it("counts every stored value that uses it: graphs, Class Defaults, Scenes with their Timeline and Switcher values, Prefabs and Data", () => {
     expect(countMemberReferences([target], documents, options).byAsset.map((entry) => [entry.assetName, entry.count])).toEqual([
-      ["Arena", 4], ["Judge", 1], ["Scout", 1], ["Units", 1],
+      ["Arena", 4], ["Crate", 1], ["Judge", 1], ["Scout", 1], ["Units", 1],
     ]);
   });
 
