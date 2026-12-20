@@ -10,8 +10,12 @@
 import { normalizeTimelineClipAsset, normalizeTimelineClips, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { Diagnostic } from "@haptic/scripting";
 import { classVariableValueDiagnostics, type ClassVariableValueContext } from "./class-variable-value-diagnostics";
-import type { RuntimeValueContext } from "./runtime-document-values";
-import type { ProjectTimelineClip } from "./timeline-asset-index";
+import type { IndexedAsset } from "@haptic/assets";
+import { classParentLookup } from "./class-asset-lookup";
+import { collectClassGraphsForPalette } from "./logic-graph-document";
+import { runtimeValueContextKey, type RuntimeValueContext } from "./runtime-document-values";
+import { projectTimelineClips, type ProjectTimelineClip } from "./timeline-asset-index";
+import { classIdForGraphPath } from "../services/script-compiler";
 import { timelineClipAssetDiagnostics, timelineClipBindingDiagnostics, timelineClipDiagnostics, timelineTrackDiagnostics } from "./timeline-clip-diagnostics";
 import { timelineProxyScene } from "./timeline-proxy-scene";
 import { storedTypeValueDiagnostics, TYPE_VALUE_DIAGNOSTIC_TYPES } from "./type-value-diagnostics";
@@ -30,6 +34,45 @@ export type ContentDiagnosticContext = {
   /** Whether a Class exists (a proxy's). */
   classExists: (classId: string) => boolean;
 };
+
+/**
+ * The context Play and Export check with: the project's Class graphs (closed Classes by their headers, open ones as
+ * their tabs hold them), its Timeline Clips and asset names, and `values`, the translation context the build reads
+ * Enums, Structures and Class variables by, whose Enums and Structures also name and check every Class variable value.
+ */
+export function projectContentDiagnosticContext(input: {
+  assets: ReadonlyArray<IndexedAsset>;
+  openDocuments: ReadonlyArray<{ ref: { kind: string; path: string }; content: unknown }>;
+  values: RuntimeValueContext;
+}): ContentDiagnosticContext {
+  const parentOf = classParentLookup(input.assets);
+  const headers = new Map(input.assets.map((asset) => [asset.header.guid, asset.header]));
+  return {
+    classes: {
+      graphs: collectClassGraphsForPalette({ assets: input.assets, openDocuments: input.openDocuments as Parameters<typeof collectClassGraphsForPalette>[0]["openDocuments"], classIdForPath: classIdForGraphPath }),
+      parentOf,
+      schemas: input.values.schemas,
+    },
+    values: input.values,
+    timelineClips: projectTimelineClips(input.assets, input.openDocuments),
+    assetName: (guid) => headers.get(guid)?.name,
+    timelineAssetName: (guid) => headers.get(guid)?.type === "Timeline" ? headers.get(guid)?.name : undefined,
+    classExists: (classId) => parentOf(classId) !== null,
+  };
+}
+
+/** A fingerprint of what the checks read beyond each document, for caches of their rows. */
+export function contentDiagnosticContextKey(context: ContentDiagnosticContext, timelineAssets: ReadonlyArray<readonly [string, string]>): string {
+  return JSON.stringify([
+    runtimeValueContextKey(context.values),
+    Object.entries(context.classes.graphs).sort(([a], [b]) => a.localeCompare(b)).map(([id, graph]) => [id, context.classes.parentOf(id) ?? null,
+      (graph.members ?? []).filter((member) => member.kind === "variable" && !member.functionId)
+        .map((member) => [member.id, member.name, member.typeId, member.typeClassId ?? null, member.container ?? null, member.keyTypeId ?? null, member.keyTypeClassId ?? null]),
+      (graph.components ?? []).map((component) => [component.id, component.classId, component.name ?? null])]),
+    context.timelineClips.map((entry) => [entry.documentPath, entry.clip.timelineAsset ?? null, entry.clip.name]),
+    timelineAssets,
+  ]);
+}
 
 /** A document as the checks name and anchor it: its asset type, path, display name and document id. */
 export type ContentDiagnosticDocument = { type: string; path: string; name: string; graphId: string; payload: unknown };

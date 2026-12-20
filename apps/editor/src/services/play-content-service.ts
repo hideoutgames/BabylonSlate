@@ -1,7 +1,7 @@
 import { assetLocations } from "../lib/asset-locations";
 import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
-import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
-import { runtimeValueContextKey, type RuntimeValueContext } from "../lib/runtime-document-values";
+import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, projectContentDiagnosticContext } from "../lib/content-diagnostics";
+import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
   CODE_ASSET_TYPE,
@@ -1343,30 +1343,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type));
     if (!registry || checked.length === 0) return [];
     const assets = registry.list();
-    const openDocuments = [...documentService.getState().openDocuments.values()];
-    const parentOf = registryClassParentLookup(registry);
-    const classGraphs = collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath });
-    const timelineClips = projectTimelineClips(assets, openDocuments);
-    const names = new Map(assets.map((asset) => [asset.header.guid, asset.header]));
-    const context: ContentDiagnosticContext = {
-      // Play's Enums and Structures, as the translation reads them, name and check every value.
-      classes: { graphs: classGraphs, parentOf, schemas: values.schemas },
-      values,
-      timelineClips,
-      assetName: (guid) => names.get(guid)?.name,
-      timelineAssetName: (guid) => names.get(guid)?.type === "Timeline" ? names.get(guid)?.name : undefined,
-      classExists: (classId) => parentOf(classId) !== null,
-    };
-    // What the checks read beyond each document: Enums and Structures, Class variables and components, clip names.
-    const key = fnv1a64(JSON.stringify([
-      runtimeValueContextKey(values),
-      Object.entries(classGraphs).sort(([a], [b]) => a.localeCompare(b)).map(([id, graph]) => [id, parentOf(id) ?? null,
-        (graph.members ?? []).filter((member) => member.kind === "variable" && !member.functionId)
-          .map((member) => [member.id, member.name, member.typeId, member.typeClassId ?? null, member.container ?? null, member.keyTypeId ?? null, member.keyTypeClassId ?? null]),
-        (graph.components ?? []).map((component) => [component.id, component.classId, component.name ?? null])]),
-      timelineClips.map((entry) => [entry.documentPath, entry.clip.timelineAsset ?? null, entry.clip.name]),
-      assets.filter((asset) => asset.header.type === "Timeline").map((asset) => [asset.header.guid, asset.header.name]),
-    ]));
+    const context = projectContentDiagnosticContext({ assets, openDocuments: [...documentService.getState().openDocuments.values()], values });
+    const key = fnv1a64(contentDiagnosticContextKey(context, assets.flatMap((asset) => asset.header.type === "Timeline" ? [[asset.header.guid, asset.header.name] as const] : [])));
     return checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
       if (cached && cached.key === `${key}\0${document.path}\0${document.name}`) return [...cached.diagnostics];
