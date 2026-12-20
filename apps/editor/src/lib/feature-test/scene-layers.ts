@@ -1140,7 +1140,7 @@ function addButtonStates(refs: LayerRefs, add: AddActor): void {
   const row = "ft-ui-button-states";
   add(layerActor(row, "Button States Row", [
     ui(`${row}-box`, "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 12 }),
-  ], { position: [-480, -90], folderId }));
+  ], { position: [-480, -135], folderId }));
   const materials = Object.fromEntries(OVERLAY_BUTTON_STATES.map((state) => [OVERLAY_BUTTON_MATERIAL_KEYS[state], refs.buttonStates[state]]));
   const button = (id: string, name: string, label: string, enabled: boolean) => {
     add({ ...layerActor(id, name, [ui(`${id}-button`, "2DButtonComponent", { ...materials, enabled })], { parentId: row }),
@@ -1494,7 +1494,7 @@ function badgeLayer(refs: LayerRefs): SerializedSceneLayer {
  * Physics-enabled layer: its own 2D world with the layer's gravity. A static
  * pit (floor and two walls) catches dynamic icon boxes dropped at the bottom
  * center of the screen; nothing here collides with the 3D world. A counter
- * under the pit queries this layer's world (not the main Scene's) for them.
+ * above the pit queries this layer's world (not the main Scene's) for them.
  */
 function overlayPhysicsLayer(refs: LayerRefs): SerializedSceneLayer {
   const layer: SerializedSceneLayer = { ...createDefaultSceneLayer(), name: NAMES.overlayPhysics };
@@ -1527,7 +1527,7 @@ function overlayPhysicsLayer(refs: LayerRefs): SerializedSceneLayer {
       rotationDeg: (index * 23) % 45,
     }));
   }
-  add(classInstance(refs.classes.pitCounter, "ft-ui-physics-pit-counter", "Pit Counter", { position: [0, -610] }));
+  add(classInstance(refs.classes.pitCounter, "ft-ui-physics-pit-counter", "Pit Counter", { position: [0, -400] }));
   add(classInstance(refs.classes.cameraRig, "ft-ui-physics-camera-rig", "Camera Rig"));
   return layer;
 }
