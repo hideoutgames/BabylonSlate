@@ -1,6 +1,5 @@
 import { assetLocations } from "../lib/asset-locations";
 import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
-import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, projectContentDiagnosticContext } from "../lib/content-diagnostics";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
@@ -1336,9 +1335,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * Play's content checks (`PlayAssetSourceHost.checkContent`): every Scene, Scene Layer, Timeline Clip asset and raw
    * document of a Play closure, as the open document's Compiler Results checks it (`contentDiagnostics`). Each
    * document's rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
-   * under the same Enums, Structures, Classes and Timeline Clips checks none of them again.
+   * under the same Enums, Structures, Classes and Timeline Clips checks none of them again. The checks load with the first
+   * Play, out of the Homepage's preload.
    */
-  const checkPlayContent = (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Diagnostic[] => {
+  const checkPlayContent = async (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Promise<Diagnostic[]> => {
+    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
     const registry = projectService.registry;
     const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type));
     if (!registry || checked.length === 0) return [];

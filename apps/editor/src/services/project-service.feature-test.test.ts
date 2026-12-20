@@ -702,7 +702,7 @@ describe("FeatureTest starter", () => {
       payload: (await registry.readAssetDocument(asset.header.guid)).payload as Record<string, unknown>,
     })));
     expect(contentDocuments.length).toBeGreaterThan(0);
-    expect(playContent.checkPlayContent(contentDocuments, registryRuntimeValueContext(registry.list())).map((entry) => `${entry.assetGuid}: ${entry.code} ${entry.message}`)).toEqual([]);
+    expect((await playContent.checkPlayContent(contentDocuments, registryRuntimeValueContext(registry.list()))).map((entry) => `${entry.assetGuid}: ${entry.code} ${entry.message}`)).toEqual([]);
     // Play loads each generated module the same way; a codegen collision only surfaces here.
     const loadErrors: string[] = [];
     for (const bundle of bundles) {

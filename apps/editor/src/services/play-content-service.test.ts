@@ -244,9 +244,9 @@ describe("createPlayContentService", () => {
     ]);
   });
 
-  it("checks a Play closure's Scenes and Timeline Clip assets as Compiler Results does: values, Timeline keys and tracks", () => {
+  it("checks a Play closure's Scenes and Timeline Clip assets as Compiler Results does: values, Timeline keys and tracks", async () => {
     const { playContent } = createPlayContent(CONTENT_ASSETS);
-    const rows = playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues()).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.actorId ?? null, entry.message]);
+    const rows = (await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues())).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.actorId ?? null, entry.message]);
     const gone = " no longer has the member this value was for, so the game uses its first member, Red. Choose another member.";
     expect(rows).toEqual([
       ["error", "timeline.event_name_collision", "Arena.hasset", null, 'Intro: "On Finished" is the name of a built-in Timeline Clip event.'],
@@ -261,14 +261,14 @@ describe("createPlayContentService", () => {
     ]);
   });
 
-  it("checks a Play closure's document again only when it or what its checks read changes", () => {
+  it("checks a Play closure's document again only when it or what its checks read changes", async () => {
     const { playContent } = createPlayContent(CONTENT_ASSETS);
-    const first = playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues());
+    const first = await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues());
     // The same payloads under the same catalogs: the rows are reused.
-    expect(playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues())).toEqual(first);
+    expect(await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues())).toEqual(first);
     // The Enum gains the member back: nothing dangles any more.
     const restored = contentValues({ kind: "enum", members: [...TEAM.members, { id: "m-gone", name: "Blue", value: 1 }] });
-    expect(playContent.checkPlayContent(CONTENT_DOCUMENTS, restored).filter((entry) => entry.code === "enum.missing_member")).toEqual([]);
+    expect((await playContent.checkPlayContent(CONTENT_DOCUMENTS, restored)).filter((entry) => entry.code === "enum.missing_member")).toEqual([]);
   });
 
   it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {

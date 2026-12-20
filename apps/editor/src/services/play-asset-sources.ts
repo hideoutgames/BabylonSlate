@@ -183,7 +183,7 @@ export interface PlayAssetSourceHost {
    * every acquisition, outside the compile's cache, which a Scene edit outside its script keeps; its errors stop Play as
    * compile errors do. Omitted, nothing is checked.
    */
-  checkContent?: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => readonly Diagnostic[];
+  checkContent?: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => Promise<readonly Diagnostic[]>;
   /**
    * The Play session's storage checks: each asset's revision as a closure walk last read it from storage.
    * A later acquisition of the session trusts one while the registry still indexes that revision, so a slot
@@ -881,7 +881,7 @@ async function acquirePlayAssetSourcesAttempt(
     });
     // Stored Enum values are member ids; the runtime reads names (`documentValuesForRuntime`, shared with Export).
     const runtimeValues = playRuntimeValueContext(host, documents);
-    const contentDiagnostics = host.checkContent?.(order.map((guid) => {
+    const contentDiagnostics = await host.checkContent?.(order.map((guid) => {
       const { document } = documents.get(guid)!;
       return { guid, type: document.type, name: document.name, path: host.registry.getByGuid(guid)!.path, payload: document.payload };
     }), runtimeValues) ?? [];

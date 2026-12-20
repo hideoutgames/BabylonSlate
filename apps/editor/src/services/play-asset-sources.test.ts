@@ -6,6 +6,7 @@ import { createActor, createDocumentRef, createEmptyProject, documentId, normali
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { Diagnostic } from "@haptic/scripting";
 import {
   AssetFormatVersionError,
   AssetRegistry,
@@ -594,7 +595,7 @@ describe("Play source ownership", () => {
     const fixture = await sceneSaveDuringCompilationFixture();
     const options = { consumer: "Play Scene", signal: new AbortController().signal };
     const warning = { severity: "warning" as const, code: "enum.missing_member", message: "Scene › Side: …", assetGuid: "assets/scene.hasset", graphId: "scene:assets/scene.hasset" };
-    const checkContent = vi.fn((documents: readonly { guid: string; payload: Record<string, unknown> }[]) =>
+    const checkContent = vi.fn(async (documents: readonly { guid: string; payload: Record<string, unknown> }[]): Promise<readonly Diagnostic[]> =>
       (documents.find((document) => document.guid === "scene")?.payload.actors as unknown[]).length > 0 ? [warning] : []);
     const host = { ...fixture.host, checkContent };
     const first = await acquirePlayAssetSources(host, ["scene"], options);
@@ -608,7 +609,7 @@ describe("Play source ownership", () => {
     expect(fixture.host.compile).toHaveBeenCalledTimes(1);
     expect(second.diagnostics).toEqual([warning]);
     // A content error stops an acquisition that takes no compile errors, as one would.
-    checkContent.mockReturnValue([{ ...warning, severity: "error" as const, code: "timeline.event_name_collision" }] as never);
+    checkContent.mockResolvedValue([{ ...warning, severity: "error", code: "timeline.event_name_collision" }]);
     await expect(acquirePlayAssetSources({ ...host, documentOverrides: overrides }, ["scene"], options)).rejects.toMatchObject({
       cause: expect.any(PlayScriptCompileError), diagnostics: [expect.objectContaining({ code: "timeline.event_name_collision" })] });
     first.release(); second.release();

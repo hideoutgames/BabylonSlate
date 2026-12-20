@@ -604,7 +604,7 @@ export interface DocumentContextValue {
     diagnostics: Diagnostic[];
   }>;
   /** Play's content checks of a closure's documents (`PlayAssetSourceHost.checkContent`). */
-  checkPlayContent: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => Diagnostic[];
+  checkPlayContent: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => Promise<Diagnostic[]>;
   collectEditorUtilityScripts: () => Promise<ScriptBundleEntry[]>;
   loadAssetDocument: (
     kind: AssetDocumentKind,
