@@ -276,7 +276,7 @@ export function SettingsModal({
       const matches = settingFields.filter((field) =>
         field.categoryId === category.id &&
         // Hyphens are optional: "autosave" finds Auto-Save.
-        words.every((word) => `${category.label} ${field.sectionTitle ?? ""} ${field.label}`.toLowerCase().replace(/-/g, "").includes(word.replace(/-/g, ""))),
+        words.every((word) => `${category.label} ${field.sectionTitle ?? ""} ${field.label} ${field.keywords ?? ""}`.toLowerCase().replace(/-/g, "").includes(word.replace(/-/g, ""))),
       );
       if (matches.length) return matches;
       return words.every((word) => matchesSearch(category.label, category.keywords, word))
@@ -389,7 +389,7 @@ export function SettingsModal({
               const categoryLabel = source.find((category) => category.id === result.categoryId)?.label;
               return (
                 <Button
-                  key={`${result.categoryId}:${result.sectionId ?? ""}:${result.label}`}
+                  key={`${result.categoryId}:${result.sectionId ?? ""}:${result.targetId ?? result.label}`}
                   variant="ghost"
                   size="sm"
                   className="h-auto min-h-[var(--chrome-row,28px)] justify-between gap-3 py-1 text-left"

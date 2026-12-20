@@ -578,6 +578,13 @@ describe("SettingsModal sub-categories", () => {
     );
   }, 30_000);
 
+  it("finds a row by its other words, and lists it under the label its row shows", () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "ssao" } });
+    expect(screen.getByRole("button", { name: /Ambient Occlusion/ }).textContent).toContain("Ambient Occlusion");
+    expect(screen.queryByText(/SSAO/)).toBeNull();
+  });
+
   it("names the sub-category beside each search result", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "water blend" } });
@@ -607,6 +614,30 @@ describe("SettingsModal sub-categories", () => {
     }
   }, 60_000);
 
+
+  it.each([
+    ["project", PROJECT_CATEGORIES.map((category) => category.id), PROJECT_SETTING_FIELDS],
+    ["engine", ENGINE_CATEGORIES.map((category) => category.id), ENGINE_SETTING_FIELDS],
+  ] as const)("names every %s search result as its row names its control", async (scope, categoryIds, fields) => {
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, mode: "cel" };
+    const mismatches: string[] = [];
+    for (const categoryId of categoryIds) {
+      const view = render(<SettingsModal open onOpenChange={() => {}} scope={scope} initialCategoryId={categoryId} />);
+      if (fields.some((entry) => entry.categoryId === categoryId && entry.sectionId)) {
+        await screen.findAllByTestId(/^settings-section-/).catch(() => null);
+      }
+      // Keybinds rows are the editor's commands, named by the same list.
+      for (const field of fields.filter((entry) => entry.categoryId === categoryId && entry.targetId && entry.categoryId !== "keybinds")) {
+        const control = document.getElementById(field.targetId!);
+        // Controls that show only in some states (Bloom Weight needs Bloom) are absent here.
+        if (!control) continue;
+        const shown = settingsRowLabel(control);
+        if (shown !== field.label) mismatches.push(`${categoryId} › ${field.targetId}: search "${field.label}", row "${shown}"`);
+      }
+      view.unmount();
+    }
+    expect(mismatches).toEqual([]);
+  }, 60_000);
 });
 
 describe("SettingsModal Engine Settings Scalability", () => {
@@ -617,7 +648,7 @@ describe("SettingsModal Engine Settings Scalability", () => {
   it.each([
     ["shadow distance", /^Shadow Distance(?! Fade)/, "Shadows", "device-shadow-distance"],
     ["texture anisotropy", /Texture Anisotropy/, "Quality", "quality-textures-anisotropy"],
-    ["fft size", /Water FFT Size/, "Quality", "quality-water-fft-size"],
+    ["fft size", /FFT Size/, "Quality", "quality-water-fft-size"],
     ["allow reflections", /Allow Reflections/, "Quality", "quality-postprocessing-reflections"],
     ["msaa", /Anti-Aliasing Quality/, "Quality", "quality-postprocessing-antialiasing"],
     ["overall quality", /Overall Quality/, "Quality", "quality-all"],
@@ -727,15 +758,15 @@ describe("SettingsModal project authoring", () => {
     expect(screen.getByRole("button", { name: "Environment Lighting" }).getAttribute("aria-expanded")).toBe("true");
   });
   it.each([
-    ["render width", /Render Width/, "Resolution", "setting-render-width"],
+    ["render width", /Render Size/, "Resolution", "setting-render-width"],
     ["play frame cap", /Play Frame Cap/, "Play Preview", "setting-play-frame-cap"],
     ["water blend", /Water Blend Distance/, "Water", "setting-water-blend-distance"],
     ["reflections", /Real-Time Reflections/, "Post-Processing", "project-effects-reflections"],
     ["ssao", /Ambient Occlusion/, "Post-Processing", "project-effects-ambient-occlusion"],
     ["lut", /Color Grading/, "Post-Processing", "project-effects-color-grading"],
     ["upscaling", /FSR Upscaling/, "Post-Processing", "project-effects-upscaling"],
-    ["volumetric lighting", /Volumetric Fog/, "Post-Processing", "project-effects-volumetric"],
-    ["fog density", /Volumetric Fog/, "Post-Processing", "project-effects-volumetric"],
+    ["volumetric lighting", /Scene-Wide Fog/, "Post-Processing", "project-effects-volumetric"],
+    ["fog density", /Scene-Wide Fog/, "Post-Processing", "project-effects-volumetric"],
   ])("opens the Rendering sub-category holding %s from search", async (query, result, section, targetId) => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     showRenderingSections();
@@ -1575,3 +1606,16 @@ describe("SettingsModal project authoring", () => {
   });
 });
 
+/** The name a settings row shows for its control: the label tied to it, else its row's label, else its own name or text. */
+function settingsRowLabel(control: HTMLElement): string {
+  const byFor = control.id ? [...document.querySelectorAll("label")].find((label) => label.htmlFor === control.id) : undefined;
+  const labelledBy = control.getAttribute("aria-labelledby");
+  const row = control.closest('[data-slot="field"]')?.querySelector('[data-slot="field-label"]');
+  const text = byFor?.textContent
+    ?? (labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") : null)
+    ?? row?.textContent
+    ?? control.getAttribute("aria-label")
+    ?? control.textContent
+    ?? "";
+  return text.replace(/\s+/g, " ").trim();
+}
