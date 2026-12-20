@@ -228,6 +228,23 @@ describe("Timeline window", () => {
     expect(lastClip().eventTracks).toEqual([]);
   });
 
+  it("offers no Set Key on a track whose Class variable was deleted, and still mutes it", () => {
+    const clip = animated();
+    clip.objects[0]!.tracks.push({ id: "t-gone", target: { kind: "variable", property: "member-gone" }, valueType: "float", keys: [key("g0", 0, 1)] });
+    harness.scene = sceneWith(clip);
+    const view = renderPanel();
+    expect(screen.getByTestId("timeline-row-t-gone").textContent).toContain("Unknown Variable");
+    fireEvent.contextMenu(screen.getByTestId("timeline-row-t-gone"));
+    expect((screen.getByTestId("timeline-row-menu-set-key") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("timeline-row-menu-mute"));
+    expect(lastClip().objects[0]!.tracks[1]).toMatchObject({ id: "t-gone", muted: true, keys: [key("g0", 0, 1)] });
+    // The actor's Set Key keys its valid track only.
+    view.refresh();
+    fireEvent.contextMenu(screen.getByTestId("timeline-row-o-door"));
+    fireEvent.click(screen.getByTestId("timeline-row-menu-set-key"));
+    expect(lastClip().objects[0]!.tracks.map((track) => track.keys.length)).toEqual([2, 1]);
+  });
+
   it("mutes and deletes tracks from the row menu", () => {
     harness.scene = sceneWith(animated());
     const view = renderPanel();

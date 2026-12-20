@@ -331,7 +331,10 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     return timelineKeyValueAt(found.track, at, authored);
   };
 
-  const setKeys = (trackIds: readonly string[]) => {
+  const setKeys = (requested: readonly string[]) => {
+    // A track that cannot animate (its actor, component or variable is gone) takes no new key: it would write a
+    // value for something that does not exist. Its keys stay until the track is deleted.
+    const trackIds = requested.filter((trackId) => !rowById.get(trackId)?.problem);
     const keys = trackIds.flatMap((trackId) => {
       const value = keyValue(trackId, time);
       return value === undefined ? [] : [{ trackId, time, value }];
@@ -540,7 +543,8 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
         { id: "add-track", label: "Add Track…", icon: <PlusIcon />, disabled: !row.actor, testId: "timeline-row-menu-add-track",
           onSelect: () => row.actor && setAddTrackActorId(row.actor.id) },
         { id: "set-key", label: "Set Key", icon: <DiamondPlusIcon />, shortcut: keybinds.get("timeline.setKey")?.[0],
-          disabled: tracks.length === 0, testId: "timeline-row-menu-set-key", onSelect: () => setKeys(tracks.map((track) => track.id)) },
+          disabled: tracks.every((track) => rowById.get(track.id)?.problem), testId: "timeline-row-menu-set-key",
+          onSelect: () => setKeys(tracks.map((track) => track.id)) },
         { id: "paste-track", label: "Paste Track", icon: <ClipboardPasteIcon />, testId: "timeline-row-menu-paste-track",
           disabled: !session.readCopiedTimelineTrack() || !row.actor, onSelect: () => pasteTrack(row.id) },
         { id: "select-keys", label: "Select All Keys", icon: <ListChecksIcon />, disabled: tracks.every((track) => track.keys.length === 0),
@@ -559,7 +563,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     const muted = row.track?.muted === true;
     return [
       { id: "set-key", label: "Set Key", icon: <DiamondPlusIcon />, shortcut: keybinds.get("timeline.setKey")?.[0], testId: "timeline-row-menu-set-key",
-        onSelect: () => setKeys([row.id]) },
+        disabled: !!row.problem, onSelect: () => setKeys([row.id]) },
       { id: "mute-track", label: muted ? "Unmute Track" : "Mute Track", icon: muted ? <Volume2Icon /> : <VolumeXIcon />, testId: "timeline-row-menu-mute",
         onSelect: () => commitClip(setTimelineTrackMuted(clip, row.id, !muted)) },
       { id: "copy-track", label: "Copy Track", icon: <CopyIcon />, testId: "timeline-row-menu-copy-track", onSelect: () => copyTrack(row.id) },
