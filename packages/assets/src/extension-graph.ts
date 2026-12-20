@@ -218,7 +218,7 @@ export function validateExtensionGraph(document: ExtensionGraphDocument, graphTy
   for (const node of document.nodes) {
     if (node.type !== EXTENSION_GRAPH_REROUTE_NODE && !types.has(node.type)) {
       diagnostics.push({ severity: "error", code: "graph.unknown_node", nodeId: node.id,
-        message: `Node type ${node.type} is not part of the ${graphType.displayName} graph type. Delete the node, or turn on the extension that declares it.` });
+        message: `This node is not part of the ${graphType.displayName} graph type. Delete the node, or turn on the extension that declares it.` });
     }
   }
 
@@ -316,7 +316,7 @@ export function validateExtensionGraph(document: ExtensionGraphDocument, graphTy
     const declared = types.get(node.type);
     if (!declared || declared.pure || reached.has(node.id)) continue;
     diagnostics.push({ severity: "warning", code: "graph.unreachable", nodeId: node.id,
-      message: "No entry node leads here, so this node never runs." });
+      message: "No entry node leads here, so this node never runs. Wire it into an entry node's chain, or delete it." });
   }
   return diagnostics;
 }

@@ -95,7 +95,7 @@ async function discoverExtensions(storage: ProjectStorage, source: "project" | "
     if (!extension.invalid) counts.set(extension.extensionGuid, (counts.get(extension.extensionGuid) ?? 0) + 1);
   }
   return extensions.map((extension) => !extension.invalid && (counts.get(extension.extensionGuid) ?? 0) > 1
-    ? invalidExtension(extension.folderPath, source, `Duplicate Extension ID: ${extension.extensionGuid}`)
+    ? invalidExtension(extension.folderPath, source, "another extension has the same Extension ID")
     : extension);
 }
 
@@ -176,17 +176,10 @@ function asPlugin(extension: ExtensionDescriptor): PluginGraphInput {
 
 function extensionDiagnostic(diagnostic: PluginDiagnostic): ExtensionDiagnostic {
   const { pluginGuid, plugins, code, message, ...details } = diagnostic;
-  const extensionMessage = code === "plugin.missing"
-    ? `Extension ${pluginGuid} depends on missing extension ${diagnostic.dependencyGuid}`
-    : code === "plugin.dependency_blocked"
-      ? `Extension ${pluginGuid} depends on blocked extension ${diagnostic.dependencyGuid}`
-      : code === "plugin.cycle"
-        ? `Extension dependency cycle: ${plugins?.join(" -> ")}`
-        : message;
   return {
     ...details,
     code: code.replace("plugin.", "extension.") as ExtensionDiagnostic["code"],
-    message: extensionMessage,
+    message,
     ...(pluginGuid ? { extensionGuid: pluginGuid } : {}),
     ...(plugins ? { extensions: plugins } : {}),
   };
@@ -202,7 +195,7 @@ export function resolveExtensionGraph(
     extension.settings.enabledByDefault,
     overrides[extension.extensionGuid]?.enabled,
   ));
-  const result = resolvePluginGraph(enabled.map(asPlugin), engineVersion);
+  const result = resolvePluginGraph(enabled.map(asPlugin), engineVersion, "extension");
   const byGuid = new Map(enabled.map((extension) => [extension.extensionGuid, extension]));
   return {
     order: result.order.map((entry) => byGuid.get(entry.pluginGuid)!),
@@ -211,7 +204,7 @@ export function resolveExtensionGraph(
         code: "extension.invalid",
         severity: "error",
         extensionGuid: extension.extensionGuid,
-        message: `${extension.folderPath}: ${extension.invalid}`,
+        message: `Extension "${extension.folderName}" cannot load: ${extension.invalid.replace(/\.$/, "")}. Fix its ${EXTENSION_MANIFEST_FILE}, or delete its folder.`,
       }] : []),
       ...result.diagnostics.map(extensionDiagnostic),
     ],

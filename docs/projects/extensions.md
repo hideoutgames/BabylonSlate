@@ -837,14 +837,14 @@ export function startQuest(name) {
 
 | Message | Means |
 | --- | --- |
-| Node type *x* is not part of the *Graph* graph type. | The extension no longer declares it. Delete the node, or turn on the extension that declares it. |
+| This node is not part of the *Graph* graph type. Delete the node, or turn on the extension that declares it. | The extension no longer declares the node. |
 | The graph has no entry node, so it cannot run. | Add an entry node. |
 | The graph has more than one *Start* node. | Delete all but one. |
 | A wire names a node or pin that does not exist. | Delete the wire. |
 | A wire joins the *x* pin *A* to the *y* pin *B*, which do not match. | Delete the wire. |
 | *Node* reads its own output through other pure nodes. | Remove a wire to break the loop. |
 | *Field* is required. | Enter a value in the field marked `required`. |
-| No entry node leads here, so this node never runs. | A warning: the node is not connected to an entry. |
+| No entry node leads here, so this node never runs. Wire it into an entry node's chain, or delete it. | A warning: the node is not connected to an entry. |
 
 Errors stop the graph from compiling. Haptic compiles every graph when you play, Preview Build or package, using the version open tabs show in Play and the saved version otherwise. A graph with an error stops them, naming the asset, the node and the problem. Games get the compiled graphs only, never the graph assets themselves.
 

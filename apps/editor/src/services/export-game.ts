@@ -237,32 +237,27 @@ export function resolveExportPluginGraph(
     ),
   );
   const graph = resolvePluginGraph(enabled);
+  // A plugin as a message names it: its display name, never its guid.
   const name = (guid: string | undefined) =>
-    plugins.find((plugin) => plugin.pluginGuid === guid)?.settings
-      .displayName ??
-    guid ??
-    "Plugin";
+    plugins.find((plugin) => plugin.pluginGuid === guid)?.settings.displayName;
   return {
     order: graph.order,
     diagnostics: graph.diagnostics.map((diagnostic) => {
-      const plugin = name(diagnostic.pluginGuid);
+      const plugin = name(diagnostic.pluginGuid) ?? "Plugin";
       const dependency = name(diagnostic.dependencyGuid);
-      let message: string;
+      // Version warnings keep the graph's own message; the errors name what to change in the export preset.
+      let message = diagnostic.message;
       switch (diagnostic.code) {
         case "plugin.missing":
-          message = `Enable or install "${dependency}", required by "${plugin}", or disable "${plugin}" in the export preset.`;
-          break;
-        case "plugin.unsatisfiable":
-          message = `"${plugin}" recorded "${dependency}" ${diagnostic.recordedVersion || "Unknown"} (installed ${diagnostic.foundVersion}). Compatibility has not been verified.`;
-          break;
-        case "plugin.engine_unsatisfiable":
-          message = `"${plugin}" was created with engine ${diagnostic.recordedVersion || "Unknown"} (current ${diagnostic.foundVersion}). Compatibility has not been verified.`;
+          message = dependency
+            ? `Enable or install "${dependency}", required by "${plugin}", or disable "${plugin}" in the export preset.`
+            : `Install the plugin "${plugin}" needs, or disable "${plugin}" in the export preset.`;
           break;
         case "plugin.dependency_blocked":
-          message = `"${plugin}" depends on "${dependency}". Resolve its plugin errors or disable "${plugin}" in the export preset.`;
+          message = `"${plugin}" needs "${dependency ?? "a plugin"}", which cannot load. Fix its plugin errors, or disable "${plugin}" in the export preset.`;
           break;
         case "plugin.cycle":
-          message = `Resolve the plugin dependency cycle: ${(diagnostic.plugins ?? []).map(name).join(" → ")}.`;
+          message = `${(diagnostic.plugins ?? []).map((guid) => `"${name(guid) ?? "Plugin"}"`).join(", ")} depend on each other in a loop. Remove one of the dependencies, or disable one of them in the export preset.`;
           break;
       }
       return { ...diagnostic, message };

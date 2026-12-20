@@ -50,10 +50,19 @@ export type PluginGraphInput = Pick<
   "pluginGuid" | "settings"
 >;
 
+/** What the messages call a package: a plugin, or an extension (`resolveExtensionGraph`). */
+export type PluginGraphNoun = "plugin" | "extension";
+
+/** A package as a message names it: its display name, quoted. */
+function packageName(plugin: PluginGraphInput): string {
+  return `"${plugin.settings.displayName}"`;
+}
+
 function pluginCompatibilityDiagnostics(
   plugin: PluginGraphInput,
   plugins: readonly PluginGraphInput[],
-  engineVersion: string = ENGINE_VERSION,
+  engineVersion: string,
+  noun: PluginGraphNoun,
 ): PluginDiagnostic[] {
   const diagnostics: PluginDiagnostic[] = [];
   if (engineVersion !== plugin.settings.engineVersion) {
@@ -63,7 +72,7 @@ function pluginCompatibilityDiagnostics(
       pluginGuid: plugin.pluginGuid,
       recordedVersion: plugin.settings.engineVersion,
       foundVersion: engineVersion,
-      message: `${plugin.settings.displayName} was created with engine ${plugin.settings.engineVersion || "Unknown"}; the current engine is ${engineVersion}.`,
+      message: `${packageName(plugin)} was made for engine ${plugin.settings.engineVersion || "Unknown"}, and this is engine ${engineVersion}. Check that the ${noun} still works.`,
     });
   }
   for (const dependency of plugin.settings.pluginDependencies) {
@@ -76,7 +85,7 @@ function pluginCompatibilityDiagnostics(
       dependencyGuid: dependency.guid,
       recordedVersion: dependency.version,
       foundVersion: found.settings.version,
-      message: `${plugin.settings.displayName} recorded ${found.settings.displayName} version ${dependency.version || "Unknown"}; the installed version is ${found.settings.version}.`,
+      message: `${packageName(plugin)} recorded version ${dependency.version || "Unknown"} of ${packageName(found)}, but version ${found.settings.version} is installed. Check that they still work together, then remove the dependency and add it again to record this version.`,
     });
   }
   return diagnostics;
@@ -259,13 +268,14 @@ export function shadowEnginePlugins(
 export function resolvePluginGraph(
   plugins: readonly PluginGraphInput[],
   engineVersion: string = ENGINE_VERSION,
+  noun: PluginGraphNoun = "plugin",
 ): { order: PluginGraphInput[]; diagnostics: PluginDiagnostic[] } {
   const byGuid = new Map(plugins.map((plugin) => [plugin.pluginGuid, plugin]));
   const diagnostics: PluginDiagnostic[] = [];
   const blocked = new Set<string>();
 
   for (const plugin of plugins) {
-    diagnostics.push(...pluginCompatibilityDiagnostics(plugin, plugins, engineVersion));
+    diagnostics.push(...pluginCompatibilityDiagnostics(plugin, plugins, engineVersion, noun));
     for (const dep of plugin.settings.pluginDependencies) {
       const found = byGuid.get(dep.guid);
       if (!found) {
@@ -276,7 +286,7 @@ export function resolvePluginGraph(
           pluginGuid: plugin.pluginGuid,
           dependencyGuid: dep.guid,
           recordedVersion: dep.version,
-          message: `Plugin ${plugin.pluginGuid} depends on missing plugin ${dep.guid}`,
+          message: `${packageName(plugin)} needs a ${noun} that is not installed, so it stays off. Add that ${noun}, or remove the dependency from ${packageName(plugin)}.`,
         });
         continue;
       }
@@ -300,7 +310,7 @@ export function resolvePluginGraph(
         severity: "error",
         pluginGuid: plugin.pluginGuid,
         dependencyGuid: dependency.guid,
-        message: `Plugin ${plugin.pluginGuid} depends on blocked plugin ${dependency.guid}`,
+        message: `${packageName(plugin)} needs ${byGuid.has(dependency.guid) ? packageName(byGuid.get(dependency.guid)!) : `a ${noun}`}, which cannot load, so it stays off too. Fix that ${noun} first.`,
       });
     }
   }
@@ -345,7 +355,7 @@ export function resolvePluginGraph(
       code: "plugin.cycle",
       severity: "error",
       plugins: cycle,
-      message: `Plugin dependency cycle: ${cycle.join(" -> ")}`,
+      message: `${cycle.map((id) => byGuid.has(id) ? packageName(byGuid.get(id)!) : `a ${noun}`).join(", ")} depend on each other in a loop, so they stay off. Remove one of the dependencies.`,
     });
   }
 
