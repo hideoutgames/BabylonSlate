@@ -30,3 +30,17 @@ export function withPick(
   if (!ctx.isWired(pinId)) return value === '""' ? (none ? `${none};` : "") : run(value);
   return `{ const __picked = ${value}; if (!__picked) { ${none ? `${none};` : ""} } else { ${run("__picked")} } }`;
 }
+
+/**
+ * The value of Class input `pinId` of a node that filters or tests by it (Get All Actors Of Class, Cast To, Class Is
+ * Child Of): a wired Class that is None as the node runs is reported at the node once (`runtime.nullAccess`), saying
+ * the node `did` (`found nothing and its Out is None`), and the node then does what it does with none. An unwired
+ * empty pick is a compile warning (`whenEmpty`) and reports nothing here.
+ */
+export function wiredClassInput(ctx: CodegenContext, pinId: string, did: string): string {
+  const value = ctx.input(pinId);
+  if (!ctx.isWired(pinId) || !ctx.reportEmpty || !ctx.allocTemp) return value;
+  const report = ctx.reportEmpty(pinId, `has no Class, so the node ${did}. Check the Class wired into it.`);
+  const held = ctx.allocTemp();
+  return `(${held} = (${value}), ${held} || ${report}, ${held})`;
+}

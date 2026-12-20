@@ -17,6 +17,7 @@ import {
   type NodeDefinition,
 } from "@haptic/scripting";
 import { selfActorPin, subject } from "./self-pin";
+import { wiredClassInput } from "./picked-input";
 
 /**
  * Visibility, component transforms, actor offsets and rotations, actor Tags and class reads. Each
@@ -259,7 +260,9 @@ export const sceneObjectNodes: NodeDefinition[] = [
     category: "object",
     pure: true,
     pins: () => [{ ...pin("testClass", "Test Class", "in", classRef("Object")), whenEmpty: "reads false" }, { ...pin("parentClass", "Parent Class", "in", classRef("Object")), whenEmpty: "reads false" }, pin("out", "Out", "out", BOOL)],
-    codegen: (ctx) => ({ out: `ctx.classIsChildOf(${ctx.input("testClass")}, ${ctx.input("parentClass")})` }),
+    codegen: (ctx) => ({
+      out: `ctx.classIsChildOf(${wiredClassInput(ctx, "testClass", "answered false")}, ${wiredClassInput(ctx, "parentClass", "answered false")})`,
+    }),
   },
   {
     id: "object.getDisplayName",

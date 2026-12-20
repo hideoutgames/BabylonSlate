@@ -22,3 +22,4 @@ Returns one actor of a Class, or an empty reference when none exists.
 
 - Actors of Classes that inherit from the chosen Class are included.
 - If several actors match, the first one found is returned. Use [**Get All Actors Of Class**](get-all-actors-of-class.md) to get them all.
+- When **Class** is connected and the Class it reads is None as the node runs, the node returns an empty reference and reports it as an [empty reference](../pin-types.md#empty-references).

@@ -22,3 +22,4 @@ Returns every actor in the game that is an instance of a Class.
 
 - Actors of Classes that inherit from the chosen Class are included.
 - Returns an empty array when the Class is empty or no actor matches.
+- When **Class** is connected and the Class it reads is None as the node runs, the node returns an empty array and reports it as an [empty reference](../pin-types.md#empty-references).
