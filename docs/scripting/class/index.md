@@ -449,6 +449,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Reverse Array](reverse-array.md) | Puts the items of the array variable connected to **Target Array** in reverse order. |
 | [Slice Array](slice-array.md) | Returns a new array holding the items from a start index up to an end index. |
 | [Find Array Item](find-array-item.md) | Returns the index of the first item equal to the given item. |
+| [Find Array Item By Field](find-array-item-by-field.md) | Returns the first Structure in an array whose field, picked on the node, equals a value. |
 | [Is Array Empty](is-array-empty.md) | Returns true when an array has no items. |
 | [Is Valid Array Index](is-valid-array-index.md) | Returns true when an index points at an item in an array. |
 | [Get Last Array Index](get-last-array-index.md) | Returns the index of the last item in an array. |
@@ -462,6 +463,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Resize Array](resize-array.md) | Cuts or extends the array variable connected to **Target Array** to a number of items. |
 | [Set Array Item](set-array-item.md) | Replaces the item at an index of the array variable connected to **Target Array**. |
 | [Sort Array](sort-array.md) | Puts the items of the array variable connected to **Target Array** in ascending or descending order. |
+| [Sort Array By Field](sort-array-by-field.md) | Puts the Structures in the array variable connected to **Target Array** in order of one field, picked on the node. |
 | [Swap Array Items](swap-array-items.md) | Swaps two items of the array variable connected to **Target Array**. |
 
 ## Map
