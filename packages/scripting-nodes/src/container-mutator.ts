@@ -48,7 +48,8 @@ const ACQUIRE: Record<MutatedContainer, string> = {
  * (a reference input: a variable's Get, a local variable or a Pass-By-Reference function input). The
  * variable keeps its own container; a container another variable shares is copied first, so what was
  * copied from it keeps its items (`CONTAINER_REFERENCE_HELPERS`). Nothing changes when the object
- * holding the variable is gone, and the outputs read their `unchanged` values.
+ * holding the variable is gone, and the outputs read their `unchanged` values; when it is None (the
+ * variable's Get has a Target that read None), Play reports that at the node (`ownedReference`).
  */
 export function containerMutator(spec: ContainerMutatorSpec): NodeDefinition {
   const inputs = spec.inputs ?? [];
@@ -68,13 +69,15 @@ export function containerMutator(spec: ContainerMutatorSpec): NodeDefinition {
     codegen: (ctx) => {
       hoistCowHelpers(ctx);
       ctx.hoist(CONTAINER_REFERENCE_HELPERS);
-      const reference = ctx.reference ? ctx.reference(MUTATOR_TARGET_PIN) : "null";
+      const target = ctx.ownedReference?.(MUTATOR_TARGET_PIN)
+        ?? { setup: "", reference: ctx.reference ? ctx.reference(MUTATOR_TARGET_PIN) : "null", ifMissing: "" };
       const name = (pinId: string) => `__in_${pinId}`;
       const reads = inputs.map((entry) => `const ${name(entry.id)} = ${ctx.input(entry.id)};`).join(" ");
       const resets = outputs.map((output) => `${ctx.output(output.pin.id)} = ${output.unchanged};`).join(" ");
+      const missing = target.ifMissing ? ` else { ${target.ifMissing} }` : "";
       ctx.emit(
-        `{ const __ref = ${reference}; ${reads} ${resets} if (__ref != null) { let __c = ${ACQUIRE[spec.container]}; ` +
-        `${spec.body(ctx, name)} __ref.set(__c); } }`,
+        `{ ${target.setup ? `${target.setup} ` : ""}const __ref = ${target.reference}; ${reads} ${resets} ` +
+        `if (__ref != null) { let __c = ${ACQUIRE[spec.container]}; ${spec.body(ctx, name)} __ref.set(__c); }${missing} }`,
       );
     },
   };

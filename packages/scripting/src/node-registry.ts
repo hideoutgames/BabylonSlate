@@ -39,6 +39,14 @@ export type CodegenContext = {
    * is wired or the object holding it is gone.
    */
   reference?(pinName: string): string;
+  /**
+   * `reference(pinName)` for a statement that reports a variable of another object that is None: `setup` binds the
+   * object wired to the variable's Target once, `reference` reads the variable through it, and `ifMissing` is the
+   * statement to run where `reference` was null, which reports `"<Pin>" on <Node> is the variable "<Name>" of a Target
+   * that is None, …` (`runtime.nullAccess` at this node, once per node in the Output Log). `setup` and `ifMissing` are
+   * "" when the variable has no Target (the graph's own, a local variable or a Pass-By-Reference input).
+   */
+  ownedReference?(pinName: string): { setup: string; reference: string; ifMissing: string };
   /** Run this node's outgoing execution chain only when this expression is true. */
   continueIf?(expression: string): void;
   /** Choose exactly one outgoing execution pin after this node completes. */
