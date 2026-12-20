@@ -62,7 +62,8 @@ const PATH = "assets/Forest.scene.hasset";
 
 /** What the reload reports when the files it names could not be loaded. */
 function reloadFailure(paths: string[], message: string | null = null) {
-  return { paths, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
+  const files = paths.map((path) => ({ path, reason: message ? `was not loaded because the reload stopped: ${message}` : "could not be read: Storage unavailable" }));
+  return { files, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
 }
 
 
@@ -175,7 +176,7 @@ describe("Revert Asset that could not be reloaded", () => {
     });
     const failed = await screen.findByTestId("source-control-revert-reload-failed");
     expect(failed.textContent).toContain("Reverted Forest, but 1 file could not be reloaded.");
-    expect(failed.querySelector("li")?.textContent).toBe(PATH);
+    expect([...failed.querySelector("li")!.children].map((part) => part.textContent)).toEqual([PATH, "could not be read: Storage unavailable"]);
     expect(screen.queryByTestId("source-control-revert-blocked")).toBeNull();
     expect(await storage.readBinary(PATH)).toEqual(base.bytes);
     await act(async () => {

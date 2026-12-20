@@ -76,10 +76,16 @@ export interface AuthoringHold {
  * to `applyPulledChanges` as the hold, it retries.
  */
 export interface PulledReloadFailure extends AuthoringHold {
-  /** The changed files the editor could not load. */
-  readonly paths: readonly string[];
+  /** The changed files the editor could not load, each with why (`reloadFailedReason`). */
+  readonly files: readonly ReloadFailedFile[];
   /** Why the reload stopped; null when only some open documents could not be read. */
   readonly message: string | null;
+}
+
+/** A file a reload could not load, by its project path, and why in plain words. */
+export interface ReloadFailedFile {
+  readonly path: string;
+  readonly reason: string;
 }
 
 export interface CloneProjectRequest {

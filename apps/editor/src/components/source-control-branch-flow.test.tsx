@@ -68,7 +68,8 @@ const dirtyForest: OpenDocument = {
 
 /** What the reload reports when the files it names could not be loaded. */
 function reloadFailure(paths: string[], message: string | null = null) {
-  return { paths, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
+  const files = paths.map((path) => ({ path, reason: message ? `was not loaded because the reload stopped: ${message}` : "could not be read: Storage unavailable" }));
+  return { files, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
 }
 
 function renderFlow(branch: string, onDone = vi.fn()) {
@@ -169,7 +170,7 @@ describe("Switch Branch", () => {
     });
     const failed = await screen.findByTestId("source-control-switch-reload-failed");
     expect(failed.textContent).toContain("Switched to art, but 1 file could not be reloaded.");
-    expect(failed.querySelector("li")?.textContent).toBe("assets/Rock.texture.hasset");
+    expect([...failed.querySelector("li")!.children].map((part) => part.textContent)).toEqual(["assets/Rock.texture.hasset", "could not be read: Storage unavailable"]);
     expect(failed.textContent).toContain("open documents may show their old content, so documents stay read-only and nothing is saved over the new files.");
     expect(service.getSnapshot().branch).toBe("art");
     fireEvent.keyDown(failed, { key: "Escape" });

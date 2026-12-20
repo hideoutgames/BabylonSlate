@@ -1406,13 +1406,13 @@ describe("DocumentProvider actions and route", () => {
       } finally {
         read.mockRestore();
       }
-      expect(failure).toMatchObject({ paths: [MAIN_SCENE_FILE], message: null });
+      expect(failure).toMatchObject({ files: [{ path: MAIN_SCENE_FILE, reason: "could not be read: Storage unavailable" }], message: null });
       expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(before);
       // The old content can be neither edited nor saved over the pulled file.
       expect(actions.getAuthoringLock()).toMatchObject({ readOnly: true, reason: "Read-only until the changed files are reloaded" });
       expect(await act(() => actions.saveAll())).toBe("authoring-locked");
 
-      const retried = await act(() => actions.applyPulledChanges(failure!.paths, failure!));
+      const retried = await act(() => actions.applyPulledChanges(failure!.files.map((file) => file.path), failure!));
       expect(retried).toBeNull();
       expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(pulled.actors[0]!.transform.position);
       expect(actions.getAuthoringLock().readOnly).toBe(false);
@@ -1428,12 +1428,12 @@ describe("DocumentProvider actions and route", () => {
       } finally {
         load.mockRestore();
       }
-      expect(failure).toMatchObject({ paths: [PROJECT_FILE], message: "Storage unavailable" });
+      expect(failure).toMatchObject({ files: [{ path: PROJECT_FILE, reason: "was not loaded because the reload stopped: Storage unavailable" }], message: "Storage unavailable" });
       expect(documents().projectDocument!.metadata.version).not.toBe("9.9");
       expect(await act(() => actions.saveAll())).toBe("authoring-locked");
       expect(await projectVersionOnDisk()).toBe("9.9");
 
-      expect(await act(() => actions.applyPulledChanges(failure!.paths, failure!))).toBeNull();
+      expect(await act(() => actions.applyPulledChanges(failure!.files.map((file) => file.path), failure!))).toBeNull();
       expect(documents().projectDocument!.metadata.version).toBe("9.9");
       expect(actions.getAuthoringLock().readOnly).toBe(false);
     });
