@@ -196,7 +196,7 @@ export const actorNodes: NodeDefinition[] = [
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      subject(pin("actor", "Actor", "in", objectRef("Actor"))),
+      subject(pin("actor", "Target", "in", objectRef("Actor"))),
       pin("out", "out", "out", objectRef(pinDefaultClassId(properties, "actor", "Actor"))),
     ],
     codegen: (ctx) => {

@@ -34,10 +34,10 @@ function edge(source: string, sourcePin: string, target: string, targetPin: stri
 const CASES = [
   { typeId: "actor.destroy", title: "Destroy Actor", pin: "target", label: "Target", method: "destroyActor", pure: false },
   { typeId: "actor.attachToBone", title: "Attach to Bone", pin: "actor", label: "Actor", method: "attachToBone", pure: false },
-  { typeId: "component.get", title: "Get Component", pin: "actor", label: "Actor", method: "getComponent", pure: true },
-  { typeId: "component.has", title: "Has Component", pin: "actor", label: "Actor", method: "getComponent", pure: true },
+  { typeId: "component.get", title: "Get Component", pin: "actor", label: "Target", method: "getComponent", pure: true },
+  { typeId: "component.has", title: "Has Component", pin: "actor", label: "Target", method: "getComponent", pure: true },
   // With a Class picked: Add Component with none adds nothing.
-  { typeId: "component.add", title: "Add Component", pin: "actor", label: "Actor", method: "addComponent", pure: false, properties: { "default:classId": "MeshComponent" } },
+  { typeId: "component.add", title: "Add Component", pin: "actor", label: "Target", method: "addComponent", pure: false, properties: { "default:classId": "MeshComponent" } },
   { typeId: "transform.setLocation", title: "Set Actor Location", pin: "target", label: "Target", method: "setActorLocation", pure: false },
   { typeId: "physics.addImpulse", title: "Add Impulse", pin: "target", label: "Target", method: "addImpulse", pure: false },
   { typeId: "navigation.moveTo", title: "Move to", pin: "target", label: "Target", method: "moveTo", pure: false },

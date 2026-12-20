@@ -11,18 +11,18 @@ Puts an actor created by **Spawn Actor Deferred** into the game, running its **E
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Actor | Actor Reference | The result of [**Spawn Actor Deferred**](spawn-actor-deferred.md). |
+| Target | Actor Reference | The result of [**Spawn Actor Deferred**](spawn-actor-deferred.md). |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Out | Actor Reference | The same actor, typed as the Class of what is connected to **Actor**, so you reach its variables without a [**Cast to**](cast-to.md). |
+| Out | Actor Reference | The same actor, typed as the Class of what is connected to **Target**, so you reach its variables without a [**Cast to**](cast-to.md). |
 
 ## Notes
 
 - The actor appears with the variables, transform and components you set after the deferred spawn, and its **Event Begin Play** runs before execution continues.
 - **Out** is the same actor, or an empty reference when it could not spawn: it was destroyed meanwhile, the streamed scene it belonged to was unloaded, or Play stopped.
 - Finish each actor once. Passing an actor that is already in the game logs an error.
-- If **Actor** is empty when the node runs, nothing happens and an error is logged.
+- If **Target** is empty when the node runs, nothing happens and an error is logged.

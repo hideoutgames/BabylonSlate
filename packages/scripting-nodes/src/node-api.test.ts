@@ -94,7 +94,7 @@ describe("the node API", () => {
     const shape = (id: string) => api.functions.find((fn) => fn.id === id)!.params
       .map((param) => `${param.name}${param.optional ? "?" : param.undefinedForDefault ? " | undefined" : ""}`);
     expect(shape("transform.setLocation")).toEqual(["target | undefined", "location"]);
-    expect(shape("material.setFloatParameter")).toEqual(["material", "name | undefined", "value"]);
+    expect(shape("material.setFloatParameter")).toEqual(["target", "name | undefined", "value"]);
     // Trailing parameters with defaults can still be left out.
     expect(shape("physics.addImpulse")).toEqual(["target | undefined", "impulse", "strength?"]);
   });

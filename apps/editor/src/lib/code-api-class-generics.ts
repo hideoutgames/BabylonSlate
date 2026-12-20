@@ -22,8 +22,8 @@ export const CODE_API_CLASS_GENERICS: Readonly<Record<string, string>> = {
   "Component.getFirstComponentOfType": `getFirstComponentOfType<${CLASS}>(classValue: C): ${INSTANCE};`,
   "Component.getAllComponentsOfType": `getAllComponentsOfType<${CLASS}>(classValue: C): Array<${INSTANCE}>;`,
   "Object.createObject": `createObject<${CLASS}>(classValue: C): ${INSTANCE};`,
-  "Component.getComponent": `getComponent<${CLASS}>(actor: any | undefined, classValue: C): ${INSTANCE};`,
-  "Component.addComponent": `addComponent<${CLASS}>(actor: any | undefined, classValue: C, transform?: any): ${INSTANCE};`,
+  "Component.getComponent": `getComponent<${CLASS}>(target: any | undefined, classValue: C): ${INSTANCE};`,
+  "Component.addComponent": `addComponent<${CLASS}>(target: any | undefined, classValue: C, transform?: any): ${INSTANCE};`,
   // The session has one Game Instance, of the project's class: name it to type the result (`getGameInstance<MyGame>()`).
   "GameInstance.getGameInstance": "getGameInstance<T = any>(): T;",
 };

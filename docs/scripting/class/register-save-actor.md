@@ -11,7 +11,7 @@ Registers a spawned actor so its state is saved and restored with the game.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Actor | Actor Reference |  |
+| Target | Actor Reference |  |
 | Persistent ID | String | A stable ID for the actor. Set it before the first save; empty uses a generated ID that changes each session. |
 
 ## Outputs

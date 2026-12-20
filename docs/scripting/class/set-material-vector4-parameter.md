@@ -11,7 +11,7 @@ Sets a named Vector4 parameter on a Material Object.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Material | MaterialObject Reference |  |
+| Target | MaterialObject Reference |  |
 | Name | String | The parameter name, as authored in the Material. In a Class whose mesh components have Materials, pick it from their parameters of this type. |
 | Value | Vector4 |  |
 

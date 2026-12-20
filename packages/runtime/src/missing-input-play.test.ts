@@ -80,9 +80,9 @@ describe("an empty required input in Play", () => {
   it("skips a node whose Target is empty where Self does not apply, reports it once, and Play continues: a warning", async () => {
     const result = await playEmpty("actor.finishDeferredSpawn");
     expect(result.missing).toEqual([[
-      "warning", "\"Actor\" on Finish Deferred Spawn Actor is not connected, so the node does nothing. Wire an object into it.",
+      "warning", "\"Target\" on Finish Deferred Spawn Actor is not connected, so the node does nothing. Wire an object into it.",
     ]]);
-    const report = "Hero: \"Actor\" on Finish Deferred Spawn Actor is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.";
+    const report = "Hero: \"Target\" on Finish Deferred Spawn Actor is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.";
     // One Output Log line; each frame reaches the Session Report, which counts them in one entry.
     expect(result.errors).toEqual([report]);
     expect(result.reported).toEqual([report, report, report]);

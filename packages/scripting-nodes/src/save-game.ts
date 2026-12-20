@@ -92,7 +92,7 @@ export const saveGameNodes: NodeDefinition[] = [
   {
     id: "saveGame.registerActor", title: "Register Save Actor", category: "save-game",
     pins: () => [pin("execIn", "Exec", "in", EXEC), pin("execOut", "Then", "out", EXEC),
-      subject(pin("actor", "Actor", "in", objectRef("Actor"))), pin("persistentId", "Persistent ID", "in", STRING, "data", true, "")],
+      subject(pin("actor", "Target", "in", objectRef("Actor"))), pin("persistentId", "Persistent ID", "in", STRING, "data", true, "")],
     codegen: (ctx) => { ctx.emit(`ctx.registerSaveActor(${ctx.input("actor")}, ${ctx.input("persistentId")} || undefined);`); },
   },
   {

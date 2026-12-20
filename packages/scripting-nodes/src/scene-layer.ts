@@ -131,7 +131,7 @@ export const sceneLayerNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      subject(pin("layer", "Layer", "in", LAYER)),
+      subject(pin("layer", "Target", "in", LAYER)),
     ],
     codegen: (ctx) => {
       ctx.emit(`ctx.removeSceneLayer(${ctx.input("layer")});`);
@@ -186,7 +186,7 @@ export const sceneLayerNodes: NodeDefinition[] = [
     category: "scene-layer",
     pure: true,
     pins: () => [
-      selfActorPin("actor", "Actor"),
+      selfActorPin("actor", "Target"),
       pin("out", "Layer", "out", LAYER),
     ],
     codegen: (ctx) => ({
@@ -210,14 +210,14 @@ function zOrderNodes(): NodeDefinition[] {
       title: "Get Actor Z-Order",
       category: "scene-layer",
       pure: true,
-      pins: () => [selfActorPin("actor", "Actor"), pin("zOrder", "Z-Order", "out", INT)],
+      pins: () => [selfActorPin("actor", "Target"), pin("zOrder", "Z-Order", "out", INT)],
       codegen: (ctx) => ({ zOrder: `ctx.getActorZOrder(${ctx.input("actor")})` }),
     },
     {
       id: "scene-layer.setActorZOrder",
       title: "Set Actor Z-Order",
       category: "scene-layer",
-      pins: () => [...exec(), selfActorPin("actor", "Actor"), pin("zOrder", "Z-Order", "in", INT)],
+      pins: () => [...exec(), selfActorPin("actor", "Target"), pin("zOrder", "Z-Order", "in", INT)],
       codegen: (ctx) => {
         ctx.emit(`ctx.setActorZOrder(${ctx.input("actor")}, ${ctx.input("zOrder")});`);
       },
@@ -227,14 +227,14 @@ function zOrderNodes(): NodeDefinition[] {
       title: "Get Scene Layer Z-Order",
       category: "scene-layer",
       pure: true,
-      pins: () => [subject(pin("layer", "Layer", "in", LAYER)), pin("zOrder", "Z-Order", "out", INT)],
+      pins: () => [subject(pin("layer", "Target", "in", LAYER)), pin("zOrder", "Z-Order", "out", INT)],
       codegen: (ctx) => ({ zOrder: `ctx.getSceneLayerZOrder(${ctx.input("layer")})` }),
     },
     {
       id: "scene-layer.setSceneLayerZOrder",
       title: "Set Scene Layer Z-Order",
       category: "scene-layer",
-      pins: () => [...exec(), subject(pin("layer", "Layer", "in", LAYER)), pin("zOrder", "Z-Order", "in", INT)],
+      pins: () => [...exec(), subject(pin("layer", "Target", "in", LAYER)), pin("zOrder", "Z-Order", "in", INT)],
       codegen: (ctx) => {
         ctx.emit(`ctx.setSceneLayerZOrder(${ctx.input("layer")}, ${ctx.input("zOrder")});`);
       },

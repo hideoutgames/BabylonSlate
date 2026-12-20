@@ -50,7 +50,7 @@ export const componentNodes: NodeDefinition[] = [
     category: "component",
     pure: true,
     pins: (properties) => [
-      selfActorPin("actor"),
+      selfActorPin("actor", "Target"),
       { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "finds nothing" },
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
@@ -93,7 +93,7 @@ export const componentNodes: NodeDefinition[] = [
     category: "component",
     pure: true,
     pins: () => [
-      selfActorPin("actor"),
+      selfActorPin("actor", "Target"),
       { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "reads false" },
       pin("out", "out", "out", BOOL),
     ],
@@ -108,7 +108,7 @@ export const componentNodes: NodeDefinition[] = [
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      selfActorPin("actor"),
+      selfActorPin("actor", "Target"),
       { ...pin("classId", "Class", "in", classRef("ActorComponent")), requiredToRun: "add a component" },
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
