@@ -27,13 +27,13 @@ export function geometryDepthTextureType(
   return caps.textureHalfFloatRender ? Constants.TEXTURETYPE_HALF_FLOAT : undefined;
 }
 
-/** Babylon 9.29's geometry clear colours by clear type (its module-private `ClearColors`; NoClear has none). */
+/** Babylon 9.40's geometry clear colours by clear type (its module-private `ClearColors`; NoClear has none). */
 const GEOMETRY_CLEAR_COLORS: readonly (Color4 | undefined)[] = [new Color4(0, 0, 0, 0), new Color4(1, 1, 1, 1), new Color4(0, 0, 0, 0)];
 /** Babylon's `GeometryRenderingTextureClearType.MaxViewZ`: the view depth's. */
 const MAX_VIEW_Z_CLEAR = 2;
 const farColor = new Color4();
 
-/** Babylon 9.29's attachment layouts of a geometry pass, built as it records. */
+/** Babylon 9.40's attachment layouts of a geometry pass, built as it records. */
 type GeometryClearLayouts = {
   /** Per clear type, the attachments it clears. */
   _clearAttachmentsLayout: Map<number, number[]>;
@@ -80,7 +80,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
   /**
    * Babylon's own preparation (`FrameGraphGeometryRendererTask._prepareRendering`) for a pass without the view depth.
    * One with it prepares once on its own target: each other clear type as Babylon clears it, then the view depth at
-   * the far plane (Babylon 9.29 clears MaxViewZ to zero, but a sky pixel must terminate a view-depth ray at the far
+   * the far plane (Babylon 9.40 clears MaxViewZ to zero, but a sky pixel must terminate a view-depth ray at the far
    * plane, not at the camera origin) with the depth in the same clear, or the seed. The target stays bound for the
    * draws: Babylon's preparation ends on the backbuffer, so the pass would bind its target twice more.
    */
@@ -94,7 +94,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
       if (clearType !== MAX_VIEW_Z_CLEAR) context.clearColorAttachments(GEOMETRY_CLEAR_COLORS[clearType]!, layout);
     const far = Math.min(65000, this.camera?.maxZ || 65000);
     farColor.set(far, 0, 0, 1);
-    // Babylon 9.29 orders caller targets before the geometry textures.
+    // Babylon 9.40 orders caller targets before the geometry textures.
     const targets = this.targetTexture === undefined ? 0 : Array.isArray(this.targetTexture) ? this.targetTexture.length : 1;
     const depthLayout = engine.buildTextureLayout(new Array<boolean>(targets).fill(false).concat(viewDepth));
     if (this.seed) {
@@ -156,7 +156,7 @@ export class LogicalGeometryTask extends LightNeutralGeometryRendererTask {
 
   protected override _checkTextureCompatibility(targets: FrameGraphTextureHandle[]): boolean {
     const depthEnabled = super._checkTextureCompatibility(targets);
-    // Babylon 9.29 short-circuits its base compatibility method when explicit
+    // Babylon 9.40 short-circuits its base compatibility method when explicit
     // depth is present. That also skips viewport dimensions, yielding no pixels.
     const target = targets[0] ?? this.depthTexture;
     if (target !== undefined) {

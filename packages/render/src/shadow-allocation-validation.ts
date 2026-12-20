@@ -41,7 +41,7 @@ function liveTexture(
 const validatedTargets = new WeakSet<object>();
 
 /**
- * Babylon 9.29 marks render-target InternalTextures ready without checking GL
+ * Babylon 9.40 marks render-target InternalTextures ready without checking GL
  * allocation errors or framebuffer completeness. Run this only around a new
  * generator allocation, never during normal frame readiness checks.
  *

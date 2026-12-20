@@ -3,7 +3,7 @@ import type { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { InternalTexture, InternalTextureSource } from "@babylonjs/core/Materials/Textures/internalTexture";
 
 /**
- * Babylon 9.29 NullEngine has no FrameGraph allocation, MRT, depth-texture or
+ * Babylon 9.40 NullEngine has no FrameGraph allocation, MRT, depth-texture or
  * attachment-clear overrides, and omits the raw upload-ready flag a WebGL2
  * Engine sets. Supply only those absent GPU boundaries on one test engine; the
  * graph, tasks, wrappers and refcounts stay real.

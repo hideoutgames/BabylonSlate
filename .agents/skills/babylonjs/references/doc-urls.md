@@ -1,6 +1,6 @@
 # Babylon.js documentation URLs
 
-Pages on `https://doc.babylonjs.com` that this repository's engine work uses. Each returned HTTP 200 when checked. The docs track the latest Babylon release, so compare any API against the installed 9.29.0 typings.
+Pages on `https://doc.babylonjs.com` that this repository's engine work uses. Each returned HTTP 200 when checked. The docs track the latest Babylon release, so compare any API against the installed 9.40.0 typings.
 
 ## API
 

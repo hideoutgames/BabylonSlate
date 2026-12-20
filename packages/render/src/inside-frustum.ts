@@ -19,7 +19,7 @@ interface Entry {
   readonly componentId: string;
 }
 
-/** A node's children as Babylon holds them (Babylon 9.29 internals): `getChildren` would allocate on every walk. */
+/** A node's children as Babylon holds them (Babylon 9.40 internals): `getChildren` would allocate on every walk. */
 function childrenOf(node: Node): readonly Node[] | null | undefined {
   return (node as unknown as { _children?: Node[] | null })._children;
 }

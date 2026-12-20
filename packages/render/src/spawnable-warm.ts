@@ -11,7 +11,7 @@ import { prewarmMeshMaterials } from "./scene-perf";
  * Compiles what Play may spawn, before it does, against the Scene's current lighting: each Material on a staged box
  * (the attributes of a primitive: positions, normals, UVs), and each model's meshes as staged instances of its
  * container. Staged meshes are invisible, unpickable and gone afterwards. The Effects stay in the Engine's cache:
- * Babylon 9.29's `forceCompilation` compiles on a temporary submesh it never disposes, which keeps its reference, so
+ * Babylon 9.40's `forceCompilation` compiles on a temporary submesh it never disposes, which keeps its reference, so
  * a later mesh with the same variant finds its Effect ready. A cache pre-fill, not a guarantee: a variant also depends
  * on the spawned mesh's own attributes (skinning, morph targets, instances) and the lights that reach it, and what it
  * misses is hidden per mesh until it compiles (`isRevealPending`).

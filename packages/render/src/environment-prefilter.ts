@@ -137,7 +137,7 @@ export function createFilteredEnvironmentTarget(engine: AbstractEngine, faceSize
     target = engine.createRenderTargetCubeTexture(size, {
       format: Constants.TEXTUREFORMAT_RGBA,
       type,
-      // Pinned 9.29: WebGL cube targets ignore createMipMaps and allocate mips only by generating them.
+      // Pinned 9.40: WebGL cube targets ignore createMipMaps and allocate mips only by generating them.
       createMipMaps: true,
       generateMipMaps: true,
       generateDepthBuffer: false,

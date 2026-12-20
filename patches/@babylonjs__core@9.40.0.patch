@@ -1,17 +1,17 @@
 diff --git a/Engines/Extensions/engine.multiRender.pure.js b/Engines/Extensions/engine.multiRender.pure.js
-index e33593b25e62a6cb9f47cd552ee314d4b0805236..22f10c03a1f446614259761612624a3191b7e002 100644
+index 5d41dbf315b7a572d0ef938437ec29508b92aa9a..0bee4d97f63fc2c8ea916dfd1739149576ea1d04 100644
 --- a/Engines/Extensions/engine.multiRender.pure.js
 +++ b/Engines/Extensions/engine.multiRender.pure.js
-@@ -45,6 +45,8 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
-     };
-     ThinEngine.prototype.bindAttachments = function (attachments) {
-         const gl = this._gl;
+@@ -49,6 +49,8 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
+             // a clear writes the draw buffers
+             this._flushLazyClear();
+         }
 +        // Haptic: an explicit bind supersedes a deferred restore (`_deferAttachments`).
 +        this._pendingAttachments = null;
          const textures = this._currentRenderTarget?.textures;
          this._integerMRTAttachmentsMask = 0;
          if (textures) {
-@@ -54,8 +56,33 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
+@@ -58,8 +60,33 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
                  }
              }
          }
@@ -45,7 +45,7 @@ index e33593b25e62a6cb9f47cd552ee314d4b0805236..22f10c03a1f446614259761612624a31
      ThinEngine.prototype.clearAttachments = function (color, attachments, clearColor, clearDepth, clearStencil = false, stencilClearValue = 0) {
          const textures = this._currentRenderTarget?.textures;
          let hasIntegerAttachment = false;
-@@ -336,6 +363,7 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
+@@ -340,6 +367,7 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
          }
          rtWrapper.setTextures(textures);
          if (initializeBuffers) {
@@ -53,7 +53,7 @@ index e33593b25e62a6cb9f47cd552ee314d4b0805236..22f10c03a1f446614259761612624a31
              gl.drawBuffers(attachments);
          }
          this._bindUnboundFramebuffer(currentFramebuffer);
-@@ -353,6 +381,7 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
+@@ -357,6 +385,7 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
              rtWrapper._MSAAFramebuffer = framebuffer;
              if (textureCount > 0 && initializeBuffers) {
                  this._bindUnboundFramebuffer(framebuffer);
@@ -61,7 +61,7 @@ index e33593b25e62a6cb9f47cd552ee314d4b0805236..22f10c03a1f446614259761612624a31
                  gl.drawBuffers(attachments);
                  this._bindUnboundFramebuffer(currentFramebuffer);
              }
-@@ -404,6 +433,7 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
+@@ -408,6 +437,7 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
                  attachments.push(attachment);
              }
              if (initializeBuffers) {
@@ -69,11 +69,17 @@ index e33593b25e62a6cb9f47cd552ee314d4b0805236..22f10c03a1f446614259761612624a31
                  gl.drawBuffers(attachments);
              }
          }
-@@ -440,8 +470,10 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
-         let bufferBits = rtWrapper.resolveMSAAColors ? gl.COLOR_BUFFER_BIT : 0;
-         bufferBits |= rtWrapper._generateDepthBuffer && rtWrapper.resolveMSAADepth ? gl.DEPTH_BUFFER_BIT : 0;
-         bufferBits |= rtWrapper._generateStencilBuffer && rtWrapper.resolveMSAAStencil ? gl.STENCIL_BUFFER_BIT : 0;
+@@ -441,6 +471,8 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
+         if (!rtWrapper._MSAAFramebuffer || !rtWrapper.isMulti) {
+             return;
+         }
++        // Haptic: a deferred restore belongs to the framebuffer bound before the resolve (`_deferAttachments`).
 +        this._flushAttachments();
+         if (this._lazyClearArmed) {
+             // the framebuffers bound below are not tracked
+             this._flushLazyClear();
+@@ -453,6 +485,7 @@ export function RegisterEnginesExtensionsEngineMultiRender() {
+         }
          const attachments = rtWrapper._attachments;
          const count = attachments.length;
 +        this._drawBuffersHeld = undefined;
@@ -81,10 +87,10 @@ index e33593b25e62a6cb9f47cd552ee314d4b0805236..22f10c03a1f446614259761612624a31
          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rtWrapper._framebuffer);
          for (let i = 0; i < count; i++) {
 diff --git a/Engines/renderTargetWrapper.js b/Engines/renderTargetWrapper.js
-index 48786afb1507f2fd0bfdcccdb9bba60ea008d1ed..cb3b3237755017c05e6d525ad268fc26d43bf7ec 100644
+index 3ceea906f36096bc10e7b7facecc345ffdeed9b7..c3817479d29425c2316863e3fadb28794011957f 100644
 --- a/Engines/renderTargetWrapper.js
 +++ b/Engines/renderTargetWrapper.js
-@@ -460,7 +460,7 @@ export class RenderTargetWrapper {
+@@ -492,7 +492,7 @@ export class RenderTargetWrapper {
                  const size = {
                      width: this.width,
                      height: this.height,
@@ -94,10 +100,10 @@ index 48786afb1507f2fd0bfdcccdb9bba60ea008d1ed..cb3b3237755017c05e6d525ad268fc26
                  rtw = this._engine.createRenderTargetTexture(size, options);
              }
 diff --git a/Engines/thinEngine.pure.d.ts b/Engines/thinEngine.pure.d.ts
-index 24b6329cb60c28f279e16018f9a3f5566d8c30b5..82cfaba9ce0c12d963c3b5074fe5149494fa0b33 100644
+index 2b8b89ff640a6dbf6a978eb0a1bdec5c4c94d8a5..61ed8d6da0a429069de1e15b329386d1d2bbcf28 100644
 --- a/Engines/thinEngine.pure.d.ts
 +++ b/Engines/thinEngine.pure.d.ts
-@@ -982,6 +982,16 @@ export declare class ThinEngine extends AbstractEngine {
+@@ -1009,6 +1009,16 @@ export declare class ThinEngine extends AbstractEngine {
       * @internal
       */
      _bindTexture(channel: number, texture: Nullable<InternalTexture>, name: string): void;
@@ -115,10 +121,10 @@ index 24b6329cb60c28f279e16018f9a3f5566d8c30b5..82cfaba9ce0c12d963c3b5074fe51494
       * Unbind all textures from the webGL context
       */
 diff --git a/Engines/thinEngine.pure.js b/Engines/thinEngine.pure.js
-index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025270309a6 100644
+index 87dffc372075fdc58ba3d1c3d8de577cdd1cb3ac..b4c96a66e6b2a4b6117553ef3d0f22f3a8eb25c8 100644
 --- a/Engines/thinEngine.pure.js
 +++ b/Engines/thinEngine.pure.js
-@@ -728,6 +728,8 @@ export class ThinEngine extends AbstractEngine {
+@@ -787,6 +787,8 @@ export class ThinEngine extends AbstractEngine {
       * @param stencilClearValue defines the value to use to clear the stencil buffer (default is 0)
       */
      clear(color, backBuffer, depth, stencil = false, stencilClearValue = 0) {
@@ -127,16 +133,16 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
          const useStencilGlobalOnly = this.stencilStateComposer.useStencilGlobalOnly;
          this.stencilStateComposer.useStencilGlobalOnly = true; // make sure the stencil mask is coming from the global stencil and not from a material (effect) which would currently be in effect
          this.applyStates();
-@@ -858,7 +860,7 @@ export class ThinEngine extends AbstractEngine {
-         const gl = this._gl;
-         if (!rtWrapper.isMulti) {
+@@ -928,7 +930,7 @@ export class ThinEngine extends AbstractEngine {
+         }
+         if (!rtWrapper.isMulti && !isMultiview) {
              if (rtWrapper.is2DArray || rtWrapper.is3D) {
 -                gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, rtWrapper.texture._hardwareTexture?.underlyingResource, lodLevel, layer);
 +                gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, rtWrapper.texture?._hardwareTexture?.underlyingResource ?? null, lodLevel, layer); // Haptic: a depth-only layered target (the shadow atlas) has no colour texture.
                  webglRtWrapper._currentLOD = lodLevel;
              }
              else if (rtWrapper.isCube) {
-@@ -969,6 +971,8 @@ export class ThinEngine extends AbstractEngine {
+@@ -1039,6 +1041,8 @@ export class ThinEngine extends AbstractEngine {
       */
      _bindUnboundFramebuffer(framebuffer) {
          if (this._currentFramebuffer !== framebuffer) {
@@ -145,12 +151,17 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
              this._gl.bindFramebuffer(this._gl.FRAMEBUFFER, framebuffer);
              this._currentFramebuffer = framebuffer;
          }
-@@ -1030,8 +1034,12 @@ export class ThinEngine extends AbstractEngine {
-         let bufferBits = rtWrapper.resolveMSAAColors ? gl.COLOR_BUFFER_BIT : 0;
-         bufferBits |= rtWrapper._generateDepthBuffer && rtWrapper.resolveMSAADepth ? gl.DEPTH_BUFFER_BIT : 0;
-         bufferBits |= rtWrapper._generateStencilBuffer && rtWrapper.resolveMSAAStencil ? gl.STENCIL_BUFFER_BIT : 0;
+@@ -1097,6 +1101,8 @@ export class ThinEngine extends AbstractEngine {
+         if (!rtWrapper._MSAAFramebuffer || rtWrapper.isMulti) {
+             return;
+         }
 +        // Haptic: a deferred restore belongs to the framebuffer bound before the resolve (`_deferAttachments`).
 +        this._pendingAttachments && this._flushAttachments();
+         if (this._lazyClearArmed) {
+             // the framebuffers bound below are not tracked
+             this._flushLazyClear();
+@@ -1109,6 +1115,8 @@ export class ThinEngine extends AbstractEngine {
+         }
          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rtWrapper._MSAAFramebuffer);
          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rtWrapper._framebuffer);
 +        // Haptic: the draw binding is no longer `_currentFramebuffer`'s (`bindAttachments`).
@@ -158,7 +169,7 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
          gl.blitFramebuffer(0, 0, texture.width, texture.height, 0, 0, texture.width, texture.height, bufferBits, gl.NEAREST);
      }
      /**
-@@ -1562,6 +1570,8 @@ export class ThinEngine extends AbstractEngine {
+@@ -1647,6 +1655,8 @@ export class ThinEngine extends AbstractEngine {
       * @param instancesCount defines the number of instances to draw (if instantiation is enabled)
       */
      drawElementsType(fillMode, indexStart, indexCount, instancesCount) {
@@ -167,7 +178,7 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
          // Apply states
          this.applyStates();
          this._reportDrawCall();
-@@ -1584,6 +1594,8 @@ export class ThinEngine extends AbstractEngine {
+@@ -1669,6 +1679,8 @@ export class ThinEngine extends AbstractEngine {
       * @param instancesCount defines the number of instances to draw (if instantiation is enabled)
       */
      drawArraysType(fillMode, verticesStart, verticesCount, instancesCount) {
@@ -176,7 +187,7 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
          // Apply states
          this.applyStates();
          this._reportDrawCall();
-@@ -2269,6 +2281,8 @@ export class ThinEngine extends AbstractEngine {
+@@ -2379,6 +2391,8 @@ export class ThinEngine extends AbstractEngine {
          this._unbindVertexArrayObject();
          if (bruteForce) {
              this._currentProgram = null;
@@ -185,7 +196,7 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
              this.resetTextureCache();
              this._stencilStateComposer.reset();
              this._depthCullingState.reset();
-@@ -3157,6 +3171,37 @@ export class ThinEngine extends AbstractEngine {
+@@ -3271,6 +3285,37 @@ export class ThinEngine extends AbstractEngine {
          this._activeChannel = channel;
          const target = texture ? this._getTextureTarget(texture) : this._gl.TEXTURE_2D;
          this._bindTextureDirectly(target, texture);
@@ -223,7 +234,7 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
      }
      /**
       * Unbind all textures from the webGL context
-@@ -3208,6 +3253,7 @@ export class ThinEngine extends AbstractEngine {
+@@ -3327,6 +3372,7 @@ export class ThinEngine extends AbstractEngine {
          return this._gl.REPEAT;
      }
      _setTexture(channel, texture, isPartOfTextureArray = false, depthStencilTexture = false, name = "") {
@@ -231,7 +242,7 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
          // Not ready?
          if (!texture) {
              if (this._boundTexturesCache[channel] != null) {
-@@ -3873,7 +3919,7 @@ ThinEngine.ExceptionList = [
+@@ -3996,7 +4042,7 @@ ThinEngine.ExceptionList = [
      { key: "Chrome/74.+?Mobile", capture: null, captureConstraint: null, targets: ["vao"] },
      { key: "Mac OS.+Chrome/71", capture: null, captureConstraint: null, targets: ["vao"] },
      { key: "Mac OS.+Chrome/72", capture: null, captureConstraint: null, targets: ["vao"] },
@@ -241,10 +252,10 @@ index 1b0259a1a514fadb726788114650232754c0287f..d7b0deca05e881f7a0d15959e0034025
      // desktop osx safari 15.4
      { key: ".*AppleWebKit.*(15.4).*Safari", capture: null, captureConstraint: null, targets: ["antialias", "maxMSAASamples"] },
 diff --git a/Lights/Shadows/cascadedShadowGenerator.pure.js b/Lights/Shadows/cascadedShadowGenerator.pure.js
-index 07e060fe39fa225fb5a2a6c06080d09492431f6d..2c9b02901404b690586b06c7135b54369963bf52 100644
+index 06b5fba998b70940c9b7bb0e5a74190961206ddb..4ea8873b3bd3fe23c7b546bdc9523dfa19328372 100644
 --- a/Lights/Shadows/cascadedShadowGenerator.pure.js
 +++ b/Lights/Shadows/cascadedShadowGenerator.pure.js
-@@ -410,9 +410,11 @@ export class CascadedShadowGenerator extends ShadowGenerator {
+@@ -437,9 +437,11 @@ export class CascadedShadowGenerator extends ShadowGenerator {
              // Create the rounding matrix, by projecting the world-space origin and determining
              // the fractional offset in texel space
              Vector3.TransformCoordinatesToRef(ZeroVec, this._transformMatrices[cascadeIndex], Tmpv1); // tmpv1 = shadowOrigin
@@ -259,10 +270,10 @@ index 07e060fe39fa225fb5a2a6c06080d09492431f6d..2c9b02901404b690586b06c7135b5436
              this._projectionMatrices[cascadeIndex].multiplyToRef(TmpMatrix, this._projectionMatrices[cascadeIndex]);
              this._viewMatrices[cascadeIndex].multiplyToRef(this._projectionMatrices[cascadeIndex], this._transformMatrices[cascadeIndex]);
 diff --git a/Materials/Node/Blocks/Dual/textureBlock.pure.js b/Materials/Node/Blocks/Dual/textureBlock.pure.js
-index 4807ce3c46205e2129d5e4b9813c5b94bca8481f..b8c024dc123f7026ae339ea3d1cece65d6f03177 100644
+index 2686f4173008edadcb701f8347de9491b73f03b0..c8e460c9c5219814002f4e46171137edce34bd2f 100644
 --- a/Materials/Node/Blocks/Dual/textureBlock.pure.js
 +++ b/Materials/Node/Blocks/Dual/textureBlock.pure.js
-@@ -467,7 +467,8 @@
+@@ -474,7 +474,8 @@ export class TextureBlock extends NodeMaterialBlock {
          state.compilationString += `#ifdef ${this._defineName}\n`;
          state.compilationString += `${state._declareLocalVar(this._tempTextureRead, NodeMaterialBlockConnectionPointTypes.Vector4)} = ${this._generateTextureSample(state._getVaryingName(this._transformedUVName), state)};\n`;
          state.compilationString += `#elif defined(${this._mainUVDefineName})\n`;
@@ -272,7 +283,7 @@ index 4807ce3c46205e2129d5e4b9813c5b94bca8481f..b8c024dc123f7026ae339ea3d1cece65
          state.compilationString += `#endif\n`;
      }
      _writeTextureRead(state, vertexMode = false) {
-@@ -480,7 +481,8 @@
+@@ -487,7 +488,8 @@ export class TextureBlock extends NodeMaterialBlock {
              return;
          }
          if (this.uv.ownerBlock.target === NodeMaterialBlockTargets.Fragment) {
@@ -283,20 +294,16 @@ index 4807ce3c46205e2129d5e4b9813c5b94bca8481f..b8c024dc123f7026ae339ea3d1cece65
          }
          this._generateTextureLookup(state);
 diff --git a/Materials/Node/Blocks/Input/inputBlock.pure.js b/Materials/Node/Blocks/Input/inputBlock.pure.js
-index af4f41adb3fc89a86ecc1ca868192ba4a754135b..26e3a6d543cfdaceb1e3ab85bbaf1e95edf3d361 100644
+index 2149c27eb76f26f1aea51e77e7cad5b41155db49..36d7d1daf96b1c7094909189100f794a823c1dec 100644
 --- a/Materials/Node/Blocks/Input/inputBlock.pure.js
 +++ b/Materials/Node/Blocks/Input/inputBlock.pure.js
-@@ -41,6 +41,19 @@ const attributeDefine = {
+@@ -45,6 +45,15 @@ const attributeDefine = {
      uv6: "UV6",
      uv7: "UV7",
      uv8: "UV8",
-+    // Haptic: gate optional vertex streams so meshes without them read a
++    // Haptic: gate the vertex colour stream (upstream gates the instance world rows) so meshes without it read a
 +    // zeroed private copy instead of a real attribute.
 +    color: "VERTEXCOLOR_NME",
-+    world0: "INSTANCES",
-+    world1: "INSTANCES",
-+    world2: "INSTANCES",
-+    world3: "INSTANCES",
 +};
 +const attributeNumericDefine = {
 +    matricesIndices: "NUM_BONE_INFLUENCERS > 0",
@@ -306,7 +313,7 @@ index af4f41adb3fc89a86ecc1ca868192ba4a754135b..26e3a6d543cfdaceb1e3ab85bbaf1e95
  };
  /**
   * Block used to expose an input value
-@@ -558,8 +571,9 @@ export class InputBlock extends NodeMaterialBlock {
+@@ -562,8 +571,9 @@ export class InputBlock extends NodeMaterialBlock {
                  else {
                      if (!alreadyDeclared) {
                          const defineName = attributeDefine[this.name];
@@ -336,10 +343,10 @@ index e9b7db89b862fc9abb62e955da36e782c93d8006..30d1552babfa4cb5343edba423dc1c61
              /**
               * Serializes the block
 diff --git a/Materials/Node/nodeMaterial.pure.js b/Materials/Node/nodeMaterial.pure.js
-index 677079dbbeaeeed37feb51fc976b9c2fb0f34423..c7823a5ea1f5a31047b5748814c0f044420a0610 100644
+index 640e672c41f22462deca2f38c6193bc4c0b8a8f9..67d831091dfd360d6a6b85d32ddb2a049a2ecf9d 100644
 --- a/Materials/Node/nodeMaterial.pure.js
 +++ b/Materials/Node/nodeMaterial.pure.js
-@@ -1123,7 +1123,7 @@ let NodeMaterial = (() => {
+@@ -1122,7 +1122,7 @@ let NodeMaterial = (() => {
                          Effect.RegisterShader(tempName, this._fragmentCompilationState._builtCompilationString, undefined, this.shaderLanguage);
                          effect = this.getScene()
                              .getEngine()
@@ -349,7 +356,7 @@ index 677079dbbeaeeed37feb51fc976b9c2fb0f34423..c7823a5ea1f5a31047b5748814c0f044
                          this._createEffectForParticles(particleSystem, blendMode, onCompiled, onError, effect, defines, particleSystemDefinesJoined); // add the effect.onBindObservable observer
                          return;
 diff --git a/Materials/drawWrapper.js b/Materials/drawWrapper.js
-index df96b9251e1cf54537807d5ee4b5ac654020dba9..846b4c8f11aa8cee878e2d9e316de7d5f975e0fc 100644
+index 40cb80de8dc483501d307428df8d869f2dfeed3d..39355efd1a4db5cdc535327bf4c69b2a980c42c9 100644
 --- a/Materials/drawWrapper.js
 +++ b/Materials/drawWrapper.js
 @@ -1,4 +1,39 @@
@@ -392,7 +399,7 @@ index df96b9251e1cf54537807d5ee4b5ac654020dba9..846b4c8f11aa8cee878e2d9e316de7d5
  /**
   * Wrapper for an effect and its associated material context and draw context.
   * This class is meant to encapsulate the effect and its related contexts, allowing for easier management of rendering states.
-@@ -73,7 +108,7 @@ export class DrawWrapper {
+@@ -145,7 +180,7 @@ export class DrawWrapper {
              else {
                  TimingTools.SetImmediate(() => {
                      effect.getEngine().onEndFrameObservable.addOnce(() => {
@@ -402,38 +409,43 @@ index df96b9251e1cf54537807d5ee4b5ac654020dba9..846b4c8f11aa8cee878e2d9e316de7d5
                  });
              }
 diff --git a/Materials/effect.pure.js b/Materials/effect.pure.js
-index 801aa3c223053ecfb677eb540ffe18ad03b03025..94cc6e2a27e92f4b473d28aef56700624bc1081b 100644
+index f6a3ae46a6644b1e5ed86784c4e5447fc4917418..43c3f5277ed67b8f86a46bdf9430b33082d45aae 100644
 --- a/Materials/effect.pure.js
 +++ b/Materials/effect.pure.js
-@@ -186,6 +186,7 @@ export class Effect {
-         if (!cachedPipeline) {
+@@ -218,6 +218,8 @@ export class Effect {
+             this._isShaderCodeProcessingPending = true;
              // eslint-disable-next-line github/no-then
              void this._processShaderCodeAsync(null, false, null, extraInitializationsAsync).catch((error) => {
++                // Haptic: an effect or engine disposed while its shader code was prepared reports nothing.
 +                if (this._isDisposed || this._engine.isDisposed) return;
                  const message = error?.message ?? String(error);
                  const asyncError = new Error(`Effect async shader preparation failed for "${String(this.name)}": ${message}`);
                  if (error && typeof error.stack === "string") {
-@@ -216,6 +217,7 @@ export class Effect {
+@@ -268,7 +270,8 @@ export class Effect {
          if (extraInitializationsAsync) {
              await extraInitializationsAsync();
          }
-+        if (this._isDisposed || this._engine.isDisposed) return;
-         this._processingContext = shaderProcessingContext || this._engine._getShaderProcessingContext(this._shaderLanguage, false);
-         const processorOptions = {
-             defines: this.defines.split("\n"),
-@@ -234,6 +236,7 @@ export class Effect {
-             processCodeAfterIncludes: this._processCodeAfterIncludes,
+-        if (this.isDisposed) {
++        // Haptic: also stop for a disposed engine (a NullEngine releases no effect when it is disposed).
++        if (this.isDisposed || this._engine.isDisposed) {
+             return;
+         }
+         // The processing fills the binding metadata (WebGPU) of this context: it replaces the effect's one only with the sources it was
+@@ -303,7 +306,8 @@ export class Effect {
+             ...optionOverrides,
          };
-         _ProcessShaderCode(processorOptions, this.name, this._processFinalCode, (migratedVertexCode, migratedFragmentCode) => {
-+            if (this._isDisposed || this._engine.isDisposed) return;
+         _ProcessShaderCode(processorOptions, shaderSources, this._processFinalCode, (migratedVertexCode, migratedFragmentCode) => {
+-            if (this.isDisposed) {
++            // Haptic: as above.
++            if (this.isDisposed || this._engine.isDisposed) {
+                 return;
+             }
              this._vertexSourceCode = migratedVertexCode;
-             this._fragmentSourceCode = migratedFragmentCode;
-             this._prepareEffect(keepExistingPipelineContext);
 diff --git a/Materials/material.pure.js b/Materials/material.pure.js
-index ab1d1a45f703c7adc8963ca45083715854d9edbb..297eb5523aa1cd1cd1222a9c86d894bf0fbcedf7 100644
+index 33779c6babd4fd69e78ca23f6406a5bdeddfd9f6..9084220d25f81b917e25c6201399f73b8185a3f2 100644
 --- a/Materials/material.pure.js
 +++ b/Materials/material.pure.js
-@@ -1241,7 +1241,9 @@ let Material = (() => {
+@@ -1458,7 +1458,9 @@ let Material = (() => {
                  const currentHotSwapingState = this.allowShaderHotSwapping;
                  this.allowShaderHotSwapping = false; // Turned off to let us evaluate the real compilation state
                  const checkReady = () => {
@@ -444,7 +456,7 @@ index ab1d1a45f703c7adc8963ca45083715854d9edbb..297eb5523aa1cd1cd1222a9c86d894bf
                          return;
                      }
                      const clipPlaneState = scene.clipPlane;
-@@ -1468,14 +1470,23 @@ let Material = (() => {
+@@ -1699,14 +1701,23 @@ let Material = (() => {
              _checkScenePerformancePriority() {
                  if (this._scene.performancePriority !== 0 /* ScenePerformancePriority.BackwardCompatible */) {
                      this.checkReadyOnlyOnce = true;
@@ -473,7 +485,7 @@ index ab1d1a45f703c7adc8963ca45083715854d9edbb..297eb5523aa1cd1cd1222a9c86d894bf
              }
              /**
 diff --git a/Materials/materialHelper.geometryrendering.js b/Materials/materialHelper.geometryrendering.js
-index b9761671c22fab766f67bd1441bc0e1def549869..9fadde6a5d64b1b6a53fa792307372dbb05e62cf 100644
+index db1ee4e93476935494330cab26bad058b109a9ee..8db7784c54d755212747c2afae3d5ee1f524de33 100644
 --- a/Materials/materialHelper.geometryrendering.js
 +++ b/Materials/materialHelper.geometryrendering.js
 @@ -116,7 +116,13 @@ export class MaterialHelperGeometryRendering {
@@ -492,42 +504,48 @@ index b9761671c22fab766f67bd1441bc0e1def549869..9fadde6a5d64b1b6a53fa792307372db
      }
      /** @internal */
 diff --git a/Materials/shadowDepthWrapper.js b/Materials/shadowDepthWrapper.js
-index 517e24c3ff098b6717db92924b5c4e21332c1f0a..db039329c78de733894dbe71bcaa2c1f7cba58f6 100644
+index 4af5f7ee63a5ac11b011f67faa4d75c657f70847..acf081bc7816ae42435315f33a439a6f7edab9c4 100644
 --- a/Materials/shadowDepthWrapper.js
 +++ b/Materials/shadowDepthWrapper.js
-@@ -1,5 +1,4 @@
- import { Effect } from "./effect.js";
--import { RandomGUID } from "../Misc/guid.js";
- import { DrawWrapper } from "./drawWrapper.js";
- import { EngineStore } from "../Engines/engineStore.js";
- class MapMap {
-@@ -154,7 +153,6 @@ export class ShadowDepthWrapper {
-                 drawWrapper: [],
-                 mainDrawWrapper,
-                 depthDefines: "",
--                token: RandomGUID(),
-             };
-             params.drawWrapper[passIdForDrawWrapper] = mainDrawWrapper;
-             this._subMeshToDepthWrapper.set(subMesh, shadowGenerator, params);
-@@ -219,11 +217,11 @@ export class ShadowDepthWrapper {
-             }
-             uniforms.push("biasAndScaleSM", "depthValuesSM", "lightDataSM", "softTransparentShadowSM");
-         }
-+        // Keyed by source and defines (no per-entry token), so every subMesh and
-+        // generator whose depth shader is identical shares one Effect and its programs.
-         params.mainDrawWrapper.effect = engine.createEffect({
-             vertexSource: vertexCode,
-             fragmentSource: fragmentCode,
--            vertexToken: params.token,
--            fragmentToken: params.token,
-         }, {
-             attributes: origEffect.getAttributesNames(),
-             uniformsNames: uniforms,
+@@ -23,6 +23,8 @@ class MapMap {
+         m.set(b, v);
+     }
+ }
++// Haptic: the source effect tokens of every wrapper (see _getSourceEffectToken).
++const SourceEffectTokens = new WeakMap();
+ /**
+  * Class that can be used to wrap a base material to generate accurate shadows when using custom vertex/fragment code in the base material
+  */
+@@ -63,8 +65,10 @@ export class ShadowDepthWrapper {
+         // with, and the last buffer notified (see _getBaseEffect)
+         this._materialEffects = new WeakMap();
+         this._materialUniformBuffer = null;
+-        // the token of the code of the depth effects built from an effect of the base material, in the effect cache of the engine
+-        this._sourceEffectTokens = new WeakMap();
++        // the token of the code of the depth effects built from an effect of the base material, in the effect cache of the engine.
++        // Haptic: one map for every wrapper, so the wrappers of materials that share a source effect (one graph compiled under one
++        // name, its effect cached by key) share its depth effects too.
++        this._sourceEffectTokens = SourceEffectTokens;
+         // releases the depth effects of a render pass released by the engine (see _releaseRenderPass)
+         this._releaseRenderPassObserver = null;
+         this._baseMaterial = baseMaterial;
+@@ -113,7 +117,10 @@ export class ShadowDepthWrapper {
+             if (previous?.[0] !== params.effect || previous[2] !== uniformBuffer) {
+                 // standalone: a new variant in one pass rebuilds the depth effect of its generators only (see _makeEffect), but a new
+                 // layout releases them all
+-                if (!this.standalone || previous?.[2] !== uniformBuffer) {
++                // Haptic: a standalone sub mesh whose recorded effect was forgotten with its released render pass (a disposed shadow
++                // map) has no previous layout to compare: its other generators' depth effects stand (_makeEffect checks each pass's
++                // source and layout). Releasing them all made every generator still shadowing compile its depth program again.
++                if (!this.standalone || (previous && previous[2] !== uniformBuffer)) {
+                     this._deleteDepthWrapperEffect(params.subMesh);
+                 }
+                 this._subMeshToEffect.set(params.subMesh, [params.effect, renderPassId, uniformBuffer]);
 diff --git a/Meshes/abstractMesh.pure.js b/Meshes/abstractMesh.pure.js
-index ab05306fb817aad240785800d2c19d8165d78c77..39cb6197a7c41627cd8939cefc2ded8116d2e2c5 100644
+index c3eabd9df5befe1e625f7ae0a7df97bf23e50515..1037d3a02a249e34d3ea4ae02e9a176106301a99 100644
 --- a/Meshes/abstractMesh.pure.js
 +++ b/Meshes/abstractMesh.pure.js
-@@ -1026,6 +1026,10 @@ let AbstractMesh = (() => {
+@@ -1087,6 +1087,10 @@ let AbstractMesh = (() => {
               * @internal
               */
              _markSubMeshesAsLightDirty(dispose = false) {
@@ -539,12 +557,12 @@ index ab05306fb817aad240785800d2c19d8165d78c77..39cb6197a7c41627cd8939cefc2ded81
              }
              /** @internal */
 diff --git a/Meshes/instancedMesh.pure.js b/Meshes/instancedMesh.pure.js
-index d7fd2799b66c7b00e2d6d563ea47d59d39ad9a5c..824ff4aa4980176c98f7f3e0e716a63907db1ec8 100644
+index 05f4aea33f4c3e2ce45d2da8ff11ea6fd6372388..852d1fa87f83b778cf4a68bf75f0a99012de19f2 100644
 --- a/Meshes/instancedMesh.pure.js
 +++ b/Meshes/instancedMesh.pure.js
-@@ -709,7 +709,9 @@ export function RegisterInstancedMesh() {
+@@ -715,7 +715,9 @@ export function RegisterInstancedMesh() {
                      this._userInstancedBuffersStorage.vertexBuffers[kind] = new VertexBuffer(this.getEngine(), this._userInstancedBuffersStorage.data[kind], kind, true, false, stride, true);
-                     this._invalidateInstanceVertexArrayObject();
+                     bindingsChanged = true;
                  }
 -                else {
 +                // Haptic: an attribute buffer that already holds these values this frame (`Scene._instanceUploads`) is not
@@ -554,10 +572,10 @@ index d7fd2799b66c7b00e2d6d563ea47d59d39ad9a5c..824ff4aa4980176c98f7f3e0e716a639
                  }
              }
 diff --git a/Meshes/mesh.pure.js b/Meshes/mesh.pure.js
-index 4b5dc52902b25c69fa8fad82bc9a8067ee48ad6b..88c3286f81242572d971fe1f6611773e34d5ce52 100644
+index 661793b133cc5d6504e01de38461f45099287f19..12f2b6de68af8454eeef6b5b39213478fd8597d9 100644
 --- a/Meshes/mesh.pure.js
 +++ b/Meshes/mesh.pure.js
-@@ -1188,6 +1188,18 @@ export class Mesh extends AbstractMesh {
+@@ -1249,6 +1249,18 @@ export class Mesh extends AbstractMesh {
       */
      _registerInstanceForRenderId(instance, renderId) {
          const instanceDataStorage = this._instanceDataStorage.useMonoDataStorageRenderPass ? this._instanceDataStorage.dataStorageRenderPass : this._getInstanceDataStorage();
@@ -576,7 +594,7 @@ index 4b5dc52902b25c69fa8fad82bc9a8067ee48ad6b..88c3286f81242572d971fe1f6611773e
          if (!instanceDataStorage.visibleInstances) {
              instanceDataStorage.visibleInstances = {
                  defaultRenderId: renderId,
-@@ -1726,7 +1738,17 @@ export class Mesh extends AbstractMesh {
+@@ -1801,7 +1813,17 @@ export class Mesh extends AbstractMesh {
          const needUpdateBuffer = !instancesBuffer ||
              currentInstancesBufferSize !== instanceStorage.instancesBufferSize ||
              (this._scene.needsPreviousWorldMatrices && !instanceStorage.instancesPreviousBuffer);
@@ -595,10 +613,10 @@ index 4b5dc52902b25c69fa8fad82bc9a8067ee48ad6b..88c3286f81242572d971fe1f6611773e
              const world = this.getWorldMatrix();
              if (renderSelf) {
                  if (this._scene.needsPreviousWorldMatrices) {
-@@ -1833,10 +1855,12 @@ export class Mesh extends AbstractMesh {
-                 vertexAndArrayObjectBuffers["previousWorld3"] = instancesPreviousBuffer.createVertexBuffer("previousWorld3", 12, 4);
+@@ -1909,10 +1931,12 @@ export class Mesh extends AbstractMesh {
              }
              this._invalidateInstanceVertexArrayObject();
+             this._invalidateVertexBufferBindings();
 +            uploads?.uploaded(this, instanceStorage, visibleInstances, renderSelf, fills);
          }
 -        else {
@@ -610,53 +628,60 @@ index 4b5dc52902b25c69fa8fad82bc9a8067ee48ad6b..88c3286f81242572d971fe1f6611773e
                      instancesPreviousBuffer.updateDirectly(instanceStorage.instancesPreviousData, 0, instancesCount);
                  }
 diff --git a/Meshes/subMesh.pure.js b/Meshes/subMesh.pure.js
-index ba4dae8e545feb1331a9a9ff8bfd3523e040429f..11b3e464408ee6b1e66f0466f1e996f669614358 100644
+index bde32e144f4ad58f50b9765d45a75dd33750a79d..e697901ccb1d50f4c1a1ba40d62c43a376cb9df3 100644
 --- a/Meshes/subMesh.pure.js
 +++ b/Meshes/subMesh.pure.js
-@@ -39,10 +39,23 @@ export class SubMesh {
+@@ -66,11 +66,30 @@ export class SubMesh {
       * @internal
       */
      _removeDrawWrapper(passId, disposeWrapper = true, immediate = false) {
 +        const drawWrappers = this._drawWrappers;
-+        // Haptic: a pass that holds no wrapper here changes nothing. Writing its empty slot grew the array to every
-+        // released pass id (ids only count up), and every walk of the array with it (`_markSubMeshesAsDirty`).
++        const currentMaterials = this._currentMaterials;
++        // Haptic: a pass that holds no wrapper and no material here changes nothing. Writing its empty slots grew both
++        // arrays to every released pass id (ids only count up), and every walk of them (`_markSubMeshesAsDirty`).
 +        const drawWrapper = drawWrappers[passId];
-+        if (!drawWrapper) {
++        if (!drawWrapper && currentMaterials[passId] === undefined) {
 +            return;
 +        }
          if (disposeWrapper) {
 -            this._drawWrappers[passId]?.dispose(immediate);
-+            drawWrapper.dispose(immediate);
++            drawWrapper?.dispose(immediate);
 +        }
 +        drawWrappers[passId] = undefined;
-+        // The array ends at the last pass that holds a wrapper.
++        currentMaterials[passId] = undefined;
++        // Each array ends at the last pass that holds an entry.
 +        let length = drawWrappers.length;
 +        while (length > 0 && !drawWrappers[length - 1]) {
 +            length--;
++        }
++        drawWrappers.length = length;
++        length = currentMaterials.length;
++        while (length > 0 && currentMaterials[length - 1] === undefined) {
++            length--;
          }
 -        this._drawWrappers[passId] = undefined;
-+        drawWrappers.length = length;
+-        this._currentMaterials[passId] = undefined;
++        currentMaterials.length = length;
      }
      /**
       * Gets associated (main) effect (possibly the effect override if defined)
 diff --git a/Misc/khronosTextureContainer2.js b/Misc/khronosTextureContainer2.js
-index c0900265932b6e5d8a98368cafc75c59b205ff11..79c83cbdd2b4d6155b1eeced895b88274b44f311 100644
+index f13d8d170562dfa150eb0baf3fa75fa9b0cae62b..2c47fe5a7b97318200a1b601e5fa285b3e746289 100644
 --- a/Misc/khronosTextureContainer2.js
 +++ b/Misc/khronosTextureContainer2.js
-@@ -228,6 +228,13 @@ export class KhronosTextureContainer2 {
-      */
-     async _uploadAsync(data, internalTexture, options) {
-         const decodedData = await this._decodeAsync(data, options);
-+        // A texture disposed while its data decoded has no hardware texture left, so binding it binds
+@@ -229,6 +229,12 @@ export class KhronosTextureContainer2 {
+     async _uploadAsync(data, internalTexture, options, ownsData = false) {
+         const fromWorker = !!KhronosTextureContainer2._WorkerPoolPromise;
+         const decodedData = await this._decodeAsync(data, options, ownsData);
++        // Haptic: a texture disposed while its data decoded has no hardware texture left, so binding it binds
 +        // nothing and the upload fails (WebGL: texImage2D with no texture bound). Skip it, as the
 +        // engine's own load continuation (_prepareWebGLTexture) does.
 +        if (!internalTexture._hardwareTexture) {
 +            return;
 +        }
-+
          this._createTexture(decodedData, internalTexture, options);
-     }
-     /**
+         if (fromWorker) {
+             // nothing else holds the levels a worker sent, and they are uploaded now: their memory is freed at once, not by a later GC
 diff --git a/Misc/rgbdTextureTools.js b/Misc/rgbdTextureTools.js
 index 4a3beadf2109e61112863c8d5393a91ba2eba2ec..4bcf520c8dc6fcec6abb58f8cdd101d5ea0169ff 100644
 --- a/Misc/rgbdTextureTools.js
@@ -889,7 +914,7 @@ index 4a3beadf2109e61112863c8d5393a91ba2eba2ec..4bcf520c8dc6fcec6abb58f8cdd101d5
      /**
       * Encode the texture to RGBD if possible.
 diff --git a/Particles/gpuParticleSystem.pure.d.ts b/Particles/gpuParticleSystem.pure.d.ts
-index 42a19a93119be03738ecfb3d48e2a0626a14d81a..7feea5a663aa00efa03fb561485cce59a8022a1a 100644
+index dfc1bca5bfe3c5ff4e5d306c9e0a4ce43e65250b..4ce3cc8808b9203d7e023326d0848f3e9562d5af 100644
 --- a/Particles/gpuParticleSystem.pure.d.ts
 +++ b/Particles/gpuParticleSystem.pure.d.ts
 @@ -56,6 +56,8 @@ export declare class GPUParticleSystem extends BaseParticleSystem implements IDi
@@ -902,7 +927,7 @@ index 42a19a93119be03738ecfb3d48e2a0626a14d81a..7feea5a663aa00efa03fb561485cce59
      private _cachedUpdateDefines;
      private _randomTextureSize;
 diff --git a/Particles/gpuParticleSystem.pure.js b/Particles/gpuParticleSystem.pure.js
-index 23cc4b44ae5ddaa1a098cc367cbe2b53fb5c8196..bacc8b9795a0f0634198be4e50fbb399ee10a585 100644
+index e09679e9b0dc08a4d481ec3c2d825c71b073a58a..b724b31e96339ca2425b397d0b75494626a7b9dd 100644
 --- a/Particles/gpuParticleSystem.pure.js
 +++ b/Particles/gpuParticleSystem.pure.js
 @@ -775,6 +775,8 @@ export class GPUParticleSystem extends BaseParticleSystem {
@@ -914,7 +939,7 @@ index 23cc4b44ae5ddaa1a098cc367cbe2b53fb5c8196..bacc8b9795a0f0634198be4e50fbb399
          this._actualFrame = 0;
          this._renderPassObserver = null;
          this._renderShadersLoaded = false;
-@@ -1462,6 +1464,9 @@ export class GPUParticleSystem extends BaseParticleSystem {
+@@ -1463,6 +1465,9 @@ export class GPUParticleSystem extends BaseParticleSystem {
       * @param preWarm defines if we are in the pre-warmimg phase
       */
      animate(preWarm = false) {
@@ -924,7 +949,7 @@ index 23cc4b44ae5ddaa1a098cc367cbe2b53fb5c8196..bacc8b9795a0f0634198be4e50fbb399
          this._timeDelta = this.updateSpeed * (preWarm ? this.preWarmStepOffset : this._scene?.getAnimationRatio() || 1);
          this._actualFrame += this._timeDelta;
          if (!this._stopped) {
-@@ -1883,6 +1888,11 @@ export class GPUParticleSystem extends BaseParticleSystem {
+@@ -1881,6 +1886,11 @@ export class GPUParticleSystem extends BaseParticleSystem {
       * @returns the current number of particles
       */
      render(preWarm = false, forceUpdateOnly = false) {
@@ -936,7 +961,7 @@ index 23cc4b44ae5ddaa1a098cc367cbe2b53fb5c8196..bacc8b9795a0f0634198be4e50fbb399
          if (!this._started) {
              return 0;
          }
-@@ -1890,7 +1900,7 @@ export class GPUParticleSystem extends BaseParticleSystem {
+@@ -1888,7 +1898,7 @@ export class GPUParticleSystem extends BaseParticleSystem {
              return 0;
          }
          if (!preWarm && this._scene) {
@@ -945,7 +970,7 @@ index 23cc4b44ae5ddaa1a098cc367cbe2b53fb5c8196..bacc8b9795a0f0634198be4e50fbb399
                  for (let index = 0; index < this.preWarmCycles; index++) {
                      this.animate(true);
                      this.render(true, true);
-@@ -1906,114 +1916,116 @@ export class GPUParticleSystem extends BaseParticleSystem {
+@@ -1904,114 +1914,116 @@ export class GPUParticleSystem extends BaseParticleSystem {
                  this._currentRenderingCameraUniqueId = this._scene.activeCamera.uniqueId;
              }
          }
@@ -1161,7 +1186,7 @@ index 23cc4b44ae5ddaa1a098cc367cbe2b53fb5c8196..bacc8b9795a0f0634198be4e50fbb399
          if (!this._currentActiveCount) {
              return 0;
          }
-@@ -2029,7 +2041,7 @@ export class GPUParticleSystem extends BaseParticleSystem {
+@@ -2027,7 +2039,7 @@ export class GPUParticleSystem extends BaseParticleSystem {
              Matrix.TranslationToRef(emitterPosition.x, emitterPosition.y, emitterPosition.z, emitterWM);
          }
          const engine = this._engine;
@@ -1171,48 +1196,23 @@ index 23cc4b44ae5ddaa1a098cc367cbe2b53fb5c8196..bacc8b9795a0f0634198be4e50fbb399
          }
          let outparticles = 0;
 diff --git a/Shaders/particles.vertex.js b/Shaders/particles.vertex.js
-index 7b31cf7b7346a75ef2454e19770130d44c4e1fcd..8b56520e694ce9537726ffdc3edda905a33c4f18 100644
+index 7b31cf7b7346a75ef2454e19770130d44c4e1fcd..d3e1c50bb70b89aa1c41a244f2dd7282e86da4eb 100644
 --- a/Shaders/particles.vertex.js
 +++ b/Shaders/particles.vertex.js
-@@ -125,7 +125,7 @@ gl_Position=projection*view*vec4(vPositionW,1.0);
- #endif
- vColor=color;
+@@ -127,7 +127,7 @@ vColor=color;
  #ifdef ANIMATESHEET
  float rowOffset=floor(cellIndex*particlesInfos.z);float columnOffset=cellIndex-rowOffset/particlesInfos.z;vec2 uvScale=particlesInfos.xy;vec2 uvOffset=vec2(offset.x ,1.0-offset.y);vUV=(uvOffset+vec2(columnOffset,rowOffset))*uvScale;
  #else
 -vUV=offset;
 +vUV=vec2(offset.x,1.0-offset.y);
  #endif
-diff --git a/assetContainer.js b/assetContainer.js
-index 046984e478022e39c2405a1fa1d86c5326015e25..b516442421c03d91a13171478e349f6f821cf133 100644
---- a/assetContainer.js
-+++ b/assetContainer.js
-@@ -202,7 +202,7 @@ export class AssetContainer extends AbstractAssetContainer {
-         }
-         this.scene = scene;
-         this["proceduralTextures"] = [];
--        scene.onDisposeObservable.add(() => {
-+        this._onSceneDisposeObserver = scene.onDisposeObservable.add(() => {
-             if (!this._wasAddedToScene) {
-                 this.dispose();
-             }
-@@ -849,6 +849,11 @@ export class AssetContainer extends AbstractAssetContainer {
-      * Disposes all the assets in the container
-      */
-     dispose() {
-+        // Haptic: retired model generations must not retain Scene observers.
-+        if (this._onSceneDisposeObserver) {
-+            this.scene.onDisposeObservable.remove(this._onSceneDisposeObserver);
-+            this._onSceneDisposeObserver = null;
-+        }
-         const cameras = this.cameras.slice(0);
-         for (const camera of cameras) {
-             camera.dispose();
+ #if defined(CLIPPLANE) || defined(CLIPPLANE2) || defined(CLIPPLANE3) || defined(CLIPPLANE4) || defined(CLIPPLANE5) || defined(CLIPPLANE6) || defined(FOG)
+ vec4 worldPos=vec4(vPositionW,1.0);
 diff --git a/scene.pure.d.ts b/scene.pure.d.ts
-index 87086e3298f112a76b9e324e2d04d6b1ea60cd47..5c9f06343fe1b3f263704fd97c0ea29e53347b5d 100644
+index c56c555387ad242edd3c4eb1175924180dcde500..06e318eb6dd98d7d3c994a0d4f4bc0d677e62084 100644
 --- a/scene.pure.d.ts
 +++ b/scene.pure.d.ts
-@@ -173,6 +173,22 @@ export declare class Scene implements IAnimatable, IClipPlanesHolder, IAssetCont
+@@ -174,6 +174,22 @@ export declare class Scene implements IAnimatable, IClipPlanesHolder, IAssetCont
      readonly _isScene = true;
      /** @internal */
      _blockEntityCollection: boolean;
@@ -1235,7 +1235,7 @@ index 87086e3298f112a76b9e324e2d04d6b1ea60cd47..5c9f06343fe1b3f263704fd97c0ea29e
      /**
       * Executes a synchronous action without allowing it to weaken an existing entity-collection block.
       * @param blockEntityCollection whether the action requires entity collection to be blocked
-@@ -2365,8 +2381,9 @@ export declare class Scene implements IAnimatable, IClipPlanesHolder, IAssetCont
+@@ -2457,8 +2473,9 @@ export declare class Scene implements IAnimatable, IClipPlanesHolder, IAssetCont
       * Render the scene
       * @param updateCameras defines a boolean indicating if cameras must update according to their inputs (true by default)
       * @param ignoreAnimations defines a boolean indicating if animations should not be executed (false by default)
@@ -1247,10 +1247,10 @@ index 87086e3298f112a76b9e324e2d04d6b1ea60cd47..5c9f06343fe1b3f263704fd97c0ea29e
      /**
       * Freeze all materials
 diff --git a/scene.pure.js b/scene.pure.js
-index 07e0f7e14442d2187e86d561a8c448f01d67b238..d2e494f04c93bc71fdd3d4f4938045d9f061a5d1 100644
+index 777c892891417fe02deb10b32553b75b367142c3..2bd7ed16d2f245ad194ceb92cb1aaed20431fdff 100644
 --- a/scene.pure.js
 +++ b/scene.pure.js
-@@ -4517,20 +4517,21 @@ export class Scene {
+@@ -5014,20 +5014,21 @@ export class Scene {
       * Render the scene
       * @param updateCameras defines a boolean indicating if cameras must update according to their inputs (true by default)
       * @param ignoreAnimations defines a boolean indicating if animations should not be executed (false by default)
@@ -1275,7 +1275,7 @@ index 07e0f7e14442d2187e86d561a8c448f01d67b238..d2e494f04c93bc71fdd3d4f4938045d9
          if (this.onReadyObservable.hasObservers() && this._executeWhenReadyTimeoutId === null) {
              this._checkIsReady();
          }
-@@ -4554,7 +4555,7 @@ export class Scene {
+@@ -5052,7 +5053,7 @@ export class Scene {
          this.resetCachedMaterial();
          this.onBeforeAnimationsObservable.notifyObservers(this);
          // Actions
@@ -1284,7 +1284,7 @@ index 07e0f7e14442d2187e86d561a8c448f01d67b238..d2e494f04c93bc71fdd3d4f4938045d9
              this.actionManager.processTrigger(11);
          }
          // Animations
-@@ -4643,8 +4644,10 @@ export class Scene {
+@@ -5227,8 +5228,10 @@ export class Scene {
              }
          }
          this._inputManager._updateMeshUnderPointer();

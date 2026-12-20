@@ -123,7 +123,7 @@ export function drawLayersFullPath(enabled: boolean): void {
 }
 
 type SortCompare = (a: SubMesh, b: SubMesh) => number;
-/** Babylon 9.29 internals the list reads and writes. */
+/** Babylon 9.40 internals the list reads and writes. */
 type GroupInternals = {
   _opaqueSubMeshes: SmartArray<SubMesh>;
   _alphaTestSubMeshes: SmartArray<SubMesh>;

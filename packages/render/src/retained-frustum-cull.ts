@@ -13,7 +13,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { followBounds, journalFollows, openRenderChangeReader, readBounds, RenderChange, type RenderChangeReader } from "./render-change-journal";
 
 /**
- * A view's frustum cull over retained state: Babylon 9.29's `FrameGraphCullObjectsTask` loop, with what its tests read of
+ * A view's frustum cull over retained state: Babylon 9.40's `FrameGraphCullObjectsTask` loop, with what its tests read of
  * each mesh copied into flat arrays by slot, so a steady frame reads numbers instead of the scattered objects behind
  * each mesh. One pass over the input in its order emits the kept meshes in that order: the list is Babylon's, member
  * for member.
@@ -337,7 +337,7 @@ export class RetainedFrustumCull {
     const camera = task.camera as CullCamera;
     camera._updateFrustumPlanes();
     const frustum = camera._frustumPlanes;
-    if (frustum.length !== 6) throw new Error("Babylon 9.29 camera frustum has six planes.");
+    if (frustum.length !== 6) throw new Error("Babylon 9.40 camera frustum has six planes.");
     const planes = this.planes, planeLengths = this.planeLengths;
     for (let index = 0; index < 6; index++) {
       const plane = frustum[index]!, normal = plane.normal, at = index * 4;
@@ -357,7 +357,7 @@ export class RetainedFrustumCull {
       const mesh = input[index]!, slot = slotAt[index]!, checked = (index & (HEAL_INTERVAL - 1)) === phase;
       let state = this.states[slot]!;
       if (state & (NEW | FLAGS_STALE) || checked) state = this.settle(slot, mesh, state, checked);
-      // Babylon 9.29's `FrameGraphCullObjectsTask` loop: its gate, then `skipFrustumClipping`, `alwaysSelectAsActiveMesh`
+      // Babylon 9.40's `FrameGraphCullObjectsTask` loop: its gate, then `skipFrustumClipping`, `alwaysSelectAsActiveMesh`
       // and the frustum test. Every read but the frustum test's bounds is pure, so their order does not matter.
       if (state & FLAGS_LIVE) {
         work.live += 1;
@@ -445,7 +445,7 @@ export class RetainedFrustumCull {
   }
 
   /**
-   * Babylon 9.29's `BoundingInfo.isInFrustum(planes, strategy)` on `slot`'s copy for each strategy, as bit `strategy`:
+   * Babylon 9.40's `BoundingInfo.isInFrustum(planes, strategy)` on `slot`'s copy for each strategy, as bit `strategy`:
    * the same sums on the same doubles, in the same order, with the same comparisons (so a NaN answers as it does
    * there). 0 tests the sphere then the box, 1 the sphere, 2 (Haptic's, `cull-accuracy.ts`) the centre, then as 0,
    * and 3 the centre, then as 1.

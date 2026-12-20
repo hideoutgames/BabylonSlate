@@ -34,6 +34,15 @@ export class StandardFogPlugin extends MaterialPluginBase {
   override isCompatible(): boolean {
     return true;
   }
+  /**
+   * Babylon marks a material's effects by each plugin's class name (`MATERIALPLUGIN_<n>`). The rule's code is injected
+   * under no define, so it needs a marker of its own: under the base class's name it shares the one of every plugin
+   * without a name (the overlay visual style), and Babylon 9.40, which marks every plugin a material has, then gives a
+   * Standard surface without the rule the same cached effect as one with it.
+   */
+  override getClassName(): string {
+    return PLUGIN_NAME;
+  }
   override getCustomCode(type: string) {
     if (type !== "fragment") return null;
     return { [`!${FOG_MIX.pattern}`]: FOG_MIX.rule };
@@ -41,7 +50,7 @@ export class StandardFogPlugin extends MaterialPluginBase {
 }
 
 /**
- * The Standard shader's geometry-pass reflectivity write in Babylon 9.29 (`default.fragment`): the
+ * The Standard shader's geometry-pass reflectivity write in Babylon 9.40 (`default.fragment`): the
  * specular map or specular color, as the F0 that Real-Time Reflections read. Group 1 is that native body.
  */
 const STANDARD_REFLECTIVITY_WRITE =

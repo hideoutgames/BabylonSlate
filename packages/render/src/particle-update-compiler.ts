@@ -27,7 +27,7 @@ import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { ThinParticleSystem } from "@babylonjs/core/Particles/thinParticleSystem";
 
 /**
- * Value-identical, faster replacements for the per-particle update closures Babylon 9.29's node particle blocks build.
+ * Value-identical, faster replacements for the per-particle update closures Babylon 9.40's node particle blocks build.
  *
  * Babylon evaluates a Particle Graph by pulling: an update block's queue item reads its input port, which calls the
  * producing block's closure, which reads its own ports the same way, re-resolving on every read what a built graph

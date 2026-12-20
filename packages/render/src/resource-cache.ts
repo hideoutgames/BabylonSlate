@@ -774,7 +774,7 @@ export class ResourceCache {
     // directly through RawTexture without any Blob URL or PNG decode. Every other upload loads from Blob.
     const fromBuffer = !options.isCube && raw !== null && (ktx2.mimeType !== undefined || rawRgba !== null);
     const blobUrl = this.uploadUrl(entry, uploadKey, fromBuffer ? null : bytes);
-    // Babylon 9.29 uploads a block-compressed KTX2 without invertY (it sets
+    // Babylon 9.40 uploads a block-compressed KTX2 without invertY (it sets
     // no UNPACK_FLIP_Y) and, unlike KTX1 and .basis,
     // sets no _invertVScale for it. Upload a 2D KTX2 unflipped whatever the
     // request, and flip V on the wrapper instead, so it reads the same way up
@@ -1056,8 +1056,8 @@ export class ResourceCache {
     const update = () => {
       if (!current() || headerPending || isDisposedGpuTexture(texture)) return;
       const internal = texture.getInternalTexture();
-      // Babylon 9.29's RGBA KTX2 uploader leaves internal width/height at the
-      // final mip. Header base dimensions and levelCount describe its uploads.
+      // A KTX2's header base dimensions and levelCount describe its uploads,
+      // whichever format the decoder picked.
       const uploaded = uploadedTextureBytes(internal, size?.ktx2MipLevels ?? size?.mipLevels, size?.ktx2MipLevels !== undefined ? size : undefined);
       const estimate = uploaded ?? (size ? uploadedTextureBytes({
         isReady: true, width: size.width, height: size.height, depth: 1,

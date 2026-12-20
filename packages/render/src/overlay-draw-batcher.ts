@@ -69,7 +69,7 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  * frames. Each is used at most once per Engine frame and uploads only the buffers whose contents changed.
  */
 
-/** Babylon 9.29 per-mesh render state `Mesh.render` resets for a drawn mesh. */
+/** Babylon 9.40 per-mesh render state `Mesh.render` resets for a drawn mesh. */
 type ActiveFlags = { _isActiveIntermediate: boolean; _isActive: boolean };
 type MeshInternals = {
   _internalAbstractMeshDataInfo: ActiveFlags;

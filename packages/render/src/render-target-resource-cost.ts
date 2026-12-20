@@ -222,7 +222,7 @@ export function managedRenderTargetResources(
   if (depth) {
     result.push(managedRenderTextureResource(depth, "depth", { samples: 1 }));
   }
-  // Pinned WebGL 9.29: depth renderbuffers belong to the wrapper, separately
+  // Pinned WebGL 9.40: depth renderbuffers belong to the wrapper, separately
   // from its sampleable texture. Preserve their own identity when wrappers share
   // an attachment.
   const glTarget = target as RenderTargetWrapper & {

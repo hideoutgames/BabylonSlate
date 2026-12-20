@@ -18,7 +18,7 @@ export interface ParticleSpawnSink {
 }
 
 type QueueItem = { process: (particle: Particle) => void; previousItem: QueueItem | null; nextItem: QueueItem | null };
-/** Babylon 9.29 internals: the update queue and the system's simulated clock. */
+/** Babylon 9.40 internals: the update queue and the system's simulated clock. */
 type SpawnSystem = { _updateQueueStart: QueueItem | null; _actualFrame: number; isLocal: boolean };
 
 /**

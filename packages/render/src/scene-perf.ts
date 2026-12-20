@@ -616,7 +616,7 @@ export function isMeshFrameReady(mesh: AbstractMesh): boolean {
       for (const part of drawing.subMeshes) {
         const material = part.getMaterial();
         capture(material);
-        // Babylon 9.29 otherwise answers from the previous effect's frozen or
+        // Babylon 9.40 otherwise answers from the previous effect's frozen or
         // same-frame readiness and never requests the changed variant.
         if (material?._storeEffectOnSubMeshes) {
           const wrapper = part._drawWrapperOverride ?? part._getDrawWrapper();
@@ -720,7 +720,7 @@ export function pendingSceneTextures(scene: Scene): string[] {
 }
 
 /**
- * Pinned Babylon 9.29 adapter for a staged scene stream. Anonymous pending
+ * Pinned Babylon 9.40 adapter for a staged scene stream. Anonymous pending
  * tokens (glTF imports, particle helpers and prefiltering use plain objects;
  * cube images use a GUID string) cannot be told apart from the stream's own,
  * and texture uploads are decided per admitted texture. Any other pending
@@ -737,7 +737,7 @@ function hasParentPendingData(scene: Scene): boolean {
 }
 
 /**
- * Babylon 9.29 Scene.isReady also waits for every cached Engine effect. Mirror
+ * Babylon 9.40 Scene.isReady also waits for every cached Engine effect. Mirror
  * its scene-owned checks so an unrelated preview cannot block this viewport.
  * This probe compiles each mesh's variant under the camera's own pass; `skipVariant` names meshes the view
  * never draws in that pass (copy-sampling water draws only in the water split's pass), whose other

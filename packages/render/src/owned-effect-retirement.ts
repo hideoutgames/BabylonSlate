@@ -16,7 +16,7 @@ export interface OwnedEffectRetirement {
  * patched module cannot hand to this one; unlike `retireOwnedEffect` it releases after its 15 s timeout, as it has no
  * owner to report to. `babylon-internals-contract.test.ts` checks that hunk is applied.
  */
-function isLinking(effect: Effect | null | undefined): effect is Effect {
+export function isEffectLinking(effect: Effect | null | undefined): effect is Effect {
   if (!effect || effect.isDisposed) return false;
   const engine = effect.getEngine();
   if (engine.isDisposed) return false;
@@ -31,7 +31,7 @@ function isLinking(effect: Effect | null | undefined): effect is Effect {
  * status, which leaves an error on the context for each. Every Effect still linking is kept until its compile settles.
  */
 export function disposeKeepingLinkingEffects(effects: Iterable<Effect | null | undefined>, dispose: () => void): void {
-  const linking = [...new Set(effects)].filter(isLinking);
+  const linking = [...new Set(effects)].filter(isEffectLinking);
   for (const effect of linking) effect._refCount += 1;
   try {
     dispose();
@@ -43,7 +43,7 @@ export function disposeKeepingLinkingEffects(effects: Iterable<Effect | null | u
 
 /**
  * Retain one owned DrawWrapper reference while its last WebGL program compiles.
- * Pinned Babylon 9.29: native parallel compilation polls the same program after
+ * Pinned Babylon 9.40: native parallel compilation polls the same program after
  * EffectWrapper.dispose() normally decrements that reference and deletes it.
  * No native refcount, compiler callback, global prototype or frame is replaced.
  */

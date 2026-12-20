@@ -293,7 +293,7 @@ it("leases its target under the water category, resizes in place and frees idle 
   const { engine, scene, camera, frame, release } = host();
   const water = lake(scene, "lake", 40, Vector3.Zero());
   // The material's field placeholder joins on its first bind, which Babylon
-  // 9.29's process-wide shader imports can place before or after this count.
+  // 9.40's process-wide shader imports can place before or after this count.
   const sceneTextures = () => scene.textures.filter((texture) => texture.name !== "water-field-placeholder").length;
   const textures = sceneTextures();
   frame();

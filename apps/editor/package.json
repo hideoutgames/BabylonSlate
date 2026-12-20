@@ -17,7 +17,7 @@
     "android:release": "node scripts/android-release.mjs"
   },
   "dependencies": {
-    "@babylonjs/core": "9.29.0",
+    "@babylonjs/core": "9.40.0",
     "@capacitor/android": "^8.0.0",
     "@capacitor/app": "^8.0.0",
     "@capacitor/core": "^8.0.0",

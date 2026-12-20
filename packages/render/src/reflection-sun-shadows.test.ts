@@ -125,7 +125,9 @@ it("draws a reflection's maps again only when they change, and gives them back",
   expect(shadows.due(true, fit)).toBe(false);
   shadows.prepare(true, fit, "mirrors", 2);
   expect(render).not.toHaveBeenCalled();
-  // A caster it draws moves: due, and drawn again once.
+  // In a later frame, a caster it draws moves: due, and drawn again once. (Within the render id its pass drew in,
+  // Babylon answers a caster's world matrix from its cache.)
+  scene.incrementRenderId();
   caster.position.x += 0.5;
   controller.refreshShadowMaps();
   expect(shadows.due(true, fit)).toBe(true);

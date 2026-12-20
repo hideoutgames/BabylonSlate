@@ -165,7 +165,7 @@ async function sampleCheckResources(atMs: number, step: string): Promise<Feature
   let effects = 0;
   let compiling = 0;
   for (const engine of EngineStore.Instances) {
-    // Babylon 9.29 keeps every compiled Effect in `_compiledEffects` until it is released.
+    // Babylon 9.40 keeps every compiled Effect in `_compiledEffects` until it is released.
     const compiled = (engine as AbstractEngine & { _compiledEffects?: Record<string, Effect> })._compiledEffects ?? {};
     for (const effect of Object.values(compiled)) {
       effects += 1;

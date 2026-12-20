@@ -2427,7 +2427,7 @@ function initializeEngine(
   const renderDiagnostics = () => {
     framePhaseLeaseFrames = FRAME_PHASE_LEASE_FRAMES;
     const source = engine.getRenderingCanvas();
-    // Babylon 9.29 exposes loop scheduling fields but keeps the native context
+    // Babylon 9.40 exposes loop scheduling fields but keeps the native context
     // loss flag protected; this snapshot never mutates native ownership.
     const native = engine as unknown as { _contextWasLost: boolean };
     // A diagnostics reader times the view's passes from its next frame on (`drawPassMs`).

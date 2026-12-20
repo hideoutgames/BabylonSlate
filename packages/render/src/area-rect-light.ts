@@ -11,7 +11,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { areaEmissionResourceKey } from "./area-emission-resource";
 import { setRectLightEmission } from "./area-emission-array";
 
-/** 9.29 adds this key without rebuilding when an existing light slot changes type. */
+/** 9.40 adds this key without rebuilding when an existing light slot changes type. */
 export class OwnedRectAreaLight extends RectAreaLight {
   override prepareLightSpecificDefines(defines: MaterialDefines, index: number): void {
     const added = !Object.hasOwn(defines, `RECTAREALIGHTEMISSIONTEXTURE${index}`);

@@ -165,7 +165,7 @@ export type ForwardSceneGraphReadiness = ForwardSceneGraphResult & {
 };
 /** Bound on the readiness loop without readiness or compile progress (`DriverCompileWatch`). */
 const READINESS_STALL_MS = 10_000;
-/** Babylon 9.29 keeps private the render context whose copy effects FrameGraph.isReady checks first. */
+/** Babylon 9.40 keeps private the render context whose copy effects FrameGraph.isReady checks first. */
 type FrameGraphContextInternals = { _renderContext?: { _isReady?: () => boolean } };
 const outlineAttachments = new WeakMap<SharedOutlineView, ForwardSceneFrameGraph>();
 /** Readiness-relevant collection sizes, compared in place each frame. */
@@ -725,7 +725,7 @@ export class ForwardSceneFrameGraph {
     }
     for (const system of scene.particleSystems) this.knownParticleSystems.add(system);
     for (const light of scene.lights) this.watchLight(light);
-    // Babylon 9.29 clears activeCamera at the start of its graph render method.
+    // Babylon 9.40 clears activeCamera at the start of its graph render method.
     // Restore it before existing lighting/floating-origin/lifecycle observers.
     // An auxiliary view never runs Scene.render.
     this.beforeRender = this.auxiliary ? null : scene.onBeforeRenderObservable.add(
@@ -1714,7 +1714,7 @@ export class ForwardSceneFrameGraph {
         if (output.depth) {
           const borrowedDepth = output.depth;
           const createTarget = textures.createRenderTarget.bind(textures);
-          // Babylon 9.29 retains imported color attachments for its wrappers,
+          // Babylon 9.40 retains imported color attachments for its wrappers,
           // but not depth. Each owned wrapper must retain borrowed depth too,
           // since wrapper.dispose releases both. Scope this to this graph only.
           textures.createRenderTarget = (...args) => {
@@ -2396,7 +2396,7 @@ export class ForwardSceneFrameGraph {
   }
 
   /**
-   * Babylon 9.29's FrameGraph.isReady: its render context's copy effects, then
+   * Babylon 9.40's FrameGraph.isReady: its render context's copy effects, then
    * each task in order. Babylon stops at the first unready task, so a pass would
    * start linking only once every earlier pass is ready; while the compile-ahead
    * budget lasts (parallel-compile drivers only), the later tasks are probed too,

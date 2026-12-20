@@ -48,7 +48,7 @@ function recall(engine: AbstractEngine, key: string): SphericalPolynomial | null
 }
 
 /**
- * Pinned Babylon 9.29 adapter: inspect existing coefficients without invoking
+ * Pinned Babylon 9.40 adapter: inspect existing coefficients without invoking
  * BaseTexture's lazy getter. That getter captures a disposable wrapper across
  * asynchronous readback and dereferences its cleared InternalTexture afterward.
  * Only these owned views override the getter; no prototype or shared data changes.

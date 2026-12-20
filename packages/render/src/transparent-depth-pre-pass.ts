@@ -7,14 +7,14 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
-import { isPresortedPass, noteSortedPass, sceneDrawBatcher } from "./draw-batching";
+import { isPresortedPass, isRetiredQueueEntry, noteSortedPass, sceneDrawBatcher } from "./draw-batching";
 import { drawsInOverlayPaintOrder, overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { isMeshFrameReady } from "./scene-perf";
 import { waterDebugOff } from "./water-debug";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 
 type SortCompare = (a: SubMesh, b: SubMesh) => number;
-/** The Babylon 9.29 members `RenderingGroup._RenderSorted` reads; the sort is the group's (authored or default). */
+/** The Babylon 9.40 members `RenderingGroup._RenderSorted` reads; the sort is the group's (authored or default). */
 type SortedGroup = { _transparentSortCompareFn?: SortCompare | null; disableDepthPrePass?: boolean };
 type TransparentHook = (subMeshes: SmartArray<SubMesh>, group?: RenderingGroup) => void;
 
@@ -106,8 +106,12 @@ export class TransparentDepthPrePass {
     this.scene.getEngine().releaseRenderPassId(this.renderPassId);
   }
 
-  /** Draws one blended submesh: its depth pre-pass first when its Material has one, then its colour. */
+  /**
+   * Draws one blended submesh: its depth pre-pass first when its Material has one, then its colour. An entry its mesh
+   * released after it was queued (a draw's observer disposed it) is not drawn, as Babylon's loop skips it.
+   */
   private readonly drawOne = (subMesh: SubMesh): void => {
+    if (isRetiredQueueEntry(subMesh)) return;
     if (this.prePass && subMesh.getMaterial()?.needDepthPrePass && (this.waterPrePass || !isWaterSurfaceMesh(subMesh.getMesh()))) {
       const engine = this.scene.getEngine(), pass = engine.currentRenderPassId;
       engine.setColorWrite(false);
@@ -130,17 +134,23 @@ export class TransparentDepthPrePass {
     this.waterPrePass = !waterDebugOff(this.scene, "prepass");
   }
 
-  private drawSorted(list: object, data: readonly SubMesh[], count: number, group: RenderingGroup | undefined): void {
-    if (count === 0) return;
+  private drawSorted(list: object, data: readonly SubMesh[], queued: number, group: RenderingGroup | undefined): void {
+    if (queued === 0) return;
     const scene = this.scene;
     const camera = scene.activeCamera, eye = camera ? camera.globalPosition : Vector3.ZeroReadOnly;
     const sorted = this.sorted;
-    sorted.length = count;
-    for (let index = 0; index < count; index += 1) {
+    sorted.length = queued;
+    let live = 0;
+    for (let index = 0; index < queued; index += 1) {
       const subMesh = data[index]!;
+      // As Babylon: an entry its mesh released after it was queued is neither sorted nor drawn.
+      if (isRetiredQueueEntry(subMesh)) continue;
       setTransparentBlendKeys(subMesh, camera, eye);
-      sorted[index] = subMesh;
+      sorted[live++] = subMesh;
     }
+    sorted.length = live;
+    if (live === 0) return;
+    const count = live;
     const sortedGroup = group as SortedGroup | undefined;
     (sorted as SubMesh[]).sort(sortedGroup?._transparentSortCompareFn ?? RenderingGroup.defaultTransparentSortCompare);
     this.setGroup(group);
@@ -163,6 +173,8 @@ export class TransparentDepthPrePass {
   }
 }
 
+const blendKeyCenter = new Vector3();
+
 /**
  * Populates a transparent submesh's sort keys (`_alphaIndex`, `_distanceToCamera`).
  * Perspective views sort back-to-front by radial distance from `eye`; orthographic views sort by signed view-space
@@ -173,7 +185,9 @@ export function setTransparentBlendKeys(subMesh: SubMesh, camera: Camera | null 
   // A Scene Layer's 2D group sorts by paint key past depth (`overlay-paint-order.ts`); every other mesh by `alphaIndex`.
   const ordered = drawsInOverlayPaintOrder(mesh);
   subMesh._alphaIndex = ordered ? overlaySortKey(mesh) : mesh.alphaIndex;
-  const center = subMesh.getBoundingInfo().boundingSphere.centerWorld;
+  // A partial submesh created without bounds has none until its mesh synchronizes them: its key is its mesh's position.
+  const bounds = subMesh.getBoundingInfo() as ReturnType<SubMesh["getBoundingInfo"]> | null;
+  const center = bounds ? bounds.boundingSphere.centerWorld : mesh.getWorldMatrix().getTranslationToRef(blendKeyCenter);
   if (camera && camera.mode === Camera.ORTHOGRAPHIC_CAMERA) {
     const view = camera.getViewMatrix().m;
     const sign = camera.getScene().useRightHandedSystem ? -1 : 1;

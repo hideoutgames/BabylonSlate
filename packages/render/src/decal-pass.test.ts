@@ -376,9 +376,13 @@ describe("projected decal pass", () => {
       expect(scene.floatingOriginMode).toBe(true);
       const camera = await spawnAt1000(scene);
       const uploads = await drawDecals(scene, camera);
-      // The instance row's translation less the eye (1000, 2, -10), and the inverse row taking an eye-relative point.
-      expect(uploads.rows.decalWorld3).toEqual([0, -2, 10, 1]);
-      expect(uploads.rows.decalInv3).toEqual([0, 2, -10, 1]);
+      // The instance row's translation less the eye, and the inverse row taking an eye-relative point, as the 32-bit rows
+      // hold them. The eye is the camera's world position as Babylon derives it from its view, (1000, 2, -10) to within
+      // its rounding.
+      const eye = scene.floatingOriginOffset;
+      for (const [axis, value] of [1000, 2, -10].entries()) expect(Math.abs(eye.asArray()[axis]! - value)).toBeLessThan(1e-9);
+      expect(uploads.rows.decalWorld3).toEqual([1000 - eye.x, 0 - eye.y, 0 - eye.z, 1].map(Math.fround));
+      expect(uploads.rows.decalInv3).toEqual([eye.x - 1000, eye.y, eye.z, 1].map(Math.fround));
       expect(uploads.camera).toEqual([0, 0, 0]);
       // The view keeps the camera's rotation and puts the eye at the origin, so view-space fog distance is unchanged.
       const view = uploads.matrices.decalView!;
