@@ -45,7 +45,7 @@ describe("Get <Actor> and Get <Component> (<Actor>) in a SceneScript", () => {
       ["gone", "scene.owned_component_missing", "error"],
       ["lost", "scene.owned_actor_missing", "error"],
     ]);
-    expect(diagnostics[1]!.message).toBe("Get Crate: the actor is no longer in this Scene.");
+    expect(diagnostics[1]!.message).toBe("Get Crate: the actor is no longer in this Scene. Choose another actor, or delete the node.");
   });
 });
 
@@ -65,7 +65,7 @@ describe("Get <Name> Timeline Clip in a SceneScript", () => {
     expect(refreshOwnedGetNodes(refreshed, [], clips)).toBe(refreshed);
     const diagnostics = ownedGetDiagnostics(refreshed, [], { assetGuid: "assets/Hud.scene-layer.hasset", graphId: "g" }, "Scene Layer", clips);
     expect(diagnostics.map((entry) => [entry.nodeId, entry.code, entry.message])).toEqual([
-      ["gone", "scene.owned_timeline_clip_missing", "Get Outro Timeline Clip: the Timeline Clip is no longer in this Scene Layer."],
+      ["gone", "scene.owned_timeline_clip_missing", "Get Outro Timeline Clip: the Timeline Clip is no longer in this Scene Layer. Choose another clip, or delete the node."],
     ]);
   });
 });

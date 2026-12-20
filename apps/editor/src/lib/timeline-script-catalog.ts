@@ -267,7 +267,7 @@ export function timelineGraphDiagnostics(
       const assetName = asset?.name ?? "its Timeline Asset";
       const title = create ? timelineCreateClipNodeTitle(node.data) : timelineClipNodeTitle(node.data);
       diagnostics.push({ ...anchor, severity: "error", code: "timeline.clip_not_in_asset", nodeId: node.id,
-        message: `${title}: the Timeline Clip is no longer in ${assetName}.` });
+        message: `${title}: the Timeline Clip is no longer in ${assetName}. Choose another clip.` });
     } else if (node.type === TIMELINE_FROM_ASSET_NODE_ID) {
       const asset = empty(text(node.data["default:timelineAsset"]));
       if (asset) {
@@ -281,7 +281,7 @@ export function timelineGraphDiagnostics(
     const asset = empty(text(member.defaultValue));
     if (asset) {
       diagnostics.push({ ...anchor, severity: "warning", code: "timeline.asset_empty",
-        message: `${member.name}: ${asset.name} holds no Timeline Clips yet.` });
+        message: `${member.name}: ${asset.name} holds no Timeline Clips yet. Bind a clip to it in a Scene's or Scene Layer's Clips window, or create a 2D or 3D Timeline Clip asset for it.` });
     }
   }
   return diagnostics;

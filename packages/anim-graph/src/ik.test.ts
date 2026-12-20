@@ -79,7 +79,7 @@ describe("Two Bone IK", () => {
 
   it("reports a control that names no bone", () => {
     const diagnostics = validateAnimGraph(controlled(ANIM_CONTROL_TWO_BONE_IK_TYPE, {}), [], { dimension: "3d" });
-    expect(diagnostics.filter((row) => row.code === "anim.missingBone").map((row) => row.message)).toEqual(["Two Bone IK changes no bone until it names one"]);
+    expect(diagnostics.filter((row) => row.code === "anim.missingBone").map((row) => row.message)).toEqual(["Two Bone IK changes no bone until it names one. Choose a bone in the Inspector."]);
   });
 });
 
@@ -104,7 +104,7 @@ describe("Spring Bones", () => {
 
   it("reports a Spring Bones with no Root Bone", () => {
     const diagnostics = validateAnimGraph(controlled(ANIM_CONTROL_SPRING_BONES_TYPE, {}), [], { dimension: "3d" });
-    expect(diagnostics.find((row) => row.code === "anim.missingBone")?.message).toBe("Spring Bones changes no bone until it names one");
+    expect(diagnostics.find((row) => row.code === "anim.missingBone")?.message).toBe("Spring Bones changes no bone until it names one. Choose a bone in the Inspector.");
   });
 });
 
@@ -121,7 +121,7 @@ describe("Foot Placement", () => {
   it("reports a Foot Placement with no feet, and sends nothing", () => {
     const doc = controlled(ANIM_CONTROL_FOOT_PLACEMENT_TYPE, {});
     expect(validateAnimGraph(doc, [], { dimension: "3d" }).find((row) => row.code === "anim.missingBone")?.message)
-      .toBe("Foot Placement places no foot until it names one");
+      .toBe("Foot Placement places no foot until it names one. Add a foot under Feet in the Inspector.");
     expect(evaluateAnimGraph(doc, null, 0, {}).boneModifiers).toBeUndefined();
   });
 });

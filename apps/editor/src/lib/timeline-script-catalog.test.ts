@@ -87,7 +87,7 @@ describe("Timeline graph nodes", () => {
     expect(refreshTimelineClipNodes(graph(gone), assets).nodes[0]!.data).toBe(gone);
     expect(timelineGraphDiagnostics(graph(gone), assets, anchor)).toEqual([expect.objectContaining({
       severity: "error", code: "timeline.clip_not_in_asset", nodeId: "get",
-      message: "Get Opening Timeline Clip: the Timeline Clip is no longer in Story.",
+      message: "Get Opening Timeline Clip: the Timeline Clip is no longer in Story. Choose another clip.",
     })]);
   });
 
@@ -106,7 +106,7 @@ describe("Timeline graph nodes", () => {
     expect(refreshTimelineClipNodes(refreshed, assets)).toBe(refreshed);
     expect(timelineGraphDiagnostics(create(stale), assets, anchor)).toEqual([]);
     expect(timelineGraphDiagnostics(create({ ...stale, timelineClipDocument: "gone" }), assets, anchor)).toEqual([expect.objectContaining({
-      code: "timeline.clip_not_in_asset", nodeId: "create", message: "Create Swing Timeline Clip: the Timeline Clip is no longer in Story.",
+      code: "timeline.clip_not_in_asset", nodeId: "create", message: "Create Swing Timeline Clip: the Timeline Clip is no longer in Story. Choose another clip.",
     })]);
   });
 
@@ -150,7 +150,7 @@ describe("Timeline graph nodes", () => {
     });
     expect(timelineGraphDiagnostics(named("empty"), assets, anchor).map((entry) => [entry.severity, entry.code, entry.nodeId, entry.message])).toEqual([
       ["warning", "timeline.asset_empty", "from", "Empty holds no Timeline Clips yet. Bind a clip to it in a Scene's or Scene Layer's Clips window, or create a 2D or 3D Timeline Clip asset for it."],
-      ["warning", "timeline.asset_empty", undefined, "Cutscene: Empty holds no Timeline Clips yet."],
+      ["warning", "timeline.asset_empty", undefined, "Cutscene: Empty holds no Timeline Clips yet. Bind a clip to it in a Scene's or Scene Layer's Clips window, or create a 2D or 3D Timeline Clip asset for it."],
     ]);
     expect(timelineGraphDiagnostics(named("story"), assets, anchor)).toEqual([]);
   });

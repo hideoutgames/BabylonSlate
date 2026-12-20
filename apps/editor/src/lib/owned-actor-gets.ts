@@ -153,7 +153,7 @@ export function ownedGetDiagnostics(
     if (node.type === OWNED_TIMELINE_CLIP_GET_NODE_ID) {
       if (clips && !clips.some((clip) => clip.id === ownedTimelineClipProperties(node.data).clipId)) {
         diagnostics.push({ ...anchor, severity: "error", code: "scene.owned_timeline_clip_missing", nodeId: node.id,
-          message: `${ownedTimelineClipGetTitle(node.data)}: the Timeline Clip is no longer in this ${owner}.` });
+          message: `${ownedTimelineClipGetTitle(node.data)}: the Timeline Clip is no longer in this ${owner}. Choose another clip, or delete the node.` });
       }
       continue;
     }
@@ -163,10 +163,10 @@ export function ownedGetDiagnostics(
     const title = node.type === OWNED_ACTOR_GET_NODE_ID ? ownedActorGetTitle(node.data) : ownedComponentGetTitle(node.data);
     if (!actor) {
       diagnostics.push({ ...anchor, severity: "error", code: "scene.owned_actor_missing", nodeId: node.id,
-        message: `${title}: the actor is no longer in this ${owner}.` });
+        message: `${title}: the actor is no longer in this ${owner}. Choose another actor, or delete the node.` });
     } else if (node.type === OWNED_COMPONENT_GET_NODE_ID && !actor.components.some((entry) => entry.id === properties.componentId)) {
       diagnostics.push({ ...anchor, severity: "error", code: "scene.owned_component_missing", nodeId: node.id,
-        message: `${title}: ${actor.name} no longer has this component.` });
+        message: `${title}: ${actor.name} no longer has this component. Choose another component, or delete the node.` });
     }
   }
   return diagnostics;
