@@ -630,25 +630,21 @@ export function materializeLogicGraph(
     sourceHandle?: string;
     targetHandle?: string;
   }>;
-  logic.edges = rawEdges
-    .map((e, i) => ({
-      id: e.id || `e${i}`,
-      sourceNodeId: e.source,
-      sourcePinId: e.sourceHandle ?? "",
-      targetNodeId: e.target,
-      targetPinId: e.targetHandle ?? "",
-    }))
-    .filter((edge) => {
-      const source = logic.nodes.find((node) => node.id === edge.sourceNodeId);
-      const target = logic.nodes.find((node) => node.id === edge.targetNodeId);
-      if (source && !source.pins.some((pin) => pin.id === edge.sourcePinId)) {
-        return false;
-      }
-      if (target && !target.pins.some((pin) => pin.id === edge.targetPinId)) {
-        return false;
-      }
-      return true;
-    });
+  const edges = rawEdges.map((e, i) => ({
+    id: e.id || `e${i}`,
+    sourceNodeId: e.source,
+    sourcePinId: e.sourceHandle ?? "",
+    targetNodeId: e.target,
+    targetPinId: e.targetHandle ?? "",
+  }));
+  // A wire naming a pin its node lacks compiles to nothing; validation reports it from `droppedEdges`.
+  const lacksPin = (nodeId: string, pinId: string) => {
+    const node = logic.nodes.find((entry) => entry.id === nodeId);
+    return node !== undefined && !node.pins.some((pin) => pin.id === pinId);
+  };
+  const dropped = edges.filter((edge) => lacksPin(edge.sourceNodeId, edge.sourcePinId) || lacksPin(edge.targetNodeId, edge.targetPinId));
+  logic.edges = dropped.length === 0 ? edges : edges.filter((edge) => !dropped.includes(edge));
+  if (dropped.length > 0) logic.droppedEdges = dropped;
   retypeLogicNumericOperators(logic, content.edges, registry);
   normalizeLogicMakeContainerTypes(logic, content.edges);
   wildcardDefaultsForRuntime(logic, options);

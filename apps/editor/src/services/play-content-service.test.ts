@@ -125,6 +125,31 @@ describe("createPlayContentService", () => {
     expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
   });
 
+  it("reports a saved wire to a missing pin and a node of an unknown type, opening the Class without changing it", async () => {
+    const hero: SerializedGraph = {
+      nodes: [
+        { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+        { id: "log", type: "debug.log", position: { x: 200, y: 0 }, data: { "default:message": "never" } },
+        { id: "where", type: "transform.getActorLocation", position: { x: 0, y: 200 }, data: { title: "Get Actor Location" } },
+      ],
+      // Print's execution input is `execIn`: this wire names a pin it lacks, so Print never runs.
+      edges: [{ id: "run", source: "begin", sourceHandle: "execOut", target: "log", targetHandle: "exec" }],
+    };
+    const saved = fromDisk(hero);
+    const { documents, playContent, open } = createPlayContent([{ guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: hero }]);
+    await open({ kind: "graph", path: "Hero.hasset", label: "Hero" });
+    // Opening shows the graph without the wire, but neither changes nor dirties the document.
+    expect(documents.getDirtyDocuments()).toEqual([]);
+    expect(hero).toEqual(saved);
+    const { diagnostics } = await playContent.collectPlayPreviewScripts();
+    expect(diagnostics.filter((entry) => entry.code === "ref.missing_pin" || entry.code === "node.unknown_type")
+      .map(({ severity, code, nodeId, relatedNodeId }) => ({ severity, code, nodeId, relatedNodeId }))).toEqual([
+      { severity: "error", code: "node.unknown_type", nodeId: "where", relatedNodeId: undefined },
+      { severity: "error", code: "ref.missing_pin", nodeId: "log", relatedNodeId: "begin" },
+    ]);
+    expect(hero).toEqual(saved);
+  });
+
   it("reports a Class whose code generation fails as a Play compile error naming the Class, instead of leaving it out", async () => {
     if (!defaultNodeRegistry().get("test.playCodegenFailure")) {
       defaultNodeRegistry().register({

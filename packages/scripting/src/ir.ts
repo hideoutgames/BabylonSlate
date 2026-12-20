@@ -108,6 +108,11 @@ export type LogicGraph = {
   kind: LogicGraphKind;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /**
+   * Saved wires naming a pin their node lacks, which loading keeps out of `edges` so nothing compiles them.
+   * Validation reports each (`ref.missing_pin`), so a wire is never lost without a word.
+   */
+  droppedEdges?: GraphEdge[];
 };
 
 export function findPin(node: GraphNode, pinId: string): GraphPin | undefined {

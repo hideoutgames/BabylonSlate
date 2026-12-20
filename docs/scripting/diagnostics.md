@@ -19,13 +19,14 @@
 | `exec.cycle` | Execution wires form a loop that may never end. Add a Branch that leaves the loop, or a Delay inside it. |
 | `pure.cycle` | Data wires form a loop, so a value depends on itself. Remove a wire to break the loop. |
 | `ref.missing_node` | A wire leads to a node that no longer exists. Delete the wire. |
-| `ref.missing_pin` | A wire leads to a pin that no longer exists. Delete the wire. |
+| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Reconnect the wire to an existing pin, or delete it. |
 
 ## Nodes
 
 | Code | What it means and what to do |
 | --- | --- |
 | `node.outdated_pins` | The node changed since the graph was saved and lacks a new input. Right-click it and choose **Refresh Node**. |
+| `node.unknown_type` | The node is of a type Haptic does not have, so it does nothing. Delete the node, or replace it with an existing node. |
 | `node.missing_extension` | The node comes from an extension that is turned off, Editor Only or gone. Turn the extension on, or delete the node. |
 | `flow.break_outside_loop` | **Break** is outside every loop body. Move it into a loop's **Loop Body**, or delete it. |
 | `flow.constant_loop` | A **While Loop** Condition is always true. Wire a Condition that can turn false, or add a **Break**. |
