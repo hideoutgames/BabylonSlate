@@ -17,7 +17,7 @@ export function vectorMaskDefinition(node: MaterialGraphNode, base: MaterialNode
 }
 /** The Value pin is always Vector4, so only an empty channel selection can be wrong. */
 export function vectorMaskError(properties: Record<string, unknown>): string | null {
-  return vectorMaskChannels(properties).length ? null : "Component Mask requires at least one channel";
+  return vectorMaskChannels(properties).length ? null : "Component Mask keeps no component. Turn on at least one of X, Y, Z and W in the Inspector.";
 }
 
 export const SWIZZLE_AXES = ["x", "y", "z", "w"] as const;
@@ -40,5 +40,5 @@ export function swizzleDefinition(node: MaterialGraphNode, base: MaterialNodeDef
   return { ...base, title: `Swizzle (${axes.join("").toUpperCase()})`, outputs: [{ id: "out", name: "Out", type: { kind } }] };
 }
 export function swizzleError(properties: Record<string, unknown>): string | null {
-  return parseSwizzle(properties.components) ? null : "Swizzle needs one to four components, each X, Y, Z or W";
+  return parseSwizzle(properties.components) ? null : "Swizzle names a component other than X, Y, Z or W. Choose its components again in the Inspector.";
 }

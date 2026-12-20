@@ -9,11 +9,12 @@ import type { MaterialLibrary } from "./material-library";
 export const POST_PROCESS_MATERIAL_MISSING_CODE = "material.framegraph.missing";
 
 /**
- * The message for `POST_PROCESS_MATERIAL_MISSING_CODE`: `material` names it (a host that knows the asset's name
- * passes `"Name" (guid)`), and the hint gives the usual cause, a Soft reference nothing loaded.
+ * The message for `POST_PROCESS_MATERIAL_MISSING_CODE`: `name` is the Material's asset name when the host knows it
+ * (the renderer has only its guid, which a message never shows), and the hint gives the usual cause, a Soft
+ * reference nothing loaded.
  */
-export function postProcessMaterialMissingMessage(material: string): string {
-  return `Post-process Material ${material} is missing: it was not loaded, or the game does not include it. ` +
+export function postProcessMaterialMissingMessage(name?: string): string {
+  return `${name ? `Post Process Material "${name}"` : "A Post Process Material"} is missing: it was not loaded, or the game does not include it. ` +
     "A Material a script sets from a Soft variable loads first; set the variable to Hard (Load With Owner), " +
     "or load it with Load Asset (Async), to have it ready at once.";
 }
@@ -28,7 +29,7 @@ export function postProcessDiagnosticMessage(
 ): string {
   if (diagnostic.code !== POST_PROCESS_MATERIAL_MISSING_CODE || !diagnostic.materialGuid) return diagnostic.message;
   const name = nameOf(diagnostic.materialGuid)?.trim();
-  return name ? postProcessMaterialMissingMessage(`"${name}" (${diagnostic.materialGuid})`) : diagnostic.message;
+  return name ? postProcessMaterialMissingMessage(name) : diagnostic.message;
 }
 
 /** One authored entry of a scene's ordered post-process chain. */

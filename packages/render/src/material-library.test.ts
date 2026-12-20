@@ -520,7 +520,7 @@ describe("material library", () => {
     const next = library.acquire(scene, "material", tinted(2));
     if (!next.ok) throw new Error("Expected the replacement material");
     vi.spyOn(next.material, "forceCompilationAsync").mockRejectedValue(new MaterialCompileStalled());
-    expect(await next.ready).toEqual([{ code: "material.compile.stalled", message: "Material shader compilation timed out", severity: "error" }]);
+    expect(await next.ready).toEqual([{ code: "material.compile.stalled", message: "The Material's shader took too long to compile. Simplify the Material, or reopen it.", severity: "error" }]);
     // Nothing finished linking for its whole bound, which says nothing about the program.
     expect(library.acquire(scene, "material", tinted(2)).ok).toBe(true);
   });

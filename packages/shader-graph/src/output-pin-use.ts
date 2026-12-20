@@ -23,21 +23,21 @@ export function ignoredMaterialOutputPins(
   const unlit = material.shadingModel === "unlit";
   if (domain === "surface" || domain === "landscape") {
     const onSceneLayer = domain === "surface" ? ", except on a Scene Layer" : "";
-    if (blendMode === "opaque") ignored.set("opacity", `Opacity is not used when Blend Mode is Opaque${onSceneLayer}.`);
+    if (blendMode === "opaque") ignored.set("opacity", `Opacity is not used when Blend Mode is Opaque${onSceneLayer}. Disconnect or reset it, or change the Blend Mode.`);
     if (blendMode === "masked" && alphaClipSet) {
-      ignored.set("opacity", `Opacity is not used when Blend Mode is Masked and Alpha Clip is set${onSceneLayer}.`);
+      ignored.set("opacity", `Opacity is not used when Blend Mode is Masked and Alpha Clip is set${onSceneLayer}. Disconnect or reset it, or change the Blend Mode.`);
     }
-    if (blendMode !== "masked") ignored.set("alphaClip", "Alpha Clip is used only when Blend Mode is Masked.");
+    if (blendMode !== "masked") ignored.set("alphaClip", "Alpha Clip is used only when Blend Mode is Masked. Disconnect or reset it, or change the Blend Mode.");
     if (unlit) {
       for (const [pinId, name] of [["metallic", "Metallic"], ["specular", "Specular"], ["roughness", "Roughness"], ["environmentInfluence", "Environment Influence"]]) {
-        ignored.set(pinId!, `${name} is not used by an Unlit Material.`);
+        ignored.set(pinId!, `${name} is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model.`);
       }
     }
   } else if (domain === "decal") {
-    if (blendMode === "opaque") ignored.set("opacity", "Opacity is not used when Blend Mode is Opaque.");
+    if (blendMode === "opaque") ignored.set("opacity", "Opacity is not used when Blend Mode is Opaque. Disconnect or reset it, or change the Blend Mode.");
     if (unlit) {
       for (const [pinId, name] of [["metallic", "Metallic"], ["roughness", "Roughness"], ["normal", "Normal"]]) {
-        ignored.set(pinId!, `${name} is not used by an Unlit Material.`);
+        ignored.set(pinId!, `${name} is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model.`);
       }
     }
   }

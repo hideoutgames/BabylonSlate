@@ -218,7 +218,7 @@ describe("realizeParticleGraph", () => {
     const baseline = { textures: scene.textures.length, systems: scene.particleSystems.length };
     const result = realizeParticleGraph(planOf(doc), { scene, name: "graph", emitter, space: "world", adapters: { "update.size": rejecting } });
     expect(result).toEqual({ ok: false, diagnostics: [
-      { code: "particle.compile.buildFailed", nodeId: "size", message: "size block rejected the build" },
+      { code: "particle.compile.buildFailed", nodeId: "size", message: "\"Update Size\" failed to build: size block rejected the build. Check its values, or replace it." },
     ] });
     // Create Particle had already added its system when the Size block threw.
     expect(scene.particleSystems.length).toBe(baseline.systems);

@@ -534,7 +534,7 @@ export function checkMaterialDocument(
     if (node.type !== "function.input" && node.type !== "function.output") continue;
     diagnostics.push({
       code: "material.function.misplaced",
-      message: `"${materialNodeDefinition(node.type)?.title ?? node.type}" can only be used in a Material Function. Delete it.`,
+      message: `"${materialNodeDefinition(node.type)?.title ?? "This node"}" can only be used in a Material Function. Delete it.`,
       severity: "error",
       nodeId: node.id,
     });
@@ -581,7 +581,7 @@ export function checkMaterialDocument(
     diagnostics.push({
       code: "material.postProcessCost",
       message:
-        "Post-process materials run a full-screen pass and are off by default on the iPad baseline",
+        `${materialDomainLabel("postProcess")} Materials run a full-screen pass and are off by default on iPad. Keep this Material cheap, or turn it on only where it is needed.`,
       severity: "warning",
     });
   }
@@ -790,7 +790,7 @@ export function validateMaterialFunctionDocument(
     if (!MATERIAL_TERMINAL_NODE_TYPES.has(node.type)) continue;
     diagnostics.push({
       code: "material.function.misplaced",
-      message: `"${materialNodeDefinition(node.type)?.title ?? node.type}" cannot be used in a Material Function; return values through Function Output`,
+      message: `"${materialNodeDefinition(node.type)?.title ?? "This node"}" cannot be used in a Material Function. Delete it, and return values through Function Output.`,
       severity: "error",
       nodeId: node.id,
     });

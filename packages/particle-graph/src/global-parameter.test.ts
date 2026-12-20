@@ -68,10 +68,10 @@ describe("Particle Graph Global Parameter node", () => {
       .filter((row) => row.code === "particle.globalParameter")
       .map((row) => `${row.severity}: ${row.message}`);
     expect(warnings({ collectionGuid: "fx", parameterId: "wind", valueType: "float" })).toEqual([]);
-    expect(warnings({})).toEqual(["warning: Global Parameter has no parameter selected"]);
+    expect(warnings({})).toEqual(["warning: Global Parameter has no parameter selected. Choose one in the Inspector."]);
     expect(warnings({ collectionGuid: "fx", parameterId: "gone", valueType: "float" }))
-      .toEqual(["warning: Global Parameter's parameter is no longer in its collection; it reads 0"]);
+      .toEqual(["warning: Global Parameter's Parameter is no longer in its Collection, so it reads 0. Choose another Parameter in the Inspector."]);
     expect(warnings({ collectionGuid: "fx", parameterId: "tint", valueType: "float" }))
-      .toEqual(["warning: \"Sky Tint\" is now a Color parameter; select it again to update this node"]);
+      .toEqual(["warning: \"Sky Tint\" is now a Color parameter. Choose it again in the Inspector to update this node."]);
   });
 });

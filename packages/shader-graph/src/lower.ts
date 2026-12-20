@@ -414,7 +414,7 @@ export function lowerMaterialDocument(
       ok: false,
       diagnostics: [{
         code: "material.tooLarge",
-        message: `The Material expands to more than ${MATERIAL_MAX_OPERATIONS} operations once its Material Functions are inlined; nested functions that each call another several times multiply quickly`,
+        message: `The Material expands to more than ${MATERIAL_MAX_OPERATIONS} operations once its Material Functions are inlined; nested functions that each call another several times multiply quickly. Call nested Material Functions fewer times, or split the work across Materials.`,
         severity: "error",
       }],
     };

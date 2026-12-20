@@ -459,7 +459,7 @@ export class MaterialLibrary {
         // Babylon rejects a failed compile with the shader log itself, a string.
         const log = error instanceof Error ? error.message : typeof error === "string" ? shaderLinkLog(error) : "";
         const code = error instanceof MaterialCompileStalled ? "material.compile.stalled" : "material.compile.failed";
-        return [{ code, message: log || "Material shader preparation failed", severity: "error" as const }];
+        return [{ code, message: log || "The Material's shader failed to compile. Reopen the Material.", severity: "error" as const }];
       }
     });
     let retired = false;

@@ -537,8 +537,7 @@ export function compileMaterialPlan(
   } catch (error) {
     diagnostics.push({
       code: "material.compile.plumbingFailed",
-      message:
-        error instanceof Error ? error.message : "Material plumbing failed",
+      message: buildFailureMessage("The Material's shared setup failed to build", error, "Reopen the Material."),
       severity: "error",
     });
     return fail();
@@ -975,8 +974,7 @@ export function compileMaterialPlan(
   } catch (error) {
     diagnostics.push({
       code: "material.compile.buildFailed",
-      message:
-        error instanceof Error ? error.message : "Material failed to build",
+      message: buildFailureMessage("The Material failed to build", error, BUILD_FAILED_ACTION),
       severity: "error",
     });
     return fail();
@@ -1002,7 +1000,7 @@ export function compileMaterialPlan(
     linkReported = true;
     // Whoever compiles the same shaders next must not adopt this build id, whether or not the owner retires this one.
     forgetSharedProgram(material);
-    const log = shaderLinkLog(errors || effect.getCompilationError()) || "Material shader failed to link";
+    const log = shaderLinkLog(errors || effect.getCompilationError()) || "The Material's shader failed to link. Reopen the Material.";
     const diagnostic: MaterialDiagnostic = {
       code: "material.compile.failed",
       message: options.surfaceVariant ? `${SURFACE_VARIANT_LABELS[options.surfaceVariant]} program: ${log}` : log,
@@ -1055,7 +1053,7 @@ export function compileMaterialPlan(
     // A failed build emits no build notification: the next one is not ours unless `rebuildWhenReady` starts it.
     ownRebuilds = 0;
     rebuiltFrom.length = 0;
-    const diagnostic: MaterialDiagnostic = { code: "material.compile.buildFailed", message, severity: "error" };
+    const diagnostic: MaterialDiagnostic = { code: "material.compile.buildFailed", message: buildFailureMessage("The Material failed to build", message, BUILD_FAILED_ACTION), severity: "error" };
     if (buildState === "pending") {
       buildState = "failed";
       settleBuild([diagnostic]);
@@ -1150,7 +1148,7 @@ export function compileMaterialPlan(
             const effect = subMesh?.effect ?? effects.find((entry) => entry?.getCompilationError());
             const error = effect?.getCompilationError();
             if (error && effect?.allFallbacksProcessed()) throw new Error(error);
-            if (compileBound.expired()) throw new MaterialCompileStalled("Custom GLSL shader compilation timed out");
+            if (compileBound.expired()) throw new MaterialCompileStalled("The Custom GLSL shader took too long to compile. Simplify its Function Body, or reopen the Material.");
             shaderTimer = setTimeout(check, 16);
           } catch (error) {
             const glsl = materialGlslDiagnostic(error instanceof Error ? error.message : String(error), plan.operations, failedShaderEffect ?? shaderProbe?.subMeshes[0]?.effect ?? shaderPostProcess?.getEffect() ?? shaderParticles?.getCustomEffect());
@@ -1227,7 +1225,7 @@ export function compileMaterialPlan(
     effectErrorObservable.remove(effectErrors);
     diagnostics.push({
       code: "material.compile.buildFailed",
-      message: buildError,
+      message: buildFailureMessage("The Material failed to build", buildError, BUILD_FAILED_ACTION),
       severity: "error",
     });
     settleBuild(diagnostics);
@@ -1270,8 +1268,7 @@ export function compileMaterialPlan(
       // Must not throw into Texture.onLoadObservable / onErrorObservable.
       options.onTextureError?.({
         code: "material.compile.buildFailed",
-        message:
-          error instanceof Error ? error.message : "Material failed to rebuild",
+        message: buildFailureMessage("The Material failed to rebuild after a Texture loaded", error, BUILD_FAILED_ACTION),
         severity: "error",
       });
     } finally {
@@ -1283,7 +1280,7 @@ export function compileMaterialPlan(
     if (texture.loadingError) {
       options.onTextureError?.({
         code: "material.missingTexture",
-        message: "Texture failed to load",
+        message: textureErrorMessage(undefined),
         severity: "error",
       });
     }
@@ -1591,17 +1588,26 @@ function gpuTextureErrorObservable(
   return host.onErrorObservable ?? null;
 }
 
+/** What to do about a failed build whose cause the engine names. */
+const BUILD_FAILED_ACTION = "Fix the node it names, or reopen the Material.";
+
+/** A build failure as a message names it: what failed, the engine's reason when it gives one, and what to do. */
+function buildFailureMessage(what: string, cause: unknown, action: string): string {
+  const reason = (cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "").trim().replace(/\.$/, "");
+  return reason ? `${what}: ${reason}. ${action}` : `${what}. ${action}`;
+}
+
 function textureErrorMessage(payload: unknown): string {
   if (typeof payload === "string" && payload.trim().length > 0) {
-    return payload;
+    return `A Texture of the Material failed to load: ${payload.trim()}. Reimport it, or choose another Texture.`;
   }
   if (payload && typeof payload === "object" && "message" in payload) {
     const message = (payload as { message?: unknown }).message;
     if (typeof message === "string" && message.trim().length > 0) {
-      return message;
+      return `A Texture of the Material failed to load: ${message.trim()}. Reimport it, or choose another Texture.`;
     }
   }
-  return "Texture failed to load";
+  return "A Texture of the Material failed to load. Reimport it, or choose another Texture.";
 }
 
 /** Whether a NodeMaterial's last build succeeded, so reading its `compiledShaders` does not build it again. */
@@ -2278,7 +2284,7 @@ function attachDecalShading(
  * says nothing about the program. It settles as `material.compile.stalled`, which the library never latches.
  */
 export class MaterialCompileStalled extends Error {
-  constructor(message = "Material shader compilation timed out") {
+  constructor(message = "The Material's shader took too long to compile. Simplify the Material, or reopen it.") {
     super(message);
     this.name = "MaterialCompileStalled";
   }

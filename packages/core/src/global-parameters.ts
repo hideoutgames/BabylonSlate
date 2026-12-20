@@ -182,12 +182,12 @@ export function globalParameterNodeWarning(
   catalog: Readonly<GlobalParameterCatalog> | undefined,
 ): string | null {
   const selection = globalParameterSelection(properties);
-  if (!selection) return "Global Parameter has no parameter selected";
+  if (!selection) return "Global Parameter has no parameter selected. Choose one in the Inspector.";
   if (!catalog) return null;
-  if (!catalog[selection.collectionGuid]) return "Global Parameter's collection is missing; it reads 0";
+  if (!catalog[selection.collectionGuid]) return "Global Parameter's Collection is no longer in this project, so it reads 0. Choose another Collection in the Inspector.";
   const parameter = findGlobalParameter(catalog, selection.collectionGuid, selection.parameterId);
-  if (!parameter) return "Global Parameter's parameter is no longer in its collection; it reads 0";
+  if (!parameter) return "Global Parameter's Parameter is no longer in its Collection, so it reads 0. Choose another Parameter in the Inspector.";
   return parameter.type === selection.valueType
     ? null
-    : `"${parameter.name}" is now a ${GLOBAL_PARAMETER_TYPE_LABELS[parameter.type]} parameter; select it again to update this node`;
+    : `"${parameter.name}" is now a ${GLOBAL_PARAMETER_TYPE_LABELS[parameter.type]} parameter. Choose it again in the Inspector to update this node.`;
 }

@@ -1952,7 +1952,7 @@ describe("material compiler", () => {
       expect(result.buildState).toBe("pending");
       vi.advanceTimersByTime(2_000);
       expect(result.buildState).toBe("failed");
-      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.stalled", message: "Custom GLSL shader compilation timed out", severity: "error" })]);
+      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.stalled", message: "The Custom GLSL shader took too long to compile. Simplify its Function Body, or reopen the Material.", severity: "error" })]);
     });
 
     // A stall says nothing about the program, but a compile error does: only the error is a GLSL diagnostic.
@@ -1998,7 +1998,7 @@ describe("material compiler", () => {
       expect(result.buildState).toBe("pending");
       vi.advanceTimersByTime(2_000);
       expect(result.buildState).toBe("failed");
-      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.stalled", message: "Custom GLSL shader compilation timed out", severity: "error" })]);
+      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.stalled", message: "The Custom GLSL shader took too long to compile. Simplify its Function Body, or reopen the Material.", severity: "error" })]);
     });
 
     /**
@@ -2055,7 +2055,7 @@ describe("material compiler", () => {
     it("fails a shader that never compiles while every probe holds the thread, once the credit budget is spent", async () => {
       const held = 10_000;
       const { clock, result } = await probeWithVirtualClock(() => held, () => false);
-      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.stalled", message: "Custom GLSL shader compilation timed out", severity: "error" })]);
+      expect(await result.ready).toEqual([expect.objectContaining({ code: "material.compile.stalled", message: "The Custom GLSL shader took too long to compile. Simplify its Function Body, or reopen the Material.", severity: "error" })]);
       expect(result.buildState).toBe("failed");
       expect(clock.elapsed()).toBeGreaterThan(SCENE_THREAD_HELD_BUDGET_MS);
       expect(clock.elapsed()).toBeLessThanOrEqual(15_000 + SCENE_THREAD_HELD_BUDGET_MS + held);
@@ -2952,7 +2952,7 @@ describe("material compiler", () => {
         await clock.run(16);
         elapsed += held + 16;
       }
-      expect(outcome()).toBe("Material shader compilation timed out");
+      expect(outcome()).toBe("The Material's shader took too long to compile. Simplify the Material, or reopen it.");
       expect(elapsed).toBeGreaterThan(SCENE_THREAD_HELD_BUDGET_MS);
       expect(elapsed).toBeLessThanOrEqual(SCENE_SHADER_WARM_TIMEOUT_MS + SCENE_THREAD_HELD_BUDGET_MS + held + 16);
     });
@@ -2979,7 +2979,7 @@ describe("material compiler", () => {
         await clock.run(500);
       }
       await clock.run(2 * SCENE_SHADER_WARM_TIMEOUT_MS);
-      expect(outcome()).toBe("Material shader compilation timed out");
+      expect(outcome()).toBe("The Material's shader took too long to compile. Simplify the Material, or reopen it.");
     });
   });
 

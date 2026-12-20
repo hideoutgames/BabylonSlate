@@ -59,18 +59,18 @@ export function customGlslInterfaceError(properties: Record<string, unknown>): s
   const pins = customGlslInterface(properties);
   if (!Array.isArray(properties.inputs) || !Array.isArray(properties.outputs)
     || pins.inputs.length !== properties.inputs.length || pins.outputs.length !== properties.outputs.length) {
-    return "Custom GLSL pins must have an ID, variable name and Float, Vector or Texture type";
+    return "A Custom GLSL input or output is not valid: each needs a name and a Float, Vector or Texture type. Delete it and add it again.";
   }
-  if (!pins.outputs.length) return "Custom GLSL needs a primary return output";
-  if (pins.outputs.some((pin) => pin.type === "texture")) return "Texture samplers are only supported as inputs";
+  if (!pins.outputs.length) return "Custom GLSL has no primary output. Set its Return Name and Return Type.";
+  if (pins.outputs.some((pin) => pin.type === "texture")) return "Custom GLSL takes Textures only as inputs. Change the output's type, or make it an input.";
   const ids = new Set<string>();
   const names = new Set<string>();
   for (const pin of [...pins.inputs, ...pins.outputs]) {
-    if (!pin.id || ids.has(pin.id)) return "Custom GLSL pin IDs must be unique";
+    if (!pin.id || ids.has(pin.id)) return "Two Custom GLSL inputs or outputs are the same pin. Delete one of them.";
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(pin.name) || pin.name.startsWith("gl_") || pin.name.includes("__") || RESERVED.has(pin.name)) {
-      return `“${pin.name}” is not an available GLSL variable name`;
+      return `"${pin.name}" cannot be a GLSL variable name. Rename it with letters, digits and underscores, not starting with a digit or gl_.`;
     }
-    if (names.has(pin.name)) return `Custom GLSL variable “${pin.name}” is declared more than once`;
+    if (names.has(pin.name)) return `Custom GLSL declares "${pin.name}" more than once. Rename one of them.`;
     ids.add(pin.id);
     names.add(pin.name);
   }
@@ -78,19 +78,19 @@ export function customGlslInterfaceError(properties: Record<string, unknown>): s
 }
 
 export function customGlslFunctionBodyError(body: string): string | null {
-  if (!body.trim()) return "Custom GLSL needs a function body returning the primary output";
-  if (body.length > 16384) return "Custom GLSL function bodies are limited to 16384 characters";
+  if (!body.trim()) return "Custom GLSL has no Function Body. Write one that returns the primary output.";
+  if (body.length > 16384) return "The Custom GLSL Function Body is longer than 16384 characters. Shorten it, or split it across nodes.";
   const code = glslWithoutComments(body);
   // The body sits inside a generated function; an open comment would swallow its closing brace.
-  if (code.includes("/*")) return "Custom GLSL has an unterminated block comment";
+  if (code.includes("/*")) return "The Custom GLSL Function Body has a block comment that never ends. Close it with */.";
   if (/#|\b(uniform|attribute|varying|precision|layout|[iu]?sampler(?:1D|2D|3D|Cube|2DRect|Buffer|2DMS)(?:Array)?(?:Shadow)?|gl_\w*)\b/.test(code)) {
-    return "Use named input/output pins instead of shader globals, sampler declarations or preprocessor directives";
+    return "The Custom GLSL Function Body uses a shader global, a sampler declaration or a preprocessor directive. Use input and output pins instead.";
   }
-  if (!/\breturn\b\s*[^;\s]/.test(code)) return "Return a value for the primary output";
+  if (!/\breturn\b\s*[^;\s]/.test(code)) return "The Custom GLSL Function Body returns nothing. Return a value for the primary output.";
   let depth = 0;
   for (const char of code) {
     if (char === "{") depth++;
-    if (char === "}" && --depth < 0) return "Custom GLSL has an unmatched closing brace";
+    if (char === "}" && --depth < 0) return "The Custom GLSL Function Body has a } with no matching {. Remove it, or add the missing {.";
   }
-  return depth === 0 ? null : "Custom GLSL has an unmatched opening brace";
+  return depth === 0 ? null : "The Custom GLSL Function Body has a { with no matching }. Add the missing }.";
 }

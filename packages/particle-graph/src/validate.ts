@@ -382,7 +382,7 @@ function validateSpine(
     if (usedParticleOutputs.has(key)) {
       diagnostics.push({
         code: "particle.spineFanOut",
-        message: `"${definition!.title}" already feeds a node; a Particle output takes one connection, and a second branch never reaches Emitter Output`,
+        message: `"${definition!.title}" already feeds a node; a Particle output takes one wire, and a second branch never reaches Emitter Output. Delete one of the wires.`,
         severity: "error",
         edgeId: edge.id,
         nodeId: edge.sourceNodeId,
@@ -409,8 +409,8 @@ function validateSpine(
       code: "particle.perParticleInEmitRate",
       message:
         hazard.kind === "particle"
-          ? `Emit Rate is read without a particle, so "${hazard.title}" gives no value and the emitter may never spawn`
-          : `Emit Rate is first read before the emitter runs, so "${hazard.title}" gives no value and the build fails`,
+          ? `Emit Rate is read without a particle, so "${hazard.title}" gives no value and the emitter may never spawn. Wire an emitter value into Emit Rate instead.`
+          : `Emit Rate is first read before the emitter runs, so "${hazard.title}" gives no value and the build fails. Wire an emitter value into Emit Rate instead.`,
       severity: "error",
       nodeId: output.id,
       pinId: "emitRate",
@@ -438,7 +438,7 @@ function validateSpine(
         if (!found) continue;
         diagnostics.push({
           code: "particle.attractorParticleInput",
-          message: `"${found.title}" reads the previous particle here: no update before the Attractor sets the particle (Align Angle and Attractor do not). Place it after another update`,
+          message: `"${found.title}" reads the previous particle here: no update before the Attractor sets the particle (Align Angle and Attractor do not). Place the Attractor after another update.`,
           severity: "warning",
           nodeId,
           pinId,
@@ -468,7 +468,7 @@ function validateSpine(
     for (const nodeId of spriteCellUpdates) {
       diagnostics.push({
         code: "particle.spriteSheetMissing",
-        message: `"${definitions.get(nodeId)?.title}" has no Sprite Sheet on the spine and has no effect; add a Sprite Sheet`,
+        message: `"${definitions.get(nodeId)?.title}" has no Sprite Sheet on the spine and has no effect. Add a Sprite Sheet to the spine before it.`,
         severity: "warning",
         nodeId,
       });
@@ -479,7 +479,7 @@ function validateSpine(
   if (overwrittenBy) {
     diagnostics.push({
       code: "particle.colorOverridden",
-      message: `"${first!.title}" Color is overwritten every frame by "${definitions.get(overwrittenBy)?.title ?? "a later node"}"; read Initial Color or Particle Color there to keep it`,
+      message: `"${first!.title}" Color is overwritten every frame by "${definitions.get(overwrittenBy)?.title ?? "a later node"}". Read Initial Color or Particle Color there to keep it.`,
       severity: "warning",
       nodeId: spine[0],
       pinId: "color",
@@ -488,7 +488,7 @@ function validateSpine(
   if (first?.role === "create" && !moves) {
     diagnostics.push({
       code: "particle.noMotion",
-      message: "Particles never move: add Apply Velocity or Update Position to the spine",
+      message: "Particles never move. Add Apply Velocity or Update Position to the spine.",
       severity: "warning",
       nodeId: output.id,
     });
@@ -514,7 +514,7 @@ function validateSpine(
     if (first === second) continue;
     diagnostics.push({
       code: "particle.shapeDirectionPair",
-      message: `"${definitions.get(node.id)?.title ?? node.type}" emits radially until both Direction 1 and Direction 2 are set`,
+      message: `"${definitions.get(node.id)?.title ?? "A Shape"}" emits radially until both Direction 1 and Direction 2 are set. Set the other Direction, or clear both.`,
       severity: "warning",
       nodeId: node.id,
       pinId: first ? "direction2" : "direction1",
@@ -524,7 +524,7 @@ function validateSpine(
     if (node.type !== "shape.mesh" || node.properties.source !== "model" || node.properties.modelGuid) continue;
     diagnostics.push({
       code: "particle.meshShapeModel",
-      message: `"${definitions.get(node.id)?.title ?? node.type}" has no Model; particles spawn at the emitter until you pick one`,
+      message: `"${definitions.get(node.id)?.title ?? "Mesh Shape"}" has no Model, so particles spawn at the emitter. Choose a Model in the Inspector.`,
       severity: "warning",
       nodeId: node.id,
     });
@@ -540,7 +540,7 @@ function validateSettings(
   if (doc.settings.capacity > PARTICLE_CPU_CAPACITY_BUDGET) {
     diagnostics.push({
       code: "particle.cpuBudget",
-      message: `Particle Graphs simulate on the CPU; a capacity above ${PARTICLE_CPU_CAPACITY_BUDGET} costs more on iPad`,
+      message: `Particle Graphs simulate on the CPU; a Capacity above ${PARTICLE_CPU_CAPACITY_BUDGET} costs more on iPad. Lower Capacity on Emitter Output.`,
       severity: "warning",
     });
   }
@@ -550,8 +550,8 @@ function validateSettings(
     diagnostics.push({
       code: "particle.missingMaterial",
       message: guid
-        ? "The Material chosen for the emitter is no longer in this project, so it will not render. Choose another particle Material in the Inspector."
-        : "Pick a particle Material; the emitter will not render without one",
+        ? "The Material chosen for the emitter is no longer in this project, so it will not render. Choose another particle Material on Emitter Output."
+        : "The emitter has no Material, so it will not render. Choose a particle Material on Emitter Output.",
       severity: "warning",
     });
   } else if (domain !== undefined && domain !== "particle") {
@@ -595,7 +595,7 @@ function validateParameterNodes(doc: ParticleGraphDocument): ParticleGraphDiagno
     .filter((node) => node.type === PARTICLE_PARAMETER_NODE_TYPE && !declared.has(String(node.properties.parameterId ?? "")))
     .map((node) => ({
       code: "particle.parameterMissing",
-      message: "This Parameter node's parameter does not exist; pick one in Graph Settings or delete the node",
+      message: "This Parameter node's parameter no longer exists. Delete the node, and add a new parameter from Add Node if you need one.",
       severity: "error" as const,
       nodeId: node.id,
     }));
@@ -622,7 +622,7 @@ function validateSpawns(doc: ParticleGraphDocument, context: ParticleGraphValida
     if (node.type !== "trigger.spawn") continue;
     const guid = particleSpawnSettings(node.properties).emitterGuid;
     if (!guid) {
-      diagnostics.push({ code: "particle.spawnEmitterMissing", message: "Spawn Emitter has no Emitter and spawns nothing; pick one in the Inspector",
+      diagnostics.push({ code: "particle.spawnEmitterMissing", message: "Spawn Emitter has no Emitter and spawns nothing. Choose one in the Inspector.",
         severity: "warning", nodeId: node.id });
       continue;
     }
@@ -638,7 +638,7 @@ function validateSpawns(doc: ParticleGraphDocument, context: ParticleGraphValida
         severity: "error", nodeId: node.id });
     } else if (depth > PARTICLE_SPAWN_LIMITS.depth) {
       diagnostics.push({ code: "particle.spawnDepth",
-        message: `Spawn Emitter's Emitter spawns more emitters ${depth} levels deep; emitters more than ${PARTICLE_SPAWN_LIMITS.depth} levels below the effect do not play`,
+        message: `Spawn Emitter's Emitter spawns more emitters ${depth} levels deep; emitters more than ${PARTICLE_SPAWN_LIMITS.depth} levels below the effect do not play. Spawn fewer levels.`,
         severity: "warning", nodeId: node.id });
     }
   }

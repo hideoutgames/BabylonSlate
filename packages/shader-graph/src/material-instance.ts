@@ -103,10 +103,10 @@ export function resolveMaterialInstance(
   let current: string | null = guid;
   while (current) {
     if (chain.includes(current)) {
-      return { ok: false, code: "materialInstance.cycle", message: "Material Instance parents form a cycle", chain: [...chain, current] };
+      return { ok: false, code: "materialInstance.cycle", message: "Material Instance Parents form a loop. Choose another Parent in the Inspector.", chain: [...chain, current] };
     }
     if (chain.length > MATERIAL_INSTANCE_MAX_DEPTH) {
-      return { ok: false, code: "materialInstance.tooDeep", message: `Material Instance chains are limited to ${MATERIAL_INSTANCE_MAX_DEPTH} parents`, chain };
+      return { ok: false, code: "materialInstance.tooDeep", message: `This Material Instance has more than ${MATERIAL_INSTANCE_MAX_DEPTH} Parents above it. Choose a Parent nearer the Material.`, chain };
     }
     chain.push(current);
     const source = lookup(current);
@@ -119,7 +119,7 @@ export function resolveMaterialInstance(
     layers.push(source.document.overrides);
     current = source.document.parentGuid;
   }
-  return { ok: false, code: "materialInstance.missingParent", message: "Material Instance has no parent Material", chain };
+  return { ok: false, code: "materialInstance.missingParent", message: "This Material Instance does not lead to a Material: a Parent is missing. Choose another Parent in the Inspector.", chain };
 }
 
 function sameKind(node: { type: string }, value: MaterialParameterValue): boolean {
