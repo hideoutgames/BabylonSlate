@@ -270,6 +270,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const {
     collectGraphTypeSchemas,
     collectPlayPreviewScripts,
+    checkPlayContent,
     collectEditorUtilityScripts,
     collectPlaySpritePayloads,
     collectPlayWaterContent,
@@ -1012,6 +1013,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       getOpenDockWindowCount,
       toggleLayoutFocus,
       collectPlayPreviewScripts,
+      checkPlayContent,
       collectEditorUtilityScripts,
       collectPlaySpritePayloads,
       collectPlayWaterContent,
@@ -1086,6 +1088,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       getOpenDockWindowCount,
       toggleLayoutFocus,
       collectPlayPreviewScripts,
+      checkPlayContent,
       collectEditorUtilityScripts,
       collectPlaySpritePayloads,
       collectPlayWaterContent,

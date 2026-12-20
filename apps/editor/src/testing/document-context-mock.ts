@@ -293,6 +293,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     thumbnailVersions: createThumbnailVersionStore(),
     thumbnailsEnabled: false,
     collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: [] }),
+    checkPlayContent: () => [],
     collectEditorUtilityScripts: async () => [],
     loadAssetDocument: async () => null,
     collectPlaySpritePayloads: async () => new Map(),

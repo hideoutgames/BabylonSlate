@@ -178,6 +178,13 @@ export interface PlayAssetSourceHost {
   compile: (required: ReadonlySet<string>, stored: ReadonlyMap<string, StoredPlayDocument>) =>
     Promise<{ bundles: ScriptBundleEntry[]; diagnostics: readonly Diagnostic[] }>;
   /**
+   * The content checks of the closure's documents as Play hands them to the game (`contentDiagnostics`: Timeline
+   * Clips and tracks, placed actors' values, stored Enum and Structure values), with Play's translation context. Run at
+   * every acquisition, outside the compile's cache, which a Scene edit outside its script keeps; its errors stop Play as
+   * compile errors do. Omitted, nothing is checked.
+   */
+  checkContent?: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => readonly Diagnostic[];
+  /**
    * The Play session's storage checks: each asset's revision as a closure walk last read it from storage.
    * A later acquisition of the session trusts one while the registry still indexes that revision, so a slot
    * reads storage only for assets new to the session or indexed anew since (a save, encode, bake or
@@ -208,6 +215,9 @@ function checkTrustGatedNodes(host: PlayAssetSourceHost, scripts: readonly Scrip
 
 /** A document as storage holds it: its asset type, schema version and payload. */
 export type StoredPlayDocument = { type: string; version: number; payload: Record<string, unknown> };
+
+/** A document of a Play closure as its content checks read it: the payload Play read (a working document's included). */
+export type PlayContentDocument = { guid: string; type: string; name: string; path: string; payload: Record<string, unknown> };
 
 const assetFormats = createDefaultMigrationRegistry();
 
@@ -871,6 +881,10 @@ async function acquirePlayAssetSourcesAttempt(
     });
     // Stored Enum values are member ids; the runtime reads names (`documentValuesForRuntime`, shared with Export).
     const runtimeValues = playRuntimeValueContext(host, documents);
+    const contentDiagnostics = host.checkContent?.(order.map((guid) => {
+      const { document } = documents.get(guid)!;
+      return { guid, type: document.type, name: document.name, path: host.registry.getByGuid(guid)!.path, payload: document.payload };
+    }), runtimeValues) ?? [];
     for (let index = 0; index < order.length; index++) {
       const guid = order[index]!;
       options.signal.throwIfAborted();
@@ -956,7 +970,8 @@ async function acquirePlayAssetSourcesAttempt(
     const compiled = await compiling;
     // Before anything of the acquisition reaches the runtime: Play, Simulate and every slot pass here.
     checkTrustGatedNodes(host, compiled.bundles);
-    const errors = compiled.diagnostics.filter((entry) => entry.severity === "error");
+    const diagnostics = [...compiled.diagnostics, ...contentDiagnostics];
+    const errors = diagnostics.filter((entry) => entry.severity === "error");
     if (errors.length && !options.allowCompileErrors) throw new PlayScriptCompileError(host.registry, errors);
     game.scripts = compiled.bundles;
     options.signal.throwIfAborted();
@@ -1031,7 +1046,7 @@ async function acquirePlayAssetSourcesAttempt(
       if (!source) return null;
       return cookModelCollision(guid, source, game.modelPayloads.get(guid) ?? normalizeModelPayload({}), options.signal);
     };
-    const result = { game, content, sources, controls, required, audioChunks, diagnostics: compiled.diagnostics, release, cookComplexCollision };
+    const result = { game, content, sources, controls, required, audioChunks, diagnostics, release, cookComplexCollision };
     if (compiledSource) compiledScriptsSources.set(result, compiledSource);
     return result;
   } catch (error) {

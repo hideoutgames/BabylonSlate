@@ -113,6 +113,7 @@ import {
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
+import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import {
   applyLogicGraphCommit,
   commitLogicGraph,
@@ -571,6 +572,17 @@ export function GraphPanel(
             doc?.ref.kind === "scene" ? "Scene" : "Scene Layer", ownedTimelineClips)
           : []),
         ...timelineGraphDiagnostics(graphPayload, timelineAssets, { assetGuid, graphId: documentId }),
+        // A Class's Class Defaults and its own Actor Switcher entries, as Play checks them: a value whose variable is
+        // gone or no longer takes it, or that names a deleted Enum member.
+        ...(doc?.ref.kind === "graph" && classId && positionFreeContent ? (() => {
+          const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas };
+          const name = indexed?.header.name ?? classId;
+          const anchor = { assetGuid, graphId: documentId };
+          return [
+            ...classDefaultsDiagnostics(positionFreeContent, name, parentClass ?? parentOf(classId), values, anchor),
+            ...switcherEntryValueDiagnostics(positionFreeContent.actorDefaults?.properties, name, values, anchor),
+          ];
+        })() : []),
         ...physicsPairingDiagnostics(
           [
             {
@@ -627,6 +639,8 @@ export function GraphPanel(
     globalEvents,
     saveGameDefinition,
     colorPalettes,
+    indexed,
+    parentClass,
   ]);
 
   // An Animation Object offers an event node for each Animation Event its graph can fire.

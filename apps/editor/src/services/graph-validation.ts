@@ -47,7 +47,7 @@ import {
   pinDefaultPropertyKey,
   readPinDefault,
 } from "@haptic/scripting";
-import { danglingEnumValueMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "../lib/enum-member-messages";
+import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "../lib/enum-member-messages";
 import {
   TICKABLE_OBJECT_INTERFACE_GUID,
   engineEventTypeClassIds,
@@ -342,7 +342,7 @@ function enumMemberDiagnostics(
     out.push(diagnostic({
       severity: "warning",
       code: "enum.missing_member",
-      message: `${where}: ${danglingEnumValueMessage(enums[missing.enumGuid]?.name)}; the game uses the first member`,
+      message: danglingEnumValueDiagnosticMessage(where, missing.enumGuid, enums),
       assetGuid: options.assetGuid,
       graphId,
       ...(nodeId ? { nodeId } : {}),

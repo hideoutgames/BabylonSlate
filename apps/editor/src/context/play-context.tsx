@@ -363,6 +363,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     beginSimulationDocument,
     collectPlayInputAssets,
     collectPlayPreviewScripts,
+    checkPlayContent,
     createAssetLoadScope,
     exportGameArtifact,
     getAssetLoadState,
@@ -1013,6 +1014,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           // each a null check per node while nothing is set or followed. Preview Build and exports compile neither.
           traceExecution: true,
           compile: (required, storedDocuments) => collectPlayPreviewScripts(required, sourceDocuments, projectDocument, { traceExecution: true, storedDocuments }),
+          checkContent: checkPlayContent,
           // Workspace Trust, read at each acquisition: Play, Simulate and every Scene, Class or preload slot of the session.
           assertTrustGatedNodesAllowed: (findings) => extensionService.assertTrustGatedNodesAllowed(findings),
           // An opened Scene's reverb is baked in memory until a Save writes it to the file.
@@ -1164,6 +1166,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       beginSimulationDocument,
       collectPlayInputAssets,
       collectPlayPreviewScripts,
+      checkPlayContent,
       createAssetLoadScope,
       getAuthoringLock,
       getOpenDocuments,

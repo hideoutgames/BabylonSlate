@@ -1,8 +1,7 @@
 import { assetLocations } from "../lib/asset-locations";
-import type { SerializedActor } from "@haptic/core";
-import { classDefaultsDiagnostics, classVariableValueDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
-import { TYPE_VALUE_DIAGNOSTIC_TYPES, storedTypeValueDiagnostics } from "../lib/type-value-diagnostics";
-import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
+import { classDefaultsDiagnostics, switcherEntryValueDiagnostics } from "../lib/class-variable-value-diagnostics";
+import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
+import { runtimeValueContextKey, type RuntimeValueContext } from "../lib/runtime-document-values";
 import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
 import {
   CODE_ASSET_TYPE,
@@ -111,7 +110,7 @@ import { classAssetPaths, mergePluginEditorUtilityObjects } from "../lib/plugin-
 import { persistableDocumentContent } from "../lib/scene-layer-document";
 import { sceneLayerAssetClassIds } from "../lib/scene-layer-script-graphs";
 import type { DocumentService, OpenDocument } from "./document-service";
-import type { StoredPlayDocument } from "./play-asset-sources";
+import type { PlayContentDocument, StoredPlayDocument } from "./play-asset-sources";
 import {
   classHierarchyFromParentOf,
   classMemberSymbolsFromGraphs,
@@ -464,9 +463,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * `Scene:<guid>` / `SceneLayer:<guid>` classes. Open tabs win over saved files.
    */
   const loadEmbeddedScriptDocuments = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], strict = false,
-    stored?: ReadonlyMap<string, StoredPlayDocument>,
-    /** Each Scene's and Scene Layer's actors, scripted or not, for the checks of their stored values. */
-    onActors?: (entry: { path: string; kind: "scene" | "scene-layer"; actors: SerializedActor[] }) => void): Promise<
+    stored?: ReadonlyMap<string, StoredPlayDocument>): Promise<
     EmbeddedScriptDocument[]
   > => {
     const assets = (projectService.registry?.list() ?? []).filter((asset) =>
@@ -486,7 +483,6 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
           return null;
         }
       }
-      if (Array.isArray(content?.actors)) onActors?.({ path: asset.path, kind, actors: content.actors as SerializedActor[] });
       const script = normalizeEmbeddedScript(content?.script);
       if (!script) return null;
       return {
@@ -651,8 +647,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const openDocuments = sourceDocuments ?? [...documentService.getState().openDocuments.values()].map((document) => ({ ...document }));
     const stored = compileOptions?.storedDocuments;
     const classDocuments = await loadProjectGraphDocuments(requiredGuids, openDocuments, strict, stored);
-    const sceneActorSets: Array<{ path: string; kind: "scene" | "scene-layer"; actors: SerializedActor[] }> = [];
-    const embeddedDocuments = await loadEmbeddedScriptDocuments(requiredGuids, openDocuments, strict, stored, (entry) => sceneActorSets.push(entry));
+    const embeddedDocuments = await loadEmbeddedScriptDocuments(requiredGuids, openDocuments, strict, stored);
     const documents = [...classDocuments, ...embeddedDocuments];
     const animDocuments = await loadProjectAnimGraphDocuments(requiredGuids, openDocuments, strict, stored);
     const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
@@ -791,13 +786,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         graphId: documentId({ kind: "documentKind" in doc ? (doc as EmbeddedScriptDocument).documentKind : "graph", path: doc.path }),
       }));
     }
-    // Stored Class variable values whose variable is gone or no longer takes them: warnings, the game ignores them.
+    // Class Defaults and a Class's own Switcher entries whose variable is gone or no longer takes them, or that name a
+    // deleted Enum member: warnings. Scenes' and raw documents' stored values are Play's content checks (`checkPlayContent`).
     const classAssetNames = new Map((projectService.registry?.list() ?? [])
       .filter((asset) => isClassAssetType(asset.header.type)).map((asset) => [classIdForGraphPath(asset.path), asset.header.name]));
     const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas, classLabel: (classId: string) => classAssetNames.get(classId) };
-    for (const set of sceneActorSets) {
-      diagnostics.push(...classVariableValueDiagnostics(set.actors, valueContext, { assetGuid: set.path, graphId: documentId({ kind: set.kind, path: set.path }) }));
-    }
     for (const doc of classDocuments) {
       const switcher = doc.content.actorDefaults?.properties;
       if (!doc.content.classDefaults && !switcher) continue;
@@ -807,20 +800,6 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       diagnostics.push(...classDefaultsDiagnostics(doc.content, className, doc.parentClassId ?? parentOf(classId), valueContext, anchor));
       // A Switcher Class's own entries (its Prefab Root's Scene Layer Actors).
       diagnostics.push(...switcherEntryValueDiagnostics(switcher, className, valueContext, anchor));
-    }
-    // Stored Enum values naming a deleted member in the raw documents Play read (Data, Blackboards, Behaviour Trees,
-    // Timeline Clip assets, Save Games): warnings, the game reads the first member.
-    if (stored && projectService.registry) {
-      const registry = projectService.registry;
-      const rawDocuments = [...stored].flatMap(([guid, document]) => {
-        if (!TYPE_VALUE_DIAGNOSTIC_TYPES.has(document.type)) return [];
-        const asset = registry.getByGuid(guid);
-        const kind = documentKindForAssetType(document.type);
-        if (!asset || !kind) return [];
-        const open = openDocuments.find((entry) => entry.id === documentId({ kind, path: asset.path }));
-        return [{ type: document.type, path: asset.path, name: asset.header.name, graphId: documentId({ kind, path: asset.path }), payload: open?.content ?? document.payload }];
-      });
-      if (rawDocuments.length > 0) diagnostics.push(...storedTypeValueDiagnostics(rawDocuments, registryRuntimeValueContext(registry.list())));
     }
     for (const doc of embeddedDocuments) {
       diagnostics.push(...ownedGetDiagnostics(doc.content, doc.ownedActors,
@@ -1350,9 +1329,59 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return { documents, functions, textureGuids: closure.textures };
   };
 
+  /** Per document payload: the context key its rows were checked under, and the rows. */
+  const contentCache = new WeakMap<object, { key: string; diagnostics: readonly Diagnostic[] }>();
+
+  /**
+   * Play's content checks (`PlayAssetSourceHost.checkContent`): every Scene, Scene Layer, Timeline Clip asset and raw
+   * document of a Play closure, as the open document's Compiler Results checks it (`contentDiagnostics`). Each
+   * document's rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
+   * under the same Enums, Structures, Classes and Timeline Clips checks none of them again.
+   */
+  const checkPlayContent = (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Diagnostic[] => {
+    const registry = projectService.registry;
+    const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type));
+    if (!registry || checked.length === 0) return [];
+    const assets = registry.list();
+    const openDocuments = [...documentService.getState().openDocuments.values()];
+    const parentOf = registryClassParentLookup(registry);
+    const classGraphs = collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath });
+    const schemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
+    const timelineClips = projectTimelineClips(assets, openDocuments);
+    const names = new Map(assets.map((asset) => [asset.header.guid, asset.header]));
+    const context: ContentDiagnosticContext = {
+      classes: { graphs: classGraphs, parentOf, schemas },
+      values,
+      timelineClips,
+      assetName: (guid) => names.get(guid)?.name,
+      timelineAssetName: (guid) => names.get(guid)?.type === "Timeline" ? names.get(guid)?.name : undefined,
+      classExists: (classId) => parentOf(classId) !== null,
+    };
+    // What the checks read beyond each document: Enums and Structures, Class variables and components, clip names.
+    const key = fnv1a64(JSON.stringify([
+      runtimeValueContextKey(values),
+      Object.entries(classGraphs).sort(([a], [b]) => a.localeCompare(b)).map(([id, graph]) => [id, parentOf(id) ?? null,
+        (graph.members ?? []).filter((member) => member.kind === "variable" && !member.functionId)
+          .map((member) => [member.id, member.name, member.typeId, member.typeClassId ?? null, member.container ?? null, member.keyTypeId ?? null, member.keyTypeClassId ?? null]),
+        (graph.components ?? []).map((component) => [component.id, component.classId, component.name ?? null])]),
+      timelineClips.map((entry) => [entry.documentPath, entry.clip.timelineAsset ?? null, entry.clip.name]),
+      assets.filter((asset) => asset.header.type === "Timeline").map((asset) => [asset.header.guid, asset.header.name]),
+    ]));
+    return checked.flatMap((document) => {
+      const cached = contentCache.get(document.payload);
+      if (cached && cached.key === `${key}\0${document.path}\0${document.name}`) return [...cached.diagnostics];
+      const kind = documentKindForAssetType(document.type);
+      const graphId = kind ? documentId({ kind, path: document.path }) : document.path;
+      const diagnostics = contentDiagnostics({ type: document.type, path: document.path, name: document.name, graphId, payload: document.payload }, context);
+      contentCache.set(document.payload, { key: `${key}\0${document.path}\0${document.name}`, diagnostics });
+      return [...diagnostics];
+    });
+  };
+
   return {
     collectGraphTypeSchemas,
     graphSignature,
+    checkPlayContent,
     compileOpenGraphs,
     /** Drop cached codegen (project open and close). */
     clearCompileCache: () => compileCache.clear(),

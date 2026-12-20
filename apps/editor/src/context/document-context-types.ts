@@ -48,6 +48,8 @@ import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revisio
 import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, EditorCameraActivity, OpenDocument } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
 import type { PlayScriptCompileOptions } from "../services/play-content-service";
+import type { PlayContentDocument } from "../services/play-asset-sources";
+import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import type { BlobReclaimResult, PluginImportOptions, PluginImportResult, ProjectService } from "../services/project-service";
 import type { SimulationDocumentTransaction } from "../services/simulation-document";
 import type { SourceControlService } from "../services/source-control-service";
@@ -601,6 +603,8 @@ export interface DocumentContextValue {
     bundles: ScriptBundleEntry[];
     diagnostics: Diagnostic[];
   }>;
+  /** Play's content checks of a closure's documents (`PlayAssetSourceHost.checkContent`). */
+  checkPlayContent: (documents: readonly PlayContentDocument[], values: RuntimeValueContext) => Diagnostic[];
   collectEditorUtilityScripts: () => Promise<ScriptBundleEntry[]>;
   loadAssetDocument: (
     kind: AssetDocumentKind,

@@ -1,19 +1,28 @@
 /**
- * Compiler Results warnings for the stored Enum and Structure values of documents the runtime reads raw: Data assets,
- * Structures, Blackboards, Behaviour Trees, Timeline Clip assets and Save Games, worded by display names. A value naming
- * a deleted Enum member is `enum.missing_member`; a Structure value holding a deleted field's key is
- * `struct.missing_field`, one whose retyped field no longer takes its value `struct.value_type_mismatch`. A placed actor's
- * or component's values are reported per actor (`class-variable-value-diagnostics.ts`), graphs by validation
- * (`graph-validation.ts`).
+ * Compiler Results and Play warnings for the stored Enum and Structure values of documents the runtime reads raw:
+ * Scenes and Scene Layers (Timeline keys and event-track values), Data assets, Structures, Blackboards, Behaviour
+ * Trees, Timeline Clip assets and Save Games, worded by display names. A value naming a deleted Enum member is
+ * `enum.missing_member`; a Structure value holding a deleted field's key is `struct.missing_field`, one whose retyped
+ * field no longer takes its value `struct.value_type_mismatch`. Every place comes from the one stored-value walk
+ * (`mapDocumentTypedValues`). A placed actor's, component's or Actor Switcher entry's values are reported per actor
+ * instead (`class-variable-value-diagnostics.ts`, which opens the actor), and graphs by validation (`graph-validation.ts`).
  */
 import { diagnostic, type Diagnostic } from "@haptic/scripting";
-import { danglingEnumValueMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
-import { missingEnumMembersInDocument, structValueProblemsInDocument, type RuntimeValueContext } from "./runtime-document-values";
+import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
+import { missingEnumMembersInDocument, structValueProblemsInDocument, type RuntimeValueContext, type StoredValueLocation } from "./runtime-document-values";
 
 /** Document types whose stored Enum and Structure values this reports. */
 export const TYPE_VALUE_DIAGNOSTIC_TYPES: ReadonlySet<string> = new Set([
-  "DataTree", "DataDefinition", "Structure", "Blackboard", "BehaviourTree", "TimelineClip2D", "TimelineClip3D", "SaveGame",
+  "Scene", "SceneLayer", "DataTree", "DataDefinition", "Structure", "Blackboard", "BehaviourTree", "TimelineClip2D", "TimelineClip3D", "SaveGame",
 ]);
+
+/** Document types whose placed actors' values `classVariableValueDiagnostics` reports, each on its actor. */
+const PER_ACTOR_TYPES: ReadonlySet<string> = new Set(["Scene", "SceneLayer"]);
+
+/** A place as messages name it: the document, then the location's parts (`Arena › Intro › Door › State`). */
+function placeWords(document: string, location: StoredValueLocation): string {
+  return [document, ...location.parts].join(" › ");
+}
 
 export function storedTypeValueDiagnostics(
   documents: ReadonlyArray<{ type: string; path: string; name: string; graphId: string; payload: unknown }>,
@@ -22,20 +31,24 @@ export function storedTypeValueDiagnostics(
   const out: Diagnostic[] = [];
   for (const document of documents) {
     if (!TYPE_VALUE_DIAGNOSTIC_TYPES.has(document.type)) continue;
+    const reported = (location: StoredValueLocation) => !(location.kind === "variable" && PER_ACTOR_TYPES.has(document.type));
     const anchor = { assetGuid: document.path, graphId: document.graphId };
     for (const missing of missingEnumMembersInDocument(document.payload, context)) {
+      if (!reported(missing.location)) continue;
       out.push(diagnostic({
         severity: "warning",
         code: "enum.missing_member",
-        message: `${document.name} holds an Enum value: ${danglingEnumValueMessage(context.schemas.enums[missing.enumGuid]?.name)}; the game uses the first member`,
+        message: danglingEnumValueDiagnosticMessage(placeWords(document.name, missing.location), missing.enumGuid, context.schemas.enums),
         ...anchor,
       }));
     }
     for (const problem of structValueProblemsInDocument(document.payload, context)) {
+      if (!reported(problem.location)) continue;
       const structName = context.schemas.structs[problem.structGuid]?.name;
+      const owner = placeWords(document.name, problem.location);
       out.push(problem.kind === "missingField"
-        ? diagnostic({ severity: "warning", code: "struct.missing_field", message: danglingStructFieldMessage(document.name, structName), ...anchor })
-        : diagnostic({ severity: "warning", code: "struct.value_type_mismatch", message: structFieldTypeMismatchMessage(document.name, structName, problem.field, problem.value), ...anchor }));
+        ? diagnostic({ severity: "warning", code: "struct.missing_field", message: danglingStructFieldMessage(owner, structName), ...anchor })
+        : diagnostic({ severity: "warning", code: "struct.value_type_mismatch", message: structFieldTypeMismatchMessage(owner, structName, problem.field, problem.value), ...anchor }));
     }
   }
   return out;

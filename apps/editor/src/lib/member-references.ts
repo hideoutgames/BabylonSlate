@@ -596,7 +596,7 @@ export function countDocumentReferences(
   const memberTargets = scoped.filter((target): target is Extract<ValueTarget, { kind: "enumMember" }> => target.kind === "enumMember");
   const fieldTargets = scoped.filter((target): target is Extract<ValueTarget, { kind: "structField" }> => target.kind === "structField");
   if (memberTargets.length > 0 || fieldTargets.length > 0) {
-    mapDocumentTypedValues(doc.content, storedValueContext(options), (value, enumGuid) =>
+    mapDocumentTypedValues(doc.content, storedValueContext(options, doc), (value, enumGuid) =>
       memberTargets.some((target) => target.enumGuid === enumGuid && target.memberId === value) ? MATCHED : value,
     (holder) => found.add(holder), {
       ...DOCUMENT_FIELD_KEYS,
@@ -687,8 +687,8 @@ export type TypeMemberRemoval =
 /**
  * Rewrites every stored value that holds a deleted Enum member (by id) or Structure field (by `structFieldKey`), in the
  * places `countMemberReferences` counts as values: declared defaults (Class variables, Structure, Data Definition and
- * Save Game fields, Blackboard keys, function and Timeline event inputs), placed actor and component values, Actor
- * Switcher entry values, Behaviour Tree Set / Compare Blackboard values, Data Tree entries, Timeline Enum keys
+ * Save Game fields, Blackboard keys, function and Timeline event inputs), placed actor and component values, Class
+ * Defaults, Actor Switcher entry values, Behaviour Tree Set / Compare Blackboard values, Data Tree entries, Timeline Enum keys
  * and event-track values, node pin defaults and Make Enum, at any depth inside Arrays, Maps and Structures. An Enum
  * member's values take `replacement` (the id of the member values fall back to); a Map key is kept when the Map already
  * has `replacement` as a key, so no entry is lost. A Structure field's key is removed from every record of its
@@ -724,7 +724,7 @@ export function rewriteTypeMemberValues(
       }
       return replacement;
     };
-    const content = structuredClone(mapDocumentTypedValues(doc.content, storedValueContext(scanOptions), (value, enumGuid, mapKeys) =>
+    const content = structuredClone(mapDocumentTypedValues(doc.content, storedValueContext(scanOptions, doc), (value, enumGuid, mapKeys) =>
       target.kind === "enumMember" && enumGuid === target.enumGuid && value === target.memberId ? visit(value, mapKeys) : value,
     (holder) => changed.add(holder), {
       ...DOCUMENT_FIELD_KEYS,
@@ -765,12 +765,16 @@ export function rewriteTypeMemberValues(
 
 const MATCHED = Symbol("enum member");
 
-/** The stored-value walk's context (`mapDocumentTypedValues`) over scan options. */
-function storedValueContext(options: MemberReferenceOptions): StoredValueWalkContext {
+/**
+ * The stored-value walk's context (`mapDocumentTypedValues`) over scan options, for `doc`: a Class's Class Defaults
+ * hold values of its parent's variables.
+ */
+function storedValueContext(options: MemberReferenceOptions, doc: Pick<MemberReferenceDocument, "selfClassId">): StoredValueWalkContext {
   const parentOf = options.parentOf ?? (() => null);
   return {
     fieldsOf: (guid) => options.structFields?.(guid),
     classVariables: (classId) => walkAncestry(classId, parentOf).flatMap((id) => options.classVariables?.(id) ?? []),
     blackboardKeys: (guid) => options.blackboardKeys?.(guid),
+    classDefaultsClassId: doc.selfClassId ? parentOf(doc.selfClassId) : undefined,
   };
 }
