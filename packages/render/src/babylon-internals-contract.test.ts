@@ -12,7 +12,7 @@
  * - `field`: an own or inherited property of a freshly constructed owner, of the given value type;
  * - `referenced`: a property absent from a fresh object (assigned lazily, or by a module that augments the class): the
  *   source of the class, its ancestors or its listed extension modules names it;
- * - `patched`: a method whose source carries a hunk of `patches/@babylonjs__core@9.29.0.patch` Haptic relies on.
+ * - `patched`: a method whose source carries a hunk of `patches/@babylonjs__core@9.40.0.patch` Haptic relies on.
  */
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -251,7 +251,7 @@ const PARTICLE_BLOCK = [
   field("NodeParticleConnectionPoint", "_storedFunction"),
 ];
 
-/** Each Haptic file in `packages/render/src` and the Babylon 9.29 internals it depends on. */
+/** Each Haptic file in `packages/render/src` and the Babylon 9.40 internals it depends on. */
 const INVENTORY: Record<string, Row[]> = {
   "node material blocks (every NodeMaterialBlock subclass)": BUILD_STATE,
   "particle graph blocks (every NodeParticleBlock subclass)": PARTICLE_BLOCK,
@@ -264,8 +264,15 @@ const INVENTORY: Record<string, Row[]> = {
   "authored-shadow-depth-wrapper.ts": [
     method("SubMesh", "_getDrawWrapper"), method("SubMesh", "_removeDrawWrapper"), method("Geometry", "_releaseVertexArrayObject"),
     field("ShadowDepthWrapper", "_subMeshToDepthWrapper", "object"), field("ShadowDepthWrapper", "_subMeshToEffect", "map"),
-    patched("ShadowDepthWrapper", "_makeEffect", "depth Effects keyed by source and defines, not a token per entry", ["createEffect"],
-      ["vertexToken", "fragmentToken"]),
+    // Wrapped per instance: the two releases that dispose a depth Effect at once, and the build that names its caster.
+    method("ShadowDepthWrapper", "_makeEffect", 4), method("ShadowDepthWrapper", "_setDepthEffect", 6),
+    method("ShadowDepthWrapper", "_deleteDepthWrapperEffect", 1),
+    // Babylon releases a shadow map's depth Effects with its render pass, through the deferred `DrawWrapper.dispose`.
+    method("ShadowDepthWrapper", "_releaseRenderPass", 1),
+    patched("ShadowDepthWrapper", "constructor", "a standalone caster whose recorded base Effect went with a released pass keeps its other generators' depth Effects",
+      ["previous && previous[2] !== uniformBuffer"]),
+    patched("ShadowDepthWrapper", "constructor", "every wrapper shares one source Effect token map, so materials sharing a source Effect share its depth Effects",
+      ["this._sourceEffectTokens = SourceEffectTokens"]),
   ],
   "babylon-audio-backend.ts": [
     accessor("WebAudioStaticSound", "_outNode"), accessor("WebAudioStreamingSound", "_outNode"), accessor("WebAudioBus", "_outNode"),
@@ -281,7 +288,11 @@ const INVENTORY: Record<string, Row[]> = {
   ],
   "decal-pass.ts": [method("FrameGraphRenderContext", "_applyRenderTarget"), accessor("SubMesh", "_drawWrapper"), field("FrameGraphTask", "_frameGraph", "object")],
   "direct-view-presentation.ts": [referenced("Engine", "_gl"), field("Engine", "_currentFramebuffer", "null")],
-  "draw-batching.ts": [statics("RenderingGroup", "_RenderSorted", "function", 5), field("Scene", "_activeMeshesFrozenButKeepClipping", "boolean")],
+  "draw-batching.ts": [
+    statics("RenderingGroup", "_RenderSorted", "function", 6), statics("RenderingGroup", "_RemoveRetired", "function", 2),
+    method("RenderingGroup", "_removeReleased", 1), field("SubMesh", "_isDisposed", "boolean"), method("SubMesh", "_isRetired", 0),
+    field("Scene", "_activeMeshesFrozenButKeepClipping", "boolean"),
+  ],
   "draw-calls.ts": [field("Engine", "_drawCalls", "object")],
   // Repeats `_checkReadiness`'s mesh filter and default list.
   "driver-compile.ts": [method("ObjectRenderer", "_checkReadiness"), field("Engine", "_compiledEffects", "object")],
@@ -632,8 +643,8 @@ const INVENTORY: Record<string, Row[]> = {
     patched("TextureBlock", "_generateTextureLookup", "the LOD is passed once, inside the sample call", ["_generateTextureSample"], ["_samplerLodSuffix"]),
   ],
   "transparent-depth-pre-pass.ts": [
-    statics("RenderingGroup", "_RenderSorted", "function", 5), field("Scene", "_activeMeshesFrozenButKeepClipping", "boolean"),
-    field("SubMesh", "_alphaIndex", "number"), field("SubMesh", "_distanceToCamera", "number"), referenced("Scene", "_frustumPlanes"),
+    statics("RenderingGroup", "_RenderSorted", "function", 6), field("Scene", "_activeMeshesFrozenButKeepClipping", "boolean"),
+    field("SubMesh", "_isDisposed", "boolean"), method("SubMesh", "_isRetired", 0), field("SubMesh", "_alphaIndex", "number"), field("SubMesh", "_distanceToCamera", "number"), referenced("Scene", "_frustumPlanes"),
     field("RenderingGroup", "_transparentSortCompareFn"),
   ],
   "unlit-material-blocks.ts": [referenced("Scene", "_mirroredCameraPosition")],
@@ -725,7 +736,7 @@ function violation(row: Row, instance: (owner: OwnerName) => object): string | n
   }
 }
 
-describe("Babylon 9.29 internals the renderer depends on", () => {
+describe("Babylon 9.40 internals the renderer depends on", () => {
   let context: Context;
   const instances = new Map<OwnerName, object>();
   const instance = (owner: OwnerName): object => {
@@ -766,7 +777,7 @@ describe("Babylon 9.29 internals the renderer depends on", () => {
  * `PARTICLE_VERTEX_SIZE_OFFSET` (particle-effect-scale.ts) scales the drawn size where Babylon writes it: size X and Y
  * at floats 8 and 9 of every vertex copy, in each configuration a Particle Graph slot can have.
  */
-describe("Babylon 9.29 CPU particle vertex layout", () => {
+describe("Babylon 9.40 CPU particle vertex layout", () => {
   let engine: NullEngine;
   let scene: Scene;
   beforeAll(() => {

@@ -3,7 +3,7 @@ packages:
   - "packages/*"
 
 patchedDependencies:
-  "@babylonjs/core@9.29.0": "patches/@babylonjs__core@9.29.0.patch"
+  "@babylonjs/core@9.40.0": "patches/@babylonjs__core@9.40.0.patch"
   # XYFlow marks every edge `nopan`, so a drag or pinch starting on a wire never moves the canvas; and every pan, zoom
   # or wire move runs every node's, edge's and handle's selector (see the GraphEditor row in .agents/reference/components.md).
   "@xyflow/react@12.12.1": "patches/@xyflow__react@12.12.1.patch"

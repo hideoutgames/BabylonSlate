@@ -1,4 +1,5 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
@@ -77,37 +78,85 @@ export function noteSortedPass(scene: Scene, list: object, sorted: readonly SubM
 }
 
 type SortCompare = (a: SubMesh, b: SubMesh) => number;
-/** Babylon 9.29's `RenderingGroup._RenderSorted`, which every sorted opaque and alpha-tested list of a group draws through. */
+/** Babylon 9.40's `RenderingGroup._RenderSorted`, which every sorted opaque and alpha-tested list of a group draws through. */
 type RenderSorted = (
-  subMeshes: SmartArray<SubMesh>, sortCompareFn: Nullable<SortCompare>, camera: Nullable<Camera>, transparent: boolean, disableDepthPrePass?: boolean,
+  subMeshes: SmartArray<SubMesh>, sortCompareFn: Nullable<SortCompare>, camera: Nullable<Camera>, transparent: boolean,
+  disableDepthPrePass?: boolean, group?: RenderingGroup,
 ) => void;
+/** A queue entry its mesh released after it was queued (`SubMesh.dispose`): Babylon 9.40 never draws it. */
+type QueuedSubMesh = SubMesh & { _isDisposed: boolean; _isRetired(): boolean };
+type QueueGroup = { _removeReleased(subMeshes: SmartArray<SubMesh>): void };
+type RenderingGroupStatics = {
+  _RenderSorted: RenderSorted;
+  _RemoveRetired(subMeshes: SmartArray<SubMesh>, group?: RenderingGroup): void;
+};
 
 const renderOpaque = (subMesh: SubMesh): void => { subMesh.render(false); };
 let installed = false;
 
+/** Whether `subMesh` was released by its mesh after it was queued (Babylon's own queue check). */
+export function isRetiredQueueEntry(subMesh: SubMesh): boolean {
+  const entry = subMesh as QueuedSubMesh;
+  return entry._isDisposed && entry._isRetired();
+}
+
+/** Babylon's own comparers that read `_distanceToCamera` (and `_alphaIndex`), whose keys `_RenderSorted` sets first. */
+function setBuiltInSortKeys(subMeshes: SmartArray<SubMesh>, sortCompareFn: Nullable<SortCompare>, camera: Nullable<Camera>): void {
+  const alphaIndex = sortCompareFn === RenderingGroup.defaultTransparentSortCompare;
+  if (!alphaIndex && sortCompareFn !== RenderingGroup.frontToBackSortCompare && sortCompareFn !== RenderingGroup.backToFrontSortCompare) return;
+  const eye = camera ? camera.globalPosition : Vector3.ZeroReadOnly;
+  for (let index = 0; index < subMeshes.length; index += 1) {
+    const subMesh = subMeshes.data[index]!;
+    if (alphaIndex) subMesh._alphaIndex = subMesh.getMesh().alphaIndex;
+    const bounds = subMesh.getBoundingInfo() as ReturnType<SubMesh["getBoundingInfo"]> | null;
+    if (bounds) {
+      subMesh._distanceToCamera = Vector3.Distance(bounds.boundingSphere.centerWorld, eye);
+    } else if (!isRetiredQueueEntry(subMesh)) {
+      const world = subMesh.getMesh().getWorldMatrix().m;
+      subMesh._distanceToCamera = Math.hypot(world[12]! - eye.x, world[13]! - eye.y, world[14]! - eye.z);
+    }
+  }
+}
+
 /**
  * Routes the opaque and alpha-tested lists of a batching Scene through its batcher (a list of one too, which the
- * batcher counts): the same sort as Babylon's (`_RenderSorted`, in place when the list fills its array), unless the list
- * was put in place in draw order (`setPresortedPass`), then the batcher draws them. Blended lists draw through
- * the objects pass's own sorted loop (`TransparentDepthPrePass`), which asks the batcher itself; every other Scene, a
- * blended list and a Scene whose active meshes are frozen keep Babylon's loop.
+ * batcher counts): the same preparation and sort as Babylon's (`_RenderSorted`: its comparers' keys, a comparer of the
+ * application given live entries only, the sort in place when the list fills its array), unless the list was put in
+ * place in draw order (`setPresortedPass`), then the batcher draws them. An entry its mesh released after it was queued
+ * leaves the list instead of drawing, as Babylon's loop skips it. Blended lists draw through the objects pass's own
+ * sorted loop (`TransparentDepthPrePass`), which asks the batcher itself; every other Scene, a blended list and a Scene
+ * whose active meshes are frozen keep Babylon's loop.
  */
 function installSortedRender(): void {
   if (installed) return;
   installed = true;
-  const groups = RenderingGroup as unknown as { _RenderSorted: RenderSorted };
+  const groups = RenderingGroup as unknown as RenderingGroupStatics;
   const renderSorted = groups._RenderSorted;
-  groups._RenderSorted = (subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass) => {
-    const count = subMeshes.length;
-    const scene = !transparent && count > 0 ? subMeshes.data[0]!.getMesh().getScene() : undefined;
+  groups._RenderSorted = (subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group) => {
+    const scene = !transparent && subMeshes.length > 0 ? subMeshes.data[0]!.getMesh().getScene() : undefined;
     const batcher = scene && !scene._activeMeshesFrozenButKeepClipping ? batchers.get(scene) : undefined;
     if (!batcher) {
-      renderSorted(subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass);
+      renderSorted(subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group);
       return;
     }
+    const isPresorted = presorted.has(subMeshes);
+    if (!isPresorted) {
+      setBuiltInSortKeys(subMeshes, sortCompareFn, camera);
+      if (sortCompareFn && group && sortCompareFn !== RenderingGroup.PainterSortCompare && sortCompareFn !== RenderingGroup.defaultTransparentSortCompare &&
+        sortCompareFn !== RenderingGroup.frontToBackSortCompare && sortCompareFn !== RenderingGroup.backToFrontSortCompare) {
+        (group as unknown as QueueGroup)._removeReleased(subMeshes);
+      }
+    }
+    for (let index = 0; index < subMeshes.length; index += 1) {
+      if (!isRetiredQueueEntry(subMeshes.data[index]!)) continue;
+      groups._RemoveRetired(subMeshes, group);
+      break;
+    }
+    const count = subMeshes.length;
+    if (count === 0) return;
     // A list of one needs no sort, so no copy either: the batcher reads `count` entries.
     const sorted = count === 1 || count === subMeshes.data.length ? subMeshes.data : subMeshes.data.slice(0, count);
-    if (sortCompareFn && count > 1 && !presorted.has(subMeshes)) sorted.sort(sortCompareFn);
+    if (sortCompareFn && count > 1 && !isPresorted) sorted.sort(sortCompareFn);
     noteSortedPass(scene!, subMeshes, sorted, count);
     batcher.draw(sorted, count, false, renderOpaque);
   };
