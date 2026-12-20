@@ -12,6 +12,7 @@ import {
   leaveOutUnusedBabylonModules,
   rapierHostedWasmVitePlugin,
   recastHostedWasmVitePlugin,
+  workerCodeSplitting,
 } from "@haptic/build-config";
 import { enginePluginsVitePlugin } from "./vite-engine-plugins.ts";
 import { kenneyMannequinVitePlugin } from "./vite-kenney-mannequin.ts";
@@ -20,6 +21,7 @@ import { featureTestEngineContentVitePlugin } from "./vite-engine-content.ts";
 import { playerHostVitePlugin } from "./vite-player-host.ts";
 import { docsSiteVitePlugin } from "./vite-docs-site.ts";
 import { hostLoadedModulePreload } from "./vite-module-preload.ts";
+import { editorChunkFileName, editorCodeSplitting } from "./vite-code-splitting.ts";
 import { validateChangelog, validatePatchNotes } from "../../scripts/distribution/changelog.mjs";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
@@ -127,6 +129,9 @@ export default defineConfig({
   ],
   build: {
     modulePreload: { resolveDependencies: modulePreload.resolveDependencies },
+    rolldownOptions: {
+      output: { codeSplitting: editorCodeSplitting(), chunkFileNames: editorChunkFileName },
+    },
   },
   resolve: {
     alias: {
@@ -140,6 +145,7 @@ export default defineConfig({
   // bundled worker is constructed with `{ type: "module" }`; classic workers load from `public/` unbundled.
   worker: {
     format: "es",
+    rolldownOptions: { output: { codeSplitting: workerCodeSplitting() } },
     plugins: () => [havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), leaveOutUnusedBabylonModules()],
   },
   // Localhost only by default; `--host` opts in to LAN access (see README).
