@@ -62,7 +62,7 @@ function createBakeFn(live: Set<AudioReverbWorkerHost>): (
 }
 
 export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
-  const { writeSceneAudioReverbChunk, withSceneWrite, loadAssetDocument } = useDocumentActions();
+  const { writeSceneAudioReverbChunk, stageSceneAudioReverb, withSceneWrite, loadAssetDocument } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { assetRegistry } = useRegistryState();
   // Only Scene edits can change static audio geometry.
@@ -72,6 +72,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
   // they run. Updated after commit, never during render.
   const latest = {
     write: writeSceneAudioReverbChunk,
+    stage: stageSceneAudioReverb,
     withSceneWrite,
     loadAssetDocument,
     projectDocument,
@@ -99,7 +100,16 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
       },
     });
     controllerRef.current = controller;
-    scheduler.current = createOpenSceneBakeScheduler((path, scene) => controller.schedule(path, scene));
+    // Opened Scenes bake into memory only, for Play, through a controller of their own: the file controller's
+    // results are what it wrote, so a Save still bakes and writes the Scene's chunk.
+    const staging = createAudioReverbBakeController({
+      bake: createBakeFn(workers),
+      write: async (entry) => latestRef.current.stage(entry.path, entry.bytes, entry.payload),
+    });
+    scheduler.current = createOpenSceneBakeScheduler({
+      opened: (path, scene) => staging.schedule(path, scene),
+      edited: (path, scene) => controller.schedule(path, scene),
+    });
     registerAudioReverbSaveFlush(async (persistedScenes, writer) => {
       const write = writer ? (entry: import("../lib/audio-reverb-bake").AudioReverbBakeWrite) =>
         writer.writeSceneAudioReverbChunk(entry.path, entry.bytes, entry.payload) : undefined;
@@ -118,6 +128,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
     return () => {
       registerAudioReverbSaveFlush(null);
       controller.dispose();
+      staging.dispose();
       for (const worker of [...workers]) worker.terminate();
       workers.clear();
       controllerRef.current = null;
@@ -125,7 +136,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Only edits bake in the background: opening a Scene writes nothing to its file.
+  // Opening a Scene bakes into memory; only edits bake for its file.
   useEffect(() => {
     scheduler.current?.update(sceneDocuments.flatMap((doc) => {
       const scene = sceneFromDocument(doc.content);

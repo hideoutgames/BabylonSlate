@@ -2024,6 +2024,29 @@ describe("project documents as .hasset", () => {
     controller.dispose();
   });
 
+  it("keeps an opened Scene's in-memory reverb for its geometry without writing the file, and writes it with the Scene's next Save", async () => {
+    const { service, storage } = await scaffolded();
+    const scene = { ...createDefaultScene(), actors: [createActor("wall", "Wall", {
+      components: [createMeshComponent("wall-mesh", "box")],
+    })] };
+    await service.saveDocument("scene", MAIN_SCENE_FILE, scene);
+    const before = await storage.readBinary(MAIN_SCENE_FILE);
+    const guid = service.guidForPath(MAIN_SCENE_FILE)!;
+    // Baked for the Scene as its tab opened it.
+    const opened = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
+    service.stageSceneAudioReverb(MAIN_SCENE_FILE, new Uint8Array([5]), opened as unknown as Record<string, unknown>);
+    expect(await storage.readBinary(MAIN_SCENE_FILE)).toEqual(before);
+    expect(await service.readAssetChunk(MAIN_SCENE_FILE, AUDIO_REVERB_CHUNK_ID)).toBeNull();
+    // Play asks with the payload storage holds; another geometry has none.
+    const stored = (await decodeAssetDocument(await storage.readBinary(MAIN_SCENE_FILE))).payload as Record<string, unknown>;
+    expect(service.stagedSceneAudioReverb(guid, stored)).toEqual(new Uint8Array([5]));
+    const moved = structuredClone(scene);
+    moved.actors[0]!.transform.position[0] = 40;
+    expect(service.stagedSceneAudioReverb(guid, moved as unknown as Record<string, unknown>)).toBeNull();
+    await service.saveDocument("scene", MAIN_SCENE_FILE, structuredClone(opened));
+    expect(await service.readAssetChunk(MAIN_SCENE_FILE, AUDIO_REVERB_CHUNK_ID)).toEqual(new Uint8Array([5]));
+  });
+
   it("saves the reverb baked for the saved geometry when export bakes the older saved Scene before Save writes it", async () => {
     const { service } = await scaffolded();
     const scene = { ...createDefaultScene(), actors: [createActor("wall", "Wall", {

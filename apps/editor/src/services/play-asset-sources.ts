@@ -191,6 +191,11 @@ export interface PlayAssetSourceHost {
    * Omitted, every such script is refused, so a host cannot run one without deciding.
    */
   assertTrustGatedNodesAllowed?: (findings: readonly TrustGateFinding[]) => void;
+  /**
+   * The reverb the editor baked in memory for a Scene payload's geometry (`ProjectService.stagedSceneAudioReverb`),
+   * for a Scene whose file holds no reverb chunk yet: opening a Scene bakes without writing its file.
+   */
+  stagedSceneReverb?: (guid: string, payload: Record<string, unknown>) => Uint8Array | null;
 }
 
 /** Refuses an acquisition's scripts that carry trust-gated nodes unless the host's Workspace Trust allows them. */
@@ -926,7 +931,7 @@ async function acquirePlayAssetSourcesAttempt(
       }
       const navmesh = value.chunks.get("navmesh");
       if (navmesh) game.navmeshBytes.set(guid, navmesh);
-      const reverb = value.chunks.get("audioReverb");
+      const reverb = value.chunks.get("audioReverb") ?? (type === "Scene" ? host.stagedSceneReverb?.(guid, document.payload) : null);
       if (reverb) game.audioReverbBytes.set(guid, reverb);
       options.onProgress?.({ completed: ++completed, total: required.size });
     }

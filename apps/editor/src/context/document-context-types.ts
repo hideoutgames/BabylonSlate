@@ -500,6 +500,10 @@ export interface DocumentContextValue {
     bytes: Uint8Array,
     payload: Record<string, unknown>,
   ) => Promise<void>;
+  /** Keep a reverb bake for a Scene's geometry in memory, without writing its file (an unedited, open Scene). */
+  stageSceneAudioReverb: (path: string, bytes: Uint8Array, payload: Record<string, unknown>) => void;
+  /** The reverb kept in memory for a Scene payload's geometry, or null: what Play uses when the file holds none. */
+  stagedSceneAudioReverb: (guid: string, payload: Record<string, unknown>) => Uint8Array | null;
   /** Persist project.json settings (Input, 2D units, textures, …). */
   updateProjectVersion: (version: string) => void;
   updateProjectSettings: (settings: Partial<ProjectDocument["settings"]>) => void;

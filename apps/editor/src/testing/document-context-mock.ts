@@ -249,6 +249,8 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     removeAudioClipChunk: resolved,
     writeSceneNavmeshChunk: resolved,
     writeSceneAudioReverbChunk: resolved,
+    stageSceneAudioReverb: noop,
+    stagedSceneAudioReverb: () => null,
     updateProjectVersion: noop,
     updateProjectSettings: noop,
     sourceControl: new SourceControlService(),

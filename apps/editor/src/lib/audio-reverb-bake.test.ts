@@ -441,25 +441,26 @@ describe("audio reverb bake controller", () => {
 });
 
 describe("createOpenSceneBakeScheduler", () => {
-  it("bakes an open Scene only once its geometry is edited, never on opening, reopening or an undo", () => {
-    const scheduled: string[] = [];
-    const scheduler = createOpenSceneBakeScheduler((path) => scheduled.push(path));
+  it("bakes an opened Scene into memory only, and for its file only once its geometry is edited", () => {
+    const opened: string[] = [];
+    const edited: string[] = [];
+    const scheduler = createOpenSceneBakeScheduler({ opened: (path) => opened.push(path), edited: (path) => edited.push(path) });
     const open = (...entries: Array<[string, number]>) => scheduler.update(entries.map(([path, x]) => {
       const scene = sceneWith([boxActor("wall", [x, 0, 0])]);
       return { path, scene, fingerprint: staticAudioGeometryFingerprint(scene) };
     }));
-    // Opening, and another Scene opening beside it, write nothing to their files.
+    // Opening, and another Scene opening beside it, bake each in memory once and write nothing.
     open(["a", 0]);
     open(["a", 0], ["b", 0]);
-    expect(scheduled).toEqual([]);
-    // A geometry edit bakes; undoing it back to the opened geometry does not.
+    expect({ opened, edited }).toEqual({ opened: ["a", "b"], edited: [] });
+    // A geometry edit bakes for the file; undoing it back to the opened geometry does not.
     open(["a", 5], ["b", 0]);
     open(["a", 0], ["b", 0]);
-    expect(scheduled).toEqual(["a"]);
-    // Closed and opened again with other geometry on disk: a fresh open, no bake.
+    expect({ opened, edited }).toEqual({ opened: ["a", "b"], edited: ["a"] });
+    // Closed and opened again with other geometry on disk: a fresh open, baked in memory.
     open(["b", 0]);
     open(["a", 9], ["b", 0]);
-    expect(scheduled).toEqual(["a"]);
+    expect({ opened, edited }).toEqual({ opened: ["a", "b", "a"], edited: ["a"] });
   });
 });
 
