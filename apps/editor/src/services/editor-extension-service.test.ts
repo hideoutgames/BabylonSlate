@@ -534,7 +534,7 @@ describe("EditorExtensionService code files and gameplay packages", () => {
         contributes: { assetTypes: [{ id: "dialogue", title: "Dialogue", editorOnly: false, sections: [], graph: "quest" }] } };
       expect(extensionAssetTypeDiagnostics([{ extensionGuid: "talk", folderName: "talk", folderPath: "extensions/talk",
         settingsPath: "extensions/talk/extension.json", contentPath: "extensions/talk/assets", source: "project", readOnly: false, settings }]))
-        .toEqual(["Talk: asset type Dialogue names graph type quest, which the extension does not declare."]);
+        .toEqual(["\"Talk\" declares asset type \"Dialogue\" with graph type \"quest\", which it does not declare, so those assets cannot open. Declare the graph type, or change the asset type's graph."]);
     });
   });
 

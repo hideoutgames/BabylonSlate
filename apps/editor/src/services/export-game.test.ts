@@ -1153,7 +1153,7 @@ describe("collectAndExportGame", () => {
           (entry) => entry.guid === "plug-class",
         ),
       ).toBe(enabled);
-      expect(result.value.warnings.some((warning) => warning.includes('"Starter" was created with engine Unknown'))).toBe(enabled);
+      expect(result.value.warnings.some((warning) => warning.includes('"Starter" was made for engine Unknown'))).toBe(enabled);
     },
   );
 

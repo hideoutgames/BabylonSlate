@@ -325,13 +325,14 @@ describe("AudioService", () => {
     expect(service.stats().voices).toBe(0);
   });
 
-  it("diagnoses a lazy load miss without throwing", async () => {
+  it("diagnoses a lazy load miss without throwing, naming the Audio", async () => {
     const backend = new FakeAudioPlaybackBackend();
     const diagnostics: Array<{ code: string; assetGuid?: string }> = [];
     const service = new AudioService({
       backend,
       onDiagnostic: (entry) => diagnostics.push(entry),
       loadSourceBytes: async () => null,
+      assetName: (guid) => (guid === "jump" ? "Jump" : undefined),
     });
     service.setLibrary(library({ audio: { jump: createDefaultAudioPayload() } }));
     await service.unlockAsync();
@@ -346,7 +347,7 @@ describe("AudioService", () => {
     await service.flush();
     expect(backend.plays).toHaveLength(0);
     expect(diagnostics).toEqual([
-      expect.objectContaining({ code: "audio.missing_source", assetGuid: "jump" }),
+      expect.objectContaining({ code: "audio.missing_source", assetGuid: "jump", message: expect.stringMatching(/^Audio "Jump" has no sound data/) }),
     ]);
     service.dispose();
   });

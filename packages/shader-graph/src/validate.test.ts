@@ -821,7 +821,7 @@ describe("Named Reroute validation", () => {
     const direct = createDefaultMaterialDocument();
     direct.nodes.push(declaration("r", "Loop"), usage("u", "r"));
     direct.edges.push(wire("e-u-r", "u", "out", "r", "in"));
-    expect(rows(direct)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself' }]);
+    expect(rows(direct)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself. Remove the wire that leads back to it.' }]);
 
     const indirect = createDefaultMaterialDocument();
     indirect.nodes.push(declaration("r", "Loop"), usage("u", "r"), usage("w", "r"),
@@ -832,7 +832,7 @@ describe("Named Reroute validation", () => {
       wire("e-sin-add", "sin", "out", "add", "b"), wire("e-add-r", "add", "out", "r", "in"),
       wire("e-w-emissive", "w", "out", "output", "emissive"),
     );
-    expect(rows(indirect)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself' }]);
+    expect(rows(indirect)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself. Remove the wire that leads back to it.' }]);
   });
 
   it("reports every declaration on a loop between Named Reroutes", () => {

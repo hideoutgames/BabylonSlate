@@ -251,7 +251,7 @@ describe("resolvePluginGraph", () => {
     ]);
     expect(resolvePluginGraph(plugins, "new-engine").order.map((entry) => entry.pluginGuid)).toEqual(["base", "pack"]);
     expect(resolvePluginGraph([pack]).diagnostics)
-      .toContainEqual(expect.objectContaining({ code: "plugin.missing", severity: "error" }));
+      .toContainEqual(expect.objectContaining({ code: "plugin.missing", severity: "error", message: expect.stringMatching(/^"Pack" needs a plugin that is not installed/) }));
     base.settings.pluginDependencies = [{ guid: "pack", version: "0.1" }];
     expect(resolvePluginGraph(plugins).diagnostics)
       .toContainEqual(expect.objectContaining({ code: "plugin.cycle", severity: "error" }));
