@@ -117,6 +117,8 @@ export function classVariableValueRows(input: {
   stored: Readonly<Record<string, unknown>> | undefined;
   showAll: boolean;
   update: (memberId: string, value: unknown) => void;
+  /** Project Enums and Structures, so a mismatch names its Enum or Structure. */
+  schemas?: TypeNameSchemas;
 }): PropertyRow[] {
   const stored = input.stored ?? {};
   const rows: PropertyRow[] = [];
@@ -137,7 +139,7 @@ export function classVariableValueRows(input: {
       id: `${input.idPrefix}-var-${variable.id}${index ? `-${index}` : ""}`,
       testId: `class-variable-value-${variable.name}${index ? `-${index}` : ""}`,
       ...("value" in row ? { defaultValue: variable.defaultValue } : {}),
-      ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id]) }),
+      ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id], input.schemas) }),
     } as PropertyRow));
   }
   rows.push(...danglingVariableValueRows({ ...input, stored }));

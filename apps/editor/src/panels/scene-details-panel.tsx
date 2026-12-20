@@ -119,6 +119,8 @@ import {
   textFontPixelSize,
 } from "../lib/play-fonts";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { useTimelinePropertyContext } from "../context/use-timeline-clip";
+import { useDataCatalog } from "../lib/use-data-catalog";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
@@ -478,6 +480,9 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   );
   const particleParameters = useParticleSystemParameters(selectedParticleGuids);
   const classSaveGraphs = useClassGraphs();
+  // Stored Class variable values name their Enum, and a Class by its asset's name.
+  const { schemas: typeSchemas } = useDataCatalog();
+  const { classLabel } = useTimelinePropertyContext();
   const layerRows = useMemo(() => {
     void registryEpoch;
     return layerComponentRowContext(assetRegistry?.list() ?? [], classSaveGraphs);
@@ -717,7 +722,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         ...classVariableValueRows({
           idPrefix: `${owner.id}-${component.id}`,
           ownerLabel: owner.name,
-          className: component.classId,
+          className: classLabel(component.classId) ?? component.classId,
+          schemas: typeSchemas,
           variables: classVariables,
           stored: component.variables,
           showAll: classVariables.length > 0,
@@ -1075,7 +1081,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     ...(multiSelection ? [] : classVariableValueRows({
       idPrefix: `actor-${actor.id}`,
       ownerLabel: actor.name,
-      className: actor.classId,
+      className: classLabel(actor.classId) ?? actor.classId,
+      schemas: typeSchemas,
       variables: lineageVariables(actor.classId, classSaveGraphs, parentOf),
       stored: actor.variables,
       showAll: true,

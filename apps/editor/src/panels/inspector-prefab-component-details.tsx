@@ -62,6 +62,8 @@ import { materialSlotPickerAssets, materialSlotTakes } from "../lib/material-ass
 import { pickRequestAssets, pickRequestTakes } from "../lib/component-property-row-helpers";
 import { classAssetGuidLookup, classIdFromClassAsset } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { useTimelinePropertyContext } from "../context/use-timeline-clip";
+import { useDataCatalog } from "../lib/use-data-catalog";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
@@ -300,11 +302,14 @@ export function PrefabComponentDetails({
   sections.own = applyPrefabPropertyDefaults(sections.own, inherited);
   // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
   const classGraphs = useClassGraphs();
+  const { schemas: typeSchemas } = useDataCatalog();
+  const { classLabel } = useTimelinePropertyContext();
   const classVariables = classGraphs[component.classId] ? lineageVariables(component.classId, classGraphs, parentOf) : [];
   sections.own = [...sections.own, ...classVariableValueRows({
     idPrefix: `${PREFAB_ROOT_ID}-${component.id}`,
-    ownerLabel: actorClassId,
-    className: component.classId,
+    ownerLabel: classLabel(actorClassId) ?? actorClassId,
+    className: classLabel(component.classId) ?? component.classId,
+    schemas: typeSchemas,
     variables: classVariables,
     stored: component.variables,
     showAll: classVariables.length > 0,

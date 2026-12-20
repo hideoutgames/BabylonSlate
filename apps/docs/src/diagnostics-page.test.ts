@@ -7,7 +7,8 @@ const repoRoot = path.resolve(docsRoot, "..");
 
 /**
  * Every source whose diagnostics reach Compiler Results: the graph validators (and the rules they register), the
- * Code asset checks, and the Material and Particle Graph builders. A new validator file belongs here.
+ * Code asset checks, the stored-value checks, Play's compile step, extension graphs, and the Material and Particle Graph
+ * builders. A new validator file belongs here.
  */
 const VALIDATOR_SOURCES = [
   "packages/scripting/src/validate.ts",
@@ -27,6 +28,11 @@ const VALIDATOR_SOURCES = [
   "apps/editor/src/lib/timeline-clip-diagnostics.ts",
   "apps/editor/src/lib/timeline-script-catalog.ts",
   "apps/editor/src/lib/actor-transform-diagnostics.ts",
+  "apps/editor/src/lib/class-variable-value-diagnostics.ts",
+  "apps/editor/src/lib/type-value-diagnostics.ts",
+  "apps/editor/src/lib/material-instance-rows.ts",
+  "apps/editor/src/services/play-content-service.ts",
+  "packages/assets/src/extension-graph.ts",
   "packages/physics/src/pairing.ts",
   "apps/editor/src/lib/code-source.ts",
   "apps/editor/src/lib/code-validation.ts",

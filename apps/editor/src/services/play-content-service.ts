@@ -23,6 +23,7 @@ import {
   type SerializedScene,
   type WaterDefinition,
   isAnimGraphAssetType,
+  isClassAssetType,
   isAnimGraphDocumentKind,
   type AnimGraphDocumentKind,
 } from "@haptic/core";
@@ -791,7 +792,9 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       }));
     }
     // Stored Class variable values whose variable is gone or no longer takes them: warnings, the game ignores them.
-    const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas };
+    const classAssetNames = new Map((projectService.registry?.list() ?? [])
+      .filter((asset) => isClassAssetType(asset.header.type)).map((asset) => [classIdForGraphPath(asset.path), asset.header.name]));
+    const valueContext = { graphs: classGraphs, parentOf, schemas: typeSchemas, classLabel: (classId: string) => classAssetNames.get(classId) };
     for (const set of sceneActorSets) {
       diagnostics.push(...classVariableValueDiagnostics(set.actors, valueContext, { assetGuid: set.path, graphId: documentId({ kind: set.kind, path: set.path }) }));
     }

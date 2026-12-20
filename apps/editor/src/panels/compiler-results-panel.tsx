@@ -213,10 +213,12 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const modelDocuments = useOpenDocumentsOfKinds(MODEL_DOCUMENT_KINDS);
   const sceneDocuments = useOpenDocumentsOfKinds(SCENE_DOCUMENT_KINDS);
   // Class graphs for the Timeline track checks: a track whose Class variable or component is gone.
-  const { graphs: classGraphs, parentOf: classParentOf } = useTimelinePropertyContext();
+  const { graphs: classGraphs, parentOf: classParentOf, classLabel } = useTimelinePropertyContext();
   // With the project's Enums, a stored value naming a deleted member is reported too.
   const { schemas: typeSchemas } = useDataCatalog();
   const timelineProperties = useMemo(() => ({ graphs: classGraphs, parentOf: classParentOf, schemas: typeSchemas }), [classGraphs, classParentOf, typeSchemas]);
+  // Stored Class variable values name a Class by its asset's name.
+  const valueContext = useMemo(() => ({ ...timelineProperties, classLabel }), [timelineProperties, classLabel]);
 
   useEffect(() => {
     if (!documentId || documentId !== activeDocumentId) return;
@@ -236,13 +238,13 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       ...timelineClipDiagnostics(scene?.timelineClips, options),
       ...(scene ? timelineTrackDiagnostics(scene, timelineProperties, options) : []),
       // A placed actor's or component's Class variable value whose variable is gone or no longer takes it.
-      ...classVariableValueDiagnostics(actors, timelineProperties, options),
+      ...classVariableValueDiagnostics(actors, valueContext, options),
       ...timelineClipBindingDiagnostics(
         projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments), scenePath!, options,
         (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
       ),
     ], { replaces });
-  }, [activeDocumentId, assetRegistry, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneDocuments, sceneKind, scenePath, setDiagnostics, timelineProperties]);
+  }, [activeDocumentId, assetRegistry, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneDocuments, sceneKind, scenePath, setDiagnostics, timelineProperties, valueContext]);
 
   // A 2D or 3D Timeline Clip asset: its Timeline Asset and its proxies' names, Classes and placement.
   const clipKind = doc?.ref.kind === "timeline-clip-2d" || doc?.ref.kind === "timeline-clip-3d" ? doc.ref.kind : undefined;

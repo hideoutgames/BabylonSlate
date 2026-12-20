@@ -242,18 +242,21 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     const anchor = { assetGuid: "assets/Arena.scene.hasset", graphId: "scene:Arena" };
     const actors = [createActor("a0", "Hero 1", { classId: "Child", variables: { "var-gone": 3, [HEALTH.id]: true } })];
     expect(classVariableValueDiagnostics(actors, { graphs, parentOf }, anchor).map((d) => [d.severity, d.code, d.message, d.actorId])).toEqual([
-      ["warning", "member.missing_variable", "Hero 1 holds a value for a variable Child no longer has. Remove it in the Inspector", "a0"],
+      ["warning", "member.missing_variable", "Hero 1 holds a value for a variable Child no longer has, so the game ignores it. Remove the value in the Inspector.", "a0"],
       ["warning", "member.value_type_mismatch", "Hero 1's Health value true is not a Float any more, so the game uses the variable's default. Set the value again.", "a0"],
     ]);
+    // A Class is named by its asset's name, not its id.
+    expect(classVariableValueDiagnostics(actors, { graphs, parentOf, classLabel: (id) => (id === "Child" ? "Child Card" : undefined) }, anchor)[0]!.message)
+      .toBe("Hero 1 holds a value for a variable Child Card no longer has, so the game ignores it. Remove the value in the Inspector.");
     // An Actor Switcher entry's values are checked as a placed actor's are.
     const switcher = createActor("s0", "Menu", { classId: "SceneLayerActorSwitcher", properties: {
       sceneLayerActors: ["Child", { classId: "Child", defaults: {}, variables: { "var-gone": 3, [HEALTH.id]: "lots" } }] } });
     expect(classVariableValueDiagnostics([switcher], { graphs, parentOf }, anchor).map((d) => [d.code, d.message, d.actorId])).toEqual([
-      ["member.missing_variable", "Menu's Actor 2 holds a value for a variable Child no longer has. Remove it in the Inspector", "s0"],
+      ["member.missing_variable", "Menu's Actor 2 holds a value for a variable Child no longer has, so the game ignores it. Remove the value in the Inspector.", "s0"],
       ["member.value_type_mismatch", 'Menu\'s Actor 2\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.', "s0"],
     ]);
     expect(classDefaultsDiagnostics(graphs.Child, "Child", "Base", { graphs, parentOf }, anchor).map((d) => [d.code, d.message])).toEqual([
-      ["member.missing_variable", "Child holds a value for a variable Base no longer has. Remove it in the Inspector"],
+      ["member.missing_variable", "Child holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
       ["member.value_type_mismatch", 'Child\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
     ]);
   });

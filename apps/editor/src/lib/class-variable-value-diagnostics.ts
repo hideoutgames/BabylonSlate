@@ -9,6 +9,7 @@
 import type { SerializedActor, SerializedGraph } from "@haptic/core";
 import { diagnostic, missingEnumMemberIn, structValueProblemsIn, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
 import { danglingEnumValueMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
+import { engineClassDisplayName } from "./code-members";
 import { lineageVariables, valueFitsVariable, valueTypeMismatchMessage, type LineageVariable } from "./class-variable-value-rows";
 
 export type ClassVariableValueContext = {
@@ -16,7 +17,14 @@ export type ClassVariableValueContext = {
   parentOf: (id: string) => string | null | undefined;
   /** Project Enums and Structures: a value naming a member its Enum no longer has is reported (`enum.missing_member`). */
   schemas?: Pick<TypeSchemas, "enums" | "structs">;
+  /** A project Class's display name by its id; an engine class reads as its spaced name. */
+  classLabel?: (classId: string) => string | undefined;
 };
+
+/** A Class as the messages name it: its asset's name, or an engine class's spaced name. */
+function classWords(classId: string, context: ClassVariableValueContext): string {
+  return context.classLabel?.(classId) ?? engineClassDisplayName(classId);
+}
 
 function storedValueDiagnostics(
   stored: Readonly<Record<string, unknown>> | undefined,
@@ -34,7 +42,7 @@ function storedValueDiagnostics(
       out.push(diagnostic({
         severity: "warning",
         code: "member.missing_variable",
-        message: `${words.owner} holds a value for a variable ${words.className} no longer has. Remove it in the Inspector`,
+        message: `${words.owner} holds a value for a variable ${words.className} no longer has, so the game ignores it. Remove the value in the Inspector.`,
         ...anchor,
       }));
     } else if (!valueFitsVariable(variable, value)) {
@@ -81,7 +89,7 @@ export function switcherEntryValueDiagnostics(
     const { classId, variables } = entry as { classId?: unknown; variables?: unknown };
     if (typeof classId !== "string" || !context.graphs[classId] || !variables || typeof variables !== "object" || Array.isArray(variables)) return [];
     return storedValueDiagnostics(variables as Record<string, unknown>, lineageVariables(classId, context.graphs, context.parentOf),
-      { owner: `${owner}'s Actor ${index + 1}`, className: classId }, anchor, context.schemas);
+      { owner: `${owner}'s Actor ${index + 1}`, className: classWords(classId, context) }, anchor, context.schemas);
   });
 }
 
@@ -96,12 +104,12 @@ export function classVariableValueDiagnostics(
     out.push(...switcherEntryValueDiagnostics(actor.properties, actor.name, context, { ...anchor, actorId: actor.id }));
     if (actor.variables && context.graphs[actor.classId]) {
       out.push(...storedValueDiagnostics(actor.variables, lineageVariables(actor.classId, context.graphs, context.parentOf),
-        { owner: actor.name, className: actor.classId }, { ...anchor, actorId: actor.id }, context.schemas));
+        { owner: actor.name, className: classWords(actor.classId, context) }, { ...anchor, actorId: actor.id }, context.schemas));
     }
     for (const component of actor.components) {
       if (!component.variables || !context.graphs[component.classId]) continue;
       out.push(...storedValueDiagnostics(component.variables, lineageVariables(component.classId, context.graphs, context.parentOf),
-        { owner: `${actor.name}'s ${component.name ?? component.classId}`, className: component.classId },
+        { owner: `${actor.name}'s ${component.name ?? classWords(component.classId, context)}`, className: classWords(component.classId, context) },
         { ...anchor, actorId: actor.id, componentId: component.id }, context.schemas));
     }
   }
@@ -118,5 +126,5 @@ export function classDefaultsDiagnostics(
 ): Diagnostic[] {
   if (!graph.classDefaults || !parentClassId) return [];
   return storedValueDiagnostics(graph.classDefaults, lineageVariables(parentClassId, context.graphs, context.parentOf),
-    { owner: className, className: parentClassId }, anchor, context.schemas);
+    { owner: className, className: classWords(parentClassId, context) }, anchor, context.schemas);
 }
