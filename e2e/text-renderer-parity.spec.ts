@@ -20,6 +20,7 @@ import { clickPlayAndWaitForOverlay } from "./play";
 import type { runTextParityProof, TextParityCase, TextParityDraw } from "../apps/editor/src/testing/text-renderer-parity-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
+import { layerRect, textDrawn } from "./canvas-pixels";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
@@ -151,13 +152,17 @@ async function defaultFontMsdfProject() {
   ));
   const layerGuid = "00000000-0000-4000-8000-0000000000e2";
   const layer = createDefaultSceneLayer();
+  // A Custom 3200 x 1800 px canvas: the text sits at its centre.
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   const text = createText2DComponent("default-msdf");
-  text.properties = { ...text.properties, text: "0123456789", size: 48, renderer: "msdf", fontAssetGuid: null };
+  text.properties = { ...text.properties, text: "0123456789", size: 48, color: [1, 1, 1], renderer: "msdf", fontAssetGuid: null };
   layer.actors = [createActor("default-msdf-text", "Default MSDF Text", { classId: "SceneLayerActor", components: [text] })];
   files.set("assets/DefaultMsdf.scenelayer.hasset", await encodeAssetDocument({ guid: layerGuid, type: "SceneLayer", name: "DefaultMsdf",
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  // Over black, the white digits are all that shows.
+  scene.settings.environmentColor = [0, 0, 0];
   scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
     version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }));
@@ -182,6 +187,14 @@ test("an MSDF text without a Font draws the Default Font's atlas in the editor a
     (globalThis as unknown as { __hapticViewportTest?: { text2dRenderers: () => TextRow[] } }).__hapticViewportTest?.text2dRenderers() ?? []);
   await expect.poll(async () => (await viewportTexts()).map((row) => row.renderer), { timeout: 60_000 }).toEqual(["msdf"]);
   expect((await viewportTexts())[0]!.fontStack).toContain(DEFAULT_FONT_FAMILY);
+  // And its pixels show it: white glyphs around where the viewport draws the text's actor.
+  const viewportCanvas = page.getByTestId("viewport-canvas");
+  await expect.poll(async () => {
+    const at = await page.evaluate(() => (globalThis as unknown as { __hapticViewportTest?: { actorCanvasFraction(id: string): { x: number; y: number } | null } })
+      .__hapticViewportTest?.actorCanvasFraction("default-msdf-text") ?? null);
+    // The viewport fits the whole 3200 x 1800 px canvas, so the 48 px digits are small: a box of their run's size.
+    return at !== null && textDrawn(viewportCanvas, { left: at.x - 0.06, right: at.x + 0.06, top: at.y - 0.03, bottom: at.y + 0.03 }, [255, 255, 255]);
+  }, { timeout: 30_000 }).toBe(true);
   // The Inspector offers MSDF for the text and says it draws the Default Font's atlas.
   await page.getByTestId("scene-outliner-panel").getByRole("treeitem", { name: "Default MSDF Text (2D Text)", exact: true }).click();
   const renderer = page.locator('[data-property-row-id$="-default-msdf-renderer"]');
@@ -196,6 +209,8 @@ test("an MSDF text without a Font draws the Default Font's atlas in the editor a
   const playTexts = () => page.evaluate(() =>
     (globalThis as unknown as { __hapticPlayTest?: { text2dLayouts: () => TextRow[] } }).__hapticPlayTest?.text2dLayouts() ?? []);
   await expect.poll(async () => (await playTexts()).map((row) => row.renderer), { timeout: 60_000 }).toEqual(["msdf"]);
+  // Play draws it: white glyphs at the layer's centre.
+  await expect.poll(() => textDrawn(page.getByTestId("play-canvas"), layerRect(0, 0, 10 * 48 * 0.6, 48), [255, 255, 255]), { timeout: 30_000 }).toBe(true);
   // Play loaded the Default Font's own face beside its atlas: a glyph the atlas lacks keeps the Font's face.
   expect(await page.evaluate((family) => [...document.fonts].some((face) => face.family.replace(/"/g, "") === family && face.status === "loaded"), DEFAULT_FONT_FAMILY)).toBe(true);
   await page.getByTestId("play-overlay-close").click();

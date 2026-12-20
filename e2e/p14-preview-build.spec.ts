@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   createActor,
   createDefaultScene,
@@ -19,6 +19,7 @@ import { createContentBrowserAsset, openMainScene, openTestProject } from "./ope
 import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
 import { previewPhysicsScene, previewManyLightsScene } from "./preview-scene-fixture";
 import { expectGreenIllumination, expectSpheresRollDownhill, setPreviewScene } from "./preview-parity";
+import { layerRect, textDrawn } from "./canvas-pixels";
 
 const COLD_FONT_GUID = "00000000-0000-4000-8000-0000000000f1";
 const COLD_FONT_FAMILY = "Cold Load Onest";
@@ -49,7 +50,7 @@ async function coldFontProject(fontBytes: Uint8Array) {
       (["narrow", "wide"] as const).map((digits, column) => {
         const text = createText2DComponent(`${route}-${digits}`);
         text.properties = {
-          ...text.properties, text: (digits === "narrow" ? "1" : "0").repeat(COLD_GLYPHS), size: 48,
+          ...text.properties, text: (digits === "narrow" ? "1" : "0").repeat(COLD_GLYPHS), size: 48, color: [1, 1, 1],
           fontAssetGuid: route === "explicit" ? COLD_FONT_GUID : null, wrapWidth: 0, wrapHeight: 0,
         };
         text.transform = { ...identitySerializedTransform(), position: [column * 800 - 400, 300 - row * 600, 0] };
@@ -60,6 +61,8 @@ async function coldFontProject(fontBytes: Uint8Array) {
     version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown> }));
   const scene = createDefaultScene();
   scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  // Over black, the white digits are all that shows.
+  scene.settings.environmentColor = [0, 0, 0];
   scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main",
     version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown> }));
@@ -104,6 +107,17 @@ async function expectCustomFaceLaidOut(read: () => Promise<Text2DLayout[]>, perG
     // Glyph cells are whole pixels, so each of the ten glyphs may round by up to one.
     expect(Math.abs(spread - COLD_GLYPHS * perGlyphSpread), `${route} Font text: ${JSON.stringify(rows)}`)
       .toBeLessThanOrEqual(COLD_GLYPHS);
+  }
+}
+
+/** Each of the four digit runs draws: its own white pixels where the layer puts it (`coldFontProject`). */
+async function expectColdFontTextsDrawn(canvas: Locator) {
+  for (const row of [0, 1]) {
+    for (const column of [0, 1]) {
+      const x = column * 800 - 400, y = 300 - row * 600;
+      await expect.poll(() => textDrawn(canvas, layerRect(x, y, COLD_GLYPHS * 48 * 0.6, 48 * 0.6), [255, 255, 255]), { timeout: 30_000, message: `text at ${x}, ${y}` })
+        .toBe(true);
+    }
   }
 }
 
@@ -254,6 +268,7 @@ test.describe("P14 Preview Build", () => {
     await expectCustomFaceLaidOut(() => page.evaluate(() =>
       (globalThis as unknown as { __hapticPlayTest?: { text2dLayouts: () => Text2DLayout[] } })
         .__hapticPlayTest?.text2dLayouts() ?? []), reference.custom);
+    await expectColdFontTextsDrawn(page.getByTestId("play-canvas"));
     await page.getByTestId("play-overlay-close").click();
     // The Preview Build player is a fresh document, so its faces load cold as in a served export.
     await page.getByTestId("debug-menu").click();
@@ -263,6 +278,7 @@ test.describe("P14 Preview Build", () => {
     await expectCustomFaceLaidOut(() => root.evaluate(() =>
       (globalThis as unknown as { __hapticPlayerTest?: { text2dLayouts: () => Text2DLayout[] } })
         .__hapticPlayerTest?.text2dLayouts() ?? []), reference.custom);
+    await expectColdFontTextsDrawn(page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas"));
     await page.getByTestId("preview-build-close").click();
   });
 
