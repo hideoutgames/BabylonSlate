@@ -72,7 +72,7 @@ Launch one foreground helper and keep its session; the helper owns polling ([wai
 
 ## Vitest projects
 
-Configured in `vitest.workspace.ts`; each project is a thin `vitest.projects.*.ts`. Isolated forks: one admitted worker locally, four in CI. `VITEST_COVERAGE=1` excludes all editor tests from package instrumentation; `pnpm test:coverage` then runs editor logic tests in Node and DOM tests without coverage, locally in fresh batches of at most 50 and in hosted CI in one run. Run one project with `pnpm test --project <name>`.
+Configured in `vitest.workspace.ts`; each project is a thin `vitest.projects.*.ts`. Isolated forks: one admitted worker locally, four in CI. `VITEST_COVERAGE=1` excludes all editor tests from package instrumentation; `pnpm test:coverage` then runs editor logic tests in Node and DOM tests without coverage, locally in fresh batches of at most 50 and in hosted CI in one run. Run one project with `pnpm test --project <name>`. Every project sets `clearMocks: false`, so a mock's call history carries across a file's tests and a test that needs a clean history clears it itself.
 
 | Project | Environment | Covers |
 | --- | --- | --- |

@@ -196,12 +196,13 @@ export function ContentBrowserDeleteDialogs({
                           <div className="flex min-w-0 flex-1 items-center gap-2">
                             <TypeVisualIcon visual={resolveTypeVisual({ family: "class" })} />
                             <FieldLabel htmlFor={`replace-class-${asset.header.guid}`} className="min-w-0 truncate">
-                              <span className="sr-only">Replace </span>{resolveAssetName(asset.header.guid)}
+                              {resolveAssetName(asset.header.guid)}
                             </FieldLabel>
                             <Badge variant="secondary" className="tabular-nums">{usages === 1 ? "1 Usage" : `${usages} Usages`}</Badge>
                             <ArrowRightIcon className="ml-auto hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
                           </div>
-                          <Button id={`replace-class-${asset.header.guid}`} variant="outline" size="sm"
+                          {/* Named outright: a name built from the label's hidden word loses its space where the word is a separate inline run. */}
+                          <Button id={`replace-class-${asset.header.guid}`} aria-label={`Replace ${resolveAssetName(asset.header.guid)}`} variant="outline" size="sm"
                             className="min-h-[var(--touch-target,28px)] w-full shrink-0 justify-between sm:w-48"
                             onClick={() => setReplacementPicker(asset.header.guid)}>
                             {classReplacementChoices[asset.header.guid]
