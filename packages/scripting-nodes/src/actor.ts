@@ -123,7 +123,7 @@ function spawnNode(
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       // The Class decides what is spawned: with none the node spawns nothing (never a plain Actor).
-      { ...pin("classId", "classId", "in", classRef("Actor")), requiredToRun: "spawn anything" },
+      { ...pin("classId", "Class", "in", classRef("Actor")), requiredToRun: "spawn anything" },
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
       ...spawnVariableRows(properties).map(spawnVariablePin),
       pin("out", "out", "out", objectRef(pickedActorClass(properties))),
