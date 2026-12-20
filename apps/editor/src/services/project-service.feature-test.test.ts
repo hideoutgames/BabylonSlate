@@ -94,6 +94,7 @@ import { DocumentEditingService } from "./document-editing-service";
 import { DocumentService } from "./document-service";
 import { assetsFromIndexed } from "./export-game";
 import { exportProjectGameArtifact } from "./export-game-artifact";
+import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-hydration";
 import { acquirePlayAssetSources, requiredProjectAssets } from "./play-asset-sources";
 import { createPlayContentService } from "./play-content-service";
 import { ProjectService } from "./project-service";
@@ -653,6 +654,8 @@ describe("FeatureTest starter", () => {
     });
     const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+    // Nor a wire to a missing pin, or an input reading a node that never runs, even where those are warnings.
+    expect(diagnostics.filter((diagnostic) => ["ref.missing_pin", "pin.unexecuted_source"].includes(diagnostic.code))).toEqual([]);
     // Play loads each generated module the same way; a codegen collision only surfaces here.
     const loadErrors: string[] = [];
     for (const bundle of bundles) {
@@ -676,6 +679,40 @@ describe("FeatureTest starter", () => {
     const spring = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === "FT_PhysSpring")!;
     expect(bundles.filter((bundle) => bundle.entryPoints.some((point) => point.event === "onPhysicsTick")).map((bundle) => bundle.classId))
       .toEqual([classIdFromClassAsset(spring), FEATURE_TEST_CODE_CLASSES.spin]);
+  });
+
+  it("wires every script graph to nodes and pins that exist", async () => {
+    // A wire naming a pin its node lacks is dropped when the graph loads, so the code after it never runs and no
+    // diagnostic says so; a node type nothing registers compiles to nothing.
+    const registry = defaultNodeRegistry();
+    const problems: string[] = [];
+    const check = (owner: string, graph: SerializedGraph, slice: Pick<SerializedGraph, "nodes" | "edges">, classId?: string, functionId?: string) => {
+      for (const node of slice.nodes) if (!registry.get(node.type)) problems.push(`${owner}: node ${node.id} has the unknown type ${node.type}`);
+      const hydrated = hydrateSerializedGraphForEditor({ ...graph, nodes: slice.nodes, edges: slice.edges },
+        undefined, { classId, functionId, functionGraphs: graph.functionGraphs });
+      // A node with exec inputs runs only when a wire reaches one (a Call left without Pure gets exec pins).
+      for (const node of hydrated.nodes) {
+        if (node.data.enabledState === "disabled") continue;
+        const pins = Array.isArray(node.data.__pins) ? node.data.__pins as Array<{ id: string; kind?: string; direction?: string }> : [];
+        const execInputs = pins.filter((pin) => pin.kind === "exec" && pin.direction === "in").map((pin) => pin.id);
+        if (execInputs.length > 0 && !hydrated.edges.some((edge) => edge.target === node.id && execInputs.includes(edge.targetHandle ?? ""))) {
+          problems.push(`${owner}: nothing runs ${node.type} ${node.id}`);
+        }
+      }
+      const kept = new Set(hydrated.edges.map((edge) => edge.id));
+      for (const edge of slice.edges) {
+        if (!kept.has(edge.id)) problems.push(`${owner}: ${edge.source}.${edge.sourceHandle} -> ${edge.target}.${edge.targetHandle}`);
+      }
+    };
+    for (const asset of reopened.registry!.list()) {
+      if (asset.header.type !== "Class") continue;
+      const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+      const classId = classIdFromClassAsset(asset);
+      check(asset.path, graph, graph, classId);
+      for (const [functionId, slice] of Object.entries(graph.functionGraphs ?? {})) check(`${asset.path} ${functionId}`, graph, slice, classId, functionId);
+    }
+    for (const scene of await sceneDocuments()) if (scene.script) check(scene.name, scene.script, scene.script);
+    expect(problems).toEqual([]);
   });
 
   it("runs the registered Editor Utility Object, which counts each scene save once", async () => {
@@ -993,8 +1030,46 @@ describe("FeatureTest starter", () => {
       // A Global Event reaches its caller and the Game Instance, with its fields.
       "Global Scored 5 from Interface Probe (Interface Probe)",
       "Global Scored 5 from Interface Probe (Game Instance)",
+      // Each probe prints once every assert before it passed, so a probe that never ran fails here.
+      // Scene scripts: Get <Actor>, and the sun's Light Actor wrapper; FT_HUD's title through its 2D Text Actor.
+      "Feature Test scene script found Mannequin", "Feature Test scene script set the sun's Light Actor intensity",
+      "FT_HUD script found Title", "FT_HUD script set its title through its 2D Text Actor and read it back",
+      // Audio: the project mixer's volumes, Set Channel Volume read back.
+      "FT_AudioMixProbe read the mixer and set FT_AudioCues to 0.5",
+      // Materials: a chained Material Instance's own and inherited parameters, set and reset.
+      "FT_MatParameterProbe read, set and reset FT_MatSurfaceInstanceMetal's Roughness",
+      // Physics: Line Trace Distance onto a static box, Box Overlap Actors counting the untouched stack.
+      "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
+      // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.
+      "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
+      // The overlay camera rig sets and reads back its layer's Z-Order.
+      "FT_UICameraRig set its layer's Z-Order and read it back",
+      // AI: Set and Get Blackboard Value, Is Path Valid, Find Path To and Get Closest Navigable Point on the baked navmesh.
+      "FT_AISentryBrain read Reaction Time back and found a path across the arena",
+      // Particles: both spawn nodes' handles, and a Particle component's parameter set and read back.
+      "FT_FxSpawner spawned FT_FxFlash at its location and attached", "FT_FxGlowPulse read Glow Rate 240 back",
+      // Rendering: Spawn Decal and a Decal component's Material set and read back.
+      "FT_RenderDecalSpawner spawned its decal and switched its own Decal Material",
+      // Layer Components: the hosted Layer Actor and Scene Layer.
+      "FT_LayerSign found its Layer Actor and Scene Layer",
+      // Scripting. The Data Probe's report follows every assert in its chain (data, curves, random, tags, Input Mode, Sort Array).
+      "Iron Sword: 25 dmg, 3.5 kg (found true, 2 weapons, Math Expression 5)",
+      // The Interface Probe's report follows its asserts: the Fast Spinner's override calling its parent's ComputeWave.
+      "Describe Fast Spinner (override) | Spinner - Game Instance booted true, object class FT_ScriptDataObject",
+      // Save Game, then Load Game restoring the Save Game Component's variable; the Game Instance hears On Game Loaded.
+      "Saved visits 1", "Save Probe loaded Visits 1 back from its save", "Save Game restored the Save Probe",
+      "Objects: kept Made By Create Object", "Camera Shake: hit, world sway, path, stopped",
+      // Color Palettes from Project Settings, read in Play.
+      "Palette: Tint {w: 1, x: 0.95, y: 0.4, z: 0.1}, palettes [FT_Palette, FT_ScriptPalette]",
+      // An Event Dispatcher's bound event, a deferred spawn's Expose On Spawn value, a console command's output, streaming.
+      "On Pulsed reached its bound event", "FT_ScriptSpawned entered play (spawned by FT_GameInstance in Scripting)",
+      "FeatureTest score 0, spinners 19, spawned 1", "Streamed scene loaded by Stream Loader",
     ],
-    FT_World: ["FT_TimelineListener heard On Door Open (Door Loop)", "FT_SwingDoor heard On Swing Open (FT_DoorSwing)"],
+    FT_World: [
+      "FT_TimelineListener heard On Door Open (Door Loop)", "FT_SwingDoor heard On Swing Open (FT_DoorSwing)",
+      // Sample Water Surface finds the Lake and its surface height.
+      "FT_WorldWaterProbe sampled the Lake's surface",
+    ],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.
     FT_Animation: [
       "FT_AnimAdventurer heard Footstep",
@@ -1015,14 +1090,23 @@ describe("FeatureTest starter", () => {
       "FT_2DRobotGraph heard Jump Started",
       // A 2D graph's Frame Slot plays a Sprite Animation from a script.
       "FT_2D script played Jump on Robot Mascot's Action slot",
+      // Convert To Sprite and Set Sprite, read back by Get Sprite and Get Sprite Flip.
+      "FT_2D Texture Sprite shows the robot walk3 Texture through Convert To Sprite",
     ],
+  };
+  /** Lines only a filled one-shot audio slot prints (the mix probe's sound handle checks). */
+  const HEARD_WITH_ONE_SHOT: Partial<Record<(typeof FEATURE_TEST_CHECK_SCENES)[number]["name"], string[]>> = {
+    main: ["FT_AudioMixProbe played, paused and stopped FT_AudioOneShot"],
   };
   for (const scene of FEATURE_TEST_CHECK_SCENES) {
     it(`plays ${scene.name} without session errors or failed asserts`, async () => {
       const run = await runProjectScene({ project: reopened, document, scenePath: scene.path, ticks: PLAY_TICKS });
       expect(run.problems).toEqual([]);
       expect(run.tickIndex).toBe(PLAY_TICKS);
-      for (const line of HEARD[scene.name] ?? []) expect(run.logs.filter((log) => log.includes(line)), line).not.toEqual([]);
+      const oneShot = reopened.registry!.list().some((asset) => asset.header.type === "Audio" && asset.header.name === "FT_AudioOneShot");
+      for (const line of [...HEARD[scene.name] ?? [], ...(oneShot ? HEARD_WITH_ONE_SHOT[scene.name] ?? [] : [])]) {
+        expect(run.logs.filter((log) => log.includes(line)), line).not.toEqual([]);
+      }
       // The decal spawner loads its Soft decal Materials first (Load Assets (Async)): no on-demand load warns for them.
       expect(run.logs.filter((log) => log.includes("FT_MatDecal") && log.includes("was not loaded with this"))).toEqual([]);
     }, 120_000);

@@ -1969,6 +1969,71 @@ export function extensionClassFunctionNodeTypeId(extensionGuid: string, classId:
   return `${EXTENSION_NODE_TYPE_PREFIX}${extensionGuid}.${classId}.${functionId}`;
 }
 
+/** Exec pin ids of the built-in nodes, read when neither end of a dropped wire has the pin it names. */
+const EXEC_PIN_IDS = new Set(["execIn", "execOut", "exec", "then"]);
+
+/**
+ * A node of a type nothing registers (not an extension's: `node.missing_extension`) compiles to nothing, so it cannot
+ * do what was authored, wherever it sits.
+ */
+function validateUnknownNodeTypes(
+  graph: LogicGraph,
+  ctx: TypeContext,
+  registry: ValidateOptions["registry"],
+  skipped: (node: GraphNode) => boolean,
+): Diagnostic[] {
+  if (!registry) return [];
+  return graph.nodes
+    .filter((node) => !node.typeId.startsWith(EXTENSION_NODE_TYPE_PREFIX) && !registry.get(node.typeId) && !skipped(node))
+    .map((node) => diagnostic({
+      code: "node.unknown_type",
+      message: `${stringProp(node.properties, "title") ?? "This node"} is of a node type Haptic does not have ("${node.typeId}"), so it does nothing. Delete the node, or replace it with an existing node.`,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: node.id,
+    }));
+}
+
+/**
+ * Saved wires that name a pin their node lacks (`LogicGraph.droppedEdges`): loading leaves them out, so they carry
+ * nothing. An error for an execution wire (the node after it never runs from there) or a wire into a required input,
+ * else a warning (the input reads its default). A wire at a node of an unknown type is reported with that node.
+ */
+function validateDroppedEdges(graph: LogicGraph, ctx: TypeContext, registry: ValidateOptions["registry"]): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const edge of graph.droppedEdges ?? []) {
+    const source = findNode(graph, edge.sourceNodeId);
+    const target = findNode(graph, edge.targetNodeId);
+    if (!source || !target) continue;
+    if (registry && [source, target].some((node) => !registry.get(node.typeId))) continue;
+    const sp = findPin(source, edge.sourcePinId);
+    const tp = findPin(target, edge.targetPinId);
+    const exec = sp?.kind === "exec" || tp?.kind === "exec"
+      || (!sp && !tp && (EXEC_PIN_IDS.has(edge.sourcePinId) || EXEC_PIN_IDS.has(edge.targetPinId)));
+    // An input that reads Self when unwired still works without the wire.
+    const required = tp?.kind === "data" && tp.selfWhenUnwired !== true
+      && (tp.mustBeSet === true || tp.requiredToRun !== undefined || tp.reference === "required" || tp.subject === true);
+    const from = nodeTitle(source, registry);
+    const to = nodeTitle(target, registry);
+    const [owner, missing] = tp ? [from, edge.sourcePinId] : [to, edge.targetPinId];
+    const named = `names pin "${missing}", which ${owner} does not have`;
+    const message = exec
+      ? `The execution wire from ${from} to ${to} ${named}, so ${to} never runs from it. Reconnect the wire to an existing pin, or delete it.`
+      : `The wire from ${from} to ${to}${tp ? ` input "${humanizePropertyLabel(tp.name)}"` : ""} ${named}, so ${to} reads ${required ? "nothing" : "its default"} there. Reconnect the wire to an existing pin, or delete it.`;
+    out.push(diagnostic({
+      severity: exec || required ? "error" : "warning",
+      code: "ref.missing_pin",
+      message,
+      assetGuid: ctx.assetGuid,
+      graphId: graph.id,
+      nodeId: target.id,
+      ...(tp ? { pinId: tp.id } : {}),
+      relatedNodeId: source.id,
+    }));
+  }
+  return out;
+}
+
 /** An extension node whose definition is not registered: its extension is disabled, Editor Only or gone. */
 function validateExtensionNodes(graph: LogicGraph, ctx: TypeContext, registry: ValidateOptions["registry"]): Diagnostic[] {
   if (!registry) return [];
@@ -2022,6 +2087,8 @@ export function validateGraphs(
     diagnostics.push(...keep(validateTypeRefs(graph, ctx)));
     diagnostics.push(...keep(validateFlowSwitchCases(graph, ctx)));
     diagnostics.push(...keep(validateExtensionNodes(graph, ctx, options.registry)));
+    diagnostics.push(...validateUnknownNodeTypes(graph, ctx, options.registry, skipped));
+    diagnostics.push(...keep(validateDroppedEdges(graph, ctx, options.registry)));
   }
   diagnostics.push(...validateMemberTypes(graphs, ctx));
   diagnostics.push(...validateInterfaceAndOverrides(graphs, ctx));

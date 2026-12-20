@@ -2811,6 +2811,45 @@ describe("wire diagnostics name nodes, pins and types as the editor shows them",
       .toEqual(["Add is part of a loop of data wires, so its value depends on itself. Break the loop."]);
   });
 
+  it("reports a saved wire loading dropped for naming a missing pin, by severity", () => {
+    const full = new NodeRegistry();
+    for (const [id, title] of [["flow.entry", "Event Begin Play"], ["test.source", "Make Vector2"], ["test.target", "Set Actor Location"]] as const) {
+      full.register({ id, title, category: "test", pins: () => [], codegen: () => {} });
+    }
+    const report = (graph: LogicGraph) => validateGraphs([graph], { assetGuid: "a" }, { registry: full })
+      .filter((entry) => entry.code === "ref.missing_pin")
+      .map((entry) => [entry.severity, entry.message, entry.nodeId, entry.pinId, entry.relatedNodeId]);
+    // An execution wire to a pin the node lacks: the node never runs from it.
+    const exec = wire(pin("out", "Out", "out", VEC3), pin("location", "Location", "in", VEC3));
+    exec.edges = exec.edges.filter((edge) => edge.targetNodeId !== "dst" || edge.targetPinId !== "execIn");
+    exec.droppedEdges = [{ id: "x", sourceNodeId: "entry", sourcePinId: "execOut", targetNodeId: "dst", targetPinId: "exec" }];
+    expect(report(exec)).toEqual([["error",
+      "The execution wire from Event Begin Play to Set Actor Location names pin \"exec\", which Set Actor Location does not have, so Set Actor Location never runs from it. Reconnect the wire to an existing pin, or delete it.",
+      "dst", undefined, "entry"]]);
+    // A data wire from a pin the source lacks into an optional input: it reads its default.
+    const data = wire(pin("out", "Out", "out", VEC3), pin("location", "Location", "in", VEC3, "data", true));
+    data.droppedEdges = [{ id: "d", sourceNodeId: "src", sourcePinId: "removed", targetNodeId: "dst", targetPinId: "location" }];
+    expect(report(data)).toEqual([["warning",
+      "The wire from Make Vector2 to Set Actor Location input \"Location\" names pin \"removed\", which Make Vector2 does not have, so Set Actor Location reads its default there. Reconnect the wire to an existing pin, or delete it.",
+      "dst", "location", "src"]]);
+    // Into a required input it is an error.
+    const required = wire(pin("out", "Out", "out", VEC3), { ...pin("location", "Location", "in", VEC3), mustBeSet: true });
+    required.droppedEdges = data.droppedEdges;
+    expect(report(required).map(([severity]) => severity)).toEqual(["error"]);
+  });
+
+  it("reports a node of a type nothing registers, unless it is disabled", () => {
+    const graph = wire(pin("out", "Out", "out", VEC3), pin("location", "Location", "in", VEC3));
+    const ghost = (id: string, properties: Record<string, unknown>): GraphNode =>
+      ({ id, typeId: "transform.getActorLocation", position: { x: 0, y: 0 }, pins: [], properties });
+    graph.nodes.push(ghost("ghost", { title: "Get Actor Location" }), ghost("parked", { enabledState: "disabled" }));
+    const registered = new NodeRegistry();
+    for (const id of ["flow.entry", "test.source", "test.target"]) registered.register({ id, title: id, category: "test", pins: () => [], codegen: () => {} });
+    expect(validateGraphs([graph], { assetGuid: "a" }, { registry: registered })
+      .filter((entry) => entry.code === "node.unknown_type").map((entry) => [entry.severity, entry.message, entry.nodeId]))
+      .toEqual([["error", "Get Actor Location is of a node type Haptic does not have (\"transform.getActorLocation\"), so it does nothing. Delete the node, or replace it with an existing node.", "ghost"]]);
+  });
+
   it("names the input of a second wire by its display name", () => {
     const graph = wire(pin("out", "Out", "out", VEC3), pin("location", "newLocation", "in", VEC3), [
       { id: "w2", sourceNodeId: "src", sourcePinId: "out", targetNodeId: "dst", targetPinId: "location" },

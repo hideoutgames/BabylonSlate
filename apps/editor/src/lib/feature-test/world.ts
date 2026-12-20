@@ -40,6 +40,7 @@ import {
   type Vec3,
 } from "./context";
 import type { FeatureTestHolidayModel } from "./engine-content-files";
+import { classGraph, gExec, gNode, gWire, printString } from "./graph";
 import { m, metrePoint, stressPoint } from "./layout";
 import { monitorMaterial } from "./rendering";
 import { TIMELINE_PAVILION, placeTimelineListener, placeTimelinePavilion, placeTimelineSwingDoors } from "./timeline";
@@ -295,6 +296,8 @@ export async function placeFeatureTestWorld(ctx: FeatureTestContext): Promise<vo
     ]));
   });
   addPresent("ft-world-lake-float", "Lake Present", land(LAKE.x + 3, LAKE.surface + 0.15, LAKE.z + 1), 25, LAKE_ID);
+  // Over the Lake's east half, clear of the River's mouth on its west shore.
+  await placeWaterProbe(ctx, add, land(LAKE.x + 6, LAKE.surface + 1, LAKE.z));
 
   // Landscape and its Foliage share one origin, so instance transforms are landscape-local.
   add(actor("ft-world-landscape", "Island Landscape", tf(land(0, 0, 0)), [
@@ -460,6 +463,48 @@ function waterGuid(ctx: FeatureTestContext, key: WaterKey): string {
 function worldAssetGuid(ctx: FeatureTestContext, type: CreatableAssetType, name: string): string {
   const asset = ctx.registry.getByPath(ctx.storagePath(FEATURE_TEST_WORLD_FOLDER, newAssetFileName(type, name)));
   return requireRef(asset?.header.guid, `the ${name} ${type}`);
+}
+
+/** How far the Lake's waves may move its surface from its resting height where the water probe samples it (metres). */
+const LAKE_WAVE_ALLOWANCE = 0.5;
+
+/**
+ * `FT_WorldWaterProbe`, a metre above the Lake's east half: its Begin Play samples the water there (Sample Water Surface)
+ * and asserts it is found, that the Lake answers (Get Actor Name), and that the Surface Height is the Lake's resting
+ * surface within its waves. It prints a line the scene check requires. Logic only: it draws nothing.
+ */
+async function placeWaterProbe(ctx: FeatureTestContext, add: (next: SerializedActor) => SerializedActor, position: Vec3): Promise<void> {
+  const [x, y, z] = position;
+  const surface = y - m(1);
+  const graph = classGraph({
+    actorDefaults: { eventTick: "disabled" },
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("sample", "water.sampleSurface", 240, 0, { "default:position": { x, y, z } }),
+      gNode("assert-found", "debug.assert", 500, 0, { "default:message": "Sample Water Surface found no water above the Lake" }),
+      gNode("water-name", "actor.getName", 500, 300),
+      gNode("assert-lake", "debug.assertEqual", 760, 0, { "default:expected": "Lake", "default:message": "Sample Water Surface did not answer with the Lake" }),
+      gNode("height-near", "range.isFloatInRange", 760, 300, {
+        "default:min": surface - m(LAKE_WAVE_ALLOWANCE), "default:max": surface + m(LAKE_WAVE_ALLOWANCE),
+      }),
+      gNode("assert-height", "debug.assert", 1020, 0, { "default:message": "Sample Water Surface read a Surface Height far from the Lake's surface" }),
+      printString("heard", 1280, 0, "FT_WorldWaterProbe sampled the Lake's surface"),
+    ],
+    edges: [
+      gExec("begin", "sample"),
+      gExec("sample", "assert-found"),
+      gExec("assert-found", "assert-lake"),
+      gExec("assert-lake", "assert-height"),
+      gExec("assert-height", "heard"),
+      gWire("sample", "found", "assert-found", "condition"),
+      gWire("sample", "actor", "water-name", "target"),
+      gWire("water-name", "out", "assert-lake", "actual"),
+      gWire("sample", "height", "height-near", "value"),
+      gWire("height-near", "result", "assert-height", "condition"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FEATURE_TEST_WORLD_FOLDER, name: "FT_WorldWaterProbe", parentClass: "Actor", graph });
+  add(actor("ft-world-water-probe", "Water Probe", tf(position), [], { classId: ref.classId }));
 }
 
 /**
