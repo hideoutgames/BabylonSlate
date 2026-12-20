@@ -174,12 +174,12 @@ export async function buildTestArtifact(options = {}) {
  * cached artifact has passed it.
  */
 async function checkChunkGraph(directory) {
-  const { findChunkCycles, formatReport } = await import("./chunk-cycles.mjs");
+  const { chunkGraphFails, findChunkCycles, formatReport } = await import("./chunk-cycles.mjs");
   const report = findChunkCycles([directory]);
-  if (report.faults.length > 0)
+  if (chunkGraphFails(report))
     throw new Error(
-      `The test build cannot boot: a chunk reads a binding across a chunk import cycle while it evaluates ` +
-        `(scripts/chunk-cycles.mjs).\n${formatReport(report)}`,
+      `The test build cannot boot: a chunk reads a binding across a chunk import cycle while it evaluates, or imports ` +
+        `a worker's entry file (scripts/chunk-cycles.mjs).\n${formatReport(report)}`,
     );
   if (report.cycles.length > 0) process.stdout.write(`${formatReport(report)}\n`);
 }
