@@ -41,6 +41,7 @@ import {
 import { installEngineDefaultMaterial, syncEngineDefaultMaterialEmission } from "./default-material";
 import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, type OverlayBatchWork } from "./overlay-draw-batcher";
 import { uploadSceneGlyphPages } from "./text2d-glyph-atlas";
+import { setSceneGlyphRasterScale } from "./text2d-bitmap";
 import { countLayerPhase, emptyLayerFrameStats, installLayerFrameCounters, type LayerFrameStats } from "./layer-frame-stats";
 import { backbufferDepthTracker, setBackbufferDepthStencilFold, type BackbufferDepthTracker } from "./backbuffer-depth-tracker";
 import { keepLayerDrawableMeshes, layerDrawableMeshWork, type LayerDrawableMeshWork } from "./layer-drawable-meshes";
@@ -141,6 +142,12 @@ export interface SceneLayerCompositorOptions {
    * Components snap to that grid, so they stay on the world's pixel grid. 1 when missing.
    */
   worldPixelGrid?: () => number;
+  /**
+   * Output pixels per layer pixel bitmap 2D Text in a Scene Layer rasterises at (Native Resolution Scene Layers: the
+   * locked whole multiple, which holds from the first layer's first text build). World Layer Component hosts keep the
+   * device scale. 1 when missing.
+   */
+  layerGlyphRasterScale?: () => number;
 }
 
 const scratchTarget = new Vector3();
@@ -255,6 +262,7 @@ export class SceneLayerCompositor {
   private readonly preparePostProcessScene?: SceneLayerCompositorOptions["preparePostProcessScene"];
   private readonly screen: () => { width: number; height: number } | null;
   private readonly worldPixelGrid: () => number;
+  private readonly layerGlyphRasterScale: () => number;
   private readonly onLayerView?: SceneLayerCompositorOptions["onLayerView"];
   private readonly slotRoot: (slotId: number) => AbstractMesh | null | undefined;
   private readonly worldScene: Scene | null;
@@ -306,6 +314,7 @@ export class SceneLayerCompositor {
     this.preparePostProcessScene = options.preparePostProcessScene;
     this.screen = options.screen ?? (() => null);
     this.worldPixelGrid = options.worldPixelGrid ?? (() => 1);
+    this.layerGlyphRasterScale = options.layerGlyphRasterScale ?? (() => 1);
     this.onLayerView = options.onLayerView;
     this.slotRoot = options.slotRoot ?? (() => null);
     this.worldScene = options.worldScene ?? null;
@@ -374,6 +383,9 @@ export class SceneLayerCompositor {
         props: { ...command.host }, target: null, quad: null, drawn: false, redraw: true, frames: 0, shown: false, distance: 0,
       } : null,
     };
+    // Bitmap 2D Text built in this Scene rasterises at the layer's scale; a World Layer Component's target is sized by
+    // the device scale (`layer-component-hosts.ts`), so its text keeps that.
+    setSceneGlyphRasterScale(scene, () => isWorldHost(layer) ? 1 : this.layerGlyphRasterScale());
     layer.viewBounds = this.layerView(layer);
     if (layer.design.sizeMode === "desired") layer.contentChanges = watchContent(scene);
     this.bindHudCamera(layer);

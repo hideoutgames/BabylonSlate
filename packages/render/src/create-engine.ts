@@ -1552,6 +1552,9 @@ function initializeEngine(
         postProcessingEnabled: () => postProcessingEnabled,
         // Native Resolution Scene Layers: Screen Layer Components stay on the enlarged world's pixel grid.
         worldPixelGrid: () => nativeScale(),
+        // Bitmap 2D Text in a layer rasterises at the locked multiple; not `nativeScale`, which waits for the first layer
+        // to composite, after that layer's first text build.
+        layerGlyphRasterScale: () => lockedNativeScale,
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
         preparePostProcessScene: (layerScene) => {

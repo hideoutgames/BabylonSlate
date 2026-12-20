@@ -1,4 +1,5 @@
 import { mockCubeTextureIO } from "./texture-test-fixtures";
+import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { isBatchedSpriteRoot } from "./sprite-batch-handle";
 import { isSpriteQuad } from "./sprite-quad";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
@@ -6820,6 +6821,9 @@ describe("Play createEngine view", () => {
     expect(setSize).toHaveBeenLastCalledWith(320, 180);
     expect(sceneOutputScale(handle.scene)).toBe(1);
     handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    // Its bitmap 2D Text rasterises at the locked multiple from its first build, before it composites; off, as before.
+    const layerScene = handle.sceneLayerScenes().find((layer) => layer.layerId === "hud")!.scene;
+    expect(bitmapGlyphRasterScale(layerScene)).toBe(scale ?? bitmapGlyphRasterScale());
     handle.setSize(320, 180, scale);
     expect(setSize).toHaveBeenLastCalledWith(...backbuffer);
     expect(hardwareScaling).toBe(1);

@@ -15,6 +15,7 @@ import {
   editorMeshName,
 } from "./scene-loader";
 import { createText2DMesh, msdfFieldOf, MSDF_BOLD_EM, text2DMeshLayout, text2DMsdfOutlineLimit, text2DRedraw, updateText2DAppear } from "./text2d-mesh";
+import { setSceneGlyphRasterScale } from "./text2d-bitmap";
 import type { GlyphMetricsProvider } from "./text2d-layout";
 import {
   applyAssignMesh,
@@ -1168,7 +1169,9 @@ describe("2D Text on a high-density display", () => {
   });
 
   /** A text drawn at `ratio` on a canvas that measures every glyph alike and paints a stroke down its middle. */
-  function drawnAt(ratio: number | undefined) {
+  function drawnAt(ratio: number | undefined, { layerScale, size = 32, bitmapLimits }: {
+    layerScale?: number; size?: number; bitmapLimits?: { maxWorkingBytes: number };
+  } = {}) {
     if (ratio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
     else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = ratio;
     (globalThis as { document: unknown }).document = {
@@ -1196,7 +1199,8 @@ describe("2D Text on a high-density display", () => {
     };
     const handle = createTestEngine();
     handles.push(handle);
-    const root = createText2DMesh(handle.scene, "label", { text: "AB", size: 32 }, { pixelsPerUnit: 100 });
+    if (layerScale !== undefined) setSceneGlyphRasterScale(handle.scene, () => layerScale);
+    const root = createText2DMesh(handle.scene, "label", { text: "AB", size }, { pixelsPerUnit: 100 }, { bitmapLimits });
     const drawn = drawnText(root);
     return {
       positions: drawn.batches.map((batch) => batch.positions),
@@ -1216,6 +1220,31 @@ describe("2D Text on a high-density display", () => {
     expect(standard.cells).toEqual([[22, 26], [22, 26]]);
     expect(dense.cells).toEqual([[42, 50], [42, 50]]);
     expect(dense.bytes).toBe(standard.bytes * 4);
+  });
+  it("draws a Scene Layer's glyphs at its layer scale, on the same quads", () => {
+    const standard = drawnAt(2);
+    const layer = drawnAt(2, { layerScale: 6 });
+    expect(layer.positions).toEqual(standard.positions);
+    expect(layer.layout).toEqual(standard.layout);
+    expect(layer.cells).toEqual([[122, 146], [122, 146]]);
+    // A layer scale below the device's keeps the device's.
+    expect(drawnAt(2, { layerScale: 1 }).cells).toEqual(standard.cells);
+  });
+
+  it("lowers a large text's layer scale to its texel budget, never below the device scale", () => {
+    // 68 × 84 px cells: 3 texels to a pixel keeps them within 256.
+    expect(drawnAt(1, { layerScale: 8, size: 128 }).cells).toEqual([[206, 254], [206, 254]]);
+    // Taller than the budget at any raised scale: the device scale.
+    expect(drawnAt(1, { layerScale: 8, size: 300 }).cells).toEqual(drawnAt(1, { size: 300 }).cells);
+  });
+
+  it("lowers the layer scale until the allocation preflight passes rather than refusing a text the device scale builds", () => {
+    // Two 20 × 24 cells at 1 texel a pixel fit; at 8 (160 × 192) they would not.
+    const bitmapLimits = { maxWorkingBytes: 256 * 1024 };
+    expect(drawnAt(1, { bitmapLimits }).cells).toEqual([[22, 26], [22, 26]]);
+    const lowered = drawnAt(1, { layerScale: 8, bitmapLimits });
+    expect(lowered.cells[0]![1]).toBeLessThan(8 * 24 + 2);
+    expect(lowered.cells[0]![1]).toBeGreaterThan(26);
   });
 });
 
