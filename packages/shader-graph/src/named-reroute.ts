@@ -218,11 +218,11 @@ export function validateNamedReroutes(
     if (isNamedRerouteDeclarationType(node.type)) {
       const name = namedRerouteName(node);
       if (!name) {
-        diagnostics.push({ code: "material.reroute.missingName", message: "Named Reroute needs a unique name", severity: "error", nodeId: node.id });
+        diagnostics.push({ code: "material.reroute.missingName", message: "Named Reroute has no name. Name it in the Inspector.", severity: "error", nodeId: node.id });
       } else if ((counts.get(name) ?? 0) > 1) {
         diagnostics.push({
           code: "material.reroute.duplicateName",
-          message: `Named Reroute name "${name}" is already used; choose a unique name`,
+          message: `Named Reroute name "${name}" is already used. Choose a unique name.`,
           severity: "error",
           nodeId: node.id,
         });
@@ -230,14 +230,14 @@ export function validateNamedReroutes(
       if (loops.has(node.id)) {
         diagnostics.push({
           code: "material.reroute.selfUse",
-          message: name ? `Named Reroute "${name}" uses itself` : "Named Reroute uses itself",
+          message: `${name ? `Named Reroute "${name}"` : "Named Reroute"} uses itself. Remove the wire that leads back to it.`,
           severity: "error",
           nodeId: node.id,
           pinId: "in",
         });
       }
     } else if (isNamedRerouteUsageType(node.type) && !declarations.has(namedRerouteDeclarationId(node))) {
-      diagnostics.push({ code: "material.reroute.missingDeclaration", message: "Named Reroute is missing", severity: "error", nodeId: node.id });
+      diagnostics.push({ code: "material.reroute.missingDeclaration", message: "The Named Reroute this node reads is no longer in the graph. Choose another one in the Inspector, or delete the node.", severity: "error", nodeId: node.id });
     }
   }
   return diagnostics;

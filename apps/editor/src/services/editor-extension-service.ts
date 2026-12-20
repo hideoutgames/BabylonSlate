@@ -66,7 +66,7 @@ function duplicateLibraryDiagnostics(order: readonly ExtensionDescriptor[]): str
     owners.set(entry.settings.libraryName, [...owners.get(entry.settings.libraryName) ?? [], entry.settings.displayName]);
   }
   return [...owners].filter(([, names]) => names.length > 1)
-    .map(([library, names]) => `Library Name ${library} is used by ${names.join(", ")}.`);
+    .map(([library, names]) => `${names.map((name) => `"${name}"`).join(", ")} use the same Library Name, "${library}", so games cannot reach both. Change the Library Name of one of them.`);
 }
 
 /**
@@ -80,7 +80,7 @@ function extensionClassDiagnostics(
 ): string[] {
   const diagnostics = order.filter((entry) => !entry.invalid && entry.settings.editorOnly
     && (entry.settings.contributes.classes?.length || entry.settings.contributes.enums?.length))
-    .map((entry) => `${entry.settings.displayName}: its classes and enums appear only while Editor Only is off.`);
+    .map((entry) => `"${entry.settings.displayName}" is Editor Only, so its classes and enums do not appear. Turn off its Editor Only to use them.`);
   const classAssets = new Map<string, string>();
   for (const asset of assets) {
     // Generated roots (`extensionGeneratedPathPrefix`) hold the extensions' own classes, compared below.
@@ -93,11 +93,11 @@ function extensionClassDiagnostics(
     const name = entry.settings.displayName;
     for (const declared of entry.settings.contributes.classes ?? []) {
       if (isEngineClassId(declared.id)) {
-        diagnostics.push(`${name}: its class ${declared.id} uses an engine class name. Choose another id.`);
+        diagnostics.push(`"${name}" declares class "${declared.id}" with an engine class name, so it is not generated. Choose another id for it.`);
         continue;
       }
       const other = declaredBy.get(declared.id) ?? classAssets.get(declared.id);
-      if (other) diagnostics.push(`${name}: its class ${declared.id} has the same class id as ${other}. Rename one of them.`);
+      if (other) diagnostics.push(`"${name}" declares class "${declared.id}", which ${other} also uses. Rename one of them.`);
       else declaredBy.set(declared.id, name);
     }
   }
@@ -286,7 +286,7 @@ export class EditorExtensionService {
     await this.host.dispose();
     for (const diagnostic of this.host.getDiagnostics().filter((value) => value.phase === "dispose")) {
       const name = this.state.entries.find((entry) => entry.extensionGuid === diagnostic.extensionId)?.settings.displayName ?? diagnostic.extensionId;
-      const message = `${name}: cleanup failed: ${diagnostic.message}`;
+      const message = `"${name}" did not clean up when it stopped: ${diagnostic.message.trim().replace(/\.$/, "")}. Reload the project if it misbehaves.`;
       this.cleanupDiagnostics.push(message);
       this.services.log?.(diagnostic.extensionId, message);
     }
@@ -407,7 +407,7 @@ export class EditorExtensionService {
         ...graph.diagnostics.map((value) => value.message),
         ...duplicateLibraryDiagnostics(graph.order),
         ...graph.order.filter((entry) => entry.settings.editorOnly && entry.settings.contributes.nodes?.length)
-          .map((entry) => `${entry.settings.displayName}: its graph nodes appear only while Editor Only is off.`),
+          .map((entry) => `"${entry.settings.displayName}" is Editor Only, so its graph nodes do not appear. Turn off its Editor Only to use them.`),
         ...extensionAssetTypeDiagnostics(graph.order),
         ...extensionClassDiagnostics(graph.order, await this.services.assets.list()),
       ];
@@ -416,7 +416,7 @@ export class EditorExtensionService {
         try {
           modules.push({ entry, files: await readExtensionCodeFiles(this.storageFor(entry), entry.folderPath) });
         } catch (cause) {
-          diagnostics.push(`${entry.settings.displayName}: ${String(cause)}`);
+          diagnostics.push(`"${entry.settings.displayName}" could not be read: ${(cause instanceof Error ? cause.message : String(cause)).trim().replace(/\.$/, "")}. Import the extension again.`);
         }
       }
       this.order = graph.order;
@@ -437,7 +437,7 @@ export class EditorExtensionService {
           continue;
         }
         if (entry.settings.extensionDependencies.some((dependency) => !this.started.has(dependency.guid))) {
-          diagnostics.push(`${entry.settings.displayName}: a required Extension failed to start.`);
+          diagnostics.push(`"${entry.settings.displayName}" did not start because an extension it needs did not start. Fix that extension first.`);
           continue;
         }
         if (await this.host.activate({

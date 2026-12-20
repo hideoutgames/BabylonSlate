@@ -757,7 +757,7 @@ export function ParticleEmitterEditor({
       placeholder: "No Material",
       status: render.materialGuid
         ? undefined
-        : "Pick a Material with the Particle domain.",
+        : "Choose a Material with the Particle domain.",
       onPick: () => setPicking(true),
       onChange: (materialGuid) => set("render.materialGuid", materialGuid),
       ...materialIdentity,

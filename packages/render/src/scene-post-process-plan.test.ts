@@ -75,12 +75,12 @@ it("names a missing Material and hints that it was not loaded, by name when the 
   expect(plan.entries).toEqual([]);
   const [diagnostic] = plan.diagnostics;
   expect(diagnostic).toMatchObject({ materialGuid: "grade-guid", code: "material.framegraph.missing" });
-  expect(diagnostic!.message).toMatch(/^Post-process Material grade-guid is missing: it was not loaded, or the game does not include it\./);
+  expect(diagnostic!.message).toMatch(/^A Post Process Material is missing: it was not loaded, or the game does not include it\./);
   expect(postProcessDiagnosticMessage(diagnostic!, (guid) => guid === "grade-guid" ? "Grade" : undefined))
-    .toMatch(/^Post-process Material "Grade" \(grade-guid\) is missing: .*Hard \(Load With Owner\)/);
+    .toMatch(/^Post Process Material "Grade" is missing: .*Hard \(Load With Owner\)/);
   // A name the host does not know, and any other diagnostic, keep the renderer's message.
   expect(postProcessDiagnosticMessage(diagnostic!, () => undefined)).toBe(diagnostic!.message);
-  const other = { materialGuid: "grade-guid", code: "material.framegraph.domain", message: "Material is not a Post Process material" };
+  const other = { materialGuid: "grade-guid", code: "material.framegraph.domain", message: "A post-process pass's Material is not a Post Process Material, so the pass is skipped. Choose a Material whose Domain is Post Process." };
   expect(postProcessDiagnosticMessage(other, () => "Grade")).toBe(other.message);
   library.dispose();
 });

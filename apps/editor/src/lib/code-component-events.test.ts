@@ -203,7 +203,7 @@ describe("component events in Code: compile", () => {
   override beginOverlap(instigator: Actor, component: ActorComponent) {}
 }
 ` }]);
-    expect(refused.diagnostics.map((entry) => [entry.severity, entry.message])).toEqual([["error", "Line 2: Game Instance has no Begin Overlap."]]);
+    expect(refused.diagnostics.map((entry) => [entry.severity, entry.message])).toEqual([["error", "Line 2: Game Instance has no Begin Overlap. Remove override, or rename the member."]]);
     expect(refused.bundles).toEqual([]);
   });
 });

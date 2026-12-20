@@ -592,13 +592,13 @@ export function validateAnimGraph(
     for (const node of graph.nodes) {
       if (node.type === ANIM_CONTROL_FOOT_PLACEMENT_TYPE) {
         if (normalizeAnimFootPlacement(node.data).feet.length === 0) {
-          diagnostics.push({ code: "anim.missingBone", message: "Foot Placement places no foot until it names one", nodeId: node.id, location, severity: "warning" });
+          diagnostics.push({ code: "anim.missingBone", message: "Foot Placement places no foot until it names one. Add a foot under Feet in the Inspector.", nodeId: node.id, location, severity: "warning" });
         }
         continue;
       }
       if (isSkeletalControlType(node.type) && !(typeof node.data.bone === "string" && node.data.bone.trim())) {
         const title = SKELETAL_CONTROL_TITLES[node.type] ?? "Transform Bone";
-        diagnostics.push({ code: "anim.missingBone", message: `${title} changes no bone until it names one`, nodeId: node.id, location, severity: "warning" });
+        diagnostics.push({ code: "anim.missingBone", message: `${title} changes no bone until it names one. Choose a bone in the Inspector.`, nodeId: node.id, location, severity: "warning" });
       }
     }
   }
@@ -625,8 +625,8 @@ function additiveDiagnostics(doc: AnimGraphDocument, byGuid: ReadonlyMap<string,
     if (reported.has(key)) return;
     reported.add(key);
     diagnostics.push(code === "anim.additiveAsPose"
-      ? { code, message: `Animation "${name}" is additive; play it through an Apply Additive's Additive input`, nodeId, location, severity: "error" }
-      : { code, message: `Animation "${name}" is not additive, so it cannot play under an Apply Additive's Additive input`, nodeId, location, severity: "error" });
+      ? { code, message: `Animation "${name}" is additive. Play it through an Apply Additive's Additive input.`, nodeId, location, severity: "error" }
+      : { code, message: `Animation "${name}" is not additive, so it cannot play under an Apply Additive's Additive input. Choose an additive Animation.`, nodeId, location, severity: "error" });
   };
   const check = (guid: string, additive: boolean, nodeId: string, location: AnimGraphLocation) => {
     const entry = byGuid.get(guid);

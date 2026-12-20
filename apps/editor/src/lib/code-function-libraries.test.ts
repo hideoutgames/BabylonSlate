@@ -207,7 +207,7 @@ describe("a Function Library as a value in Code", () => {
   }
 }
 ` }]);
-    expect(diagnostics.map((d) => [d.severity, d.message])).toEqual([["warning", "Line 3: MathLib has no function ecko."]]);
+    expect(diagnostics.map((d) => [d.severity, d.message])).toEqual([["warning", "Line 3: MathLib has no function ecko. Call a function it has, or check its spelling."]]);
     const game = await compileCode([{ name: "Game", parent: "Actor", source: "export default class Game extends Actor {\n  override beginPlay() {\n    EditorMath.tidy();\n  }\n}\n" }]);
     expect(game.diagnostics.map((d) => [d.severity, d.message])).toEqual([
       ["error", "Line 3: EditorMath is an Editor Function Library: only Editor Utility Objects and Editor Function Libraries call it."],

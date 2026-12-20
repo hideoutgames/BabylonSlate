@@ -44,7 +44,7 @@ export function createAudioPreviewSession(options: {
   const lifecycle = attachAudioLifecycle(options.backend);
   const warm = options.backend.warmAsync();
   void warm.catch(() => {
-    if (!disposed) options.onError?.({ code: "audio.engine_unavailable", message: "Audio preview is unavailable." });
+    if (!disposed) options.onError?.({ code: "audio.engine_unavailable", message: "Audio preview is unavailable. Reopen the Audio to try again." });
   });
 
   const stop = () => {
@@ -86,7 +86,7 @@ export function createAudioPreviewSession(options: {
         return {
           ok: false,
           code: "audio.preview_missing_source",
-          message: "Audio preview has no cached clip bytes.",
+          message: "This Audio has no sound data to preview. Reimport it.",
         };
       }
       const pitch = resolveAudioPitch(audio, random);
@@ -96,7 +96,7 @@ export function createAudioPreviewSession(options: {
       const failed = () => {
         if (voiceId !== id || disposed) return;
         stop();
-        options.onError?.({ code: "audio.play_failed", message: "Audio playback failed; preview stopped." });
+        options.onError?.({ code: "audio.play_failed", message: "The preview could not play, so it stopped. Play it again, or reimport the Audio if it fails again." });
       };
       void options.backend.unlockAsync().catch(failed);
       const playWork = options.backend.play({

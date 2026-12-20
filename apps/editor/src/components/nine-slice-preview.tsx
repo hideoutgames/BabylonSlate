@@ -223,7 +223,7 @@ export function NineSlicePreview({
               <EmptyDescription>
                 {emptyReason === "no-material-texture"
                   ? "Sample a Texture on the Material to preview 9-slice margins."
-                  : "Pick a Texture or Material to preview 9-slice margins."}
+                  : "Choose a Texture or Material to preview 9-slice margins."}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

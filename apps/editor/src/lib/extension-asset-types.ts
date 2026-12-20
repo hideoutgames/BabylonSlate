@@ -64,10 +64,10 @@ export function extensionAssetTypeDiagnostics(order: readonly ExtensionDescripto
     const graphTypeIds = new Set(contributes.graphTypes?.map((graphType) => graphType.id));
     return [
       ...(editorOnly && contributes.assetTypes?.some((declared) => !declared.editorOnly)
-        ? [`${displayName}: its gameplay asset types reach games only while Editor Only is off.`] : []),
-      ...(editorOnly && contributes.graphTypes?.length ? [`${displayName}: its graph types compile only while Editor Only is off.`] : []),
+        ? [`"${displayName}" is Editor Only, so its gameplay asset types do not reach games. Turn off its Editor Only to use them in games.`] : []),
+      ...(editorOnly && contributes.graphTypes?.length ? [`"${displayName}" is Editor Only, so its graph types do not compile. Turn off its Editor Only to compile them.`] : []),
       ...(contributes.assetTypes ?? []).filter((declared) => declared.graph !== undefined && !graphTypeIds.has(declared.graph))
-        .map((declared) => `${displayName}: asset type ${declared.title} names graph type ${declared.graph}, which the extension does not declare.`),
+        .map((declared) => `"${displayName}" declares asset type "${declared.title}" with graph type "${declared.graph}", which it does not declare, so those assets cannot open. Declare the graph type, or change the asset type's graph.`),
     ];
   });
 }

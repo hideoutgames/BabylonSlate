@@ -180,7 +180,7 @@ export function compileCodeDocumentsWith(
     // A Code asset whose `.ts` file is missing is broken: it compiles to nothing and says why.
     if (normalizeCodeAsset(doc.content).sourceMissing) {
       diagnostics.push({
-        severity: "error", code: "code.source_missing", message: `The source file ${codeSourceFileName(doc.path)} is missing.`,
+        severity: "error", code: "code.source_missing", message: `The source file ${codeSourceFileName(doc.path)} is missing. Restore the .ts file, or delete the Code asset.`,
         assetGuid: doc.path, graphId: codeGraphId(doc.path), nodeId: CODE_SOURCE_NODE_ID,
       });
       continue;

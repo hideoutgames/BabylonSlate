@@ -259,7 +259,7 @@ function validatePhysicsRadius(
         out.push(
           diagnostic({
             code: "physics.radius",
-            message: `Radius must be greater than 0 (got ${radius})`,
+            message: `Radius must be greater than 0, but it is ${radius}. Enter a larger Radius.`,
             assetGuid: ctx.assetGuid,
             graphId: graph.id,
             nodeId: node.id,

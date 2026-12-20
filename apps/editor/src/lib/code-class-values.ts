@@ -181,7 +181,7 @@ export function applyCodeClassValues(
     warnings.push({
       code: "code.library_function",
       severity: "warning",
-      message: `${use.object} has no function ${use.property}.`,
+      message: `${use.object} has no function ${use.property}. Call a function it has, or check its spelling.`,
       line: use.line,
       column: use.column,
       length: use.property.length,

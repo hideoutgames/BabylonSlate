@@ -122,7 +122,7 @@
 
 | Code | What it means and what to do |
 | --- | --- |
-| `data.missing_definition` | A data node needs a Data Definition and has none. Pick one on the node. |
+| `data.missing_definition` | A data node needs a Data Definition and has none. Choose one on the node. |
 | `data.unknown_definition` | The Data Definition chosen is no longer in the project. Choose another one. |
 | `data.wired_definition` | A wired Data Definition cannot set the node's Value type. Pick the Data Definition on the node. |
 | `data.definition_mismatch` | The parent entry does not use the chosen Data Definition. Choose its Definition, or use **Override**. |
@@ -181,7 +181,7 @@
 | Code | What it means and what to do |
 | --- | --- |
 | `code.syntax` | The source cannot be read. Fix it on the line shown. |
-| `code.source_missing` | The asset's source file is missing. Restore the `.ts` file, or delete the asset. |
+| `code.source_missing` | The asset's source file is missing. Restore the `.ts` file, or delete the Code asset. |
 | `code.no_class` | The source exports no class. Export one default class. |
 | `code.default_export` | The default export is not a class. Export a class. |
 | `code.named_export` | A declaration other than the default class is exported. Remove `export` from it. |
@@ -198,17 +198,17 @@
 | `code.variable_name` | Two fields are shown with one name. Rename one of them. |
 | `code.generator` | A generator method cannot be called from graphs. Make it an ordinary or `async` method. |
 | `code.override_keyword` | A method overrides the Parent's without `override`. Add `override`. |
-| `code.override_missing` | A method marked `override` overrides nothing. Remove `override`, or rename it. |
+| `code.override_missing` | A member marked `override` overrides nothing. Remove `override`, or rename the member. |
 | `code.override_constructor` | The constructor is marked `override`. Remove it. |
 | `code.override_params` | An override takes more required parameters than the engine passes. Make the others optional. |
-| `code.super_member` | `super` names a member the Parent does not have. Call one it has. |
+| `code.super_member` | `super` names a member the Parent does not have. Call a member it has, or remove the `super` call. |
 | `code.foreign_member` | A method has the name of an event another base runs, so it never runs here. Rename it, or change the Parent. |
 | `code.unreachable_member` | A field has the name of an engine member, so other objects cannot reach it. Rename it. |
 | `code.tick_setting` | The class sets a tick setting, but its base does not tick. Remove the setting. |
 | `code.class_instanceof` | `instanceof` is used with a class value, which always throws. Use `Engine.Casting.castToObject`. |
-| `code.library_function` | A Function Library has no function of that name. Call one it has. |
+| `code.library_function` | A Function Library has no function of that name. Call a function it has, or check its spelling. |
 | `code.editor_library` | An Editor Function Library is called outside editor utilities. Call it only from Editor Utility Objects and Editor Function Libraries. |
-| `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists. |
+| `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists, or check its spelling. |
 | `code.engine_await` | An engine function that waits is called without `await`. Await it inside an `async` method. |
 | `code.engine_for_await` | `for await` is used in Code that calls engine functions. Await each value in a loop instead. |
 | `code.engine_value` | `Engine` or `Math` is used as a value, which includes every function in the compiled code. Call the functions directly. |
@@ -303,7 +303,7 @@
 | `material.parameter.duplicateName` | Two parameters share a name. Rename one of them. |
 | `material.reroute.missingName` | A Named Reroute has no name. Name it. |
 | `material.reroute.duplicateName` | Two Named Reroutes share a name. Rename one of them. |
-| `material.reroute.missingDeclaration` | A Named Reroute use names a declaration that is gone. Choose another one, or delete it. |
+| `material.reroute.missingDeclaration` | A node reads a Named Reroute that is gone. Choose another one, or delete the node. |
 | `material.reroute.selfUse` | A Named Reroute uses itself. Remove the wire that leads back to it. |
 | `material.function.missing` | A Material Function node has no function, or one that is gone. Choose a function. |
 | `material.function.recursive` | Material Functions call each other in a loop. Remove one of the calls. |
@@ -313,15 +313,16 @@
 | `material.function.duplicatePin` | A Material Function lists one pin twice. Delete one of them. |
 | `material.tooLarge` | The Material grows too large once its functions are inlined. Call nested functions fewer times. |
 | `material.postProcessCost` | A Post Process Material runs a full-screen pass and is off by default on iPad. Keep it cheap, or turn it on only where needed. |
-| `materialInstance.missingParent` | A Material Instance has no parent Material. Choose one. |
+| `materialInstance.missingParent` | A Material Instance does not lead to a Material: a **Parent** is missing. Choose another **Parent**. |
 | `materialInstance.cycle` | Material Instance parents form a loop. Choose another parent. |
 | `materialInstance.tooDeep` | A Material Instance has too many parents above it. Choose a parent nearer a Material. |
 | `material.compile.unsupportedNode` | This version of the engine cannot build a node. Delete or replace it. |
 | `material.compile.blockFailed` | A node failed to build. Check its values, or replace it. |
 | `material.compile.connectionFailed` | A node could not take a wired value. Delete the wire, or convert the value. |
 | `material.compile.plumbingFailed` | The Material's shared setup failed to build. Reopen the Material. |
-| `material.compile.buildFailed` | The shader failed to build. Fix what the message names. |
+| `material.compile.buildFailed` | The Material failed to build. Fix the node the message names, or reopen the Material. |
 | `material.compile.failed` | The shader failed to compile. Fix what the message names, usually in a Custom GLSL node. |
+| `material.compile.glsl` | A Custom GLSL node's code does not compile; the message gives the driver's error and, when it can, the line in the node's **Function Body**. Fix the code there. |
 | `material.compile.stalled` | The shader took too long to compile. Simplify the Material, or reopen it. |
 | `material.compile.cancelled` | A build was cancelled because the Material changed or closed. Nothing to do. |
 
@@ -349,18 +350,18 @@
 | `particle.attractorParticleInput` | A node reads the previous particle where no update has set it. Place it after another update. |
 | `particle.perParticleInEmitRate` | **Emit Rate** reads a per-particle value, so the emitter may never spawn. Use an emitter value. |
 | `particle.noMotion` | Particles never move. Add **Apply Velocity** or **Update Position** to the spine. |
-| `particle.shapeDirectionPair` | A Shape emits radially until both directions are set. Set **Direction 1** and **Direction 2**. |
-| `particle.meshShapeModel` | A Mesh Shape has no Model, so particles spawn at the emitter. Pick a Model. |
-| `particle.missingMaterial` | The emitter has no Material, or one that is gone, so it does not render. Choose a particle Material. |
+| `particle.shapeDirectionPair` | A Shape emits radially until both directions are set. Set the other of **Direction 1** and **Direction 2**, or clear both. |
+| `particle.meshShapeModel` | A Mesh Shape has no Model, so particles spawn at the emitter. Choose a Model. |
+| `particle.missingMaterial` | The emitter has no Material, or one that is gone, so it does not render. Choose a particle Material on **Emitter Output**. |
 | `particle.materialDomain` | The emitter's Material is not a particle Material. Choose one whose **Domain** is Particle. |
-| `particle.parameterMissing` | A Parameter node names a parameter that is gone. Pick one in **Graph Settings**, or delete the node. |
+| `particle.parameterMissing` | A Parameter node's parameter is gone. Delete the node, and add a new parameter from **Add Node** if you need one. |
 | `particle.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |
-| `particle.cpuBudget` | The capacity is above what Particle Graphs simulate cheaply on iPad. Lower **Capacity**. |
-| `particle.spawnEmitterMissing` | **Spawn Emitter** has no Emitter. Pick one in the **Inspector**. |
+| `particle.cpuBudget` | The capacity is above what Particle Graphs simulate cheaply on iPad. Lower **Capacity** on **Emitter Output**. |
+| `particle.spawnEmitterMissing` | **Spawn Emitter** has no Emitter. Choose one in the **Inspector**. |
 | `particle.spawnEmitterUnknown` | **Spawn Emitter**'s Emitter is gone. Choose another one. |
 | `particle.spawnCycle` | **Spawn Emitter** leads back to this graph. Choose another Emitter. |
 | `particle.spawnDepth` | Spawned emitters nest deeper than play allows, so the deepest do not play. Spawn fewer levels. |
 | `particle.compile.unsupportedNode` | This version of the engine cannot build a node. Delete or replace it. |
 | `particle.compile.typeMismatch` | The engine rejects a wired value. Delete the wire, or convert the value. |
 | `particle.compile.connectionFailed` | A node could not take a wired value. Delete the wire, or convert the value. |
-| `particle.compile.buildFailed` | The effect failed to build. Fix what the message names. |
+| `particle.compile.buildFailed` | A node or the effect failed to build. Check the values of the node the message names, or replace it. |

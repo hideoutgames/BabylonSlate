@@ -165,7 +165,7 @@ export function text2dMsdfDescription(status: Text2DMsdfStatus, viaDefault = fal
         ? "MSDF stays crisp at any scale. It draws with the Default Font's atlas, one weight and style."
         : "MSDF stays crisp at any scale. This atlas is one weight and style.";
     case "no-font":
-      return "Pick a Font, or set a Default Font in Project Settings, that has an MSDF atlas (JSON + PNG).";
+      return "Choose a Font, or set a Default Font in Project Settings, that has an MSDF atlas (JSON + PNG).";
     case "json-only":
       return `${font} has MSDF JSON but no atlas PNG. Import the matching PNG.`;
     case "png-only":

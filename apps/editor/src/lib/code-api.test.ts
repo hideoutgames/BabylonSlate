@@ -128,7 +128,7 @@ export default class Own extends Actor {
 }`);
     expect(bundles).toEqual([]);
     expect(diagnostics.map((entry) => [entry.code, entry.bodyLine, entry.message])).toEqual([
-      ["code.engine_unknown", 3, "Line 3: Engine.Actor.flyAway is not an engine function."],
+      ["code.engine_unknown", 3, "Line 3: Engine.Actor.flyAway is not an engine function. Use one that exists, or check its spelling."],
       ["code.engine_await", 4, "Line 4: Engine.Timers.delay waits: call it with await inside an async method."],
     ]);
   });

@@ -384,7 +384,7 @@ describe("Timeline window", () => {
     renderPanel();
     fireEvent.click(screen.getByTestId("timeline-view-curves"));
     const curves = screen.getByTestId("timeline-curves");
-    expect(within(curves).getByText("Pick a track to edit its curves.")).toBeTruthy();
+    expect(within(curves).getByText("Choose a track to edit its curves.")).toBeTruthy();
     expect(within(curves).getByText("Door › Location")).toBeTruthy();
     // The track selected in the Keys view shows its curves.
     fireEvent.click(screen.getByTestId("timeline-view-keys"));

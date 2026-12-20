@@ -328,6 +328,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     onPostProcessDiagnostic: (diagnostic) => {
       options.onLog?.(postProcessDiagnosticMessage(diagnostic, (guid) => options.assetCatalog?.find((entry) => entry.guid === guid)?.name), "warning");
     },
+    assetName: (guid) => options.assetCatalog?.find((entry) => entry.guid === guid)?.name,
     onAudioDiagnostic: (diagnostic) => {
       options.onLog?.(diagnostic.message, "warning");
       if (diagnostic.assetGuid && ["audio.missing_source", "audio.decode_failed", "audio.budget_exceeded", "audio.play_failed", "audio.load_failed"].includes(diagnostic.code))

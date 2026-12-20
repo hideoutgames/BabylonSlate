@@ -47,7 +47,8 @@ import type { ResourceLease } from "./resource-cache";
 import { BUILTIN_PARTICLE_NOISE, particleNoisePixelsFrom, type ParticleNoisePixels, type ParticleNoiseSource } from "./particle-noise";
 import { PREVIEW_OWNER_MESH, meshGeometryRelativeTo, type ParticleMeshGeometry, type ParticleMeshShapeSource } from "./particle-mesh-shape";
 import { createBasicEmissionDriver, createManualEmission, type BasicEmissionDriver, type ManualEmission } from "./particle-emission-driver";
-import { describeParticleThrow, realizeParticleGraph, type ParticleGraphCompileCode } from "./particle-graph-realize";
+import { realizeParticleGraph, type ParticleGraphCompileCode } from "./particle-graph-realize";
+import { assetMessageLabel, reasonSuffix } from "./asset-message-label";
 import { setParticleInputBlockValue } from "./particle-graph-blocks";
 import type { ParticleSpawnSink } from "./particle-spawn";
 import {
@@ -444,6 +445,7 @@ export class ParticleService {
   private readonly resolveEmitter?: (slotId: number) => AbstractMesh | null;
   private sceneForSlot?: (slotId: number) => Scene | null;
   private readonly onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
+  private readonly assetName?: (guid: string) => string | undefined;
   private readonly onPlaybackEnded?: (report: ParticlePlaybackEndedReport) => void;
   private readonly sortingLayers?: () => readonly string[] | undefined;
   private library: ParticleLibrary = emptyLibrary();
@@ -490,6 +492,8 @@ export class ParticleService {
     /** A null result means that the intended owner is not available yet. */
     sceneForSlot?: (slotId: number) => Scene | null;
     onDiagnostic?: (diagnostic: ParticleServiceDiagnostic) => void;
+    /** An asset's name by guid, for messages that name it. */
+    assetName?: (guid: string) => string | undefined;
     /**
      * A playing component stopped: its drain completed (a finished Once system or Stop) or its
      * bundle has no playable slot. Never for previews, Play's load warm-up, or retire/despawn.
@@ -518,6 +522,7 @@ export class ParticleService {
     this.resolveEmitter = options.resolveEmitter;
     this.sceneForSlot = options.sceneForSlot;
     this.onDiagnostic = options.onDiagnostic;
+    this.assetName = options.assetName;
     this.onPlaybackEnded = options.onPlaybackEnded;
     this.sortingLayers = options.sortingLayers;
     const engine = this.scene.getEngine();
@@ -716,7 +721,7 @@ export class ParticleService {
     }
     if (!playing && this.statsScope === "global") {
       this.onDiagnostic?.({ code: "particle.burst_not_playing", severity: "verbose",
-        message: "Emit Particle Burst skipped: the particle component is not playing." });
+        message: "Emit Burst did nothing: the Particle component is not playing. Call Play first." });
     }
   }
 
@@ -1041,7 +1046,7 @@ export class ParticleService {
         record = created;
         this.modelGeometries.set(guid, created);
         const missing = () => this.diagnose(entry, { code: "particle.mesh_missing", assetGuid: guid,
-          message: "Mesh Shape Model has no geometry to spawn on; particles spawn at the emitter." });
+          message: `Mesh Shape's ${this.label("Model", guid, "Model")} has no geometry to spawn on, so particles spawn at the emitter. Choose another Model, or reimport it.` });
         const pending = this.acquireModelGeometry?.(guid) ?? null;
         if (!pending) missing();
         else void pending.then((geometry) => {
@@ -1073,7 +1078,7 @@ export class ParticleService {
         if (!geometry && !reported && frame - firstFrame > 120) {
           reported = true;
           this.diagnose(entry, { code: "particle.mesh_missing", assetGuid: entry.command.particleSystemGuid ?? undefined,
-            message: "Mesh Shape found no mesh on its actor; particles spawn at the emitter." });
+            message: "Mesh Shape found no mesh on its actor, so particles spawn at the emitter. Give the actor a mesh, or set the Mesh Shape to a Model." });
         }
         return geometry;
       },
@@ -1095,10 +1100,10 @@ export class ParticleService {
       const unavailable = (reason: string) => {
         record.fallback = true;
         this.diagnose(entry, { code: "particle.noise_texture_unavailable", assetGuid: textureGuid,
-          message: `Noise Texture ${reason}; the built-in noise is used.` });
+          message: `Noise's ${this.label("Texture", textureGuid, "Texture")} ${reason}, so the built-in noise is used. Choose another Texture, or reimport it.` });
       };
       const lease = this.acquireTexture?.(textureGuid) ?? null;
-      if (!lease) unavailable("is missing");
+      if (!lease) unavailable("is not available");
       else {
         let released = false;
         const release = () => { if (!released) { released = true; lease.release(); } };
@@ -1130,13 +1135,13 @@ export class ParticleService {
     if (!emitterGuid || entry.warm) return null;
     if (depth >= PARTICLE_SPAWN_LIMITS.depth) {
       this.diagnose(entry, { code: "particle.spawn_depth", assetGuid: emitterGuid,
-        message: `Spawn Emitter is more than ${PARTICLE_SPAWN_LIMITS.depth} levels below the effect; it spawns nothing.` });
+        message: `Spawn Emitter is more than ${PARTICLE_SPAWN_LIMITS.depth} levels below the effect, so it spawns nothing. Spawn fewer levels.` });
       return null;
     }
     const emitter = this.library.emitters.get(emitterGuid);
     if (!emitter) {
       this.diagnose(entry, { code: "particle.unknown_emitter", assetGuid: emitterGuid,
-        message: "Spawn Emitter's Emitter asset is missing; it spawns nothing." });
+        message: "Spawn Emitter's Emitter is no longer in this project, so it spawns nothing. Choose another one on the Spawn Emitter node." });
       return null;
     }
     const materialGuid = particleEmitterMaterialGuid(emitter);
@@ -1203,7 +1208,7 @@ export class ParticleService {
     if (emitter.kind === "graph") {
       const lowered = this.planFor(emitter.document);
       if (!lowered.ok) {
-        this.diagnose(entry, { code: "particle.graph_invalid", assetGuid: emitterGuid, message: "Spawn Emitter's Particle Graph has errors; it spawns nothing." });
+        this.diagnose(entry, { code: "particle.graph_invalid", assetGuid: emitterGuid, message: `Spawn Emitter's ${this.label("Particle Graph", emitterGuid, "Particle Graph")} has errors, so it spawns nothing. Open it and fix its Compiler Results.` });
         return null;
       }
       plan = lowered.plan;
@@ -1211,7 +1216,7 @@ export class ParticleService {
     const lease = materialGuid ? this.acquireMaterial?.(materialGuid, { scene: context.host, instanceKey: this.materialKey }) ?? null : null;
     if (!lease) {
       this.diagnose(entry, { code: "particle.missing_material", assetGuid: emitterGuid,
-        message: "Spawn Emitter's Emitter has no usable Material; it spawns nothing." });
+        message: `Spawn Emitter's ${this.emitterLabel(emitterGuid, "Emitter")} has no particle Material, so it spawns nothing. Choose a Material whose Domain is Particle on it.` });
       return null;
     }
     let record: SlotRecord | null = null;
@@ -1231,7 +1236,7 @@ export class ParticleService {
       const wait = (promise: Promise<void>) => {
         spawned.pending += 1;
         void promise.then(() => { spawned.pending -= 1; }, (error: unknown) => {
-          this.diagnose(entry, { code: "particle.apply_failed", assetGuid: emitterGuid, message: describeParticleThrow(error) });
+          this.diagnose(entry, { code: "particle.apply_failed", assetGuid: emitterGuid, message: this.applyFailedMessage(emitterGuid, error) });
           this.disposeSpawned(entry, spawned);
         });
       };
@@ -1242,7 +1247,7 @@ export class ParticleService {
     } catch (error) {
       if (record) this.disposeSlots([record]);
       lease.release();
-      this.diagnose(entry, { code: "particle.apply_failed", assetGuid: emitterGuid, message: describeParticleThrow(error) });
+      this.diagnose(entry, { code: "particle.apply_failed", assetGuid: emitterGuid, message: this.applyFailedMessage(emitterGuid, error) });
       return null;
     }
   }
@@ -1299,7 +1304,7 @@ export class ParticleService {
     const guid = command.particleSystemGuid?.trim();
     if (!guid) { this.publishStats(); return; }
     if (!this.library.systems.has(guid)) {
-      this.onDiagnostic?.({ code: "particle.unknown_system", message: "Particle System asset is missing; playback skipped.", assetGuid: guid });
+      this.onDiagnostic?.({ code: "particle.unknown_system", message: "The Particle component's Particle System is no longer in this project, so nothing plays. Choose another Particle System on the component.", assetGuid: guid });
       this.publishStats();
       if (command.play !== false) this.report(command, command.generation ?? 0, "failed");
       return;
@@ -1321,6 +1326,21 @@ export class ParticleService {
   }
 
   /** A warm entry's problems are reported when a component plays its system, not at the load. */
+  /** An asset as a message names it (`assetMessageLabel`). */
+  private label(kind: string, guid: string | null | undefined, fallback: string): string {
+    return assetMessageLabel(kind, guid, this.assetName, fallback);
+  }
+
+  /** An emitter asset as a message names it: a Particle Graph or a Particle Emitter, by the library's kind. */
+  private emitterLabel(guid: string, fallback: string): string {
+    return this.label(this.library.emitters.get(guid)?.kind === "graph" ? "Particle Graph" : "Particle Emitter", guid, fallback);
+  }
+
+  /** An emitter that could not start: its name, the engine's reason, and what to check. */
+  private applyFailedMessage(guid: string, error: unknown): string {
+    return `${this.emitterLabel(guid, "A particle emitter")} could not start${reasonSuffix(error)}. Check its Material, or reopen it.`;
+  }
+
   private diagnose(entry: LiveComponent, diagnostic: ParticleServiceDiagnostic): void {
     if (!entry.warm) this.onDiagnostic?.(diagnostic);
   }
@@ -1374,7 +1394,7 @@ export class ParticleService {
         const emitter = this.library.emitters.get(guid);
         source.emitters.set(guid, emitter);
         if (!emitter) {
-          this.diagnose(entry, { code: "particle.unknown_emitter", message: "Particle Emitter asset is missing; slot skipped.", assetGuid: guid });
+          this.diagnose(entry, { code: "particle.unknown_emitter", message: `${this.label("Particle System", entry.command.particleSystemGuid, "A Particle System")} lists an emitter that is no longer in this project, so that emitter does not play. Choose another one in its Emitters.`, assetGuid: guid });
           source.skipped.add(guid);
           continue;
         }
@@ -1384,7 +1404,7 @@ export class ParticleService {
       }
       for (const conflict of this.parameterConflicts(entry)) {
         this.diagnose(entry, { code: "particle.parameter_type_conflict", assetGuid: entry.command.particleSystemGuid ?? undefined,
-          message: `Parameter "${conflict.name}" has another type in emitter slot ${conflict.slots.map((slot) => slot + 1).join(", ")}; those slots use their own default.` });
+          message: `Parameter "${conflict.name}" has another type in emitter ${conflict.slots.length === 1 ? "slot" : "slots"} ${conflict.slots.map((slot) => slot + 1).join(", ")} of ${this.label("Particle System", entry.command.particleSystemGuid, "the Particle System")}, so ${conflict.slots.length === 1 ? "that slot uses its" : "those slots use their"} own default. Give the parameter one type in every emitter.` });
       }
       // No playable slot: behave as an empty bundle without native systems.
       if (!entry.systems.length) { this.releaseBundle(entry); entry.state = "failed"; this.reportFailed(entry); return; }
@@ -1474,7 +1494,7 @@ export class ParticleService {
     const label = emitter.kind === "graph" ? "Particle Graph" : "Particle Emitter";
     const materialGuid = particleEmitterMaterialGuid(emitter);
     if (!materialGuid) {
-      this.diagnose(entry, { code: "particle.missing_material", assetGuid: guid, message: `${label} has no Material; slot skipped.` });
+      this.diagnose(entry, { code: "particle.missing_material", assetGuid: guid, message: `${this.label(label, guid, `A ${label}`)} has no Material, so it does not play. Choose a particle Material on it.` });
       return null;
     }
     let plan: ParticleBuildPlan | null = null;
@@ -1484,7 +1504,7 @@ export class ParticleService {
         const errors = lowered.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
         const first = errors[0];
         this.diagnose(entry, { code: "particle.graph_invalid", assetGuid: guid,
-          message: `Particle Graph has ${errors.length} ${errors.length === 1 ? "error" : "errors"}; slot skipped.${first ? ` ${first.message}` : ""}`,
+          message: `${this.label("Particle Graph", guid, "A Particle Graph")} has ${errors.length} ${errors.length === 1 ? "error" : "errors"}, so it does not play. Open it and fix its Compiler Results.${first ? ` ${first.message}` : ""}`,
           ...(first?.nodeId ? { nodeId: first.nodeId } : {}), ...(first?.pinId ? { pinId: first.pinId } : {}) });
         return null;
       }
@@ -1493,7 +1513,7 @@ export class ParticleService {
     const lease = this.acquireMaterial?.(materialGuid, { scene: host, instanceKey: this.materialKey }) ?? null;
     if (!lease) {
       this.diagnose(entry, { code: "particle.missing_material", assetGuid: guid,
-        message: `${label} has no usable Material (missing, or not in the Particle domain); slot skipped.` });
+        message: `${this.label(label, guid, `A ${label}`)} has no particle Material (it is missing, or its Domain is not Particle), so it does not play. Choose a Material whose Domain is Particle on it.` });
       return null;
     }
     let record: SlotRecord | null = null;
@@ -1549,7 +1569,7 @@ export class ParticleService {
       entry.preparationFailed = true;
       if (record) this.disposeSlots([record]);
       lease.release();
-      this.diagnose(entry, { code: "particle.apply_failed", assetGuid: guid, message: describeParticleThrow(error) });
+      this.diagnose(entry, { code: "particle.apply_failed", assetGuid: guid, message: this.applyFailedMessage(guid, error) });
       return null;
     }
   }
@@ -1851,7 +1871,7 @@ export class ParticleService {
     this.releaseBundle(entry);
     entry.state = "failed";
     this.diagnose(entry, { code: "particle.apply_failed", assetGuid: entry.command.particleSystemGuid ?? undefined,
-      message: describeParticleThrow(error) });
+      message: `${this.label("Particle System", entry.command.particleSystemGuid, "A Particle System")} could not start${reasonSuffix(error)}. Check its emitters and their Materials.` });
     this.publishStats();
     this.reportFailed(entry);
   }
@@ -1860,7 +1880,7 @@ export class ParticleService {
   private failSlot(entry: LiveComponent, record: SlotRecord, generation: number, error: unknown): void {
     if (!this.current(entry, generation) || !entry.systems.includes(record)) return;
     entry.preparationFailed = true;
-    this.removeSlot(entry, record, { code: "particle.apply_failed", assetGuid: record.emitterGuid, message: describeParticleThrow(error) });
+    this.removeSlot(entry, record, { code: "particle.apply_failed", assetGuid: record.emitterGuid, message: this.applyFailedMessage(record.emitterGuid, error) });
     this.publishStats();
   }
 
@@ -2085,7 +2105,7 @@ export class ParticleService {
       instanceKey: this.materialKey }) ?? null;
     if (!lease) {
       this.removeSlot(entry, record, { code: "particle.missing_material", assetGuid: record.emitterGuid,
-        message: "Particle Graph has no usable Material (missing, or not in the Particle domain); slot skipped." });
+        message: `${this.label("Particle Graph", record.emitterGuid, "A Particle Graph")} has no particle Material (it is missing, or its Domain is not Particle), so it does not play. Choose a Material whose Domain is Particle on it.` });
       return;
     }
     const previous = record.lease;

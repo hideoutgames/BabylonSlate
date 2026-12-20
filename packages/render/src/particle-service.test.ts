@@ -74,6 +74,7 @@ describe("ParticleService", () => {
     /** Transform-feedback caps: GPU slots are built, but NullEngine never draws them. */
     gpu?: boolean;
     programsDrawn?: (system: unknown) => boolean;
+    assetName?: (guid: string) => string | undefined;
   } = {}) {
     const handle = createTestEngine();
     handles.push(handle);
@@ -107,6 +108,7 @@ describe("ParticleService", () => {
       statsScope: options.statsScope,
       sortingLayers: options.sortingLayers,
       programsDrawn: options.programsDrawn,
+      assetName: options.assetName,
     });
     const assign = (slotId = 1, play = true) => service.handleCommand({ type: "assignParticle", slotId, actorGuid: "fx",
       componentId: "particle-1", particleSystemGuid: "sys-1", play });
@@ -187,8 +189,8 @@ describe("ParticleService", () => {
     service.dispose();
   });
 
-  it("skips a slot without a usable Material and keeps playing the others", async () => {
-    const { scene, service, diagnostics, assign } = host();
+  it("skips a slot without a usable Material, naming the emitter, and keeps playing the others", async () => {
+    const { scene, service, diagnostics, assign } = host({ assetName: (guid) => (guid === "unset" ? "Sparks" : undefined) });
     service.setLibrary(library({
       unset: basic({ render: { materialGuid: null } }),
       missing: basic({ render: { materialGuid: "gone" } }),
@@ -196,8 +198,8 @@ describe("ParticleService", () => {
     }));
     expect(() => assign()).not.toThrow();
     expect(diagnostics).toEqual([
-      expect.objectContaining({ code: "particle.missing_material", assetGuid: "unset", message: expect.stringMatching(/no Material/i) }),
-      expect.objectContaining({ code: "particle.missing_material", assetGuid: "missing", message: expect.stringMatching(/no usable Material/i) }),
+      expect.objectContaining({ code: "particle.missing_material", assetGuid: "unset", message: expect.stringMatching(/^Particle Emitter "Sparks" has no Material/) }),
+      expect.objectContaining({ code: "particle.missing_material", assetGuid: "missing", message: expect.stringMatching(/^A Particle Emitter has no particle Material/) }),
     ]);
     expect(scene.particleSystems).toHaveLength(1);
     await vi.waitFor(() => expect(started(scene.particleSystems[0])).toBe(true));
@@ -225,7 +227,7 @@ describe("ParticleService", () => {
       hasSurvivor ? ["broken", "em-1"] : ["broken"]));
     assign();
     await vi.waitFor(() => expect(diagnostics).toEqual([
-      { code: "particle.apply_failed", assetGuid: "broken", message: "controlled compile failure" },
+      { code: "particle.apply_failed", assetGuid: "broken", message: "A particle emitter could not start: controlled compile failure. Check its Material, or reopen it." },
     ]));
     if (hasSurvivor) {
       await vi.waitFor(() => expect(started(scene.particleSystems[0])).toBe(true));
@@ -974,7 +976,7 @@ describe("ParticleService", () => {
       expect(state()).toBe("failed");
       expect(elapsed()).toBeLessThanOrEqual(SCENE_SHADER_WARM_TIMEOUT_MS + 100);
       expect(diagnostics).toEqual([{ code: "particle.apply_failed", assetGuid: "sys-1",
-        message: expect.stringMatching(/^Particle preparation timed out \(slots not ready: 1 of 1\)\. Shaders: 0 compiled while waiting, 0 still compiling, \d+ on the Engine/) }]);
+        message: expect.stringMatching(/^A Particle System could not start: Particle preparation timed out \(slots not ready: 1 of 1\)\. Shaders: 0 compiled while waiting, 0 still compiling, \d+ on the Engine/) }]);
       expect(scene.particleSystems).toHaveLength(0);
     });
 

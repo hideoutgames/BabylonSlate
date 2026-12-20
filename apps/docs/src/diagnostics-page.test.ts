@@ -45,6 +45,7 @@ const VALIDATOR_SOURCES = [
   "packages/shader-graph/src/lower.ts",
   "packages/particle-graph/src/validate.ts",
   "packages/render/src/material-compiler.ts",
+  "packages/render/src/material-glsl-diagnostics.ts",
   "packages/render/src/particle-graph-realize.ts",
 ];
 

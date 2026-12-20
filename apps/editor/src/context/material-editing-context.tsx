@@ -773,7 +773,7 @@ export function MaterialEditingProvider({
       document: instanceDocument,
       status: !instanceDocument.parentGuid || instanceResolution?.ok === false || rootLoweringError ? "error"
         : instanceResolution?.ok && rootParameters ? "ready" : "loading",
-      error: !instanceDocument.parentGuid ? "Pick a parent Material to edit its parameters."
+      error: !instanceDocument.parentGuid ? "Choose a parent Material to edit its parameters."
         : instanceResolution?.ok === false ? instanceResolution.message : rootLoweringError,
       rootGuid: instanceResolution?.ok ? instanceResolution.rootGuid : null,
       domain: document?.domain ?? null,

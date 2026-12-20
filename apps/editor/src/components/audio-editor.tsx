@@ -181,7 +181,7 @@ export function AudioPreview({
       }
     })().catch((error: unknown) => {
       if (cancelled) return;
-      setPreviewError(error instanceof Error ? error.message : "Audio preview could not load.");
+      setPreviewError(error instanceof Error ? error.message : "Audio preview could not load. Reopen the Audio to try again.");
       setPlaying(false);
     });
     return () => {
@@ -203,7 +203,7 @@ export function AudioPreview({
   const playPreview = () => {
     const session = previewSessionRef.current;
     if (!session) {
-      setPreviewError("Audio preview is unavailable.");
+      setPreviewError("Audio preview is unavailable. Reopen the Audio to try again.");
       setPlaying(false);
       return;
     }

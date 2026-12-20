@@ -426,7 +426,7 @@ describe("particle graph validation", () => {
     expect(codes(doc, { materialDomain: () => "surface" })).toEqual(["particle.materialDomain"]);
     expect(diagnostics(doc, { materialDomain: () => null }).map((entry) => [entry.code, entry.message])).toEqual([[
       "particle.missingMaterial",
-      "The Material chosen for the emitter is no longer in this project, so it will not render. Choose another particle Material in the Inspector.",
+      "The Material chosen for the emitter is no longer in this project, so it will not render. Choose another particle Material on Emitter Output.",
     ]]);
     expect(codes(doc, { materialDomain: () => "particle" })).toEqual([]);
     expect(codes(build(SPINE_NODES, SPINE_EDGES, { materialGuid: null }))).toEqual(["particle.missingMaterial"]);

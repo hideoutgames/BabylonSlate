@@ -108,7 +108,7 @@ describe("SkyboxCreatorEditor", () => {
     );
     const create = screen.getByTestId("skybox-creator-create");
     expect(create).toHaveProperty("disabled", true);
-    expect(document.getElementById(create.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Pick a source Texture first.");
+    expect(document.getElementById(create.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Choose a source Texture first.");
     fireEvent.click(create);
     expect(createAsset).not.toHaveBeenCalled();
   });
@@ -124,7 +124,7 @@ describe("SkyboxCreatorEditor", () => {
     const create = screen.getByTestId("skybox-creator-create");
     expect(create).toHaveProperty("disabled", false);
     expect(create.getAttribute("aria-describedby")).toBeNull();
-    expect(screen.queryByText("Pick a source Texture first.")).toBeNull();
+    expect(screen.queryByText("Choose a source Texture first.")).toBeNull();
   });
 
   it("writes six skybox Textures from the picked source", async () => {
@@ -308,7 +308,7 @@ describe("SkyboxCreatorPreview", () => {
     );
     const create = screen.getByTestId("skybox-creator-create");
     expect(create).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("skybox-creator-status").textContent).toBe("Pick a source Texture first.");
+    expect(screen.getByTestId("skybox-creator-status").textContent).toBe("Choose a source Texture first.");
     expect(create.getAttribute("aria-describedby")).toBe(screen.getByTestId("skybox-creator-status").id);
     rerender(
       <SkyboxCreatorPreview

@@ -8,7 +8,8 @@ import { NodeParticleBuildState } from "@babylonjs/core/Particles/Node/nodeParti
 import { NodeParticleSystemSet } from "@babylonjs/core/Particles/Node/nodeParticleSystemSet";
 import type { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Scene } from "@babylonjs/core/scene";
-import type { ParticleSpace } from "@haptic/core";
+import { humanizePropertyLabel, type ParticleSpace } from "@haptic/core";
+import { reasonSuffix } from "./asset-message-label";
 import {
   particleNodeDefinitionFor,
   type ParticleBuildPlan,
@@ -85,23 +86,18 @@ export type RealizeParticleGraphResult =
   | { ok: false; diagnostics: ParticleGraphCompileDiagnostic[] };
 
 /** Babylon throws plain strings; keep their text. */
-export function describeParticleThrow(thrown: unknown): string {
-  if (thrown instanceof Error) return thrown.message;
-  if (typeof thrown === "string" && thrown.trim()) return thrown.trim();
-  return "Particle preparation failed.";
-}
 
 let nextParticleBuildId = 0;
 
 type Buildable = { _build(state: NodeParticleBuildState): unknown };
 
 function nodeTitle(operation: ParticleOperation): string {
-  return particleNodeDefinitionFor({ type: operation.nodeType, properties: operation.properties })?.title ?? operation.nodeType;
+  return particleNodeDefinitionFor({ type: operation.nodeType, properties: operation.properties })?.title ?? "Particle node";
 }
 
 function pinName(operation: ParticleOperation, pinId: string): string {
   const definition = particleNodeDefinitionFor({ type: operation.nodeType, properties: operation.properties });
-  return definition?.inputs.find((pin) => pin.id === pinId)?.name ?? pinId;
+  return definition?.inputs.find((pin) => pin.id === pinId)?.name ?? humanizePropertyLabel(pinId);
 }
 
 /**
@@ -146,7 +142,7 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
     const adapter = options.adapters?.[operation.nodeType] ?? particleBlockAdapterFor(operation.nodeType);
     if (!adapter) {
       diagnostics.push({ code: "particle.compile.unsupportedNode", nodeId: operation.id,
-        message: `"${nodeTitle(operation)}" cannot be built by this version of the engine` });
+        message: `"${nodeTitle(operation)}" cannot be built by this version of the engine. Delete the node or replace it.` });
       continue;
     }
     let realization: ParticleBlockRealization;
@@ -156,7 +152,8 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
         ...(options.spawn ? { spawn: options.spawn } : {}),
         ...(options.globalParameters ? { globalParameters: options.globalParameters } : {}) });
     } catch (thrown) {
-      diagnostics.push({ code: "particle.compile.buildFailed", nodeId: operation.id, message: describeParticleThrow(thrown) });
+      diagnostics.push({ code: "particle.compile.buildFailed", nodeId: operation.id,
+        message: `"${nodeTitle(operation)}" failed to build${reasonSuffix(thrown)}. Check its values, or replace it.` });
       continue;
     }
     track(operation, realization.blocks);
@@ -173,7 +170,7 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
       const target = realization.inputs[pinId];
       if (!target) {
         diagnostics.push({ code: "particle.compile.buildFailed", nodeId: operation.id, pinId,
-          message: `"${nodeTitle(operation)}" has no engine input for "${pinName(operation, pinId)}"` });
+          message: `"${nodeTitle(operation)}" has no engine input for "${pinName(operation, pinId)}". Delete the wire.` });
         continue;
       }
       let source: NodeParticleConnectionPoint;
@@ -198,14 +195,14 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
       }
       if (source.checkCompatibilityState(target) !== 0) {
         diagnostics.push({ code: "particle.compile.typeMismatch", nodeId: operation.id, pinId,
-          message: `The engine rejects this connection into "${pinName(operation, pinId)}" on "${nodeTitle(operation)}"` });
+          message: `The engine rejects the wire into "${pinName(operation, pinId)}" on "${nodeTitle(operation)}". Delete the wire, or convert the value first.` });
         continue;
       }
       try {
         source.connectTo(target);
       } catch (thrown) {
         diagnostics.push({ code: "particle.compile.connectionFailed", nodeId: operation.id, pinId,
-          message: `Could not connect "${pinName(operation, pinId)}" on "${nodeTitle(operation)}": ${describeParticleThrow(thrown)}` });
+          message: `"${nodeTitle(operation)}" could not accept "${pinName(operation, pinId)}"${reasonSuffix(thrown)}. Delete the wire, or convert the value first.` });
       }
     }
     realized.set(operation.id, realization);
@@ -219,12 +216,12 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
         const operation = owner.get(block)!;
         const pinId = Object.entries(realized.get(operation.id)?.inputs ?? {}).find(([, port]) => port === input)?.[0];
         diagnostics.push({ code: "particle.compile.buildFailed", nodeId: operation.id, ...(pinId ? { pinId } : {}),
-          message: `"${nodeTitle(operation)}" needs a connection on "${pinId ? pinName(operation, pinId) : input.name.trim()}"` });
+          message: `"${nodeTitle(operation)}" needs a connection on "${pinId ? pinName(operation, pinId) : input.name.trim()}". Wire a value into it.` });
       }
     }
   }
   if (!systemBlock && !diagnostics.length) {
-    diagnostics.push({ code: "particle.compile.buildFailed", message: "Particle Graph has no Emitter Output" });
+    diagnostics.push({ code: "particle.compile.buildFailed", message: "Particle Graph has no Emitter Output. Add one." });
   }
   if (diagnostics.length || !systemBlock) {
     set.dispose();
@@ -268,8 +265,10 @@ export function realizeParticleGraph(plan: ParticleBuildPlan, options: RealizePa
     // CreateParticleBlock adds its system to the scene before the SystemBlock registers
     // the dispose hook, so a throw in between leaves a system only the scene knows.
     for (const system of [...scene.particleSystems]) if (!before.has(system)) system.dispose();
-    return { ok: false, diagnostics: [{ code: "particle.compile.buildFailed", message: describeParticleThrow(thrown),
-      ...(anchor ? { nodeId: anchor.id } : {}) }] };
+    const message = anchor
+      ? `"${nodeTitle(anchor)}" failed to build${reasonSuffix(thrown)}. Check its values, or replace it.`
+      : `The Particle Graph failed to build${reasonSuffix(thrown)}. Reopen the graph.`;
+    return { ok: false, diagnostics: [{ code: "particle.compile.buildFailed", message, ...(anchor ? { nodeId: anchor.id } : {}) }] };
   } finally {
     for (const buildable of traced) Reflect.deleteProperty(buildable, "_build");
   }

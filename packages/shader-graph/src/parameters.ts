@@ -43,7 +43,7 @@ export function validateMaterialParameterNames(
     if (!name) {
       return [{
         code: "material.parameter.missingName",
-        message: "Parameter needs a unique name",
+        message: "A Parameter has no name. Name it in the Inspector.",
         severity: "error",
         nodeId: node.id,
       }];
@@ -51,7 +51,7 @@ export function validateMaterialParameterNames(
     if ((counts.get(name) ?? 0) > 1) {
       return [{
         code: "material.parameter.duplicateName",
-        message: `Parameter name "${name}" is already used; choose a unique name`,
+        message: `Parameter name "${name}" is already used. Choose a unique name.`,
         severity: "error",
         nodeId: node.id,
       }];

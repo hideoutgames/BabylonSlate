@@ -166,8 +166,8 @@ describe("EditorExtensionService lifecycle", () => {
 
     await service.refresh({ faulty: { enabled: false } });
 
-    expect(service.getSnapshot().diagnostics).toContain("faulty: cleanup failed: Listener removal failed");
-    expect(messages).toContain("faulty: cleanup failed: Listener removal failed");
+    expect(service.getSnapshot().diagnostics).toContain("\"faulty\" did not clean up when it stopped: Listener removal failed. Reload the project if it misbehaves.");
+    expect(messages).toContain("\"faulty\" did not clean up when it stopped: Listener removal failed. Reload the project if it misbehaves.");
     await service.run("tools", "run", {});
     expect(messages).toContain("Original Worked");
     await service.close();
@@ -460,7 +460,7 @@ describe("EditorExtensionService code files and gameplay packages", () => {
     await service.refresh();
 
     expect(service.getSnapshot().assetTypes.map((type) => type.type)).toEqual(["extension.tools.preset"]);
-    expect(service.getSnapshot().diagnostics).toContain("tools: its gameplay asset types reach games only while Editor Only is off.");
+    expect(service.getSnapshot().diagnostics).toContain("\"tools\" is Editor Only, so its gameplay asset types do not reach games. Turn off its Editor Only to use them in games.");
   });
 
   describe("graph assets", () => {
@@ -525,7 +525,7 @@ describe("EditorExtensionService code files and gameplay packages", () => {
       await writeProjectExtension(project, "tools", enabledSettings("tools", { contributes: normalizeExtensionContributions({ graphTypes: [graphType] }) }), originalModule);
       await service.refresh();
 
-      expect(service.getSnapshot().diagnostics).toEqual(["tools: its graph types compile only while Editor Only is off."]);
+      expect(service.getSnapshot().diagnostics).toEqual(["\"tools\" is Editor Only, so its graph types do not compile. Turn off its Editor Only to compile them."]);
     });
 
     it("are flagged when their asset type names a graph type the extension does not declare", () => {
@@ -534,7 +534,7 @@ describe("EditorExtensionService code files and gameplay packages", () => {
         contributes: { assetTypes: [{ id: "dialogue", title: "Dialogue", editorOnly: false, sections: [], graph: "quest" }] } };
       expect(extensionAssetTypeDiagnostics([{ extensionGuid: "talk", folderName: "talk", folderPath: "extensions/talk",
         settingsPath: "extensions/talk/extension.json", contentPath: "extensions/talk/assets", source: "project", readOnly: false, settings }]))
-        .toEqual(["Talk: asset type Dialogue names graph type quest, which the extension does not declare."]);
+        .toEqual(["\"Talk\" declares asset type \"Dialogue\" with graph type \"quest\", which it does not declare, so those assets cannot open. Declare the graph type, or change the asset type's graph."]);
     });
   });
 
@@ -544,8 +544,8 @@ describe("EditorExtensionService code files and gameplay packages", () => {
     await gameplayPackage(project, "second", "export const b = 2;", { libraryName: "shared" });
     await service.refresh();
 
-    expect(service.getSnapshot().diagnostics).toContain("Library Name shared is used by first, second.");
-    await expect(service.gameLibraries(WEB_PLAY)).rejects.toThrow("Library Name shared is used by first, second.");
+    expect(service.getSnapshot().diagnostics).toContain("\"first\", \"second\" use the same Library Name, \"shared\", so games cannot reach both. Change the Library Name of one of them.");
+    await expect(service.gameLibraries(WEB_PLAY)).rejects.toThrow("\"first\", \"second\" use the same Library Name, \"shared\", so games cannot reach both. Change the Library Name of one of them.");
   });
 
   it("mounts a package's content once it turns gameplay and releases it before deleting its files", async () => {

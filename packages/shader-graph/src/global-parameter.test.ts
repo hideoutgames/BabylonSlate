@@ -79,13 +79,13 @@ describe("Material Global Parameter node", () => {
       .filter((row) => row.code === "material.globalParameter")
       .map((row) => `${row.severity}: ${row.message}`);
     expect(warnings({ collectionGuid: "fx", parameterId: "tint", valueType: "color" })).toEqual([]);
-    expect(warnings({ collectionGuid: "fx" })).toEqual(["warning: Global Parameter has no parameter selected"]);
+    expect(warnings({ collectionGuid: "fx" })).toEqual(["warning: Global Parameter has no parameter selected. Choose one in the Inspector."]);
     expect(warnings({ collectionGuid: "gone", parameterId: "tint", valueType: "color" }))
-      .toEqual(["warning: Global Parameter's collection is missing; it reads 0"]);
+      .toEqual(["warning: Global Parameter's Collection is no longer in this project, so it reads 0. Choose another Collection in the Inspector."]);
     expect(warnings({ collectionGuid: "fx", parameterId: "gone", valueType: "color" }))
-      .toEqual(["warning: Global Parameter's parameter is no longer in its collection; it reads 0"]);
+      .toEqual(["warning: Global Parameter's Parameter is no longer in its Collection, so it reads 0. Choose another Parameter in the Inspector."]);
     expect(warnings({ collectionGuid: "fx", parameterId: "wind", valueType: "float" }))
-      .toEqual(["warning: \"Wind Direction\" is now a Vector3 parameter; select it again to update this node"]);
+      .toEqual(["warning: \"Wind Direction\" is now a Vector3 parameter. Choose it again in the Inspector to update this node."]);
   });
 
   it("depends on the collection it reads, so Play and exports carry it", () => {

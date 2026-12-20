@@ -956,7 +956,7 @@ function ParticleGraphSettingsDetails({
       label: "Material",
       value: materialGuid,
       placeholder: "No Material",
-      status: materialGuid ? undefined : "Pick a Material with the Particle domain.",
+      status: materialGuid ? undefined : "Choose a Material with the Particle domain.",
       onPick: () => setPicking(true),
       onChange: (guid) => onChange({ ...document, materialGuid: guid }),
       ...assetRowIdentity(

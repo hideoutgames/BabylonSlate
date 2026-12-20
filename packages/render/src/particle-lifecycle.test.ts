@@ -243,7 +243,7 @@ describe("particle incarnation and playback ownership", () => {
     const remove = vi.spyOn(f.scene, "removeIsReadyCheck");
     f.assign();
     reject(new Error("controlled compile failure"));
-    await vi.waitFor(() => expect(f.diagnostics).toEqual([{ code: "particle.apply_failed", message: "controlled compile failure", assetGuid: "emitter" }]));
+    await vi.waitFor(() => expect(f.diagnostics).toEqual([{ code: "particle.apply_failed", message: "A particle emitter could not start: controlled compile failure. Check its Material, or reopen it.", assetGuid: "emitter" }]));
     expect(f.scene.particleSystems).toHaveLength(0);
     expect(f.release).toHaveBeenCalledTimes(1);
     expect(remove.mock.calls.map(([check]) => check)).toEqual(add.mock.calls.map(([check]) => check));

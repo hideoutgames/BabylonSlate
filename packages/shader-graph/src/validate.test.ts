@@ -804,9 +804,9 @@ describe("Named Reroute validation", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push(declaration("blank", "  "), declaration("a", "Shared"), declaration("b", " Shared "), declaration("c", "Other"));
     expect(rows(doc)).toEqual([
-      { code: "material.reroute.missingName", nodeId: "blank", message: "Named Reroute needs a unique name" },
-      { code: "material.reroute.duplicateName", nodeId: "a", message: 'Named Reroute name "Shared" is already used; choose a unique name' },
-      { code: "material.reroute.duplicateName", nodeId: "b", message: 'Named Reroute name "Shared" is already used; choose a unique name' },
+      { code: "material.reroute.missingName", nodeId: "blank", message: "Named Reroute has no name. Name it in the Inspector." },
+      { code: "material.reroute.duplicateName", nodeId: "a", message: 'Named Reroute name "Shared" is already used. Choose a unique name.' },
+      { code: "material.reroute.duplicateName", nodeId: "b", message: 'Named Reroute name "Shared" is already used. Choose a unique name.' },
     ]);
   });
 
@@ -814,14 +814,14 @@ describe("Named Reroute validation", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push(usage("u", "gone"));
     doc.edges.push(wire("e-u", "u", "out", "output", "metallic"));
-    expect(rows(doc)).toEqual([{ code: "material.reroute.missingDeclaration", nodeId: "u", message: "Named Reroute is missing" }]);
+    expect(rows(doc)).toEqual([{ code: "material.reroute.missingDeclaration", nodeId: "u", message: "The Named Reroute this node reads is no longer in the graph. Choose another one in the Inspector, or delete the node." }]);
   });
 
   it("reports a declaration reading its own usage, directly or through other nodes, once and not as a cycle", () => {
     const direct = createDefaultMaterialDocument();
     direct.nodes.push(declaration("r", "Loop"), usage("u", "r"));
     direct.edges.push(wire("e-u-r", "u", "out", "r", "in"));
-    expect(rows(direct)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself' }]);
+    expect(rows(direct)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself. Remove the wire that leads back to it.' }]);
 
     const indirect = createDefaultMaterialDocument();
     indirect.nodes.push(declaration("r", "Loop"), usage("u", "r"), usage("w", "r"),
@@ -832,7 +832,7 @@ describe("Named Reroute validation", () => {
       wire("e-sin-add", "sin", "out", "add", "b"), wire("e-add-r", "add", "out", "r", "in"),
       wire("e-w-emissive", "w", "out", "output", "emissive"),
     );
-    expect(rows(indirect)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself' }]);
+    expect(rows(indirect)).toEqual([{ code: "material.reroute.selfUse", nodeId: "r", message: 'Named Reroute "Loop" uses itself. Remove the wire that leads back to it.' }]);
   });
 
   it("reports every declaration on a loop between Named Reroutes", () => {
@@ -973,8 +973,8 @@ describe("output inputs the Blend Mode or Shading Model ignores", () => {
   ];
   const surface = (blendMode: MaterialDocument["blendMode"], shadingModel: MaterialDocument["shadingModel"] = "pbr", domain: Domain = "surface") =>
     ({ domain, blendMode, shadingModel });
-  const OPAQUE_OPACITY = "Opacity is not used when Blend Mode is Opaque, except on a Scene Layer.";
-  const ALPHA_CLIP = "Alpha Clip is used only when Blend Mode is Masked.";
+  const OPAQUE_OPACITY = "Opacity is not used when Blend Mode is Opaque, except on a Scene Layer. Disconnect or reset it, or change the Blend Mode.";
+  const ALPHA_CLIP = "Alpha Clip is used only when Blend Mode is Masked. Disconnect or reset it, or change the Blend Mode.";
   const cases: Case[] = [
     ["a wired Opacity on an Opaque Surface", surface("opaque"), ["opacity"], {}, [["opacity", OPAQUE_OPACITY]]],
     ["a typed Opacity of 0 on an Opaque Surface", surface("opaque"), [], { opacity: [0] }, [["opacity", OPAQUE_OPACITY]]],
@@ -983,24 +983,24 @@ describe("output inputs the Blend Mode or Shading Model ignores", () => {
     ["Alpha Clip on a Multiply Surface", surface("multiply"), ["alphaClip"], {}, [["alphaClip", ALPHA_CLIP]]],
     ["a typed Alpha Clip on an Additive Surface", surface("additive"), [], { alphaClip: [0.5] }, [["alphaClip", ALPHA_CLIP]]],
     ["Opacity on a Masked Surface whose Alpha Clip is wired", surface("masked"), ["opacity", "alphaClip"], {},
-      [["opacity", "Opacity is not used when Blend Mode is Masked and Alpha Clip is set, except on a Scene Layer."]]],
+      [["opacity", "Opacity is not used when Blend Mode is Masked and Alpha Clip is set, except on a Scene Layer. Disconnect or reset it, or change the Blend Mode."]]],
     ["nothing on a Masked Surface that clips by Opacity", surface("masked"), ["opacity"], {}, []],
     ["the lighting inputs of an Unlit Surface, not its Normal, Emissive or Opacity", surface("translucent", "unlit"),
       ["metallic", "specular", "roughness", "environmentInfluence", "normal", "emissive", "opacity"], {}, [
-        ["metallic", "Metallic is not used by an Unlit Material."],
-        ["specular", "Specular is not used by an Unlit Material."],
-        ["roughness", "Roughness is not used by an Unlit Material."],
-        ["environmentInfluence", "Environment Influence is not used by an Unlit Material."],
+        ["metallic", "Metallic is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
+        ["specular", "Specular is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
+        ["roughness", "Roughness is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
+        ["environmentInfluence", "Environment Influence is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
       ]],
     ["a wired Opacity on an Opaque Landscape", surface("opaque", "pbr", "landscape"), ["opacity"], {},
-      [["opacity", "Opacity is not used when Blend Mode is Opaque."]]],
+      [["opacity", "Opacity is not used when Blend Mode is Opaque. Disconnect or reset it, or change the Blend Mode."]]],
     ["a wired Opacity on an Opaque Decal", surface("opaque", "pbr", "decal"), ["opacity"], {},
-      [["opacity", "Opacity is not used when Blend Mode is Opaque."]]],
+      [["opacity", "Opacity is not used when Blend Mode is Opaque. Disconnect or reset it, or change the Blend Mode."]]],
     ["nothing on a Masked Decal, which clips by Opacity", surface("masked", "pbr", "decal"), ["opacity"], {}, []],
     ["the lighting inputs of an Unlit Decal", surface("translucent", "unlit", "decal"), ["opacity", "normal", "roughness", "metallic", "emissive"], {}, [
-      ["normal", "Normal is not used by an Unlit Material."],
-      ["roughness", "Roughness is not used by an Unlit Material."],
-      ["metallic", "Metallic is not used by an Unlit Material."],
+      ["normal", "Normal is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
+      ["roughness", "Roughness is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
+      ["metallic", "Metallic is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
     ]],
     ["nothing on a User Interface Material", surface("translucent", "unlit", "ui"), ["opacity"], {}, []],
     ["nothing on a Particle Material", surface("additive", "unlit", "particle"), ["color"], {}, []],
