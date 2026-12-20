@@ -64,6 +64,8 @@ export function CatalogResultRow({
       {size === "compact" ? (
         <>
           <span className="min-w-0 flex-1 truncate">{title}</span>
+          {/* A text space keeps the title and description apart in the row's name wherever the flex layout is unknown. */}
+          {description ? " " : null}
           {description ? (
             <span className="min-w-0 max-w-[60%] truncate text-xs text-muted-foreground">
               {description}
@@ -73,6 +75,7 @@ export function CatalogResultRow({
       ) : (
         <span className="flex min-w-0 flex-col items-start leading-tight">
           <span className="truncate">{title}</span>
+          {description ? " " : null}
           {description ? (
             <span className="truncate text-xs text-muted-foreground">
               {description}
