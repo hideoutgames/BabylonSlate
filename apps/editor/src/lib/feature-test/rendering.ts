@@ -564,19 +564,19 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
       getVar("get-materials", materials, 0, -160),
       gNode("spawned-material", "array.get", 160, -160, { "default:index": 0 }),
       gNode("stain-material", "array.get", 400, -160, { "default:index": 1 }),
-      gNode("load-materials", "assets.asyncLoadMany", 160, 0),
+      gNode("load-materials", "assets.asyncLoadMany", 220, 0),
       gNode("self-loc", "transform.getActorLocation", 0, 140),
-      gNode("spawn", "decals.spawn", 320, 0, {
+      gNode("spawn", "decals.spawn", 440, 0, {
         "default:size": { x: m(1.5), y: m(1), z: m(1.5) },
         "default:tint": { x: 1, y: 0.9, z: 0.8, w: 1 },
         "default:opacity": 0.9,
         "default:lifetime": 0,
         "default:fadeOutDuration": 0,
       }),
-      gNode("decal", "component.getNamed", 320, 300, { componentClassId: "DecalComponent", implicitSelf: true }),
-      decalMaterialVariable("set-decal-material", "set", 640, 0),
-      decalMaterialVariable("get-decal-material", "get", 640, 300),
-      gNode("check-decal-material", "debug.assertEqual", 960, 0, {
+      gNode("decal", "component.getNamed", 440, 300, { componentClassId: "DecalComponent", implicitSelf: true }),
+      decalMaterialVariable("set-decal-material", "set", 680, 0),
+      decalMaterialVariable("get-decal-material", "get", 680, 300),
+      gNode("check-decal-material", "debug.assertEqual", 920, 0, {
         "default:message": "Get Variable did not read back the Decal Material Set Variable wrote",
       }),
     ],

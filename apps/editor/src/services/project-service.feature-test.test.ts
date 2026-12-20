@@ -98,6 +98,7 @@ import { acquirePlayAssetSources, requiredProjectAssets } from "./play-asset-sou
 import { createPlayContentService } from "./play-content-service";
 import { ProjectService } from "./project-service";
 import { classIdForGraphPath } from "./script-compiler";
+import { hydrateSerializedGraphForEditor } from "./graph-hydration";
 import { SourceControlService } from "./source-control-service";
 import { runProjectScene } from "../testing/run-project-scene";
 
@@ -641,6 +642,42 @@ describe("FeatureTest starter", () => {
       if (!kind || kind === "trace") continue;
       await expect(reopened.loadDocument(kind, asset.path), asset.path).resolves.toBeTruthy();
     }
+  });
+
+  it("lays every logic graph out with no node drawn over another", async () => {
+    // A node's drawn box, as the canvas measures it: at least 320 wide, 52 plus 44 per pin row tall (inputs and
+    // outputs share rows; header pins sit in the title; a row with a tall value field is taller still). A compact
+    // variable getter is 168 by 56.
+    const box = (node: SerializedGraph["nodes"][number]) => {
+      if (node.data.__nodeType === "variables.get" || node.type === "variables.get") return { x: node.position.x, y: node.position.y, width: 168, height: 56 };
+      const pins = Array.isArray(node.data.__pins) ? node.data.__pins as Array<{ direction?: string; placement?: string }> : [];
+      const side = (direction: "in" | "out") => pins.filter((pin) => pin.placement !== "header" && (pin.direction === "out") === (direction === "out")).length;
+      return { x: node.position.x, y: node.position.y, width: 320, height: 52 + 44 * Math.max(side("in"), side("out")) };
+    };
+    const overlaps: string[] = [];
+    const check = (where: string, graph: Pick<SerializedGraph, "nodes" | "edges" | "members">) => {
+      const nodes = hydrateSerializedGraphForEditor({ nodes: graph.nodes, edges: graph.edges, members: graph.members })
+        .nodes.filter((node) => node.data.__reroute !== true);
+      const boxes = nodes.map((node) => ({ id: `${node.id}[${String(node.data.__nodeType ?? node.type)}@${node.position.x},${node.position.y}]`, ...box(node) }));
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i]!;
+          const b = boxes[j]!;
+          if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) overlaps.push(`${where}: ${a.id} / ${b.id}`);
+        }
+      }
+    };
+    for (const asset of reopened.registry!.list()) {
+      if (asset.header.type === "Class") {
+        const graph = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+        check(asset.header.name, graph);
+        for (const [id, fn] of Object.entries(graph.functionGraphs ?? {})) check(`${asset.header.name} › ${graph.members?.find((member) => member.id === id)?.name ?? id}`, { ...fn, members: graph.members });
+      } else if (asset.header.type === "Scene" || asset.header.type === "SceneLayer") {
+        const scene = (await reopened.loadDocument(asset.header.type === "Scene" ? "scene" : "scene-layer", asset.path)) as SerializedScene;
+        if (scene.script) check(asset.header.name, scene.script);
+      }
+    }
+    expect(overlaps).toEqual([]);
   });
 
   it("passes Play validation and compiles every graph", async () => {

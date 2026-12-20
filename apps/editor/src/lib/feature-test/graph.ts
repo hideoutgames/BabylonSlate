@@ -14,7 +14,14 @@ import type {
 export type GraphNode = SerializedGraph["nodes"][number];
 export type GraphEdge = SerializedGraph["edges"][number];
 
-/** Node with registry `type`; pin literals go in `data` as `default:<pinId>`. Never stores `__pins`. */
+/**
+ * How far apart authored grid positions are drawn. Graphs here are laid out on a compact grid (columns about 200
+ * apart, rows 80 to 120); the canvas draws a node at least 320 wide and 44 per pin row, so the scaffold spreads every
+ * graph by this much to keep its nodes clear of each other.
+ */
+export const GRAPH_SPACING = { x: 1.6, y: 1.6 } as const;
+
+/** Node with registry `type` at grid position (`x`, `y`); pin literals go in `data` as `default:<pinId>`. Never stores `__pins`. */
 export function gNode(
   id: string,
   type: string,
@@ -22,7 +29,7 @@ export function gNode(
   y: number,
   data: Record<string, unknown> = {},
 ): GraphNode {
-  return { id, type, position: { x, y }, data: { ...data, __nodeType: type } };
+  return { id, type, position: { x: x * GRAPH_SPACING.x, y: y * GRAPH_SPACING.y }, data: { ...data, __nodeType: type } };
 }
 
 /** Data or exec wire between pin ids. */
