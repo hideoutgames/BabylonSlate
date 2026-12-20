@@ -9,13 +9,14 @@ import {
   type GraphPin,
   type LogicGraph,
   type PinType,
+  type StructField,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 
 const registry = createDefaultNodeRegistry();
 
 /** A Structure's fields as a node copies them: ids that differ from the names the game reads. */
-const FIELDS = [
+const FIELDS: StructField[] = [
   { id: "f-name", name: "Name", typeId: "string" },
   { id: "f-score", name: "Score", typeId: "int" },
   { id: "f-speed", name: "Speed", typeId: "float" },
