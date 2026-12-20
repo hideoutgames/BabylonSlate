@@ -98,7 +98,7 @@ export function useInheritedActorTags(classIds: readonly string[]): (classId: st
   }, [ancestry, defaultsOf]);
 }
 
-/** Two Tag Containers hold the same Tags, in any order. */
+/** Two TagContainers hold the same Tags, in any order. */
 export function sameActorTags(a: TagContainer, b: TagContainer): boolean {
   const left = new Set(normalizeTagContainer(a).Tags);
   const right = normalizeTagContainer(b).Tags;

@@ -126,7 +126,7 @@ describe("runtime data catalog", () => {
     expect(data.readEntry("items", "Root/Group/Cost", "stats")).toBeNull();
   });
 
-  it("reads Tags, Tag Containers, nested arrays and native Maps with detached values", () => {
+  it("reads Tags, TagContainers, nested arrays and native Maps with detached values", () => {
     const source = [
       definition("bonus", [{ id: "power", name: "Power", typeId: "int" }]),
       definition("config", [

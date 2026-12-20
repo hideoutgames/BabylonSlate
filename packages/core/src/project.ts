@@ -602,7 +602,7 @@ export function normalizeActorTickInterval(value: unknown): number | undefined {
 }
 
 /**
- * The actor property holding an actor's Tags (a Tag Container): a Class sets it in Actor Defaults
+ * The actor property holding an actor's Tags (a TagContainer): a Class sets it in Actor Defaults
  * (`ActorDefaults.properties`), a placed actor overrides it in its own `properties`, and scripts read and
  * write it at runtime (Get Actor Tags, Add Actor Tag, Get All Actors With Tag).
  */

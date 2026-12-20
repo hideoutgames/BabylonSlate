@@ -105,7 +105,7 @@ An alias's transitions take their turn among each covered state's own transition
 | Open Rule, Open Reverse Rule | Opens the transition's rule graph, as double-tapping its wire does; **Open Reverse Rule**, on a Both Ways transition, opens the reverse one's. The transition fires when its **Exit State** and **Enter State** nodes are both true. An unconnected one counts as true. **Back to State Machine** returns to the State Machine with the transition selected. |
 | Flip Direction | Swaps the source and target of a One Way transition. |
 
-Variables can be Bool, Int, Float, String, Vector3, Rotator, Tag or Tag Container. Rule and state graphs read them with Get Variable nodes. A Vector3 suits a point a bone aims at or reaches for, a Rotator a turn for [Transform Bone](../scripting/animation/transform-bone.md).
+Variables can be Bool, Int, Float, String, Vector3, Rotator, Tag or TagContainer. Rule and state graphs read them with Get Variable nodes. A Vector3 suits a point a bone aims at or reaches for, a Rotator a turn for [Transform Bone](../scripting/animation/transform-bone.md).
 
 ## Sync Groups
 

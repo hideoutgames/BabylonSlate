@@ -178,7 +178,7 @@ it("changes the selected field from Fields and falls back after removing that fi
   expect((screen.getByRole("textbox", { name: "Default Value" }) as HTMLInputElement).value).toBe("12");
 });
 
-it("switches a Tag Container to a nested Definition in Details and initializes its default", async () => {
+it("switches a TagContainer to a nested Definition in Details and initializes its default", async () => {
   const root = { kind: "dataDefinition", fields: [{ id: "child", name: "Child", typeId: "struct", typeClassId: "engine:TagContainer" }] };
   state.documents[0]!.content = root;
   state.assets[0]!.header.payload = root;

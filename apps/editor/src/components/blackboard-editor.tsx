@@ -66,7 +66,7 @@ function keyNameError(keys: readonly BlackboardKey[], index: number, name: strin
 /** Open Structure, Enum and Data Definition tabs override their saved types. */
 const TYPE_KINDS = ["structure", "enum", "data-definition"] as const;
 
-/** Type-picker value for a key: Tag Container is a struct with an engine class. */
+/** Type-picker value for a key: TagContainer is a struct with an engine class. */
 function keyPickerType(key: BlackboardKey): string {
   const typeId = typeIdFromPinType(key.type);
   return typeId === "struct" && typeClassIdFromPinType(key.type) === "engine:TagContainer" ? "tagContainer" : typeId;

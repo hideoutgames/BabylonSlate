@@ -446,7 +446,7 @@ Coding agents inside the editor (an Agents workspace in two modes, agents on the
 Deliberate product decisions that can look like bugs. Do not "fix" them without a product decision.
 
 - Gameplay logic lives in Class event graphs; the scene's Game Instance row only displays the project setting; Material is the shader graph editor.
-- Animation Graph variables are restricted to Bool, Int, Float, String, Tag and Tag Container.
+- Animation Graph variables are restricted to Bool, Int, Float, String, Tag and TagContainer.
 - An Animation Graph is exactly one root State Machine, with no Anim Graph pose layer above it and no State Machine nodes, so Get Current State, Jump to State and the debugger always mean that one machine; layering is never a second State Machine ([anim-graph.md](architecture/anim-graph.md)).
 - Windows and Focus are disabled on the pinned Content Browser; the last remaining dock panel cannot be closed.
 - Toggling 2D/3D dirties the scene: it is an authored, undoable setting.

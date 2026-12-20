@@ -18,3 +18,4 @@ In a Title Case display name, these words are lowercase unless they are the FIRS
 ## Fixed spellings
 
 - `Post-Processing` (the noun, a feature or settings section) and `Post-Process` (the adjective: the Material Domain, `Post-Process Material`, `Post-Process Volume`) are hyphenated everywhere a name says them. `humanizePropertyLabel` writes them so, and the Material Domain names come from `materialDomainLabel` in `@haptic/core`.
+- `TagContainer` is one word in every display name: the type, node titles (`Assign TagContainer`), pin type labels and docs.
