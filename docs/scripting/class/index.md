@@ -284,8 +284,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Normalize Vector2](normalize-vector2.md) | Returns the vector scaled to a length of 1, keeping its direction. |
 | [Normalize Vector3](normalize-vector3.md) | Returns the vector scaled to a length of 1, keeping its direction. |
 | [Normalize Vector4](normalize-vector4.md) | Returns the vector scaled to a length of 1, keeping its direction. |
-| [Project Vector3 On to Plane](project-vector3-on-to-plane.md) | Flattens a vector onto a plane. |
-| [Project Vector3 On to Vector3](project-vector3-on-to-vector3.md) | Returns the part of a vector that points along another. |
+| [Project Vector3 Onto Plane](project-vector3-onto-plane.md) | Flattens a vector onto a plane. |
+| [Project Vector3 Onto Vector3](project-vector3-onto-vector3.md) | Returns the part of a vector that points along another. |
 | [Interp to Vector3](interp-to-vector3.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
 | [Interp to Vector2](interp-to-vector2.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
 | [Interp to Vector4](interp-to-vector4.md) | Moves a vector smoothly toward a target, slowing as it arrives. |

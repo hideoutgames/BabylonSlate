@@ -1018,8 +1018,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`interpToConstantVector3`](class/interp-to-constant-vector3.md)`(current: Vector3, target: Vector3, deltaTime: Float, interpSpeed?: Float)` | `Vector3` | Moves a vector straight toward a target at a steady speed. |
 | [`getUnitDirection`](class/get-unit-direction.md)`(from: Vector3, to: Vector3)` | `Vector3` | Returns the one-unit direction from one point to another. |
 | [`angleBetweenVector3`](class/angle-between-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | Returns the angle between two vectors in degrees. |
-| [`projectVector3OnToVector3`](class/project-vector3-on-to-vector3.md)`(vector: Vector3, target: Vector3)` | `Vector3` | Returns the part of a vector that points along another. |
-| [`projectVector3OnToPlane`](class/project-vector3-on-to-plane.md)`(vector: Vector3, planeNormal: Vector3)` | `Vector3` | Flattens a vector onto a plane. |
+| [`projectVector3OntoVector3`](class/project-vector3-onto-vector3.md)`(vector: Vector3, target: Vector3)` | `Vector3` | Returns the part of a vector that points along another. |
+| [`projectVector3OntoPlane`](class/project-vector3-onto-plane.md)`(vector: Vector3, planeNormal: Vector3)` | `Vector3` | Flattens a vector onto a plane. |
 | [`mirrorVector3ByNormal`](class/mirror-vector3-by-normal.md)`(vector: Vector3, normal: Vector3)` | `Vector3` | Bounces a vector off a surface. |
 | [`clampVector3Size`](class/clamp-vector3-size.md)`(vector: Vector3, min?: Float, max?: Float)` | `Vector3` | Keeps a vector's length between a minimum and a maximum. |
 | [`nearlyEqualVector3`](class/nearly-equal-vector3.md)`(a: Vector3, b: Vector3, tolerance?: Float)` | `Bool` | Returns true when two vectors are almost the same. |

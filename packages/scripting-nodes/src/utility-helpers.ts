@@ -160,11 +160,11 @@ const VECTOR_NODES: NodeDefinition[] = [
     "__util_angleBetween", "a, b",
     "{ const l = Math.hypot(a.x, a.y, a.z) * Math.hypot(b.x, b.y, b.z); if (!(l > 0)) return 0;"
       + " return Math.acos(Math.min(1, Math.max(-1, (a.x * b.x + a.y * b.y + a.z * b.z) / l))) * 180 / Math.PI; }", ["angle", "angle between"]),
-  helperNode("vector.projectOnTo", "Project Vector3 On to Vector3", "vector", [["vector", "Vector", VEC3], ["target", "Target", VEC3]], out(VEC3),
+  helperNode("vector.projectOnTo", "Project Vector3 Onto Vector3", "vector", [["vector", "Vector", VEC3], ["target", "Target", VEC3]], out(VEC3),
     "__util_project", "v, t",
     `{ const l = t.x * t.x + t.y * t.y + t.z * t.z; if (!(l > 0)) return ${VEC("0", "0", "0")}; const k = (v.x * t.x + v.y * t.y + v.z * t.z) / l;`
       + ` return ${VEC("t.x * k", "t.y * k", "t.z * k")}; }`, ["project"]),
-  helperNode("vector.projectOnToPlane", "Project Vector3 On to Plane", "vector", [["vector", "Vector", VEC3], ["planeNormal", "Plane Normal", VEC3]], out(VEC3),
+  helperNode("vector.projectOnToPlane", "Project Vector3 Onto Plane", "vector", [["vector", "Vector", VEC3], ["planeNormal", "Plane Normal", VEC3]], out(VEC3),
     "__util_projectPlane", "v, n",
     `{ const l = n.x * n.x + n.y * n.y + n.z * n.z; if (!(l > 0)) return { ...v }; const k = (v.x * n.x + v.y * n.y + v.z * n.z) / l;`
       + ` return ${VEC("v.x - n.x * k", "v.y - n.y * k", "v.z - n.z * k")}; }`, ["flatten", "project plane"]),

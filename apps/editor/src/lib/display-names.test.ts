@@ -45,4 +45,11 @@ describe("display names", () => {
     expect(names.length).toBeGreaterThan(1000);
     expect(names.filter(({ name }) => lowercaseShortPrepositions(name) !== name).map(({ where, name }) => `${where}: ${name}`)).toEqual([]);
   });
+
+  it("write onto and into as one word, never On to or In to", () => {
+    expect(catalogNames().filter(({ name }) => /(?<!Sign )\b(on|in) to\b/i.test(name)).map(({ where, name }) => `${where}: ${name}`)).toEqual([]);
+    const titles = new Map(allNodeDefinitions().map((def) => [def.id, def.title]));
+    expect(titles.get("vector.projectOnTo")).toBe("Project Vector3 Onto Vector3");
+    expect(titles.get("vector.projectOnToPlane")).toBe("Project Vector3 Onto Plane");
+  });
 });
