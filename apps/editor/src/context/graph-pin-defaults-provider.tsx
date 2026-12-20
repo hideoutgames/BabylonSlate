@@ -33,6 +33,33 @@ const ENUM_KINDS = ["enum"] as const;
 const DATA_TREE_KINDS = ["data-tree"] as const;
 
 type IndexedAssets = Parameters<typeof filterInspectorPinPickerAssets>[1];
+
+/** Characters of a picker's label a node shows before it ends in an ellipsis. */
+const PICKER_LABEL_MAX_CHARS = 24;
+
+type PickerRow = ReturnType<typeof pinDefaultPropertyRows>[number];
+
+/** The label a closed enum, Class or asset picker shows, and whether a type icon precedes it. */
+function pickerLabel(row: PickerRow | undefined): { text: string; icon: boolean } | undefined {
+  if (row?.kind === "enum") {
+    const label = row.options.find((option) => option.value === row.value)?.label ?? String(row.value ?? "");
+    return { text: row.verbatim ? label : humanizePropertyLabel(label), icon: false };
+  }
+  if (row?.kind === "asset") {
+    const text = row.displayLabel ?? row.value ?? row.placeholder ?? "None";
+    return { text, icon: Boolean((row.displayLabel ?? row.value) && (row.visual || row.displayType)) };
+  }
+  return undefined;
+}
+
+/**
+ * A closed picker on a node is as wide as its label, up to {@link PICKER_LABEL_MAX_CHARS} characters, plus its
+ * padding, chevron or icon; never narrower than the 6rem string input. React Flow measures the node again when it
+ * changes, so wires follow.
+ */
+function pickerWidth(label: { text: string; icon: boolean }): string {
+  return `calc(${Math.min(label.text.length, PICKER_LABEL_MAX_CHARS)}ch + ${label.icon ? "3.5rem" : "2.5rem"})`;
+}
 type MaterialDocuments = Parameters<typeof filterInspectorPinPickerAssets>[2];
 
 export interface GraphPinDefaultCatalogs {
@@ -137,9 +164,13 @@ export function GraphPinDefaultEditor({ request, catalogs, editorGraph: hostEdit
       disabled={disabled} hideLabel label={pin.name} testId={`property-${rootId}`} />
   </div>;
   if (type.kind !== "enumRef" && type.kind !== "classRef" && type.kind !== "assetRef" && !isInputAssetPin(request)) return null;
+  // An Input picker keeps its fixed width; enum, Class and asset pickers fit their label.
+  const sizedLabel = isInputAssetPin(request) || controls.length !== 1 ? undefined : pickerLabel(controls[0]);
   return (
     // The grid's container query gives it no content width: an Input picker takes a fixed one that fits typical names.
-    <div className={cn("min-w-24 max-w-(--graph-pin-default-max-width)", isInputAssetPin(request) && "w-44")} data-pin-default={type.kind}>
+    <div className={cn("min-w-24", sizedLabel ? "max-w-none" : "max-w-(--graph-pin-default-max-width)", isInputAssetPin(request) && "w-44")}
+      style={sizedLabel ? { width: pickerWidth(sizedLabel) } : undefined}
+      data-pin-default={type.kind} data-pin-default-sized={sizedLabel ? "" : undefined}>
       <PropertyGrid rows={controls} hideLabels density="compact" orientation="horizontal" readOnly={disabled} />
       <ClassPicker open={activePick?.kind === "class"} onOpenChange={(open) => { if (!open) setPick(null); }}
         classes={classes} createBaseClass={classConstraint} allowNone={false} onPick={commitPick}
