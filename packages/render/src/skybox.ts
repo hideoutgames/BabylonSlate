@@ -99,10 +99,17 @@ export function createSkyboxMesh(
   let mesh: Mesh | undefined;
   let material: PBRMaterial | undefined;
   let released = false;
+  /**
+   * Gives the cube back while the material is still bound: marking the material dirty resolves every mesh's material,
+   * and a mesh left without one resolves the Scene's default Material, creating it.
+   */
+  const detachCube = () => {
+    if (material?.reflectionTexture === cubeTexture) material.reflectionTexture = null;
+  };
   const release = () => {
     if (released) return;
     released = true;
-    try { material?.dispose(false, false); } finally { cubeLease.release(); }
+    try { detachCube(); material?.dispose(false, false); } finally { cubeLease.release(); }
   };
   try {
     mesh = MeshBuilder.CreateBox(name, { size: parseSkyboxSize(size) }, scene);
@@ -131,6 +138,7 @@ export function createSkyboxMesh(
         // An initial failure leaves a disabled placeholder, with no abandoned
         // material keeping scene readiness blocked. Staged owners retire it.
         if (ownedMesh.material === ownedMaterial) {
+          detachCube();
           ownedMesh.material = null;
           ownedMesh.setEnabled(false);
         }

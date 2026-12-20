@@ -4,6 +4,7 @@ import type { Light } from "@babylonjs/core/Lights/light";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { ShadowSettings } from "@haptic/core";
@@ -27,6 +28,9 @@ const TILE = 64;
 /** Their atlas: room for four cascades and a spot light's tile. */
 const EDGE = 4 * TILE;
 
+/** Babylon 9.40's readiness of a caster in the shadow map's own render passes, as its `forceCompilation` asks it. */
+type PassReadiness = { _isReadyForShadowMap(subMesh: SubMesh, useInstances: boolean): boolean };
+
 /**
  * The depth variants `generator` draws a regular-instance batch with, asked of the caster's own submeshes (an
  * instance's read its own scaling): an instance the instanced one, a source the ones it draws (`drawnMaterialVariants`). The map's own check asks for the variant
@@ -39,13 +43,15 @@ function batchVariantsReady(generator: ShadowGenerator, caster: InstancedMesh | 
   const plain = !instancing || (caster === source && drawn.plain);
   const instanced = instancing && (caster !== source || drawn.instanced);
   let ready = true;
+  // Asked in the map's own passes, as it draws: a depth wrapper keeps the base Effect it builds from per pass, and the
+  // Material a pass draws can differ from the camera's (`setMaterialForRenderPass`).
+  const passes = generator as unknown as PassReadiness;
   // An instance's own submeshes, as the map draws it: its defines read the instance (its scaling), not the source.
   for (const subMesh of caster.subMeshes ?? []) {
     const material = subMesh.getMaterial();
     if (!material || subMesh.verticesCount === 0) continue;
-    const transparent = material.needAlphaBlendingForMesh(source);
-    if (plain) ready = generator.isReady(subMesh, false, transparent) && ready;
-    if (instanced) ready = generator.isReady(subMesh, true, transparent) && ready;
+    if (plain) ready = passes._isReadyForShadowMap(subMesh, false) && ready;
+    if (instanced) ready = passes._isReadyForShadowMap(subMesh, true) && ready;
   }
   return ready;
 }

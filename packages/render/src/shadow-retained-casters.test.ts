@@ -589,6 +589,9 @@ describe("RetainedShadowCasters", () => {
 
   it("keeps the rows written when the draws outgrow the data texture", () => {
     const { engine, vouch, box, pass, rows, calls } = host();
+    // Babylon creates its 1×1 empty texture at the first bind of a texture not uploaded yet: before the count, which is
+    // of the data textures only.
+    expect(engine.emptyTexture).toBeTruthy();
     const created = vi.spyOn(engine, "createRawTexture");
     const source = box("source", 7);
     const meshes: AbstractMesh[] = [source];

@@ -10,7 +10,7 @@
   },
   {
    "name": "@babylonjs/core",
-   "version": "9.29.0",
+   "version": "9.40.0",
    "license": "Apache-2.0",
    "source": "https://github.com/BabylonJS/Babylon.js",
    "inGames": true,
@@ -26,7 +26,7 @@
   },
   {
    "name": "@babylonjs/loaders",
-   "version": "9.29.0",
+   "version": "9.40.0",
    "license": "Apache-2.0",
    "source": "https://github.com/BabylonJS/Babylon.js",
    "inGames": true,
@@ -34,7 +34,7 @@
   },
   {
    "name": "@babylonjs/serializers",
-   "version": "9.29.0",
+   "version": "9.40.0",
    "license": "Apache-2.0",
    "source": "https://github.com/BabylonJS/Babylon.js",
    "inGames": false,
@@ -522,7 +522,7 @@
   },
   {
    "name": "Babylon.js KTX2 Decoder",
-   "version": "9.29.0",
+   "version": "9.40.0",
    "license": "Apache-2.0 AND MIT AND BSD-3-Clause",
    "source": "https://github.com/BabylonJS/Babylon.js",
    "inGames": true,

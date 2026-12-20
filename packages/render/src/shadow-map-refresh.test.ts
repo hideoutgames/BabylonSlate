@@ -1558,12 +1558,20 @@ async function cascadedTiles() {
   return { ...sun, controller, tiles, settleTiles, listed, misses };
 }
 
+/** `texture`, reporting itself ready as a live capture's render target does. */
+function readyTexture(texture: Texture): Texture {
+  vi.spyOn(texture, "isReady").mockReturnValue(true);
+  return texture;
+}
+
 /**
  * Draws frames until the sun map's depth programs for each of `mesh`'s parts are ready: a depth wrapper or a new
  * Material builds its program over frames, and a pass that skips a caster not ready redraws every cascade until it is.
  */
 async function depthReady(sun: Awaited<ReturnType<typeof cascadedTiles>>, mesh: AbstractMesh) {
-  const ready = () => mesh.subMeshes.every((part) => sun.generator.isReady(part, false, false));
+  // In the map's own passes, as Babylon's `forceCompilation` asks (a depth wrapper keeps its base Effect per pass).
+  const generator = sun.generator as unknown as { _isReadyForShadowMap(part: SubMesh, instances: boolean): boolean };
+  const ready = () => mesh.subMeshes.every((part) => generator._isReadyForShadowMap(part, false));
   for (let attempt = 0; attempt < 50 && !ready(); attempt++) {
     sun.tiles();
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1832,8 +1840,9 @@ describe("cutout casters", () => {
   it("redraws once for another opacity texture, again when one still loading arrives, and keeps a capture's texture drawing", async () => {
     const sun = await cutoutSun(byTextureParameter(), (scene) => ({
       a: assetTexture(scene, "a"), b: assetTexture(scene, "b"), loading: assetTexture(scene, "loading"),
-      // A capture's texels change in place, which nothing announces.
-      capture: new Texture(null, scene),
+      // A capture's texels change in place, which nothing announces. A live capture's texture is ready: the depth
+      // program asked in the map's passes samples it.
+      capture: readyTexture(new Texture(null, scene)),
     }));
     sun.settleTiles();
     expect(sun.compiled.setParameter("Mask", { kind: "texture", textureAssetGuid: "b" })).toBe(true);

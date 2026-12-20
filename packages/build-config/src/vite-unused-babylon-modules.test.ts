@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { leaveOutUnusedBabylonModules } from "./vite-unused-babylon-modules";
 
-const babylon = (path: string) => `/repo/node_modules/.pnpm/@babylonjs+core@9.29.0/node_modules/@babylonjs/core/${path}`;
+const babylon = (path: string) => `/repo/node_modules/.pnpm/@babylonjs+core@9.40.0/node_modules/@babylonjs/core/${path}`;
 
 type Hooks = {
   resolveDynamicImport(this: { resolve(source: string): Promise<{ id: string } | null> }, source: unknown, importer?: string): Promise<string | null>;
