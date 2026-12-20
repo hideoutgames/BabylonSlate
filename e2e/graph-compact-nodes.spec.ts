@@ -23,15 +23,15 @@ const GRAPH: SerializedGraph = {
 
 type Point = { x: number; y: number };
 
-async function openGraph(page: Page): Promise<Locator> {
+async function openGraph(page: Page, graph: SerializedGraph = GRAPH, shownNode = "print"): Promise<Locator> {
   await openTestProject(page);
   const installed = await page.evaluate(async (next) => (
     globalThis as unknown as { __hapticTest: { setMainGraphContent: (graph: SerializedGraph) => Promise<boolean> } }
-  ).__hapticTest.setMainGraphContent(next), GRAPH);
+  ).__hapticTest.setMainGraphContent(next), graph);
   expect(installed).toBe(true);
   await openAssetFromBrowser(page, GRAPH_PATH);
   const editor = page.getByTestId("graph-editor");
-  await expect(editor.locator('.react-flow__node[data-id="print"]')).toBeVisible({ timeout: 15_000 });
+  await expect(editor.locator(`.react-flow__node[data-id="${shownNode}"]`)).toBeVisible({ timeout: 15_000 });
   return editor;
 }
 
@@ -196,5 +196,44 @@ test.describe("zoomed far out", () => {
     expectNear(after.sourcePin, before.sourcePin);
     expect(Math.abs(after.printSize.width - before.printSize.width)).toBeLessThanOrEqual(1);
     if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-gesture-after.png` });
+  });
+});
+
+test.describe("pickers on nodes", () => {
+  /** Begin Play wired to Set Input Mode (Scene & Layers by default), a second one set to Layers Only, and an unset Spawn Actor. */
+  const PICKERS: SerializedGraph = {
+    nodes: [
+      { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
+      { id: "mode", type: "input.setInputMode", position: { x: 400, y: 0 }, data: {} },
+      { id: "layers", type: "input.setInputMode", position: { x: 400, y: 200 }, data: { "default:mode": "Layers Only" } },
+      { id: "spawn", type: "actor.spawn", position: { x: 400, y: 400 }, data: {} },
+    ],
+    edges: [{ id: "wire", source: "begin", sourceHandle: "execOut", target: "mode", targetHandle: "execIn" }],
+  };
+
+  test("an enum picker shows its whole label and the node grows to fit it, with its wires still on its pins", async ({ page }) => {
+    test.setTimeout(120_000);
+    const editor = await openGraph(page, PICKERS, "mode");
+    const picker = (node: string) => editor.locator(`.react-flow__node[data-id="${node}"] [data-pin-default="enumRef"] [data-slot="select-value"]`);
+    await expect(picker("mode")).toHaveText("Scene & Layers");
+    await expect(picker("layers")).toHaveText("Layers Only");
+    // The label is not cut short: its text fits the room it has.
+    for (const node of ["mode", "layers"]) {
+      const fits = await picker(node).locator("span").first().evaluate((label) => label.scrollWidth <= label.clientWidth);
+      expect(fits, node).toBe(true);
+    }
+    // An unset Class pin reads None, not the base class.
+    await expect(editor.locator('.react-flow__node[data-id="spawn"] [data-pin-default-sized] button')).toHaveText("None");
+    // The wire still ends on the Exec pin of the widened node.
+    const ends = await editor.evaluate((root) => {
+      const path = root.querySelector<SVGPathElement>('.react-flow__edge[data-id="wire"] path.react-flow__edge-path')!;
+      const end = path.getPointAtLength(path.getTotalLength());
+      const matrix = path.getScreenCTM()!;
+      const pin = root.querySelector('[data-id="mode"] [data-handleid="execIn"]')!.getBoundingClientRect();
+      return { x: end.x * matrix.a + end.y * matrix.c + matrix.e, y: end.x * matrix.b + end.y * matrix.d + matrix.f, pinX: pin.left, pinY: pin.top + pin.height / 2 };
+    });
+    expect(Math.abs(ends.x - ends.pinX)).toBeLessThanOrEqual(1);
+    expect(Math.abs(ends.y - ends.pinY)).toBeLessThanOrEqual(1);
+    if (SHOT_DIR) await editor.screenshot({ path: `${SHOT_DIR}/graph-node-pickers.png` });
   });
 });

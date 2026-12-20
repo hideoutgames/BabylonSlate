@@ -1288,6 +1288,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       clearFocusedNode: () => setFocusedNodeId(null),
       appendLog,
       openSessionSource,
+      reportLocationSources,
     }),
     [
       sessionState,
@@ -1326,6 +1327,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       focusedNodeId,
       appendLog,
       openSessionSource,
+      reportLocationSources,
     ],
   );
 

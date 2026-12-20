@@ -13,7 +13,7 @@ import {
 import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
-import { nodeDiagnosticDetails } from "../lib/diagnostic-details";
+import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { primaryDockPanel } from "../shell/window-catalog";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -572,8 +572,13 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
 
 /** Tapping a row focuses its node; a double-tap or **Open** also brings the graph window forward. */
 export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
-  const { diagnostics } = useBehaviourTreeDocument();
+  const { diagnostics, doc, treeName } = useBehaviourTreeDocument();
   const { focusNode } = useBehaviourTreeEditingActions();
+  // The tree, then the node as the canvas titles it; a node the tree no longer has leaves the tree alone.
+  const locationOf = (row: (typeof diagnostics)[number]) =>
+    diagnosticLocation(treeName, row.nodeId ? sessionReportNodeTitle("BehaviourTree", doc, row.nodeId) : undefined);
+  const detailsOf = (row: (typeof diagnostics)[number]) =>
+    diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof diagnostics)[number] | null>(null);
   const selected = selectedDiagnostic && diagnostics.some((row) => row.code === selectedDiagnostic.code && row.message === selectedDiagnostic.message && row.nodeId === selectedDiagnostic.nodeId) ? selectedDiagnostic : null;
@@ -608,7 +613,8 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
                   selected={selected !== null && row.code === selected.code && row.message === selected.message && row.nodeId === selected.nodeId}
                   onSelect={() => choose(row, false)}
                   onOpen={() => choose(row, true)}
-                  details={nodeDiagnosticDetails(row)}
+                  location={locationOf(row)}
+                  details={detailsOf(row)}
                   testId={`behaviour-tree-diagnostic-${row.code}`}
                 />
               );
@@ -616,7 +622,7 @@ export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
           </WindowedList>
         </ScrollArea>
       )}
-      {selected ? <MessageDetails title="Diagnostic Details" message={nodeDiagnosticDetails(selected)} onClose={() => setSelectedDiagnostic(null)} /> : null}
+      {selected ? <MessageDetails title="Diagnostic Details" message={detailsOf(selected)} onClose={() => setSelectedDiagnostic(null)} /> : null}
     </PanelFrame>
   );
 }

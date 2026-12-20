@@ -3,7 +3,7 @@ import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
-import { nodeDiagnosticDetails } from "../lib/diagnostic-details";
+import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { materialInstanceOverrideDiagnostics } from "../lib/material-instance-rows";
 import { MaterialCustomGlsl, renderMaterialNodeBody } from "./material-custom-glsl";
 import { patchMaterialNodeProperties, type MaterialGraphDocument } from "../lib/material-node-properties";
@@ -22,6 +22,7 @@ import {
   WindowedList,
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
   assetRowIdentity,
+  humanizePropertyLabel,
   selectedPickerIdentity,
   type KeyChord,
   type NestedMenuItem,
@@ -1592,6 +1593,28 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
  * Validation and compile diagnostics. Tapping a row focuses its node; a
  * double-tap or **Open** also brings the graph window forward.
  */
+/**
+ * Where a Material, Material Function or Material Instance diagnostic points: the asset, the node as its header names
+ * it and the pin. A node inside a Material Function call (`call/inner`) is not in this graph, so the asset alone.
+ */
+function materialDiagnosticLocation(
+  row: { nodeId?: string; pinId?: string },
+  assetName: string | undefined,
+  nodes: ReadonlyArray<{ id: string; type: string; properties: Record<string, unknown> }>,
+  context: Parameters<typeof materialNodeTitle>[1] = {},
+): string | undefined {
+  const node = row.nodeId ? nodes.find((entry) => entry.id === row.nodeId) : undefined;
+  if (!node) return diagnosticLocation(assetName);
+  const definition = materialNodeDefinition(node.type);
+  const pin = row.pinId
+    ? [...(definition?.inputs ?? []), ...(definition?.outputs ?? [])].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
+    : undefined;
+  // A node whose properties its definition cannot shape (an invalid Swizzle) titles itself by its type: name it by its
+  // catalog title instead, never its type id.
+  const title = materialNodeTitle(node, { ...context, graphNodes: nodes });
+  return diagnosticLocation(assetName, title === node.type ? definition?.title ?? humanizePropertyLabel(node.type.replace(/^.*\./, "")) : title, pin);
+}
+
 export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   const { documentId } = useDocumentWorkspace();
   const editing = useMaterialEditing();
@@ -1624,6 +1647,15 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
   }, [doc?.content, editing.functions, editing.instance, isFunction, isInstance, textureExists, globalParameters]);
 
   const rows = [...diagnostics, ...editing.compileDiagnostics];
+  const graphNodes = useMemo(() => {
+    if (isInstance) return [];
+    const payload = (doc?.content ?? {}) as Record<string, unknown>;
+    return (isFunction ? normalizeMaterialFunctionDocument(payload) : normalizeMaterialDocument(payload)).nodes;
+  }, [doc?.content, isFunction, isInstance]);
+  const locationOf = (row: (typeof rows)[number]) =>
+    materialDiagnosticLocation(row, doc?.ref.label, graphNodes, { functions: editing.functions, globalParameters });
+  const detailsOf = (row: (typeof rows)[number]) =>
+    diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const [selectedDiagnostic, setSelectedDiagnostic] = useState<(typeof rows)[number] | null>(null);
   const selected = selectedDiagnostic && rows.some((row) => row.code === selectedDiagnostic.code && row.message === selectedDiagnostic.message && row.nodeId === selectedDiagnostic.nodeId) ? selectedDiagnostic : null;
   const choose = (row: (typeof rows)[number], open: boolean) => {
@@ -1655,7 +1687,8 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
                   selected={selected !== null && row.code === selected.code && row.message === selected.message && row.nodeId === selected.nodeId}
                   onSelect={() => choose(row, false)}
                   onOpen={() => choose(row, true)}
-                  details={nodeDiagnosticDetails(row)}
+                  location={locationOf(row)}
+                  details={detailsOf(row)}
                   testId={`material-diagnostic-${row.code}`}
                 />
               );
@@ -1663,7 +1696,7 @@ export function MaterialCompilerResultsPanel(props: IDockviewPanelProps) {
           </WindowedList>
         </ScrollArea>
       )}
-      {selected ? <MessageDetails title="Diagnostic Details" message={nodeDiagnosticDetails(selected)} onClose={() => setSelectedDiagnostic(null)} /> : null}
+      {selected ? <MessageDetails title="Diagnostic Details" message={detailsOf(selected)} onClose={() => setSelectedDiagnostic(null)} /> : null}
     </PanelFrame>
   );
 }

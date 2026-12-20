@@ -50,7 +50,7 @@ export const componentNodes: NodeDefinition[] = [
     pure: true,
     pins: (properties) => [
       selfActorPin("actor"),
-      { ...pin("classId", "classId", "in", classRef("ActorComponent")), whenEmpty: "finds nothing" },
+      { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "finds nothing" },
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => ({
@@ -93,7 +93,7 @@ export const componentNodes: NodeDefinition[] = [
     pure: true,
     pins: () => [
       selfActorPin("actor"),
-      { ...pin("classId", "classId", "in", classRef("ActorComponent")), whenEmpty: "reads false" },
+      { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "reads false" },
       pin("out", "out", "out", BOOL),
     ],
     codegen: (ctx) => ({
@@ -108,7 +108,7 @@ export const componentNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       selfActorPin("actor"),
-      { ...pin("classId", "classId", "in", classRef("ActorComponent")), requiredToRun: "add a component" },
+      { ...pin("classId", "Class", "in", classRef("ActorComponent")), requiredToRun: "add a component" },
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],

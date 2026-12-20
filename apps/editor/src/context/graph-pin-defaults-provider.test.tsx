@@ -127,6 +127,17 @@ describe("project-backed inline pin defaults", () => {
     expect(input.onChange).toHaveBeenCalledWith("Hero");
   });
 
+  it("shows an unset Class pin as a muted None, not its base class, and still filters the picker by it", () => {
+    const input = request({ kind: "classRef", classId: "Actor" }, "");
+    render(<GraphPinDefaultEditor request={input} catalogs={catalogs} />);
+    const button = screen.getByRole("button", { name: "Value" });
+    expect(button.textContent).toBe("None");
+    expect(within(button).getByText("None").className).toContain("text-muted-foreground");
+    fireEvent.click(button);
+    expect(screen.queryByTestId("search-item-Service")).toBeNull();
+    expect(screen.getByTestId("search-item-Hero")).toBeTruthy();
+  });
+
   it("filters asset choices by pin type and stores the guid rather than its display name", () => {
     const input = request({ kind: "assetRef", assetType: "Texture" }, "");
     render(<GraphPinDefaultEditor request={input} catalogs={catalogs} />);

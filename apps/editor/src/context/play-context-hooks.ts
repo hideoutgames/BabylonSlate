@@ -11,6 +11,7 @@ import type { GameSessionOwner, GameSessionState } from "../services/game-sessio
 import type { PlaySessionResult } from "../services/play-session";
 import type { SimulationViewport } from "../services/simulation-viewport";
 import type { OpenDocument } from "../services/document-service";
+import type { SessionReportLocationSources } from "../lib/session-report-locations";
 import type {
   ActiveDocumentState,
   CompileState,
@@ -77,6 +78,8 @@ export interface PlayContextValue {
   openSessionSource: (
     entry: Parameters<typeof navigateToSessionReportEntry>[0],
   ) => Promise<SessionReportNavigationResult>;
+  /** Asset names and document content for naming a report's or a diagnostic's location: open tabs first, closed assets read on demand. */
+  reportLocationSources: SessionReportLocationSources;
 }
 
 /**

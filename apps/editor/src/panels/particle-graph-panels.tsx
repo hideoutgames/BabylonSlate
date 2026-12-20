@@ -18,6 +18,7 @@ import {
   type DocumentationHost,
   type NestedMenuItem,
   type PropertyRow,
+  humanizePropertyLabel,
 } from "@haptic/editor-kit";
 import { GraphEditor, type GraphDiagnostic } from "@haptic/graph-ui";
 import { particleLibraryEmitterKey, type ParticleLibrary } from "@haptic/assets";
@@ -102,6 +103,7 @@ import {
 } from "../lib/play-particles";
 import { MessageDetails } from "../components/message-details";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
+import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { useRevealResultWindow } from "../lib/use-reveal-result-window";
 import { primaryDockPanel } from "../shell/window-catalog";
 import { ParticlePreviewCanvas } from "../components/particle-preview-canvas";
@@ -1180,23 +1182,19 @@ export function ParticleGraphPreview({
   );
 }
 
-function diagnosticDetails(
-  row: ParticleGraphDiagnostic,
-  document: ParticleGraphDocument,
-): string {
-  const node = row.nodeId
-    ? document.nodes.find((entry) => entry.id === row.nodeId)
-    : undefined;
-  const definition = node ? particleNodeDefinitionFor(node) : undefined;
+/** Where a Particle Graph diagnostic points: the graph, the node as its header names it and the pin. */
+function particleDiagnosticLocation(row: ParticleGraphDiagnostic, document: ParticleGraphDocument): string | undefined {
+  const node = row.nodeId ? document.nodes.find((entry) => entry.id === row.nodeId) : undefined;
+  if (!node) return diagnosticLocation(document.name);
+  const definition = particleNodeDefinitionFor(node);
   const pin = row.pinId
-    ? [...(definition?.inputs ?? []), ...(definition?.outputs ?? [])].find(
-        (entry) => entry.id === row.pinId,
-      )
+    ? [...(definition?.inputs ?? []), ...(definition?.outputs ?? [])].find((entry) => entry.id === row.pinId)?.name ?? humanizePropertyLabel(row.pinId)
     : undefined;
-  const lines = [`${row.severity}: ${row.code}`, row.message];
-  if (node) lines.push(`Node: ${definition?.title ?? node.type} (${node.id})`);
-  if (row.pinId) lines.push(`Pin: ${pin?.name ?? row.pinId}`);
-  return lines.join("\n");
+  return diagnosticLocation(document.name, definition?.title ?? humanizePropertyLabel(node.type), pin);
+}
+
+function diagnosticDetails(row: ParticleGraphDiagnostic, document: ParticleGraphDocument): string {
+  return diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: particleDiagnosticLocation(row, document) });
 }
 
 function sameDiagnostic(a: ParticleGraphDiagnostic, b: ParticleGraphDiagnostic): boolean {
@@ -1251,6 +1249,7 @@ function ParticleGraphCompilerResults({
                   selected={selected !== null && sameDiagnostic(row, selected)}
                   onSelect={() => choose(row, false)}
                   onOpen={() => choose(row, true)}
+                  location={particleDiagnosticLocation(row, document)}
                   details={diagnosticDetails(row, document)}
                   testId={`particle-graph-diagnostic-${row.code}`}
                 />

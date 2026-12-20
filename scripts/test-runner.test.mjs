@@ -109,9 +109,9 @@ test("scoped lint and typecheck preserve the selected files and workspace", asyn
   const all = await runTests("lint", [], options);
   assert.deepEqual(JSON.parse(all.output), ["exec", "eslint", ...cache, "."]);
   const types = await runTests("typecheck", ["--filter", "editor", "--noEmit"], options);
-  assert.deepEqual(JSON.parse(types.output), ["--workspace-concurrency=1", "--no-sort", "--filter", "editor", "-r", "typecheck", "--noEmit"]);
+  assert.deepEqual(JSON.parse(types.output), ["--workspace-concurrency=1", "--no-sort", "--filter", "editor", "--fail-if-no-match", "-r", "typecheck", "--noEmit"]);
   const equals = await runTests("typecheck", ["--filter=docs-site"], options);
-  assert.deepEqual(JSON.parse(equals.output), ["--workspace-concurrency=1", "--no-sort", "--filter=docs-site", "-r", "typecheck"]);
+  assert.deepEqual(JSON.parse(equals.output), ["--workspace-concurrency=1", "--no-sort", "--filter=docs-site", "--fail-if-no-match", "-r", "typecheck"]);
   await assert.rejects(runTests("typecheck", ["--filter"], options), /requires a workspace selector/);
 });
 

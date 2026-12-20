@@ -125,7 +125,7 @@ function SwitcherDefaults({ index, entry, className, loaded, members, schemas, e
     ? setDefaults({ ...defaults, [member.propertyKey]: value })
     : onChange(withEntry({ variables: { ...stored, [member.id]: value } }));
   const misfit = (member: GraphClassMember) => !member.propertyKey && Object.hasOwn(stored, member.id) && !valueFitsVariable(member, stored[member.id])
-    ? valueTypeMismatchMessage(`Actor ${index + 1}`, member, stored[member.id]) : undefined;
+    ? valueTypeMismatchMessage(`Actor ${index + 1}`, member, stored[member.id], schemas) : undefined;
   const [pick, setPick] = useState<{ kind: "asset" | "class"; constraint: string; change: (value: string | null) => void } | null>(null);
   const scalarRows = (member: GraphClassMember, value: unknown, change: (value: unknown) => void, suffix = ""): PropertyRow[] => {
     // A pick writes through the row that asked, so a Structure field keeps the rest of the value.

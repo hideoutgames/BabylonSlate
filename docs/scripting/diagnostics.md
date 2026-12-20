@@ -1,6 +1,6 @@
 # Diagnostics
 
-**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph or a Behaviour Tree. Each row shows its message first, then its code and where it is, such as **Hero › Set Actor Location**; choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**; a warning never does. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
+**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph, a Behaviour Tree or an extension's graph such as a Dialogue. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**; a warning never does. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
 
 ## Wires and pins
 
@@ -26,6 +26,7 @@
 | Code | What it means and what to do |
 | --- | --- |
 | `node.outdated_pins` | The node changed since the graph was saved and lacks a new input. Right-click it and choose **Refresh Node**. |
+| `compile.codegen_failed` | A graph could not be turned into code when Play started. Fix or remove the node the message names, then Play again. |
 | `node.unknown_type` | The node is of a type Haptic does not have, so it does nothing. Delete the node, or replace it with an existing node. |
 | `node.missing_extension` | The node comes from an extension that is turned off, Editor Only or gone. Turn the extension on, or delete the node. |
 | `flow.break_outside_loop` | **Break** is outside every loop body. Move it into a loop's **Loop Body**, or delete it. |
@@ -57,7 +58,8 @@
 
 | Code | What it means and what to do |
 | --- | --- |
-| `member.missing_variable` | The node's variable no longer exists. Choose another variable, or delete the node. |
+| `member.missing_variable` | The node's variable no longer exists, or a stored value was set for a variable its Class no longer has (the game ignores that value). Choose another variable or delete the node; remove a stored value with **Remove Value** in the **Inspector**. |
+| `member.value_type_mismatch` | A stored value no longer fits its variable, whose type changed, so the game uses the variable's default. Set the value again. |
 | `member.missing_function` | The node's function no longer exists. Choose another function, or delete the node. |
 | `member.missing_event` | The node's custom event no longer exists. Choose another one, or delete the node. |
 | `member.missing_dispatcher` | The node's Event Dispatcher no longer exists. Choose another one, or delete the node. |
@@ -282,6 +284,21 @@
 | `anim.notAdditive` | An Animation that is not additive feeds **Apply Additive**'s **Additive** input. Use an additive Animation. |
 | `anim.missingBone` | A node names no bone, so it changes nothing. Choose a bone. |
 
+## Extension graphs
+
+Graphs that an extension's graph type defines, such as a Dialogue.
+
+| Code | What it means and what to do |
+| --- | --- |
+| `graph.unknown_node` | A node is not part of this graph type, usually because the extension that declares it is turned off. Delete the node, or turn the extension on. |
+| `graph.duplicate_entry` | The graph has more than one of an entry node it allows once. Delete all but one. |
+| `graph.no_entry` | The graph has no entry node, so it cannot run. Add one. |
+| `graph.dangling_edge` | A wire names a node or pin that does not exist. Delete the wire. |
+| `graph.type_mismatch` | A wire joins pins whose types do not match. Delete the wire. |
+| `graph.data_cycle` | A node reads its own output through other pure nodes. Remove a wire to break the loop. |
+| `graph.required_field` | A required field is empty. Enter a value. |
+| `graph.unreachable` | No entry node leads to a node, so it never runs. Wire it into an entry node's chain, or delete it. |
+
 ## Materials
 
 | Code | What it means and what to do |
@@ -322,6 +339,7 @@
 | `materialInstance.missingParent` | A Material Instance does not lead to a Material: a **Parent** is missing. Choose another **Parent**. |
 | `materialInstance.cycle` | Material Instance parents form a loop. Choose another parent. |
 | `materialInstance.tooDeep` | A Material Instance has too many parents above it. Choose a parent nearer a Material. |
+| `materialInstance.unusedOverride` | A Material Instance overrides a parameter its parent Material does not have, or has as another type, so the override is not used. Remove the override, or set it again. |
 | `material.compile.unsupportedNode` | This version of the engine cannot build a node. Delete or replace it. |
 | `material.compile.blockFailed` | A node failed to build. Check its values, or replace it. |
 | `material.compile.connectionFailed` | A node could not take a wired value. Delete the wire, or convert the value. |

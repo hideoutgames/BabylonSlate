@@ -1,7 +1,7 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import { useDataCatalog } from "../lib/use-data-catalog";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
 import {
   EVENT_GRAPH_PANEL_ID,
@@ -18,6 +18,7 @@ import {
   WINDOWED_LIST_TOUCH_ROW_HEIGHT,
 } from "@haptic/editor-kit";
 import {
+  documentKindForAssetType,
   documentKindLabel,
   isAssetDocumentKind,
   normalizeTimelineClipAsset,
@@ -58,10 +59,79 @@ import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
 import { MessageDetails } from "../components/message-details";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
+import { diagnosticRowDetails } from "../lib/diagnostic-details";
+import { diagnosticLocationLabel, type SessionReportLocationSources } from "../lib/session-report-locations";
 
-/** Diagnostic Details for a row, also its **Copy Details** text. */
-function compilerResultDetails(d: Diagnostic): string {
-  return `${d.severity}: ${d.code}\n${d.message}\n${d.graphId}${d.nodeId ? `\nNode: ${d.nodeId}` : ""}${d.pinId ? `\nPin: ${d.pinId}` : ""}`;
+/** Diagnostic Details for a row, also its **Copy Details** text: where it is, in the row's display form. */
+function compilerResultDetails(d: Diagnostic, location: string | undefined): string {
+  return diagnosticRowDetails({ severity: d.severity, code: d.code, message: d.message, location });
+}
+
+/** The graph a document's node ids live in: a Scene's or Scene Layer's script, otherwise the document itself. */
+function locationContent(kind: string, content: unknown): unknown {
+  return kind === "scene" || kind === "scene-layer" ? serializedGraphFromDocument(kind, content) : content;
+}
+
+/** The asset a row names: its `assetGuid` (a path or guid), else the path in its graph id. */
+function diagnosticAssetRef(d: Diagnostic): string | undefined {
+  return d.assetGuid || parseDocumentId(d.graphId)?.path || undefined;
+}
+
+type LocationDocument = { id: string; ref: { kind: string; path?: string; label: string }; content: unknown };
+
+/**
+ * Each row's location (`Hero › Set Actor Location › Class`): from the open document that holds it, else from the
+ * asset read once through `sources`. Until a closed asset is read, its row names the asset alone.
+ */
+function useDiagnosticLocations(
+  diagnostics: readonly Diagnostic[],
+  openDocuments: readonly LocationDocument[],
+  assetName: (ref: string) => string | undefined,
+  sources: SessionReportLocationSources | undefined,
+): (d: Diagnostic) => string | undefined {
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, { name: string; type: string; content: unknown }>>(new Map());
+  const ownerOf = useCallback((d: Diagnostic) => {
+    const ref = diagnosticAssetRef(d);
+    return openDocuments.find((entry) => entry.id === d.graphId) ??
+      (ref ? openDocuments.find((entry) => entry.ref.path === ref || entry.id === ref) : undefined);
+  }, [openDocuments]);
+  useEffect(() => {
+    if (!sources) return;
+    const refs = [...new Set(diagnostics.flatMap((d) => {
+      const ref = diagnosticAssetRef(d);
+      return d.nodeId && ref && !ownerOf(d) && !loaded.has(ref) ? [ref] : [];
+    }))];
+    if (refs.length === 0) return;
+    let current = true;
+    void Promise.all(refs.map(async (ref) => {
+      const asset = sources.findAsset(ref);
+      if (!asset) return null;
+      const content = await Promise.resolve(sources.openContent(asset) ?? sources.readContent(asset)).catch(() => null);
+      return [ref, { name: asset.name, type: asset.type, content }] as const;
+    })).then((entries) => {
+      if (!current) return;
+      setLoaded((previous) => {
+        const next = new Map(previous);
+        for (const entry of entries) if (entry) next.set(entry[0], entry[1]);
+        return next;
+      });
+    });
+    return () => { current = false; };
+  }, [diagnostics, loaded, ownerOf, sources]);
+  return useCallback((d: Diagnostic) => {
+    const owner = ownerOf(d);
+    if (owner) {
+      const kind = owner.ref.kind;
+      return diagnosticLocationLabel(owner.ref.label, locationContent(kind, owner.content), kind === "behaviour-tree" ? "BehaviourTree" : kind, d);
+    }
+    const ref = diagnosticAssetRef(d);
+    const asset = ref ? loaded.get(ref) : undefined;
+    if (asset) {
+      const kind = documentKindForAssetType(asset.type) ?? "";
+      return diagnosticLocationLabel(asset.name, locationContent(kind, asset.content), asset.type, d);
+    }
+    return diagnosticLocationLabel(ref ? assetName(ref) : undefined, null, "", d);
+  }, [assetName, loaded, ownerOf]);
 }
 
 /**
@@ -122,7 +192,7 @@ const NO_ACTORS: readonly string[] = [];
  */
 export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const { diagnostics, setDiagnostics, focusDiagnostic, setFocusDiagnostic } = useValidation();
-  const { clearFocusedNode, openSessionSource } = usePlay();
+  const { clearFocusedNode, openSessionSource, reportLocationSources } = usePlay();
   const { setSceneMode, toggleDockWindow } = useDocumentActions();
   const activeDocumentId = useActiveDocumentId();
   const { sceneMode } = useActiveDocumentState();
@@ -144,10 +214,12 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const modelDocuments = useOpenDocumentsOfKinds(MODEL_DOCUMENT_KINDS);
   const sceneDocuments = useOpenDocumentsOfKinds(SCENE_DOCUMENT_KINDS);
   // Class graphs for the Timeline track checks: a track whose Class variable or component is gone.
-  const { graphs: classGraphs, parentOf: classParentOf } = useTimelinePropertyContext();
+  const { graphs: classGraphs, parentOf: classParentOf, classLabel } = useTimelinePropertyContext();
   // With the project's Enums, a stored value naming a deleted member is reported too.
   const { schemas: typeSchemas } = useDataCatalog();
   const timelineProperties = useMemo(() => ({ graphs: classGraphs, parentOf: classParentOf, schemas: typeSchemas }), [classGraphs, classParentOf, typeSchemas]);
+  // Stored Class variable values name a Class by its asset's name.
+  const valueContext = useMemo(() => ({ ...timelineProperties, classLabel }), [timelineProperties, classLabel]);
 
   useEffect(() => {
     if (!documentId || documentId !== activeDocumentId) return;
@@ -167,13 +239,13 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
       ...timelineClipDiagnostics(scene?.timelineClips, options),
       ...(scene ? timelineTrackDiagnostics(scene, timelineProperties, options) : []),
       // A placed actor's or component's Class variable value whose variable is gone or no longer takes it.
-      ...classVariableValueDiagnostics(actors, timelineProperties, options),
+      ...classVariableValueDiagnostics(actors, valueContext, options),
       ...timelineClipBindingDiagnostics(
         projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments), scenePath!, options,
         (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
       ),
     ], { replaces });
-  }, [activeDocumentId, assetRegistry, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneDocuments, sceneKind, scenePath, setDiagnostics, timelineProperties]);
+  }, [activeDocumentId, assetRegistry, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneDocuments, sceneKind, scenePath, setDiagnostics, timelineProperties, valueContext]);
 
   // A 2D or 3D Timeline Clip asset: its Timeline Asset and its proxies' names, Classes and placement.
   const clipKind = doc?.ref.kind === "timeline-clip-2d" || doc?.ref.kind === "timeline-clip-3d" ? doc.ref.kind : undefined;
@@ -199,6 +271,11 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   }, [activeDocumentId, assetRegistry, clipKind, documentId, registryEpoch, sceneContent, scenePath, setDiagnostics, timelineProperties]);
 
   const rows = useMemo(() => flattenCompilerRows(diagnostics), [diagnostics]);
+  const registryName = useCallback((ref: string) => {
+    void registryEpoch;
+    return (assetRegistry?.getByPath?.(ref) ?? assetRegistry?.getByGuid?.(ref))?.header.name;
+  }, [assetRegistry, registryEpoch]);
+  const locationOf = useDiagnosticLocations(diagnostics, openDocuments, registryName, reportLocationSources);
   // Stable per row list, so the windowed list can reuse its row offsets.
   const rowHeight = useCallback(
     (index: number) =>
@@ -357,10 +434,10 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
                   severity={d.severity}
                   message={d.message}
                   code={d.code}
-                  location={d.nodeId ? `${d.nodeId}${d.pinId ? `.${d.pinId}` : ""}` : undefined}
+                  location={d.nodeId ? locationOf(d) : undefined}
                   selected={d === selected}
                   testId="compiler-result-row"
-                  details={compilerResultDetails(d)}
+                  details={compilerResultDetails(d, locationOf(d))}
                   onSelect={() => choose(d, false)}
                   onOpen={() => choose(d, true)}
                 />
@@ -369,7 +446,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
           </WindowedList>
         </ScrollArea>
       )}
-      {selected ? <MessageDetails title="Diagnostic Details" message={compilerResultDetails(selected)} onClose={endFocus} /> : null}
+      {selected ? <MessageDetails title="Diagnostic Details" message={compilerResultDetails(selected, locationOf(selected))} onClose={endFocus} /> : null}
     </PanelFrame>
   );
 }

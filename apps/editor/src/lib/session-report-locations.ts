@@ -2,10 +2,11 @@ import {
   parseBehaviourTreeDocument,
   titleForBtClassId,
 } from "@haptic/behaviour-tree";
-import type { SerializedGraph } from "@haptic/core";
+import { humanizePropertyLabel, type SerializedGraph } from "@haptic/core";
 import { displayNodeTitle } from "@haptic/graph-ui";
 import type { SessionReportEntry } from "@haptic/runtime";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
+import { diagnosticLocation } from "./diagnostic-details";
 
 /**
  * The asset a session-report entry names. Runtime Class scripts report the
@@ -67,18 +68,14 @@ export function sessionReportAssetLabel(
   return labels.assets.get(assetRef) ?? assetRef;
 }
 
-/** `Enemy AI › Move To Target`, or the raw ids where a name is unknown. */
+/** `Enemy AI › Move To Target`; a node whose title is unknown (its document is gone or unreadable) leaves the asset alone. */
 export function sessionReportLocationLabel(
   labels: SessionReportLabels,
   entry: Pick<SessionReportEntry, "assetGuid" | "btNodeId" | "nodeId">,
 ): string {
-  const asset = sessionReportAssetLabel(labels, entry.assetGuid);
   const nodeId = sessionReportNodeId(entry);
-  if (!nodeId) return asset;
-  const node =
-    labels.nodes.get(sessionReportNodeKey(entry.assetGuid ?? "", nodeId)) ??
-    nodeId;
-  return `${asset} › ${node}`;
+  const node = nodeId ? labels.nodes.get(sessionReportNodeKey(entry.assetGuid ?? "", nodeId)) : undefined;
+  return diagnosticLocation(sessionReportAssetLabel(labels, entry.assetGuid), node)!;
 }
 
 export interface SessionReportGroup {
@@ -135,6 +132,14 @@ function graphSlices(content: Record<string, unknown>): GraphSlice[] {
   push(content);
   for (const fn of Object.values(record(content.functionGraphs) ?? {})) push(fn);
   push(content.animationObject);
+  // An Animation Graph's state graphs.
+  const machine = record(content.stateMachine);
+  if (machine && Array.isArray(machine.states)) {
+    for (const state of machine.states) push(record(state)?.stateGraph);
+  }
+  if (machine && Array.isArray(machine.transitions)) {
+    for (const transition of machine.transitions) push(record(transition)?.ruleGraph);
+  }
   if (Array.isArray(content.transitions)) {
     for (const transition of content.transitions) push(record(transition)?.ruleGraph);
   }
@@ -169,10 +174,12 @@ function hydratedNodes(
   return nodes;
 }
 
-function graphNodeTitle(
+/** A graph node as its canvas names it: its title, and a pin's display name when `pinId` names one of its pins. */
+function graphNodeLocation(
   content: Record<string, unknown>,
   nodeId: string,
-): string | null {
+  pinId?: string,
+): { title: string; pin?: string } | null {
   for (const slice of graphSlices(content)) {
     const node = slice.nodes.find((candidate) => candidate?.id === nodeId);
     if (!node) continue;
@@ -185,13 +192,29 @@ function graphNodeTitle(
     }
     const nodeType = typeof data.__nodeType === "string" ? data.__nodeType : type;
     if (!nodeType) return null;
-    return displayNodeTitle(
+    const title = displayNodeTitle(
       nodeType,
       typeof data.title === "string" ? data.title : undefined,
       typeof data.eventQualifier === "string" ? data.eventQualifier : undefined,
     );
+    const pins = Array.isArray(data.__pins) ? (data.__pins as unknown[]).map(record) : [];
+    const pinName = pinId ? pins.find((entry) => entry?.id === pinId)?.name : undefined;
+    return typeof pinName === "string" && pinName ? { title, pin: humanizePropertyLabel(pinName) } : { title };
+  }
+  // An Animation Graph names a state or a variable by its id.
+  const machine = record(content.stateMachine);
+  for (const entry of [...(Array.isArray(machine?.states) ? machine.states : []), ...(Array.isArray(content.variables) ? content.variables : [])]) {
+    const named = record(entry);
+    if (named?.id === nodeId && typeof named.name === "string" && named.name) return { title: named.name };
   }
   return null;
+}
+
+function graphNodeTitle(
+  content: Record<string, unknown>,
+  nodeId: string,
+): string | null {
+  return graphNodeLocation(content, nodeId)?.title ?? null;
 }
 
 function behaviourTreeNodeTitle(content: unknown, nodeId: string): string | null {
@@ -277,4 +300,24 @@ export async function resolveSessionReportLabels(
     if (title) nodes.set(key, title);
   }
   return { assets, nodes };
+}
+
+/**
+ * Where a diagnostic points, as Compiler Results shows and copies it: `Hero › Set Actor Location`, then
+ * ` › Class` when it names a pin. `content` is the asset's document (a Scene's or Scene Layer's script graph for those);
+ * a node the document no longer has, or content not known yet, leaves only the asset's name.
+ */
+export function diagnosticLocationLabel(
+  documentName: string | undefined,
+  content: unknown,
+  assetType: string,
+  d: { nodeId?: string; pinId?: string },
+): string | undefined {
+  const row = record(content);
+  const node: { title: string; pin?: string } | null = d.nodeId && row
+    ? assetType === "BehaviourTree"
+      ? (() => { const title = behaviourTreeNodeTitle(row, d.nodeId!); return title ? { title } : null; })()
+      : graphNodeLocation(row, d.nodeId, d.pinId)
+    : null;
+  return diagnosticLocation(documentName, node?.title, node?.pin);
 }

@@ -204,7 +204,7 @@ describe("actor nodes", () => {
     });
     expect(pins.filter((entry) => entry.direction === "in").map((entry) => [entry.id, entry.name, entry.type, entry.defaultValue])).toEqual([
       ["execIn", "exec", EXEC, undefined],
-      ["classId", "classId", { kind: "classRef", classId: "Actor" }, undefined],
+      ["classId", "Class", { kind: "classRef", classId: "Actor" }, undefined],
       ["transform", "Transform", TRANSFORM, undefined],
       ["var-label", "Label", { kind: "string" }, "none"],
       // A member id that is a fixed pin id gets its own.

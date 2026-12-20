@@ -55,6 +55,8 @@ describe("SceneLayerSwitcherFields", () => {
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveProperty("value", "Inherited Title");
     expect(screen.getByText(/Title value 5 is not a String any more/)).toBeTruthy();
     expect(screen.getByText("Unknown Variable")).toBeTruthy();
+    // The row shows the value Remove Value discards.
+    expect(screen.getByTestId("class-variable-dangling-value-gone").textContent).toBe("3");
     fireEvent.click(screen.getByTestId("class-variable-remove-gone"));
     await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: { name: "Inv" }, variables: { title: 5 } }]));
   });

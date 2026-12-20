@@ -75,6 +75,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { spawnsOrCreates } from "../services/spawn-variables";
 import { useCustomEventRename } from "./use-custom-event-rename";
 import { useClassGraphs } from "../lib/use-class-graphs";
+import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
 import { documentComponentClassId } from "../lib/linked-scale";
 import { delegateSignatureEntries } from "../lib/delegate-signatures";
@@ -173,6 +174,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
   } = catalogs;
   // Open Class and Script Interface tabs' unsaved content feeds pin hydration.
   const classGraphs = useClassGraphs();
+  const { classLabel } = useTimelinePropertyContext();
   const interfaceDocuments = useOpenDocumentsOfKinds(INTERFACE_KINDS);
   const graphHost = logicGraphHostClass(doc?.ref.kind, docPath, indexed, classIdForGraphPath);
   const graphClassId = graphHost.classId;
@@ -579,7 +581,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
           const rows = classVariableValueRows({
             idPrefix: "class-defaults",
             ownerLabel: classDoc.label,
-            className: parentClass ?? "The parent Class",
+            className: parentClass ? classLabel(parentClass) ?? parentClass : "The parent Class",
+            schemas: typeSchemas,
             variables: inherited,
             stored: classGraph.classDefaults,
             showAll: true,
