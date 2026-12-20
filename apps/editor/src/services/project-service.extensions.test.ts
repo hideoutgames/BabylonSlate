@@ -223,7 +223,7 @@ describe("Editor Extensions in a project", () => {
 
     await enable(service, entry);
     expect(defaultNodeRegistry().get("extension.pinger.ping")).toBeUndefined();
-    expect(service.extensions.getSnapshot().diagnostics).toContain("Pinger: its graph nodes appear only while Editor Only is off.");
+    expect(service.extensions.getSnapshot().diagnostics).toContain("\"Pinger\" is Editor Only, so its graph nodes do not appear. Turn off its Editor Only to use them.");
 
     await service.extensions.save("pinger", { ...service.extensions.getSnapshot().entries.find((value) => value.extensionGuid === "pinger")!.settings, editorOnly: false },
       { write: [{ path: "game.ts", source: "export const ping = () => true;" }], remove: [] });
@@ -362,14 +362,14 @@ describe("Extension classes and enums", () => {
     await service.remountRegistry();
     await service.extensions.refresh();
     const diagnostics = service.extensions.getSnapshot().diagnostics;
-    expect(diagnostics).toContain("Talk: its class Actor uses an engine class name. Choose another id.");
-    expect(diagnostics).toContain("Talk: its class Talker has the same class id as assets/Talker.class.hasset. Rename one of them.");
+    expect(diagnostics).toContain("\"Talk\" declares class \"Actor\" with an engine class name, so it is not generated. Choose another id for it.");
+    expect(diagnostics).toContain("\"Talk\" declares class \"Talker\", which assets/Talker.class.hasset also uses. Rename one of them.");
     // A class using an engine name is never generated.
     expect(service.registry?.getByGuid(extensionGeneratedGuid("talk", "class", "Actor"))).toBeUndefined();
 
     const settings = service.extensions.getSnapshot().entries.find((value) => value.extensionGuid === "talk")!.settings;
     await service.extensions.save("talk", { ...settings, editorOnly: true }, { write: [], remove: [] });
-    expect(service.extensions.getSnapshot().diagnostics).toContain("Talk: its classes and enums appear only while Editor Only is off.");
+    expect(service.extensions.getSnapshot().diagnostics).toContain("\"Talk\" is Editor Only, so its classes and enums do not appear. Turn off its Editor Only to use them.");
     expect(service.registry?.getRoot("extension-generated:talk")).toBeUndefined();
     await service.closeProject();
   });

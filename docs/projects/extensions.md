@@ -581,9 +581,9 @@ Limits:
 
 | Message | Means |
 | --- | --- |
-| *Name*: its classes and enums appear only while Editor Only is off. | Turn off **Editor Only**. |
-| *Name*: its class *id* uses an engine class name. Choose another id. | The Class is not added. |
-| *Name*: its class *id* has the same class id as *path or extension*. Rename one of them. | A project Class, or another extension's Class, already uses the ID. |
+| "*Name*" is Editor Only, so its classes and enums do not appear. Turn off its Editor Only to use them. | Turn off **Editor Only**. |
+| "*Name*" declares class "*id*" with an engine class name, so it is not generated. Choose another id for it. | The Class is not added. |
+| "*Name*" declares class "*id*", which *path or extension* also uses. Rename one of them. | A project Class, or another extension's Class, already uses the ID. |
 
 ## Objects in game code
 
