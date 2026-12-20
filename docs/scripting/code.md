@@ -716,7 +716,7 @@ Every public method of a Code class is overridable by default. In the child Clas
 - It starts with [Call Parent Function](class/call-parent-function.md) wired in, which runs the Code method, as `super.<method>(…)` does in a Code class that extends it. A graph child of that Class can override the override again, and its **Call Parent** runs the one above, down to the Code method.
 - The override runs wherever the method is called on an object of the Class: a graph's **Call**, the Code class's own `this.<method>(…)` (also inside its other methods and events) and other Code calling it on the object.
 - An `async` method can be overridden by a function that waits, and Code that awaits the method waits for it. If the override of a method that is not `async` waits, Code calling it gets a `Promise`: make the method `async` and await it.
-- Renaming a method in the code, or changing its parameters or result, changes the override too, as it does the method's **Call** nodes. If the method is gone or made private, **Compiler Results** reports the override: make it a plain function or delete it.
+- Graphs know a method by its name in the code, as its **Call** nodes do. Changing its parameter types or its result changes the override too. Renaming the method, removing it or making it private leaves the override without a method to override, and **Compiler Results** reports it: make it a plain function or delete it. Renaming a parameter replaces its input, so wires to the old one are dropped.
 
 What cannot be overridden, and so is not in the menu:
 
