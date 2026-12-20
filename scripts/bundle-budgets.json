@@ -1,5 +1,5 @@
 {
-  "$comment": "Gzip size budgets for the Pages build (production editor and player), checked by `node scripts/bundle-report.mjs --budgets scripts/bundle-budgets.json apps/player/dist apps/editor/dist` in preview.yml. Each limit is the measured size plus about 10%. When a change grows a bundle on purpose, build as preview.yml does (`pnpm build:pages`), rerun the report with --json, and set the limit to the new size plus about 10% in the same change. The largest editor chunk is the renderer and Play code every editor route loads together; the bundler may emit it as one chunk or two that always load together (about 1.31 MB in all either way), so its limit covers the merged chunk.",
+  "$comment": "Gzip size budgets for the Pages build (production editor and player), checked by `node scripts/bundle-report.mjs --budgets scripts/bundle-budgets.json apps/player/dist apps/editor/dist` in preview.yml. Each limit is the measured size plus about 10%. When a change grows a bundle on purpose, build as preview.yml does (`pnpm build:pages`), rerun the report with --json, and set the limit to the new size plus about 10% in the same change. The largest editor chunk is the `renderer` group the Editor route loads (Babylon.js and the renderer, about 1.04 MB; apps/editor/vite-code-splitting.ts).",
   "budgets": [
     {
       "name": "Player JavaScript",
