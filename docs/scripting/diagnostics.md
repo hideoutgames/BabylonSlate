@@ -1,6 +1,6 @@
 # Diagnostics
 
-**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph, a Behaviour Tree or an extension's graph such as a Dialogue. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**; a warning never does. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
+**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph, a Behaviour Tree or an extension's graph such as a Dialogue. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**; a warning never does. **Play** and **Export** also check every Scene, Scene Layer, Timeline Clip and stored value the game includes, with the same codes the open document shows; an error there stops Play (the dialog is titled **Content Errors**, or **Compile and Content Errors** when scripts fail to compile too) and fails Export, and a warning is listed with Play's results and the export's warnings. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
 
 ## Wires and pins
 
@@ -109,7 +109,7 @@
 | `object.create_invalid_class` | **Create Object** names a Class that is not a plain Object Class. Choose a Class whose parent is Object. |
 | `saveGame.missing_field` | A Save Game node names a field the default Save Game no longer has. Choose another field, or delete the node. |
 | `assetRegistry.missing_path` | An Asset Registry node names a folder or asset that does not exist. Choose an existing one. |
-| `enum.missing_member` | A stored value names a member its Enum no longer has, so the first member is used. Choose another member. |
+| `enum.missing_member` | A stored value names a member its Enum no longer has, so the game uses the Enum's first member. The message names where the value is: a node, a variable, field or key default, a Class Default, a placed actor's or Actor Switcher entry's value, a Timeline key or event-track value, or a Data entry. Choose another member. |
 | `struct.missing_field` | A stored Structure value holds a field its Structure no longer has, so the game ignores it. Set the value again to clear it. |
 | `struct.value_type_mismatch` | A stored Structure value no longer fits its field, whose type changed, so the game uses the field's default. Set the value again. |
 

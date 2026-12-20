@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { getTile, TERRAIN_E, TERRAIN_W } from "@haptic/assets";
-import { createActor, createDefaultScene, type DocumentRef, type ProjectDocument, type SaveGameDefinition, type SerializedGraph } from "@haptic/core";
+import { createActor, createDefaultScene, createTimelineClip, type DocumentRef, type ProjectDocument, type SaveGameDefinition, type SerializedGraph } from "@haptic/core";
 import { EXEC, pin } from "@haptic/scripting";
 import { defaultNodeRegistry } from "./graph-validation";
+import { runtimeValueContextFromAssets } from "../lib/runtime-document-values";
+import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { DocumentService } from "./document-service";
 import { createPlayContentService } from "./play-content-service";
 import { GraphScriptCompileCache } from "./script-compiler";
@@ -56,6 +58,47 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
   });
   const open = (ref: DocumentRef) => documents.openDocument(project, ref, null, true);
   return { documents, project, playContent, compiled, open };
+}
+
+const TEAM = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
+const HERO_HEADER = { variables: [{ id: "var-side", name: "Side", typeId: "enum", typeClassId: "team" }] };
+const HERO: SerializedGraph = { ...logGraph("hero"), members: [{ id: "var-side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-red" }] };
+const KEY = { Interpolation: "constant", ArriveTangent: 0, LeaveTangent: 0 };
+/** A Scene whose actor, Switcher entry, Timeline key and event-track value name a deleted Team member. */
+const ARENA = {
+  ...createDefaultScene(),
+  actors: [
+    createActor("a0", "Hero 1", { classId: "Hero", variables: { "var-side": "m-gone", "var-old": 1 } }),
+    createActor("s0", "Switcher", { classId: "SceneLayerActorSwitcher", properties: { sceneLayerActors: [{ classId: "Hero", variables: { "var-side": "m-gone" } }] } }),
+  ],
+  timelineClips: [{
+    ...createTimelineClip("intro", "Intro"),
+    objects: [
+      { id: "o1", actorId: "a0", tracks: [{ id: "t1", target: { kind: "variable", property: "var-side" }, valueType: "enum", keys: [{ id: "k1", Time: 0, Value: "m-gone", ...KEY }, { id: "k2", Time: 1, Value: "m-gone", ...KEY }] }] },
+      { id: "o2", actorId: "removed", tracks: [{ id: "t2", target: { kind: "visible", property: "visible" }, valueType: "bool", keys: [] }] },
+    ],
+    eventTracks: [
+      { id: "e1", name: "On Signal", inputs: [{ name: "To", typeId: "enum", typeClassId: "team", direction: "in" }], keys: [{ id: "ek", time: 0, values: { To: "m-gone" } }] },
+      { id: "e2", name: "On Finished", inputs: [], keys: [] },
+    ],
+  }],
+};
+/** A Timeline Clip asset with no Timeline Asset, whose Hero proxy keys a deleted Team member. */
+const CUT = { proxies: [{ id: "hero", name: "Hero", represents: "actor", classId: "Hero",
+  tracks: [{ id: "t", target: { kind: "variable", property: "var-side" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "m-gone", ...KEY }] }] }], eventTracks: [] };
+const CONTENT_ASSETS: Asset[] = [
+  { guid: "team", type: "Enum", name: "Team", path: "Team.hasset", content: TEAM, header: TEAM },
+  { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: HERO, header: HERO_HEADER },
+  { guid: "arena", type: "Scene", name: "Arena", path: "Arena.hasset", content: ARENA },
+  { guid: "cut", type: "TimelineClip3D", name: "Cut", path: "Cut.hasset", content: CUT },
+];
+const CONTENT_DOCUMENTS = CONTENT_ASSETS.map((asset) => ({ guid: asset.guid, type: asset.type, name: asset.name, path: asset.path, payload: asset.content as Record<string, unknown> }));
+/** Play's translation context for `CONTENT_ASSETS`, with the Team Enum as given. */
+function contentValues(team: unknown = TEAM) {
+  return runtimeValueContextFromAssets([
+    { guid: "team", type: "Enum", name: "Team", payload: team },
+    { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", payload: HERO_HEADER },
+  ], classGraphFromHeaderPayload);
 }
 
 describe("createPlayContentService", () => {
@@ -181,23 +224,51 @@ describe("createPlayContentService", () => {
     }]);
   });
 
-  it("warns at Play about stored Class variable values whose variable is gone or no longer takes them, by display names", async () => {
-    const base: SerializedGraph = { ...logGraph("base"), members: [{ id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 }] };
-    const child: SerializedGraph = { ...logGraph("child"), classDefaults: { "var-gone": 2, "var-health": "lots" } };
-    const arena = { ...createDefaultScene(), actors: [createActor("a0", "Hero 1", { classId: "Base", variables: { "var-gone": 1, "var-health": true } })] };
+  it("warns at Play about Class Defaults whose variable is gone, no longer takes them or names a deleted Enum member, by display names", async () => {
+    const base: SerializedGraph = { ...logGraph("base"), members: [
+      { id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 },
+      { id: "var-side", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-red" },
+    ] };
+    const child: SerializedGraph = { ...logGraph("child"), classDefaults: { "var-gone": 2, "var-health": "lots", "var-side": "m-gone" } };
     const { playContent } = createPlayContent([
+      { guid: "team", type: "Enum", name: "Team", path: "Team.hasset", content: TEAM, header: TEAM },
       { guid: "base", type: "Class", name: "Base", path: "Base.hasset", content: base },
       { guid: "child", type: "Class", name: "Child", path: "Child.hasset", content: child, parentClass: "Base" },
-      { guid: "arena", type: "Scene", name: "Arena", path: "Arena.hasset", content: arena },
     ]);
-    const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["base", "child", "arena"]));
-    expect(diagnostics.filter((entry) => entry.code === "member.missing_variable" || entry.code === "member.value_type_mismatch")
-      .map((entry) => [entry.severity, entry.assetGuid, entry.actorId ?? null, entry.message])).toEqual([
-      ["warning", "Arena.hasset", "a0", "Hero 1 holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
-      ["warning", "Arena.hasset", "a0", "Hero 1's Health value true is not a Float any more, so the game uses the variable's default. Set the value again."],
-      ["warning", "Child.hasset", null, "Child holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
-      ["warning", "Child.hasset", null, 'Child\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
+    const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["base", "child"]));
+    expect(diagnostics.filter((entry) => ["member.missing_variable", "member.value_type_mismatch", "enum.missing_member"].includes(entry.code))
+      .map((entry) => [entry.severity, entry.assetGuid, entry.message])).toEqual([
+      ["warning", "Child.hasset", "Child holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
+      ["warning", "Child.hasset", 'Child\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
+      ["warning", "Child.hasset", "Child's Side: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member."],
     ]);
+  });
+
+  it("checks a Play closure's Scenes and Timeline Clip assets as Compiler Results does: values, Timeline keys and tracks", async () => {
+    const { playContent } = createPlayContent(CONTENT_ASSETS);
+    const rows = (await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues())).map((entry) => [entry.severity, entry.code, entry.assetGuid, entry.actorId ?? null, entry.message]);
+    const gone = " no longer has the member this value was for, so the game uses its first member, Red. Choose another member.";
+    expect(rows).toEqual([
+      ["error", "timeline.event_name_collision", "Arena.hasset", null, 'Intro: "On Finished" is the name of a built-in Timeline Clip event.'],
+      ["warning", "timeline.missing_target", "Arena.hasset", null, "Intro: the actor its track animates no longer exists. Play skips it."],
+      ["warning", "enum.missing_member", "Arena.hasset", "a0", `Hero 1's Side: Team${gone}`],
+      ["warning", "member.missing_variable", "Arena.hasset", "a0", "Hero 1 holds a value for a variable Hero no longer has, so the game ignores it. Remove the value in the Inspector."],
+      ["warning", "enum.missing_member", "Arena.hasset", "s0", `Switcher's Actor 1's Side: Team${gone}`],
+      ["warning", "enum.missing_member", "Arena.hasset", null, `Arena › Intro › Hero 1 › Side: Team${gone}`],
+      ["warning", "enum.missing_member", "Arena.hasset", null, `Arena › Intro › On Signal › To: Team${gone}`],
+      ["error", "timeline.clip_asset_unbound", "Cut.hasset", null, "It has no Timeline Asset. Pick one under Timeline Asset in the Inspector."],
+      ["warning", "enum.missing_member", "Cut.hasset", null, `Cut › Hero › Side: Team${gone}`],
+    ]);
+  });
+
+  it("checks a Play closure's document again only when it or what its checks read changes", async () => {
+    const { playContent } = createPlayContent(CONTENT_ASSETS);
+    const first = await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues());
+    // The same payloads under the same catalogs: the rows are reused.
+    expect(await playContent.checkPlayContent(CONTENT_DOCUMENTS, contentValues())).toEqual(first);
+    // The Enum gains the member back: nothing dangles any more.
+    const restored = contentValues({ kind: "enum", members: [...TEAM.members, { id: "m-gone", name: "Blue", value: 1 }] });
+    expect((await playContent.checkPlayContent(CONTENT_DOCUMENTS, restored)).filter((entry) => entry.code === "enum.missing_member")).toEqual([]);
   });
 
   it("compiles graphs saved before a Global Event changed against its fields now, with no diagnostics", async () => {

@@ -70,6 +70,7 @@ export async function runProjectScene(options: {
     createScope: (owner) => project.createAssetLoadScope(owner),
     traceExecution: true,
     compile: (required, storedDocuments) => playContent.collectPlayPreviewScripts(required, undefined, document, { traceExecution: true, storedDocuments }),
+    checkContent: playContent.checkPlayContent,
     ...(options.extensions ? { assertTrustGatedNodesAllowed: (findings) => project.extensions.assertTrustGatedNodesAllowed(findings) } : {}),
   };
   const extensionLibraries: ExtensionGameLibrary[] = options.extensions

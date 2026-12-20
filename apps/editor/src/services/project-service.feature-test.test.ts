@@ -97,6 +97,8 @@ import { exportProjectGameArtifact } from "./export-game-artifact";
 import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-hydration";
 import { acquirePlayAssetSources, requiredProjectAssets } from "./play-asset-sources";
 import { createPlayContentService } from "./play-content-service";
+import { CONTENT_DIAGNOSTIC_TYPES } from "../lib/content-diagnostics";
+import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import { ProjectService } from "./project-service";
 import { classIdForGraphPath } from "./script-compiler";
 import { SourceControlService } from "./source-control-service";
@@ -692,6 +694,15 @@ describe("FeatureTest starter", () => {
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
     // Nor a wire to a missing pin, or an input reading a node that never runs, even where those are warnings.
     expect(diagnostics.filter((diagnostic) => ["ref.missing_pin", "pin.unexecuted_source"].includes(diagnostic.code))).toEqual([]);
+    // Play's content checks pass on every Scene, Scene Layer, Timeline Clip and raw document, warnings included: no
+    // dangling Enum value, Timeline track that cannot animate or stored value whose variable is gone.
+    const registry = reopened.registry!;
+    const contentDocuments = await Promise.all(registry.list().filter((asset) => CONTENT_DIAGNOSTIC_TYPES.has(asset.header.type)).map(async (asset) => ({
+      guid: asset.header.guid, type: asset.header.type, name: asset.header.name, path: asset.path,
+      payload: (await registry.readAssetDocument(asset.header.guid)).payload as Record<string, unknown>,
+    })));
+    expect(contentDocuments.length).toBeGreaterThan(0);
+    expect((await playContent.checkPlayContent(contentDocuments, registryRuntimeValueContext(registry.list()))).map((entry) => `${entry.assetGuid}: ${entry.code} ${entry.message}`)).toEqual([]);
     // Play loads each generated module the same way; a codegen collision only surfaces here.
     const loadErrors: string[] = [];
     for (const bundle of bundles) {

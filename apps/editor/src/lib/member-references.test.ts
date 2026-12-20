@@ -362,6 +362,49 @@ describe("countMemberReferences for stored values and component lookups", () => 
   });
 });
 
+describe("countMemberReferences for an Enum member across the project", () => {
+  /** Enum `team` loses `m-blue`: Hero declares Side; Scout (a child of Hero) sets it in its Class Defaults. */
+  const variables: Record<string, MemberReferenceSlot[]> = { Hero: [{ id: "v-side", name: "Side", typeId: "enum", typeClassId: "team" }] };
+  const parents: Record<string, string> = { Scout: "Hero" };
+  const options = {
+    classVariables: (classId: string) => variables[classId],
+    parentOf: (classId: string) => parents[classId] ?? null,
+    graphPins: (type: string) => type === "enum.equals" ? [{ id: "a", direction: "in", type: { kind: "enumRef", guid: "team" } }] : undefined,
+  };
+  const target = { kind: "enumMember", enumGuid: "team", memberId: "m-blue" } as const;
+  const documents: MemberReferenceDocument[] = [
+    // A closed graph's pin default.
+    { ...doc("Judge", { nodes: [node("eq", "enum.equals", { enumGuid: "team", "default:a": "m-blue" })], edges: [] }), selfClassId: "Judge" },
+    // A child Class's Class Default for its parent's variable.
+    { ...doc("Scout", { nodes: [], edges: [], classDefaults: { "v-side": "m-blue" } }), selfClassId: "Scout" },
+    // A Scene: a placed actor, a Switcher entry, a Timeline key and an event-track value.
+    doc("Arena", {
+      actors: [
+        { id: "a0", name: "Hero 1", classId: "Hero", properties: {}, components: [], variables: { "v-side": "m-blue" } },
+        { id: "s0", name: "Switcher", classId: "SceneLayerActorSwitcher", components: [], properties: { sceneLayerActors: [{ classId: "Hero", variables: { "v-side": "m-blue" } }] } },
+      ],
+      timelineClips: [{ id: "c", name: "Intro", objects: [{ id: "o", actorId: "a0", tracks: [{ id: "t", target: { kind: "variable", property: "v-side" }, valueType: "enum",
+        keys: [{ id: "k1", Time: 0, Value: "m-blue" }, { id: "k2", Time: 1, Value: "m-red" }] }] }],
+      eventTracks: [{ id: "e", name: "On Turn", inputs: [{ name: "To", typeId: "enum", typeClassId: "team" }], keys: [{ id: "ek", time: 0, values: { To: "m-blue" } }] }] }],
+    }),
+    // A Prefab's Class component value.
+    doc("Crate", { components: [{ id: "c0", classId: "Hero", name: "Guard", properties: {}, variables: { "v-side": "m-blue" } }] }),
+    // A Data asset's entry.
+    doc("Units", { entries: [{ id: "row", values: { s: "m-blue" }, schema: [{ id: "s", name: "Side", typeId: "enum", typeClassId: "team" }] }] }),
+  ];
+
+  it("counts every stored value that uses it: graphs, Class Defaults, Scenes with their Timeline and Switcher values, Prefabs and Data", () => {
+    expect(countMemberReferences([target], documents, options).byAsset.map((entry) => [entry.assetName, entry.count])).toEqual([
+      ["Arena", 4], ["Crate", 1], ["Judge", 1], ["Scout", 1], ["Units", 1],
+    ]);
+  });
+
+  it("sets a Class Default holding it to the replacement, as every other value", () => {
+    const [scout] = rewriteTypeMemberValues({ target, replacement: "m-red" }, [documents[1]!], options);
+    expect(scout?.content).toEqual({ nodes: [], edges: [], classDefaults: { "v-side": "m-red" } });
+  });
+});
+
 describe("countMemberReferences for values nested in Structures", () => {
   /** Enum `mode` (A, B); Loadout has a `mode` field; Kit holds a Loadout and an Array of `mode`. */
   const fields: Record<string, MemberReferenceSlot[]> = {

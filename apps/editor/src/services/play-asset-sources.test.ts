@@ -6,6 +6,7 @@ import { createActor, createDocumentRef, createEmptyProject, documentId, normali
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { createInProcessRuntime } from "@haptic/runtime";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { Diagnostic } from "@haptic/scripting";
 import {
   AssetFormatVersionError,
   AssetRegistry,
@@ -29,7 +30,7 @@ import type { TrustGateFinding } from "./trust-gate";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
 import type { OpenDocument } from "./document-service";
-import { PlayAssetPreparationError, PlayRequiredAssetError, playRequiredAssetErrorOf } from "./play-asset-problems";
+import { PlayAssetPreparationError, PlayRequiredAssetError, PlayContentError, PlayScriptCompileError, playRequiredAssetErrorOf } from "./play-asset-problems";
 
 /** The PlayRequiredAssetError a preparation failed with, as the preparation error's cause. */
 const requiredAssetFailure = (preparing: Promise<unknown>) => preparing.then(
@@ -587,6 +588,42 @@ describe("Play source ownership", () => {
     const third = await acquirePlayAssetSources({ ...fixture.host, documentOverrides: playDocumentOverrides(fixture.registry, [scripted]) }, ["scene"], options);
     expect(fixture.host.compile).toHaveBeenCalledTimes(2);
     first.release(); second.release(); third.release();
+    fixture.loading.dispose();
+  });
+
+  it("checks the closure's documents at every acquisition, outside the compile's cache, and stops on a content error", async () => {
+    const fixture = await sceneSaveDuringCompilationFixture();
+    const options = { consumer: "Play Scene", signal: new AbortController().signal };
+    const warning = { severity: "warning" as const, code: "enum.missing_member", message: "Scene › Side: …", assetGuid: "assets/scene.hasset", graphId: "scene:assets/scene.hasset" };
+    const checkContent = vi.fn(async (documents: readonly { guid: string; payload: Record<string, unknown> }[]): Promise<readonly Diagnostic[]> =>
+      (documents.find((document) => document.guid === "scene")?.payload.actors as unknown[]).length > 0 ? [warning] : []);
+    const host = { ...fixture.host, checkContent };
+    const first = await acquirePlayAssetSources(host, ["scene"], options);
+    expect(first.diagnostics).toEqual([]);
+    expect(checkContent.mock.calls[0]![0].map((document) => document.guid).sort()).toEqual(["scene", "script"]);
+    // The open Scene gains an actor: its script, and so its compile, are unchanged, yet its content is checked again.
+    const ref = createDocumentRef("scene", "assets/scene.hasset");
+    const edited: OpenDocument = { id: documentId(ref), ref, content: { name: "Original", actors: [createActor("added", "Added", { classId: "script" })] }, dirty: true, layout: null };
+    const overrides = playDocumentOverrides(fixture.registry, [edited]);
+    const second = await acquirePlayAssetSources({ ...host, documentOverrides: overrides }, ["scene"], options);
+    expect(fixture.host.compile).toHaveBeenCalledTimes(1);
+    expect(second.diagnostics).toEqual([warning]);
+    expect(second.contentDiagnostics).toEqual([warning]);
+    // A content error stops an acquisition that takes no compile errors, as one would, worded as what it is.
+    const collision = 'Intro: "On Finished" is the name of a built-in Timeline Clip event.';
+    checkContent.mockResolvedValue([{ ...warning, severity: "error", code: "timeline.event_name_collision", message: collision }]);
+    const failed = acquirePlayAssetSources({ ...host, documentOverrides: overrides }, ["scene"], options);
+    await expect(failed).rejects.toMatchObject({ cause: expect.any(PlayContentError),
+      reason: `Scene "Original": ${collision}`,
+      diagnostics: [expect.objectContaining({ code: "timeline.event_name_collision", message: `Scene "Original": ${collision}` })] });
+    await expect(failed).rejects.not.toThrow(/compile/);
+    // With a compile error too, each keeps its own wording.
+    fixture.host.compile.mockResolvedValueOnce({ bundles: [], diagnostics: [{ severity: "error", code: "type.mismatch", message: "Bad wire.", assetGuid: "assets/script.hasset", graphId: "graph:assets/script.hasset" }] } as never);
+    const scripted: OpenDocument = { ...edited, content: { ...(edited.content as object), script: { nodes: [], edges: [] } } };
+    await expect(acquirePlayAssetSources({ ...host, documentOverrides: playDocumentOverrides(fixture.registry, [scripted]) }, ["scene"], options)).rejects.toMatchObject({
+      cause: expect.any(PlayScriptCompileError),
+      diagnostics: [expect.objectContaining({ message: 'Class "Script" does not compile. Bad wire.' }), expect.objectContaining({ message: `Scene "Original": ${collision}` })] });
+    first.release(); second.release();
     fixture.loading.dispose();
   });
 

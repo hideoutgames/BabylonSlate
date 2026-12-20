@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createDefaultScene, createEmptyProject, defaultScalabilitySettings, qualityPresetPatch } from "@haptic/core";
+import { applyScalabilityPatch, createDefaultScene, createEmptyProject, createTimelineClip, defaultScalabilitySettings, qualityPresetPatch } from "@haptic/core";
 import type { IndexedAsset } from "@haptic/assets";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
@@ -142,5 +142,47 @@ describe("exportProjectGameArtifact reachability-first loading", () => {
     expect(touchedPaths).not.toContain("assets/Unused.scene.hasset");
     expect(touchedPaths).not.toContain("assets/UnusedTex.texture.hasset");
     expect(touchedPaths).not.toContain("assets/UnusedModel.model.hasset");
+  });
+});
+
+describe("exportProjectGameArtifact content checks", () => {
+  const team = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
+  /** Exports a startup Scene whose Intro clip has the given event tracks, beside the Team Enum. */
+  async function exportScene(eventTracks: unknown[]) {
+    const project = createEmptyProject("Content Checks");
+    project.settings.startupSceneGuid = "scene";
+    project.scenes = ["assets/Arena.scene.hasset"];
+    const scene = { ...createDefaultScene("3d"), timelineClips: [{ ...createTimelineClip("intro", "Intro"), eventTracks }] };
+    const assets = [
+      indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset"),
+      indexedAsset("team", "Enum", "Team", "assets/Team.enum.hasset", { payload: team }),
+    ];
+    const read = async (_kind: string, path: string) => path === "assets/Team.enum.hasset" ? team : scene;
+    const projectService = {
+      guid: "project-guid", plugins: [],
+      registry: { list: () => assets, getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid) },
+      extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets,
+      loadDocument: read,
+      loadDocumentWithChunks: async (kind: string, path: string) => ({ document: await read(kind, path), header: assets[0]!.header, chunks: new Map() }),
+      readAssetChunk: async () => null,
+    } as unknown as ProjectService;
+    return exportProjectGameArtifact(projectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(),
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+  }
+
+  it("reports a dangling Enum value of a document the game includes with the export's warnings", async () => {
+    const result = await exportScene([{ id: "e", name: "On Signal", inputs: [{ name: "To", typeId: "enum", typeClassId: "team", direction: "in" }],
+      keys: [{ id: "k", time: 0, values: { To: "m-gone" } }] }]);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.warnings).toContain(
+      "Arena › Intro › On Signal › To: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member.");
+  });
+
+  it("fails on a Timeline error of a document the game includes, as Play stops on it", async () => {
+    const result = await exportScene([{ id: "e", name: "On Finished", inputs: [], keys: [] }]);
+    expect(result).toEqual({ ok: false, error: 'Arena: Intro: "On Finished" is the name of a built-in Timeline Clip event.' });
   });
 });

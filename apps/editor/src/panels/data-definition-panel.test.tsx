@@ -282,3 +282,13 @@ it("refuses an empty or taken field name with its reason in Fields and in the In
   expect(within(screen.getByTestId("data-definition-details-panel")).getByText('A field named "Damage" already exists.')).toBeTruthy();
   expect(state.apply).not.toHaveBeenCalled();
 });
+
+it("shows the Missing Member issue on a field's default naming a deleted Enum member", () => {
+  const team = { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] };
+  const payload = { kind: "dataDefinition", fields: [{ id: "side", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" }] };
+  state.documents = [{ ...state.documents[0]!, content: payload }];
+  state.assets = [{ ...state.assets[0]!, header: { ...state.assets[0]!.header, payload } },
+    { rootId: "project", path: "assets/Team.enum.hasset", header: { ...state.assets[0]!.header, guid: "team", name: "Team", type: "Enum", payload: team } }];
+  render(<View />);
+  expect(screen.getByText("Team no longer has the member this value was for. Choose another member")).toBeTruthy();
+});
