@@ -50,7 +50,7 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  openDocuments: [{ id: "extension-graph:assets/Intro.hasset", ref: { kind: "extension-graph", path: "assets/Intro.hasset" }, content: harness.content }],
+  openDocuments: [{ id: "extension-graph:assets/Intro.hasset", ref: { kind: "extension-graph", path: "assets/Intro.hasset", label: "Intro" }, content: harness.content }],
   applyAssetDocumentChange: harness.applyAssetDocumentChange,
   assetRegistry: { getByPath: () => ({ header: { guid: "intro-guid", name: "Intro", type: "extension.dialogue.conversation.graph" } }) } as never,
   extensionService: {
@@ -160,6 +160,8 @@ describe("Extension graph Compiler Results", () => {
     harness.content = { autoplay: true, graph: { ...graph, edges: [] } };
     renderPanels("details", "results");
 
+    // The location names the asset and the node as its header does, never the node's id.
+    expect(screen.getByTestId("extension-graph-diagnostic-graph.unreachable").textContent).toMatch(/graph\.unreachable·Intro › Ada$/);
     fireEvent.click(screen.getByTestId("extension-graph-diagnostic-graph.unreachable"));
     expect(within(screen.getByTestId("extension-graph-node-details")).getByRole("heading").textContent).toBe("Ada");
   });

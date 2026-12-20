@@ -17,6 +17,7 @@ import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import { DataValueEditor } from "../components/data-value-editor";
 import { DataTreeEntryField, DataTreeEntryPicker } from "../components/data-tree-entry-picker";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
+import { diagnosticLocation } from "../lib/diagnostic-details";
 import { IconActionButton } from "../components/icon-action-button";
 import { QUIET_ROW_ACTION } from "../lib/row-action-classes";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
@@ -557,7 +558,7 @@ export function DataTreeValidationPanel(_props: IDockviewPanelProps) {
     <div className="sticky top-0 z-10 flex h-7 items-center border-b border-border bg-panel-header px-2 text-xs text-muted-foreground">{errors} Errors · {validation.length - errors} Warnings</div>
     {validation.length === 0 ? <DataEmpty title="No Issues">The hierarchy and typed entries are valid.</DataEmpty> : <WindowedList itemCount={validation.length} rowHeight={44}>{(position) => {
       const issue = validation[position]!;
-      return <div className={cn("h-full", position % 2 === 1 && "bg-list-stripe")}><DiagnosticResultRow severity={issue.severity} message={issue.message} location={`${issue.entryId ? index?.pathById.get(issue.entryId) ?? issue.entryId : "Tree"}${issue.path ? ` · ${humanizePropertyLabel(issue.path)}` : ""}`} selected={focusRequest?.entryId === issue.entryId && focusRequest?.path === issue.path} onSelect={() => openIssue(issue)} onOpen={() => openIssue(issue)} testId="data-validation-issue" /></div>;
+      return <div className={cn("h-full", position % 2 === 1 && "bg-list-stripe")}><DiagnosticResultRow severity={issue.severity} message={issue.message} location={diagnosticLocation(issue.entryId ? index?.pathById.get(issue.entryId) : "Tree", issue.path ? humanizePropertyLabel(issue.path) : undefined)} selected={focusRequest?.entryId === issue.entryId && focusRequest?.path === issue.path} onSelect={() => openIssue(issue)} onOpen={() => openIssue(issue)} testId="data-validation-issue" /></div>;
     }}</WindowedList>}
   </PanelFrame>;
 }

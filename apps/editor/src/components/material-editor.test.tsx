@@ -67,7 +67,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   openDocuments: [
     {
       id: "material:assets/Rock.material.hasset",
-      ref: { kind: harness.kind, path: "assets/Rock.material.hasset" },
+      ref: { kind: harness.kind, path: "assets/Rock.material.hasset", label: "Rock" },
       content: harness.content,
     },
   ],
@@ -771,6 +771,20 @@ describe("Material compiler results", () => {
     fireEvent.click(row, { detail: 2 });
     expect(harness.focusNode.mock.calls).toEqual([["bogus"], ["bogus"]]);
     expect(setActive).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a row's location by the Material, the node's title and the pin, and copies it so", () => {
+    const doc = createDefaultMaterialDocument("Rock");
+    doc.nodes.push({ id: "mix-up", type: "vector.swizzle", position: { x: 0, y: 0 }, properties: { components: "q" } });
+    harness.content = doc as unknown as Record<string, unknown>;
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    const row = screen.getByTestId("material-diagnostic-material.swizzle");
+    expect(row.textContent).toMatch(/material\.swizzle·Rock › Swizzle[^›]* › Value$/);
+    expect(row.textContent).not.toContain("mix-up");
+    fireEvent.click(row);
+    const details = screen.getByRole("region", { name: "Diagnostic Details" });
+    expect(details.textContent).toMatch(/Rock › Swizzle[^›]* › Value/);
+    expect(details.textContent).not.toMatch(/Node: |mix-up/);
   });
 
   it("warns about post-process fill rate without blocking", () => {

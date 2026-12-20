@@ -59,11 +59,12 @@ import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
 import { MessageDetails } from "../components/message-details";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
+import { diagnosticRowDetails } from "../lib/diagnostic-details";
 import { diagnosticLocationLabel, type SessionReportLocationSources } from "../lib/session-report-locations";
 
 /** Diagnostic Details for a row, also its **Copy Details** text: where it is, in the row's display form. */
 function compilerResultDetails(d: Diagnostic, location: string | undefined): string {
-  return `${d.severity}: ${d.code}\n${d.message}${location ? `\n${location}` : ""}`;
+  return diagnosticRowDetails({ severity: d.severity, code: d.code, message: d.message, location });
 }
 
 /** The graph a document's node ids live in: a Scene's or Scene Layer's script, otherwise the document itself. */

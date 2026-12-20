@@ -103,6 +103,8 @@ it("hides columns and validation selects and reveals the affected row and field"
   expect(screen.queryByRole("columnheader", { name: /Damage/ })).toBeNull();
   fireEvent.change(screen.getByRole("textbox", { name: "Search Entries" }), { target: { value: "Axe" } });
   expect(screen.queryByTestId("data-tree-entry-sword")).toBeNull();
+  // The issue names the entry by its path and the field by its label, never by ids.
+  expect(screen.getByTestId("data-validation-issue").textContent).toMatch(/Sword › Damage$/);
   fireEvent.click(screen.getByTestId("data-validation-issue"));
   await waitFor(() => expect(screen.getByTestId("data-tree-entry-sword").getAttribute("aria-selected")).toBe("true"));
   expect(screen.getByRole("columnheader", { name: /Damage/ })).toBeTruthy();
