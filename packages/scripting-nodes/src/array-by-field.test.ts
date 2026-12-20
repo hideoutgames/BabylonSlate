@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  NODE_API_HANDWRITTEN,
   arrayOf,
   structRef,
   validateGraphs,
@@ -247,5 +248,37 @@ describe("field node diagnostics", () => {
     expect(diagnostics("array.findByField", player, properties("f-list"))).toEqual([["array.field_not_comparable", "error",
       "Find Array Item By Field cannot compare Player Stats items by List (Int Array): an Array or a Map field is no single value. Pick another field."]]);
     expect(diagnostics("array.findByField", player, properties("f-map")).map(([code]) => code)).toEqual(["array.field_not_comparable"]);
+  });
+});
+
+describe("findArrayItemByField in Code", () => {
+  const fn = NODE_API_HANDWRITTEN.find((entry) => entry.name === "findArrayItemByField")!;
+  const call = new Function(`return ${fn.source};`)() as (ctx: unknown, array: unknown, field: string, value: unknown) => Record<string, unknown>;
+  const owner = { classId: "Hero", variables: new Map() };
+  const players = [
+    { Name: "a", Score: 3, Spot: { x: 1, y: 2, z: 3 }, Inner: { Hp: 5, Bag: [1, 2] }, Owner: { classId: "Hero", variables: new Map() } },
+    { Name: "b", Score: 7, Spot: { x: 4, y: 4, z: 4 }, Inner: { Hp: 9, Bag: [3] }, Owner: owner },
+    { Name: "c", Score: 7, Spot: { x: 4, y: 4, z: 4 }, Inner: { Hp: 9, Bag: [3] }, Owner: null },
+  ];
+
+  it.each([
+    ["Name", "c", 2],
+    ["Score", 7, 1],
+    // Vectors and Structures (an Array inside one included) by value, object references by identity: as the node finds them.
+    ["Spot", { x: 4, y: 4, z: 4 }, 1],
+    ["Inner", { Hp: 9, Bag: [3] }, 1],
+    ["Owner", owner, 1],
+  ] as const)("finds the first item whose field named %s equals %j, as the node does", (field, value, index) => {
+    expect(call({}, players, field, value)).toEqual({ item: players[index], index, found: true });
+    const fieldId = { Name: "f-name", Score: "f-score", Spot: "f-spot", Inner: "f-inner", Owner: "f-owner" }[field];
+    expect(run("array.findByField", properties(fieldId), { array: players, value }).index).toBe(index);
+  });
+
+  it("finds nothing, with a null item, for no match, an equal-looking object reference, an empty array or no array", () => {
+    const none = { item: null, index: -1, found: false };
+    expect(call({}, players, "Score", 100)).toEqual(none);
+    expect(call({}, players, "Owner", { classId: "Hero", variables: new Map() })).toEqual(none);
+    expect(call({}, [], "Score", 7)).toEqual(none);
+    expect(call({}, null, "Score", 7)).toEqual(none);
   });
 });

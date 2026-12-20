@@ -12,7 +12,7 @@
 import { walkAncestry } from "@haptic/editor-kit";
 import { isTimelineClipClassId } from "@haptic/object-model";
 import { enumSwitchCasePinId, globalEventFieldPinId, memberArgPinId, selectOptionPinId } from "@haptic/scripting-nodes";
-import { DOCUMENT_FIELD_KEYS, structFieldKey, type PinType } from "@haptic/scripting";
+import { DOCUMENT_FIELD_KEYS, STRUCT_FIELD_NODE_IDS, structFieldKey, type PinType } from "@haptic/scripting";
 import { mapDocumentTypedValues, type StoredValueWalkContext } from "./runtime-document-values";
 
 export type MemberReferenceTarget =
@@ -287,6 +287,8 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
         const pinId = memberArgPinId(target.fieldId, SET_MEMBERS_FIXED_PINS);
         return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
       }
+      // Sort Array By Field and Find Array Item By Field keep the field they work on by id.
+      if (STRUCT_FIELD_NODE_IDS.has(node.type)) return node.data.fieldId === target.fieldId;
       return false;
     }
     case "enumMember": {
