@@ -786,14 +786,6 @@
   },
   {
    "name": "fflate",
-   "version": "0.8.3",
-   "license": "MIT",
-   "source": "https://github.com/101arrowz/fflate",
-   "inGames": false,
-   "text": 59
-  },
-  {
-   "name": "fflate",
    "version": "0.8.4",
    "license": "MIT",
    "source": "https://github.com/101arrowz/fflate",
