@@ -1340,10 +1340,12 @@ export function PropertyGrid({
               }
             >
               {name}
+              {/* The space is its own text node: a name read from an element trims that element's edge spaces. */}
               {labelUnit(row) ? (
-                <span className="font-normal text-muted-foreground">
-                  {` (${labelUnit(row)})`}
-                </span>
+                <>
+                  {" "}
+                  <span className="font-normal text-muted-foreground">{`(${labelUnit(row)})`}</span>
+                </>
               ) : null}
             </FieldLabel>
           );
