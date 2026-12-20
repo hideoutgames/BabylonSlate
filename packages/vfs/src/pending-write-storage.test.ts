@@ -96,11 +96,14 @@ describe("PendingWriteStorage", () => {
 
     const result = await storage.flush();
 
-    expect(result).toEqual({ written: ["assets/Fresh/New.hasset"], failed: [] });
+    const onDisk = (await storage.readBinaryRange("assets/Fresh/New.hasset", 0, 1)).revision;
+    // Each file written names the pending revision readers saw and the disk file's, which a reader holding the
+    // pending one moves to.
+    expect(result).toEqual({ written: ["assets/Fresh/New.hasset"], revisions: [{ path: "assets/Fresh/New.hasset", pending: revision, revision: onDisk }], failed: [] });
     expect(await inner.readBinary("assets/Fresh/New.hasset")).toEqual(bytes(4, 5, 6));
     expect(storage.isPending("assets/Fresh/New.hasset")).toBe(false);
     // The disk file's revision is not the pending one, so a cache keyed on it rereads.
-    expect((await storage.readBinaryRange("assets/Fresh/New.hasset", 0, 1)).revision).not.toBe(revision);
+    expect(onDisk).not.toBe(revision);
   });
 
   it("flushes only the paths it is given", async () => {
@@ -126,7 +129,11 @@ describe("PendingWriteStorage", () => {
 
     const result = await storage.flush();
 
-    expect(result).toEqual({ written: ["assets/B.hasset"], failed: [{ path: "assets/A.hasset", error: failure }] });
+    expect(result).toEqual({
+      written: ["assets/B.hasset"],
+      revisions: [{ path: "assets/B.hasset", pending: expect.stringMatching(/^pending:/), revision: expect.not.stringMatching(/^pending:/) }],
+      failed: [{ path: "assets/A.hasset", error: failure }],
+    });
     expect(storage.pendingPaths()).toEqual(["assets/A.hasset"]);
     expect(await storage.readBinary("assets/A.hasset")).toEqual(bytes(1));
   });

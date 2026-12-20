@@ -24,6 +24,8 @@ interface PendingEntry {
 /** What `flush` wrote, and each path it could not write (still pending). */
 export interface PendingFlushResult {
   written: string[];
+  /** For each file written, the pending revision readers saw and the one the inner storage now reports. */
+  revisions: { path: string; pending: string; revision: string }[];
   failed: { path: string; error: unknown }[];
 }
 
@@ -128,14 +130,15 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
     // Asset files last: the plain files beside one (a Code asset's `.ts` source) land first, so an
     // interrupted flush never leaves an asset on disk without them.
     const targets = [...listed.filter((path) => !path.endsWith(".hasset")), ...listed.filter((path) => path.endsWith(".hasset"))];
-    const result: PendingFlushResult = { written: [], failed: [] };
+    const result: PendingFlushResult = { written: [], revisions: [], failed: [] };
     for (const path of targets) {
       const entry = this.entries.get(path);
       if (!entry) continue;
+      let written: StorageWriteResult;
       try {
         const slash = path.lastIndexOf("/");
         if (slash > 0) await this.inner.mkdir(path.slice(0, slash), true);
-        await this.inner.writeBinary(path, entry.bytes);
+        written = await this.inner.writeBinary(path, entry.bytes);
       } catch (error) {
         result.failed.push({ path, error });
         continue;
@@ -143,6 +146,7 @@ export class PendingWriteStorage implements ProjectStorage, PendingWrites {
       if (this.entries.get(path) === entry) {
         this.entries.delete(path);
         result.written.push(path);
+        result.revisions.push({ path, pending: entry.revision, revision: written.revision });
       }
     }
     if (result.written.length > 0) this.emit();

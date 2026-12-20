@@ -828,6 +828,7 @@ export function validateSerializedGraph(
   return [
     ...bodyParseDiagnostics(validateGraphs(graphs, ctx, validateGraphsOptions(options)), options),
     ...pureLatentDiagnostics(content, options),
+    ...codeOverrideLatentDiagnostics(content, options),
     ...missingParentDiagnostics(options, eventGraph.id),
     ...hostLineageDiagnostics(collapsed, options),
     ...dataGraphDiagnostics(collapsed, options),
@@ -840,6 +841,77 @@ export function validateSerializedGraph(
     ...warnDebugTierConsoleCommands(collapsed, { assetGuid: options.assetGuid }),
     ...warnReservedConsoleCommandNames(collapsed, { assetGuid: options.assetGuid }),
   ];
+}
+
+/** The nodes of function `fnId` that wait: latent nodes, an `async` Execute Script, and Calls of functions that wait. */
+function waitingNodesOf(
+  content: SerializedGraph,
+  fnId: string,
+  options: ValidateSerializedGraphOptions,
+  latentCalls: () => { latent: ReturnType<typeof editorLatentFunctions>; parentOf: (id: string) => string | null | undefined },
+): Array<SerializedGraph["nodes"][number]> {
+  const registry = defaultNodeRegistry();
+  const classId = options.classId ?? "Object";
+  return (content.functionGraphs?.[fnId]?.nodes ?? []).filter((node) => {
+    const typeId = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
+    if (registry.get(typeId)?.latent === true) return true;
+    if (typeId === "debug.executeScript" && node.data.async === true) return true;
+    if (typeId !== "functions.call" || node.data.pure === true) return false;
+    const callClass = typeof node.data.classId === "string" && node.data.classId.trim() ? node.data.classId.trim() : classId;
+    const { latent, parentOf } = latentCalls();
+    return isLatentFunctionKey(callClass, String(node.data.functionName ?? ""), latent, parentOf);
+  });
+}
+
+/** The latent function analysis of `content`'s Class, made on first use. */
+function lazyLatentCalls(content: SerializedGraph, options: ValidateSerializedGraphOptions) {
+  let made: { latent: ReturnType<typeof editorLatentFunctions>; parentOf: (id: string) => string | null | undefined } | null = null;
+  return () => {
+    if (made) return made;
+    const parentOf = parentLookup(options.parentOf);
+    const latent = editorLatentFunctions(defaultNodeRegistry(), {
+      classId: options.classId ?? "Object",
+      graph: content,
+      otherClassGraphs: options.otherClassGraphs,
+      parentOf,
+    });
+    return made = { latent, parentOf };
+  };
+}
+
+/** The member id prefix of a Code class's methods in its header (`code:<method>`). */
+const CODE_MEMBER_ID_PREFIX = "code:";
+
+/**
+ * `member.override_latent` (warning, at each waiting node): an override of a Code method that is not `async` waits. The
+ * Code's own calls of the method then get a Promise instead of its result, as the method's callers in Code do not
+ * await it. An `async` method is awaited, and a graph's Call waits for the override either way.
+ */
+function codeOverrideLatentDiagnostics(
+  content: SerializedGraph,
+  options: ValidateSerializedGraphOptions,
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const latentCalls = lazyLatentCalls(content, options);
+  for (const fn of content.members ?? []) {
+    const overrides = fn.kind === "function" ? fn.overrides : undefined;
+    if (!overrides?.memberId.startsWith(CODE_MEMBER_ID_PREFIX)) continue;
+    const declaration = options.otherClassGraphs?.[overrides.classId]?.members
+      ?.find((member) => member.kind === "function" && member.id === overrides.memberId);
+    if (!declaration || declaration.async === true) continue;
+    const method = overrides.memberId.slice(CODE_MEMBER_ID_PREFIX.length);
+    for (const node of waitingNodesOf(content, fn.id, options, latentCalls)) {
+      out.push(diagnostic({
+        code: "member.override_latent",
+        severity: "warning",
+        message: `${fn.name} overrides ${overrides.classId}'s ${method}, which is not async, but this node waits, so Code calling ${method} gets a Promise instead of its result. Make ${method} async in ${overrides.classId}'s code, or remove the wait`,
+        assetGuid: options.assetGuid,
+        graphId: fn.id,
+        nodeId: node.id,
+      }));
+    }
+  }
+  return out;
 }
 
 /**
@@ -855,28 +927,10 @@ function pureLatentDiagnostics(
     (member) => member.kind === "function" && member.pure === true,
   );
   if (pureFunctions.length === 0) return [];
-  const registry = defaultNodeRegistry();
-  const classId = options.classId ?? "Object";
-  const parentOf = parentLookup(options.parentOf);
-  const latent = editorLatentFunctions(registry, {
-    classId,
-    graph: content,
-    otherClassGraphs: options.otherClassGraphs,
-    parentOf,
-  });
+  const latentCalls = lazyLatentCalls(content, options);
   const out: Diagnostic[] = [];
   for (const fn of pureFunctions) {
-    for (const node of content.functionGraphs?.[fn.id]?.nodes ?? []) {
-      const typeId = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
-      const callClass = typeof node.data.classId === "string" && node.data.classId.trim()
-        ? node.data.classId.trim()
-        : classId;
-      const waits =
-        registry.get(typeId)?.latent === true ||
-        (typeId === "debug.executeScript" && node.data.async === true) ||
-        (typeId === "functions.call" && node.data.pure !== true &&
-          isLatentFunctionKey(callClass, String(node.data.functionName ?? ""), latent, parentOf));
-      if (!waits) continue;
+    for (const node of waitingNodesOf(content, fn.id, options, latentCalls)) {
       out.push(diagnostic({
         code: "function.pure_latent",
         message: `Pure function "${fn.name}" cannot wait. Remove this latent node or turn off Pure.`,

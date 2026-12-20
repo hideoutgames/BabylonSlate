@@ -233,11 +233,12 @@ export function collectParentFunctionSignatures(options: {
   id: string;
   name: string;
   overridable?: boolean;
+  sealed?: boolean;
   pins: GraphClassMemberPin[];
   pure?: boolean;
 }> {
   const parentOf = parentLookup(options.parentOf);
-  const rows: Array<{ classId: string; id: string; name: string; overridable?: boolean; pins: GraphClassMemberPin[]; pure?: boolean }> = [];
+  const rows: Array<{ classId: string; id: string; name: string; overridable?: boolean; sealed?: boolean; pins: GraphClassMemberPin[]; pure?: boolean }> = [];
   if (!options.classId) return rows;
   for (const ancestor of walkAncestry(options.classId, parentOf)) {
     if (ancestor === options.classId) continue;
@@ -248,6 +249,7 @@ export function collectParentFunctionSignatures(options: {
         id: member.id,
         name: member.name,
         ...(member.overridable === true ? { overridable: true } : { overridable: false }),
+        ...(member.sealed === true ? { sealed: true } : {}),
         // As its overrides have it (`overridePins`): a Code method's header lists no exec rows.
         pins: member.pure === true ? member.pins ?? [] : ensureFunctionExecPins(member.pins),
         ...(member.pure === true ? { pure: true } : {}),

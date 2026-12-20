@@ -1,5 +1,5 @@
 import { defaultPropertiesForClassId, type BehaviourTreeDocument } from "@haptic/behaviour-tree";
-import { createDefaultCodeAsset, formatAssetReference, type GraphClassMember, type SerializedGraph } from "@haptic/core";
+import { createDefaultCodeAsset, formatAssetReference, type GraphClassMember, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
 import { comp, meshComp, requireRef, tfm, type FeatureTestContext } from "./context";
 import { classGraph, gExec, gNode, gWire } from "./graph";
 import { m, zonePoint } from "./layout";
@@ -51,6 +51,13 @@ export const FEATURE_TEST_CODE_CLASSES = {
   reach: "FT_CodeReach",
   /** Code asset, Function Library: `twice(value)`, which `FT_CodeReach` calls through the library's name. */
   library: "FT_CodeLib",
+  /**
+   * Code asset, Actor: logs what its own `this.knock(2)` returns and its sealed (`@sealed`) `title()` on Begin Play;
+   * `knock` is overridable, as every public method is.
+   */
+  knock: "FT_CodeKnock",
+  /** Class extending `FT_CodeKnock`: overrides its Code method Knock, calling the Code version with Call Parent first. */
+  knocker: "FT_CodeKnocker",
 } as const;
 
 /** `FT_CodeHost`'s Event Dispatcher, which `FT_CodeAlarm` binds from Code and `ft_code` calls. */
@@ -239,6 +246,64 @@ export default class FT_CodeLib extends FunctionLibrary {
 }
 `;
 
+const KNOCK_SOURCE = `/** A Code asset whose public methods a graph Class extending it can override. */
+export default class FT_CodeKnock extends Actor {
+  override beginPlay() {
+    super.beginPlay();
+    // On an FT_CodeKnocker, this.knock runs the graph Class's override, which calls this version with Call Parent.
+    this.log("FT_CodeKnock answers", this.knock(2), "as", this.title());
+  }
+
+  knock(times: number): string {
+    return "knock x" + times;
+  }
+
+  /**
+   * The class's own name; no child replaces it.
+   * @sealed
+   */
+  title(): string {
+    return "FT_CodeKnock";
+  }
+}
+`;
+
+/** `FT_CodeKnock`'s Knock as its header lists it: the Code method's member id and pins. */
+const KNOCK_PINS: GraphClassMemberPin[] = [
+  { name: "exec", typeId: "exec", direction: "in" },
+  { name: "then", typeId: "exec", direction: "out" },
+  { id: "code:knock:times", name: "Times", typeId: "float", direction: "in" },
+  { name: "Return Value", typeId: "string", direction: "out" },
+];
+
+/**
+ * `FT_CodeKnocker`: overrides `FT_CodeKnock`'s Code method Knock. Its function runs Call Knock Parent (the Code
+ * method) and returns its Return Value with " (graph override)" appended, so the Code's own `this.knock(2)` logs both.
+ */
+export function featureTestCodeKnockerGraph(): SerializedGraph {
+  const member: GraphClassMember = {
+    id: "ft-code-knocker-knock", kind: "function", name: "Knock", pins: KNOCK_PINS,
+    overrides: { classId: FEATURE_TEST_CODE_CLASSES.knock, memberId: "code:knock" },
+  };
+  const input = gNode(`${member.id}-input`, "flow.function.input", 80, 120, { title: "Input", __protected: true, pins: KNOCK_PINS });
+  const output = gNode(`${member.id}-output`, "flow.function.output", 760, 120, { title: "Output", __protected: true, pins: KNOCK_PINS });
+  const parent = gNode("ft-code-knocker-parent", "functions.callParent", 300, 120, { title: "Call Knock Parent", memberId: "code:knock", functionName: "Knock", pins: KNOCK_PINS });
+  const append = gNode("ft-code-knocker-append", "string.concat", 540, 200, { "default:b": " (graph override)" });
+  return classGraph({
+    members: [member],
+    functionGraphs: {
+      [member.id]: {
+        nodes: [input, parent, append, output],
+        edges: [
+          gWire(input.id, "exec", parent.id, "exec"), gWire(parent.id, "then", output.id, "then"),
+          gWire(input.id, "code:knock:times", parent.id, "code:knock:times"),
+          gWire(parent.id, "Return Value", append.id, "a"), gWire(append.id, "out", output.id, "Return Value"),
+        ],
+      },
+    },
+  });
+}
+
 /** `FT_CodeReach`'s source, receiving and calling the project's `FT_ScriptScored` Global Event by its Asset Reference. */
 export function featureTestCodeReachSource(scored: string): string {
   return `/** A Code asset reaching other objects, classes, libraries, the subsystem, saves and a Global Event from Code. */
@@ -346,6 +411,7 @@ export const FEATURE_TEST_CODE_SOURCES = {
   [FEATURE_TEST_CODE_CLASSES.wave]: WAVE_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.alarm]: ALARM_SOURCE,
   [FEATURE_TEST_CODE_CLASSES.library]: LIBRARY_SOURCE,
+  [FEATURE_TEST_CODE_CLASSES.knock]: KNOCK_SOURCE,
 } as const;
 
 /**
@@ -389,7 +455,7 @@ export function featureTestCodeHopTree(): BehaviourTreeDocument {
  * `ft_code`'s graph: spawns the Spinner, the Host and the Hopper in the Scripting zone (Preload Class on, so the three
  * Classes load with the command's Class and spawn in the same frame), then Calls the Spinner's async Boost, which it
  * waits for, then spawns the Described and the Wave and Calls Interface Describe (`describableGuid`) on the Described,
- * whose Label it reports.
+ * whose Label it reports, and last spawns `FT_CodeKnocker`, whose graph override of its Code parent's Knock the Code runs.
  */
 export function featureTestCodeCommandGraph(describableGuid: string): SerializedGraph {
   const spinnerAt = zonePoint("scripting", [-6, 1, -4]);
@@ -399,6 +465,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
   const waveAt = zonePoint("scripting", [2, 1, -4]);
   const alarmAt = zonePoint("scripting", [4, 1, -4]);
   const reachAt = zonePoint("scripting", [6, 1, -4]);
+  const knockerAt = zonePoint("scripting", [8, 1, -4]);
   const transform = (position: readonly number[]) => ({
     position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 },
   });
@@ -438,17 +505,19 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
         pins: [{ id: "code:remember:value", name: "Value", typeId: "float", direction: "in" }, { name: "Return Value", typeId: "float", direction: "out" }],
         "default:code:remember:value": 5,
       }),
+      // A graph Class overriding its Code parent's method: the Code's own this.knock runs the override.
+      gNode("knocker", "actor.spawn", 3360, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.knocker, "default:transform": transform(knockerAt) }),
       gNode("history", "variables.get", 2880, 240, { variableName: "History", variableId: "code:history", typeId: "float", container: "array", classId: FEATURE_TEST_CODE_CLASSES.reach, implicitSelf: false }),
       gNode("history-length", "array.length", 3120, 240),
       gNode("report-text", "string.format", 3120, 400, {
         "default:format": "Spawned FT_CodeSpinner, FT_CodeHost and FT_CodeHopper; boosted FT_CodeSpinner; rang FT_CodeAlarm; FT_CodeDescribed is {label}; FT_CodeReach remembers {remembered}",
       }),
-      gNode("report", "debug.reportCommand", 3360, 0, { "default:success": true }),
+      gNode("report", "debug.reportCommand", 3600, 0, { "default:success": true }),
     ],
     edges: [
       gExec("run", "spinner"), gExec("spinner", "host"), gExec("host", "hopper"), gExec("hopper", "boost"), gExec("boost", "described"),
       gExec("described", "wave"), gExec("wave", "alarm"), gExec("alarm", "rang"), gExec("rang", "pinged"), gExec("pinged", "describe"),
-      gExec("describe", "reach"), gExec("reach", "remember"), gExec("remember", "report"),
+      gExec("describe", "reach"), gExec("reach", "remember"), gExec("remember", "knocker"), gExec("knocker", "report"),
       gWire("reach", "out", "remember", "target"),
       gWire("reach", "out", "history", "target"),
       gWire("history", "value", "history-length", "array"),
@@ -469,8 +538,8 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
  * Class, a Code Actor implementing the Script Interface
  * `FT_ScriptDescribable`, one calling the graph Function Library `FT_ScriptMathLib` and one with an Event Dispatcher
  * that also binds the Host's, the `ft_code` command that spawns them in the Scripting zone, waits for the Spinner's async
- * Boost, calls both dispatchers and Calls Interface Describe on the Code one,
- * and the Code Debug Command `ft_code_echo`. Code runs only in a
+ * Boost, calls both dispatchers and Calls Interface Describe on the Code one, a graph Class overriding a Code
+ * class's method (`FT_CodeKnocker` of `FT_CodeKnock`), and the Code Debug Command `ft_code_echo`. Code runs only in a
  * trusted project (the starter is), and the headless scene gate makes no Workspace Trust decision,
  * so nothing a gated scene loads holds Code: the command Class loads only when the command runs
  * (feature-test.md Known gaps).
@@ -511,6 +580,9 @@ export async function buildFeatureTestCode(ctx: FeatureTestContext): Promise<voi
     { ...createDefaultCodeAsset(ALARM_SOURCE) }, { parentClass: "Actor" });
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.library}.code.hasset`,
     { ...createDefaultCodeAsset(LIBRARY_SOURCE) }, { parentClass: "FunctionLibrary" });
+  await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.knock}.code.hasset`,
+    { ...createDefaultCodeAsset(KNOCK_SOURCE) }, { parentClass: "Actor" });
+  await ctx.saveClass({ folder: CODE_FOLDER, name: FEATURE_TEST_CODE_CLASSES.knocker, parentClass: FEATURE_TEST_CODE_CLASSES.knock, graph: featureTestCodeKnockerGraph() });
   const scored = projectAsset("GlobalEvent", "FT_ScriptScored");
   await ctx.saveDocument("code", CODE_FOLDER, `${FEATURE_TEST_CODE_CLASSES.reach}.code.hasset`,
     { ...createDefaultCodeAsset(featureTestCodeReachSource(scored)) }, { parentClass: "Actor" });

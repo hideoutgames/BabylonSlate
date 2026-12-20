@@ -106,6 +106,8 @@ export type ClassHeaderFunction = {
   name: string;
   pins: ClassHeaderPin[];
   overridable?: boolean;
+  /** A Code class's method its doc comment seals (`@sealed`): not overridable, and an override of it is reported as sealed. */
+  sealed?: true;
   pure?: boolean;
   implementsInterface?: { assetGuid: string; methodId: string };
   overrides?: { classId: string; memberId: string };
@@ -300,6 +302,7 @@ export function classHeaderMeta(graph: {
     pins?: ClassHeaderPin[];
     assetGuid?: string;
     overridable?: boolean;
+    sealed?: boolean;
     pure?: boolean;
     implementsInterface?: { assetGuid: string; methodId: string };
     overrides?: { classId: string; memberId: string };
@@ -331,6 +334,7 @@ export function classHeaderMeta(graph: {
         pins: headerPinsFromMember(member.pins),
       };
       if (member.overridable === true) fn.overridable = true;
+      if (member.sealed === true) fn.sealed = true;
       if (member.pure === true) fn.pure = true;
       if (member.async === true) fn.async = true;
       if (member.implementsInterface?.assetGuid && member.implementsInterface.methodId) {

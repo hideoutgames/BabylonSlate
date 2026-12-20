@@ -70,6 +70,8 @@
 | `member.unknown_class` | A variable or node uses a Class that is not in the project. Choose another Class. |
 | `member.unknown_type` | A variable has a type this editor does not know. Choose another type. |
 | `member.override_missing` | An override's parent Class no longer has that function. Make it a plain function, or delete it. |
+| `member.override_sealed` | An override's parent is a Code class whose method is marked `@sealed`. Make it a plain function, or delete it, or remove `@sealed` from the method. |
+| `member.override_latent` | An override of a Code method that is not `async` waits, so Code calling the method gets a `Promise` instead of its result. Make the method `async` in the code, or remove the wait. |
 | `member.override_signature` | An override no longer matches its parent's function. Refresh its Input and Output nodes. |
 | `function.missing_exec_pins` | A function that is not Pure lacks an execution input or output. Add it back, or turn on **Pure**. |
 | `function.pure_exec_pins` | A Pure function has an execution pin on only one of its Input and Output nodes. Add the other, or remove this one. |
@@ -207,6 +209,7 @@
 | `code.generator` | A generator method cannot be called from graphs. Make it an ordinary or `async` method. |
 | `code.override_keyword` | A method overrides the Parent's without `override`. Add `override`. |
 | `code.override_missing` | A member marked `override` overrides nothing. Remove `override`, or rename the member. |
+| `code.override_sealed` | A method replaces a Code parent's method marked `@sealed`. Rename the method, or remove `@sealed` from the parent's. |
 | `code.override_constructor` | The constructor is marked `override`. Remove it. |
 | `code.override_params` | An override takes more required parameters than the engine passes. Make the others optional. |
 | `code.super_member` | `super` names a member the Parent does not have. Call a member it has, or remove the `super` call. |

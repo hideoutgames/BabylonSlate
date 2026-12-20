@@ -54,6 +54,7 @@ import {
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
 import { parseAnimGraphDocument, singlePlayerOf } from "@haptic/anim-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import { createProjectAsset } from "../lib/create-project-asset";
 import { ProjectService } from "./project-service";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { DocumentService } from "./document-service";
@@ -275,6 +276,30 @@ describe("project documents as .hasset", () => {
       .rejects.toBeInstanceOf(CodeSourceChangedError);
     expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Actor {} // theirs\n");
     expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: "export default class Door extends Actor {} // mine again\n" })).toBe(false);
+  });
+
+  it.each([
+    ["opened while unsaved, then saved by Save All with its new assets", false],
+    ["edited and saved while unsaved, then its new asset written", true],
+  ])("saves every later edit of a new Code asset %s", async (_case, editedWhilePending) => {
+    const { service, storage } = await scaffolded();
+    // As New Asset makes it: held in memory until Save All writes the new assets.
+    const created = await createProjectAsset({ registry: service.registry!, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
+    const path = created.path;
+    await service.loadDocument("code", path);
+    const source = (n: number) => `export default class Door extends Actor {\n  knock(): number { return ${n}; }\n}\n`;
+    if (editedWhilePending) expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(0) })).toBe(true);
+    await service.saveUnsavedAssets();
+    expect(service.unsavedAssetPaths).toEqual([]);
+    // Each later save writes the editor's text: nothing outside the editor changed the file.
+    for (const n of [1, 2]) {
+      expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(n) })).toBe(true);
+      expect(await storage.readText("assets/Door.ts")).toBe(source(n));
+    }
+    // An edit outside the editor is still kept from being overwritten.
+    await storage.writeText("assets/Door.ts", "export default class Door extends Actor {} // theirs\n");
+    expect(await service.saveDocumentUnlessSourceChanged("code", path, { source: source(3) })).toBe(false);
+    expect(await storage.readText("assets/Door.ts")).toBe("export default class Door extends Actor {} // theirs\n");
   });
 
   it("leaves a Code child's code alone when its Code Parent's asset is renamed, and keeps a deleted Parent", async () => {

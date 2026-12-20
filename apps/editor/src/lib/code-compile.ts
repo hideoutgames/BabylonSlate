@@ -68,6 +68,8 @@ export interface CodeCompileInput {
    * (an editor tab compiles its asset alone).
    */
   ancestorMethods: readonly string[];
+  /** Its Code ancestors' sealed methods (`@sealed`), each with the class that seals it, nearest first. */
+  sealedAncestorMethods?: ReadonlyMap<string, string>;
   /** The engine members its base gives `this` (`codeApiMembersOf`), which a method of the same name overrides. */
   inheritedMembers?: ReadonlySet<string>;
   /** The Document id diagnostics and anchors name (`code:<path>`). */
@@ -485,7 +487,7 @@ export type CodeHeaderMeta = ClassHeaderMeta & {
   /** The engine base at the root of its parents (`Actor`, `ActorComponent`, …). */
   rootClass: string;
   /** Its public methods that are not engine members, as `super` completion and validation in a child read them. */
-  codeMethods: Array<Pick<CodeMethod, "name" | "params" | "returnAnnotation">>;
+  codeMethods: Array<Pick<CodeMethod, "name" | "params" | "returnAnnotation" | "sealed">>;
   /** Its public fields by their source names, with their annotations as written, as `this.` completion in a child lists them. */
   codeFields: Array<Pick<CodeField, "name" | "annotation">>;
 };
@@ -551,8 +553,9 @@ export function codeHeaderMeta(
             id: `code:${method.name}`,
             kind: "function",
             name: humanizePropertyLabel(method.name),
-            // A Code child overrides any method (JavaScript), so a graph child may too, and calls up with Call Parent.
-            overridable: true,
+            // Every public method is overridable, by a Code child and by a graph child (which calls up with Call Parent),
+            // except one its doc comment seals (`@sealed`) or TypeScript's `private` keeps to the class.
+            ...(method.sealed || method.declaredPrivate ? { overridable: false, ...(method.sealed ? { sealed: true as const } : {}) } : { overridable: true }),
             // A Call of an `async` method waits for it, as for a latent function.
             async: method.isAsync,
             pins: [
@@ -573,7 +576,7 @@ export function codeHeaderMeta(
     }),
     variableDefaults,
     rootClass,
-    codeMethods: methods.map((method) => ({ name: method.name, params: method.params, returnAnnotation: method.returnAnnotation })),
+    codeMethods: methods.map((method) => ({ name: method.name, params: method.params, returnAnnotation: method.returnAnnotation, ...(method.sealed ? { sealed: true as const } : {}) })),
     codeFields: analysis.fields.map((field) => ({ name: field.name, annotation: field.annotation })),
   };
 }

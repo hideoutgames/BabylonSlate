@@ -160,6 +160,25 @@ describe("the override keyword against the Parent", () => {
   });
 });
 
+describe("a sealed Code parent method", () => {
+  it("cannot be replaced by a Code child, with or without override, and super still reaches it", async () => {
+    const door = { name: "Door", parent: "Actor", source: `export default class Door extends Actor {
+  /** @sealed */
+  open(): number { return 1; }
+  shut(): number { return 2; }
+}` };
+    expect(await problems(`export default class Made extends Door {
+  override open(): number { return 2; }
+  override shut(): number { return super.open() + super.shut(); }
+}`, "Door", [door])).toEqual({ compiled: false, diagnostics: [
+      ["error", "code.override_sealed", 2, 12, 4, "Line 2: open is sealed in Door (@sealed), so it cannot be overridden. Rename this method, or remove @sealed there."],
+    ] });
+    expect((await problems(`export default class Made extends Door {
+  open(): number { return 2; }
+}`, "Door", [door])).diagnostics.map((entry) => entry[1])).toEqual(["code.override_sealed"]);
+  });
+});
+
 describe("the Add override fix", () => {
   it("writes override before the member's other modifiers, after its access and static ones, so the class compiles", async () => {
     const source = `export default class Made extends Door {

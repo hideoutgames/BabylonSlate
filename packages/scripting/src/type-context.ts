@@ -65,6 +65,8 @@ export type ParentFunctionSignature = {
   name: string;
   /** Only an overridable declaration may be overridden. */
   overridable?: boolean;
+  /** A Code method its doc comment seals (`@sealed`): an override of it is `member.override_sealed`. */
+  sealed?: boolean;
   /** An override is Pure exactly when the function it overrides is. */
   pure?: boolean;
   pins: Array<{

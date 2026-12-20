@@ -70,15 +70,21 @@ export function addParentFunctionCall(
   if (!member || !slice || !input) return null;
   if (slice.nodes.some((node) => node.type === CALL_PARENT_FUNCTION_NODE_ID)) return null;
   const callId = options.idFactory?.() ?? crypto.randomUUID();
+  const width = estimateGraphNodeSize().width;
   const call: GraphNode = {
     id: callId,
     type: CALL_PARENT_FUNCTION_NODE_ID,
-    position: { x: input.position.x + estimateGraphNodeSize().width + NODE_GAP_X, y: input.position.y },
+    position: { x: input.position.x + width + NODE_GAP_X, y: input.position.y },
     data: parentFunctionCallData(member),
   };
   const rows = member.pins ?? [];
   const pure = member.pure === true;
   const output = slice.nodes.find((node) => node.type === "flow.function.output");
+  // The call goes between Input and Output: an Output it would cover moves one column on, so no node is drawn over it.
+  const outputAfterCall = call.position.x + width + NODE_GAP_X;
+  const nodes = output && output.position.x < outputAfterCall && Math.abs(output.position.y - call.position.y) < estimateGraphNodeSize(rows).height
+    ? slice.nodes.map((node) => node === output ? { ...node, position: { ...node.position, x: outputAfterCall } } : node)
+    : slice.nodes;
   let edges: GraphEdge[] = [...slice.edges];
   const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) => {
     edges.push({ id: `e:${source}:${sourceHandle}:${target}:${targetHandle}`, source, sourceHandle, target, targetHandle });
@@ -107,7 +113,7 @@ export function addParentFunctionCall(
     }
   }
   return {
-    graph: { ...graph, functionGraphs: { ...graph.functionGraphs, [functionId]: { ...slice, nodes: [...slice.nodes, call], edges } } },
+    graph: { ...graph, functionGraphs: { ...graph.functionGraphs, [functionId]: { ...slice, nodes: [...nodes, call], edges } } },
     callNodeId: callId,
   };
 }

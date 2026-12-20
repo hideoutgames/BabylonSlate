@@ -266,6 +266,7 @@ export class ScriptHost {
       bindInput: (self, run) => this.bindCodeInput(self, run),
       reportError: (error, owner) => this.reportLatentError(error, owner),
       library: (classId) => this.libraryValue(classId),
+      graphOverrides: (classId, codeClassId) => this.graphOverridesOfCode(classId, codeClassId),
       loopCounter: services.loopGuard,
       checkInfiniteLoop: services.checkInfiniteLoop,
     });
@@ -1396,6 +1397,37 @@ export class ScriptHost {
     } finally {
       if (!caller) this.releaseContext(ctx as PooledScriptContext);
     }
+  }
+
+  /**
+   * `CodeClassHost.graphOverrides`: the public methods of the Code classes in `classId`'s lineage from `codeClassId` up
+   * that a graph Class below them overrides, a function of the same name (`codeFunctionExportName`, the export a
+   * graph's Call reaches), each run as a graph's Call Function on the object, which runs the nearest override.
+   */
+  private graphOverridesOfCode(classId: string, codeClassId: string): ReadonlyMap<string, (self: EngineObject, args: readonly unknown[]) => unknown> {
+    const graphFunctions = new Map<string, Extract<ObjectMember, { kind: "graphFunction" }>>();
+    const overrides = new Map<string, (self: EngineObject, args: readonly unknown[]) => unknown>();
+    let reachedCode = false;
+    for (const loaded of this.scriptLineage(classId)) {
+      for (const { script } of loaded) {
+        if (!script.code) {
+          if (reachedCode) continue;
+          for (const point of script.entryPoints) {
+            if (point.event !== undefined || !point.title || graphFunctions.has(point.name)) continue;
+            graphFunctions.set(point.name, { kind: "graphFunction", exportName: point.name, title: point.title, inputs: point.inputs ?? [], outputs: point.outputs ?? [] });
+          }
+          continue;
+        }
+        if (!reachedCode && script.classId !== codeClassId) continue;
+        reachedCode = true;
+        for (const method of script.code.methods ?? []) {
+          const member = graphFunctions.get(jsIdent(humanizePropertyLabel(method)));
+          if (!member || overrides.has(method)) continue;
+          overrides.set(method, (self, args) => this.callGraphFunction(self, member, args));
+        }
+      }
+    }
+    return overrides;
   }
 
   /** The class id of the loaded Code asset `assetGuid` (a Code Component's asset), or null. */
