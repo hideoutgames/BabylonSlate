@@ -27,7 +27,7 @@
     "@haptic/bridge": "workspace:*",
     "@haptic/core": "workspace:*",
     "@haptic/object-model": "workspace:*",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "resedit": "^1.7.2",
     "@haptic/anim-graph": "workspace:*",
     "@haptic/behaviour-tree": "workspace:*",
