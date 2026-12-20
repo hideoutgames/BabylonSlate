@@ -76,8 +76,8 @@ describe("Timeline Clip assets", () => {
     expect(translated.eventTracks[0]!.keys[0]!.values).toEqual({ To: "Red" });
   });
 
-  it("finds the key whose member is gone", () => {
-    expect(missingEnumMembersInDocument(clip, context)).toEqual([{ enumGuid: "team", value: "m-gone" }]);
+  it("finds the key whose member is gone, with where it is", () => {
+    expect(missingEnumMembersInDocument(clip, context)).toEqual([{ enumGuid: "team", value: "m-gone", location: { kind: "timelineKey", parts: ["Hero", "Side"] } }]);
   });
 });
 

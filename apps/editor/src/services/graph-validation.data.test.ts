@@ -251,9 +251,9 @@ describe("Enum values whose member is gone", () => {
     const diagnostics = validateSerializedGraph(graph, { assetGuid: "hero", graphId: "main", classId: "Hero", enums })
       .filter((entry) => entry.code === "enum.missing_member");
     expect(diagnostics.map((entry) => [entry.severity, entry.nodeId, entry.message])).toEqual([
-      ["warning", "make", "Make Team: Team no longer has the member this value was for. Choose another member; the game uses the first member"],
-      ["warning", "equal", "Equal Team B: Team no longer has the member this value was for. Choose another member; the game uses the first member"],
-      ["warning", undefined, "Side: Team no longer has the member this value was for. Choose another member; the game uses the first member"],
+      ["warning", "make", "Make Team: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member."],
+      ["warning", "equal", "Equal Team B: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member."],
+      ["warning", undefined, "Side: Team no longer has the member this value was for, so the game uses its first member, Red. Choose another member."],
     ]);
     // The editor keeps the stored ids; only the compiled form reads names.
     expect(hydrateSerializedGraphForEditor(graph, undefined, { enums }).nodes[0]?.data.value).toBe("m-gone");

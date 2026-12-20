@@ -1346,11 +1346,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const openDocuments = [...documentService.getState().openDocuments.values()];
     const parentOf = registryClassParentLookup(registry);
     const classGraphs = collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath });
-    const schemas = typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments }));
     const timelineClips = projectTimelineClips(assets, openDocuments);
     const names = new Map(assets.map((asset) => [asset.header.guid, asset.header]));
     const context: ContentDiagnosticContext = {
-      classes: { graphs: classGraphs, parentOf, schemas },
+      // Play's Enums and Structures, as the translation reads them, name and check every value.
+      classes: { graphs: classGraphs, parentOf, schemas: values.schemas },
       values,
       timelineClips,
       assetName: (guid) => names.get(guid)?.name,
