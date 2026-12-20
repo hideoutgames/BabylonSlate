@@ -12,6 +12,7 @@ import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import {
   collectAudioReverbFlushScenes,
   createAudioReverbBakeController,
+  createOpenSceneBakeScheduler,
   registerAudioReverbSaveFlush,
   sceneFromDocument,
   staticAudioGeometryFingerprint,
@@ -81,7 +82,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
     latestRef.current = latest;
   });
 
-  const fingerprints = useRef(new Map<string, string>());
+  const scheduler = useRef<ReturnType<typeof createOpenSceneBakeScheduler> | null>(null);
   // Scene edits replace the document content, so an unchanged Scene keeps its
   // object and its fingerprint while other open Scenes change.
   const fingerprintByContent = useRef(new WeakMap<object, string>());
@@ -98,6 +99,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
       },
     });
     controllerRef.current = controller;
+    scheduler.current = createOpenSceneBakeScheduler((path, scene) => controller.schedule(path, scene));
     registerAudioReverbSaveFlush(async (persistedScenes, writer) => {
       const write = writer ? (entry: import("../lib/audio-reverb-bake").AudioReverbBakeWrite) =>
         writer.writeSceneAudioReverbChunk(entry.path, entry.bytes, entry.payload) : undefined;
@@ -119,24 +121,22 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
       for (const worker of [...workers]) worker.terminate();
       workers.clear();
       controllerRef.current = null;
+      scheduler.current = null;
     };
   }, []);
 
+  // Only edits bake in the background: opening a Scene writes nothing to its file.
   useEffect(() => {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    for (const doc of sceneDocuments) {
+    scheduler.current?.update(sceneDocuments.flatMap((doc) => {
       const scene = sceneFromDocument(doc.content);
-      if (!scene) continue;
+      if (!scene) return [];
       let fingerprint = fingerprintByContent.current.get(scene);
       if (fingerprint === undefined) {
         fingerprint = staticAudioGeometryFingerprint(scene);
         fingerprintByContent.current.set(scene, fingerprint);
       }
-      if (fingerprints.current.get(doc.ref.path) === fingerprint) continue;
-      fingerprints.current.set(doc.ref.path, fingerprint);
-      controller.schedule(doc.ref.path, scene);
-    }
+      return [{ path: doc.ref.path, scene, fingerprint }];
+    }));
   }, [sceneDocuments]);
 
   return children;

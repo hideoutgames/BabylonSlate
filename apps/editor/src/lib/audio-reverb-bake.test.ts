@@ -13,6 +13,7 @@ import { createActor, createMeshComponent, identitySerializedTransform } from "@
 import {
   collectAudioReverbFlushScenes,
   createAudioReverbBakeController,
+  createOpenSceneBakeScheduler,
   staticAudioGeometryFingerprint,
   type AudioReverbBakeWrite,
 } from "./audio-reverb-bake";
@@ -436,6 +437,29 @@ describe("audio reverb bake controller", () => {
     } finally {
       globalThis.requestAnimationFrame = originalRaf;
     }
+  });
+});
+
+describe("createOpenSceneBakeScheduler", () => {
+  it("bakes an open Scene only once its geometry is edited, never on opening, reopening or an undo", () => {
+    const scheduled: string[] = [];
+    const scheduler = createOpenSceneBakeScheduler((path) => scheduled.push(path));
+    const open = (...entries: Array<[string, number]>) => scheduler.update(entries.map(([path, x]) => {
+      const scene = sceneWith([boxActor("wall", [x, 0, 0])]);
+      return { path, scene, fingerprint: staticAudioGeometryFingerprint(scene) };
+    }));
+    // Opening, and another Scene opening beside it, write nothing to their files.
+    open(["a", 0]);
+    open(["a", 0], ["b", 0]);
+    expect(scheduled).toEqual([]);
+    // A geometry edit bakes; undoing it back to the opened geometry does not.
+    open(["a", 5], ["b", 0]);
+    open(["a", 0], ["b", 0]);
+    expect(scheduled).toEqual(["a"]);
+    // Closed and opened again with other geometry on disk: a fresh open, no bake.
+    open(["b", 0]);
+    open(["a", 9], ["b", 0]);
+    expect(scheduled).toEqual(["a"]);
   });
 });
 
