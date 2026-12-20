@@ -292,7 +292,7 @@ describe("hydrateSerializedGraphForEditor", () => {
     expect(ordinary.nodes.map((node) => node.data.__interface)).toEqual([false, false]);
   });
 
-  it("shows a saved node's title and pin names as the catalog spells them now, without rewriting the document", () => {
+  it("shows a saved node's pins by the catalog's names for their ids, and the title it was stamped with, rewriting nothing", () => {
     const saved = (typeId: string, title: string, rename: Record<string, string>) => ({
       title,
       __pins: registry.get(typeId)!.pins({}).map((pin) => ({ ...pin, name: rename[pin.id] ?? pin.name })),
@@ -301,20 +301,17 @@ describe("hydrateSerializedGraphForEditor", () => {
       nodes: [
         { id: "spawn", type: "particles.spawnAtLocation", position: { x: 0, y: 0 }, data: saved("particles.spawnAtLocation", "Spawn Particles At Location", {}) },
         { id: "trace", type: "physics.lineTrace", position: { x: 0, y: 0 }, data: saved("physics.lineTrace", "Line Trace", { actorsToIgnore: "Actors To Ignore" }) },
-        { id: "named", type: "physics.lineTrace", position: { x: 0, y: 0 }, data: saved("physics.lineTrace", "Trace For Cover", {}) },
       ],
       edges: [],
     };
     const before = JSON.stringify(graph);
     const hydrated = hydrateSerializedGraphForEditor(graph, registry);
     const data = (id: string) => hydrated.nodes.find((node) => node.id === id)!.data;
-    expect(data("spawn").title).toBe("Spawn Particles at Location");
+    // The stored title stands.
+    expect(data("spawn").title).toBe("Spawn Particles At Location");
     expect((data("trace").__pins as SerializedPin[]).find((pin) => pin.id === "actorsToIgnore")?.name).toBe("Actors to Ignore");
-    // A title that is not the catalog's, spelled another way, is the author's.
-    expect(data("named").title).toBe("Trace For Cover");
     expect(JSON.stringify(graph)).toBe(before);
     const logic = materializeLogicGraph(graph, "g");
-    expect(logic.nodes.find((node) => node.id === "spawn")!.properties.title).toBe("Spawn Particles at Location");
     expect(logic.nodes.find((node) => node.id === "trace")!.pins.find((pin) => pin.id === "actorsToIgnore")?.name).toBe("Actors to Ignore");
   });
 

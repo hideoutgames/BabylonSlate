@@ -63,7 +63,7 @@
       },
       "data": {
         "memberId": "ext-DialoguePlayer-event-onLine",
-        "title": "Bind Event To On Line",
+        "title": "Bind Event to On Line",
         "name": "On Line",
         "implicitSelf": false,
         "pins": [

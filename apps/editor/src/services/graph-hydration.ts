@@ -51,7 +51,6 @@ import {
   selectorPinProperties,
   castPinProperties,
   callFunctionTitle,
-  catalogSpelling,
   catalogTypeId,
   hydratedNodeTitle,
   refreshInputEvent,
@@ -294,7 +293,7 @@ export function hydrateSerializedGraphForEditor(
         return {
           ...node,
           data: withVisualMeta(
-            withCatalogNames(rawData, nodeRegistry.get(typeIdHint)),
+            withCatalogPinNames(rawData, nodeRegistry.get(typeIdHint)),
             nodeRegistry.get(typeIdHint),
             typeIdHint,
             callIsLatent(rawData, typeIdHint),
@@ -442,11 +441,10 @@ export function hydrateSerializedGraphForEditor(
 }
 
 /**
- * A node that keeps the pins it was saved with shows them, and its title, as the catalog names them now: a pin by
- * its id (Target, where it was saved as Actor), the title when it spells the catalog's (`catalogSpelling`). The
- * stored data is not rewritten; the next save stores what the canvas shows.
+ * A node that keeps the pins it was saved with shows them as the catalog names them now, by pin id (Target, where it
+ * was saved as Actor). Its title is the one stored. Nothing is rewritten.
  */
-function withCatalogNames(data: Record<string, unknown>, def: NodeDefinition | undefined): Record<string, unknown> {
+function withCatalogPinNames(data: Record<string, unknown>, def: NodeDefinition | undefined): Record<string, unknown> {
   if (!def) return data;
   const properties = { ...data };
   delete properties.__pins;
@@ -465,9 +463,7 @@ function withCatalogNames(data: Record<string, unknown>, def: NodeDefinition | u
     changed = true;
     return { ...pin, name };
   });
-  const title = typeof data.title === "string" ? catalogSpelling(data.title, def.title) : data.title;
-  if (!changed && title === data.title) return data;
-  return { ...data, ...(title === undefined ? {} : { title }), __pins: pins };
+  return changed ? { ...data, __pins: pins } : data;
 }
 
 function withVisualMeta(
@@ -626,9 +622,8 @@ export function materializeLogicGraph(
     const regenerate = shouldRegeneratePins(typeId);
     const def = registry.get(typeId);
     if (data?.__pins && !regenerate) {
-      // Diagnostics and Play messages name the node and its pins as the canvas does.
-      const named = withCatalogNames({ ...properties, __pins: data.__pins }, def);
-      if (typeof named.title === "string") properties.title = named.title;
+      // Diagnostics and Play messages name the pins as the canvas does.
+      const named = withCatalogPinNames({ ...properties, __pins: data.__pins }, def);
       logic.nodes[i] = {
         ...logic.nodes[i]!,
         pins: named.__pins as LogicGraph["nodes"][0]["pins"],
@@ -636,7 +631,6 @@ export function materializeLogicGraph(
         properties,
       };
     } else if (def) {
-      if (typeof properties.title === "string") properties.title = catalogSpelling(properties.title, def.title);
       logic.nodes[i] = {
         ...logic.nodes[i]!,
         typeId,
