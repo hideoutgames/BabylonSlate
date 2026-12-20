@@ -113,7 +113,7 @@ jobs:
           path: apps/docs/.vitepress/dist
           key: docs-site-pages-${{ runner.os }}-${{ github.sha }}
       # The editor bundle as Pages ships it: no chunk may read a binding from another chunk of the same import cycle
-      # while it evaluates (scripts/chunk-cycles.mjs). The e2e shards load test-mode bundles, which chunk differently;
+      # while it evaluates, and no chunk may import a bundled worker's entry file (scripts/chunk-cycles.mjs). The e2e shards load test-mode bundles, which chunk differently;
       # pnpm test:e2e checks each of those as it builds it.
       - name: Check the production editor's chunk graph
         run: |

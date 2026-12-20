@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   createActor,
   createDefaultScene,
@@ -146,8 +146,8 @@ describe("scene commands", () => {
     expect(session.canUndo("scene")).toBe(false);
   });
 
-  it("SetActorTransformCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("SetActorTransformCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(transformArb, transformArb, (from, to) => {
         const scene = baseScene();
         scene.actors[0]!.transform = from;
@@ -283,8 +283,8 @@ describe("scene commands", () => {
     );
   });
 
-  it("SetComponentPropertyCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("SetComponentPropertyCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.string(), (from, to) => {
         const scene = baseScene();
         scene.actors[0]!.components[0]!.properties.meshKind = from;
@@ -810,8 +810,8 @@ const sceneArb: fc.Arbitrary<SerializedScene> = fc.record({
 });
 
 describe("diffSceneCommands round trip", () => {
-  it("reproduces every authored scene field, undoes exactly, and replays from the journal", () => {
-    fc.assert(
+  it("reproduces every authored scene field, undoes exactly, and replays from the journal", async () => {
+    await fc.assert(
       fc.property(sceneArb, sceneArb, (before, after) => {
         const commands = diffSceneCommands(before, after);
         const session = new EditSession();

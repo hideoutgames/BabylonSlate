@@ -79,6 +79,16 @@ function limitExceeded(): Error {
   return new Error("Extension package exceeds its file count or expanded size limit.");
 }
 
+/**
+ * fflate's own errors (a damaged or truncated archive, sizes no DEFLATE stream can have) carry a numeric `code`; the
+ * limits and path checks here throw plain errors, which pass through.
+ */
+function archiveError(cause: unknown): unknown {
+  return typeof (cause as { code?: unknown } | null)?.code === "number"
+    ? new Error("Not a .hextension: the file is not a valid ZIP archive.", { cause })
+    : cause;
+}
+
 /** Counts package files and checks their paths, rejecting a duplicate (case-insensitively). */
 function packagePathCheck(): (name: string) => void {
   let fileCount = 0;
@@ -105,16 +115,20 @@ export function unzipExtensionArchive(bytes: Uint8Array, maxExpandedBytes = MAX_
   // Declared sizes, names and counts from the central directory reject most bad archives before anything inflates.
   const declaredPath = packagePathCheck();
   let declaredBytes = 0;
-  unzipSync(bytes, { filter(file) {
-    if (file.name.endsWith("/") && file.originalSize === 0) return false;
-    declaredPath(file.name);
-    declaredBytes += Math.max(file.originalSize, file.size);
-    if (declaredBytes > maxExpandedBytes ||
-        (file.name === EXTENSION_MANIFEST_FILE && file.originalSize > EXTENSION_MANIFEST_MAX_BYTES)) {
-      throw limitExceeded();
-    }
-    return false;
-  } });
+  try {
+    unzipSync(bytes, { filter(file) {
+      if (file.name.endsWith("/") && file.originalSize === 0) return false;
+      declaredPath(file.name);
+      declaredBytes += Math.max(file.originalSize, file.size);
+      if (declaredBytes > maxExpandedBytes ||
+          (file.name === EXTENSION_MANIFEST_FILE && file.originalSize > EXTENSION_MANIFEST_MAX_BYTES)) {
+        throw limitExceeded();
+      }
+      return false;
+    } });
+  } catch (cause) {
+    throw archiveError(cause);
+  }
   const files: ProjectTreeFile[] = [];
   const checkPath = packagePathCheck();
   let expandedBytes = 0;
@@ -152,11 +166,15 @@ export function unzipExtensionArchive(bytes: Uint8Array, maxExpandedBytes = MAX_
     file.start();
   });
   unzip.register(UnzipInflate);
-  for (let offset = 0; offset < bytes.byteLength && failure === null; offset += INFLATE_INPUT_CHUNK_BYTES) {
-    const end = Math.min(offset + INFLATE_INPUT_CHUNK_BYTES, bytes.byteLength);
-    unzip.push(bytes.subarray(offset, end), end === bytes.byteLength);
+  try {
+    for (let offset = 0; offset < bytes.byteLength && failure === null; offset += INFLATE_INPUT_CHUNK_BYTES) {
+      const end = Math.min(offset + INFLATE_INPUT_CHUNK_BYTES, bytes.byteLength);
+      unzip.push(bytes.subarray(offset, end), end === bytes.byteLength);
+    }
+  } catch (cause) {
+    failure ??= cause;
   }
-  if (failure !== null) throw failure;
+  if (failure !== null) throw archiveError(failure);
   return files;
 }
 

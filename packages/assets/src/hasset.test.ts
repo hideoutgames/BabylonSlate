@@ -188,7 +188,7 @@ describe("hasset codec", () => {
 
   it("property: encode then decode preserves chunk bytes", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.uint8Array({ minLength: 0, maxLength: 64 }), async (data) => {
+      fc.property(fc.uint8Array({ minLength: 0, maxLength: 64 }), async (data) => {
         const bytes = await encodeHasset({
           header: {
             dependencyMetadataVersion: 1, requiredDependencies: [], requiredVariableNames: [],

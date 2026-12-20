@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { installAssetBytes, normalizeModelPayload } from "@haptic/assets";
 import type { MaterialDocument } from "@haptic/shader-graph";
@@ -29,7 +29,7 @@ const material = (tag: string) => ({ tag }) as unknown as MaterialDocument;
 const sprite = (tag: string) => ({ tag }) as never;
 
 describe("SceneSourceRegistry", () => {
-  it("installs what a full rebuild of the owners in acquire order installs, after every acquire and release", () => {
+  it("installs what a full rebuild of the owners in acquire order installs, after every acquire and release", async () => {
     const guid = fc.constantFrom("a", "b", "c");
     // Few values per key, so owners conflict and often bring equal content in fresh objects.
     const tag = fc.constantFrom("1", "2", "3");
@@ -68,7 +68,7 @@ describe("SceneSourceRegistry", () => {
       spawnableLights: spec.lights,
     }));
     const step = fc.oneof(owner.map((sources) => ({ acquire: sources })), fc.nat(7).map((index) => ({ release: index })));
-    fc.assert(fc.property(fc.array(step, { minLength: 1, maxLength: 14 }), (steps) => {
+    await fc.assert(fc.property(fc.array(step, { minLength: 1, maxLength: 14 }), (steps) => {
       const registry = new SceneSourceRegistry();
       const live: Array<{ id: number; sources: SceneSourceAssets }> = [];
       let next = 0;

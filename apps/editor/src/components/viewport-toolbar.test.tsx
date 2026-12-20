@@ -18,23 +18,6 @@ import { AppSettingsProvider } from "../context/app-settings-context";
 import { defaultEngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 
-if (
-  typeof window !== "undefined" &&
-  typeof window.PointerEvent === "undefined"
-) {
-  class PointerEventPolyfill extends MouseEvent {
-    constructor(type: string, init?: PointerEventInit) {
-      super(type, init);
-      Object.defineProperties(this, {
-        pointerId: { value: init?.pointerId ?? 1 },
-        pointerType: { value: init?.pointerType ?? "mouse" },
-        isPrimary: { value: init?.isPrimary ?? true },
-      });
-    }
-  }
-  window.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent;
-}
-
 const harness = vi.hoisted(() => ({
   gizmoTool: "translate" as "none" | "translate" | "rotate" | "scale",
   setGizmoTool: vi.fn(),
@@ -396,6 +379,7 @@ describe("ViewportToolbar", () => {
     const gameCamera = screen.getByTestId("viewport-game-camera-toggle");
     fireEvent.pointerDown(gameCamera, {
       pointerType: "touch",
+      isPrimary: true,
       pointerId: 5,
       clientX: 20,
       clientY: 20,
@@ -413,7 +397,7 @@ describe("ViewportToolbar", () => {
     vi.useFakeTimers();
     renderToolbar();
     const gameCamera = screen.getByTestId("viewport-game-camera-toggle");
-    fireEvent.pointerDown(gameCamera, { pointerType: "touch", pointerId: 6, clientX: 20, clientY: 20 });
+    fireEvent.pointerDown(gameCamera, { pointerType: "touch", isPrimary: true, pointerId: 6, clientX: 20, clientY: 20 });
     act(() => vi.advanceTimersByTime(100));
     fireEvent.pointerUp(gameCamera, { pointerType: "touch", pointerId: 6 });
     fireEvent.click(gameCamera, { detail: 1 });
@@ -428,6 +412,7 @@ describe("ViewportToolbar", () => {
     const snap = screen.getByTestId("gizmo-snap-toggle");
     fireEvent.pointerDown(snap, {
       pointerType: "touch",
+      isPrimary: true,
       pointerId: 4,
       clientX: 20,
       clientY: 20,
@@ -448,6 +433,7 @@ describe("ViewportToolbar", () => {
       const snap = screen.getByTestId("gizmo-snap-toggle");
       fireEvent.pointerDown(snap, {
         pointerType: "touch",
+        isPrimary: true,
         pointerId: 4,
         clientX: 20,
         clientY: 20,

@@ -85,7 +85,42 @@ test("the documentation site bundled at docs/ is a separate build and is left ou
   await mkdir(join(dir, "docs", "assets"), { recursive: true });
   await writeFile(join(dir, "docs", "assets", "render-a.js"), renderChunk);
   await writeFile(join(dir, "docs", "assets", "editor-a.js"), 'import{a as Vn}from"./render-a.js";var Ms=class extends Vn{};export{Ms as t};');
-  assert.deepEqual(findChunkCycles([dir]), { cycles: [], faults: [] });
+  assert.deepEqual(findChunkCycles([dir]), { cycles: [], faults: [], workerImports: [] });
+});
+
+// A worker's lazy chunk importing the file the worker started from: WebKit evaluates the worker a second time.
+const workerHost = 'function s(){return new Worker(new URL(`/assets/worker-a.js`,``+import.meta.url),{type:`module`})}export{s as t};';
+const nestedWorkerHost = "function s(){return new Worker(new URL(new URL(`worker-b.js`,import.meta.url).href,``+import.meta.url))}";
+
+test("a chunk that imports a bundled worker's entry file fails the check and names both files", async (t) => {
+  const dir = await build(t, {
+    "host-a.js": workerHost,
+    "worker-a.js": 'import{t as e}from"./worker-start-a.js";self.onmessage=e;',
+    "worker-start-a.js": "function e(){return import(`./backend-a.js`)}export{e as t};",
+    "backend-a.js": 'import{t as e}from"./worker-a.js";var n=()=>e;export{n as t};',
+    "host-b.js": nestedWorkerHost,
+    "worker-b.js": "self.onmessage=()=>import(`./assets/backend-b.js`);",
+    "backend-b.js": 'import{t as e}from"./worker-b.js";export{e as t};',
+  });
+  assert.deepEqual(findChunkCycles([dir]).workerImports, [
+    { root: dir, chunk: "assets/backend-a.js", worker: "assets/worker-a.js" },
+    { root: dir, chunk: "assets/backend-b.js", worker: "assets/worker-b.js" },
+  ]);
+  const result = spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /assets\/backend-a\.js imports the worker entry file assets\/worker-a\.js/);
+});
+
+test("a worker's lazy chunk that imports the worker's start chunk instead of its entry file passes", async (t) => {
+  const dir = await build(t, {
+    "host-a.js": workerHost,
+    "worker-a.js": 'import{t as e}from"./worker-start-a.js";self.onmessage=e;',
+    "worker-start-a.js": "function e(){return import(`./backend-a.js`)}export{e as t};",
+    "backend-a.js": 'import{t as e}from"./worker-start-a.js";var n=()=>e;export{n as t};',
+  });
+  assert.deepEqual(findChunkCycles([dir]).workerImports, []);
+  const result = spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stdout);
 });
 
 test("a missing build directory is an error, not a pass", () => {

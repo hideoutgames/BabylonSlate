@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   parseTestListLine,
   partitionTests,
@@ -282,14 +282,14 @@ test("files that order tests or share state between them stay whole", () => {
   );
 });
 
-test("generated listings: shards together select every test exactly once and whole files stay in one shard", () => {
+test("generated listings: shards together select every test exactly once and whole files stay in one shard", async () => {
   const title = fc.constantFrom("a", "b", "c", "Setup", "Journey");
   const spec = fc.record({
     file: fc.constantFrom("f1.spec.ts", "f2.spec.ts", "f3.spec.ts", "f4.spec.ts"),
     path: fc.array(title, { minLength: 1, maxLength: 3 }),
     projects: fc.subarray(["desktop", "tablet"], { minLength: 1 }),
   });
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.uniqueArray(spec, {
         minLength: 1,

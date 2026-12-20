@@ -159,17 +159,41 @@ describe("Extension packages", () => {
     await expect(inspectHextension(encodeProjectZip(invalidFiles))).rejects.toThrow(/relative/);
   });
 
-  it("rejects oversized ZIP entries before decompression and oversized source modules before import", async () => {
+  it("rejects an entry over the expanded size limit from its declared size, before inflating anything", async () => {
+    // A valid archive of one honestly declared entry of about 271 MB, over the 256 MiB limit, in 1.7 MB of deflate.
+    const copies = 1_050_000;
+    const archive = zeroBombZip("data.bin", copies, 1 + 258 * copies);
+    const pushes = vi.spyOn(fflate.Unzip.prototype, "push");
+    try {
+      await expect(inspectHextension(archive)).rejects.toThrow("Extension package exceeds its file count or expanded size limit.");
+      expect(pushes).not.toHaveBeenCalled();
+    } finally {
+      pushes.mockRestore();
+    }
+  });
+
+  it("says a damaged archive is not a valid ZIP", async () => {
     const { incoming } = await extensionPackage();
-    const archive = encodeProjectZip(incoming.files);
-    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
-    for (let offset = 0; offset <= archive.byteLength - 28; offset += 1) {
+    const forged = encodeProjectZip(incoming.files);
+    const view = new DataView(forged.buffer, forged.byteOffset, forged.byteLength);
+    for (let offset = 0; offset <= forged.byteLength - 28; offset += 1) {
       if (view.getUint32(offset, true) !== 0x02014b50) continue;
-      // A forged central directory must not cause a hundreds-of-MiB allocation.
+      // 300 MiB declared for a few hundred bytes of deflate, which no DEFLATE stream can expand to.
       view.setUint32(offset + 24, 300 * 1024 * 1024, true);
       break;
     }
-    await expect(inspectHextension(archive)).rejects.toThrow(/size limit/);
+    // Headers intact, but the first entry's deflate stream opens with a block type that does not exist.
+    const corrupt = encodeProjectZip(incoming.files);
+    const local = new DataView(corrupt.buffer, corrupt.byteOffset, corrupt.byteLength);
+    expect(local.getUint16(8, true)).toBe(8);
+    corrupt[30 + local.getUint16(26, true) + local.getUint16(28, true)] = 0xff;
+    for (const archive of [forged, corrupt]) {
+      await expect(inspectHextension(archive)).rejects.toThrow("Not a .hextension: the file is not a valid ZIP archive.");
+    }
+  });
+
+  it("rejects oversized source modules before import", async () => {
+    const { incoming } = await extensionPackage();
     const oversizedSource = incoming.files.map((file) => file.path === "index.ts"
       ? { ...file, data: new Uint8Array(1024 * 1024 + 1) }
       : file);

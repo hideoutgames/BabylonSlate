@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { SerializedGraph } from "@haptic/core";
 import { DocumentEditStack } from "../stack";
 import {
@@ -80,8 +80,8 @@ describe("graph commands", () => {
     expect(stack.undo(doc)!.doc.nodes[0]!.data).toEqual(node.data);
   });
 
-  it("MoveNodeCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("MoveNodeCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(nodeArb, positionArb, positionArb, (node, from, to) => {
         const doc = graphWithNode({ ...node, position: from });
         const command = new MoveNodeCommand(node.id, from, to);
@@ -92,8 +92,8 @@ describe("graph commands", () => {
     );
   });
 
-  it("AddEdgeCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("AddEdgeCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(nodeArb, edgeArb, (node, edge) => {
         const doc = graphWithNode(node);
         const command = new AddEdgeCommand(edge);
@@ -104,8 +104,8 @@ describe("graph commands", () => {
     );
   });
 
-  it("RemoveEdgeCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("RemoveEdgeCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(nodeArb, edgeArb, (node, edge) => {
         const doc: SerializedGraph = {
           nodes: [node],
@@ -119,8 +119,8 @@ describe("graph commands", () => {
     );
   });
 
-  it("SetNodeDataCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("SetNodeDataCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(
         nodeArb,
         fc.dictionary(fc.string({ minLength: 1, maxLength: 8 }), fc.string()),
@@ -136,8 +136,8 @@ describe("graph commands", () => {
     );
   });
 
-  it("AddNodeCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("AddNodeCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(nodeArb, (node) => {
         const doc: SerializedGraph = { nodes: [], edges: [] };
         const command = new AddNodeCommand(node);
@@ -149,8 +149,8 @@ describe("graph commands", () => {
     );
   });
 
-  it("RemoveNodeCommand apply-then-invert restores the document", () => {
-    fc.assert(
+  it("RemoveNodeCommand apply-then-invert restores the document", async () => {
+    await fc.assert(
       fc.property(nodeArb, edgeArb, (node, edge) => {
         const doc = { ...graphWithNode(node), edges: [{ ...edge, source: node.id }] };
         const command = new RemoveNodeCommand(node);

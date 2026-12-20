@@ -12,6 +12,8 @@ export default defineConfig({
     // and components read values such as the windowed lists' `overflow`. So the stylesheets load into the document
     // instead of Vitest's default empty stub.
     css: true,
+    // Mock call history carries across a file's tests; a test that needs a clean history clears it itself.
+    clearMocks: false,
     fileParallelism: true,
     maxWorkers: Number(process.env.VITEST_MAX_WORKERS ?? 1),
   },

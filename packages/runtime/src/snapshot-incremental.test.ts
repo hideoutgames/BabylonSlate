@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SNAPSHOT_ACTOR_STRIDE,
@@ -269,10 +269,10 @@ afterEach(() => {
 });
 
 describe("incremental snapshot publishing", () => {
-  it("publishes the frames and despawns a whole-World pass publishes, for every seeded edit sequence", () => {
+  it("publishes the frames and despawns a whole-World pass publishes, for every seeded edit sequence", async () => {
     for (const seed of [11, 2026, 90210]) {
       // `size: "max"` lets sequences reach their full length, so most frames take the incremental path.
-      fc.assert(fc.property(fc.array(op, { minLength: 1, maxLength: 120, size: "max" }), expectSameFrames), { seed, numRuns: 100 });
+      await fc.assert(fc.property(fc.array(op, { minLength: 1, maxLength: 120, size: "max" }), expectSameFrames), { seed, numRuns: 100 });
     }
   });
 

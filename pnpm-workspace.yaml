@@ -33,5 +33,8 @@ overrides:
   # `extract` with a `file`, behave the same in tar 8 (electron-builder 27's prereleases move to it); node-gyp 12 pipes
   # into `extract()`, which tar 8 no longer returns as a stream, so only this consumer moves.
   "app-builder-lib>tar": "8.1.9"
+  # Vitest 5.1 reads a jsdom Blob's bytes through jsdom 30's generated bindings, which jsdom 31 moved, so every
+  # Vitest peer stays on jsdom 30 until a Vitest release reads jsdom 31's.
+  "jsdom": "30.1.3"
   # VitePress 1.6.4 is the latest release and pins Vite 5, which has no patched release.
   "vitepress>vite": "6.4.6"

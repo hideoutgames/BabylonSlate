@@ -401,6 +401,8 @@ export function SettingsModal({
                   }}
                 >
                   <span className="min-w-0 truncate" title={result.label}>{result.label}</span>
+                  {/* A text space keeps the label and its place apart in the button's name wherever the flex layout is unknown. */}
+                  {" "}
                   <span className="min-w-0 shrink truncate text-xs text-muted-foreground">
                     {result.sectionTitle ? `${categoryLabel} › ${result.sectionTitle}` : categoryLabel}
                   </span>
