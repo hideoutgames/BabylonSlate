@@ -108,6 +108,8 @@ import { useProjectSave } from "./use-project-save";
 import { useDocumentTabs } from "./use-document-tabs";
 import { useAssetFileOperations } from "./use-asset-file-operations";
 import { useProjectLifecycle } from "./use-project-lifecycle";
+import { ProjectFolderPresence } from "../lib/project-folder-presence";
+import { ProjectFolderPresenceContext } from "./project-folder-presence-context";
 import { useProjectAssetActions } from "./use-project-asset-actions";
 import { useDocumentStateSlices } from "./use-document-state-slices";
 
@@ -363,6 +365,14 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         appendJournalLines(await ensureDerived(), guid, lines),
       { onPausedChange: () => setJournalPauseTick((tick) => tick + 1) }),
   );
+  // The project folder, reachable or missing: Auto-Save waits and one banner shows while it is gone.
+  const folderBackRef = useRef<() => void>(() => {});
+  const [folderPresence] = useState(() => new ProjectFolderPresence({
+    probe: () => projectService.probeProjectFolder(),
+    folderName: () => (projectService.guid ? projectService.storagePort.getCurrentFolder()?.name ?? null : null),
+    canChooseFolder: () => projectService.canChooseProjectFolder,
+    chooseFolder: () => projectService.chooseProjectFolder(),
+  }, () => folderBackRef.current()));
   // Effects after the history-reopen subscription, before source control's.
   const {
     externalChangePrompt,
@@ -372,6 +382,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     applyPulledChanges,
     actions: externalChangeActions,
   } = useExternalChanges({
+    folderPresence,
     projectService,
     documentService,
     editSessionRef,
@@ -541,6 +552,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     resumeAfterRecovery,
     saveAll,
     saveProjectNow,
+    resumeAfterFolderBack,
     actions: saveActions,
   } = useProjectSave({
     projectService,
@@ -557,7 +569,22 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     bump,
     recoveryPendingRef,
     onCodeSourceConflict,
+    folderPresence,
   });
+  folderBackRef.current = resumeAfterFolderBack;
+  // Coming back to the window checks the folder: one `exists` call, no polling.
+  useEffect(() => {
+    const onFocus = () => {
+      if (projectService.guid) void folderPresence.check();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [folderPresence, projectService]);
+  /** Project close: the change snapshot, any reload prompt and a missing folder's banner go with it. */
+  const resetProjectFileState = useCallback(() => {
+    resetExternalChanges();
+    folderPresence.reset();
+  }, [folderPresence, resetExternalChanges]);
   resumeAfterRecoveryRef.current = resumeAfterRecovery;
 
   // The edit pipeline (apply*, Undo / Redo, Simulation apply, journal append
@@ -673,7 +700,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     setNeedsReconnect,
     templatesRef,
     captureMtimeSnapshot,
-    resetExternalChanges,
+    resetExternalChanges: resetProjectFileState,
     setAutoSaveStatus,
     dismissSaveFailed,
     cancelDebouncedSave,
@@ -1211,6 +1238,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   );
 
   return (
+    <ProjectFolderPresenceContext.Provider value={folderPresence}>
     <DocumentActionsContext.Provider value={actions}>
       <AppRouteContext.Provider value={route}>
         <DocumentSubscriptionsContext.Provider value={subscriptions}>
@@ -1257,6 +1285,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         </DocumentSubscriptionsContext.Provider>
       </AppRouteContext.Provider>
     </DocumentActionsContext.Provider>
+    </ProjectFolderPresenceContext.Provider>
   );
 }
 

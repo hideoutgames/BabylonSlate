@@ -80,6 +80,17 @@ If the folder moves, or the system withdraws access, the Project Browser shows *
 
 Haptic checks that the folder holds the same project before it reconnects. Picking a different or empty folder keeps the old connection so you can try again.
 
+## If the project folder goes missing
+
+If the open project's folder disappears while you work (moved or deleted by another app, its drive unplugged, or access to it withdrawn), Haptic notices when a save fails or when you come back to its window, and shows one banner: **The project folder "My Game" cannot be found. Auto-Save is paused.**
+
+- Your open documents and unsaved changes stay in the editor, and you can keep editing.
+- **Auto-Save** waits, and **Save All** writes nothing until the folder is back. Nothing is written anywhere else.
+- Put the folder back where it was, then choose **Try Again**.
+- On iPad and Android, where you chose the folder yourself, **Choose Folder…** lets you pick its new location. Haptic takes it only if it holds this project; a different project is refused, with why, and the banner stays.
+
+Once the folder is back, the banner goes, Auto-Save resumes and your waiting changes are saved.
+
 ## Unused storage
 
 Large asset data, such as Texture pixels and Model meshes, is stored in its own files beside the assets. When you change or delete an asset, data no asset uses any more stays behind until Haptic cleans it up:

@@ -18,6 +18,7 @@ import {
 import { journalDiscardLine, type EditSession } from "@haptic/edit";
 import { projectFolderAssetMtimes, readProjectJsonMtime } from "../lib/external-change";
 import type { JournalBuffer } from "../lib/journal-buffer";
+import type { ProjectFolderPresence } from "../lib/project-folder-presence";
 import type { ProjectSaveState } from "../lib/project-save-state";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import type { DocumentService, OpenDocument } from "../services/document-service";
@@ -56,6 +57,8 @@ interface OpenDocumentReads {
 }
 
 export interface ExternalChangeDeps {
+  /** A rescan first checks the project folder is there: a missing one shows its banner and rescans nothing. */
+  folderPresence: ProjectFolderPresence;
   projectService: ProjectService;
   documentService: DocumentService;
   editSessionRef: RefObject<EditSession>;
@@ -101,6 +104,7 @@ function classifiedPaths(result: ExternalChangeClassification): string[] {
  * lifetime.
  */
 export function useExternalChanges({
+  folderPresence,
   projectService,
   documentService,
   editSessionRef,
@@ -248,6 +252,8 @@ export function useExternalChanges({
 
   const runForegroundRescan = useCallback(async () => {
     if (!projectDocumentRef.current) return;
+    // The folder is gone (moved, deleted, unplugged): nothing to rescan, and every file would read as deleted.
+    if (!(await folderPresence.check())) return;
     const guid = projectService.guid;
     const previous = mtimeSnapshotRef.current;
     await projectService.remountRegistry();
@@ -292,7 +298,7 @@ export function useExternalChanges({
       }
     }
     next.projectJson = nextProject;
-  }, [bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectService, projectDocumentRef, reloadDocumentsFromDisk, sourceControlRef]);
+  }, [bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, reloadDocumentsFromDisk, sourceControlRef]);
   useLayoutEffect(() => {
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);

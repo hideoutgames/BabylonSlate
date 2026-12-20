@@ -1160,6 +1160,39 @@ export class ProjectService {
     return (await this.storage.needsReconnect?.()) ?? false;
   }
 
+  /**
+   * Whether the open project's folder is reachable: it still holds project.json. False when the folder is gone (moved,
+   * deleted, its drive unplugged); a rejection when it cannot be read (`isFolderUnreachableError` tells a revoked
+   * permission from other failures). One `exists` call, cheap enough for each window focus.
+   */
+  async probeProjectFolder(): Promise<boolean> {
+    return this.storage.exists(PROJECT_FILE);
+  }
+
+  /** Whether this storage can choose a missing project folder's new location (`chooseProjectFolder`). */
+  get canChooseProjectFolder(): boolean {
+    return typeof this.storage.reconnectFolder === "function";
+  }
+
+  /**
+   * Binds the open project to its folder's new location, chosen with the storage's picker: only a folder whose
+   * project.json is this project's (its id) is taken; another project or a folder without one is refused with why, and
+   * the project stays where it was. Nothing is reloaded: open documents and unsaved edits stay as they are.
+   */
+  async chooseProjectFolder(): Promise<void> {
+    if (!this.storage.reconnectFolder) throw new Error("This storage cannot choose a folder.");
+    const name = this.storage.getCurrentFolder()?.name ?? "the project";
+    await this.storage.reconnectFolder(async (candidate) => {
+      const manifest = (await candidate.exists(PROJECT_FILE)) ? JSON.parse(await candidate.readText(PROJECT_FILE)) as unknown : null;
+      if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+        throw new Error(`That folder holds no Haptic project. Choose the folder of "${name}".`);
+      }
+      if (!this.projectGuid || !("guid" in manifest) || manifest.guid !== this.projectGuid) {
+        throw new Error(`That folder holds a different project. Choose the folder of "${name}".`);
+      }
+    });
+  }
+
   async reconnect(): Promise<ProjectLoadResult> {
     const validate = async (candidate: ProjectStorage) => {
       if (!(await candidate.exists(PROJECT_FILE))) {

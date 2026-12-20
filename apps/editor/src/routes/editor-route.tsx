@@ -17,6 +17,7 @@ import { EditorChromeBar } from "../components/editor-chrome-bar";
 import { EditorStatusBar } from "../components/editor-status-bar";
 import { DocumentWorkspace } from "../components/document-workspace";
 import { ExternalChangeDialogs } from "../components/external-change-dialogs";
+import { ProjectFolderMissingNotice } from "../components/project-folder-missing-notice";
 import { SaveFailedDialog } from "../components/save-failed-dialog";
 import { JournalPausedNotice } from "../components/journal-paused-notice";
 import { ProjectTakenNotice } from "../components/project-taken-notice";
@@ -511,6 +512,7 @@ function EditorChromeAndPrompts() {
       />
       <CloseErrorDialog error={closeError} onDismiss={() => setCloseError(null)} />
       <ProjectTakenNotice onCloseProject={() => void requestClose().catch(reportCloseFailure)} />
+      <ProjectFolderMissingNotice />
       <SaveFailedDialog />
       <ExternalChangeDialogs
         prompt={externalChangePrompt}
