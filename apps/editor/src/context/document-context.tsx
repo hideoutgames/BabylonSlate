@@ -108,7 +108,7 @@ import { useProjectSave } from "./use-project-save";
 import { useDocumentTabs } from "./use-document-tabs";
 import { useAssetFileOperations } from "./use-asset-file-operations";
 import { useProjectLifecycle } from "./use-project-lifecycle";
-import { ProjectFolderPresence } from "../lib/project-folder-presence";
+import { moveRecentProject, ProjectFolderPresence } from "../lib/project-folder-presence";
 import { ProjectFolderPresenceContext } from "./project-folder-presence-context";
 import { useProjectAssetActions } from "./use-project-asset-actions";
 import { useDocumentStateSlices } from "./use-document-state-slices";
@@ -371,7 +371,17 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     probe: () => projectService.probeProjectFolder(),
     folderName: () => (projectService.guid ? projectService.storagePort.getCurrentFolder()?.name ?? null : null),
     canChooseFolder: () => projectService.canChooseProjectFolder,
-    chooseFolder: () => projectService.chooseProjectFolder(),
+    chooseFolder: async () => {
+      const before = projectService.storagePort.getCurrentFolder();
+      await projectService.chooseProjectFolder();
+      const after = projectService.storagePort.getCurrentFolder();
+      // The Homepage reopens the project from its new location.
+      if (before && after && before.id !== after.id) {
+        await settingsStore.update((settings) => {
+          settings.recents = moveRecentProject(settings.recents, before, after);
+        });
+      }
+    },
   }, () => folderBackRef.current()));
   // Effects after the history-reopen subscription, before source control's.
   const {

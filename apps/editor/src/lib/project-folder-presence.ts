@@ -107,7 +107,8 @@ export class ProjectFolderPresence {
   /** **Try Again**: checks again; still gone says so under the banner. */
   async tryAgain(): Promise<boolean> {
     if (!this.state.missing || this.state.busy) return !this.state.missing;
-    this.update({ ...this.state, busy: true, problem: null });
+    // The shown text stays while it checks, so the bar is not announced again for a check that finds nothing new.
+    this.update({ ...this.state, busy: true });
     const reachable = await this.check();
     if (!reachable && this.state.missing) this.update({ ...this.state, busy: false, problem: STILL_MISSING_MESSAGE });
     return reachable;
@@ -117,7 +118,7 @@ export class ProjectFolderPresence {
   async chooseFolder(): Promise<boolean> {
     if (!this.state.missing || this.state.busy || !this.state.canChooseFolder) return false;
     const generation = this.generation;
-    this.update({ ...this.state, busy: true, problem: null });
+    this.update({ ...this.state, busy: true });
     try {
       await this.port.chooseFolder();
     } catch (error) {
@@ -157,4 +158,20 @@ export class ProjectFolderPresence {
     this.state = next;
     for (const listener of [...this.listeners]) listener();
   }
+}
+
+/**
+ * The recent projects list after the open project's folder was chosen at a new location (`from` → `to`): its entry
+ * keeps its place, picture and dates and takes the new folder's id and tier, so the Homepage reopens it there; an
+ * entry already listed for the new location is dropped, so it is listed once.
+ */
+export function moveRecentProject<T extends { id: string; tier: string }>(
+  recents: readonly T[],
+  from: { id: string },
+  to: { id: string; tier: T["tier"] },
+): T[] {
+  if (from.id === to.id || !recents.some((recent) => recent.id === from.id)) return [...recents];
+  return recents
+    .filter((recent) => recent.id !== to.id)
+    .map((recent) => (recent.id === from.id ? { ...recent, id: to.id, tier: to.tier } : recent));
 }

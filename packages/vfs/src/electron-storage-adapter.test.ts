@@ -20,6 +20,11 @@ function fakeProjectBridge(): ElectronProjectBridge {
       folder = { id: handle.id, name: handle.name, tier: "documents" };
       return folder;
     }),
+    pickRelocation: vi.fn(async () => ({ manifest: '{"guid":"same"}' })),
+    commitRelocation: vi.fn(async () => {
+      folder = { id: "electron:/moved/Game", name: "Game", tier: "documents" };
+      return folder;
+    }),
     listProjects: vi.fn(async () => (folder ? [folder] : [])),
     deleteProject: vi.fn(async () => {}),
     releaseFolder: vi.fn(async () => {
@@ -56,6 +61,39 @@ function fakeProjectBridge(): ElectronProjectBridge {
 describe("ElectronStorageAdapter", () => {
   beforeEach(() => {
     delete (globalThis as { haptic?: unknown }).haptic;
+  });
+
+  it("Choose Folder… shows the check only the picked project.json, and binds the folder only once the check passes", async () => {
+    const bridge = fakeProjectBridge();
+    const storage = new ElectronStorageAdapter(bridge);
+    await storage.openDocumentsProject("Game");
+    const seen: Array<[boolean, string, boolean]> = [];
+    const handle = await storage.reconnectFolder(async (candidate) => {
+      seen.push([await candidate.exists("project.json"), await candidate.readText("project.json"), await candidate.exists("assets")]);
+      // Nothing else of the unbound folder can be read or written.
+      await expect(candidate.readBinary("assets/Hero.hasset")).rejects.toThrow("Only the picked folder's project.json");
+      await expect(candidate.writeText("project.json", "{}")).rejects.toThrow("Only the picked folder's project.json");
+    });
+    expect(seen).toEqual([[true, '{"guid":"same"}', false]]);
+    expect(bridge.commitRelocation).toHaveBeenCalledTimes(1);
+    expect(handle.id).toBe("electron:/moved/Game");
+    expect(storage.getCurrentFolder()?.id).toBe("electron:/moved/Game");
+  });
+
+  it("Choose Folder… binds nothing when the check refuses the picked folder, or the folder holds no project.json", async () => {
+    const bridge = fakeProjectBridge();
+    const storage = new ElectronStorageAdapter(bridge);
+    await storage.openDocumentsProject("Game");
+    await expect(storage.reconnectFolder(async () => { throw new Error("That folder holds a different project."); }))
+      .rejects.toThrow("That folder holds a different project.");
+    vi.mocked(bridge.pickRelocation).mockResolvedValueOnce({ manifest: null });
+    await expect(storage.reconnectFolder(async (candidate) => {
+      expect(await candidate.exists("project.json")).toBe(false);
+      expect(isStorageNotFound(await candidate.readText("project.json").catch((error: unknown) => error))).toBe(true);
+      throw new Error("That folder holds no Haptic project.");
+    })).rejects.toThrow("no Haptic project");
+    expect(bridge.commitRelocation).not.toHaveBeenCalled();
+    expect(storage.getCurrentFolder()?.id).toBe("electron:/docs/Game");
   });
 
   it("round-trips project files through the preload bridge", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { StorageNotFoundError } from "@haptic/core";
-import { isFolderUnreachableError, ProjectFolderPresence, STILL_MISSING_MESSAGE, type ProjectFolderPort } from "./project-folder-presence";
+import { isFolderUnreachableError, moveRecentProject, ProjectFolderPresence, STILL_MISSING_MESSAGE, type ProjectFolderPort } from "./project-folder-presence";
 
 /** A project folder that is there until `there` is set false; `pick` decides what Choose Folder… does. */
 function folder(options: { canChoose?: boolean; pick?: () => Promise<void> } = {}) {
@@ -44,6 +44,23 @@ describe("project folder presence", () => {
     // A later check of a folder that is there brings nothing back again.
     await presence.check();
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing a screen reader would announce again when a check or another Try Again finds it still gone", async () => {
+    const { port, presence } = folder();
+    port.there = false;
+    await presence.check();
+    const missing = presence.getSnapshot();
+    // Window focus and foreground rescans probe again: no new state, no notice.
+    await presence.check();
+    await presence.check();
+    expect(presence.getSnapshot()).toBe(missing);
+    await presence.tryAgain();
+    const pending = presence.tryAgain();
+    // While it checks again, the shown result stays as it was.
+    expect(presence.getSnapshot()).toMatchObject({ busy: true, problem: STILL_MISSING_MESSAGE });
+    await pending;
+    expect(presence.getSnapshot()).toMatchObject({ busy: false, problem: STILL_MISSING_MESSAGE });
   });
 
   it("leaves any other failure to the save that had it, and a missing file whose folder is there", async () => {
@@ -138,5 +155,27 @@ describe("isFolderUnreachableError", () => {
     [null, false],
   ])("%s is %s", (error, unreachable) => {
     expect(isFolderUnreachableError(error)).toBe(unreachable);
+  });
+});
+
+describe("moveRecentProject", () => {
+  type Recent = { id: string; name: string; tier: "documents" | "external" | "opfs"; lastOpenedAt: string };
+  const recents: Recent[] = [
+    { id: "node:/old/Game", name: "Game", tier: "documents", lastOpenedAt: "2026-12-01" },
+    { id: "opfs:Other", name: "Other", tier: "opfs", lastOpenedAt: "2026-11-01" },
+  ];
+
+  it("moves the project's entry to its new folder in place, keeping its name and dates", () => {
+    expect(moveRecentProject(recents, { id: "node:/old/Game" }, { id: "node:/moved/Game", tier: "external" })).toEqual([
+      { id: "node:/moved/Game", name: "Game", tier: "external", lastOpenedAt: "2026-12-01" },
+      recents[1],
+    ]);
+  });
+
+  it("lists the project once when the new folder was listed already, and changes nothing for an unlisted project", () => {
+    const listed: Recent[] = [...recents, { id: "node:/moved/Game", name: "Game", tier: "external", lastOpenedAt: "2026-10-01" }];
+    expect(moveRecentProject(listed, { id: "node:/old/Game" }, { id: "node:/moved/Game", tier: "external" }).map((recent) => recent.id))
+      .toEqual(["node:/moved/Game", "opfs:Other"]);
+    expect(moveRecentProject(recents, { id: "node:/elsewhere" }, { id: "node:/moved/Game", tier: "external" })).toEqual(recents);
   });
 });

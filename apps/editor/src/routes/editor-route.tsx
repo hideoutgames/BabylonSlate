@@ -478,6 +478,8 @@ function EditorChromeAndPrompts() {
           onCloseAllDocuments={requestCloseAllDocuments}
         />,
       )}
+      {/* In the shell's flow under the toolbar: it pushes the workspace down, covering no panel. */}
+      <ProjectFolderMissingNotice />
       <DirtyCloseDialog
         saving={savingBeforeClose}
         dirtyNames={promptNames}
@@ -512,7 +514,6 @@ function EditorChromeAndPrompts() {
       />
       <CloseErrorDialog error={closeError} onDismiss={() => setCloseError(null)} />
       <ProjectTakenNotice onCloseProject={() => void requestClose().catch(reportCloseFailure)} />
-      <ProjectFolderMissingNotice />
       <SaveFailedDialog />
       <ExternalChangeDialogs
         prompt={externalChangePrompt}

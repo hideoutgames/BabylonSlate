@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -57,7 +57,7 @@ import {
 import { docsContentSecurityPolicy, editorContentSecurityPolicy, inlineScriptHashes, playerContentSecurityPolicy } from "./content-security-policy";
 import { automaticUpdatesEnabled, createDesktopUpdates, updatesSupported, type DesktopUpdateStatus } from "./desktop-updates";
 import { DesktopProjectWatcher } from "./desktop-project-watch";
-import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, OPEN_IN_OTHER_WINDOW_MESSAGE, STORAGE_OPERATIONS, windowWithProject } from "./desktop-storage-ipc";
+import { deleteDesktopProject, DesktopLibraries, DesktopProjectRelocation, libraryIpcHandlers, MAX_RELOCATION_MANIFEST_BYTES, OPEN_IN_OTHER_WINDOW_MESSAGE, STORAGE_OPERATIONS, windowWithProject } from "./desktop-storage-ipc";
 import { editorMenuTemplate, hostIdentity } from "./desktop-shell";
 
 /** Staged beside the host bundle by `scripts/build-host.mjs`, for unpackaged runs. */
@@ -80,6 +80,16 @@ const editorWindows = new Set<number>();
 const projectStorage = new Map<number, NodeStorageAdapter>();
 /** Each window's open project folder, watched for changes made outside the editor (an IDE's saves). */
 const projectWatcher = new DesktopProjectWatcher();
+const relocation = new DesktopProjectRelocation();
+
+/** A picked folder's `project.json` text for the window's same-project check; null when it has none. */
+async function readRelocationManifest(folder: string): Promise<string | null> {
+  const file = join(folder, "project.json");
+  const info = await stat(file).catch(() => null);
+  if (!info?.isFile()) return null;
+  if (info.size > MAX_RELOCATION_MANIFEST_BYTES) throw new Error("That folder's project.json is too large to be a Haptic project.");
+  return readFile(file, "utf8");
+}
 /**
  * Git LFS objects streamed between the network and each document's project
  * folder through Chromium's network stack (`net.request`: the session's
@@ -157,6 +167,7 @@ function serialized(): <T>(task: () => Promise<T>) => Promise<T> {
 function releaseOwner(owner: number): void {
   fileTransfers.releaseOwner(owner);
   projectWatcher.release(owner);
+  relocation.release(owner);
   projectStorage.delete(owner);
   libraries?.releaseOwner(owner);
   void saveGames?.releaseOwner(owner);
@@ -420,6 +431,26 @@ async function registerIpc(): Promise<void> {
     });
     return watchOpened(event, await storage.openAbsoluteFolder(selected));
   });
+  // Choose Folder… for a missing project folder: the picker here, the same-project check in the window, then the bind.
+  handle("project:pickRelocation", async event => relocation.pick(event.sender.id, async () => {
+    const picked = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    const selected = await realpath(picked.filePaths[0]);
+    await focusWindowWith(event, selected);
+    return selected;
+  }, readRelocationManifest));
+  handle("project:commitRelocation", async event => {
+    const selected = relocation.take(event.sender.id);
+    await focusWindowWith(event, selected);
+    await grantUpdates(async () => {
+      const grants = new Set(await grantedFolders());
+      grants.add(selected);
+      await replaceFile(grantsPath, JSON.stringify([...grants]));
+    });
+    // Bound in place: the window keeps its documents, and the folder watch moves to the new location.
+    const current = projects(event).getCurrentFolder();
+    return watchOpened(event, await projects(event).openAbsoluteFolder(selected, current?.name));
+  });
   handle("project:openDocuments", async (event, name) => {
     await focusWindowWith(event, join(projectsHome, String(name)));
     return watchOpened(event, await projects(event).openDocumentsProject(String(name)));
@@ -436,6 +467,7 @@ async function registerIpc(): Promise<void> {
     deleteDesktopProject(projectStorage, event.sender.id, projects(event), handle as ProjectFolderHandle));
   handle("project:release", async event => {
     projectWatcher.release(event.sender.id);
+    relocation.release(event.sender.id);
     return projects(event).releaseFolder();
   });
   for (const [operation, run] of Object.entries(STORAGE_OPERATIONS)) {

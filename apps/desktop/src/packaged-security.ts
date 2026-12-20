@@ -422,7 +422,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
     "save-games:list": 1, "save-games:acquire-lock": 1, "save-games:release-lock": 1,
     "memory:stats": 0, "updates:status": 0, "updates:restart": 0, "settings:read": 0, "settings:write": 1, "secrets:get": 1, "secrets:set": 2, "secrets:delete": 1, "secrets:persistent": 0,
     "account-secrets:get": 1, "account-secrets:set": 2, "account-secrets:delete": 1,
-    "lfs:fetch": 1, "files:transfer": 2, "files:cancel": 1, "auth:open-browser": 2, "project:pickFolder": 0, "project:openDocuments": 1, "project:openKnown": 1,
+    "lfs:fetch": 1, "files:transfer": 2, "files:cancel": 1, "auth:open-browser": 2, "project:pickFolder": 0, "project:pickRelocation": 0, "project:commitRelocation": 0, "project:openDocuments": 1, "project:openKnown": 1,
     "project:list": 0, "project:delete": 1, "project:release": 0, "project:readBinary": 1, "project:readBinaryRange": 4,
     "project:writeBinary": 3, "project:exists": 1, "project:readdir": 1, "project:listStagedWrites": 1, "project:mkdir": 2,
     "project:remove": 1, "project:stat": 1, "project:openPath": 1, "file:save": 2, "game-shell:runtime": 2, "game-shell:mac-identities": 0, "game-shell:package-mac": 1,

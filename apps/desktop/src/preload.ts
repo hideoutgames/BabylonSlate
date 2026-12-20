@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld("haptic", {
   },
   project: {
     pickProjectFolder: () => ipcRenderer.invoke("project:pickFolder"),
+    pickRelocation: () => ipcRenderer.invoke("project:pickRelocation"),
+    commitRelocation: () => ipcRenderer.invoke("project:commitRelocation"),
     openDocumentsProject: (name: string) =>
       ipcRenderer.invoke("project:openDocuments", name),
     openKnownFolder: (handle: unknown) =>
