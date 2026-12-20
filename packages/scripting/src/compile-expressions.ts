@@ -18,6 +18,7 @@ import {
 import {
   accessLocation,
   allocGuardTemp,
+  referenceAccessLocation,
   allocScalarTemp,
   cowShared,
   emitBody,
@@ -251,9 +252,6 @@ function referenceExpr(s: CodegenState, node: GraphNode, pinName: string): strin
   return referenceParts(s, node, pinName).reference("");
 }
 
-/** The name `ownedReference` binds the variable's Target to, inside the statement's own block. */
-const REFERENCE_OWNER = "__refOwner";
-
 /**
  * The variable wired to `pinName`: `reference(owner)` reads it (`owner` names the bound Target; "" evaluates it in
  * place), and `owner` is the Target's expression, with the variable's name, when another object's variable is wired.
@@ -291,19 +289,25 @@ function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
   };
 }
 
-function ownedReferenceExpr(s: CodegenState, node: GraphNode, pinName: string): { setup: string; reference: string; ifMissing: string } {
+/**
+ * `ctx.ownedReference(pinName)`: the reference, and for another object's variable an expression that binds its Target
+ * and the reference to entry temps and, when the reference is null, reports why at this node: a None Target as a null
+ * access naming the pin and the variable, a destroyed one as a destroyed access setting the variable.
+ */
+function ownedReferenceExpr(s: CodegenState, node: GraphNode, pinName: string): string {
   const parts = referenceParts(s, node, pinName);
   const p = pinForCodegen(node, pinName, "in");
-  if (!parts.owner || !p) return { setup: "", reference: parts.reference(""), ifMissing: "" };
+  if (!parts.owner || !p) return parts.reference("");
   const variable = JSON.stringify(parts.owner.variable);
   const message = emptyInputMessage(node, p, s.options.registry, s.options.className,
     `is the variable ${variable} of a Target that is None, so the node did nothing. ` +
     `Connect an object that exists to the Target of ${variable}, or check it with Is Valid first.`);
-  return {
-    setup: `const ${REFERENCE_OWNER} = ${parts.owner.expression};`,
-    reference: parts.reference(REFERENCE_OWNER),
-    ifMissing: `if (${REFERENCE_OWNER} == null) ctx.nullAccess(${accessLocation(s, node)}, ${JSON.stringify(message)});`,
-  };
+  const owner = allocGuardTemp(s);
+  const reference = allocGuardTemp(s);
+  const destroyed = referenceAccessLocation(s, node, p.id, parts.owner.variable);
+  return `(${reference} = ${parts.reference(`(${owner} = ${parts.owner.expression})`)}, ${reference} == null && ` +
+    `(${owner} == null ? ctx.nullAccess(${accessLocation(s, node)}, ${JSON.stringify(message)}) : ` +
+    `${owner}.destroyed === true && ctx.destroyedAccess(${destroyed}, ${owner})), ${reference})`;
 }
 
 /** An input's expression, memoized per statement when its pure node feeds several outputs. */

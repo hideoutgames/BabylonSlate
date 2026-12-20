@@ -111,7 +111,7 @@ The Target is a [reference pin](pin-types.md#reference-pins). It takes the Get n
 
 Anything else is an error in **Compiler Results**, because there would be no variable to change: an array that a node returns, such as **Make Array** or **Slice Array**, a Structure's field from **Break Structure**, a value read out of a Map or array, a Get-only variable, or nothing at all.
 
-A node changes nothing, and its outputs read their defaults, when the object holding the variable has been destroyed or is None. When the Get node's **Target** is None, the **Output Log** also shows an error the first time, such as `My Hero: "Target Array" on Append Array Item is the variable "Loot" of a Target that is None, so the node did nothing.`, and the errors listed when Play stops count each time at that node, as for any [empty reference](pin-types.md#empty-references). A node that only reads the variable, such as [Get Array Length](class/get-array-length.md), reads an empty array or map, and the Get node reports its empty **Target**.
+A node changes nothing, and its outputs read their defaults, when the object holding the variable has been destroyed or is None. The **Output Log** also shows an error the first time, such as `My Hero: "Target Array" on Append Array Item is the variable "Loot" of a Target that is None, so the node did nothing.` or, for a destroyed object, `Tried to set "Loot" on a destroyed Chest, so nothing happened.`, and the errors listed when Play stops count each time at that node, as for any [empty reference](pin-types.md#empty-references). A node that only reads the variable, such as [Get Array Length](class/get-array-length.md), reads an empty array or map, and the Get node reports its empty **Target**.
 
 ### Copied by value
 

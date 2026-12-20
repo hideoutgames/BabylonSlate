@@ -99,7 +99,7 @@ A small diamond, smaller than an execution pin, is a reference pin. It takes a v
 - The variable must have exactly the pin's type. [Set By-Ref Var](class/set-by-ref-var.md) takes a variable of any type.
 - Examples are the **Seed** of the [Seeded Random](random-numbers.md#seeded-random-nodes) nodes, the **Target** of [Assign Tag](class/assign-tag.md), the **Target** of the value tweens such as [Tween Float](class/tween-float.md), and the **Target Array**, **Target Map** and **Target Tags** of the nodes that change an array, map or TagContainer, such as [Append Array Item](class/append-array-item.md), [Set Map Value](class/set-map-value.md) and [Add Tag](class/add-tag.md) (see [Arrays and maps](variables.md#arrays-and-maps)).
 - A Get node's output turns into the same diamond while it is connected to a reference pin, because it passes its variable rather than a copy.
-- When the variable belongs to another object through the Get node's **Target**, and that Target is None as the node runs, a node that changes an array, map or TagContainer does nothing and reports it as an [empty reference](#empty-references), naming its pin and the variable.
+- When the variable belongs to another object through the Get node's **Target**, and that Target is None or destroyed as the node runs, the node does nothing and reports it as an [empty reference](#empty-references): one that only writes the variable, such as **Append Array Item**, **Assign Tag**, **Set By-Ref Var** or **Tween Float**, names its own pin and the variable; one that also reads it, such as a Seeded Random node, **Clear And Invalidate Timer By Handle** or a [Pass-By-Reference](functions.md#pass-by-reference) input of a function call, is reported by the variable's Get node.
 
 ## Inline values
 
