@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { leaveOutUnusedBabylonModules } from "./vite-unused-babylon-modules";
 
 const babylon = (path: string) => `/repo/node_modules/.pnpm/@babylonjs+core@9.40.0/node_modules/@babylonjs/core/${path}`;
+const loaders = (path: string) => `/repo/node_modules/.pnpm/@babylonjs+loaders@9.40.0/node_modules/@babylonjs/loaders/${path}`;
 
 type Hooks = {
   resolveDynamicImport(this: { resolve(source: string): Promise<{ id: string } | null> }, source: unknown, importer?: string): Promise<string | null>;
@@ -17,18 +18,23 @@ async function lazyImport(id: string | null) {
 
 describe("leaveOutUnusedBabylonModules", () => {
   it.each([
-    "ShadersWGSL/default.vertex.js", "ShadersWGSL/ShadersInclude/helperFunctions.js", "Engines/webgpuEngine.js",
-    "Engines/thinWebGPUEngine.js", "Engines/WebGPU/webgpuCacheRenderPipeline.js", "Meshes/WebGPU/webgpuDataBuffer.js",
-    "Particles/computeShaderParticleSystem.js",
-  ])("loads a lazy import of %s as an empty module", async (path) => {
-    const { resolved, source } = await lazyImport(babylon(path));
+    // WebGPU only.
+    ...["ShadersWGSL/default.vertex.js", "ShadersWGSL/ShadersInclude/helperFunctions.js", "Engines/webgpuEngine.js",
+      "Engines/thinWebGPUEngine.js", "Engines/WebGPU/webgpuCacheRenderPipeline.js", "Meshes/WebGPU/webgpuDataBuffer.js",
+      "Particles/computeShaderParticleSystem.js"].map(babylon),
+    // glTF materials, which no Model loads.
+    babylon("Materials/PBR/openpbrMaterial.pure.js"), loaders("glTF/2.0/openpbrMaterialLoadingAdapter.js"),
+    loaders("glTF/2.0/pbrMaterialLoadingAdapter.js"),
+  ])("loads a lazy import of %s as an empty module", async (id) => {
+    const { resolved, source } = await lazyImport(id);
     expect(resolved).not.toBeNull();
     expect(source).toBe("export {};");
   });
 
   it.each([
     babylon("Shaders/default.vertex.js"), babylon("Engines/engine.js"), babylon("Particles/gpuParticleSystem.js"),
-    "/repo/packages/render/src/create-engine.ts", null,
+    babylon("Materials/PBR/pbrMaterial.pure.js"),
+    loaders("glTF/2.0/glTFLoaderAnimation.pure.js"), "/repo/packages/render/src/create-engine.ts", null,
   ])("leaves a lazy import of %s to the other resolvers", async (id) => {
     expect(await lazyImport(id)).toEqual({ resolved: null, source: null });
   });
