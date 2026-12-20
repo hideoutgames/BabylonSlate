@@ -11,7 +11,7 @@ import {
   type ValidateOptions,
 } from "./type-context";
 import { acceptsObjectReference, isAssignable, pinTypeEquals, type PinType } from "./types";
-import { isWritableVariableOutput } from "./variable-references";
+import { graphNodeTitle, isWritableVariableOutput } from "./variable-references";
 import {
   isClassConstraintTypeId,
   isMemberTypeId,
@@ -1743,13 +1743,10 @@ function pinPlace(pin: GraphPin, node: GraphNode, registry: ValidateOptions["reg
   return `"${humanizePropertyLabel(pin.name)}" on ${nodeTitle(node, registry)}`;
 }
 
-/** Editor-facing node name: the authored title, else the catalog title. */
+/** Editor-facing node name: the authored title, else a variable node's title from its variable, else the catalog title. */
 function nodeTitle(node: GraphNode, registry: ValidateOptions["registry"]): string {
-  return (
-    stringProp(node.properties, "title") ??
-    registry?.get(node.typeId)?.title ??
-    humanizePropertyLabel(node.typeId.replace(/^.*\./, ""))
-  );
+  const title = graphNodeTitle(node, registry);
+  return title === node.typeId ? humanizePropertyLabel(node.typeId.replace(/^.*\./, "")) : title;
 }
 
 function eventTitle(node: GraphNode, registry: ValidateOptions["registry"]): string {

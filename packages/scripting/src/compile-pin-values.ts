@@ -3,6 +3,7 @@ import type { GraphNode, GraphPin } from "./ir";
 import type { NodeRegistry, UnboxedVector } from "./node-registry";
 import { pinRejectsStoredDefault, readPinDefaultForPin } from "./pin-defaults";
 import { defaultValueLiteral, type PinType } from "./types";
+import { graphNodeTitle } from "./variable-references";
 
 function catalogPinDefault(
   node: GraphNode,
@@ -58,7 +59,7 @@ function propertyText(properties: Record<string, unknown>, key: string): string 
  * Event Dispatcher, interface method or anything else (by the member's name, else the node's title).
  */
 export function subjectAccessOf(node: GraphNode, registry: NodeRegistry): SubjectAccess {
-  const title = propertyText(node.properties, "title") || registry.get(node.typeId)?.title || node.typeId;
+  const title = graphNodeTitle(node, registry);
   const variable = propertyText(node.properties, "variableName") || "Value";
   switch (node.typeId) {
     case "variables.get":
@@ -92,8 +93,7 @@ export function subjectPinsOf(
   const references = node.pins.filter(isObjectReferenceInput);
   if (!def || references.length === 0) return [];
   const catalog = def.pins(node.properties);
-  const authored = typeof node.properties.title === "string" ? node.properties.title.trim() : "";
-  const title = authored || def.title;
+  const title = graphNodeTitle(node, registry);
   const where = className ? `${className}: ` : "";
   return references
     .filter((pin) => (catalog.find((entry) => entry.id === pin.id) ?? pin).subject === true)
@@ -115,8 +115,7 @@ export function emptyInputMessage(
   className: string | undefined,
   tail: string,
 ): string {
-  const authored = typeof node.properties.title === "string" ? node.properties.title.trim() : "";
-  const title = authored || registry.get(node.typeId)?.title || node.typeId;
+  const title = graphNodeTitle(node, registry);
   return `${className ? `${className}: ` : ""}"${humanizePropertyLabel(pin.name)}" on ${title} ${tail}`;
 }
 

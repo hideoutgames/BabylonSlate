@@ -14,7 +14,7 @@ import {
 } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { isPureAnimGraphHost } from "../lib/class-event-catalog";
-import { isLatentFunctionKey, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
+import { isLatentFunctionKey, variableAccessTitle, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
 import {
   ENGINE_CLASS_SCRIPT_APIS,
   isHiddenEngineBaseClassId,
@@ -711,18 +711,13 @@ export function variableAccessPaletteNodes(
       kinds.push(["validatedGet", validatedDef]);
     }
     for (const [access, def] of kinds) {
-      const title =
-        access === "set"
-          ? `Set ${variable.name}`
-          : access === "validatedGet"
-            ? `Validated Get ${variable.name}`
-            : `Get ${variable.name}`;
       const nodeType =
         access === "set"
           ? "variables.set"
           : access === "validatedGet"
             ? "variables.getValidated"
             : "variables.get";
+      const title = variableAccessTitle(nodeType, variable.name)!;
       const defaultData: Record<string, unknown> = {
         variableName: variable.name,
         variableId: variable.id,

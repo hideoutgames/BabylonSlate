@@ -6,6 +6,7 @@ import {
   type SerializedGraph,
 } from "@haptic/core";
 import { formatEventMemberName } from "@haptic/editor-kit";
+import { variableAccessTitle } from "@haptic/scripting";
 import {
   CREATE_EVENT_NODE_TYPE_ID,
   DISPATCHER_NODE_TYPE_IDS,
@@ -325,12 +326,7 @@ export function addVariableAccessNode(
       : access === "validatedGet"
         ? "variables.getValidated"
         : "variables.get";
-  const title =
-    access === "set"
-      ? `Set ${member.name}`
-      : access === "validatedGet"
-        ? `Validated Get ${member.name}`
-        : `Get ${member.name}`;
+  const title = variableAccessTitle(type, member.name)!;
   const data: Record<string, unknown> = {
     title,
     variableName: member.name,

@@ -371,7 +371,7 @@ describe("a container node whose variable belongs to a Target that is None", () 
     ["array.get", "array", "out", lootArray, ""],
     ["array.contains", "array", "out", lootArray, "false"],
     ["map.size", "map", "out", lootMap, "0"],
-  ] as const)("%s reading it reports the Get's empty Target, as every read of another object's variable does", async (typeId, input, output, variable, empty) => {
+  ] as const)("%s reading it reports the Get's empty Target, named after its variable, as every read of another object's variable does", async (typeId, input, output, variable, empty) => {
     const g = graph([
       n("tick", "flow.event.tick"),
       n("chest", "actor.getOfClass", { "default:classId": "Chest" }),
@@ -394,7 +394,7 @@ describe("a container node whose variable belongs to a Target that is None", () 
     const errors = scenario.commands.flatMap((command) => command.type === "log" && command.severity === "error" ? [command.message] : []);
     // The read itself is no change: the Get reports its empty Target, at the Get, and the read sees an empty container.
     expect(errors).toEqual([
-      "Hero: \"Target\" on Get Variable is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.",
+      `Hero: "Target" on Get ${String(variable.variableName)} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`,
     ]);
     expect(scenario.diagnostics().map((entry) => [entry.code, entry.nodeId])).toEqual(Array.from({ length: 3 }, () => ["runtime.nullAccess", "loot"]));
     expect(scenario.logs("Read")).toEqual(Array.from({ length: 3 }, () => empty));
