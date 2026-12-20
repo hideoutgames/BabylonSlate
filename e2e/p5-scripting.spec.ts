@@ -249,6 +249,31 @@ test.describe("P5 visual scripting acceptance", () => {
     ).toBeVisible({ timeout: 10_000 });
   });
 
+  test("a Timeline content error blocks Preview under Content Errors with the check's own message", async ({ page }) => {
+    await openTestProject(page);
+    await openMainScene(page);
+    // The open Scene gains a clip whose Custom Event Track takes a built-in event's name: no script fails to compile.
+    const applied = await page.evaluate(async () => {
+      const host = globalThis as unknown as { __hapticTest?: {
+        activeSceneContent: () => Record<string, unknown> | null;
+        setActiveSceneContent: (scene: unknown) => Promise<boolean>;
+      } };
+      const scene = host.__hapticTest?.activeSceneContent();
+      if (!scene) return false;
+      return host.__hapticTest!.setActiveSceneContent({ ...scene, timelineClips: [{
+        id: "intro", name: "Intro", length: 2, frameRate: 30, playRate: 1, loopMode: "once", autoPlay: false, whenFinished: "keep",
+        objects: [], eventTracks: [{ id: "finished", name: "On Finished", inputs: [], keys: [] }],
+      }] });
+    });
+    expect(applied).toBe(true);
+    await page.getByTestId("play-preview").click();
+    const dialog = page.getByTestId("play-blocked-dialog");
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole("heading", { name: "Content Errors" })).toBeVisible();
+    await expect(dialog.getByTestId("play-blocked-row").first())
+      .toContainText('Intro: "On Finished" is the name of a built-in Timeline Clip event.');
+  });
+
   test("chrome undo and redo restore a node added on the Class graph", async ({
     page,
   }) => {
