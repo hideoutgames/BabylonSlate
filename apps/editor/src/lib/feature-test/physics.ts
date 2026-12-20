@@ -544,11 +544,14 @@ async function saveWalker(ctx: FeatureTestContext, palette: Palette, withBody: b
 
 /**
  * Free movement: Movement beside a dynamic Rigid Body with Gravity Scale 0. Each Tick sets the Movement input
- * straight up or down by sin(rate · game time), so the flyer bobs along Y with nothing holding it up.
+ * straight up or down by sin(rate · seconds since its Begin Play), so the flyer bobs along Y with nothing holding it
+ * up. The bob counts from Begin Play, not from the session's start: in Play the world's load decides when Begin Play
+ * runs (seconds of game time in, varying run to run), and the rise its check measures must not depend on that.
  */
 async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
   const setInput = movementFunction("Set Movement Input");
   const startHeight = varMember("ft-phys-var-flyer-start", "StartHeight", "float", 0, { category: "Flyer" });
+  const startTime = varMember("ft-phys-var-flyer-start-time", "StartTime", "float", 0, { category: "Flyer" });
   const components: SerializedComponent[] = [
     visual("prefab-body", "sphere", { scale: fit(0.8), materialGuid: palette.surface }),
     visual("prefab-ring", "cylinder", { scale: fitCylinder(1.2, 0.1), materialGuid: palette.emissive }),
@@ -556,29 +559,33 @@ async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<Pla
     body("prefab-rigid-body", "dynamic", { gravityScale: 0 }),
   ];
   const graph = classGraph({
-    members: [startHeight],
+    members: [startHeight, startTime],
     components,
     nodes: [
       gNode("tick", "flow.event.tick", 0, 0),
       gNode("time", "time.getGameTimeSeconds", 0, 160),
-      gNode("phase", "math.mul", 220, 160, { "default:b": FLYER_BOB_RATE }),
-      gNode("sine", "math.sin", 440, 160),
-      gNode("up", "vector.make3", 660, 160, { "default:x": 0, "default:z": 0 }),
-      gNode("movement", "component.getNamed", 660, 320, { componentClassId: "MovementComponent", implicitSelf: true }),
-      componentCall("drive", 900, 0, "MovementComponent", setInput),
+      getVar("get-start-time", startTime, 0, 280),
+      gNode("since-begin", "math.sub", 220, 160),
+      gNode("phase", "math.mul", 440, 160, { "default:b": FLYER_BOB_RATE }),
+      gNode("sine", "math.sin", 660, 160),
+      gNode("up", "vector.make3", 880, 160, { "default:x": 0, "default:z": 0 }),
+      gNode("movement", "component.getNamed", 880, 320, { componentClassId: "MovementComponent", implicitSelf: true }),
+      componentCall("drive", 1100, 0, "MovementComponent", setInput),
       // A second after Begin Play the input has pushed it up by about a metre.
       gNode("begin", "flow.event.beginPlay", 0, 500),
       gNode("start-location", "transform.getLocation", 0, 660),
       gNode("start-height", "vector.break3", 220, 660),
       setVar("set-start", startHeight, 240, 500),
-      gNode("rise-wait", "timers.delay", 480, 500, { "default:duration": FLYER_CHECK.seconds }),
-      gNode("now-location", "transform.getLocation", 480, 660),
-      gNode("now-height", "vector.break3", 700, 660),
-      getVar("get-start", startHeight, 700, 800),
-      gNode("rise", "math.sub", 920, 660),
-      gNode("rose", "range.isFloatInRange", 1140, 660, { "default:min": m(FLYER_CHECK.minRise), "default:max": m(FLYER_CHECK.maxRise) }),
-      gNode("assert-rose", "debug.assert", 1140, 500, { "default:message": "The Movement Flyer did not rise by its input in its first second" }),
-      printString("heard", 1400, 500, "FT_PhysFlyer rose by its Movement input in its first second"),
+      gNode("begin-time", "time.getGameTimeSeconds", 480, 820),
+      setVar("set-start-time", startTime, 480, 500),
+      gNode("rise-wait", "timers.delay", 720, 500, { "default:duration": FLYER_CHECK.seconds }),
+      gNode("now-location", "transform.getLocation", 720, 660),
+      gNode("now-height", "vector.break3", 940, 660),
+      getVar("get-start", startHeight, 940, 800),
+      gNode("rise", "math.sub", 1160, 660),
+      gNode("rose", "range.isFloatInRange", 1380, 660, { "default:min": m(FLYER_CHECK.minRise), "default:max": m(FLYER_CHECK.maxRise) }),
+      gNode("assert-rose", "debug.assert", 1380, 500, { "default:message": "The Movement Flyer did not rise by its input in its first second" }),
+      printString("heard", 1640, 500, "FT_PhysFlyer rose by its Movement input in its first second"),
     ],
     edges: [
       // Set Movement Input is a Call: its exec input is `exec`.
@@ -586,7 +593,9 @@ async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<Pla
       gExec("begin", "set-start"),
       gWire("start-location", "out", "start-height", "in"),
       gWire("start-height", "y", "set-start", "value"),
-      gExec("set-start", "rise-wait"),
+      gExec("set-start", "set-start-time"),
+      gWire("begin-time", "seconds", "set-start-time", "value"),
+      gExec("set-start-time", "rise-wait"),
       gExec("rise-wait", "assert-rose"),
       gWire("now-location", "out", "now-height", "in"),
       gWire("now-height", "y", "rise", "a"),
@@ -594,7 +603,9 @@ async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<Pla
       gWire("rise", "out", "rose", "value"),
       gWire("rose", "result", "assert-rose", "condition"),
       gExec("assert-rose", "heard"),
-      gWire("time", "seconds", "phase", "a"),
+      gWire("time", "seconds", "since-begin", "a"),
+      gWire("get-start-time", "value", "since-begin", "b"),
+      gWire("since-begin", "out", "phase", "a"),
       gWire("phase", "out", "sine", "in"),
       gWire("sine", "out", "up", "y"),
       gWire("movement", "out", "drive", "target"),
