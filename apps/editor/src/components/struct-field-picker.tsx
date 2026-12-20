@@ -59,10 +59,11 @@ export function StructFieldPicker({
           size="sm"
           disabled={disabled || !structGuid}
           aria-label="Field"
-          className="w-full min-w-40 justify-between font-normal"
+          // The pin labels' text size; the button grows with the field's name rather than cutting it short.
+          className="w-full min-w-40 justify-between text-sm font-normal"
           data-testid={`struct-field-${nodeId}`}
         >
-          <span className={cn("truncate", missing ? "text-destructive" : !picked && "text-muted-foreground")}>{label}</span>
+          <span className={cn(missing ? "text-destructive" : !picked && "text-muted-foreground")}>{label}</span>
           <ChevronDownIcon data-icon="inline-end" />
         </Button>
       </SearchDropdown>

@@ -724,6 +724,8 @@ export function GraphPanel(
         if (node.id !== nodeId) return node;
         const data: Record<string, unknown> = { ...node.data, ...patch };
         delete data.__pins;
+        // A key patched to undefined is removed, not stored as undefined.
+        for (const [key, value] of Object.entries(patch)) if (value === undefined) delete data[key];
         return { ...node, data };
       };
       const slice = activeFunctionId ? base.functionGraphs?.[activeFunctionId] : undefined;
