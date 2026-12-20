@@ -44,7 +44,7 @@ import {
   type FeatureTestContext,
   type Vec3,
 } from "./context";
-import { classGraph, fnGraph, fnMember, gChain, gExec, gNode, gWire } from "./graph";
+import { classGraph, fnGraph, fnMember, gChain, gExec, gNode, gWire, printString } from "./graph";
 import { FEATURE_TEST_ZONES, m, metrePoint, zonePoint } from "./layout";
 
 /**
@@ -623,11 +623,24 @@ function sentryTreeDocument(
 
 /**
  * The sentry's Actor Class: at Begin Play it sets its own tree's Reaction Time key with Set Blackboard Value
- * before the tree's first tick, then asserts that Get Blackboard Value finds the key and reads the new value.
+ * before the tree's first tick, then asserts that Get Blackboard Value finds the key and reads the new value. It then
+ * queries the baked navmesh: Is Path Valid and Find Path To from the west guard lane to the east one (a path of at
+ * least two points), and Get Closest Navigable Point a metre above the arena floor.
  */
 async function saveSentryBrainClass(ctx: FeatureTestContext): Promise<string> {
+  const west = navPoint(zonePoint(ZONE, [GUARD_HOME_X, 0, 0]));
+  const east = navPoint(zonePoint(ZONE, [GUARD_HOME_X + PATROL_LANE[0], 0, 0]));
   const graph = classGraph({
     nodes: [
+      gNode("path-valid", "navigation.isPathValid", 1140, 0, { "default:from": west, "default:to": east }),
+      gNode("check-path-valid", "debug.assert", 1400, 0, { "default:message": "Is Path Valid found no path across the arena" }),
+      gNode("find-path", "navigation.findPathTo", 1660, 0, { "default:from": west, "default:to": east }),
+      gNode("path-points", "array.length", 1660, 260),
+      gNode("path-has-points", "math.greaterEqual", 1920, 260, { "default:b": 2 }),
+      gNode("check-path", "debug.assert", 1920, 0, { "default:message": "Find Path To returned fewer than two points across the arena" }),
+      gNode("closest", "navigation.getClosestNavigablePoint", 2180, 0, { "default:point": navPoint(zonePoint(ZONE, [GUARD_HOME_X, 1, 0])) }),
+      gNode("check-closest", "debug.assert", 2440, 0, { "default:message": "Get Closest Navigable Point found no navmesh under the west lane" }),
+      printString("heard", 2700, 0, "FT_AISentryBrain read Reaction Time back and found a path across the arena"),
       gNode("begin", "flow.event.beginPlay", 0, 0),
       gNode("brain", "component.getNamed", 0, 200, { componentClassId: "BehaviourTreeComponent", implicitSelf: true }),
       gNode("set-reaction", "bt.component.setBlackboardValue", 300, 0, {
@@ -640,7 +653,12 @@ async function saveSentryBrainClass(ctx: FeatureTestContext): Promise<string> {
       gNode("check-value", "debug.assert", 880, 0, { "default:message": "Set Blackboard Value did not set Reaction Time" }),
     ],
     edges: [
-      ...gChain("begin", "set-reaction", "check-found", "check-value"),
+      ...gChain("begin", "set-reaction", "check-found", "check-value", "path-valid", "check-path-valid", "find-path", "check-path", "closest", "check-closest", "heard"),
+      gWire("path-valid", "valid", "check-path-valid", "condition"),
+      gWire("find-path", "path", "path-points", "array"),
+      gWire("path-points", "out", "path-has-points", "a"),
+      gWire("path-has-points", "out", "check-path", "condition"),
+      gWire("closest", "found", "check-closest", "condition"),
       gWire("brain", "out", "set-reaction", "target"),
       gWire("brain", "out", "get-reaction", "target"),
       gWire("get-reaction", "found", "check-found", "condition"),

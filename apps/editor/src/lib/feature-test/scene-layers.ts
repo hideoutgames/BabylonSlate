@@ -369,6 +369,9 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   return layer;
 }
 
+/** The line FT_HUD's Scene Layer Script prints once Get Text read back what Set Text wrote (the gate requires it). */
+const FEATURE_TEST_HUD_TITLE_LINE = "FT_HUD script set its title through its 2D Text Actor and read it back";
+
 /**
  * After the HUD pulse: Set Text and Get Text called straight on the title's Get <Title> reference (a 2D Text Actor),
  * without Get Component, and an assert that the text reads back. It writes the title it already shows, so the HUD
@@ -387,10 +390,14 @@ function withTitleWrapperProbe(graph: SerializedGraph, title: SerializedActor): 
       gNode("title-assert", "debug.assertEqual", 1560, y, {
         "default:expected": text, "default:message": "Set Text on FT_HUD's 2D Text Actor did not reach its 2D Text",
       }),
+      printString("title-heard", 1820, y, FEATURE_TEST_HUD_TITLE_LINE),
     ],
     edges: [
       ...graph.edges,
-      ...gChain("pulse-report", "title-set", "title-assert"),
+      // Set Text is a Call: its exec pins are `exec` and `then`.
+      gWire("pulse-report", "execOut", "title-set", "exec"),
+      gWire("title-set", "then", "title-assert", "execIn"),
+      gExec("title-assert", "title-heard"),
       gWire("get-actor", "actor", "title-set", "target"),
       gWire("get-actor", "actor", "title-get", "target"),
       gWire("title-get", "value", "title-assert", "actual"),
@@ -1691,7 +1698,7 @@ async function saveCameraRig(ctx: FeatureTestContext): Promise<PlacedClass> {
     edges: [
       ...gChain("begin", "pan", "zoom-in", "turn", "reset-rotation", "reset-zoom", "reset-location"),
       gWire("reset-location", "execOut", "offset", "exec"),
-      gWire("offset", "execOut", "layer-shake", "execIn"),
+      gWire("offset", "then", "layer-shake", "execIn"),
       gWire("own-layer", "out", "layer-shake", "sceneLayer"),
       gWire("layer-shake", "execOut", "reorder", "execIn"),
       gWire("own-layer", "out", "layer-order", "layer"),

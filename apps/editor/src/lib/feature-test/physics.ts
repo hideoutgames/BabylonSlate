@@ -23,7 +23,7 @@ import {
   type Vec3,
 } from "./context";
 import { classGraph, gExec, getVar, gNode, gWire, printString, setVar, varMember } from "./graph";
-import { m, metrePoint, stressPoint, type FeatureTestZoneId } from "./layout";
+import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from "./layout";
 
 /**
  * Physics area: rigid bodies (dynamic, kinematic, static, damping, negative
@@ -118,6 +118,7 @@ interface PhysicsRefs {
   sweeper: PlacedClass;
   spring: PlacedClass;
   tickMeter: PlacedClass;
+  queryProbe: PlacedClass;
 }
 
 interface Palette {
@@ -139,7 +140,8 @@ export async function buildFeatureTestPhysics(ctx: FeatureTestContext): Promise<
   const sweeper = await saveSweeper(ctx, palette);
   const spring = await saveSpring(ctx, palette);
   const tickMeter = await saveTickMeter(ctx, palette);
-  refsByContext.set(ctx, { walker, bodyWalker, flyer, launchPad, sweeper, spring, tickMeter });
+  const queryProbe = await saveQueryProbe(ctx);
+  refsByContext.set(ctx, { walker, bodyWalker, flyer, launchPad, sweeper, spring, tickMeter, queryProbe });
 }
 
 /** Project Settings › Physics › Simulation the starter authors. */
@@ -562,7 +564,8 @@ async function saveFlyer(ctx: FeatureTestContext, palette: Palette): Promise<Pla
       componentCall("drive", 900, 0, "MovementComponent", setInput),
     ],
     edges: [
-      gExec("tick", "drive"),
+      // Set Movement Input is a Call: its exec input is `exec`.
+      gWire("tick", "execOut", "drive", "exec"),
       gWire("time", "seconds", "phase", "a"),
       gWire("phase", "out", "sine", "in"),
       gWire("sine", "out", "up", "y"),
@@ -799,6 +802,71 @@ async function saveTickMeter(ctx: FeatureTestContext, palette: Palette): Promise
   return { ref, components };
 }
 
+/**
+ * Where `FT_PhysQueryProbe` looks (zone-local metres): straight down onto the Ramp Bumper (a static box whose top is
+ * 0.6 m up), and around the Dynamic Stack, whose 15 boxes have not moved yet when Begin Play runs.
+ */
+const QUERY = {
+  bumper: { x: -2.4, z: -7.5, top: 0.6, from: 3, to: -1 },
+  stack: { center: [-8, 1.9, 0] as Vec3, halfSize: [2.2, 1.9, 0.4] as Vec3, boxes: 15 },
+} as const;
+
+/**
+ * Physics queries in Play, checked on Begin Play: Line Trace down onto the static Ramp Bumper (Static channel) hits it
+ * at its top, Distance 2.4 m; Box Overlap Actors around the Dynamic Stack (Dynamic channel) counts its 15 boxes. It
+ * prints a line the scene check requires. Logic only: it draws nothing.
+ */
+async function saveQueryProbe(ctx: FeatureTestContext): Promise<PlacedClass> {
+  const point = (x: number, y: number, z: number) => {
+    const [px, py, pz] = zonePoint("physics", [x, y, z]);
+    return { x: px, y: py, z: pz };
+  };
+  const { bumper, stack } = QUERY;
+  const graph = classGraph({
+    actorDefaults: { eventTick: "disabled" },
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("trace", "physics.lineTrace", 240, 0, {
+        "default:start": point(bumper.x, bumper.from, bumper.z),
+        "default:end": point(bumper.x, bumper.to, bumper.z),
+        "default:channel": "Static",
+        "default:drawDebug": false,
+      }),
+      gNode("assert-hit", "debug.assert", 500, 0, { "default:message": "Line Trace missed the Ramp Bumper" }),
+      // Distance in centimetres, rounded: the physics engine works in single precision.
+      gNode("distance-cm", "math.mul", 500, 300, { "default:b": 100 / m(1) }),
+      gNode("distance-rounded", "math.round", 740, 300),
+      gNode("assert-distance", "debug.assertEqual", 760, 0, {
+        "default:expected": Math.round((bumper.from - bumper.top) * 100), "default:message": "Line Trace hit the Ramp Bumper at the wrong Distance",
+      }),
+      gNode("overlap", "physics.boxOverlap", 1020, 0, {
+        "default:center": point(...stack.center),
+        "default:halfSize": { x: m(stack.halfSize[0]), y: m(stack.halfSize[1]), z: m(stack.halfSize[2]) },
+        "default:channel": "Dynamic",
+      }),
+      gNode("assert-overlap", "debug.assertEqual", 1280, 0, {
+        "default:expected": stack.boxes, "default:message": "Box Overlap Actors did not count the Dynamic Stack's boxes",
+      }),
+      printString("heard", 1540, 0, `FT_PhysQueryProbe traced the Ramp Bumper and overlapped ${stack.boxes} stack boxes`),
+    ],
+    edges: [
+      gExec("begin", "trace"),
+      gExec("trace", "assert-hit"),
+      gExec("assert-hit", "assert-distance"),
+      gExec("assert-distance", "overlap"),
+      gExec("overlap", "assert-overlap"),
+      gExec("assert-overlap", "heard"),
+      gWire("trace", "hit", "assert-hit", "condition"),
+      gWire("trace", "distance", "distance-cm", "a"),
+      gWire("distance-cm", "out", "distance-rounded", "in"),
+      gWire("distance-rounded", "out", "assert-distance", "actual"),
+      gWire("overlap", "count", "assert-overlap", "actual"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysQueryProbe", parentClass: "Actor", graph });
+  return { ref, components: [] };
+}
+
 // ---------------------------------------------------------------------------
 // Main scene: Physics zone (bodies, colliders, layers, trigger, kinematic)
 
@@ -962,6 +1030,8 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
   // spring bobs, and a plain stack with a box dropped onto it, side by side for judging smoothness on a device.
   label("ticks", -3, 7.5, "Frame And Physics Ticks");
   add(classActor(refs.tickMeter, "ft-phys-tick-meter", "Delta Seconds Meter", tf(at(-4.5, 0, 7.5))));
+  // Logic only: its queries look at the Ramp Bumper and the Dynamic Stack.
+  add(classActor(refs.queryProbe, "ft-phys-query-probe", "Physics Query Probe", tf(at(-2.4, 0, -4))));
   add(classActor(refs.spring, "ft-phys-spring", "Physics Tick Spring", tf(at(-3, 2.2, 7.5))));
   for (const [index, y] of [[1, 0.385], [2, 1.155], [3, 4.5]] as const) {
     const id = `ft-phys-tick-box-${index}`;
