@@ -2,7 +2,7 @@ import {
   parseBehaviourTreeDocument,
   titleForBtClassId,
 } from "@haptic/behaviour-tree";
-import type { SerializedGraph } from "@haptic/core";
+import { humanizePropertyLabel, type SerializedGraph } from "@haptic/core";
 import { displayNodeTitle } from "@haptic/graph-ui";
 import type { SessionReportEntry } from "@haptic/runtime";
 import { hydrateSerializedGraphForEditor } from "../services/graph-validation";
@@ -169,10 +169,12 @@ function hydratedNodes(
   return nodes;
 }
 
-function graphNodeTitle(
+/** A graph node as its canvas names it: its title, and a pin's display name when `pinId` names one of its pins. */
+function graphNodeLocation(
   content: Record<string, unknown>,
   nodeId: string,
-): string | null {
+  pinId?: string,
+): { title: string; pin?: string } | null {
   for (const slice of graphSlices(content)) {
     const node = slice.nodes.find((candidate) => candidate?.id === nodeId);
     if (!node) continue;
@@ -185,13 +187,23 @@ function graphNodeTitle(
     }
     const nodeType = typeof data.__nodeType === "string" ? data.__nodeType : type;
     if (!nodeType) return null;
-    return displayNodeTitle(
+    const title = displayNodeTitle(
       nodeType,
       typeof data.title === "string" ? data.title : undefined,
       typeof data.eventQualifier === "string" ? data.eventQualifier : undefined,
     );
+    const pins = Array.isArray(data.__pins) ? (data.__pins as unknown[]).map(record) : [];
+    const pinName = pinId ? pins.find((entry) => entry?.id === pinId)?.name : undefined;
+    return typeof pinName === "string" && pinName ? { title, pin: humanizePropertyLabel(pinName) } : { title };
   }
   return null;
+}
+
+function graphNodeTitle(
+  content: Record<string, unknown>,
+  nodeId: string,
+): string | null {
+  return graphNodeLocation(content, nodeId)?.title ?? null;
 }
 
 function behaviourTreeNodeTitle(content: unknown, nodeId: string): string | null {
@@ -277,4 +289,25 @@ export async function resolveSessionReportLabels(
     if (title) nodes.set(key, title);
   }
   return { assets, nodes };
+}
+
+/**
+ * Where a diagnostic points, as Compiler Results shows and copies it: `Hero › Set Actor Location`, then
+ * ` › Class` when it names a pin. `content` is the asset's document (a Scene's or Scene Layer's script graph for those);
+ * a node the document no longer has, or content not known yet, leaves only the asset's name.
+ */
+export function diagnosticLocationLabel(
+  documentName: string | undefined,
+  content: unknown,
+  assetType: string,
+  d: { nodeId?: string; pinId?: string },
+): string | undefined {
+  const row = record(content);
+  const node: { title: string; pin?: string } | null = d.nodeId && row
+    ? assetType === "BehaviourTree"
+      ? (() => { const title = behaviourTreeNodeTitle(row, d.nodeId!); return title ? { title } : null; })()
+      : graphNodeLocation(row, d.nodeId, d.pinId)
+    : null;
+  const parts = [documentName, node?.title, node?.pin].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" › ") : undefined;
 }

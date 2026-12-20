@@ -1,6 +1,6 @@
 # Diagnostics
 
-**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph or a Behaviour Tree. Each row shows its message first, then its code and where it is, such as **Hero › Set Actor Location**; choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**; a warning never does. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
+**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph or a Behaviour Tree. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**; a warning never does. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
 
 ## Wires and pins
 
