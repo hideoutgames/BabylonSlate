@@ -166,6 +166,8 @@ export function createCamera(rt: RuntimeComposition, options: RuntimeDriverOptio
     guidSlot: (guid) => rt.guidSlot(guid),
     cursor: () => rt.resolvedInput.cursor,
     touches: () => rt.resolvedInput.touches,
+    sceneCursor: () => rt.inputMode.sceneCursor(),
+    sceneTouches: () => rt.inputMode.sceneTouches(),
     overlay: () => rt.overlay,
     physics: () => rt.physics,
     warn: (message) => rt.reportLog(message, "warning", "Camera"),

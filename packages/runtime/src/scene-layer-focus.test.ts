@@ -26,7 +26,7 @@ function fixture(settings?: Partial<FocusNavigationSettings>, mappings: InputMap
     world.spawnActorNow(actor);
     return { actor, component };
   };
-  const tick = (events: RawInputEvent[] = [], dt = 0.1) => navigation.tick(events, resolver.resolve(events, dt), dt);
+  const tick = (events: RawInputEvent[] = [], dt = 0.1) => (resolver.resolve(events, dt), navigation.tick(events, resolver, dt));
   return { world, layer, navigation, events, notReady, canRunCalls, add, tick, resolver };
 }
 
@@ -92,7 +92,7 @@ describe("SceneLayer focus navigation", () => {
       event: (_actor, component, event) => f.events.push(`${component.guid}:${event}`),
       bounds: (actor) => (measured.push(actor.guid), { x: actor.transform.position.x, y: 0, width: 1, height: 1 }),
     });
-    const tick = (events: RawInputEvent[] = []) => navigation.tick(events, f.resolver.resolve(events, 0.1), 0.1);
+    const tick = (events: RawInputEvent[] = []) => (f.resolver.resolve(events, 0.1), navigation.tick(events, f.resolver, 0.1));
     const a = f.add("a", 0, 0, { focusInitial: true });
     const b = f.add("b", 3, 0);
     const c = f.add("c", 6, 0);

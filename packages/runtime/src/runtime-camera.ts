@@ -70,6 +70,9 @@ interface RuntimeCameraHost {
   cursor(): ResolvedInputTick["cursor"];
   /** The touches of the most recent resolved input tick. */
   touches(): ResolvedInputTick["touches"];
+  /** The cursor and touches the Scene's side read in that tick (`RuntimeInputMode`): Scene projections start from them. */
+  sceneCursor(): ResolvedInputTick["cursor"];
+  sceneTouches(): ResolvedInputTick["touches"];
   overlay(): Pick<SceneLayerOverlay, "canvasSize" | "viewBounds" | "pixelMatchContext" | "canvasRect">;
   /** Pixel-Perfect Mode with Nearest Texture Filtering: orthographic cameras are pixel-matched (`pixelMatchedView`). */
   pixelMatchedCameras?: boolean;
@@ -204,7 +207,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     channel?: string,
     options?: { drawDebug?: boolean; duration?: number },
   ) {
-    return this.projectPointToScene(this.host.cursor(), channel, options);
+    return this.projectPointToScene(this.host.sceneCursor(), channel, options);
   }
 
   /** A finger that is not down this tick hits nothing and casts no ray. */
@@ -213,7 +216,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     channel?: string,
     options?: { drawDebug?: boolean; duration?: number },
   ) {
-    const touch = this.touch(finger);
+    const touch = this.host.sceneTouches().find((entry) => entry.Finger === finger);
     return touch ? this.projectPointToScene(touch.Position, channel, options) : noTouchProjection();
   }
 

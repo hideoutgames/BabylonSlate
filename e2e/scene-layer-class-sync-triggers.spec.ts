@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   classHeaderMeta, createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE,
   type SerializedComponent, type SerializedScene,
@@ -12,6 +12,7 @@ import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
 import { placedInstanceRows } from "./class-instance";
 import { saveAllIfEnabled } from "./save-all";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
+import { layerRect, textDrawn } from "./canvas-pixels";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -52,13 +53,15 @@ const classFile = (guid: string, name: string, components: SerializedComponent[]
 
 /**
  * Main (a SceneLayerActor Class) with `classRows`, a Frame Class to reparent it onto, and a Hud Scene Layer, listed by
- * the Main Scene, whose Health Bar instance was placed from Main's `title` row alone.
+ * the Main Scene, whose Health Bar instance was placed from Main's `title` row alone. The layer has a Custom 3200 × 1800 px
+ * canvas, so positions are its pixels, and the Scene holds only its camera over black, so white text is all that shows.
  */
 async function project(classRows: SerializedComponent[]) {
   const files = await minimalProjectFiles();
   files.set(MAIN_CLASS_FILE, await classFile(CLASS_GUID, "Main", classRows));
   files.set(FRAME_FILE, await classFile(FRAME_GUID, "Frame", [label("frame", "Frame", 0)]));
   const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [createActor("hud-bar", "Health Bar", {
     classId: "main",
     components: placedInstanceRows([label("title", "Before", 200)]),
@@ -67,6 +70,8 @@ async function project(classRows: SerializedComponent[]) {
     guid: LAYER_GUID, type: "SceneLayer", name: "Hud", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
   }, { dependencies: [CLASS_GUID] }));
   const scene = createDefaultScene();
+  scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  scene.settings.environmentColor = [0, 0, 0];
   scene.settings.sceneLayers = [{ assetGuid: LAYER_GUID, zOrder: 0, enabled: true }];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
     guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown>,
@@ -150,10 +155,17 @@ test("Play and Preview Build show a never-opened Scene Layer's instance as the s
   await saveAllIfEnabled(page);
   expect(await page.evaluate((path) => (globalThis as TestHost).__hapticTest.openDocumentContent(path), LAYER_FILE)).toBeNull();
 
-  const drawnTexts = (layouts: Array<{ width: number }>) => layouts.filter((layout) => layout.width > 0).length;
+  const laidOutTexts = (layouts: Array<{ width: number }>) => layouts.filter((layout) => layout.width > 0).length;
+  /** Both of the Class's texts draw on `canvas`: each one's own white pixels where the layer puts it. */
+  const expectBothTextsDrawn = async (canvas: Locator) => {
+    for (const [text, y] of [["After", 200], ["Added", -200]] as const) {
+      await expect.poll(() => textDrawn(canvas, layerRect(0, y, text.length * 96 * 0.6, 96 * 0.6), [255, 255, 255]), { timeout: 30_000, message: text })
+        .toBe(true);
+    }
+  };
   await clickPlayAndWaitForOverlay(page);
-  await expect.poll(async () => drawnTexts(await page.evaluate(() => (globalThis as TestHost).__hapticPlayTest?.text2dLayouts() ?? [])),
-    { timeout: 30_000 }).toBe(2);
+  await expectBothTextsDrawn(page.getByTestId("play-canvas"));
+  expect(laidOutTexts(await page.evaluate(() => (globalThis as TestHost).__hapticPlayTest?.text2dLayouts() ?? []))).toBe(2);
   await page.getByTestId("play-overlay-close").click();
   await expect(page.getByTestId("play-overlay")).toHaveCount(0, { timeout: 30_000 });
 
@@ -162,9 +174,9 @@ test("Play and Preview Build show a never-opened Scene Layer's instance as the s
   await page.getByTestId("preview-build-toggle").click();
   await page.getByTestId("play-preview").click();
   const root = await waitForPreviewBuildBoot(page);
-  await expect.poll(async () => drawnTexts(await root.evaluate(() =>
-    (globalThis as unknown as { __hapticPlayerTest?: { text2dLayouts(): Array<{ width: number }> } }).__hapticPlayerTest?.text2dLayouts() ?? [])),
-  { timeout: 30_000 }).toBe(2);
+  await expectBothTextsDrawn(page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas"));
+  expect(laidOutTexts(await root.evaluate(() =>
+    (globalThis as unknown as { __hapticPlayerTest?: { text2dLayouts(): Array<{ width: number }> } }).__hapticPlayerTest?.text2dLayouts() ?? []))).toBe(2);
   await page.getByTestId("preview-build-close").click();
 });
 

@@ -4,7 +4,7 @@ import {
   type FocusDirection, type FocusNavigationSettings, type FocusTargetProperties, type InputValueState,
 } from "@haptic/core";
 import { Actor, ActorComponent, type SceneLayer, type World } from "@haptic/object-model";
-import { InputResolver, type AxisBinding, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
+import { InputResolver, type AxisBinding, type RawInputEvent } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
 
 import { layerVisibilityOf } from "./scene-layer-visibility";
@@ -86,6 +86,8 @@ const takesFocus = (object: Actor | ActorComponent) => overlayVisibilitySelfHitT
 /** Runtime-owned focus; no browser DOM, rendering dependency, or gameplay-input consumption. */
 export class SceneLayerFocusNavigation {
   private readonly defaults = fallbackResolver();
+  /** The project's Navigation and Activate Input assets, read from the session's bindings (`InputResolver.follower`). */
+  private mapped: InputResolver | null = null;
   private readonly settings: FocusNavigationSettings;
   private readonly world: World;
   private readonly host: FocusNavigationHost;
@@ -94,8 +96,6 @@ export class SceneLayerFocusNavigation {
   private direction: FocusDirection | null = null;
   private repeatRemaining = 0;
   private initialLayer: string | null = null;
-  /** Navigation took no input until now: what is still held then waits for its release. */
-  private awaitingRelease = false;
   private targets: FocusTargets | null = null;
   /** The layers the current `candidates` call walked, reused between calls. */
   private readonly walkedLayers = new Set<string>();
@@ -358,28 +358,26 @@ export class SceneLayerFocusNavigation {
    * Settings are normalized once and never change, so a disabled navigation never has candidates or a focus, and the
    * fallback bindings are never read once both inputs are configured; neither then needs this tick's work.
    */
-  tick(events: readonly RawInputEvent[], input: ResolvedInputTick, dt: number, takesInput = true): void {
+  tick(events: readonly RawInputEvent[], device: InputResolver, dt: number, takesInput = true): void {
     if (!this.settings.enabled) return;
-    // The fallback bindings hear every event, also while navigation takes no input, so they never miss a release.
+    // `events` are what Scene Layer controls receive (`RuntimeInputMode.controlEvents`): none while Scene Only lasts,
+    // after a release of everything held, and nothing from a control held when it ends until that control is released.
+    // So a held direction or Activate does nothing until pressed again, while a fresh one works at once.
+    const usesMapped = !!(this.settings.navigationInputGuid || this.settings.activateInputGuid);
+    const mapped = usesMapped ? (this.mapped ??= InputResolver.follower(device)).resolve(events, dt) : null;
     const defaults = this.settings.navigationInputGuid && this.settings.activateInputGuid
       ? null
       : this.defaults.resolve(events, dt);
     const navigate = this.settings.navigationInputGuid
-      ? input.inputs[this.settings.navigationInputGuid]
+      ? mapped?.inputs[this.settings.navigationInputGuid]
       : defaults?.inputs.focusNavigate;
     const activate = this.settings.activateInputGuid
-      ? input.inputs[this.settings.activateInputGuid]
+      ? mapped?.inputs[this.settings.activateInputGuid]
       : defaults?.inputs.focusActivate;
-    // Scene Only (Set Input Mode): no focus and no navigation. A direction or Activate held when it ends does nothing
-    // until released, so only a fresh press navigates or activates.
+    // Scene Only (Set Input Mode): no focus and no navigation.
     if (!takesInput) {
       this.clearFocus();
-      this.awaitingRelease = true;
       return;
-    }
-    if (this.awaitingRelease) {
-      if (navigate?.held || activate?.held) return;
-      this.awaitingRelease = false;
     }
     // A tick without focus input only revalidates the focus; where that needs the focused target alone, it reads no other.
     const idle = this.direction === null && !navigate?.held && !navigate?.started && !navigate?.released &&

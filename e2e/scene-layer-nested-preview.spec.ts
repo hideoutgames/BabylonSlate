@@ -11,6 +11,7 @@ import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-pro
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { placedInstanceRows } from "./class-instance";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
+import { inkBands } from "./canvas-pixels";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -100,26 +101,7 @@ const shot = (page: Page, testInfo: TestInfo, name: string) =>
  * The item labels a canvas shows: bands of rows holding yellow pixels in its right half, where the list is (nothing
  * else there is yellow). Read from the pixels, so a label that is laid out but draws nothing counts for nothing.
  */
-const yellowLabelBands = (canvas: Locator) => canvas.evaluate((node: HTMLCanvasElement) => {
-  const copy = document.createElement("canvas");
-  copy.width = node.width; copy.height = node.height;
-  const context = copy.getContext("2d", { willReadFrequently: true })!;
-  context.drawImage(node, 0, 0);
-  const half = Math.floor(copy.width / 2);
-  const { data } = context.getImageData(half, 0, copy.width - half, copy.height);
-  let bands = 0, inBand = false;
-  for (let y = 0; y < copy.height; y++) {
-    let yellow = 0;
-    for (let x = 0; x < copy.width - half; x++) {
-      const at = (y * (copy.width - half) + x) * 4;
-      if (data[at]! > 190 && data[at + 1]! > 190 && data[at + 2]! < 90) yellow++;
-    }
-    const row = yellow >= 2;
-    if (row && !inBand) bands++;
-    inBand = row;
-  }
-  return bands;
-});
+const yellowLabelBands = (canvas: Locator) => inkBands(canvas, { left: 0.5, top: 0, right: 1, bottom: 1 }, [255, 255, 0], [64, 64, 89]);
 const layerTab = (page: Page) => page.locator('[data-testid="document-tab"][data-document-kind="scene-layer"]').getByTestId("document-tab-select");
 
 test("a Scene Layer draws its Switcher's entry and its list's items as Play starts them, read-only and owned by their Switcher or list", async ({ page }, testInfo) => {

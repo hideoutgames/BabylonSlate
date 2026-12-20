@@ -5,6 +5,7 @@ import {
   type RawInputEvent,
 } from "./ring-buffer";
 import { HeldUntilReleased } from "@haptic/core";
+import { PAD_AXIS_FRESH, PAD_REST } from "./input-side-gate";
 
 /** `PointerEvent.buttons` bit for each `PointerEvent.button` (middle and right swap). */
 const BUTTON_BITS: readonly number[] = [1, 4, 2, 8, 16, 32];
@@ -19,10 +20,6 @@ const MODIFIER_CODES: ReadonlySet<string> = new Set([
   "MetaLeft", "MetaRight", "OSLeft", "OSRight", "CapsLock", "Fn", "FnLock",
 ]);
 
-/** A deviation at or below this counts as at rest when deciding whether a held pad control was let go. */
-const PAD_REST = 0.01;
-/** A stick blocked at a boundary also comes back once it moves this far from where it was held. */
-const PAD_AXIS_FRESH = 0.25;
 const NO_AXES: readonly number[] = Object.freeze([]);
 const NO_BUTTONS: readonly GamepadButton[] = Object.freeze([]);
 

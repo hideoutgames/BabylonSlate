@@ -17,3 +17,4 @@ Runs when a gamepad connects, with its index.
 
 - **Index** starts at 0, so index 0 is Gamepad 1.
 - Runs when the game first receives input from the gamepad, and again if it reconnects.
+- While [**Set Input Mode**](set-input-mode.md) gives input to Scene Layers only, it runs only for them. The rest of the game hears, once input comes back, about each gamepad still connected that it had not seen.
