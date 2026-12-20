@@ -133,8 +133,8 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
         summary={`Pulled from ${branch}`}
         failure={failure}
         busy={busy}
-        onRetry={() => { if (failure) void retryReload(failure.paths).then(settle); }}
-        onCloseProject={() => { if (failure) void closeProjectAfterReload(failure.paths).then(settle); }}
+        onRetry={() => { if (failure) void retryReload(failure.files.map((file) => file.path)).then(settle); }}
+        onCloseProject={() => { if (failure) void closeProjectAfterReload(failure.files.map((file) => file.path)).then(settle); }}
         testId="source-control-pull-reload-failed"
       />
       <AlertDialog open={step.kind === "blocked"} onOpenChange={(open) => { if (!open) done(); }}>

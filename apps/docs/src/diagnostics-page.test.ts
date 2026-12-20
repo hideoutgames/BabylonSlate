@@ -35,6 +35,7 @@ const VALIDATOR_SOURCES = [
   "packages/assets/src/extension-graph.ts",
   "packages/physics/src/pairing.ts",
   "apps/editor/src/lib/code-source.ts",
+  "apps/editor/src/lib/project-path-diagnostics.ts",
   "apps/editor/src/lib/code-validation.ts",
   "apps/editor/src/lib/code-compile.ts",
   "apps/editor/src/lib/code-api-compile.ts",

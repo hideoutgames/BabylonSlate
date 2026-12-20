@@ -11,6 +11,7 @@ import {
   createMeshComponent,
   documentId,
   isProjectOpenElsewhere,
+  StorageNotFoundError,
   type DataDefinitionAsset,
   type DocumentKind,
   type DocumentRef,
@@ -1406,13 +1407,13 @@ describe("DocumentProvider actions and route", () => {
       } finally {
         read.mockRestore();
       }
-      expect(failure).toMatchObject({ paths: [MAIN_SCENE_FILE], message: null });
+      expect(failure).toMatchObject({ files: [{ path: MAIN_SCENE_FILE, reason: "could not be read: Storage unavailable" }], message: null });
       expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(before);
       // The old content can be neither edited nor saved over the pulled file.
       expect(actions.getAuthoringLock()).toMatchObject({ readOnly: true, reason: "Read-only until the changed files are reloaded" });
       expect(await act(() => actions.saveAll())).toBe("authoring-locked");
 
-      const retried = await act(() => actions.applyPulledChanges(failure!.paths, failure!));
+      const retried = await act(() => actions.applyPulledChanges(failure!.files.map((file) => file.path), failure!));
       expect(retried).toBeNull();
       expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(pulled.actors[0]!.transform.position);
       expect(actions.getAuthoringLock().readOnly).toBe(false);
@@ -1428,12 +1429,12 @@ describe("DocumentProvider actions and route", () => {
       } finally {
         load.mockRestore();
       }
-      expect(failure).toMatchObject({ paths: [PROJECT_FILE], message: "Storage unavailable" });
+      expect(failure).toMatchObject({ files: [{ path: PROJECT_FILE, reason: "was not loaded because the reload stopped: Storage unavailable" }], message: "Storage unavailable" });
       expect(documents().projectDocument!.metadata.version).not.toBe("9.9");
       expect(await act(() => actions.saveAll())).toBe("authoring-locked");
       expect(await projectVersionOnDisk()).toBe("9.9");
 
-      expect(await act(() => actions.applyPulledChanges(failure!.paths, failure!))).toBeNull();
+      expect(await act(() => actions.applyPulledChanges(failure!.files.map((file) => file.path), failure!))).toBeNull();
       expect(documents().projectDocument!.metadata.version).toBe("9.9");
       expect(actions.getAuthoringLock().readOnly).toBe(false);
     });
@@ -2721,6 +2722,55 @@ describe("DocumentProvider closed document history", () => {
       expect(documents().dirtyDocuments).toHaveLength(0);
       expect(documents().projectDirty).toBe(false);
     } finally {
+      save.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("pauses Auto-Save while the project folder is missing, writes nothing on Save All, and saves the waiting edits once it is back", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    await act(() => actions.saveAll());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let folderThere = false;
+    const probe = vi.spyOn(ProjectService.prototype, "probeProjectFolder").mockImplementation(async () => folderThere);
+    // The folder vanishes under the first auto-save: its write fails as not found.
+    const save = vi.spyOn(ProjectService.prototype, "saveDocument").mockRejectedValueOnce(new StorageNotFoundError("assets/Main.scene.hasset"));
+    const settle = async () => {
+      for (let i = 0; i < 1_000 && documents().autoSaveStatus?.state === "saving"; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+    };
+    try {
+      await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 2)));
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      // The banner says it; the status bar shows no error per failed save.
+      expect(documents().autoSaveStatus).toBeNull();
+      const writes = save.mock.calls.length;
+      // Edits go on in memory, and no auto-save tries again while the folder is gone.
+      await act(() => actions.applySceneChange(MAIN_SCENE_ID, movedScene(openScene(MAIN_SCENE_ID), 3)));
+      await act(() => vi.advanceTimersByTimeAsync(600_000));
+      expect(save.mock.calls.length).toBe(writes);
+      expect(await act(() => actions.saveAll())).toBe("folder-missing");
+      expect(save.mock.calls.length).toBe(writes);
+      expect(documents().dirtyDocuments.length).toBeGreaterThan(0);
+
+      // Back (the window regains focus and the check finds it): the waiting edits save at once.
+      folderThere = true;
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await new Promise((resolve) => setImmediate(resolve));
+      });
+      await settle();
+      expect(documents().autoSaveStatus).toEqual({ state: "saved" });
+      expect(documents().dirtyDocuments).toHaveLength(0);
+    } finally {
+      probe.mockRestore();
       save.mockRestore();
       vi.useRealTimers();
     }

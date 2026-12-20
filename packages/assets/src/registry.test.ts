@@ -1480,10 +1480,82 @@ describe("AssetRegistry", () => {
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const result = { type: "Enum", name: "dup", guid: "dup-lower", version: 1, dependencies: [], payload: {}, chunks: [] };
-    await expect(registry.createAsset("project", "Names/dup.hasset", result)).rejects.toThrow("Asset already exists: assets/Names/dup.hasset");
+    await expect(registry.createAsset("project", "Names/dup.hasset", result)).rejects.toThrow('A file named "Dup.hasset" already exists here. Names that differ only by letter case cannot share a folder.');
     // The file-name rule numbers past it instead.
     expect(registry.newAssetPath("project", "Names", "dup", ".hasset")).toBe("Names/dup_2.hasset");
-    await expect(registry.createFolder("project", "names")).rejects.toThrow("Folder already exists: assets/names");
+    await expect(registry.createFolder("project", "names")).rejects.toThrow('A folder named "Names" already exists here. Names that differ only by letter case cannot share a folder.');
+  });
+
+  describe("the portable (Windows) path rule", () => {
+    /** A folder path under assets/ of exactly `length` characters (with `assets/`). */
+    const folderOf = (length: number) => "f".repeat(length - "assets/".length);
+
+    it("refuses Rename, New Asset and Duplicate whose file path would pass 160 characters, before writing", async () => {
+      const storage = await createStorage();
+      // assets/<folder>/Rock.hasset is 160 characters: it fits; a longer name does not.
+      const folder = folderOf(160 - "/Rock.hasset".length);
+      await writeAsset(storage, `assets/${folder}/Rock.hasset`, { guid: "rock", type: "Texture", name: "Rock" });
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      expect(registry.getByGuid("rock")!.path).toHaveLength(160);
+      expect(() => registry.newAssetPath("project", folder, "Rocks", ".hasset")).toThrow("would be 161 characters long");
+      await expect(registry.renameAsset("rock", "Rocks")).rejects.toThrow(
+        `The path assets/${folder}/Rocks.hasset would be 161 characters long. Project paths stay within 160 characters so the project opens on Windows. Choose a shorter name, or a folder nearer the top of the project.`,
+      );
+      // A copy's number lengthens the name: refused, never shortened.
+      await expect(registry.duplicateAsset("rock", "project", folder)).rejects.toThrow("would be 162 characters long");
+      expect(await storage.readdir(`assets/${folder}`)).toEqual([expect.objectContaining({ name: "Rock.hasset" })]);
+      expect(registry.getByGuid("rock")!.path).toBe(`assets/${folder}/Rock.hasset`);
+    });
+
+    it("refuses a folder move, rename or copy that would take anything in it past the limit, naming the longest", async () => {
+      const storage = await createStorage();
+      // 150 characters now; under a 20-character parent it would be 171.
+      const deep = `assets/Props/${"d".repeat(150 - "assets/Props/".length - "/Rock.hasset".length)}/Rock.hasset`;
+      await writeAsset(storage, deep, { guid: "rock", type: "Texture", name: "Rock" });
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      await registry.createFolder("project", "LongParentFolderName");
+      const moved = deep.replace("assets/Props/", "assets/LongParentFolderName/Props/");
+      expect(registry.folderMoveError("project", "Props", "LongParentFolderName")).toBe(
+        `The path ${moved} would be ${moved.length} characters long. Project paths stay within 160 characters so the project opens on Windows. Choose a shorter name, or a folder nearer the top of the project.`,
+      );
+      await expect(registry.moveFolder("project", "Props", "LongParentFolderName")).rejects.toThrow(`would be ${moved.length} characters long`);
+      await expect(registry.moveFolder("project", "Props", "", "PropsWithAMuchLongerName")).rejects.toThrow("characters long");
+      await expect(registry.copyFolder("project", "Props", "LongParentFolderName")).rejects.toThrow("characters long");
+      // Nothing moved or was copied.
+      expect(registry.getByGuid("rock")!.path).toBe(deep);
+      expect(await storage.exists("assets/LongParentFolderName/Props")).toBe(false);
+      // A rename that keeps every path within the limit goes through.
+      expect(registry.folderMoveError("project", "Props", "", "Prop")).toBeNull();
+    });
+
+    it("refuses New Folder and a move into a folder whose name differs from one there only by case, naming it", async () => {
+      const storage = await createStorage();
+      await writeAsset(storage, "assets/Textures/Rock.hasset", { guid: "rock", type: "Texture", name: "Rock" });
+      await writeAsset(storage, "assets/Other/Stone.hasset", { guid: "stone", type: "Texture", name: "Stone" });
+      await writeAsset(storage, "assets/Ünïcode/Leaf.hasset", { guid: "leaf", type: "Texture", name: "Leaf" });
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      const clash = 'A folder named "Textures" already exists here. Names that differ only by letter case cannot share a folder.';
+      await expect(registry.createFolder("project", "TEXTURES")).rejects.toThrow(clash);
+      await expect(registry.moveFolder("project", "Other", "", "textures")).rejects.toThrow(clash);
+      // Non-ASCII letters fold too, composed or not.
+      await expect(registry.createFolder("project", "U\u0308NI\u0308CODE")).rejects.toThrow('A folder named "Ünïcode" already exists here.');
+      // Its own name in another case is a case-only rename of it, not a clash.
+      await registry.moveFolder("project", "Other", "", "OTHER");
+      expect(registry.getByGuid("stone")!.path).toBe("assets/OTHER/Stone.hasset");
+    });
+
+    it("refuses an import whose file path would pass the limit", async () => {
+      const storage = await createStorage();
+      const folder = folderOf(150);
+      const registry = new AssetRegistry(storage);
+      await registry.mountRoot(projectContentRoot());
+      await registry.createFolder("project", folder);
+      await expect(registry.importFile("project", folder, "LongTextureName.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).rejects.toThrow("characters long");
+      expect(registry.list()).toEqual([]);
+    });
   });
 
   it("compares kept non-Latin letters without case too, and numbers within the byte limit", async () => {

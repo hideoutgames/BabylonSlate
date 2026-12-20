@@ -25,7 +25,7 @@ import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-
 import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGraphAssets } from "../lib/logic-graph-document";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { createExtensionAsset, createProjectAsset, isNewClassParentAllowed } from "../lib/create-project-asset";
-import { classParentLookup } from "../lib/class-asset-lookup";
+import { classParentLookup, newAssetFileSuffix } from "../lib/class-asset-lookup";
 import type { ExtensionAssetTypeDescriptor } from "../lib/extension-asset-types";
 import { useExtensionAssetTypes } from "./use-extension-asset-types";
 import type {
@@ -125,10 +125,19 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
   const newAssetTakenError = useMemo(() => {
     if (!newAssetOpen) return null;
     // Only the shown name can be taken: a colliding file name or class id is numbered by the file-name rule.
-    return isNewAssetNameTaken(allAssets, newAssetFolder, newExtensionType?.type ?? newAssetType, newAssetName)
-      ? "An asset with this name already exists in the folder."
-      : null;
-  }, [allAssets, newAssetFolder, newAssetName, newAssetOpen, newAssetType, newExtensionType]);
+    const type = newExtensionType?.type ?? newAssetType;
+    if (isNewAssetNameTaken(allAssets, newAssetFolder, type, newAssetName)) return "An asset with this name already exists in the folder.";
+    // The path the file would get: one Windows cannot hold is refused (`AssetRegistry.newAssetPath`).
+    const destination = contentBrowserFolderOps(newAssetFolder, browserRoots);
+    const name = newAssetName.trim();
+    if (!assetRegistry || !name || contentEntryNameError(name) || destination.readOnly) return null;
+    try {
+      assetRegistry.newAssetPath(destination.rootId, destination.relative, name, newAssetFileSuffix(type), { classAsset: isClassAssetType(type) });
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return null;
+  }, [allAssets, assetRegistry, browserRoots, newAssetFolder, newAssetName, newAssetOpen, newAssetType, newExtensionType]);
 
   const openNewAssetMenu = useCallback((anchor: { x: number; y: number } | null = null) => {
     if (busy || !selectedRootWritable) return;

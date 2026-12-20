@@ -42,6 +42,8 @@ const registry = vi.hoisted(() => ({
     : undefined,
   // Timeline Asset clip names are checked across the project's Scenes.
   list: () => [],
+  // No project content root: no project file paths to check.
+  listRoots: () => [],
 }));
 diagnostics.current = [pairingWarning];
 

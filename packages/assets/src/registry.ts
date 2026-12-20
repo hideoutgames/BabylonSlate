@@ -1,5 +1,5 @@
 import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
-import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase } from "@haptic/core";
+import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase, caseOnlyNameMessage, portablePathError } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
@@ -27,7 +27,7 @@ import { createAssetUnlocked, detachFromExistingAsset, importFile, type ImportFi
 import { withoutFontMsdfAtlas } from "./font-payload";
 import { FONT_MSDF_CHUNK_ID, FONT_MSDF_PNG_CHUNK_ID } from "./importers/font";
 import { copyFolder, duplicateAssetUnlocked, remapFolderCopyReferences } from "./registry-copy";
-import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked } from "./registry-folders";
+import { createFolderUnlocked, deleteFolderUnlocked, moveFolderUnlocked, portableSubtreeError } from "./registry-folders";
 import { MISSING_ASSET, moveAssetUnlocked, renameAssetUnlocked, renameTarget } from "./registry-asset-moves";
 import { combinedCodeMtime, companionPathFor, headerFollowingCodeSource, removeCompanion } from "./registry-companions";
 import {
@@ -257,12 +257,17 @@ export class AssetRegistry {
    * a rename moves) does not count.
    */
   private isPathTakenIgnoringCase(path: string, own?: string): boolean {
+    return this.pathHolderIgnoringCase(path, own) !== null;
+  }
+
+  /** The indexed asset, known folder or Code source that holds `path` in any letter case (not `own`), or null. */
+  private pathHolderIgnoringCase(path: string, own?: string): { path: string; folder: boolean } | null {
     const key = foldNameCase(path);
     const holds = (other: string) => other !== own && foldNameCase(other) === key;
-    for (const other of this.byPath.keys()) if (holds(other)) return true;
-    for (const other of this.knownFolders) if (holds(other)) return true;
-    for (const other of this.sourceFiles) if (holds(other)) return true;
-    return false;
+    for (const other of this.byPath.keys()) if (holds(other)) return { path: other, folder: false };
+    for (const other of this.knownFolders) if (holds(other)) return { path: other, folder: true };
+    for (const other of this.sourceFiles) if (holds(other)) return { path: other, folder: false };
+    return null;
   }
 
   /**
@@ -272,8 +277,16 @@ export class AssetRegistry {
    * rename moves). Call it before the operation's first await on that path.
    */
   private reservePath(path: string, conflict: string, own?: string): () => void {
+    // A path Windows cannot hold is refused on every host (`portablePathProblem`).
+    const portable = portablePathError(path);
+    if (portable) throw new Error(portable);
     const key = foldNameCase(path);
-    if (this.pathReservations.has(key) || (this.byPath.has(path) && path !== own) || this.isPathTakenIgnoringCase(path, own)) throw new Error(conflict);
+    const holder = this.pathHolderIgnoringCase(path, own);
+    // Another name in another letter case: one entry on macOS, Windows and iOS disks.
+    if (holder && holder.path !== path && !this.pathReservations.has(key)) {
+      throw new Error(caseOnlyNameMessage(holder.folder ? "folder" : "file", holder.path.slice(holder.path.lastIndexOf("/") + 1)));
+    }
+    if (this.pathReservations.has(key) || (this.byPath.has(path) && path !== own) || holder) throw new Error(conflict);
     this.pathReservations.add(key);
     let held = true;
     return () => {
@@ -768,6 +781,17 @@ export class AssetRegistry {
     }
   }
 
+  /**
+   * Why `moveFolder(rootId, relativeFolder, newParentRelative, newName)` would refuse now because of the portable path
+   * rule (the folder or anything in it), or null. Rename shows it before anything is written.
+   */
+  folderMoveError(rootId: string, relativeFolder: string, newParentRelative: string, newName?: string): string | null {
+    const root = this.getRootOrThrow(rootId);
+    const fromPath = joinRootPath(root, relativeFolder);
+    const folderName = newName?.trim() || relativeFolder.slice(relativeFolder.lastIndexOf("/") + 1);
+    return portableSubtreeError(this.host, fromPath, joinRootPath(root, joinRelative(newParentRelative, folderName)));
+  }
+
   /** The path `renameAsset(guid, newName, options)` would move the asset to now; throws what it would refuse. */
   renamedAssetPath(guid: string, newName: string, options: { classIdTaken?: (classId: string) => boolean } = {}): string {
     const asset = this.byGuid.get(guid);
@@ -1136,7 +1160,11 @@ export class AssetRegistry {
       const classId = classIdForAssetPath(path);
       return classIds.has(foldNameCase(classId)) || options.classIdTaken?.(classId) === true;
     }, { suffix });
-    return joinRelative(folderRelative, `${stem}${suffix}`);
+    const relative = joinRelative(folderRelative, `${stem}${suffix}`);
+    // Numbering only lengthens a name: a path Windows cannot hold is refused, never shortened silently.
+    const portable = portablePathError(joinRootPath(root, relative));
+    if (portable) throw new Error(portable);
+    return relative;
   }
 
   /**

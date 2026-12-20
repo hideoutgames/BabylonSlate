@@ -9,7 +9,7 @@ import type { DataDefinitionFieldsResolver } from "./data-asset-refs";
 import { newAssetGuid } from "./guid";
 import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput, type HassetHeader } from "./hasset";
 import { applyImportGuidRemap, type ImportResult } from "./importers";
-import { writeCreatedFolder } from "./registry-folders";
+import { portableSubtreeError, writeCreatedFolder } from "./registry-folders";
 import { isWithinFolder, joinRelative, joinRootPath } from "./registry-paths";
 import { alignCreatedTextures } from "./registry-texture-encoding";
 import type { AssetCopyOptions, IndexedAsset, RegistryHost } from "./registry-types";
@@ -241,6 +241,9 @@ export async function copyFolder(
     if (free) break;
   }
   try {
+    // The copy and everything in it fit the portable path rule, checked before anything is written.
+    const portable = portableSubtreeError(host, fromPath, destPath);
+    if (portable) throw new Error(portable);
     const conflict = `Folder already exists: ${destPath}`;
     await host.withCreationWrite(() => writeCreatedFolder(host, root, destPath, conflict));
   } finally {
