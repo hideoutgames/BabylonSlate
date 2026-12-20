@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import {
   documentKindForAssetType,
   ENGINE_COMPONENT_CLASS_IDS,
@@ -149,6 +150,10 @@ describe("FeatureTest starter", () => {
   it("reopens cleanly with every asset resolved", () => {
     const assets = reopened.registry!.list();
     expect(assets.filter((asset) => asset.placeholder || asset.header.type === "Unresolved")).toEqual([]);
+  });
+
+  it("holds only paths that work on Windows: no case-only pairs, no forbidden names, none over 160 characters", () => {
+    expect(projectPathDiagnostics(projectRootFilePaths(reopened.registry!))).toEqual([]);
   });
 
   it("contains every scene the Feature Test Check walks", () => {

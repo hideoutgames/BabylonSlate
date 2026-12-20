@@ -11,16 +11,16 @@ import {
   type AssetRegistry,
   type IndexedAsset,
 } from "@haptic/assets";
-import { safeFolderName } from "@haptic/core";
+import { caseOnlyNameMessage, safeFolderName } from "@haptic/core";
 import { primeSoftKeyboard } from "@haptic/editor-kit";
 import type { useDocumentActions, useSourceControl } from "../context/document-context";
 import { applyLockTransfers } from "../lib/source-control-file-ops";
 import {
   freeFolderName,
-  isFolderNameTaken,
-  isRenameNameTaken,
   parentFolderPath,
   remapPathAfterFolderMove,
+  takenFolderName,
+  takenRenameName,
   type ContentBrowserTreeRow,
 } from "../lib/content-browser-helpers";
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
@@ -116,6 +116,9 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
   // Leaving the folder ends the rename; the item keeps its name.
   const gridRenamingTarget = gridRenaming?.parent === selectedFolderPath ? gridRenaming.target : null;
 
+  /** "Already used", or, for a name that differs from the one there only by letter case, why that counts too. */
+  const takenMessage = (kind: "asset" | "folder", typed: string, existing: string) =>
+    existing === typed ? "That name is already used in this folder." : caseOnlyNameMessage(kind, existing);
   const nameEntryError = (entry: NameEntry): string | null => {
     const invalid = contentEntryNameError(entry.value);
     if (invalid) return invalid;
@@ -123,12 +126,24 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
       const asset = assetRegistry?.getByGuid(entry.guid);
       if (!asset) return null;
       // Only the shown name can be taken: the file name follows by the file-name rule, numbered on a collision.
-      return isRenameNameTaken(allAssets, asset.path, entry.value) ? "That name is already used in this folder." : null;
+      const taken = takenRenameName(allAssets, asset.path, entry.value);
+      if (taken !== null) return takenMessage("asset", entry.value.trim(), taken);
+      // The path the file would get, as Rename checks it (a path Windows cannot hold is refused).
+      try {
+        assetRegistry?.renamedAssetPath(entry.guid, entry.value);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return null;
     }
     const parent = parentFolderPath(entry.path);
-    return isFolderNameTaken(existingFolderPaths, parent, entry.value, entry.path)
-      ? "That name is already used in this folder."
-      : null;
+    const taken = takenFolderName(existingFolderPaths, parent, entry.value, entry.path);
+    // The folder itself is left out (`entry.path`): its own name in another case is a case-only rename of it.
+    if (taken !== null) return takenMessage("folder", safeFolderName(entry.value), taken);
+    const from = contentBrowserFolderOps(entry.path, browserRoots);
+    if (from.readOnly) return null;
+    const dest = contentBrowserFolderOps(parentFolderPath(entry.path, from.pathPrefix), browserRoots);
+    return assetRegistry?.folderMoveError(from.rootId, from.relative, dest.relative, safeFolderName(entry.value)) ?? null;
   };
   /** A folder takes the name the file-name rule gives (`safeFolderName`); when that differs from the text, it is shown before the rename. */
   const nameEntryNote = (entry: NameEntry): string | null => {

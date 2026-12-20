@@ -1,3 +1,4 @@
+import { portableNameProblem } from "@haptic/core";
 import type { ContentRoot } from "./content-root";
 import type { FolderNode, IndexedAsset } from "./registry-types";
 
@@ -77,14 +78,17 @@ export function isWithinFolder(path: string, folder: string): boolean {
   return path === folder || path.startsWith(`${folder}/`);
 }
 
-/** Validate a single visible Content Browser name without changing Unicode. */
+/**
+ * Validate a single visible Content Browser name without changing Unicode. Its characters and its end follow the
+ * one Windows name rule (`portableNameProblem`); a device name (`CON`) and a long name are fine here, since the
+ * file or folder takes the safe name the file-name rule gives (`CON_`, at most 64 characters).
+ */
 export function contentEntryNameError(name: string): string | null {
   const trimmed = name.trim();
   if (!trimmed) return "Enter a name.";
   if (trimmed === "." || trimmed === "..") return "Choose a name other than . or ...";
-  if (/[\\/:*?"<>|]/.test(trimmed) || Array.from(trimmed).some((character) => character.charCodeAt(0) < 32)) {
-    return "Names cannot contain path separators or these characters: : * ? \" < > |.";
-  }
-  if (trimmed.endsWith(".")) return "Names cannot end with a period.";
+  const problem = portableNameProblem(trimmed);
+  if (problem === "characters") return "Names cannot contain path separators or these characters: : * ? \" < > |.";
+  if (problem === "trailing") return "Names cannot end with a period.";
   return null;
 }

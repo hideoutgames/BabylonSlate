@@ -172,3 +172,80 @@ export function nextAssetCopyName(name: string, taken: (name: string) => boolean
     if (!taken(candidate)) return candidate;
   }
 }
+
+/**
+ * The longest project path (below the project folder, `/`-separated) the editor creates, in UTF-16 code units, the
+ * unit Windows counts in. Windows' classic limit (`MAX_PATH`) is 260 units for the whole path, drive (`C:\`) and the
+ * closing NUL included, so 259 for the text; 160 here leaves 99 for the project folder's own location
+ * (`C:\Users\<name>\Documents\Haptic Projects\<Project>\`). Haptic's own reads and writes on Windows use long-path
+ * APIs; the limit keeps the project usable by Windows tools (Explorer, Git, archive tools) and on every person's disk.
+ * The storage layer's own ceiling (`MAX_PROJECT_PATH_BYTES`, 512 UTF-8 bytes) is looser and still guards every read and
+ * write, so a project made elsewhere that is over this limit still opens.
+ */
+export const MAX_PORTABLE_PATH_LENGTH = 160;
+
+/** The longest file or folder name, in UTF-16 code units (NTFS, APFS and ext4 keep 255). */
+export const MAX_PORTABLE_NAME_LENGTH = 255;
+
+/** Why a file or folder name breaks on Windows. */
+export type PortableNameProblem = "characters" | "reserved" | "trailing" | "name-length";
+
+/** A path's first problem: the name it names, or the whole path's length (`path-length`). */
+export type PortablePathProblem =
+  | { kind: PortableNameProblem; name: string }
+  | { kind: "path-length"; length: number };
+
+/** Characters Windows refuses in a name, and the control characters. */
+// eslint-disable-next-line no-control-regex
+const WINDOWS_FORBIDDEN = /[<>:"/\\|?*\u0000-\u001f]/;
+
+/**
+ * Whether one file or folder name breaks on Windows: a forbidden character (`< > : " / \ | ? *`, a control
+ * character), a device name with or without an extension (`CON`, `nul.txt`, `COM1`, `LPT9.png`), a trailing period or
+ * space (Windows drops them, so two names become one), or more than `MAX_PORTABLE_NAME_LENGTH` units. Null when it is
+ * fine on every host.
+ */
+export function portableNameProblem(name: string): PortableNameProblem | null {
+  if (WINDOWS_FORBIDDEN.test(name)) return "characters";
+  if (/[. ]$/.test(name)) return "trailing";
+  if (RESERVED_STEM.test(name.split(".")[0]!.trimEnd())) return "reserved";
+  if (name.length > MAX_PORTABLE_NAME_LENGTH) return "name-length";
+  return null;
+}
+
+/** The first problem of a `/`-separated project path (each name, then its length), or null. */
+export function portablePathProblem(path: string): PortablePathProblem | null {
+  for (const name of path.split("/")) {
+    if (!name) continue;
+    const kind = portableNameProblem(name);
+    if (kind) return { kind, name };
+  }
+  return path.length > MAX_PORTABLE_PATH_LENGTH ? { kind: "path-length", length: path.length } : null;
+}
+
+/** What is wrong with `path` and what to do, for a refusal or a diagnostic. */
+export function portablePathMessage(path: string, problem: PortablePathProblem): string {
+  switch (problem.kind) {
+    case "characters":
+      return `The name "${problem.name}" holds a character Windows does not allow (< > : " / \\ | ? * or a control character). Remove it from the name.`;
+    case "reserved":
+      return `The name "${problem.name}" is a device name Windows reserves (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9). Choose another name.`;
+    case "trailing":
+      return `The name "${problem.name}" ends with a period or a space, which Windows drops. Remove it from the end of the name.`;
+    case "name-length":
+      return `The name "${problem.name}" is longer than ${MAX_PORTABLE_NAME_LENGTH} characters, which Windows cannot keep. Choose a shorter name.`;
+    case "path-length":
+      return `The path ${path} would be ${problem.length} characters long. Project paths stay within ${MAX_PORTABLE_PATH_LENGTH} characters so the project opens on Windows. Choose a shorter name, or a folder nearer the top of the project.`;
+  }
+}
+
+/** `portablePathMessage` for `path`'s first problem, or null when it has none. */
+export function portablePathError(path: string): string | null {
+  const problem = portablePathProblem(path);
+  return problem ? portablePathMessage(path, problem) : null;
+}
+
+/** Why a name is refused because a sibling differs from it only by letter case (`foldNameCase`). */
+export function caseOnlyNameMessage(kind: "file" | "folder" | "asset", existing: string): string {
+  return `${kind === "asset" ? "An" : "A"} ${kind} named "${existing}" already exists here. Names that differ only by letter case cannot share a folder.`;
+}

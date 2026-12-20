@@ -138,6 +138,7 @@ An asset has two names: the name you type, which the editor shows everywhere (it
 - a name that ends with a period
 - a name that contains `/`, `\`, `:`, `*`, `?`, `"`, `<`, `>` or `|`
 - a name another asset of the same type in the folder already shows, in any letter case, such as `hero` beside `Hero`
+- a name whose file would make a path inside the project longer than 160 characters, so the project would not work on Windows (see [Names that work on Windows](../projects/storage.md#names-that-work-on-windows))
 
 Assets of different types may share a name, such as a Material and a Float Curve both named `Rock`. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. Class names in scripts use only plain letters, digits and `_`: a Class whose file name keeps other letters gets a class name from its plain part, or `Class`, and a short code, such as `Level_c477a4` for `日本 Level`. A new Code asset's code declares that class name. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
 

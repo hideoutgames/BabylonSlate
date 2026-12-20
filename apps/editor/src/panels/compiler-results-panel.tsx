@@ -51,6 +51,7 @@ import {
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
 import { contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
+import { PROJECT_FILES_GRAPH_ID, projectPathDiagnostics, projectRootFilePaths } from "../lib/project-path-diagnostics";
 import { runtimeValueContext } from "../lib/runtime-document-values";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
@@ -267,6 +268,20 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
     }, contentContext), { replaces: ownLiveCheckRow(documentId, scenePath!) });
   }, [activeDocumentId, assetRegistry, clipKind, contentContext, documentId, registryEpoch, sceneContent, scenePath, setDiagnostics]);
 
+  // Project files whose paths break on Windows (on disk already, or arriving from outside): every document's list
+  // shows them under Project Files, as the registry finds them now, refreshed whenever it changes.
+  const projectPathRows = useMemo(() => {
+    void registryEpoch; // Registry paths change without replacing the registry.
+    return assetRegistry ? projectPathDiagnostics(projectRootFilePaths(assetRegistry)) : [];
+  }, [assetRegistry, registryEpoch]);
+  const listsProjectPathRows = diagnostics.some((d) => d.graphId === PROJECT_FILES_GRAPH_ID);
+  useEffect(() => {
+    if (!documentId || documentId !== activeDocumentId) return;
+    // Nothing to add and nothing to clear: the list stays as it is.
+    if (projectPathRows.length === 0 && !listsProjectPathRows) return;
+    setDiagnostics(projectPathRows, { replaces: (d) => d.graphId === PROJECT_FILES_GRAPH_ID });
+  }, [activeDocumentId, documentId, listsProjectPathRows, projectPathRows, setDiagnostics]);
+
   const rows = useMemo(() => flattenCompilerRows(diagnostics), [diagnostics]);
   const registryName = useCallback((ref: string) => {
     void registryEpoch;
@@ -370,6 +385,7 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
 
   /** A group's name: its open tab's, the asset's (`FT DataProbe Class`), or its Class and function. */
   const groupLabel = (graphId: string, assetGuid: string) => {
+    if (graphId === PROJECT_FILES_GRAPH_ID) return "Project Files";
     const open = openDocuments.find((entry) => entry.id === graphId);
     // Tabs name the asset alone; a group also names its type.
     if (open) return isAssetDocumentKind(open.ref.kind) ? `${open.ref.label} ${documentKindLabel(open.ref.kind)}` : open.ref.label;

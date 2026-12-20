@@ -54,10 +54,21 @@ On the web, **Open** offers **Import Folder** and **Import ZIP** instead. Both c
 
 A project moves between the web, desktop and mobile apps, so every app accepts the same file paths:
 
-- A file or folder name can be up to 255 bytes long, and a path inside the project up to 512 bytes. Most names use one byte per letter; accented letters and emoji use more.
+- A file or folder name can be up to 255 bytes long, and a path inside the project up to 512 bytes, or no app can read it. Most names use one byte per letter; accented letters and emoji use more. What the editor creates stays within the stricter limits for Windows below.
 - A backslash (`\`) can't be part of a name.
 - Folders list their contents in the same order everywhere.
 - Two names that differ only by case, such as `Hero` and `hero`, are one file on macOS and Windows. A template or ZIP that holds such a pair is refused, naming both, and nothing is written; rename one of them and try again. In the editor, a new or renamed folder that differs from another only by case is refused, and an asset's file never takes such a name.
+
+### Names that work on Windows
+
+The editor refuses, on every computer and device, to create, rename, move, duplicate or import a file or folder that Windows could not hold, so a project made anywhere opens on Windows too. **Rename**, **Rename Folder** and **New Asset** show why under the name, and nothing is written:
+
+- A name that differs from another in the same folder only by letter case: "A folder named "Textures" already exists here. Names that differ only by letter case cannot share a folder."
+- A name with a character Windows does not allow (`< > : " / \ | ? *` or a control character), a device name Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an extension), or a name ending in a period or a space. The names you type become safe file names, so you meet these only in files added outside the editor.
+- A name longer than 255 characters.
+- A path inside the project longer than 160 characters, such as `assets/Characters/Heroes/…/Hero.class.hasset`. Windows paths are limited to 260 characters in all, and the 100 left over are for where the project folder itself is, such as `C:\Users\you\Documents\Haptic Projects\My Game\`. Choose a shorter name, or a folder nearer the top of the project.
+
+A project that already holds such files, made on another computer or changed outside the editor, still opens, and nothing is renamed. **Compiler Results** lists each one under **Project Files** as a warning (see [Diagnostics](../scripting/diagnostics.md#project-files)), including files that arrive later from outside the editor; rename them to clear the warning.
 - Assets you create, rename, duplicate or import get a safe file name made from the name you type, which is kept separately and shown in the editor: `Player Sprite` is the file `Player_Sprite`, `Café` is `Cafe`, `日本 Level` is `日本_Level`. Folders are named the same way. See [Asset names](../editor/content-browser.md#asset-names).
 
 ## Reconnect a folder

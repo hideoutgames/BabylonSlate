@@ -389,3 +389,13 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `particle.compile.typeMismatch` | The engine rejects a wired value. Delete the wire, or convert the value. |
 | `particle.compile.connectionFailed` | A node could not take a wired value. Delete the wire, or convert the value. |
 | `particle.compile.buildFailed` | A node or the effect failed to build. Check the values of the node the message names, or replace it. |
+
+## Project files
+
+These warnings come from the project's own files, not from a graph: a project made on another computer, or files changed outside the editor. The project opens and works as it is; rename the files so it also works on Windows. See [Names that work on Windows](../projects/storage.md#names-that-work-on-windows).
+
+| Code | What it means and what to do |
+| --- | --- |
+| `path.case_collision` | Two or more files or folders in one folder have names that differ only by letter case, such as `Hero.png` and `hero.png`. Windows, macOS and iOS treat them as one name, so only one would survive a copy there. Rename all but one. |
+| `path.windows_name` | A file or folder name Windows does not allow: it holds `< > : " / \ \| ? *` or a control character, is a reserved device name such as `CON` or `LPT1`, ends with a period or a space, or is longer than 255 characters. Rename it. |
+| `path.too_long` | A path inside the project is longer than 160 characters, so the project may not open on Windows. Rename it, or move it nearer the top of the project. |

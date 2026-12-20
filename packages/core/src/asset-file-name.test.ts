@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { classIdForAssetPath } from "./asset-catalog";
-import { foldNameCase, nextAssetCopyName, safeAssetFileStem, safeFolderName, uniqueAssetFileStem } from "./asset-file-name";
+import {
+  caseOnlyNameMessage, foldNameCase, nextAssetCopyName, portableNameProblem, portablePathError, portablePathProblem,
+  safeAssetFileStem, safeFolderName, uniqueAssetFileStem,
+} from "./asset-file-name";
 
 describe("asset file-name rule", () => {
   it.each([
@@ -101,5 +104,78 @@ describe("asset file-name rule", () => {
     expect(classIdForAssetPath("assets/名前.class.hasset")).toBe("Class_ae08bf");
     expect(classIdForAssetPath("assets/日本.code.hasset")).toBe("Class_5ffcbe");
     expect(classIdForAssetPath("assets/🤖.class.hasset")).toBe("Asset");
+  });
+});
+
+describe("portable (Windows) name and path rule", () => {
+  it.each([
+    ["Hero.png", null],
+    ["日本_Level.scene.hasset", null],
+    ["Con_.png", null],
+    ["CONSOLE.png", null],
+    ["COMPASS", null],
+    ["LPT", null],
+    [".gitignore", null],
+    ["a:b", "characters"],
+    ["a<b", "characters"],
+    ["a>b", "characters"],
+    ['a"b', "characters"],
+    ["a|b", "characters"],
+    ["a?b", "characters"],
+    ["a*b", "characters"],
+    ["a\\b", "characters"],
+    ["a\u0001b", "characters"],
+    ["a\u001fb", "characters"],
+    ["CON", "reserved"],
+    ["con", "reserved"],
+    ["Nul.txt", "reserved"],
+    ["aux.tar.gz", "reserved"],
+    ["PRN .png", "reserved"],
+    ["COM1", "reserved"],
+    ["com9.hasset", "reserved"],
+    ["LPT1", "reserved"],
+    ["lpt9.png", "reserved"],
+    ["Hero.", "trailing"],
+    ["Hero ", "trailing"],
+    ["CON.", "trailing"],
+    ["x".repeat(255), null],
+    ["x".repeat(256), "name-length"],
+    // UTF-16 units, as Windows counts: an emoji is two.
+    ["😀".repeat(127) + "x", null],
+    ["😀".repeat(128), "name-length"],
+  ])("%j is %j", (name, problem) => {
+    expect(portableNameProblem(name)).toBe(problem);
+  });
+
+  it("allows a project path of 160 UTF-16 units and refuses 161, naming the length", () => {
+    const at = (length: number) => `assets/${"a".repeat(length - "assets/".length - ".hasset".length)}.hasset`;
+    expect(at(160)).toHaveLength(160);
+    expect(portablePathProblem(at(160))).toBeNull();
+    expect(portablePathProblem(at(161))).toEqual({ kind: "path-length", length: 161 });
+    expect(portablePathError(at(161))).toBe(
+      `The path ${at(161)} would be 161 characters long. Project paths stay within 160 characters so the project opens on Windows. Choose a shorter name, or a folder nearer the top of the project.`,
+    );
+    // Counted in UTF-16 units, not bytes: 150 accented letters are 150, not 300.
+    expect(portablePathProblem(`assets/${"é".repeat(150)}`)).toBeNull();
+  });
+
+  it("reports the first bad name of a path before its length, and names it", () => {
+    expect(portablePathProblem(`assets/CON/${"a".repeat(200)}`)).toEqual({ kind: "reserved", name: "CON" });
+    expect(portablePathError("assets/Props./Rock.hasset")).toBe(
+      'The name "Props." ends with a period or a space, which Windows drops. Remove it from the end of the name.',
+    );
+    expect(portablePathError("assets/a:b.png")).toContain('The name "a:b.png" holds a character Windows does not allow');
+    expect(portablePathError("assets/lpt1.png")).toContain('The name "lpt1.png" is a device name Windows reserves');
+  });
+
+  it("says which sibling a case-only name clashes with and why that counts", () => {
+    expect(caseOnlyNameMessage("file", "hero.png")).toBe('A file named "hero.png" already exists here. Names that differ only by letter case cannot share a folder.');
+    expect(caseOnlyNameMessage("asset", "Hero")).toBe('An asset named "Hero" already exists here. Names that differ only by letter case cannot share a folder.');
+  });
+
+  it("folds case in every cased script after NFC, so a decomposed and a composed name clash", () => {
+    expect(foldNameCase("Ärger")).toBe(foldNameCase("a\u0308rger".toUpperCase()));
+    expect(foldNameCase("ΣΟΦΙΑ")).toBe(foldNameCase("σοφια"));
+    expect(foldNameCase("Ամառ")).toBe(foldNameCase("ամառ"));
   });
 });
