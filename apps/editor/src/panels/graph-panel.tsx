@@ -15,7 +15,7 @@ import {
   type PaletteNode,
 } from "@haptic/graph-ui";
 import { formatEventMemberName, PanelFrame, useColorPalettes, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
-import { isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
+import { isClassAssetType, isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
 import { STRUCT_FIELD_NODE_IDS, variableTypeFromPinType, type PinType } from "@haptic/scripting";
 import { parseAnimGraphDocument } from "@haptic/anim-graph";
 import { animGraphEventEntries } from "../lib/anim-graph-events";
@@ -575,7 +575,10 @@ export function GraphPanel(
         // A Class's Class Defaults and its own Actor Switcher entries, as Play checks them: a value whose variable is
         // gone or no longer takes it, or that names a deleted Enum member.
         ...(doc?.ref.kind === "graph" && classId && positionFreeContent ? (() => {
-          const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas };
+          // Messages name a project Class by its asset's name.
+          const classNames = new Map((assetRegistry?.list() ?? []).flatMap((asset) =>
+            isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
+          const values = { graphs: otherClassGraphs, parentOf, schemas: typeSchemas, classLabel: (id: string) => classNames.get(id) };
           const name = indexed?.header.name ?? classId;
           const anchor = { assetGuid, graphId: documentId };
           return [

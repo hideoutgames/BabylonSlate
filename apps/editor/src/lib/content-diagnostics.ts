@@ -7,7 +7,7 @@
  * variable values, and the Enum and Structure values its Timeline keys and event tracks hold. A Timeline Clip asset's:
  * its Timeline Asset, proxies and tracks, and its stored values. Every other raw document: its stored values.
  */
-import { normalizeTimelineClipAsset, normalizeTimelineClips, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { isClassAssetType, normalizeTimelineClipAsset, normalizeTimelineClips, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { Diagnostic } from "@haptic/scripting";
 import { classVariableValueDiagnostics, type ClassVariableValueContext } from "./class-variable-value-diagnostics";
 import type { IndexedAsset } from "@haptic/assets";
@@ -47,8 +47,11 @@ export function projectContentDiagnosticContext(input: {
 }): ContentDiagnosticContext {
   const parentOf = classParentLookup(input.assets);
   const headers = new Map(input.assets.map((asset) => [asset.header.guid, asset.header]));
+  // Messages name a project Class by its asset's name.
+  const classNames = new Map(input.assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
   return {
     classes: {
+      classLabel: (classId) => classNames.get(classId),
       graphs: collectClassGraphsForPalette({ assets: input.assets, openDocuments: input.openDocuments as Parameters<typeof collectClassGraphsForPalette>[0]["openDocuments"], classIdForPath: classIdForGraphPath }),
       parentOf,
       schemas: input.values.schemas,

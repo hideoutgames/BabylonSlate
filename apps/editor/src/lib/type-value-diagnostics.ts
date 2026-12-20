@@ -8,6 +8,7 @@
  * instead (`class-variable-value-diagnostics.ts`, which opens the actor), and graphs by validation (`graph-validation.ts`).
  */
 import { diagnostic, type Diagnostic } from "@haptic/scripting";
+import { diagnosticLocation } from "./diagnostic-details";
 import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
 import { missingEnumMembersInDocument, structValueProblemsInDocument, type RuntimeValueContext, type StoredValueLocation } from "./runtime-document-values";
 
@@ -21,7 +22,7 @@ const PER_ACTOR_TYPES: ReadonlySet<string> = new Set(["Scene", "SceneLayer"]);
 
 /** A place as messages name it: the document, then the location's parts (`Arena › Intro › Door › State`). */
 function placeWords(document: string, location: StoredValueLocation): string {
-  return [document, ...location.parts].join(" › ");
+  return diagnosticLocation(document, ...location.parts) ?? document;
 }
 
 export function storedTypeValueDiagnostics(
