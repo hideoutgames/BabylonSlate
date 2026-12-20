@@ -222,6 +222,13 @@ describe("Save Game authoring", () => {
     await waitFor(() => expect(harness.definition.fields).toEqual([]));
   });
 
+  it("shows the Missing Member issue on a field's default naming a deleted Enum member", () => {
+    harness.assets = [{ path: "assets/Team.enum.hasset", header: { guid: "team", name: "Team", type: "Enum", payload: { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] } } }];
+    harness.definition = { id: "definition", schemaVersion: 1, fields: [{ id: "side-id", name: "Side", type: "enum", enumId: "team", defaultValue: "m-gone" }] };
+    render(editor());
+    expect(screen.getByText("Team no longer has the member this value was for. Choose another member")).toBeTruthy();
+  });
+
   it("keeps Map defaults as entries with unique keys", async () => {
     const view = render(editor());
     fireEvent.click(screen.getByRole("button", { name: "Map" }));

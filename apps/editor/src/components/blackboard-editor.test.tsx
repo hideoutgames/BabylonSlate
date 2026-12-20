@@ -25,7 +25,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       { id: "Cue", name: "Cue", typeId: "asset", typeClassId: "Audio" },
       { id: "Count", name: "Count", typeId: "int" },
     ] },
-  } }, { path: "assets/Jump.audio.hasset", header: { type: "Audio", guid: "audio-1", name: "Jump", payload: {} } }] },
+  } }, { path: "assets/Jump.audio.hasset", header: { type: "Audio", guid: "audio-1", name: "Jump", payload: {} } },
+  { path: "assets/Team.enum.hasset", header: { type: "Enum", guid: "team", name: "Team", payload: { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] } } }] },
 })));
 
 if (typeof window !== "undefined") {
@@ -62,6 +63,11 @@ function alertBoard(): Record<string, unknown> {
 }
 
 describe("BlackboardEditor", () => {
+  it("shows the Missing Member issue on a key's default naming a deleted Enum member", () => {
+    render(<BlackboardEditor payload={{ name: "AI", keys: [{ name: "side", type: { kind: "enumRef", guid: "team" }, defaultValue: "m-gone" }] }} onChange={vi.fn()} />);
+    expect(screen.getByText("Team no longer has the member this value was for. Choose another member")).toBeTruthy();
+  });
+
   it("starts a new Blackboard with no keys and adds a typed key", () => {
     const onChange = vi.fn();
     render(
