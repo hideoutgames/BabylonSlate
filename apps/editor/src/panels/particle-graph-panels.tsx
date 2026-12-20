@@ -1183,7 +1183,7 @@ export function ParticleGraphPreview({
 }
 
 /** Where a Particle Graph diagnostic points: the graph, the node as its header names it and the pin. */
-export function particleDiagnosticLocation(row: ParticleGraphDiagnostic, document: ParticleGraphDocument): string | undefined {
+function particleDiagnosticLocation(row: ParticleGraphDiagnostic, document: ParticleGraphDocument): string | undefined {
   const node = row.nodeId ? document.nodes.find((entry) => entry.id === row.nodeId) : undefined;
   if (!node) return diagnosticLocation(document.name);
   const definition = particleNodeDefinitionFor(node);

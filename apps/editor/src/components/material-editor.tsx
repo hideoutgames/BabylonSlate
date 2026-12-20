@@ -1597,7 +1597,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
  * Where a Material, Material Function or Material Instance diagnostic points: the asset, the node as its header names
  * it and the pin. A node inside a Material Function call (`call/inner`) is not in this graph, so the asset alone.
  */
-export function materialDiagnosticLocation(
+function materialDiagnosticLocation(
   row: { nodeId?: string; pinId?: string },
   assetName: string | undefined,
   nodes: ReadonlyArray<{ id: string; type: string; properties: Record<string, unknown> }>,

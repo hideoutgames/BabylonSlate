@@ -835,6 +835,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           entry.showExtras,
       );
   }, [
+    classLabel,
+    typeSchemas,
     selectedComponentOwners,
     hasScene,
     overlay,

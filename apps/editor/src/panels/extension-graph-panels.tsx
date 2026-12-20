@@ -212,7 +212,7 @@ export function ExtensionGraphDetailsPanel(_props: IDockviewPanelProps) {
 }
 
 /** Where an extension graph diagnostic points: the asset, the node as its header names it and the pin. */
-export function extensionGraphDiagnosticLocation(
+function extensionGraphDiagnosticLocation(
   row: ExtensionGraphDiagnostic,
   assetName: string | undefined,
   document: ExtensionGraphDocument,
