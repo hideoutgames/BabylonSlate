@@ -8,7 +8,7 @@ import {
 } from "@haptic/core";
 import { engineScriptApiFor, type EngineScriptFunction } from "@haptic/object-model";
 import { actor, comp, instanceComponents, meshComp, SCENE_SAVE_ORDER, tf, tfm, type FeatureTestClassRef, type FeatureTestContext } from "./context";
-import { classGraph, gExec, gNode, gWire } from "./graph";
+import { classGraph, gExec, gNode, gWire, printString } from "./graph";
 import { featureTestSceneLayerClasses } from "./scene-layers";
 
 /**
@@ -93,10 +93,12 @@ function signGraph(clickButton: FeatureTestClassRef) {
       gNode("check-actor", "debug.assertIsValid", 520, 0, { "default:message": "Get Layer Actor returned no Scene Layer Actor" }),
       call("scene-layer", 260, 400, "Get Scene Layer"),
       gNode("check-layer", "debug.assertIsValid", 780, 0, { "default:message": "Get Scene Layer returned no hosted Scene Layer" }),
+      printString("heard", 1040, 0, "FT_LayerSign found its Layer Actor and Scene Layer"),
     ],
     edges: [
       gExec("begin", "check-actor"),
       gExec("check-actor", "check-layer"),
+      gExec("check-layer", "heard"),
       gWire("layer", "out", "actor", "target"),
       gWire("layer", "out", "scene-layer", "target"),
       gWire("actor", "actor", "check-actor", "object"),

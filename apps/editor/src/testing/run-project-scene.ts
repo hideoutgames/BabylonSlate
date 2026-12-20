@@ -1,5 +1,7 @@
 import { resolvePixelsPerUnit } from "@haptic/core";
-import { buildParticleParameterCatalog } from "@haptic/assets";
+import { buildParticleParameterCatalog, materialParameterTextureAssetGuids } from "@haptic/assets";
+import { selectedAudioMixerVolumes } from "@haptic/render";
+import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import type { CommandMessage } from "@haptic/bridge";
 import type { RawInputEvent } from "@haptic/input";
 import { createSessionSaveStorage, type ExtensionGameLibrary, type ProjectDocument, type SaveGameStorage } from "@haptic/core";
@@ -17,7 +19,7 @@ import { projectTypeSchemas, requireSaveGameDefinition } from "../lib/save-game-
 
 /*
  * Runs a project's scene headlessly, as editor Play does without a renderer: the same compile,
- * asset preparation, load control and boot sequence, in-process. Play's host side is answered at
+ * asset preparation, load control (Audio Mixer volumes and Material parameter catalog included) and boot sequence, in-process. Play's host side is answered at
  * once (nothing draws here): loading screens and models count as shown, Scene Layers and streamed
  * scenes as ready, and preloads and streamed scenes get their sources from the same preparation.
  * Havok loads its packaged wasm instead of the editor's URL, and save data stays in memory.
@@ -122,6 +124,10 @@ export async function runProjectScene(options: {
       pixelsPerUnit: resolvePixelsPerUnit(document.settings.twoD.pixelsPerUnit),
       texturePixelSizes: Object.fromEntries(content.texturePixelSizes ?? []),
       audioAssetGuids: views.audioAssetGuids,
+      // The selected Audio Mixer's volumes and the Material parameters scripts read and set, as Play sends them.
+      audioMixer: selectedAudioMixerVolumes(content.audioLibrary),
+      materialParameterCatalog: buildMaterialParameterCatalog(content.materialDocuments, content.materialFunctions),
+      materialTextureAssetGuids: materialParameterTextureAssetGuids(game.textureBytes, content.renderTargetTextures),
       particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),
       animClipCatalog: playAnimClipCatalog(registry.list(), content.animClipCatalog),
     });

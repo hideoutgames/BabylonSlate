@@ -369,6 +369,9 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
   return layer;
 }
 
+/** The line FT_HUD's Scene Layer Script prints once Get Text read back what Set Text wrote (the gate requires it). */
+const FEATURE_TEST_HUD_TITLE_LINE = "FT_HUD script set its title through its 2D Text Actor and read it back";
+
 /**
  * After the HUD pulse: Set Text and Get Text called straight on the title's Get <Title> reference (a 2D Text Actor),
  * without Get Component, and an assert that the text reads back. It writes the title it already shows, so the HUD
@@ -387,10 +390,14 @@ function withTitleWrapperProbe(graph: SerializedGraph, title: SerializedActor): 
       gNode("title-assert", "debug.assertEqual", 1560, y, {
         "default:expected": text, "default:message": "Set Text on FT_HUD's 2D Text Actor did not reach its 2D Text",
       }),
+      printString("title-heard", 1820, y, FEATURE_TEST_HUD_TITLE_LINE),
     ],
     edges: [
       ...graph.edges,
-      ...gChain("pulse-report", "title-set", "title-assert"),
+      // Set Text is a Call: its exec pins are `exec` and `then`.
+      gWire("pulse-report", "execOut", "title-set", "exec"),
+      gWire("title-set", "then", "title-assert", "execIn"),
+      gExec("title-assert", "title-heard"),
       gWire("get-actor", "actor", "title-set", "target"),
       gWire("get-actor", "actor", "title-get", "target"),
       gWire("title-get", "value", "title-assert", "actual"),
@@ -1533,13 +1540,14 @@ function overlayPhysicsLayer(refs: LayerRefs): SerializedSceneLayer {
 }
 
 /** The pit FT_UIPitCounter watches, centered on the floor's top edge. */
-const PIT = { center: [0, -500] as const, radius: 260 } as const;
+const PIT = { center: [0, -500] as const, radius: 260, boxes: 8, settleSeconds: 1.5 } as const;
 
 /**
  * Tick runs Sphere Overlap Actors (Dynamic) over the pit. A Scene Layer
  * actor's query reads its own layer's world, so it counts the layer's boxes
  * and never the main Scene's bodies at the same coordinates. The label is set
- * only when the count changes.
+ * only when the count changes. 1.5 s after Begin Play it asserts all 8 boxes are in
+ * the pit (they settle by 0.5 s; the count is deterministic).
  */
 async function savePitCounter(ctx: FeatureTestContext, refs: ClassBase): Promise<PlacedClass> {
   const shown = varMember("ft-ui-var-pit-shown", "Shown", "int", -1, { category: "Pit Counter" });
@@ -1560,8 +1568,20 @@ async function savePitCounter(ctx: FeatureTestContext, refs: ClassBase): Promise
       setVar("set-shown", shown, 900, 0),
       gNode("format", "string.format", 1120, 200, { "default:format": "In pit: {count}" }),
       ...setTextNodes(1360, 0),
+      // Every box has landed in the pit well within its settle time; the count is the same in every run.
+      gNode("begin", "flow.event.beginPlay", 0, 500),
+      gNode("settle", "timers.delay", 240, 500, { "default:duration": PIT.settleSeconds }),
+      gNode("settled", "physics.sphereOverlap", 480, 500, { "default:radius": PIT.radius, "default:channel": "Dynamic" }),
+      gNode("assert-settled", "debug.assertEqual", 720, 500, { "default:expected": PIT.boxes, "default:message": "Sphere Overlap Actors did not count every box in the overlay pit" }),
+      printString("heard", 960, 500, `FT_UIPitCounter counted ${PIT.boxes} boxes in the pit`),
     ],
     edges: [
+      gExec("begin", "settle"),
+      gExec("settle", "settled"),
+      gWire("center", "out", "settled", "center"),
+      gExec("settled", "assert-settled"),
+      gWire("settled", "count", "assert-settled", "actual"),
+      gExec("assert-settled", "heard"),
       gWire("tick", "execOut", "overlap", "execIn"),
       gWire("center", "out", "overlap", "center"),
       gWire("overlap", "execOut", "branch", "execIn"),
@@ -1659,7 +1679,9 @@ async function saveCameraRig(ctx: FeatureTestContext): Promise<PlacedClass> {
   const shakes = featureTestCameraShakes(ctx);
   const seconds = { "default:duration": KNOBS.cameraTweenSeconds, "default:curve": "sineInOut" };
   const offset = engineFunction("LayerCamera", "Add Camera Offset");
+  const authoredOrder = varMember("ft-ui-var-rig-authored-order", "AuthoredOrder", "int", 0, { category: "Camera Rig" });
   const graph = classGraph({
+    members: [authoredOrder],
     nodes: [
       gNode("begin", "flow.event.beginPlay", 0, 0),
       layerCameraNode("camera", 0, 200),
@@ -1687,16 +1709,44 @@ async function saveCameraRig(ctx: FeatureTestContext): Promise<PlacedClass> {
       // created with, read by Get Scene Layer Z-Order.
       gNode("layer-order", "scene-layer.getSceneLayerZOrder", 2160, 200),
       gNode("reorder", "scene-layer.setSceneLayerZOrder", 2160, 0),
+      // On Begin Play, Set Scene Layer Z-Order reads back: one above the layer's order, then that order again.
+      setVar("keep-order", authoredOrder, 2400, 0),
+      getVar("kept-order", authoredOrder, 2400, 200),
+      gNode("order-above", "math.add", 2640, 200, { aType: "int", bType: "int", "default:b": 1 }),
+      gNode("raise", "scene-layer.setSceneLayerZOrder", 2640, 0),
+      gNode("raised-order", "scene-layer.getSceneLayerZOrder", 2880, 200),
+      gNode("assert-raised", "debug.assertEqual", 2880, 0, { "default:message": "Get Scene Layer Z-Order did not read back the Z-Order Set Scene Layer Z-Order gave" }),
+      gNode("restore", "scene-layer.setSceneLayerZOrder", 3120, 0),
+      gNode("restored-order", "scene-layer.getSceneLayerZOrder", 3360, 200),
+      gNode("assert-restored", "debug.assertEqual", 3360, 0, { "default:message": "Get Scene Layer Z-Order did not read back the authored Z-Order" }),
+      printString("heard", 3600, 0, "FT_UICameraRig set its layer's Z-Order and read it back"),
     ],
     edges: [
-      ...gChain("begin", "pan", "zoom-in", "turn", "reset-rotation", "reset-zoom", "reset-location"),
+      // First the Z-Order round trip (within the headless gate's three seconds), then the camera moves.
+      gExec("begin", "keep-order"),
+      gExec("heard", "pan"),
+      ...gChain("pan", "zoom-in", "turn", "reset-rotation", "reset-zoom", "reset-location"),
       gWire("reset-location", "execOut", "offset", "exec"),
-      gWire("offset", "execOut", "layer-shake", "execIn"),
+      gWire("offset", "then", "layer-shake", "execIn"),
       gWire("own-layer", "out", "layer-shake", "sceneLayer"),
       gWire("layer-shake", "execOut", "reorder", "execIn"),
       gWire("own-layer", "out", "layer-order", "layer"),
       gWire("own-layer", "out", "reorder", "layer"),
       gWire("layer-order", "zOrder", "reorder", "zOrder"),
+      gWire("layer-order", "zOrder", "keep-order", "value"),
+      gExec("keep-order", "raise"),
+      gWire("kept-order", "value", "order-above", "a"),
+      gWire("order-above", "out", "raise", "zOrder"),
+      gExec("raise", "assert-raised"),
+      gWire("raised-order", "zOrder", "assert-raised", "actual"),
+      gWire("order-above", "out", "assert-raised", "expected"),
+      gExec("assert-raised", "restore"),
+      gWire("kept-order", "value", "restore", "zOrder"),
+      gExec("restore", "assert-restored"),
+      gWire("restored-order", "zOrder", "assert-restored", "actual"),
+      gWire("kept-order", "value", "assert-restored", "expected"),
+      gExec("assert-restored", "heard"),
+      ...["raise", "raised-order", "restore", "restored-order"].map((target) => gWire("own-layer", "out", target, "layer")),
       ...["location", "zoom", "rotation", "reset-rotation", "reset-zoom", "reset-location", "offset", "pan", "zoom-in", "turn"]
         .map((target) => gWire("camera", "value", target, "target")),
       gWire("location", "value", "pan", "a"),

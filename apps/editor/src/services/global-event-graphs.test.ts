@@ -119,7 +119,7 @@ describe("Global Event nodes follow their asset", () => {
     expect(codes(undefined)).toEqual([]);
   });
 
-  it("report a wire a retyped field no longer fits as a type mismatch, and drop a removed field's wire without one", () => {
+  it("report a wire a retyped field no longer fits as a type mismatch, and a removed field's wire as a missing pin", () => {
     const graph: SerializedGraph = {
       nodes: [
         { id: "ping", type: "globalEvent.event", position: { x: 0, y: 0 }, data: { globalEventGuid: SCORE.guid, pins: SCORE.fields.map((field) => ({ ...field, direction: "in" })) } },
@@ -138,6 +138,11 @@ describe("Global Event nodes follow their asset", () => {
     expect(codes(SCORE.fields)).toEqual([]);
     expect(codes([{ id: "f-points", name: "Points", typeId: "string" }, SCORE.fields[1]!])).toEqual([["type.mismatch", "sum", "a"]]);
     expect(codes([SCORE.fields[0]!])).toEqual([]);
+    // The removed field's wire carries nothing: Get Actor Name reads Self instead, so it is a warning.
+    const removed = validateSerializedGraph(graph, { assetGuid: "hero", graphId: "g", globalEvents: [{ ...SCORE, fields: [SCORE.fields[0]!] }] })
+      .filter((diagnostic) => diagnostic.code === "ref.missing_pin");
+    expect(removed.map(({ severity, nodeId, relatedNodeId }) => ({ severity, nodeId, relatedNodeId })))
+      .toEqual([{ severity: "warning", nodeId: "who", relatedNodeId: "ping" }]);
   });
 
   it("read the catalog from an open tab first, else the saved header, sorted by name", () => {

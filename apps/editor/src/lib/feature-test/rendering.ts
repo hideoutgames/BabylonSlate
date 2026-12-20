@@ -54,6 +54,7 @@ import {
   getVar,
   gNode,
   gWire,
+  printString,
   setVar,
   varMember,
   type GraphNode,
@@ -565,7 +566,7 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("spawned-material", "array.get", 160, -160, { "default:index": 0 }),
       gNode("stain-material", "array.get", 400, -160, { "default:index": 1 }),
       gNode("load-materials", "assets.asyncLoadMany", 160, 0),
-      gNode("self-loc", "transform.getActorLocation", 0, 140),
+      gNode("self-loc", "transform.getLocation", 0, 140),
       gNode("spawn", "decals.spawn", 320, 0, {
         "default:size": { x: m(1.5), y: m(1), z: m(1.5) },
         "default:tint": { x: 1, y: 0.9, z: 0.8, w: 1 },
@@ -579,6 +580,7 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("check-decal-material", "debug.assertEqual", 960, 0, {
         "default:message": "Get Variable did not read back the Decal Material Set Variable wrote",
       }),
+      printString("heard", 1220, 0, "FT_RenderDecalSpawner spawned its decal and switched its own Decal Material"),
     ],
     edges: [
       gWire("get-materials", "value", "load-materials", "assets"),
@@ -589,12 +591,13 @@ async function saveDecalSpawner(ctx: FeatureTestContext): Promise<PlacedClass> {
       gWire("stain-material", "out", "check-decal-material", "expected"),
       gWire("begin", "execOut", "load-materials", "execIn"),
       gWire("load-materials", "completed", "spawn", "execIn"),
-      gWire("self-loc", "location", "spawn", "location"),
+      gWire("self-loc", "out", "spawn", "location"),
       gWire("spawn", "execOut", "set-decal-material", "execIn"),
       gWire("set-decal-material", "execOut", "check-decal-material", "execIn"),
       gWire("decal", "out", "set-decal-material", "target"),
       gWire("decal", "out", "get-decal-material", "target"),
       gWire("get-decal-material", "value", "check-decal-material", "actual"),
+      gWire("check-decal-material", "execOut", "heard", "execIn"),
     ],
   });
   const ref = await ctx.saveClass({ folder: RENDER_FOLDER, name: "FT_RenderDecalSpawner", parentClass: "Actor", graph });
