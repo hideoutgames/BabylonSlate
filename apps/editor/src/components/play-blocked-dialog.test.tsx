@@ -29,6 +29,14 @@ describe("PlayBlockedDialog", () => {
     expect(onPlayAnyway).toHaveBeenCalledTimes(1);
   });
 
+  it("lists only the errors that stop Play, leaving a wire to a missing pin to Compiler Results", () => {
+    const blocking = error("node.unknown_type", "Node of an unknown type.");
+    render(<PlayBlockedDialog open diagnostics={[error("ref.missing_pin", "A wire names a missing pin."), blocking]}
+      title="Compile Errors" description="Fix errors before Play." onOpenChange={() => {}} onNavigate={() => {}} onPlayAnyway={() => {}} />);
+    const dialog = screen.getByRole("alertdialog", { name: "Compile Errors" });
+    expect(within(dialog).getAllByTestId("play-blocked-row").map((row) => row.textContent)).toEqual([`Error${blocking.message}node.unknown_type·a`]);
+  });
+
   it("names each row's Class and node, so rows from several Classes can be told apart, and goes to the row on a click", async () => {
     const compile = (path: string, nodeId: string, message: string): Diagnostic =>
       ({ severity: "error", code: "function.unknown", message, assetGuid: path, graphId: `graph:${path}`, nodeId });

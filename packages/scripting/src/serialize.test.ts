@@ -136,6 +136,13 @@ describe("diagnostics helpers", () => {
       ]),
     ).toBe(true);
   });
+
+  it("lets Play start when its only errors are wires to missing pins, and stops it when any other error comes with them", () => {
+    const row = (code: string) => diagnostic({ code, message: code, assetGuid: "a", graphId: "g" });
+    expect(hasBlockingErrors([row("ref.missing_pin"), row("ref.missing_pin")])).toBe(false);
+    expect(hasBlockingErrors([row("ref.missing_pin"), row("node.unknown_type")])).toBe(true);
+    expect(hasBlockingErrors([row("node.unknown_type")])).toBe(true);
+  });
 });
 
 describe("node registry", () => {

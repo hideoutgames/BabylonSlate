@@ -597,6 +597,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`randomVector2InRange`](class/random-vector2-in-range.md)`(min?: Vector2, max?: Vector2)` | `Vector2` | Returns a random Vector2 between **Min** and **Max**, with each axis drawn on its own. |
 | [`randomVector3InRange`](class/random-vector3-in-range.md)`(min?: Vector3, max?: Vector3)` | `Vector3` | Returns a random vector between **Min** and **Max**, with each axis drawn on its own. |
 | [`randomRotatorInRange`](class/random-rotator-in-range.md)`(min?: Rotator, max?: Rotator)` | `Rotator` | Returns a random rotator between **Min** and **Max**, with each axis drawn on its own. |
+| `shuffleArray(array: any[])` | `void` | Puts the items of the array in a random order, in place, as Shuffle Array does to its variable. In graphs: [Shuffle Array](class/shuffle-array.md). |
 
 ## Range
 

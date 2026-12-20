@@ -37,6 +37,18 @@ export function diagnostic(
   };
 }
 
+/**
+ * Error codes that never stop Play or Simulation, though they stay errors in Compiler Results: a wire to a pin its
+ * node no longer has (`ref.missing_pin`) carries nothing, so the graph still runs without it. The Feature Test gate
+ * counts every error, these included.
+ */
+export const NON_BLOCKING_ERROR_CODES: ReadonlySet<string> = new Set(["ref.missing_pin"]);
+
+/** Whether `d` stops Play: an error whose code is not in {@link NON_BLOCKING_ERROR_CODES}. */
+export function isBlockingError(d: Pick<Diagnostic, "severity" | "code">): boolean {
+  return d.severity === "error" && !NON_BLOCKING_ERROR_CODES.has(d.code);
+}
+
 export function hasBlockingErrors(diagnostics: readonly Diagnostic[]): boolean {
-  return diagnostics.some((d) => d.severity === "error");
+  return diagnostics.some(isBlockingError);
 }

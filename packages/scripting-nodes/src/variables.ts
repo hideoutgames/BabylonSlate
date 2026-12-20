@@ -206,7 +206,8 @@ export const variableNodes: NodeDefinition[] = [
       // Evaluate the value once: the stored value and the output are one sample.
       const out = ctx.output("out");
       ctx.emit(`${out} = ${ctx.input("value")};`);
-      if (ctx.reference) ctx.emit(`(${ctx.reference("target")})?.set(${out});`);
+      const reference = ctx.ownedReference?.("target") ?? ctx.reference?.("target");
+      if (reference) ctx.emit(`(${reference})?.set(${out});`);
     },
   },
   {

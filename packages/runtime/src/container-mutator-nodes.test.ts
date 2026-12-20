@@ -314,3 +314,89 @@ describe("Shuffle Array and Seeded Shuffle Array", () => {
     expect(second.getVariable("Seeded")).toEqual(first.getVariable("Seeded"));
   });
 });
+
+describe("a container node whose variable belongs to a Target that is None", () => {
+  /** Event Tick runs `typeId` on the Chest variable `variable` of Get Actor Of Class Chest, which finds none, for three frames. */
+  async function onNone(typeId: string, variable: Record<string, unknown>, properties: Record<string, unknown> = {}) {
+    const g = graph([
+      n("tick", "flow.event.tick"),
+      n("chest", "actor.getOfClass", { "default:classId": "Chest" }),
+      n("loot", "variables.get", { classId: "Chest", ...variable }),
+      n("change", typeId, properties),
+      n("after", "debug.log", { category: "After", "default:message": "ran" }),
+    ], [
+      ...chain("tick", "change", "after"),
+      wire("chest", "out", "loot", "target"), wire("loot", "value", "change", "target"),
+    ]);
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Hero", graph: g }), compileClassScript({ registry, classId: "Chest", graph: graph([], []) })],
+      actors: [createActor("hero", "hero", { classId: "Hero" })],
+    });
+    try {
+      await scenario.tick(3);
+    } finally {
+      scenario.stop();
+    }
+    const errors = scenario.commands.flatMap((command) => command.type === "log" && command.severity === "error" ? [command.message] : []);
+    return { errors, diagnostics: scenario.diagnostics(), after: scenario.logs("After") };
+  }
+
+  const lootArray = { variableName: "Loot", typeId: "string", container: "array" };
+  const lootMap = { variableName: "Prices", typeId: "int", container: "map", keyTypeId: "string" };
+  const lootTags = { variableName: "Marks", typeId: "struct", typeClassId: "engine:TagContainer" };
+  const report = (title: string, pin: string, variable: string) =>
+    `Hero: "${pin}" on ${title} is the variable "${variable}" of a Target that is None, so the node did nothing. ` +
+    `Connect an object that exists to the Target of "${variable}", or check it with Is Valid first.`;
+
+  it.each([
+    ["array.append", "Append Array Item", "Target Array", lootArray, { "default:item": "gem" }],
+    ["array.removeIndex", "Remove Array Item At", "Target Array", lootArray, { "default:index": 0 }],
+    ["array.clear", "Clear Array", "Target Array", lootArray, {}],
+    ["random.shuffleArray", "Shuffle Array", "Target Array", lootArray, {}],
+    ["map.set", "Set Map Value", "Target Map", lootMap, { "default:key": "gem", "default:value": 3 }],
+    ["map.clear", "Clear Map", "Target Map", lootMap, {}],
+    ["tags.add", "Add Tag", "Target Tags", lootTags, { "default:tag": 1 }],
+  ] as const)("%s does nothing, reports it once in the Output Log and counts each run, and Play goes on", async (typeId, title, pin, variable, properties) => {
+    const result = await onNone(typeId, variable, properties);
+    const message = report(title, pin, String(variable.variableName));
+    expect(result.errors).toEqual([message]);
+    // Every frame's run reaches the Session Report, which counts them in one entry.
+    expect(result.diagnostics.map((entry) => [entry.code, entry.nodeId, entry.message])).toEqual(
+      Array.from({ length: 3 }, () => ["runtime.nullAccess", "change", message]));
+    expect(result.after).toEqual(["ran", "ran", "ran"]);
+  });
+
+  it.each([
+    ["array.length", "array", "out", lootArray, "0"],
+    ["array.get", "array", "out", lootArray, ""],
+    ["array.contains", "array", "out", lootArray, "false"],
+    ["map.size", "map", "out", lootMap, "0"],
+  ] as const)("%s reading it reports the Get's empty Target, named after its variable, as every read of another object's variable does", async (typeId, input, output, variable, empty) => {
+    const g = graph([
+      n("tick", "flow.event.tick"),
+      n("chest", "actor.getOfClass", { "default:classId": "Chest" }),
+      n("loot", "variables.get", { classId: "Chest", ...variable }),
+      n("read", typeId),
+      n("log", "debug.log", { category: "Read" }),
+    ], [
+      ...chain("tick", "log"),
+      wire("chest", "out", "loot", "target"), wire("loot", "value", "read", input), wire("read", output, "log", "message"),
+    ]);
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Hero", graph: g }), compileClassScript({ registry, classId: "Chest", graph: graph([], []) })],
+      actors: [createActor("hero", "hero", { classId: "Hero" })],
+    });
+    try {
+      await scenario.tick(3);
+    } finally {
+      scenario.stop();
+    }
+    const errors = scenario.commands.flatMap((command) => command.type === "log" && command.severity === "error" ? [command.message] : []);
+    // The read itself is no change: the Get reports its empty Target, at the Get, and the read sees an empty container.
+    expect(errors).toEqual([
+      `Hero: "Target" on Get ${String(variable.variableName)} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`,
+    ]);
+    expect(scenario.diagnostics().map((entry) => [entry.code, entry.nodeId])).toEqual(Array.from({ length: 3 }, () => ["runtime.nullAccess", "loot"]));
+    expect(scenario.logs("Read")).toEqual(Array.from({ length: 3 }, () => empty));
+  });
+});

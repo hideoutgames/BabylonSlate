@@ -26,3 +26,4 @@ Puts the items of the array variable connected to **Target Array** in a random o
 - Every order is equally likely.
 - Draws from the global seed, which each Play session starts afresh; see [Random numbers](../random-numbers.md).
 - [Seeded Shuffle Array](seeded-shuffle-array.md) draws from a Seed variable instead.
+- In [Code](../code.md), `Engine.Random.shuffleArray(array)` shuffles an array in place with the same draws, so the same global seed gives the same order.

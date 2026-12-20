@@ -23,3 +23,4 @@ Returns true when an actor has a component of a given type.
 
 - A component of a derived type counts too, as in [**Get Component**](get-component.md).
 - Returns false, and logs an error, when **Actor** is connected to a reference that is empty.
+- When **Class** is connected and the Class it reads is None as the node runs, the node returns false and reports it as an [empty reference](../pin-types.md#empty-references).

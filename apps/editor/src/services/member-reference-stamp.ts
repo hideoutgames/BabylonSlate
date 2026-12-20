@@ -10,7 +10,7 @@
 import type { GraphClassMember, GraphClassMemberPin, SerializedGraph } from "@haptic/core";
 import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
 import { isLockedEngineClassId } from "@haptic/object-model";
-import { resolveMember, type MemberLineage, type MemberReferenceKind } from "@haptic/scripting";
+import { resolveMember, VARIABLE_ACCESS_TITLES, variableAccessTitle, type MemberLineage, type MemberReferenceKind } from "@haptic/scripting";
 import {
   CALL_PARENT_FUNCTION_NODE_ID,
   callParentFunctionTitle,
@@ -42,12 +42,6 @@ export type MemberStampContext = {
   parentOf?: (id: string) => string | null | undefined;
   /** The project's Script Interfaces: implementations and Call Interface nodes follow their functions by id. */
   scriptInterfaces?: ReadonlyArray<Omit<ScriptInterfaceCatalogEntry, "methods"> & { methods: ReadonlyArray<ScriptInterfaceCatalogEntry["methods"][number]> }>;
-};
-
-const VARIABLE_ACCESS_TITLES: Readonly<Record<string, string>> = {
-  "variables.get": "Get",
-  "variables.set": "Set",
-  "variables.getValidated": "Validated Get",
 };
 
 const DISPATCHER_ACTIONS: Readonly<Record<string, DispatcherNodeAction>> = Object.fromEntries(
@@ -129,8 +123,7 @@ export function applyMemberReference(
     const result = resolveMember(lineage, from, kind, stringOf(id));
     return result.status === "resolved" ? result.member : undefined;
   };
-  const access = VARIABLE_ACCESS_TITLES[typeId];
-  if (access) {
+  if (typeId in VARIABLE_ACCESS_TITLES) {
     if (properties.componentId || properties.propertyKey) return;
     const variableId = stringOf(properties.variableId);
     if (!variableId || variableId.startsWith("engine:")) return;
@@ -138,7 +131,7 @@ export function applyMemberReference(
     const member = resolve("variable", variableId, properties.scope === "local" ? options.classId : bound);
     if (!member) return;
     properties.variableName = member.name;
-    properties.title = `${access} ${member.name}`;
+    properties.title = variableAccessTitle(typeId, member.name)!;
     if (member.declaration) stampVariableTypeOnData(properties, member.declaration);
     return;
   }

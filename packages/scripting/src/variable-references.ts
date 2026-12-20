@@ -1,5 +1,30 @@
 import type { GraphNode, GraphPin } from "./ir";
+import type { NodeRegistry } from "./node-registry";
 import type { ClassMemberSymbol } from "./type-context";
+
+/** The word a variable's Get, Set or Validated Get node puts before the variable's name in its title. */
+export const VARIABLE_ACCESS_TITLES: Readonly<Record<string, string>> = {
+  "variables.get": "Get",
+  "variables.set": "Set",
+  "variables.getValidated": "Validated Get",
+};
+
+/** A variable node's title as the canvas shows it (`Get Health`), or undefined for any other node type. */
+export function variableAccessTitle(typeId: string, variableName: string): string | undefined {
+  const access = VARIABLE_ACCESS_TITLES[typeId];
+  return access ? `${access} ${variableName}` : undefined;
+}
+
+/**
+ * A node's name in messages: its authored title, else a variable node's title from its variable (`Get Health`), else
+ * the catalog title.
+ */
+export function graphNodeTitle(node: GraphNode, registry: Pick<NodeRegistry, "get"> | undefined): string {
+  const authored = typeof node.properties.title === "string" ? node.properties.title.trim() : "";
+  if (authored) return authored;
+  const variable = typeof node.properties.variableName === "string" ? node.properties.variableName.trim() : "";
+  return (variable ? variableAccessTitle(node.typeId, variable) : undefined) ?? registry?.get(node.typeId)?.title ?? node.typeId;
+}
 
 /** The function Input node, whose Pass-By-Reference outputs forward the caller's storage. */
 export const FUNCTION_INPUT_NODE_TYPE = "flow.function.input";

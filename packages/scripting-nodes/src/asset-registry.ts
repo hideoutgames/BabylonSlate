@@ -13,6 +13,7 @@ import {
   type NodeDefinition,
 } from "@haptic/scripting";
 import { pinDefaultClassId } from "./selector-typed-output";
+import { wiredClassInput } from "./picked-input";
 
 /** Asset Registry queries answer from the packaged asset catalog of the running host. */
 export const ASSET_REGISTRY_BY_CLASS_NODE_ID = "assetRegistry.getAssetsByClass";
@@ -96,7 +97,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
       pin("classes", "Classes", "out", arrayOf(classRef(pinDefaultClassId(properties, "class", "Object")))),
     ],
     codegen: (ctx) => {
-      const query = `ctx.assetRegistry.getAssetsByClass(${ctx.input("class")}, ${ctx.input("includeSubclasses")}, ${ctx.input("folder")}, ${ctx.input("recursive")})`;
+      const query = `ctx.assetRegistry.getAssetsByClass(${wiredClassInput(ctx, "class", "found nothing and its Assets and Classes are empty")}, ${ctx.input("includeSubclasses")}, ${ctx.input("folder")}, ${ctx.input("recursive")})`;
       return { assets: query, classes: `${query}.map((asset) => asset.Class)` };
     },
   },

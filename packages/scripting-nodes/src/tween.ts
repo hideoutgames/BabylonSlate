@@ -47,7 +47,7 @@ function tweenNode(
       const args = `${JSON.stringify(value.kind)}, ${ctx.input("a")}, ${ctx.input("b")}, ${ctx.input("duration")}, ${ctx.input("curve")}`;
       const call = target
         ? `ctx.tweenProperty(${ctx.input("target")}, ${JSON.stringify(property)}, ${args}${transformSpace ? `, ${ctx.input("space")}` : ""})`
-        : `ctx.tweenValue(${ctx.reference!("target")}, ${args})`;
+        : `ctx.tweenValue(${ctx.ownedReference?.("target") ?? ctx.reference!("target")}, ${args})`;
       ctx.continueIf(`(yield ${call})`);
     },
   };

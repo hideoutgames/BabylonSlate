@@ -18,6 +18,7 @@ import {
 import {
   accessLocation,
   allocGuardTemp,
+  referenceAccessLocation,
   allocScalarTemp,
   cowShared,
   emitBody,
@@ -248,6 +249,16 @@ function ensurePureUnboxed(s: CodegenState, node: GraphNode, pinId: string): Unb
 }
 
 function referenceExpr(s: CodegenState, node: GraphNode, pinName: string): string {
+  return referenceParts(s, node, pinName).reference("");
+}
+
+/**
+ * The variable wired to `pinName`: `reference(owner)` reads it (`owner` names the bound Target; "" evaluates it in
+ * place), and `owner` is the Target's expression, with the variable's name, when another object's variable is wired.
+ */
+function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
+  { reference: (owner: string) => string; owner?: { expression: string; variable: string } } {
+  const none = { reference: () => "null" };
   const targetPin = pinForCodegen(node, pinName, "in");
   const live = targetPin && liveSource(s, node, targetPin.id);
   const source = live?.node;
@@ -255,23 +266,48 @@ function referenceExpr(s: CodegenState, node: GraphNode, pinName: string): strin
   // A wildcard reference input (Set By-Ref Var) takes its type from the variable wired to it.
   const typed = targetPin?.type.kind === "resolvingWildcard" || (sourcePin && targetPin && pinTypeEquals(sourcePin.type, targetPin.type));
   if (!source || !sourcePin || !targetPin ||
-      !typed || !isWritableVariableOutput(source, sourcePin)) return "null";
+      !typed || !isWritableVariableOutput(source, sourcePin)) return none;
   // A Pass-By-Reference input forwards the reference its caller passed.
-  if (isByReferenceFunctionInput(source, sourcePin)) return byReferenceArgument(sourcePin.name);
+  if (isByReferenceFunctionInput(source, sourcePin)) return { reference: () => byReferenceArgument(sourcePin.name) };
   const name = String(source.properties.variableName ?? "Value").trim() || "Value";
   if (source.properties.scope === "local") {
     const local = localVariableIdent(name);
     const reference = `__ref_${local}`;
     s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${local}, peek: () => ${local}, set: value => { ${local} = value; } };`);
-    return reference;
+    return { reference: () => reference };
   }
   const property = typeof source.properties.propertyKey === "string" && source.properties.propertyKey
     ? source.properties.propertyKey : name;
   const ownerPin = pinForCodegen(source, "target", "in");
   const connected = ownerPin && s.index.incoming(source.id, ownerPin.id);
   const implicitSelf = !ownerPin || (!connected && source.properties.implicitSelf === true);
-  const owner = implicitSelf ? "null" : pinExpr(s, source, ownerPin!);
-  return `ctx.variableReference(${owner}, ${JSON.stringify(property)}, ${implicitSelf})`;
+  if (implicitSelf) return { reference: () => `ctx.variableReference(null, ${JSON.stringify(property)}, true)` };
+  const expression = pinExpr(s, source, ownerPin!);
+  return {
+    reference: (owner) => `ctx.variableReference(${owner || expression}, ${JSON.stringify(property)}, false)`,
+    owner: { expression, variable: name },
+  };
+}
+
+/**
+ * `ctx.ownedReference(pinName)`: the reference, and for another object's variable an expression that binds its Target
+ * and the reference to entry temps and, when the reference is null, reports why at this node: a None Target as a null
+ * access naming the pin and the variable, a destroyed one as a destroyed access setting the variable.
+ */
+function ownedReferenceExpr(s: CodegenState, node: GraphNode, pinName: string): string {
+  const parts = referenceParts(s, node, pinName);
+  const p = pinForCodegen(node, pinName, "in");
+  if (!parts.owner || !p) return parts.reference("");
+  const variable = JSON.stringify(parts.owner.variable);
+  const message = emptyInputMessage(node, p, s.options.registry, s.options.className,
+    `is the variable ${variable} of a Target that is None, so the node did nothing. ` +
+    `Connect an object that exists to the Target of ${variable}, or check it with Is Valid first.`);
+  const owner = allocGuardTemp(s);
+  const reference = allocGuardTemp(s);
+  const destroyed = referenceAccessLocation(s, node, p.id, parts.owner.variable);
+  return `(${reference} = ${parts.reference(`(${owner} = ${parts.owner.expression})`)}, ${reference} == null && ` +
+    `(${owner} == null ? ctx.nullAccess(${accessLocation(s, node)}, ${JSON.stringify(message)}) : ` +
+    `${owner}.destroyed === true && ctx.destroyedAccess(${destroyed}, ${owner})), ${reference})`;
 }
 
 /** An input's expression, memoized per statement when its pure node feeds several outputs. */
@@ -352,6 +388,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     allocTemp() { return allocScalarTemp(s); },
     mustShareContainer: s.sharedContainerReads.has(node.id),
     reference(pinName) { return referenceExpr(s, node, pinName); },
+    ownedReference(pinName) { return ownedReferenceExpr(s, node, pinName); },
     shared(expression) {
       // With one wired output there is nothing to share.
       if (!s.sharedInputNodes.has(node.id)) return expression;

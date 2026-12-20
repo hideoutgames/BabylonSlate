@@ -54,9 +54,10 @@ function assign(id: string, title: string, type: PinType, normalize: string): No
     ],
     codegen: (ctx) => {
       if (!ctx.reference) throw new Error("Tag assignment requires writable variable references");
+      const reference = ctx.ownedReference?.("target") ?? ctx.reference("target");
       const value = ctx.output("out");
       ctx.emit(`${value} = __tags.${normalize}(${ctx.input("value")});`);
-      ctx.emit(`(${ctx.reference("target")})?.set(${value});`);
+      ctx.emit(`(${reference})?.set(${value});`);
     },
   };
 }

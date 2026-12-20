@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -39,6 +39,12 @@ vi.mock("./routes/editor-route", () => ({
   default: () => <main aria-label="Editor Workspace" />,
 }));
 vi.mock("./components/settings-modal", () => ({ SettingsModal: () => null }));
+
+// The Homepage is a lazy route: its first import transforms the whole project browser, which can outlast a
+// `findBy` wait. Load it before any test renders, so each test waits only for React to resolve the cached module.
+beforeAll(async () => {
+  await import("./routes/home-route");
+});
 
 beforeEach(() => {
   vi.stubGlobal("__HAPTIC_BUILD_LABEL__", "0.0.1 Development build");

@@ -10,6 +10,7 @@ import {
   createWildcardNodes,
 } from "@haptic/scripting";
 import { pinDefaultClassId } from "./selector-typed-output";
+import { wiredClassInput } from "./picked-input";
 
 /**
  * Result is typed as the Class picked on the node (`default:class`), or
@@ -43,7 +44,7 @@ function castCodegen(
   const ok = `__castOk_${id}`;
   // Read the object once so the class test and Result see the same instance.
   ctx.emit(`const ${object} = ${ctx.input("object")};`);
-  ctx.emit(`const ${ok} = ctx.isA(${object}, ${ctx.input("class")});`);
+  ctx.emit(`const ${ok} = ctx.isA(${object}, ${wiredClassInput(ctx, "class", "cast nothing and ran Failed")});`);
   ctx.emit(`${result} = ${ok} ? ${object} : null;`);
   ctx.branch?.(ok, "success", "failed");
 }

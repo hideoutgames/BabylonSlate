@@ -624,6 +624,22 @@ export function accessLocation(s: CodegenState, node: GraphNode): string {
   return name;
 }
 
+/**
+ * The module-scope location a reference input passes when the object holding its variable was destroyed: the node,
+ * setting the variable `member` (`Tried to set "<member>" on a destroyed …`).
+ */
+export function referenceAccessLocation(s: CodegenState, node: GraphNode, pinId: string, member: string): string {
+  const name = `__access_${identifierSafe(s.graph.id)}_${identifierSafe(node.id)}_${identifierSafe(pinId)}`;
+  const key = `${node.id}\u0000${pinId}`;
+  if (!s.accessLocations.has(key)) {
+    s.accessLocations.add(key);
+    s.hoisted.push({ nodeId: node.id, source: `var ${name} = Object.freeze(${JSON.stringify({
+      assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id, kind: "set", member,
+    })});` });
+  }
+  return name;
+}
+
 /** `id` as identifier text, one-to-one: every character outside [A-Za-z0-9] becomes `$<hex>$`. */
 function identifierSafe(id: string): string {
   return id.replace(/[^A-Za-z0-9]/g, (char) => `$${char.charCodeAt(0).toString(16)}$`);

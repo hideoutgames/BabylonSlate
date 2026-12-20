@@ -18,4 +18,10 @@ describe("playBlockedWording", () => {
     });
     expect(playBlockedWording([compile, content], [content]).title).toBe("Compile and Content Errors");
   });
+
+  it("counts only the errors that stop Play, so a wire to a missing pin beside content errors names content errors", () => {
+    const missingPin = row("ref.missing_pin");
+    expect(playBlockedWording([missingPin, content], [content]).title).toBe("Content Errors");
+    expect(playBlockedWording([missingPin, compile], []).title).toBe("Compile Errors");
+  });
 });

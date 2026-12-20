@@ -48,7 +48,8 @@ const ACQUIRE: Record<MutatedContainer, string> = {
  * (a reference input: a variable's Get, a local variable or a Pass-By-Reference function input). The
  * variable keeps its own container; a container another variable shares is copied first, so what was
  * copied from it keeps its items (`CONTAINER_REFERENCE_HELPERS`). Nothing changes when the object
- * holding the variable is gone, and the outputs read their `unchanged` values.
+ * holding the variable is None or destroyed, and the outputs read their `unchanged` values; Play reports
+ * that at the node (`ownedReference`).
  */
 export function containerMutator(spec: ContainerMutatorSpec): NodeDefinition {
   const inputs = spec.inputs ?? [];
@@ -68,7 +69,7 @@ export function containerMutator(spec: ContainerMutatorSpec): NodeDefinition {
     codegen: (ctx) => {
       hoistCowHelpers(ctx);
       ctx.hoist(CONTAINER_REFERENCE_HELPERS);
-      const reference = ctx.reference ? ctx.reference(MUTATOR_TARGET_PIN) : "null";
+      const reference = ctx.ownedReference?.(MUTATOR_TARGET_PIN) ?? (ctx.reference ? ctx.reference(MUTATOR_TARGET_PIN) : "null");
       const name = (pinId: string) => `__in_${pinId}`;
       const reads = inputs.map((entry) => `const ${name(entry.id)} = ${ctx.input(entry.id)};`).join(" ");
       const resets = outputs.map((output) => `${ctx.output(output.pin.id)} = ${output.unchanged};`).join(" ");

@@ -11,8 +11,8 @@ const edge = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, t
   ({ id: `${sourceNodeId}.${sourcePinId}->${targetNodeId}.${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
 
 type PlayOptions = {
-  /** The output the Print after the node shows, through `via` (Is Valid, Array Length), instead of "after". */
-  show?: { pin: string; via: string };
+  /** The output the Print after the node shows, through `via` (Is Valid, Array Length) or as it is, instead of "after". */
+  show?: { pin: string; via?: string };
   /** A node wired into `pin` of the subject, from its `out`. */
   wire?: { pin: string; typeId: string };
 };
@@ -31,7 +31,7 @@ async function playEmpty(typeId: string, then = "execOut", properties: Record<st
       node(registry, "tick", "flow.event.tick"),
       node(registry, "subject", typeId, properties),
       node(registry, "print", "debug.print", options.show ? {} : { "default:value": "after" }),
-      ...(options.show ? [node(registry, "show", options.show.via)] : []),
+      ...(options.show?.via ? [node(registry, "show", options.show.via)] : []),
       ...(options.wire ? [node(registry, "source", options.wire.typeId)] : []),
     ],
     // A pure subject is pulled by the Print it feeds.
@@ -39,7 +39,8 @@ async function playEmpty(typeId: string, then = "execOut", properties: Record<st
       ...(registry.get(typeId)!.pure
         ? [edge("tick", "execOut", "print", "execIn")]
         : [edge("tick", "execOut", "subject", "execIn"), edge("subject", then, "print", "execIn")]),
-      ...(options.show ? [edge("subject", options.show.pin, "show", options.show.via === "array.length" ? "array" : "target"), edge("show", "out", "print", "value")] : []),
+      ...(options.show?.via ? [edge("subject", options.show.pin, "show", options.show.via === "array.length" ? "array" : "target"), edge("show", "out", "print", "value")] : []),
+      ...(options.show && !options.show.via ? [edge("subject", options.show.pin, "print", "value")] : []),
       ...(options.wire ? [edge("source", "out", "subject", options.wire.pin)] : []),
     ],
   };
@@ -141,6 +142,36 @@ describe("an empty required input in Play", () => {
     // The running Hero is an Actor, so a fallback to the base Class would find it.
     expect(result.prints).toEqual(["0", "0", "0"]);
     expect(result.errors).toEqual([]);
+  });
+
+  const classReport = (pin: string, title: string, did: string) =>
+    `Hero: "${pin}" on ${title} has no Class, so the node ${did}. Check the Class wired into it.`;
+
+  it.each([
+    ["Get All Actors Of Class", "actor.getAllOfClass", "classId", "Class", { pin: "out", via: "array.length" }, "0", "found nothing and its Out is an empty Array"],
+    ["Get Actor Of Class", "actor.getOfClass", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
+    ["Get First Component Of Type", "component.getFirstOfType", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
+    ["Get All Components Of Type", "component.getAllOfType", "classId", "Class", { pin: "out", via: "array.length" }, "0", "found nothing and its Out is an empty Array"],
+    ["Get Component", "component.get", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
+    ["Has Component", "component.has", "classId", "Class", { pin: "out" }, "false", "found nothing and its Out is false"],
+    ["Class Is Child Of (Test Class)", "object.classIsChildOf", "testClass", "Test Class", { pin: "out" }, "false", "answered false"],
+    ["Class Is Child Of (Parent Class)", "object.classIsChildOf", "parentClass", "Parent Class", { pin: "out" }, "false", "answered false"],
+    ["Get Assets By Class", "assetRegistry.getAssetsByClass", "class", "Class", { pin: "assets", via: "array.length" }, "0", "found nothing and its Assets and Classes are empty"],
+  ] as const)("%s with a wired Class that is None finds what it finds with none, and reports it once", async (name, typeId, pinId, pin, show, printed, did) => {
+    const properties = typeId === "object.classIsChildOf" ? { [`default:${pinId === "testClass" ? "parentClass" : "testClass"}`]: "Actor" } : {};
+    const result = await playEmpty(typeId, undefined, properties, { show, wire: { pin: pinId, typeId: "select.class" } });
+    const message = classReport(pin, name.replace(/ \(.*\)$/, ""), did);
+    expect(result.prints).toEqual([printed, printed, printed]);
+    expect(result.errors).toEqual([message]);
+    expect(result.reported).toEqual([message, message, message]);
+  });
+
+  it("runs Cast To's Failed for a wired Class that is None, and reports it once", async () => {
+    const result = await playEmpty("casting.cast", "failed", {}, { wire: { pin: "class", typeId: "select.class" } });
+    const message = classReport("Class", "Cast To Object", "cast nothing and ran Failed");
+    expect(result.prints).toEqual(["after", "after", "after"]);
+    expect(result.errors).toEqual([message]);
+    expect(result.reported).toEqual([message, message, message]);
   });
 
   const createdNothing = "Hero: \"Asset\" on Create Scene Layer has no asset, so the node created nothing and its Layer is None. Choose an asset, or check the asset wired into it.";

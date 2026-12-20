@@ -18,7 +18,7 @@ import { shareIfContainerType } from "./cow-helpers";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { selfActorPin, subject } from "./self-pin";
 import { liveReferenceCall } from "./live-reference";
-import { withPick } from "./picked-input";
+import { wiredClassInput, withPick } from "./picked-input";
 import { pinDefaultClassId } from "./selector-typed-output";
 
 /** The Actor Class picked on the Class pin, or Actor; Out is typed as it. */
@@ -213,7 +213,7 @@ export const actorNodes: NodeDefinition[] = [
       pin("out", "Out", "out", arrayOf(objectRef(pickedActorClass(properties)))),
     ],
     codegen: (ctx) => ({
-      out: `ctx.getAllActorsOfClass(${ctx.input("classId")})`,
+      out: `ctx.getAllActorsOfClass(${wiredClassInput(ctx, "classId", "found nothing and its Out is an empty Array")})`,
     }),
   },
   {
@@ -226,7 +226,7 @@ export const actorNodes: NodeDefinition[] = [
       pin("out", "Out", "out", objectRef(pickedActorClass(properties))),
     ],
     codegen: (ctx) => ({
-      out: `ctx.getActorOfClass(${ctx.input("classId")})`,
+      out: `ctx.getActorOfClass(${wiredClassInput(ctx, "classId", "found nothing and its Out is None")})`,
     }),
   },
   {

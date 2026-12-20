@@ -39,6 +39,13 @@ export type CodegenContext = {
    * is wired or the object holding it is gone.
    */
   reference?(pinName: string): string;
+  /**
+   * `reference(pinName)`, reporting at this node why it is null when the variable belongs to another object: a Target
+   * that is None as `runtime.nullAccess` (`"<Pin>" on <Node> is the variable "<Name>" of a Target that is None, …`),
+   * a destroyed one as a destroyed access setting the variable. Each once per node in the Output Log, counted in the
+   * Session Report. The node still does nothing with a null reference.
+   */
+  ownedReference?(pinName: string): string;
   /** Run this node's outgoing execution chain only when this expression is true. */
   continueIf?(expression: string): void;
   /** Choose exactly one outgoing execution pin after this node completes. */

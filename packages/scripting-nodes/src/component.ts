@@ -11,6 +11,7 @@ import {
 import { withPick } from "./picked-input";
 import { selfActorPin, selfPin, subject } from "./self-pin";
 import { pinDefaultClassId } from "./selector-typed-output";
+import { wiredClassInput } from "./picked-input";
 
 /** The component Class picked on the Class pin, or Actor Component; Out is typed as it. */
 const pickedComponentClass = (properties: Record<string, unknown>) =>
@@ -27,7 +28,7 @@ export const componentNodes: NodeDefinition[] = [
       pin("out", "Out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => ({
-      out: `ctx.getFirstComponentOfType(${ctx.input("classId")})`,
+      out: `ctx.getFirstComponentOfType(${wiredClassInput(ctx, "classId", "found nothing and its Out is None")})`,
     }),
   },
   {
@@ -40,7 +41,7 @@ export const componentNodes: NodeDefinition[] = [
       pin("out", "Out", "out", arrayOf(objectRef(pickedComponentClass(properties)))),
     ],
     codegen: (ctx) => ({
-      out: `ctx.getAllComponentsOfType(${ctx.input("classId")})`,
+      out: `ctx.getAllComponentsOfType(${wiredClassInput(ctx, "classId", "found nothing and its Out is an empty Array")})`,
     }),
   },
   {
@@ -54,7 +55,7 @@ export const componentNodes: NodeDefinition[] = [
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
     codegen: (ctx) => ({
-      out: `ctx.getComponent(${ctx.input("actor")}, ${ctx.input("classId")})`,
+      out: `ctx.getComponent(${ctx.input("actor")}, ${wiredClassInput(ctx, "classId", "found nothing and its Out is None")})`,
     }),
   },
   {
@@ -97,7 +98,7 @@ export const componentNodes: NodeDefinition[] = [
       pin("out", "out", "out", BOOL),
     ],
     codegen: (ctx) => ({
-      out: `(ctx.getComponent(${ctx.input("actor")}, ${ctx.input("classId")}) != null)`,
+      out: `(ctx.getComponent(${ctx.input("actor")}, ${wiredClassInput(ctx, "classId", "found nothing and its Out is false")}) != null)`,
     }),
   },
   {
