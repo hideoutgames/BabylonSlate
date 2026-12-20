@@ -152,6 +152,9 @@ importers:
       '@haptic/shader-graph':
         specifier: workspace:*
         version: link:../../packages/shader-graph
+      '@lucide/vue':
+        specifier: ^1.94.0
+        version: 1.94.0(vue@3.5.48(typescript@6.0.3))
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5
@@ -170,9 +173,6 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
-      lucide-vue-next:
-        specifier: ^0.552.0
-        version: 0.552.0(vue@3.5.48(typescript@6.0.3))
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -339,8 +339,8 @@ importers:
         specifier: ^8.11.1
         version: 8.11.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
-        specifier: ^0.552.0
-        version: 0.552.0(react@19.3.1)
+        specifier: ^1.94.0
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -644,8 +644,8 @@ importers:
         specifier: 3.59.0
         version: 3.59.0(react@19.3.1)
       lucide-react:
-        specifier: ^0.552.0
-        version: 0.552.0(react@19.3.1)
+        specifier: ^1.94.0
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react-bootstrap-icons:
         specifier: ^1.11.6
         version: 1.11.6(react@19.3.1)
@@ -733,8 +733,8 @@ importers:
         specifier: ^12.12.1
         version: 12.12.1(patch_hash=6282b824ec8e369f2cadbcf24cf8180ca955753ff8f190107ac32f82a744c8b7)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
-        specifier: ^0.552.0
-        version: 0.552.0(react@19.3.1)
+        specifier: ^1.94.0
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@testing-library/react':
         specifier: ^16.3.3
@@ -1037,8 +1037,8 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       lucide-react:
-        specifier: ^0.552.0
-        version: 0.552.0(react@19.3.1)
+        specifier: ^1.94.0
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.2.8
         version: 19.3.1
@@ -2037,6 +2037,11 @@ packages:
 
   '@lezer/lr@1.4.10':
     resolution: {integrity: sha512-rnCpTIBafOx4mRp43xOxDJbFipJm/c0cia/V5TiGlhmMa+wsSdoGmUN3w5Bqrks/09Q/D4tNAmWaT8p6NRi77A==}
+
+  '@lucide/vue@1.94.0':
+    resolution: {integrity: sha512-p5Zn9teNLyrZqF3hC5ZnynqXqOOmw+Ax5d1aZ8QgqvkU1tQ9sI+m2M3AQdz4q2JwGWnkY6sz1q0CpD2jsGIfZQ==}
+    peerDependencies:
+      vue: '>=3.0.1'
 
   '@malept/cross-spawn-promise@2.0.0':
     resolution: {integrity: sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg==}
@@ -3978,16 +3983,14 @@ packages:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
 
-  lucide-react@0.552.0:
-    resolution: {integrity: sha512-g9WCjmfwqbexSnZE+2cl21PCfXOcqnGeWeMTNAOGEfpPbm/ZF4YIq77Z8qWrxbu660EKuLB4nSLggoKnCb+isw==}
+  lucide-react@1.94.0:
+    resolution: {integrity: sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==}
     peerDependencies:
+      '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
-
-  lucide-vue-next@0.552.0:
-    resolution: {integrity: sha512-xbP3UBwNkGoCl1ezW/zsGHtyJ1rOowPmSpUG1f7V38YvZBlGiV3BxL+4mu9C9i0EjfJ6ca066FpnB3VK+HN92g==}
-    deprecated: Package deprecated. Please use @lucide/vue instead.
-    peerDependencies:
-      vue: '>=3.0.1'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   lz-string@1.5.0:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
@@ -6091,6 +6094,10 @@ snapshots:
     dependencies:
       '@lezer/common': 1.5.2
 
+  '@lucide/vue@1.94.0(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      vue: 3.5.48(typescript@6.0.3)
+
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
       cross-spawn: 7.1.1
@@ -8090,13 +8097,11 @@ snapshots:
     dependencies:
       yallist: 4.0.0
 
-  lucide-react@0.552.0(react@19.3.1):
+  lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
-
-  lucide-vue-next@0.552.0(vue@3.5.48(typescript@6.0.3)):
-    dependencies:
-      vue: 3.5.48(typescript@6.0.3)
+    optionalDependencies:
+      '@types/react': 19.3.4
 
   lz-string@1.5.0: {}
 

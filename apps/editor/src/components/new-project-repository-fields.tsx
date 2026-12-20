@@ -98,7 +98,7 @@ export default function NewProjectRepositoryFields({
                   data-testid={`create-project-remote-sign-in-${host}`}
                   onClick={() => void link({ kind: "sign-in", host })}
                 >
-                  <Icon data-icon="inline-start" />
+                  <Icon data-icon="inline-start" aria-hidden="true" />
                   Sign In To {API_HOSTS[host].label}
                 </Button>
               );

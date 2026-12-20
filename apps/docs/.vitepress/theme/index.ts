@@ -16,7 +16,7 @@ import {
   Orbit,
   PanelsTopLeft,
   Workflow,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import "./custom.css";
 import "../cache/node-previews/node-previews.css";
 import "./node-previews.css";

@@ -194,7 +194,7 @@ export default function CloneProjectDialog({
                 const Icon = API_HOSTS[key].icon;
                 return (
                   <ToggleGroupItem key={key} value={key} data-testid={`clone-host-${key}`}>
-                    <Icon data-icon="inline-start" />
+                    <Icon data-icon="inline-start" aria-hidden="true" />
                     {API_HOSTS[key].label}
                   </ToggleGroupItem>
                 );

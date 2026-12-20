@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Github as GithubIcon, Gitlab as GitlabIcon, LinkIcon } from "lucide-react";
+import { LinkIcon } from "lucide-react";
+import type { Icon } from "react-bootstrap-icons";
+// Lucide has no brand marks, so the hosts use Bootstrap's, as the GitHub sign-in does.
+import GithubIcon from "react-bootstrap-icons/dist/icons/github";
+import GitlabIcon from "react-bootstrap-icons/dist/icons/gitlab";
 import { isOk } from "@haptic/core";
 import {
   GITHUB_ORIGIN,
@@ -13,7 +17,7 @@ import { useSourceControlCredentials } from "./use-source-control-credentials";
 /** The hosts whose REST API Clone and Publish use; any other host is a typed URL. */
 export type ApiHost = "github" | "gitlab";
 
-export const API_HOSTS: Record<ApiHost, { label: string; origin: string; icon: typeof GithubIcon }> = {
+export const API_HOSTS: Record<ApiHost, { label: string; origin: string; icon: Icon }> = {
   github: { label: "GitHub", origin: GITHUB_ORIGIN, icon: GithubIcon },
   gitlab: { label: "GitLab", origin: GITLAB_ORIGIN, icon: GitlabIcon },
 };

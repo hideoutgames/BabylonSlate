@@ -22,7 +22,7 @@
     "@haptic/ui": "workspace:*",
     "@phosphor-icons/react": "^2.1.10",
     "@tabler/icons-react": "3.59.0",
-    "lucide-react": "^0.552.0",
+    "lucide-react": "^1.94.0",
     "react-bootstrap-icons": "^1.11.6"
   },
   "devDependencies": {
