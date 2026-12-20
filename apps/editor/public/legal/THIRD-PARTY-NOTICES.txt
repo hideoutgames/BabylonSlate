@@ -504,7 +504,7 @@ Apache License
    limitations under the License.
 
 ==============================================================================
-@recast-navigation/core 0.43.1
+@recast-navigation/core 0.44.0
 License: MIT
 Source: https://github.com/isaac-mason/recast-navigation-js
 ==============================================================================
@@ -532,7 +532,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-@recast-navigation/wasm 0.43.1
+@recast-navigation/wasm 0.44.0
 License: MIT
 Source: https://github.com/isaac-mason/recast-navigation-js
 ==============================================================================

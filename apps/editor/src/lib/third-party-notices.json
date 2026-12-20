@@ -394,7 +394,7 @@
   },
   {
    "name": "@recast-navigation/core",
-   "version": "0.43.1",
+   "version": "0.44.0",
    "license": "MIT",
    "source": "https://github.com/isaac-mason/recast-navigation-js",
    "inGames": true,
@@ -402,7 +402,7 @@
   },
   {
    "name": "@recast-navigation/generators",
-   "version": "0.43.1",
+   "version": "0.44.0",
    "license": "MIT",
    "source": "https://github.com/isaac-mason/recast-navigation-js",
    "inGames": false,
@@ -410,7 +410,7 @@
   },
   {
    "name": "@recast-navigation/wasm",
-   "version": "0.43.1",
+   "version": "0.44.0",
    "license": "MIT",
    "source": "https://github.com/isaac-mason/recast-navigation-js",
    "inGames": true,
