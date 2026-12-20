@@ -275,6 +275,9 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     }
     case "structField": {
       if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
+      // Sort Array By Field and Find Array Item By Field store only the field they work on, by its id (unique to its
+      // Structure): the Structure is their wire's, which documents do not store.
+      if (STRUCT_FIELD_NODE_IDS.has(node.type)) return node.data.fieldId === target.fieldId;
       if (node.data.structGuid !== target.structGuid) return false;
       if (node.type === "struct.make") {
         const pinId = memberArgPinId(target.fieldId, MAKE_FIXED_PINS);
@@ -287,8 +290,6 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
         const pinId = memberArgPinId(target.fieldId, SET_MEMBERS_FIXED_PINS);
         return edgeTouches(ctx.slice, node.id, pinId, "target") || hasPinDefault(node, pinId);
       }
-      // Sort Array By Field and Find Array Item By Field keep the field they work on by id.
-      if (STRUCT_FIELD_NODE_IDS.has(node.type)) return node.data.fieldId === target.fieldId;
       return false;
     }
     case "enumMember": {

@@ -1046,9 +1046,9 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
       gNode("begin", "flow.event.beginPlay", 0, 0),
       gNode("begin-steps", "flow.sequence", 220, 0, { count: 5 }),
       getVar("get-configs", configs, 220, -640),
-      gNode("sort-configs", "array.sortByField", 480, -520, { ...structFields, fieldId: SPIN_FIELD.rate, "default:descending": true }),
+      gNode("sort-configs", "array.sortByField", 480, -520, { fieldId: SPIN_FIELD.rate, "default:descending": true }),
       getVar("get-sorted-configs", configs, 480, -760),
-      gNode("find-fast", "array.findByField", 760, -760, { ...structFields, fieldId: SPIN_FIELD.label, "default:value": "Fast" }),
+      gNode("find-fast", "array.findByField", 760, -760, { fieldId: SPIN_FIELD.label, "default:value": "Fast" }),
       gNode("assert-sorted", "debug.assertEqual", 1000, -520, {
         "default:expected": 2,
         "default:message": "Sort Array By Field did not put Fast (the lowest Rate) last in Configs",

@@ -2,8 +2,8 @@
  * Array nodes that work on one field of the Structure their Array holds (Sort Array By Field, Find Array Item By
  * Field). The node keeps the picked field by id (`fieldId`, `structFieldKey`: an engine Structure's field by name),
  * and, while the Array wired in holds a Structure, that Structure (`structGuid`), a copy of its current `fields` and,
- * for an Enum field, its member names in order (`enumMembers`), which the editor refreshes from the wire on every
- * hydrate. A renamed field keeps its id; a deleted one leaves an id no field has, which validation reports.
+ * for an Enum field, its member names in order (`enumMembers`), which the editor derives from the wire on every
+ * hydrate and before every compile and never stores. A renamed field keeps its id; a deleted one leaves an id no field has, which validation reports.
  */
 import { structFieldKey } from "@haptic/core";
 import { pinTypeForVariable } from "./member-pin-type";

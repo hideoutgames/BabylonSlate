@@ -4,6 +4,8 @@ import type { GraphPin } from "@haptic/scripting";
 import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-hydration";
 import { validateSerializedGraph } from "./graph-validation";
 import { compileGraphDocument } from "./script-compiler";
+import { toSerializedGraph } from "@haptic/graph-ui";
+import { commitLogicGraph } from "../lib/logic-graph-document";
 
 type Field = { id: string; name: string; typeId: string; typeClassId?: string };
 
@@ -166,5 +168,35 @@ describe("Find Array Item By Field in a graph", () => {
     const onTick = new Function(`${body}\nreturn onTick;`)() as (ctx: unknown) => void;
     onTick({ checkInfiniteLoop: () => {}, formatValue: String, log: (_s: string, _c: string, message: string) => logs.push(message) });
     expect(logs).toEqual(["second"]);
+  });
+
+  it("stores only the picked field: what hydration copies from the wire is never saved, so opening changes nothing", () => {
+    // A document as saved: the field by id, and a function graph holding a second node.
+    const saved: SerializedGraph = {
+      ...findGraph("f-rank"),
+      functionGraphs: { pick: { nodes: [{ id: "sort", type: "array.sortByField", position: { x: 0, y: 0 }, data: { fieldId: "f-score" } }], edges: [] } },
+    };
+    const bytes = JSON.stringify(saved);
+    const hydrated = hydrate(saved, cards(SCORE, RANK_FIELD));
+    expect(JSON.stringify(saved)).toBe(bytes);
+    expect(findNode(hydrated).data).toMatchObject({ structGuid: "struct-card", enumMembers: ["Gold", "Bronze"] });
+    // Compiling (Play and Export) hydrates its own copy and leaves the document as it was.
+    compileGraphDocument(saved, { path: "assets/Cards.class.hasset", enums: RANK, structs: cards(SCORE, RANK_FIELD) });
+    expect(JSON.stringify(saved)).toBe(bytes);
+    // An edit through the canvas stores the hydrated nodes back: the copies are dropped, the picked field kept.
+    const canvas = toSerializedGraph(hydrated.nodes, hydrated.edges, { members: hydrated.members }) as SerializedGraph;
+    const commit = commitLogicGraph("class", saved, { ...canvas, functionGraphs: {
+      pick: { nodes: [{ id: "sort", type: "array.sortByField", position: { x: 0, y: 0 }, data: { fieldId: "f-score", structGuid: "struct-card", fields: [SCORE] } }], edges: [] },
+    } });
+    expect(commit.kind).toBe("graph");
+    const stored = commit.kind === "graph" ? commit.graph : saved;
+    const storedFind = stored.nodes.find((node) => node.id === "find")!.data;
+    expect(storedFind.fieldId).toBe("f-rank");
+    for (const key of ["structGuid", "fields", "enumMembers"]) {
+      expect(storedFind).not.toHaveProperty(key);
+      expect(stored.functionGraphs!.pick!.nodes[0]!.data).not.toHaveProperty(key);
+    }
+    // So no saved graph holds a field's name or type: renaming or retyping it rewrites none.
+    expect(JSON.stringify(stored)).not.toContain("\"Rank\",\"typeId\"");
   });
 });

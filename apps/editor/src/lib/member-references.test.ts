@@ -199,8 +199,8 @@ describe("countMemberReferences for other kinds", () => {
       node("make-out", "struct.make", { structGuid: "s1", "default:out__arg": 3 }),
       node("make-other", "struct.make", { structGuid: "s2" }),
       node("set", "struct.setMembers", { structGuid: "s1", "default:Mana": 0 }),
-      node("sort", "array.sortByField", { structGuid: "s1", fieldId: "Rank" }),
-      node("find-other", "array.findByField", { structGuid: "s2", fieldId: "Rank" }),
+      node("sort", "array.sortByField", { fieldId: "Rank" }),
+      node("find-other", "array.findByField", { fieldId: "Level" }),
       node("src", "math.add", {}),
     ],
     edges: [
