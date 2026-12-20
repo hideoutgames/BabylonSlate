@@ -319,12 +319,12 @@ export function applyStructFieldNodeSchema(
   graph: SerializedGraph,
   nodeId: string,
   nodeRegistry: NodeRegistry,
-  options?: Pick<HydrateGraphOptions, "structs" | "enums">,
+  options?: Pick<HydrateGraphOptions, "structs" | "dataDefinitions" | "enums">,
 ): void {
   if (!STRUCT_FIELD_NODE_IDS.has(typeId)) return;
   const wired = wiredPinType(graph, nodeId, structFieldNodeArrayPinId(typeId), nodeRegistry);
   const guid = wired?.kind === "array" && wired.element.kind === "structRef" ? wired.element.guid.trim() : "";
-  const schema = guid ? options?.structs?.[guid] : undefined;
+  const schema = guid ? options?.structs?.[guid] ?? options?.dataDefinitions?.[guid] : undefined;
   delete properties.enumMembers;
   if (!guid) {
     delete properties.structGuid;
