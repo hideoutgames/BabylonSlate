@@ -1,3 +1,4 @@
+import type { Scene } from "@babylonjs/core/scene";
 import { TEXT2D_REFERENCE_SIZE, text2DBitmapGlyphCell, text2DPixelGlyphCell, text2DPixelScaleOf, text2DSoftwareGlyphCell, type RichTextStyle, type Text2DFontSource, type Text2DRawGlyph, type Text2DRawPixelGlyph, type Text2DRawPixelLine } from "@haptic/core";
 import {
   ASCII_BITMAP_COLS,
@@ -228,19 +229,39 @@ function glyphDrawingKey(ch: string, style: RichTextStyle, stack: string, scale:
   return `${bitmapGlyphKey(ch, style, stack)}|${style.size}|${style.outline}|x${scale}`;
 }
 
-/** The most texels a bitmap glyph draws per text pixel. */
+/** The most texels a bitmap glyph draws per text pixel from the device pixel ratio alone. */
 const MAX_BITMAP_RASTER_SCALE = 3;
+/** The most texels a bitmap glyph draws per text pixel in a Scene with a layer scale (`setSceneGlyphRasterScale`). */
+const MAX_LAYER_BITMAP_RASTER_SCALE = 8;
+
+/**
+ * Output pixels per text pixel of a Scene Layer's own Scene (Native Resolution Scene Layers: the layer draws at the
+ * whole multiple the pixel-art world is enlarged by). Only the compositor sets it, for layers it draws on the output.
+ */
+const sceneGlyphRasterScales = new WeakMap<Scene, () => number>();
+
+export function setSceneGlyphRasterScale(scene: Scene, provider: (() => number) | null): void {
+  if (provider) sceneGlyphRasterScales.set(scene, provider);
+  else sceneGlyphRasterScales.delete(scene);
+}
 
 /**
  * Texels per text pixel for the bitmap glyphs a text builds now: the device pixel ratio, rounded, from 1 to 3. A text
  * pixel covers about that many device pixels or more wherever a view draws at device pixels (Scene Layer views and
  * Play do), so a glyph drawn at its own size was magnified at least that much and its alpha-tested edge cut across
- * texels that large. The quads stay the laid-out size; only the cell has more texels.
+ * texels that large. The quads stay the laid-out size; only the cell has more texels. A `scene` with a layer scale
+ * (`setSceneGlyphRasterScale`) draws at that scale, rounded and up to 8, when it is larger.
  */
-export function bitmapGlyphRasterScale(): number {
+export function bitmapGlyphRasterScale(scene?: Scene): number {
   const ratio = (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
-  if (typeof ratio !== "number" || !Number.isFinite(ratio)) return 1;
-  return Math.min(MAX_BITMAP_RASTER_SCALE, Math.max(1, Math.round(ratio)));
+  const device = typeof ratio === "number" && Number.isFinite(ratio)
+    ? Math.min(MAX_BITMAP_RASTER_SCALE, Math.max(1, Math.round(ratio)))
+    : 1;
+  const provider = scene ? sceneGlyphRasterScales.get(scene) : undefined;
+  if (!provider) return device;
+  const layer = provider();
+  if (!Number.isFinite(layer)) return device;
+  return Math.max(device, Math.min(MAX_LAYER_BITMAP_RASTER_SCALE, Math.round(layer)));
 }
 
 function cssFontForText2D(style: Pick<RichTextStyle, "bold" | "italic" | "size">, stack: string): string {

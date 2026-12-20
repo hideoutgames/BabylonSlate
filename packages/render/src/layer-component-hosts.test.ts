@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseLayerComponentProperties, type CameraView, type LayerComponentHost } from "@haptic/core";
 import { isTargetedLayerScene } from "./layer-composite";
 import { layerHostScreenView } from "./layer-component-hosts";
+import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
@@ -76,7 +77,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     vi.restoreAllMocks();
   });
 
-  function compositorWithWorld(nodePosition = new Vector3(0, 0, 500), worldPixelGrid?: number) {
+  function compositorWithWorld(nodePosition = new Vector3(0, 0, 500), worldPixelGrid?: number, layerGlyphRasterScale?: () => number) {
     const engine = adaptNullEngineFrameGraph(new NullEngine());
     engines.push(engine);
     // The frame graph's own draw is not under test: a layer render that draws.
@@ -98,6 +99,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
       engine, worldScene, worldCamera: () => camera, hostNode: (slotId, componentId) => componentId === "layer" ? nodes.get(slotId) ?? null : null,
       screen: () => ({ width: 4, height: 4 }),
       ...(worldPixelGrid ? { worldPixelGrid: () => worldPixelGrid } : {}),
+      ...(layerGlyphRasterScale ? { layerGlyphRasterScale } : {}),
     });
     const create = (layerId: string, props: LayerComponentHost) => compositor.create({
       type: "sceneLayerCreate", layerId, assetGuid: "", zOrder: 0, ownerSceneGuid: null,
@@ -107,6 +109,37 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     });
     return { engine, worldScene, camera, node, nodes, compositor, create, mips };
   }
+
+  it("rasterises bitmap text in a HUD layer or Screen host at the layer scale, and in a World host at the device scale", () => {
+    const original = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+    (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 2;
+    try {
+      let locked = 6;
+      const { compositor, create } = compositorWithWorld(undefined, undefined, () => locked);
+      const hud = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
+        canvas: { design: { sizeMode: "custom", customSizePx: { width: 400, height: 400 }, rootAnchor: "center", scaling: "truePixelSize" },
+          rect: { width: 4, height: 4, center: [0, 0] } } });
+      const screenHost = create("screen", host({ space: "screen" }));
+      const worldHost = create("sign", host());
+      expect(bitmapGlyphRasterScale(hud.scene)).toBe(6);
+      expect(bitmapGlyphRasterScale(screenHost.scene)).toBe(6);
+      expect(bitmapGlyphRasterScale(worldHost.scene)).toBe(2);
+      // A host that moves to World keeps the device scale from its next text build.
+      compositor.setHost("screen", host({ space: "world" }));
+      expect(bitmapGlyphRasterScale(screenHost.scene)).toBe(2);
+      // Native Resolution Scene Layers off: the locked scale is 1, so every layer keeps the device scale.
+      locked = 1;
+      expect(bitmapGlyphRasterScale(hud.scene)).toBe(2);
+      // Without the option, as in the editor's previews, layers keep the device scale.
+      const plain = compositorWithWorld().compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
+        canvas: { design: { sizeMode: "custom", customSizePx: { width: 400, height: 400 }, rootAnchor: "center", scaling: "truePixelSize" },
+          rect: { width: 4, height: 4, center: [0, 0] } } });
+      expect(bitmapGlyphRasterScale(plain.scene)).toBe(2);
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
+      else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = original;
+    }
+  });
 
   it("draws a World host into its own target, never in the layer pass, and shows its quad in the world once drawn", () => {
     const { compositor, create, worldScene, mips } = compositorWithWorld();

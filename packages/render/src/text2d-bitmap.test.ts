@@ -12,6 +12,7 @@ import {
   planBitmapGlyphAtlas,
   rasterizeBitmapGlyph,
   resolveText2DFontStack,
+  setSceneGlyphRasterScale,
 } from "./text2d-bitmap";
 
 const STYLE: RichTextStyle = {
@@ -556,6 +557,38 @@ describe("bitmap glyph texels", () => {
     if (ratio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
     else (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = ratio;
     expect(bitmapGlyphRasterScale()).toBe(scale);
+  });
+
+  it("are drawn at a Scene Layer's scale in its Scene, from the device scale up to 8, and at the device scale elsewhere", () => {
+    const layer = createTestEngine();
+    const other = createTestEngine();
+    try {
+      let scale = 6;
+      setSceneGlyphRasterScale(layer.scene, () => scale);
+      (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 2;
+      expect(bitmapGlyphRasterScale(layer.scene)).toBe(6);
+      expect(bitmapGlyphRasterScale(other.scene)).toBe(2);
+      expect(bitmapGlyphRasterScale()).toBe(2);
+      scale = 1;
+      expect(bitmapGlyphRasterScale(layer.scene)).toBe(2);
+      scale = 12;
+      expect(bitmapGlyphRasterScale(layer.scene)).toBe(8);
+      scale = 4.4;
+      expect(bitmapGlyphRasterScale(layer.scene)).toBe(4);
+      scale = Number.NaN;
+      expect(bitmapGlyphRasterScale(layer.scene)).toBe(2);
+      (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 4;
+      scale = 1;
+      expect(bitmapGlyphRasterScale(layer.scene)).toBe(3);
+      setSceneGlyphRasterScale(layer.scene, null);
+      scale = 6;
+      expect(bitmapGlyphRasterScale(layer.scene)).toBe(3);
+    } finally {
+      for (const handle of [layer, other]) {
+        handle.scene.dispose();
+        handle.engine.dispose();
+      }
+    }
   });
 });
 

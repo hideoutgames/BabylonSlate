@@ -30,6 +30,7 @@ import {
 } from "@haptic/core";
 import { applyAlbedoTexture, type MeshAssetContext } from "./mesh-assets";
 import {
+  BitmapAllocationLimitError,
   bitmapGlyphKey,
   canvasText2DFontSource,
   DEFAULT_BITMAP_WORKING_BYTES,
@@ -571,8 +572,11 @@ function draftText2D(
   const requests = new Map<string, { ch: string; style: RichTextStyle }>();
   // One canvas serves every unique glyph of this build (Play redraws on text edits).
   const canvasScratch: BitmapCanvasScratch = {};
-  // Every bitmap glyph of a build has one texel density: measured for the limits as it is drawn.
-  const rasterScale = bitmapGlyphRasterScale();
+  // Every bitmap glyph of a build has one texel density: measured for the limits as it is drawn. A Scene Layer's Scene
+  // may ask for more than the device pixel ratio (`setSceneGlyphRasterScale`); never less. A pixel font (and its
+  // fallback glyphs) keeps the device scale.
+  const deviceRasterScale = bitmapGlyphRasterScale();
+  let rasterScale = pixel ? deviceRasterScale : bitmapGlyphRasterScale(scene);
   const pixelMeasured = new Map<string, NonNullable<ReturnType<typeof measurePixelGlyph>>>();
   /** Note a bitmap glyph for the atlas (its cell measured for the limits) and answer its rasterized ink bounds, once it has them. */
   const measure = (ch: string, style: RichTextStyle) => {
@@ -611,6 +615,14 @@ function draftText2D(
     maxWorkingBytes: options.bitmapLimits?.maxWorkingBytes ?? DEFAULT_BITMAP_WORKING_BYTES,
     retainedBytes: options.bitmapLimits?.retainedBytes ?? 0,
   };
+  if (rasterScale > deviceRasterScale) {
+    rasterScale = fitLayerRasterScale(rasterScale, deviceRasterScale, [...measured.values()], (scale) => {
+      for (const [key, request] of requests) {
+        measured.set(key, measureBitmapGlyph(request.ch, request.style, fontStack, canvasScratch, scale));
+      }
+      return [...measured.values()];
+    }, limits);
+  }
   // The text's glyphs share the Scene's atlas, but the limits stay those of a text that packed its own: what they
   // refused, they refuse.
   const hasBitmapGlyphs = planBitmapGlyphAtlas([...measured.values()], limits) !== null;
@@ -644,6 +656,39 @@ function draftText2D(
     return { ...setup, layout, glyphs, bitmapBytes, release, wrapW, wrapH };
   };
   return { ...setup, finish };
+}
+
+/** The tallest bitmap glyph cell, in texels, a raised raster scale may draw (`fitLayerRasterScale`). */
+const LAYER_GLYPH_TEXEL_BUDGET = 256;
+
+/**
+ * The raster scale a build with a raised (layer) scale draws at: lowered, never below the device scale, until its
+ * tallest cell is at most `LAYER_GLYPH_TEXEL_BUDGET` texels and its cells pass the allocation preflight, so raising the
+ * scale never refuses a text the device scale builds. `measuredCells` are the build's cells at `scale`; `measureAt`
+ * measures them again at a lower scale (and keeps them).
+ */
+function fitLayerRasterScale(
+  scale: number,
+  deviceScale: number,
+  measuredCells: Parameters<typeof planBitmapGlyphAtlas>[0],
+  measureAt: (scale: number) => Parameters<typeof planBitmapGlyphAtlas>[0],
+  limits: BitmapAllocationLimits,
+): number {
+  let cells = measuredCells;
+  while (scale > deviceScale) {
+    const tallest = cells.reduce((most, cell) => Math.max(most, cell.height), 0);
+    if (tallest <= LAYER_GLYPH_TEXEL_BUDGET) {
+      try {
+        planBitmapGlyphAtlas(cells, limits);
+        return scale;
+      } catch (error) {
+        if (!(error instanceof BitmapAllocationLimitError)) throw error;
+      }
+    }
+    scale--;
+    cells = measureAt(scale);
+  }
+  return scale;
 }
 
 /** The metadata a text's root carries about its laid-out size and atlas. */

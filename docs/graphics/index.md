@@ -81,7 +81,7 @@ With **Native Resolution Scene Layers** on, a 320 × 180 game in a 1920 × 1080 
 
 - Layouts do not change: positions, sizes and anchors stay in pixels of the design resolution, and a 100 × 20 button still covers 100 × 20 game pixels. Each game pixel simply shows more detail. Pointer and touch input map as before.
 - Layer Components shown on the screen stay on the world's pixel grid, so they line up with the world's pixels.
-- Pixel fonts, such as the built-in Ark Pixel, still draw their own pixels. Fonts drawn with **MSDF** are fully sharp. Other bitmap text is drawn with at most 3 texture pixels per game pixel, as on a high-density screen, so at large multiples it can look slightly soft: use MSDF for the sharpest text.
+- Pixel fonts, such as the built-in Ark Pixel, still draw their own pixels. Fonts drawn with **MSDF** are fully sharp. Other bitmap text in a Scene Layer is drawn with as many texture pixels per game pixel as the multiple, up to 8 (fewer for very large text), so it stays sharp. Text already on screen when the window's multiple changes sharpens the next time it is rebuilt, for example when its text changes.
 - Scene Layer post-processing and Background Blur run at the screen's full resolution, which costs more on large screens.
 - Screenshots of the game are the screen's full size.
 - It applies while a Scene Layer is shown; without one, the game draws as it does with the setting off. With **Smooth** upscaling it has no effect.
