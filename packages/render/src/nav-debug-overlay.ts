@@ -1,6 +1,6 @@
 import { UNITS_PER_METRE } from "@haptic/core";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
-import { Matrix } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, type Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { Scene } from "@babylonjs/core/scene";
@@ -62,6 +62,19 @@ function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
   return true;
 }
 
+/** Each Scene's live navmesh overlay, so Frame Selection on a NavMesh can frame the surface it baked. */
+const overlaysByScene = new WeakMap<Scene, NavMeshDebugOverlay>();
+
+/** The world bounds of the navmesh the Scene's overlay draws (its walkable surface), or null when it draws none. */
+export function navMeshDebugSurfaceBounds(scene: Scene): { min: Vector3; max: Vector3 } | null {
+  const mesh = overlaysByScene.get(scene)?.mesh;
+  if (!mesh || mesh.isDisposed() || mesh.getTotalVertices() === 0) return null;
+  mesh.computeWorldMatrix(true);
+  mesh.refreshBoundingInfo();
+  const box = mesh.getBoundingInfo().boundingBox;
+  return { min: box.minimumWorld.clone(), max: box.maximumWorld.clone() };
+}
+
 /**
  * Editor and Play navmesh overlay. Recast has no published `@recast-navigation/babylon`
  * helper; primitives come from Recast `DebugDrawerUtils` and land as a Babylon mesh.
@@ -76,6 +89,7 @@ export class NavMeshDebugOverlay {
 
   constructor(scene: Scene) {
     this.scene = scene;
+    overlaysByScene.set(scene, this);
   }
 
   async sync(
@@ -176,5 +190,6 @@ export class NavMeshDebugOverlay {
 
   dispose(): void {
     this.clear();
+    if (overlaysByScene.get(this.scene) === this) overlaysByScene.delete(this.scene);
   }
 }

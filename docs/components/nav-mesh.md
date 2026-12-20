@@ -27,7 +27,7 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 | Walkable Slope Angle | Steepest walkable slope, 0 to 90 degrees. Default 60. |
 | Walkable Height | Least headroom an agent needs, in world units. Default 200. |
 | Walkable Climb | Tallest step an agent can climb, in world units. Default 40. |
-| Walkable Radius | Distance kept from walls, in world units. Default 50. |
+| Walkable Radius | Distance kept from walls, in world units. Default 50, which closes gaps narrower than about 120. |
 | Generate | **Solo** or **Tiled**. Tiled bakes in tiles, which suits large levels. Default Solo. |
 | Support Dynamic Obstacles | Bakes a mesh that obstacles can cut at runtime. Always tiled. Default off. |
 | Auto Bake On Save | Bakes whenever the Scene is saved. Default off. |
@@ -40,9 +40,10 @@ Advanced shape settings, which you can usually leave alone: **Max Edge Length** 
 
 - Works in world scenes and in Scene Layers.
 - Match **Walkable Height** and **Walkable Radius** to your [Nav Agents](nav-agent.md)' **Height** and **Radius**.
-- The bake measures in cells, so it rounds the Walkable settings to whole cells: Walkable Height and Walkable Radius round up, Walkable Climb rounds down. With the default 20 cells a Walkable Radius of 50 keeps 60 from walls. Walkable Height is at least three Cell Heights. A row shows what it bakes as when the cells change it more than that, such as a Walkable Climb under one Cell Height, which bakes as 0.
+- The bake measures in cells, so it rounds the Walkable settings to whole cells: Walkable Height and Walkable Radius round up, Walkable Climb rounds down. With the default 20 cells a Walkable Radius of 50 keeps 60 from walls, so a doorway or corridor narrower than about 120 between walls has no walkable path through it: lower Walkable Radius (and your Nav Agents' Radius) for narrower ones. Walkable Height is at least three Cell Heights. A row shows what it bakes as when the cells change it more than that, such as a Walkable Climb under one Cell Height, which bakes as 0.
 - The advanced shape settings are counted in cells, so they scale with Cell Size and Cell Height.
 - In 3D the bake uses the geometry of Mesh components that affect navigation (by default those on actors that stay in place: not on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent; see the [Mesh](mesh.md)'s **Affects Navigation**), the shapes of Colliders whose **Affects Navigation** is **Always**, and static unwalkable [NavMesh Blockers](nav-mesh-blocker.md). In 2D it uses 2D Colliders that affect navigation (by default those that stay in place: not triggers, Light Only Colliders, or Colliders on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent; see the [Collider](collider.md)'s **Affects Navigation**), Tilemaps with collision (where each Tilemap actor places its map), and those blockers.
+- **Frame Selection** (<kbd>F</kbd>) on a NavMesh shows what it covers: its Bake Bounds when they are on, else the navmesh it baked while **Show Navmesh** draws it, else the geometry it bakes from.
 - Dynamic and Cost blockers are not baked. They apply in Play.
 - Runtime obstacles from [Add Obstacle](../scripting/class/add-obstacle.md) need Support Dynamic Obstacles.
 - Scripts can read **Cell Size**, **Cell Height**, the four **Walkable** settings and **Support Dynamic Obstacles**. They cannot change them: the mesh is baked in the editor.

@@ -1,4 +1,5 @@
-import { UNITS_PER_METRE } from "@haptic/core";
+import { UNITS_PER_METRE, type SerializedActor } from "@haptic/core";
+import { parseNavMeshActorSettings } from "@haptic/navigation";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
@@ -17,9 +18,40 @@ export const ACTOR_FRAMING_RADIUS_PADDING = 1.5;
  */
 export const ACTOR_FRAMING_MIN_RADIUS = 3 * UNITS_PER_METRE;
 
-/** World-space center of drawn parts (not only the actor origin). */
-export function actorFramingTarget(root: AbstractMesh): Vector3 {
-  const { min, max } = visualHierarchyBoundingVectors(root);
+/** A world-space box Frame Selection shows. */
+export type FramingBounds = { min: Vector3; max: Vector3 };
+
+/**
+ * What an actor that draws no mesh for its volume spans, for Frame Selection: a NavMesh's Bake Bounds when they are
+ * on, else the navmesh it baked (`bakedSurface`, its debug mesh's bounds) or, not baked yet, what it bakes from
+ * (`navigationGeometry`, the drawn static geometry). Null for every other actor: what it draws is its extent (a Fog
+ * Volume, Reflection Probe or Water draws its volume, a NavMesh Blocker or Blocking Volume its box).
+ */
+export function authoredActorFramingBounds(
+  actor: Pick<SerializedActor, "components"> | undefined,
+  sources: { bakedSurface?: () => FramingBounds | null; navigationGeometry?: () => FramingBounds | null } = {},
+): FramingBounds | null {
+  const navMesh = actor?.components.find((component) => component.classId === "NavMeshComponent");
+  if (!navMesh) return null;
+  const settings = parseNavMeshActorSettings(navMesh.properties ?? {});
+  if (settings.bakeBoundsEnabled) {
+    const { bakeBoundsMin: a, bakeBoundsMax: b } = settings;
+    return {
+      min: new Vector3(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z)),
+      max: new Vector3(Math.max(a.x, b.x), Math.max(a.y, b.y), Math.max(a.z, b.z)),
+    };
+  }
+  return sources.bakedSurface?.() ?? sources.navigationGeometry?.() ?? null;
+}
+
+/** The box an actor is framed by: `bounds` when it has an authored extent, else its drawn parts' world AABB. */
+function framingBox(root: AbstractMesh, bounds?: FramingBounds | null): FramingBounds {
+  return bounds ?? visualHierarchyBoundingVectors(root);
+}
+
+/** World-space center of drawn parts (not only the actor origin), or of `bounds` (`authoredActorFramingBounds`). */
+export function actorFramingTarget(root: AbstractMesh, bounds?: FramingBounds | null): Vector3 {
+  const { min, max } = framingBox(root, bounds);
   return min.add(max).scale(0.5);
 }
 
@@ -29,9 +61,9 @@ export function actorFramingTarget(root: AbstractMesh): Vector3 {
  */
 export function actorFramingRadius(
   root: AbstractMesh,
-  options?: { minZ?: number; defaultRadius?: number },
+  options?: { minZ?: number; defaultRadius?: number; bounds?: FramingBounds | null },
 ): number {
-  const { min, max } = visualHierarchyBoundingVectors(root);
+  const { min, max } = framingBox(root, options?.bounds);
   const diagonal = Vector3.Distance(min, max);
   const minZ = options?.minZ ?? EDITOR_CAMERA_NEAR_CLIP;
   const defaultRadius = options?.defaultRadius ?? ACTOR_FRAMING_MIN_RADIUS;
