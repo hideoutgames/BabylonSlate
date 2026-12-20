@@ -35,7 +35,7 @@ describe("BreakpointSettingsDialog", () => {
     await choose("Condition", "Last Index");
     await choose("Comparison", "≤");
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "0" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Stop Only On Hit" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Stop Only on Hit" }));
     fireEvent.change(screen.getByLabelText("Hit Count"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).toHaveBeenCalledWith(
@@ -83,7 +83,7 @@ describe("BreakpointSettingsDialog", () => {
   it("offers only a hit count where nodes have no pins", () => {
     const { onSave } = renderDialog({ pins: null, nodeTitle: "Wait" });
     expect(screen.queryByLabelText("Condition")).toBeNull();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Stop Only On Hit" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Stop Only on Hit" }));
     fireEvent.change(screen.getByLabelText("Hit Count"), { target: { value: "4" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).toHaveBeenCalledWith({ hitCount: 4 }, undefined);

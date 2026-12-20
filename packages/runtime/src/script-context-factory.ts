@@ -906,7 +906,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const parent = asActor(target);
           if (!child || child.destroyed || !parent || parent.destroyed ||
             typeof boneName !== "string" || !boneName.trim()) return;
-          if (refuseParentCycle(services, child, parent, "Attach To Bone")) return;
+          if (refuseParentCycle(services, child, parent, "Attach to Bone")) return;
           // Without a renderer attachment the child would sit at the parent's
           // origin, so a refused attachment keeps its parent link and pose.
           if (!services.attachToBone?.(child, parent, boneName)) return;
@@ -965,7 +965,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         getComponent(actor, classId) {
           const target = String(classId ?? "");
           if (!target) return null;
-          // A subclass matches, as in Get First Component Of Type.
+          // A subclass matches, as in Get First Component of Type.
           return asActor(actor)?.components.find((c) => !c.destroyed &&
             (c.classId === target || (services.classRegistry?.isA(c.classId, target) ?? false))) ?? null;
         },
@@ -1450,7 +1450,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         moveTo(actor, destination, track) {
           const target = asActor(actor);
-          // An empty Target moves nothing; a tracked Move To still finishes, Failed.
+          // An empty Target moves nothing; a tracked Move to still finishes, Failed.
           if (!target && !track) return 0;
           return services.moveTo?.(target, destination, track) ?? 0;
         },

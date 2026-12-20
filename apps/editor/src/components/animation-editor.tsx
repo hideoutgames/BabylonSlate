@@ -317,9 +317,9 @@ function rootMotionStatus(motion: AnimationRootMotion | undefined): string | und
 /** What an Animation's Additive row offers: not additive, or a change relative to one of its base poses. */
 const ADDITIVE_OPTIONS: Array<{ value: AnimationAdditive["base"] | "none"; label: string }> = [
   { value: "none", label: "None" },
-  { value: "restPose", label: "Relative To Rest Pose" },
-  { value: "firstFrame", label: "Relative To First Frame" },
-  { value: "animation", label: "Relative To Animation" },
+  { value: "restPose", label: "Relative to Rest Pose" },
+  { value: "firstFrame", label: "Relative to First Frame" },
+  { value: "animation", label: "Relative to Animation" },
 ];
 
 /**

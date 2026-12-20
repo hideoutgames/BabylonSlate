@@ -74,7 +74,7 @@ Select the frame, then tap **Add Event** under **Events** in the **Inspector**. 
 
 - A Sprite Animation plays through a 2D [Animation Graph](animation-graph.md): a [Sprite Animation Player](../scripting/animation/sprite-animation-player.md) or [Sprite Blend Space Player](../scripting/animation/sprite-blend-space-player.md) in the graph plays it, and [Play Slot Animation](../scripting/class/play-slot-animation.md) plays one once on a slot of the graph. A Behaviour Tree's [Play Animation](../scripting/behaviour-tree/play-animation.md) task with **Clip Kind** set to Sprite plays one in place of the graph's output.
 - The actor also needs a [Sprite component](../components/sprite.md). It shows the component's Sprite until the graph plays its first frame.
-- While the clip plays, a **Sprite Collision** [Collider](../components/collider.md) follows each frame's shapes. The frame's Light Only shapes cast its 2D shadows, and its Physics And Light shapes too while that Collider makes them collide. Flip Frame mirrors them.
+- While the clip plays, a **Sprite Collision** [Collider](../components/collider.md) follows each frame's shapes. The frame's Light Only shapes cast its 2D shadows, and its Physics and Light shapes too while that Collider makes them collide. Flip Frame mirrors them.
 
 ## Related
 

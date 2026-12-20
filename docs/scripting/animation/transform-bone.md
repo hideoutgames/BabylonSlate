@@ -31,7 +31,7 @@ Changes one bone's translation, rotation and scale: each replaced or added to, i
   | --- | --- |
   | **Ignore** | Leaves that part of the bone as the pose has it. This is the default. |
   | **Replace Existing** | Sets it to the pin's value. |
-  | **Add To Existing** | Adds the pin's value to the pose's: translation and rotation are added, scale multiplies. |
+  | **Add to Existing** | Adds the pin's value to the pose's: translation and rotation are added, scale multiplies. |
 
 - Each changed part has a **Space**:
 
@@ -39,9 +39,9 @@ Changes one bone's translation, rotation and scale: each replaced or added to, i
   | --- | --- |
   | **Actor Space** | The actor's, relative to its origin. This is the default. |
   | **Parent Space** | The bone's parent's, as the bone's own values are stored. |
-  | **Bone Space** | The bone's own. Translation moves along the bone's axes; Replace Existing works like Add To Existing. |
+  | **Bone Space** | The bone's own. Translation moves along the bone's axes; Replace Existing works like Add to Existing. |
 
 - The change applies after the pose's Animations blend: scale first, then rotation, then translation.
 - Bone and Parent Space use the rig's own axes, which can differ from the actor's. Try a value in the **Preview**.
-- Under a [Layered Blend Per Bone](layered-blend-per-bone.md) Blend Pose, the change follows that input's weight on the bone.
+- Under a [Layered Blend per Bone](layered-blend-per-bone.md) Blend Pose, the change follows that input's weight on the bone.
 - When the change stops, the bone returns to its pose; a part no Animation keys returns to the Skeleton's rest pose.

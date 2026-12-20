@@ -141,7 +141,7 @@ describe("ScriptHost Object receivers", () => {
       warning('Set Light Intensity has no effect on "Crate": it has no Light component.'),
       warning('Set Light Color has no effect on "Crate": it has no Light component.'),
       warning('Set Light Enabled has no effect on "Crate": it has no Light component.'),
-      warning('Set Field Of View has no effect on "Crate": it has no Camera component.'),
+      warning('Set Field of View has no effect on "Crate": it has no Camera component.'),
       warning('Set Orthographic Size has no effect on "Lamp": it has no Camera component.'),
       warning('Set Anim Graph Variable has no effect on "Crate": it is not an Animation Graph component.'),
       warning('Get Anim Graph Variable reads nothing from "Crate": it is not an Animation Graph component.'),

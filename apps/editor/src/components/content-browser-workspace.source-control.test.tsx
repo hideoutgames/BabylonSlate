@@ -161,7 +161,7 @@ describe("Content Browser Source Control", () => {
     fixture.locks = await lockService("manual");
     renderBrowser();
     // Someone else's lock: an outlined badge named for the holder.
-    expect(within(tile(ROCK)).getByRole("img", { name: "Locked By Bob" }).dataset.lockState).toBe("theirs");
+    expect(within(tile(ROCK)).getByRole("img", { name: "Locked by Bob" }).dataset.lockState).toBe("theirs");
 
     let panel = openSourceControlMenu(FOREST);
     // Manual mode: locks only.
@@ -170,15 +170,15 @@ describe("Content Browser Source Control", () => {
       fireEvent.click(within(panel).getByRole("menuitem", { name: "Lock" }));
     });
     expect(fixture.locks.lockStateForPath(FOREST)).toBe("mine");
-    await waitFor(() => expect(within(tile(FOREST)).getByRole("img", { name: "Locked By You" }).dataset.lockState).toBe("mine"));
+    await waitFor(() => expect(within(tile(FOREST)).getByRole("img", { name: "Locked by You" }).dataset.lockState).toBe("mine"));
 
     panel = openSourceControlMenu(FOREST);
-    expect(entries(panel)).toEqual(["[Locked By You]", "Release Lock"]);
+    expect(entries(panel)).toEqual(["[Locked by You]", "Release Lock"]);
     await act(async () => {
       fireEvent.click(within(panel).getByRole("menuitem", { name: "Release Lock" }));
     });
     expect(fixture.locks.lockStateForPath(FOREST)).toBeNull();
-    await waitFor(() => expect(within(tile(FOREST)).queryByRole("img", { name: /^Locked By/ })).toBeNull());
+    await waitFor(() => expect(within(tile(FOREST)).queryByRole("img", { name: /^Locked by/ })).toBeNull());
   });
 
   it("names someone else's lock and force unlocks it only after the confirmation", async () => {
@@ -186,7 +186,7 @@ describe("Content Browser Source Control", () => {
     fixture.locks = await lockService("manual");
     renderBrowser();
     const panel = openSourceControlMenu(ROCK);
-    expect(entries(panel)).toEqual(["[Locked By Bob]", "Force Unlock…"]);
+    expect(entries(panel)).toEqual(["[Locked by Bob]", "Force Unlock…"]);
     fireEvent.click(within(panel).getByRole("menuitem", { name: "Force Unlock…" }));
     const confirm = await screen.findByTestId("locks-force-unlock-confirm");
     expect(confirm.textContent).toContain(`${ROCK} is locked by Bob`);
@@ -213,10 +213,10 @@ describe("Content Browser Source Control", () => {
     const tree = screen.getByTestId("content-browser-folder-tree");
     expect(within(tree).getByRole("treeitem", { name: "Cave Added" })).toBeTruthy();
     expect(within(tree).getByRole("treeitem", { name: "Forest Modified" })).toBeTruthy();
-    expect(within(tree).getByRole("treeitem", { name: "Rock Locked By Bob" })).toBeTruthy();
+    expect(within(tree).getByRole("treeitem", { name: "Rock Locked by Bob" })).toBeTruthy();
 
     // An unchanged asset has nothing to show or revert.
-    expect(entries(openSourceControlMenu(ROCK))).toEqual(["[Locked By Bob]", "Force Unlock…", "Show Changes (disabled)", "Show History", "Revert… (disabled)"]);
+    expect(entries(openSourceControlMenu(ROCK))).toEqual(["[Locked by Bob]", "Force Unlock…", "Show Changes (disabled)", "Show History", "Revert… (disabled)"]);
     fireEvent.keyDown(screen.getByTestId("context-menu-sub-source-control"), { key: "Escape" });
 
     const panel = openSourceControlMenu(FOREST);

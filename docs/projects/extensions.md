@@ -39,7 +39,7 @@ A project's own extensions, its [Editor Utility Objects](../scripting/editor-scr
 - Trust belongs to this computer and to the project's folder. A copy of the project in another folder, or a different project in the same folder, asks again. Projects you create from scratch in Haptic are trusted. Projects made from a template, cloned or opened from a folder are not.
 - Pulling changes into a trusted project keeps it trusted, including any new extension code, Execute Script or Open URL nodes the changes bring. Review what you pull from people you do not know.
 - Engine extensions always run: they come with Haptic or you added them to this computer yourself.
-- Taking trust back does not remove an extension that was already copied into **Engine Settings > Engine Extensions**, for example with **Export To Engine Extensions**. Remove it there.
+- Taking trust back does not remove an extension that was already copied into **Engine Settings > Engine Extensions**, for example with **Export to Engine Extensions**. Remove it there.
 
 Trust a project only if you trust where it came from.
 
@@ -50,7 +50,7 @@ Extensions, Editor Utility Objects, Code assets and Execute Script are not sandb
 - **Desktop app**: they can read your saved Git host sign-ins and your account session, reach the internet, and read and change your other projects in the Projects Folder and the extensions in **Engine Extensions**.
 - **Web editor**: they can read and change every project the editor stores in this browser.
 
-Engine extensions are copied into every new project, and a project you create in Haptic starts trusted, so an engine extension's code runs in each new project. Whether it starts enabled there is set by the extension itself: its **Enabled By Default** setting, which it carries in its archive and which you can change in **Engine Settings > Engine Extensions**.
+Engine extensions are copied into every new project, and a project you create in Haptic starts trusted, so an engine extension's code runs in each new project. Whether it starts enabled there is set by the extension itself: its **Enabled by Default** setting, which it carries in its archive and which you can change in **Engine Settings > Engine Extensions**.
 
 ## GLSL to Material
 
@@ -120,10 +120,10 @@ Each node waits for Discord's answer, then sets its first output (**Connected**,
 | Extension ID | Permanent ID. Read-only. |
 | Display Name, Version, Author, Category, Description, Icon | How the extension is listed. |
 | Experimental, Beta | Maturity badges. |
-| Enabled By Default | Whether new projects turn it on. |
+| Enabled by Default | Whether new projects turn it on. |
 | Editor Only | On by default. Turn it off to add a game library and content to Play and packaged games. See [Gameplay extensions](#gameplay-extensions). |
 | Library Name | Shown when Editor Only is off. The name games use to reach the game library. |
-| Appear In Content Browser | Shown when Editor Only is off, and off by default. Shows the extension's content folder in the Content Browser. |
+| Appear in Content Browser | Shown when Editor Only is off, and off by default. Shows the extension's content folder in the Content Browser. |
 | Extension Dependencies | Other extensions it needs. |
 | Contributions | What the extension adds to the editor, as JSON. See [Project Settings](#project-settings), [Menus](#menus), [Asset types](#asset-types), [Graph nodes](#graph-nodes), [Enums](#enums), [Classes](#classes) and [Graph types](#graph-types). |
 | Code Files | Chooses the file the code editor shows. **New Code File** and **Add Code File** add files; **Remove Code File** removes an added file. |
@@ -344,7 +344,7 @@ An extension can add its own asset types. Declare them under `assetTypes` in **C
 - Assets are ordinary `.hasset` files, named after the asset. They stay in the project when the extension is disabled or removed, but cannot be edited until an enabled extension declares their type again.
 - `editorOnly` is on unless you turn it off. Editor Only assets never reach games.
 - With `graph`, the type's assets are graphs of one of the extension's [graph types](#graph-types). Such a type always reaches games, so it cannot be Editor Only. Its `sections` may be left out, and none of its fields may have the id `graph`.
-- Saving an asset records the assets its `asset` fields name, so **Show References** lists them and deleting one lists the asset under **Referenced By**. An extension's own gameplay assets always ship with the game. Other assets an `asset` field names do not ship because of it: add their folder to **Project Settings > Export > Always Package Folders** if the game needs them.
+- Saving an asset records the assets its `asset` fields name, so **Show References** lists them and deleting one lists the asset under **Referenced by**. An extension's own gameplay assets always ship with the game. Other assets an `asset` field names do not ship because of it: add their folder to **Project Settings > Export > Always Package Folders** if the game needs them.
 
 ### Assets in games
 
@@ -498,7 +498,7 @@ A [gameplay extension](#gameplay-extensions) can declare enums. Declare them und
 }
 ```
 
-- While the extension is enabled and **Editor Only** is off, the enum is offered wherever project enums are: a variable's or pin's **Enum Type**, **Switch On Mood**, **Equal Mood**, **Make Mood**, **Mood to String** and the other enum nodes in **Add Node**.
+- While the extension is enabled and **Editor Only** is off, the enum is offered wherever project enums are: a variable's or pin's **Enum Type**, **Switch on Mood**, **Equal Mood**, **Make Mood**, **Mood to String** and the other enum nodes in **Add Node**.
 - `id` starts with a letter and uses letters, digits, `_` or `-`. An enum needs at least one member, and member names are unique.
 - Values are the members' names, in game code too.
 - An enum is not an asset you can open or change in the editor: edit the manifest instead.
@@ -566,7 +566,7 @@ While the extension is enabled and **Editor Only** is off, each Class is a Class
 - **New Asset > Class** lists it under **Object** as a **Parent Class**. Your Class then has its properties, events and functions as inherited members, all on Self.
 - **Create Object** offers it on **Class**. A required property is an input on the node that must be connected or set: left empty, it is an error in **Compiler Results**. Other properties keep their `default`.
 - Variables and function pins can hold its objects: pick it as the Class of an **Object** variable.
-- **Add Node** offers, for each property, **Get** and **Set** rows; for each event, **Bind Event To**, **Unbind Event From**, **Unbind All Events From** and **Assign**, but never a Call, since only the game code fires it; and for each function, a row named after the function with a **Target**, which is Self in your own subclass. From another Class, drag from an object of the Class, or turn off **Context Sensitive**, to see them.
+- **Add Node** offers, for each property, **Get** and **Set** rows; for each event, **Bind Event to**, **Unbind Event From**, **Unbind All Events From** and **Assign**, but never a Call, since only the game code fires it; and for each function, a row named after the function with a **Target**, which is Self in your own subclass. From another Class, drag from an object of the Class, or turn off **Context Sensitive**, to see them.
 - A pure function's Call has no execution pins; a `latent` one waits for the promise its code returns.
 
 The Class and its enums are not in the Content Browser, and you cannot open or change them: opening one says ***Name* is declared by an extension and has no graph to edit.**, and a change to one is refused with **Extension classes and enums are read-only.** Edit the manifest instead; enabled extensions reload when you save it, and graphs that use the Class follow.
@@ -638,7 +638,7 @@ chance = extensions.weather.rainChance(humidity);
 - Two enabled gameplay extensions cannot share a Library Name. Play and export stop and name them.
 - A library that fails to load is reported in the session report, and the game runs without it.
 - The game entry runs in the game, not the editor, so it has no `api`.
-- **Appear In Content Browser** shows the extension's content folder in the Content Browser tree, whatever **Show Plugin Content** says. Turn it on to browse, create and import assets there.
+- **Appear in Content Browser** shows the extension's content folder in the Content Browser tree, whatever **Show Plugin Content** says. Turn it on to browse, create and import assets there.
 
 ### Platform directives
 
@@ -850,7 +850,7 @@ Errors stop the graph from compiling. Haptic compiles every graph when you play,
 
 ## Share extensions
 
-- **Export** offers **Export To File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and **Export To Engine Extensions**. Both include every code file and the content folder.
+- **Export** offers **Export to File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and **Export to Engine Extensions**. Both include every code file and the content folder.
 - **Import Extension** adds a `.hextension` file. Imported extensions stay disabled until you enable them, and run only in a [trusted project](#trust-project-extensions). Replacing an installed extension asks first.
 - Packages are limited to 64 MiB compressed, 256 MiB expanded and 4,096 files, and each code file to 1 MiB.
 

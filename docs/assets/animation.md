@@ -40,8 +40,8 @@ The bar under the Preview shows the frame and the time in ms, out of the Duratio
 | Skeleton | The [Skeleton](skeleton.md) the clip plays on. |
 | Duration | How long one pass of the clip takes, in milliseconds. It starts at the clip's length in the file. A shorter Duration plays the clip faster everywhere it is used, a longer one slower; an [Animation Graph](animation-graph.md) state's **Speed** scales it further. **Reset** restores the clip's length. Shown when the clip's length is known. |
 | Additive | Whether the clip is [additive](#additive-animations), and what its change is relative to. **None** by default. |
-| Base Animation | With **Relative To Animation**: the Animation, on the same Skeleton, whose pose the change is from. |
-| Base Time | With **Relative To Animation**: the time into the Base Animation's Duration of that pose, in milliseconds. |
+| Base Animation | With **Relative to Animation**: the Animation, on the same Skeleton, whose pose the change is from. |
+| Base Time | With **Relative to Animation**: the time into the Base Animation's Duration of that pose, in milliseconds. |
 | Root Motion | Whether the clip moves its actor by [root motion](#root-motion). Off by default. |
 | Root Bone | With **Root Motion**: the bone whose travel moves the actor. Below it, the Inspector shows how far one pass moves and turns it. |
 
@@ -67,9 +67,9 @@ An additive Animation holds a change, such as a lean, a breath or a flinch, that
 
 | Additive | The change is from |
 | --- | --- |
-| Relative To Rest Pose | The Skeleton's rest pose. |
-| Relative To First Frame | The clip's own first frame, so it adds nothing at its start. |
-| Relative To Animation | The pose of **Base Animation** at **Base Time**. The Base Animation loads with this one. |
+| Relative to Rest Pose | The Skeleton's rest pose. |
+| Relative to First Frame | The clip's own first frame, so it adds nothing at its start. |
+| Relative to Animation | The pose of **Base Animation** at **Base Time**. The Base Animation loads with this one. |
 
 - An additive Animation plays only under an Apply Additive's **Additive** input, and only additive Animations play there; the Animation Graph reports either mistake.
 - Positions and rotations add the change; scales multiply by it.
@@ -82,7 +82,7 @@ Some clips move the character across the ground themselves, such as a lunge, a d
 Turning **Root Motion** on picks the first bone of the Skeleton that travels in the clip, such as the hips; pick another under **Root Bone**. The travel is read from the clip's file when you change either, so change one again after reimporting it.
 
 - The bone's rise and fall stays in the clip: only travel across the ground and the turn move the actor.
-- Each clip's travel counts by its weight, so a blend of a moving and an in-place clip moves the actor part of the way. Clips under a [Layered Blend Per Bone](../scripting/animation/layered-blend-per-bone.md) branch, or added with [Apply Additive](../scripting/animation/apply-additive.md), move nothing. [Blend Space](blend-space.md) samples and [Play Slot Animation](../scripting/class/play-slot-animation.md) move it too.
+- Each clip's travel counts by its weight, so a blend of a moving and an in-place clip moves the actor part of the way. Clips under a [Layered Blend per Bone](../scripting/animation/layered-blend-per-bone.md) branch, or added with [Apply Additive](../scripting/animation/apply-additive.md), move nothing. [Blend Space](blend-space.md) samples and [Play Slot Animation](../scripting/class/play-slot-animation.md) move it too.
 - An actor with a [Movement](../components/movement.md) component moves through it, so it still collides and falls; any other actor moves at once.
 - The travel scales with the clip's [Model](../graphics/models.md)'s **Scale** and the actor's own scale.
 - The **Preview** plays the clip as it is in the file. An Animation Graph's Preview holds the bone in place and does not move the Model.

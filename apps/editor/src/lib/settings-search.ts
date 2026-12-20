@@ -31,7 +31,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ...category("general", [
     ["storage", "Storage", [["Clean Unused Project Storage", "clean-unused-project-storage"]]],
     ["scripting", "Scripting", [
-      ["Compile On Save", "settings-compile-on-save"],
+      ["Compile on Save", "settings-compile-on-save"],
       ["Infinite Loop Detection", "settings-infinite-loop-detection"],
       ["Loop Count", "settings-loop-count"],
       ["Garbage Collection Interval", "settings-garbage-collection-interval"],
@@ -46,7 +46,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Account Sign In", "settings-source-control-account"],
     ]],
     ["locking", "Locking", [
-      ["Lock On Edit Ask Always Never", "settings-source-control-lock-on-edit"],
+      ["Lock on Edit Ask Always Never", "settings-source-control-lock-on-edit"],
     ]],
   ]),
   ...category("export", [
@@ -72,7 +72,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Game Instance", "settings-game-instance"],
     ]],
     ["twoD", "2D", [
-      ["Pixels Per Unit", "pixels-per-unit"],
+      ["Pixels per Unit", "pixels-per-unit"],
       ["Pixel Perfect", "settings-pixel-perfect"],
       ["Nearest Texture Filtering", "settings-nearest-textures"],
     ]],
@@ -92,14 +92,14 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Default Profile", "settings-save-profile"],
     ]],
     ["previewSaves", "Preview Saves", [
-      ["Wipe Preview Saves On Play", "settings-save-wipe-on-play"],
+      ["Wipe Preview Saves on Play", "settings-save-wipe-on-play"],
       ["Preview Saves Import Export Reset"],
     ]],
   ]),
   ...category("physics", [
     ["simulation", "Simulation", [
       ["Physics Rate", "settings-physics-rate"],
-      ["Max Physics Steps Per Frame", "settings-max-physics-steps"],
+      ["Max Physics Steps per Frame", "settings-max-physics-steps"],
     ]],
     ["collisionLayers", "Collision Layers", [["Collision Layers"]]],
     ["collisionPresets", "Collision Presets", [["Collision Presets", "settings-collision-presets"]]],
@@ -110,7 +110,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Navigation Input", "property-settings-focus-navigationInputGuid"],
       ["Activate Input", "property-settings-focus-activateInputGuid"],
     ]],
-    ["repeat", "Repeat And Wrap", [
+    ["repeat", "Repeat and Wrap", [
       ["Repeat Delay", "property-settings-focus-repeat-delay"],
       ["Repeat Interval", "property-settings-focus-repeat-interval"],
       ["Wrap Navigation", "property-settings-focus-wrap"],
@@ -180,7 +180,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Water Blend Distance River Lake Ocean Merge", "setting-water-blend-distance"],
     ]],
     ["playPreview", "Play Preview", [
-      ["Play Frame Cap Display Refresh Rate Frames Per Second", "setting-play-frame-cap"],
+      ["Play Frame Cap Display Refresh Rate Frames per Second", "setting-play-frame-cap"],
       ["Follow System Aspect Ratio", "setting-play-follow-system"],
       ["Play Aspect Width", "setting-play-aspect-width"],
       ["Play Aspect Height", "setting-play-aspect-height"],
@@ -233,7 +233,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ]],
   ]),
   ...category("about", [
-    ["build", "Build", [["Version And Build"]]],
+    ["build", "Build", [["Version and Build"]]],
     ["updates", "Updates", [["Automatic Updates", "setting-automatic-updates"]]],
   ]),
   ...category("packaging", [
@@ -269,8 +269,8 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
   ...category("debugger", [
     ["simulation", "Simulation", [["Keep Simulation Changes", "setting-keep-simulation-changes"]]],
     ["session", "Session", [
-      ["Pause On Errors", "setting-pause-simulation-on-errors"],
-      ["Pause On Play", "setting-pause-on-play"],
+      ["Pause on Errors", "setting-pause-simulation-on-errors"],
+      ["Pause on Play", "setting-pause-on-play"],
     ]],
     ["profiler", "Profiler", [
       ["Recording Duration (Seconds)", "setting-profile-duration"],
@@ -301,14 +301,14 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Camera Preview Frame Rate", "setting-camera-preview-frame-rate"],
     ]],
     ["editorWorld", "Editor World", [
-      ["Drop Editor World During Simulation And Play", "setting-drop-editor-world"],
+      ["Drop Editor World During Simulation and Play", "setting-drop-editor-world"],
     ]],
-    ["cameraPlacement", "Camera And Placement", [
+    ["cameraPlacement", "Camera and Placement", [
       ["Camera Speed", "setting-fly-speed"],
       ["Joystick", "setting-viewport-joystick"],
-      ["Disable Joystick In 2D Views", "setting-disable-joystick-2d"],
+      ["Disable Joystick in 2D Views", "setting-disable-joystick-2d"],
       ["Drop Distance", "setting-drop-distance"],
-      ["Place On Surfaces", "setting-place-on-surfaces"],
+      ["Place on Surfaces", "setting-place-on-surfaces"],
       ["Placement Trace Distance", "setting-placement-distance"],
       ["Stack New 2D Actors", "setting-stack-new-actors-2d"],
     ]],
@@ -327,7 +327,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Texture LOD Bias", "quality-textures-lod"],
       ["Texture Anisotropy", "quality-textures-anisotropy"],
       ["Texture Budget MiB", "quality-textures-budget"],
-      ["Auto LOD Level Of Detail", "quality-geometry-lod"],
+      ["Auto LOD Level of Detail", "quality-geometry-lod"],
       ["LOD Distance Scale", "quality-geometry-distance"],
       ["Mirror Reflections", "quality-geometry-mirrors"],
       ["Water Shading Detail", "quality-water-shading"],
@@ -380,7 +380,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Text Size", "setting-text-size"],
       ["Reduce Motion", "setting-reduce-motion"],
     ]],
-    ["touchInput", "Touch And Input", [
+    ["touchInput", "Touch and Input", [
       ["Touch Target Size", "setting-touch-target-size"],
       ["Hold Time", "setting-hold-time"],
       ["Double-Tap Time", "setting-double-tap-time"],
@@ -389,7 +389,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Auto-Correct", "setting-auto-correct"],
     ]],
     ["graphPins", "Graph Pins", [
-      ["Tap To Connect Pins", "setting-tap-to-connect"],
+      ["Tap to Connect Pins", "setting-tap-to-connect"],
       ["Large Pins", "setting-large-pins"],
       ["Pin Type Letters", "setting-pin-type-letters"],
     ]],
@@ -400,13 +400,13 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ["graphConnections", "Graph Connections", [
       ["Node Connection Assistant", "setting-graph-assistant"],
       ["Connection Distance (Pixels)", "setting-graph-distance"],
-      ["Shake Nodes To Disconnect", "setting-graph-shake"],
+      ["Shake Nodes to Disconnect", "setting-graph-shake"],
     ]],
   ]),
   ...category("assets", [
     ["import", "Import", [
       ["Model Import Default Scale", "setting-model-import-scale"],
-      ["Generate MSDF Atlas For Fonts", "setting-font-import-msdf"],
+      ["Generate MSDF Atlas for Fonts", "setting-font-import-msdf"],
       ["HDR Import Face Size", "setting-hdr-import-face-size"],
     ]],
     ["editorTextures", "Editor Textures", [
@@ -427,7 +427,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
   ...category("extensions", [
     ["library", "Library", [["Engine Extensions"]]],
   ]),
-  { categoryId: "focus", label: "Keep Panels In Focus Mode" },
+  { categoryId: "focus", label: "Keep Panels in Focus Mode" },
   ...category("keybinds", EDITOR_COMMAND_CATEGORIES.map((group) => [
     keybindSectionId(group),
     group,

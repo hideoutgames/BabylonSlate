@@ -253,7 +253,7 @@ export async function buildFeatureTestTwoD(ctx: FeatureTestContext): Promise<voi
 }
 
 /**
- * A robot Sprite with Shading Mode 3D in the main scene's Lights And Shadows zone, between the colour lights: the 3D
+ * A robot Sprite with Shading Mode 3D in the main scene's Lights and Shadows zone, between the colour lights: the 3D
  * lights and the sun light it and it casts a shadow, as a lit Material surface does. It is authored with a pale blue
  * Tint and Flip X, so the lit path draws a tinted, mirrored sprite.
  */
@@ -441,7 +441,7 @@ async function buildRobotGraph(ctx: FeatureTestContext, sprites: SpriteGuids): P
     ], [gWire("player", "pose", "slot", "source")]),
   };
   // Walk plays the gait Sprite Blend Space at Speed 1 and mirrors through Flip Frame (Flip X off, so the robot still
-  // faces right); Jump and Fall pick their frame with Select Frame By Bool and By Int, whose first input plays.
+  // faces right); Jump and Fall pick their frame with Select Frame by Bool and By Int, whose first input plays.
   const walk: AnimState = {
     id: "walk", name: "Walk", position: at(1),
     stateGraph: poseGraph("2d", "flip", [
@@ -1064,7 +1064,7 @@ async function saveCameraProbe(ctx: FeatureTestContext) {
       gNode("tiles", "component.getFirstOfType", 960, 600, { "default:classId": "TilemapComponent" }),
       gNode("cell-centre", "tilemap.tileToWorld", 1200, 600, { "default:x": 2, "default:y": 1 }),
       gNode("cell-back", "tilemap.worldToTile", 1440, 600),
-      gNode("check-cell", "debug.assertEqual", 1200, 0, { "default:expected": 2, "default:message": "World To Tile did not map Tile To World's centre back to its cell" }),
+      gNode("check-cell", "debug.assertEqual", 1200, 0, { "default:expected": 2, "default:message": "World to Tile did not map Tile to World's centre back to its cell" }),
       gNode("read-tile", "tilemap.getTile", 1440, 800, { "default:layer": "Ground", "default:x": 2, "default:y": 1 }),
       gNode("write-tile", "tilemap.setTile", 1440, 0, { "default:layer": "Ground", "default:x": 2, "default:y": 1 }),
       gNode("check-tile", "debug.assertEqual", 1680, 0, { "default:message": "Set Tile of the tile Get Tile read did not succeed exactly when the cell held one" }),
@@ -1138,11 +1138,11 @@ async function saveOrbitLight(ctx: FeatureTestContext): Promise<{ classId: strin
   return { classId, components };
 }
 
-/** The robot pose no Sprite asset shows (only Sprite Animation frames do), which Convert To Sprite shows whole. */
+/** The robot pose no Sprite asset shows (only Sprite Animation frames do), which Convert to Sprite shows whole. */
 const TEXTURE_SPRITE_FRAME: RobotFrame = "walk3";
 
 /**
- * A robot placed with the Idle Sprite whose Begin Play shows the Walk 3 robot Texture instead: Convert To Sprite turns
+ * A robot placed with the Idle Sprite whose Begin Play shows the Walk 3 robot Texture instead: Convert to Sprite turns
  * the Texture into a Sprite value and Set Sprite sets it on its own Sprite component (no Sprite asset is made), then
  * Get Sprite reads it back. The Texture literal loads with the Class, so the switch applies at once.
  */
@@ -1167,14 +1167,14 @@ async function saveTextureSprite(ctx: FeatureTestContext, sprites: SpriteGuids):
       spriteNode("get-sprite", "get", 440, 340),
       gNode("convert-expected", "render.convertToSprite", 440, 480, { "default:texture": texture }),
       gNode("check-sprite", "debug.assertEqual", 880, 0, {
-        "default:message": "Get Sprite did not read back the Texture Convert To Sprite gave Set Sprite",
+        "default:message": "Get Sprite did not read back the Texture Convert to Sprite gave Set Sprite",
       }),
       // Its Sprite also takes a warm Tint and faces left (Flip X), which Get Sprite Flip reads back.
       gNode("set-tint", "sprite.setTint", 1320, 0, { "default:tint": { x: 1, y: 0.85, z: 0.6, w: 1 } }),
       gNode("set-flip", "sprite.setFlip", 1760, 0, { "default:flipX": true }),
       gNode("get-flip", "sprite.getFlip", 1760, 340),
       gNode("check-flip", "debug.assert", 2200, 0, { "default:message": "Get Sprite Flip did not read back the Flip X Set Sprite Flip gave" }),
-      printString("report", 2640, 0, `FT_2D Texture Sprite shows the robot ${TEXTURE_SPRITE_FRAME} Texture through Convert To Sprite`),
+      printString("report", 2640, 0, `FT_2D Texture Sprite shows the robot ${TEXTURE_SPRITE_FRAME} Texture through Convert to Sprite`),
     ],
     edges: [
       gWire("begin", "execOut", "set-sprite", "execIn"),
@@ -1311,7 +1311,7 @@ function buildScene(
     rigidBody("ft-2d-anim-body-body", "dynamic", { mass: 1 }),
     collider("ft-2d-anim-body-collider", BODY_KINDS[0]!.shape),
   ]);
-  // Placed showing the Idle Sprite; its Begin Play shows a robot Texture through Convert To Sprite and Set Sprite.
+  // Placed showing the Idle Sprite; its Begin Play shows a robot Texture through Convert to Sprite and Set Sprite.
   ctx.addActor(actor("ft-2d-texture-sprite", "Texture Sprite Robot", tf([tileCenterX(1), tileBottomY(4) + robotHalfHeight, 0]),
     instanceComponents("ft-2d-texture-sprite", refs.textureSprite.components), {
       folderId: FOLDERS.animation.id, classId: refs.textureSprite.classId,

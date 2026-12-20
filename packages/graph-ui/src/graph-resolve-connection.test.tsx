@@ -7,7 +7,7 @@ import type { GraphConnectionRequest, GraphDocument, PaletteNode, PinConversion 
 
 afterEach(cleanup);
 
-/** Tap To Connect: tap an output, then an input. */
+/** Tap to Connect: tap an output, then an input. */
 function renderTapToConnect(ui: ReactElement) {
   return render(
     <GraphInteractionSettingsContext.Provider

@@ -2,7 +2,7 @@
 node: vector.mirrorByNormal
 ---
 
-# Mirror Vector3 By Normal
+# Mirror Vector3 by Normal
 
 Bounces a vector off a surface.
 

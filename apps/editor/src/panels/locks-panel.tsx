@@ -89,13 +89,13 @@ const LockRow = memo(function LockRow({
 
 function emptyLabel(sourceControl: SourceControlService): string {
   if (!sourceControl.active) return "Source Control Is Off.";
-  if (sourceControl.signIn) return "Sign In To Use File Locking.";
-  if (!sourceControl.enabled) return "Set Up Source Control In Project Settings.";
+  if (sourceControl.signIn) return "Sign In to Use File Locking.";
+  if (!sourceControl.enabled) return "Set Up Source Control in Project Settings.";
   const status = sourceControl.refreshState.status;
   if (status === "ready") return "No Locks.";
   if (status === "refreshing") return "Checking Locks…";
   if (status === "error") return "Lock Status Unavailable.";
-  return "Refresh To Check Locks.";
+  return "Refresh to Check Locks.";
 }
 
 export function LocksPanelContents({

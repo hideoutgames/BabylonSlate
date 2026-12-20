@@ -16,7 +16,7 @@ describe("Timeline Clips", () => {
     const clips = normalizeTimelineClips([
       createTimelineClip("a", "Intro"),
       { ...createTimelineClip("b", "Intro"), length: -3, frameRate: 31, playRate: -1, loopMode: "spin" },
-      createTimelineClip("a", "Copy Of A"),
+      createTimelineClip("a", "Copy of A"),
       { name: "No Id" },
     ]);
     expect(clips?.map((clip) => [clip.id, clip.name])).toEqual([["a", "Intro"], ["b", "Intro 2"]]);

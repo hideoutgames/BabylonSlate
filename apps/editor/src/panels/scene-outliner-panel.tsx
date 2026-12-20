@@ -1098,7 +1098,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
             ? search.trim()
               ? "No Matching Actors"
               : "No Actors Yet"
-            : "Open A Scene"
+            : "Open a Scene"
         }
         data-testid="outliner-tree"
       />
@@ -1160,7 +1160,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         open={placeOpen}
         onOpenChange={setPlaceOpen}
         anchor={placeAnchor}
-        title={placeContainer ? `Place In ${placeContainer.name}` : "Place Actors"}
+        title={placeContainer ? `Place in ${placeContainer.name}` : "Place Actors"}
         onSelect={addActor}
         projectItems={projectItems}
         overlay={overlay}
@@ -1201,7 +1201,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
                 variant="destructive"
                 onClick={() => removeFolder(deletingFolder.id, true)}
               >
-                Folder And Contents
+                Folder and Contents
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

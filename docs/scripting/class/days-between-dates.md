@@ -22,4 +22,4 @@ Returns how many calendar days lie from one date to another.
 ## Notes
 
 - From 1 January 2024 to 1 January 2025 is 366 days.
-- Only **Year**, **Month** and **Day** are read, as [Add Days To Date](add-days-to-date.md) reads them, and a date that was never set reads as 1 January 1970.
+- Only **Year**, **Month** and **Day** are read, as [Add Days to Date](add-days-to-date.md) reads them, and a date that was never set reads as 1 January 1970.

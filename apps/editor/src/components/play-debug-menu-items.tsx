@@ -152,7 +152,7 @@ export function PlayDebugMenuItems({
           disabled={sessionLocked || mode === "simulate"}
           onCheckedChange={(checked) => onPlayFromSceneChange(checked === true)}
         >
-          Start In Open Scene
+          Start in Open Scene
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
           data-testid="pause-on-play-toggle"

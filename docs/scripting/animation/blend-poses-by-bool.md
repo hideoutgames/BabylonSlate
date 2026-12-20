@@ -2,7 +2,7 @@
 node: anim.pose.blendByBool
 ---
 
-# Blend Poses By Bool
+# Blend Poses by Bool
 
 Blends to True Pose or False Pose as Active changes.
 

@@ -2,7 +2,7 @@
 node: vector.projectOnToPlane
 ---
 
-# Project Vector3 On To Plane
+# Project Vector3 On to Plane
 
 Flattens a vector onto a plane.
 

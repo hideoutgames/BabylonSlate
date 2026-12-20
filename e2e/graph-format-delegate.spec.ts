@@ -34,7 +34,7 @@ async function installGraph(page: Page, graph: SerializedGraph): Promise<void> {
 test("Format lays out the chain of an event bound through a delegate wire below the node that binds it", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   await openTestProject(page);
-  // Begin Play → Set Timer By Event (Event ← On Timer's Output Delegate). On Timer → Print → Print.
+  // Begin Play → Set Timer by Event (Event ← On Timer's Output Delegate). On Timer → Print → Print.
   await installGraph(page, {
     nodes: [
       { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
@@ -54,23 +54,23 @@ test("Format lays out the chain of an event bound through a delegate wire below 
   const editor = page.getByTestId("graph-editor");
   await expect(editor.locator('.react-flow__node[data-id="print2"]')).toBeVisible({ timeout: 15_000 });
   await expect(editor.locator('.react-flow__edge[data-id="bind"]')).toHaveCount(1);
-  await editor.getByRole("button", { name: "Size Graph To Fit" }).click();
+  await editor.getByRole("button", { name: "Size Graph to Fit" }).click();
   await shot(editor, "delegate-format-before", testInfo);
 
   // Nothing selected: Format lays out the whole graph.
   await editor.getByTestId("graph-format").click();
   // One change moves every node: wait for Begin Play's row to land.
   await expect.poll(async () => (await flowBox(editor, "timer")).y).toBe(0);
-  await editor.getByRole("button", { name: "Size Graph To Fit" }).click();
+  await editor.getByRole("button", { name: "Size Graph to Fit" }).click();
   await shot(editor, "delegate-format-after", testInfo);
 
   const box = Object.fromEntries(
     await Promise.all(["begin", "timer", "onTimer", "print1", "print2"].map(async (id) => [id, await flowBox(editor, id)] as const)),
   );
-  // Set Timer By Event continues Begin Play's row.
+  // Set Timer by Event continues Begin Play's row.
   expect(box.timer!.y).toBe(box.begin!.y);
   expect(box.timer!.x).toBeGreaterThan(box.begin!.x + box.begin!.width);
-  // On Timer ends a column gap before Set Timer By Event, below its row, so its delegate wire runs left to right.
+  // On Timer ends a column gap before Set Timer by Event, below its row, so its delegate wire runs left to right.
   expect(box.onTimer!.x + box.onTimer!.width + 120).toBe(box.timer!.x);
   expect(box.onTimer!.y).toBeGreaterThan(box.timer!.y + box.timer!.height);
   // Its chain runs on to the right along its row.

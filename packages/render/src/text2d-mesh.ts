@@ -324,7 +324,7 @@ function hasBuiltInEffects(item: Text2DLayoutItem): boolean {
 }
 
 /**
- * Size To Revealed: where each line of a revealing text moves so the text lies as if only the letters that have started
+ * Size to Revealed: where each line of a revealing text moves so the text lies as if only the letters that have started
  * appearing were typed (`text2DRevealedLineShift`, `text2DRevealedBlockShift`). A letter counts from the moment it
  * starts, so a fading letter never makes the text jitter. Whitespace draws nothing, so only visible letters and images
  * count: a line's revealed width ends at its last started visible one, and a line is present once one has started (the

@@ -2,7 +2,7 @@
 node: timers.clearTimer
 ---
 
-# Clear Timer By Handle
+# Clear Timer by Handle
 
 Stops the timer; it will not run its event again.
 
@@ -21,5 +21,5 @@ Stops the timer; it will not run its event again.
 
 ## Notes
 
-- **Handle** comes from [Set Timer By Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
+- **Handle** comes from [Set Timer by Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
 - Clearing a timer that already ended does nothing.

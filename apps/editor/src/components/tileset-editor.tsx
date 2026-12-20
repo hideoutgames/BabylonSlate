@@ -602,7 +602,7 @@ function currentTileSelection(
   return selected.length ? selected : [tileset.tiles[0]?.id ?? 1];
 }
 
-/** The toolbar preset a tile's shapes match: none, or one full Physics And Light box. */
+/** The toolbar preset a tile's shapes match: none, or one full Physics and Light box. */
 function collisionEnum(value: Collision2D | undefined): "none" | "full" | null {
   if (!value || value.length === 0) return "none";
   return fullCollision2DBlocks(value) === "physicsAndLight" ? "full" : null;

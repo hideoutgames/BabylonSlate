@@ -356,7 +356,7 @@ describe("asset diffs", () => {
       ["state:idle", "Idle", "script", "changed"],
       ["state:walk", "Walk", "script", "unchanged"],
       ["state:run", "Run", "script", "added"],
-      ["rule:t1", "Idle To Walk", "script", "unchanged"],
+      ["rule:t1", "Idle to Walk", "script", "unchanged"],
       ["object", "Animation Object", "script", "unchanged"],
     ]);
     expect(view.sections[0]!.nodes.map((entry) => [entry.title, entry.status])).toEqual([["Run", "added"]]);
@@ -365,7 +365,7 @@ describe("asset diffs", () => {
     expect(view.sections[1]!.nodes[0]!.pins).toEqual([{ id: "rate", name: "Rate", base: "1", compare: "1.5" }]);
     expect(view.memberGroups).toEqual([{ id: "variables", title: "Variables", members: [{ id: "v", name: "Speed", kind: "variable", status: "changed", summary: "Float · 1" }] }]);
     const transition = view.groups.find((group) => group.id === "transition:t1")!;
-    expect(transition.title).toBe("Idle To Walk");
+    expect(transition.title).toBe("Idle to Walk");
     expect(transition.rows.filter((row) => row.changed)).toEqual([{ id: "blendSeconds", label: "Blend Seconds", base: "0.2", compare: "0.3", changed: true }]);
   });
 

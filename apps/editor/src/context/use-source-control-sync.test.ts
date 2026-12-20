@@ -44,7 +44,7 @@ describe("locks on the checked-out branch", () => {
     await locks.onEdit("assets/Rock.texture.hasset");
     await storage.writeText("assets/Rock.texture.hasset", "R2");
     await service.commit({ rowIds: new Set(["assets/Rock.texture.hasset"]), message: "Rock", push: true });
-    // Lock On Edit (Always), the push's lock check, then Release Locks After Push.
+    // Lock on Edit (Always), the push's lock check, then Release Locks After Push.
     expect(refs).toEqual([["create", "refs/heads/feature"], ["verify", "refs/heads/feature"], ["unlock", "refs/heads/feature"]]);
   });
 });

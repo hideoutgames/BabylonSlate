@@ -2,7 +2,7 @@
 node: wildcard.to_int
 ---
 
-# Wildcard To Int
+# Wildcard to Int
 
 Converts an Any value to an Integer and reports whether it worked.
 
@@ -24,5 +24,5 @@ Converts an Any value to an Integer and reports whether it worked.
 
 ## Notes
 
-- Succeeds only when the value is an Integer. To convert a Float, use [**Float To Int**](float-to-int.md).
+- Succeeds only when the value is an Integer. To convert a Float, use [**Float to Int**](float-to-int.md).
 - When the value has a different type, **Success** is false and **Value** is **Fallback**.

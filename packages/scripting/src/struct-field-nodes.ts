@@ -1,5 +1,5 @@
 /**
- * Array nodes that work on one field of the Structure their Array holds (Sort Array By Field, Find Array Item By
+ * Array nodes that work on one field of the Structure their Array holds (Sort Array by Field, Find Array Item by
  * Field). The node keeps the picked field by id (`fieldId`, `structFieldKey`: an engine Structure's field by name),
  * and, while the Array wired in holds a Structure, that Structure (`structGuid`), a copy of its current `fields` and,
  * for an Enum field, its member names in order (`enumMembers`), which the editor derives from the wire on every
@@ -73,7 +73,7 @@ export function structFieldNodeEnumMembers(properties: Record<string, unknown>):
 }
 
 /**
- * Field types Sort Array By Field orders, as Sort Array orders items: numbers, text, Booleans (false first), Tags (by
+ * Field types Sort Array by Field orders, as Sort Array orders items: numbers, text, Booleans (false first), Tags (by
  * id) and Enums, which go by member order.
  */
 const SORTABLE_FIELD_KINDS: ReadonlySet<PinType["kind"]> = new Set(["int", "float", "string", "bool", "enumRef", "tag"]);
@@ -83,7 +83,7 @@ export function isSortableFieldType(type: PinType): boolean {
 }
 
 /**
- * Field types Find Array Item By Field compares, as Find Array Item and the Equal nodes do: every single value (vectors,
+ * Field types Find Array Item by Field compares, as Find Array Item and the Equal nodes do: every single value (vectors,
  * Rotators, Colors, Transforms and Structures by value, object, Class and asset references by identity). An Array or
  * a Map field is no single value to equal.
  */

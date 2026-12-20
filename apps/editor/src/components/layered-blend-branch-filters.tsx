@@ -7,7 +7,7 @@ import { IconActionButton } from "./icon-action-button";
 import { layeredBlendBranchLists, patchLayeredBlendBranches } from "../lib/layered-blend-branches";
 
 /**
- * A Layered Blend Per Bone's branch filters, per blend input: the bones its pose plays on, each with its Blend Depth.
+ * A Layered Blend per Bone's branch filters, per blend input: the bones its pose plays on, each with its Blend Depth.
  * Add Branch picks from the graph's Skeleton's bones.
  */
 export function LayeredBlendBranchFilters({

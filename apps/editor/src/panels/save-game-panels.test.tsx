@@ -261,7 +261,7 @@ describe("Save Game authoring", () => {
 
   it("sets up the project without replacing profile and slot preferences", () => {
     const view = render(editor());
-    fireEvent.click(screen.getByRole("button", { name: "Use As Project Default" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use as Project Default" }));
     expect(harness.settings).toHaveBeenCalledWith({ saveGame: { definitionGuid: "definition", defaultProfile: "player", defaultSlot: "checkpoint", wipeOnPlay: false } });
     harness.defaultGuid = "definition";
     view.rerender(editor());

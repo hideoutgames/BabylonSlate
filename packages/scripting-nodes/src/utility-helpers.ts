@@ -24,7 +24,7 @@ import { NEARLY_EQUAL_TOLERANCE } from "./math";
 type Input = [id: string, name: string, type: PinType, defaultValue?: unknown];
 
 const T = RESOLVING_WILDCARD;
-/** Below this squared distance an Interp To node lands on Target, as Unreal's `SMALL_NUMBER` test. */
+/** Below this squared distance an Interp to node lands on Target, as Unreal's `SMALL_NUMBER` test. */
 const ARRIVED = "1e-8";
 
 /** A pure, referentially transparent node whose single output is `body` over its inputs' expressions. */
@@ -96,7 +96,7 @@ const MATH_NODES: NodeDefinition[] = [
   helperNode("math.square", "Square", "math", [value()], out(FLOAT), "__util_square", "v", "(v * v)", ["x^2", "squared"]),
   helperNode("math.wrap", "Wrap", "math", [value(), ["min", "Min", FLOAT, 0], ["max", "Max", FLOAT, 1]], out(FLOAT),
     "__util_wrap", "v, lo, hi", "(hi > lo ? lo + (((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo) : lo)", ["wrap around", "loop", "repeat"]),
-  helperNode("math.snapToGrid", "Snap To Grid", "math", [value(), ["gridSize", "Grid Size", FLOAT, 1]], out(FLOAT),
+  helperNode("math.snapToGrid", "Snap to Grid", "math", [value(), ["gridSize", "Grid Size", FLOAT, 1]], out(FLOAT),
     "__util_snap", "v, g", "(g > 0 ? Math.round(v / g) * g : v)", ["snap", "grid", "round to"]),
   {
     id: "math.ease",
@@ -137,18 +137,18 @@ const MATH_NODES: NodeDefinition[] = [
   pureNode("math.clamp_int", "Clamp Int", "math", [value(INT), ["min", "Min", INT, 0], ["max", "Max", INT, 1]], out(INT),
     (v, lo, hi) => `Math.min((${hi}), Math.max((${lo}), (${v})))`, ["clamp(x,min,max)"]),
   pureNode("math.sign_int", "Sign Int", "math", [value(INT)], out(INT), (v) => `Math.sign(${v})`, ["sign(x)", "sgn"]),
-  helperNode("math.floatInterpTo", "Interp To Float", "math", interpPins(FLOAT), out(FLOAT),
+  helperNode("math.floatInterpTo", "Interp to Float", "math", interpPins(FLOAT), out(FLOAT),
     "__util_finterp", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : c + (t - c) * Math.min(Math.max(dt * s, 0), 1))`, ["finterp", "interp to", "smooth follow"]),
-  helperNode("math.floatInterpToConstant", "Interp To Constant Float", "math", interpPins(FLOAT), out(FLOAT),
+  helperNode("math.floatInterpToConstant", "Interp to Constant Float", "math", interpPins(FLOAT), out(FLOAT),
     "__util_finterpConst", "c, t, dt, s", `(s <= 0 ? t : (t - c) * (t - c) < ${ARRIVED} ? t : c + Math.min(Math.max(t - c, -dt * s), dt * s))`, ["finterp constant", "move towards"]),
 ];
 
 const VECTOR_NODES: NodeDefinition[] = [
-  helperNode("vector.interpTo", "Interp To Vector3", "vector", interpPins(VEC3), out(VEC3),
+  helperNode("vector.interpTo", "Interp to Vector3", "vector", interpPins(VEC3), out(VEC3),
     "__util_vinterp", "c, t, dt, s",
     `{ const dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z; if (s <= 0 || dx * dx + dy * dy + dz * dz < ${ARRIVED}) return { ...t };`
       + ` const k = Math.min(Math.max(dt * s, 0), 1); return ${VEC("c.x + dx * k", "c.y + dy * k", "c.z + dz * k")}; }`, ["vinterp", "interp to", "smooth follow"]),
-  helperNode("vector.interpToConstant", "Interp To Constant Vector3", "vector", interpPins(VEC3), out(VEC3),
+  helperNode("vector.interpToConstant", "Interp to Constant Vector3", "vector", interpPins(VEC3), out(VEC3),
     "__util_vinterpConst", "c, t, dt, s",
     `{ const dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z, d = Math.hypot(dx, dy, dz); const step = dt * s;`
       + ` if (s <= 0 || d * d < ${ARRIVED} || d <= step) return { ...t }; if (!(step > 0)) return { ...c };`
@@ -160,15 +160,15 @@ const VECTOR_NODES: NodeDefinition[] = [
     "__util_angleBetween", "a, b",
     "{ const l = Math.hypot(a.x, a.y, a.z) * Math.hypot(b.x, b.y, b.z); if (!(l > 0)) return 0;"
       + " return Math.acos(Math.min(1, Math.max(-1, (a.x * b.x + a.y * b.y + a.z * b.z) / l))) * 180 / Math.PI; }", ["angle", "angle between"]),
-  helperNode("vector.projectOnTo", "Project Vector3 On To Vector3", "vector", [["vector", "Vector", VEC3], ["target", "Target", VEC3]], out(VEC3),
+  helperNode("vector.projectOnTo", "Project Vector3 On to Vector3", "vector", [["vector", "Vector", VEC3], ["target", "Target", VEC3]], out(VEC3),
     "__util_project", "v, t",
     `{ const l = t.x * t.x + t.y * t.y + t.z * t.z; if (!(l > 0)) return ${VEC("0", "0", "0")}; const k = (v.x * t.x + v.y * t.y + v.z * t.z) / l;`
       + ` return ${VEC("t.x * k", "t.y * k", "t.z * k")}; }`, ["project"]),
-  helperNode("vector.projectOnToPlane", "Project Vector3 On To Plane", "vector", [["vector", "Vector", VEC3], ["planeNormal", "Plane Normal", VEC3]], out(VEC3),
+  helperNode("vector.projectOnToPlane", "Project Vector3 On to Plane", "vector", [["vector", "Vector", VEC3], ["planeNormal", "Plane Normal", VEC3]], out(VEC3),
     "__util_projectPlane", "v, n",
     `{ const l = n.x * n.x + n.y * n.y + n.z * n.z; if (!(l > 0)) return { ...v }; const k = (v.x * n.x + v.y * n.y + v.z * n.z) / l;`
       + ` return ${VEC("v.x - n.x * k", "v.y - n.y * k", "v.z - n.z * k")}; }`, ["flatten", "project plane"]),
-  helperNode("vector.mirrorByNormal", "Mirror Vector3 By Normal", "vector", [["vector", "Vector", VEC3], ["normal", "Normal", VEC3]], out(VEC3),
+  helperNode("vector.mirrorByNormal", "Mirror Vector3 by Normal", "vector", [["vector", "Vector", VEC3], ["normal", "Normal", VEC3]], out(VEC3),
     "__util_mirror", "v, n",
     `{ const l = n.x * n.x + n.y * n.y + n.z * n.z; if (!(l > 0)) return { ...v }; const k = 2 * (v.x * n.x + v.y * n.y + v.z * n.z) / l;`
       + ` return ${VEC("v.x - n.x * k", "v.y - n.y * k", "v.z - n.z * k")}; }`, ["reflect", "bounce", "mirror"]),
@@ -181,12 +181,12 @@ const VECTOR_NODES: NodeDefinition[] = [
   ...([[VEC2, "Vector2", "2", ["x", "y"]], [VEC4, "Vector4", "4", ["x", "y", "z", "w"]]] as const).flatMap(([type, label, suffix, axes]) => [
     helperNode(`vector.nearlyEqual${suffix}`, `Nearly Equal ${label}`, "vector", [...ab(type), ["tolerance", "Tolerance", FLOAT, NEARLY_EQUAL_TOLERANCE]], out(BOOL),
       `__util_nearlyEqual${suffix}`, "a, b, t", `(${axes.map((axis) => `Math.abs(a.${axis} - b.${axis}) <= t`).join(" && ")})`, ["equal", "approximately"]),
-    helperNode(`vector.interpTo${suffix}`, `Interp To ${label}`, "vector", interpPins(type), out(type),
+    helperNode(`vector.interpTo${suffix}`, `Interp to ${label}`, "vector", interpPins(type), out(type),
       `__util_vinterp${suffix}`, "c, t, dt, s",
       `{ ${axes.map((axis) => `const d${axis} = t.${axis} - c.${axis};`).join(" ")} if (s <= 0 || ${axes.map((axis) => `d${axis} * d${axis}`).join(" + ")} < ${ARRIVED}) return { ...t };`
         + ` const k = Math.min(Math.max(dt * s, 0), 1); return { ${axes.map((axis) => `${axis}: c.${axis} + d${axis} * k`).join(", ")} }; }`, ["vinterp", "interp to", "smooth follow"]),
   ]),
-  helperNode("rotator.interpTo", "Interp To Rotator", "rotator", interpPins(ROTATOR), out(ROTATOR),
+  helperNode("rotator.interpTo", "Interp to Rotator", "rotator", interpPins(ROTATOR), out(ROTATOR),
     "__util_rinterp", "c, t, dt, s",
     `{ const n = __util_normalizeAxis; const dp = n(t.pitch - c.pitch), dy = n(t.yaw - c.yaw), dr = n(t.roll - c.roll);`
       + ` if (s <= 0 || dp * dp + dy * dy + dr * dr < ${ARRIVED}) return { ...t }; const k = Math.min(Math.max(dt * s, 0), 1);`
@@ -196,7 +196,7 @@ const VECTOR_NODES: NodeDefinition[] = [
 
 const STRING_NODES: NodeDefinition[] = [
   helperNode("string.findSubstring", "Find Substring", "string",
-    [["string", "Search In", STRING], ["substring", "Substring", STRING], ["fromEnd", "Search From End", BOOL, false]], out(INT, "Index"),
+    [["string", "Search in", STRING], ["substring", "Substring", STRING], ["fromEnd", "Search From End", BOOL, false]], out(INT, "Index"),
     "__util_findSubstring", "s, sub, end", "(end === true ? String(s ?? \"\").lastIndexOf(String(sub ?? \"\")) : String(s ?? \"\").indexOf(String(sub ?? \"\")))", ["index of", "indexof", "find", "search"]),
   helperNode("string.reverse", "Reverse String", "string", [["string", "String", STRING]], out(STRING),
     "__util_reverseString", "s", "Array.from(String(s ?? \"\")).reverse().join(\"\")", ["reverse", "backwards"]),
@@ -269,10 +269,10 @@ const ARRAY_NODES: NodeDefinition[] = [
       return `{ const __n = Math.max(0, Math.min(Math.trunc(Number(${input("size")}) || 0), 100000)); __c.length = Math.min(__c.length, __n); while (__c.length < __n) __c.push(${fill}); }`;
     },
   }),
-  extremeOf("array.maxOfFloat", "Max Of Float Array", FLOAT, true),
-  extremeOf("array.minOfFloat", "Min Of Float Array", FLOAT, false),
-  extremeOf("array.maxOfInt", "Max Of Int Array", INT, true),
-  extremeOf("array.minOfInt", "Min Of Int Array", INT, false),
+  extremeOf("array.maxOfFloat", "Max of Float Array", FLOAT, true),
+  extremeOf("array.minOfFloat", "Min of Float Array", FLOAT, false),
+  extremeOf("array.maxOfInt", "Max of Int Array", INT, true),
+  extremeOf("array.minOfInt", "Min of Int Array", INT, false),
 ];
 
 /** Math, interpolation, vector, string and array helpers. */

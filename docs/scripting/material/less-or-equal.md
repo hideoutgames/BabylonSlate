@@ -2,7 +2,7 @@
 node: logic.lessOrEqual
 ---
 
-# Less Or Equal
+# Less or Equal
 
 Returns 1 where A is less than or equal to B and 0 otherwise.
 

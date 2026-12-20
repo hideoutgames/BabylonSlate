@@ -23,4 +23,4 @@ Returns one of two Object Reference values, chosen by a Boolean condition.
 ## Notes
 
 - An unconnected **False** or **True** is None.
-- **Out** is an Object Reference: use [**Cast To**](cast-to.md) to use it as an actor or another Class.
+- **Out** is an Object Reference: use [**Cast to**](cast-to.md) to use it as an actor or another Class.

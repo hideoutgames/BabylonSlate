@@ -629,7 +629,7 @@ describe("compile holds after the first frame", () => {
   const TORCH = { castShadows: true, range: 12 * M, outerAngle: 70, innerAngle: 40 };
   /** A Class whose prefab holds the torch. */
   const TORCH_CLASS = () => classesLoad([lightClass("Torch", { lightKind: "spot", ...TORCH })]);
-  /** A Spawn Actor names Pickup, a Class the load does not hold: Load On Demand, it arrives with its spawn. */
+  /** A Spawn Actor names Pickup, a Class the load does not hold: Load on Demand, it arrives with its spawn. */
   const ON_DEMAND = () => classesLoad([{ assetGuid: "spawner", classId: "Spawner", source: "", anchors: [], entryPoints: [] }],
     [{ guid: "spawner", dependencies: ["pickup"] }]);
   /** Play's camera high above the floor, looking down at the crate. */
@@ -1074,7 +1074,7 @@ describe("compile holds after the first frame", () => {
 });
 
 describe("a particle effect spawned during gameplay", () => {
-  // Spawn Particles At Location on a pickup's destruction: one Basic emitter, capacity 16, a particle-domain Material.
+  // Spawn Particles at Location on a pickup's destruction: one Basic emitter, capacity 16, a particle-domain Material.
   const flash: ParticleLibrary = {
     emitters: new Map([["flash", { kind: "basic", payload: normalizeParticleEmitterPayload({
       emitter: { loop: "once", duration: 0.5, capacity: 16 }, render: { materialGuid: "flash-material" } }) }]]),

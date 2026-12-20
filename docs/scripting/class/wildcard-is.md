@@ -21,4 +21,4 @@ Returns true when a value's type name matches the given tag.
 
 ## Notes
 
-- The comparison is exact and case-sensitive. See [**Wildcard Type Of**](wildcard-type-of.md) for the names.
+- The comparison is exact and case-sensitive. See [**Wildcard Type of**](wildcard-type-of.md) for the names.

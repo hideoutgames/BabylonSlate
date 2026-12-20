@@ -359,7 +359,7 @@ describe("typed asset dependencies", () => {
     expect(variable.requiredVariableNames).toEqual(["screen"]);
   });
 
-  it("loads the Texture a Convert To Sprite literal names with its owner, and leaves a wired Texture to its variable", () => {
+  it("loads the Texture a Convert to Sprite literal names with its owner, and leaves a wired Texture to its variable", () => {
     const literal = collectAssetDependencyMetadata("Class", {
       nodes: [{ id: "convert", type: "render.convertToSprite", data: { "default:texture": "hero-art" } }],
       edges: [],

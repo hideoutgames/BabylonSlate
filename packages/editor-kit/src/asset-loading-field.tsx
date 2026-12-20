@@ -13,7 +13,7 @@ import { LabelHint } from "./label-hint";
 
 const ASSET_LOADING_OPTIONS: ReadonlyArray<{ value: AssetLoadingPolicy; label: string }> = [
   { value: "hard", label: "Hard (Load With Owner)" },
-  { value: "soft", label: "Soft (Load On Demand)" },
+  { value: "soft", label: "Soft (Load on Demand)" },
 ];
 
 export type AssetLoadingFieldProps = {

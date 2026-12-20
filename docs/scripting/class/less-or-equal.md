@@ -2,7 +2,7 @@
 node: math.lessEqual
 ---
 
-# Less Or Equal
+# Less or Equal
 
 Returns true when **A** is less than or equal to **B**.
 

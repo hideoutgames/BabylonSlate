@@ -96,7 +96,7 @@ export const NATIVE_EVENT_TITLES: Record<string, string> = {
   "flow.event.sceneLayerRemoved": "Event On Scene Layer Removed",
   "flow.event.sceneLayerActorSwitching": "Event On Scene Layer Actor Switching",
   "flow.event.sceneLayerActorSwitched": "Event On Scene Layer Actor Switched",
-  "flow.event.sceneLayerActorSwitchedTo": "Event On Scene Layer Actor Switched To",
+  "flow.event.sceneLayerActorSwitchedTo": "Event On Scene Layer Actor Switched to",
   "flow.event.sceneLayerActorSwitchedFrom": "Event On Scene Layer Actor Switched From",
   "flow.event.sceneActorSpawned": "Event On Scene Actor Spawned",
   "flow.event.sceneActorDestroyed": "Event On Scene Actor Destroyed",

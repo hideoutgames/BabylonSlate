@@ -121,7 +121,7 @@ function useMaterialCount(path: string): number {
 }
 
 /**
- * A Texture's two versions over a checkerboard: Side By Side, Swipe or the
+ * A Texture's two versions over a checkerboard: Side by Side, Swipe or the
  * Difference, in RGB or Alpha; its size, file size, source, usage and
  * compression compared; and how many Materials use it.
  */
@@ -140,7 +140,7 @@ export function TextureDiffView({ diff, view, baseLabel, compareLabel, toolbar }
   const controls = (
     <>
       <ToggleGroup variant="outline" size="sm" spacing={0} aria-label="View" value={[mode]} onValueChange={(value) => { if (value[0]) setMode(value[0] as Mode); }}>
-        <ToggleGroupItem value="side-by-side" data-testid="diff-texture-side-by-side">Side By Side</ToggleGroupItem>
+        <ToggleGroupItem value="side-by-side" data-testid="diff-texture-side-by-side">Side by Side</ToggleGroupItem>
         <ToggleGroupItem value="swipe" data-testid="diff-texture-swipe">Swipe</ToggleGroupItem>
         <ToggleGroupItem value="difference" data-testid="diff-texture-difference">Difference</ToggleGroupItem>
       </ToggleGroup>
@@ -184,7 +184,7 @@ export function TextureDiffView({ diff, view, baseLabel, compareLabel, toolbar }
         <aside className="flex min-w-64 flex-1 flex-col gap-2" aria-label="Texture Changes">
           <PropertyDiffTable groups={[{ id: "texture", title: diff.name, status: diff.status, rows: view.rows }]} layout="side-by-side" changedOnly={false} baseLabel={baseLabel} compareLabel={compareLabel} />
           <p className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground" data-testid="diff-texture-materials">
-            {materials === 1 ? "Used By 1 Material" : `Used By ${materials} Materials`}
+            {materials === 1 ? "Used by 1 Material" : `Used by ${materials} Materials`}
           </p>
         </aside>
       </div>

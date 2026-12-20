@@ -63,7 +63,7 @@ describe("ColorPicker", () => {
     const onChange = vi.fn();
     render(<ColorPicker value={[1, 0, 0, 0.625]} onChange={onChange} />);
     openPicker();
-    const palette = screen.getByRole("slider", { name: "Saturation And Brightness" });
+    const palette = screen.getByRole("slider", { name: "Saturation and Brightness" });
     vi.spyOn(palette, "getBoundingClientRect").mockReturnValue({ x: 10, y: 20, left: 10, top: 20, right: 210, bottom: 120, width: 200, height: 100, toJSON: () => ({}) });
     act(() => {
       dispatchPointerEvent(palette, "pointerdown", { pointerType: "mouse", clientX: 210, clientY: 20 });
@@ -81,7 +81,7 @@ describe("ColorPicker", () => {
     const onChange = vi.fn();
     render(<ColorPicker value={[1, 0, 0, 1]} onChange={onChange} withAlpha={false} />);
     openPicker();
-    const palette = screen.getByRole("slider", { name: "Saturation And Brightness" });
+    const palette = screen.getByRole("slider", { name: "Saturation and Brightness" });
     vi.spyOn(palette, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 200, bottom: 100, width: 200, height: 100, toJSON: () => ({}) });
     act(() => {
       dispatchPointerEvent(palette, "pointerdown", { clientX: 0, clientY: 100 });

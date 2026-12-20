@@ -82,7 +82,7 @@ const CHECKERBOARD =
 /** Surface pixels kept clear around a fitted frame. */
 const FIT_INSET = 24;
 
-/** Whether a collision list is the default one full-image Physics And Light box. */
+/** Whether a collision list is the default one full-image Physics and Light box. */
 const isDefaultCollision = (shapes: Collision2D) => fullCollision2DBlocks(shapes) === "physicsAndLight";
 
 export function SpritePreview({
@@ -293,7 +293,7 @@ export function SpriteEditor({
     {
       id: "ppu",
       kind: "number",
-      label: "Pixels Per Unit",
+      label: "Pixels per Unit",
       value: sprite.pixelsPerUnit,
       onChange: (value) => edit({ ...sprite, pixelsPerUnit: value }, "pixelsPerUnit"),
     },

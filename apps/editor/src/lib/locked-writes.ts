@@ -39,7 +39,7 @@ export function refusingLockedScenes<T extends ProjectSceneWriter>(writer: T, so
 
 /**
  * Save All's Scene chunk writer, which never writes a Scene someone else has
- * locked (`lockedByOther` is the save's own lookup). Auto Bake On Save's
+ * locked (`lockedByOther` is the save's own lookup). Auto Bake on Save's
  * navmesh write is skipped without a word, as the Scene's document is, so an
  * Auto-Save opens no bake error. The audio reverb write rejects: the reverb
  * flush reports it unsaved instead of taking it as written, so the save after

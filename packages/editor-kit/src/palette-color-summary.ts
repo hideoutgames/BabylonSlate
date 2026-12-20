@@ -14,7 +14,7 @@ export type PaletteColorSummary =
   | { state: "missing" };
 
 export const MISSING_PALETTE_COLOR_LABEL = "Missing Color";
-export const NO_PALETTES_LABEL = "No Palettes In Project Settings";
+export const NO_PALETTES_LABEL = "No Palettes in Project Settings";
 
 /** How `value` reads against `palettes`: a swatch with its name and color, unset, or missing (dangling). */
 export function paletteColorSummary(palettes: readonly ColorPalette[], value: PaletteColorValue): PaletteColorSummary {

@@ -2,7 +2,7 @@
 node: timers.setTimerByEvent
 ---
 
-# Set Timer By Event
+# Set Timer by Event
 
 Runs Event after Time seconds of game time, and again every Time seconds while Looping is on.
 

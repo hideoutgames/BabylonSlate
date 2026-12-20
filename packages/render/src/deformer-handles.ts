@@ -30,7 +30,7 @@ interface DeformerHandle {
   index: number;
 }
 
-/** Fit To Mesh uses the target's undeformed bounds; otherwise the authored box. */
+/** Fit to Mesh uses the target's undeformed bounds; otherwise the authored box. */
 export function deformerHandleBody(properties: unknown, fit: { min: ShapePoint; max: ShapePoint } | null, preview: boolean): DeformerHandleBody {
   const parsed = parseDeformerProperties(properties);
   const min: ShapePoint = parsed.fitToMesh && fit ? [...fit.min] : [...parsed.boundsMin];

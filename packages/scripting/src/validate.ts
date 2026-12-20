@@ -631,7 +631,7 @@ function sortArrayDiagnostics(
 }
 
 /**
- * Sort Array By Field and Find Array Item By Field need an Array of a Structure and one of its fields they can order
+ * Sort Array by Field and Find Array Item by Field need an Array of a Structure and one of its fields they can order
  * or compare. Each problem is an error: the node has no field to work on. An unwired Array is `pin.missing_input`'s,
  * and an unresolved wildcard says nothing yet.
  */

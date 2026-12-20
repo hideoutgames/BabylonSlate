@@ -12,7 +12,7 @@ export function registerNavBakeSaveFlush(flush: (writer?: ProjectSceneWriter) =>
   };
 }
 
-/** Save awaits each mounted scene that has Auto Bake On Save. Never throws. */
+/** Save awaits each mounted scene that has Auto Bake on Save. Never throws. */
 export async function flushNavBakeForSave(writer?: ProjectSceneWriter): Promise<void> {
   for (const flush of [...flushes]) {
     try {

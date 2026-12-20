@@ -131,7 +131,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
     { id: "water-objectReflections", kind: "boolean", label: "Object Reflections", value: water.objectReflections, defaultValue: defaults.objectReflections, description: "Render only: also reflect scene objects (screen-space or planar, per the Water Reflections quality setting). Off reflects only the sky. Visible in scene viewports and Play, not in this preview.", onChange: (objectReflections) => commit({ ...water, objectReflections }) },
     ...waveControls.map(numberRow),
     ...surfaceControls.map(numberRow),
-    { id: "water-material", kind: "asset", label: "Custom Material", value: water.materialGuid, placeholder: "Built-In Water", description: "Optional Surface Material that replaces the built-in shading. Buoyancy keeps working; add a Water Waves node to displace the surface with the full waves. Edit As Material starts one from the built-in look.", ...(selected ? assetRowIdentity({ name: selected.header.name, type: selected.header.type }) : {}), assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("surface", water.materialGuid, domainOf), onPick: () => setPicking(true), onChange: (materialGuid) => commit({ ...water, materialGuid }) },
+    { id: "water-material", kind: "asset", label: "Custom Material", value: water.materialGuid, placeholder: "Built-In Water", description: "Optional Surface Material that replaces the built-in shading. Buoyancy keeps working; add a Water Waves node to displace the surface with the full waves. Edit as Material starts one from the built-in look.", ...(selected ? assetRowIdentity({ name: selected.header.name, type: selected.header.type }) : {}), assetTypes: ["Material", "MaterialInstance"], ...materialSlotRowState("surface", water.materialGuid, domainOf), onPick: () => setPicking(true), onChange: (materialGuid) => commit({ ...water, materialGuid }) },
   ];
   // Built-in water's look as an editable Material, made the Custom Material and opened for editing.
   const editAsMaterial = () => {
@@ -145,7 +145,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
   };
   return <PanelFrame data-testid="water-details-panel"><div className="min-h-0 flex-1 overflow-auto p-2"><PropertyGrid rows={rows} />
     {!water.materialGuid && createAsset?.canCreate("Material") ? <div className="flex flex-col gap-2 pt-2">
-      <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={deriving === "busy"} onClick={editAsMaterial} data-testid="water-edit-as-material">Edit As Material</Button></div>
+      <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={deriving === "busy"} onClick={editAsMaterial} data-testid="water-edit-as-material">Edit as Material</Button></div>
       {deriving && deriving !== "busy" ? <Alert variant="destructive"><AlertTitle>Could Not Create Material</AlertTitle><AlertDescription>{deriving}</AlertDescription></Alert> : null}
     </div> : null}</div>
     <AssetPicker open={picking} onOpenChange={setPicking} allowedTypes={["Material", "MaterialInstance"]} assets={pickerAssets} createTypes={["Material"]} createOptions={{ waterMaterial: true }} onPick={(materialGuid) => { if (materialSlotTakes("surface", materialGuid, domainOf)) commit({ ...water, materialGuid }); setPicking(false); }} />

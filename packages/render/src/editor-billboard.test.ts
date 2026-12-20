@@ -139,7 +139,7 @@ describe("editor billboard", () => {
     const color = () => unlitBinding(icon).color;
     expect(second.isEnabled()).toBe(false);
     expect(color()).toEqual([1, 1, 0]);
-    expect(icon.metadata.editorBillboardStatus).toContain("Light Limit Or The Local Light Budget");
+    expect(icon.metadata.editorBillboardStatus).toContain("Light Limit or The Local Light Budget");
 
     second.renderPriority = 20;
     syncForwardLightPolicy(scene, 1, selectHapticLights);

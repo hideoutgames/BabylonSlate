@@ -79,7 +79,7 @@ it("reads the asset's engine enum and permits its texture output in material sam
   expect(ctx.received).toBe("DepthPass");
 });
 
-it("Convert To Sprite turns a Texture into a Sprite value that Set Sprite takes", () => {
+it("Convert to Sprite turns a Texture into a Sprite value that Set Sprite takes", () => {
   const registry = createDefaultNodeRegistry();
   const pins = registry.get("render.convertToSprite")!.pins({});
   const texture = pins.find((pin) => pin.id === "texture")!;

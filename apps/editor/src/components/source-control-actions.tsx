@@ -13,7 +13,7 @@ const SourceControlRevertFlow = lazy(() => import("./source-control-revert-flow"
 const SourceControlBranchFlow = lazy(() => import("./source-control-branch-flow"));
 const NewBranchDialog = lazy(() => import("./source-control-new-branch-dialog"));
 
-/** An asset, or Project Settings, to put back as a version holds it (Revert Asset; History's Revert To This Version). */
+/** An asset, or Project Settings, to put back as a version holds it (Revert Asset; History's Revert to This Version). */
 export interface RevertRequest {
   path: string;
   name: string;

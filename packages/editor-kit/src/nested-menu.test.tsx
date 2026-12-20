@@ -253,14 +253,14 @@ describe("NestedMenu dropdown", () => {
   it("shows a label line that is no menu item", () => {
     const { getByTestId, queryByRole } = render(
       <NestedMenu
-        items={[{ id: "holder", type: "label", label: "Locked By You" }, leaf()]}
+        items={[{ id: "holder", type: "label", label: "Locked by You" }, leaf()]}
         trigger={<button type="button" data-testid="menu-trigger">Open</button>}
         contentTestId="menu-content"
       />,
     );
     fireEvent.click(getByTestId("menu-trigger"));
-    expect(getByTestId("context-menu-item-holder").textContent).toBe("Locked By You");
-    expect(queryByRole("menuitem", { name: "Locked By You" })).toBeNull();
+    expect(getByTestId("context-menu-item-holder").textContent).toBe("Locked by You");
+    expect(queryByRole("menuitem", { name: "Locked by You" })).toBeNull();
   });
 });
 
@@ -353,7 +353,7 @@ describe("NestedMenu context overlay", () => {
             type: "submenu",
             label: "Source Control",
             items: [
-              { id: "holder", type: "label", label: "Locked By Bob" },
+              { id: "holder", type: "label", label: "Locked by Bob" },
               { type: "separator", id: "after-holder" },
               leaf(onSelect),
             ],
@@ -366,7 +366,7 @@ describe("NestedMenu context overlay", () => {
     fireEvent.click(trigger);
     fireEvent.keyDown(view.getByTestId("context-menu-item-source-control"), { key: "ArrowRight" });
     const holder = view.getByTestId("context-menu-item-holder");
-    expect(holder.textContent).toBe("Locked By Bob");
+    expect(holder.textContent).toBe("Locked by Bob");
     expect(holder.tagName).not.toBe("BUTTON");
     expect(holder.getAttribute("aria-disabled")).toBe("true");
     // Focus starts on the first action, and the arrows never land on the label.
@@ -382,7 +382,7 @@ describe("NestedMenu context overlay", () => {
   it("disables a submenu holding only a label", () => {
     const view = render(
       <KeyboardMenu
-        items={[{ id: "source-control", type: "submenu", label: "Source Control", items: [{ id: "holder", type: "label", label: "Locked By Bob" }] }]}
+        items={[{ id: "source-control", type: "submenu", label: "Source Control", items: [{ id: "holder", type: "label", label: "Locked by Bob" }] }]}
       />,
     );
     fireEvent.click(view.getByTestId("keyboard-trigger"));

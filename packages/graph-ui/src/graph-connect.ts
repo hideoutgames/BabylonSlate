@@ -480,14 +480,14 @@ function draggedReachesTarget(
 
 /**
  * Host class-hierarchy rule for Add Node, called with the dragged pin's class
- * first and the Cast To row's class second: true when they are the same class
+ * first and the Cast to row's class second: true when they are the same class
  * or one inherits from the other (up or down, never sideways).
  */
 export type ClassRelationRule = (draggedClass: string, castClass: string) => boolean;
 
 /**
- * Whether a Cast To row (`default:class`) is listed for a dragged object or
- * class reference: never Cast To Object (every class already is one), else
+ * Whether a Cast to row (`default:class`) is listed for a dragged object or
+ * class reference: never Cast to Object (every class already is one), else
  * when `classesRelated` relates the classes. Without the rule, and for other
  * rows and pins, everything passes.
  */
@@ -538,7 +538,7 @@ export function paletteClassMemberCategory(
  * Target must be wired (it does not read Self) is listed only when the dragged
  * pin connects to that Target; any other row needs one compatible pin. A row
  * naming `dragConnectPinIds` needs the dragged pin to connect to one of those.
- * A Cast To row also needs its class related to the dragged pin's
+ * A Cast to row also needs its class related to the dragged pin's
  * (`classesRelated`).
  */
 function paletteRowAcceptsPin(

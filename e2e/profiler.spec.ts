@@ -59,7 +59,7 @@ test("Profiler records a session and captures a frame without losing the recordi
   await expect(tip).toContainText(/^Frames · /);
   await page.mouse.down();
   await page.mouse.up();
-  await expect(results).toContainText(/Presented By This Frame|The tick this frame presents was not recorded/);
+  await expect(results).toContainText(/Presented by This Frame|The tick this frame presents was not recorded/);
   // A drag across it summarizes the frames and ticks in that range.
   await page.mouse.move(area.x + area.width * 0.3, area.y + 28);
   await page.mouse.down();

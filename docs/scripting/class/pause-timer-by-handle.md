@@ -2,9 +2,9 @@
 node: timers.pauseTimer
 ---
 
-# Pause Timer By Handle
+# Pause Timer by Handle
 
-Holds the timer where it is until Unpause Timer By Handle.
+Holds the timer where it is until Unpause Timer by Handle.
 
 ## Inputs
 
@@ -21,5 +21,5 @@ Holds the timer where it is until Unpause Timer By Handle.
 
 ## Notes
 
-- **Handle** comes from [Set Timer By Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
+- **Handle** comes from [Set Timer by Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
 - A paused timer keeps its remaining time.

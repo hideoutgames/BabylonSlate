@@ -190,7 +190,7 @@ describe("SourceControlSyncService", () => {
       service.stop();
       vi.mocked(factory.readAdoption).mockRejectedValueOnce(new Error(".git/config could not be read."));
       await service.configure(input("integrated"));
-      expect(service.getSnapshot()).toMatchObject({ blocked: null, problem: { title: "Could Not Open The Repository" } });
+      expect(service.getSnapshot()).toMatchObject({ blocked: null, problem: { title: "Could Not Open the Repository" } });
       await service.refresh();
       expect(service.getSnapshot()).toMatchObject({ blocked: "not-adopted", problem: null });
     });
@@ -637,7 +637,7 @@ describe("SourceControlSyncService", () => {
       await service.commit({ rowIds: new Set(["assets/Rock.texture.hasset"]), message: "Rock", push: false });
       vi.spyOn(port, "fetch").mockRejectedValue(new SyncError("network", "The host could not be reached."));
       await service.push();
-      expect(service.getSnapshot()).toMatchObject({ ahead: 0, problem: { title: "Could Not Check For Changes" } });
+      expect(service.getSnapshot()).toMatchObject({ ahead: 0, problem: { title: "Could Not Check for Changes" } });
       expect(locks.releaseOwn).toHaveBeenCalledWith(["assets/Rock.texture.hasset"]);
     });
 
@@ -679,7 +679,7 @@ describe("SourceControlSyncService", () => {
       const { service, input, factory } = await setup();
       vi.mocked(factory.open).mockRejectedValueOnce(new Error("The repository could not be read."));
       await service.configure(input("integrated"));
-      expect(service.getSnapshot().problem).toMatchObject({ title: "Could Not Open The Repository" });
+      expect(service.getSnapshot().problem).toMatchObject({ title: "Could Not Open the Repository" });
       await service.refresh();
       expect(factory.open).toHaveBeenCalledTimes(2);
       expect(service.getSnapshot()).toMatchObject({ active: true, problem: null, statusReady: true });
@@ -691,7 +691,7 @@ describe("SourceControlSyncService", () => {
       vi.mocked(factory.open).mockRejectedValueOnce(new SyncError("conflict", detached, { code: "detached-head" }));
       await service.configure(input("integrated"));
       // Not the project's default branch: nothing is checked out that Haptic could show or start a branch from.
-      expect(service.getSnapshot()).toMatchObject({ active: true, branch: "", head: null, problem: { title: "Could Not Open The Repository", message: detached, code: "detached-head" } });
+      expect(service.getSnapshot()).toMatchObject({ active: true, branch: "", head: null, problem: { title: "Could Not Open the Repository", message: detached, code: "detached-head" } });
     });
   });
 

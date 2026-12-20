@@ -2,7 +2,7 @@
 node: color.rgbToHsl
 ---
 
-# RGB To HSL
+# RGB to HSL
 
 Converts a colour to hue, saturation and lightness.
 
@@ -21,4 +21,4 @@ Converts a colour to hue, saturation and lightness.
 ## Notes
 
 - Hue, saturation and lightness each run from 0 to 1. Hue 0 is red, 1/3 is green and 2/3 is blue.
-- Change a channel and convert back with [**HSL To RGB**](hsl-to-rgb.md) to shift a colour's hue or saturation.
+- Change a channel and convert back with [**HSL to RGB**](hsl-to-rgb.md) to shift a colour's hue or saturation.

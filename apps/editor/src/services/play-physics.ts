@@ -188,7 +188,7 @@ export function playLoadControl(options: {
   /** What paces a worker session's frames (`load.frameSource`). */
   frameSource?: "host" | "self";
   garbageCollectionIntervalSeconds?: number;
-  /** Project Physics Rate (Hz) and Max Physics Steps Per Frame (`load.physicsRate`, `load.maxPhysicsStepsPerFrame`). */
+  /** Project Physics Rate (Hz) and Max Physics Steps per Frame (`load.physicsRate`, `load.maxPhysicsStepsPerFrame`). */
   physicsRate?: number;
   maxPhysicsStepsPerFrame?: number;
   traceByteBudget?: number;
@@ -229,7 +229,7 @@ export function playLoadControl(options: {
   sceneComponentChunks?: Record<string, Uint8Array>;
   sceneLayers?: Array<{ guid: string; layer: SerializedSceneLayer }>;
   infiniteLoopDetection?: boolean;
-  /** Simulation's Pause On Errors. */
+  /** Simulation's Pause on Errors. */
   pauseOnErrors?: boolean;
   /** Simulation: the enabled node breakpoints, checked from Begin Play on. */
   breakpoints?: import("@haptic/bridge").BreakpointLocation[];

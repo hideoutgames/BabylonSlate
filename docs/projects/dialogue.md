@@ -31,10 +31,10 @@ Add nodes with **Add Node**, wire them from **Start**, and select a node to set 
 | **Choice** | Offers its **Choices** with an optional **Prompt**, and waits for **Choose Option**. Each choice is an exec output named by its text, exactly as you wrote it; names past 32 characters are cut short on the node. **Add Choice** in the **Inspector** adds one; a Choice has 1 to 8. |
 | **Trigger Event** | Fires the player's **On Event** with an **Event Name** and a **Payload**, and continues at once. With **Wait** on, it waits for **Advance** first. |
 | **Set Flag** | Remembers **Value** under the name **Flag**. |
-| **Branch On Flag** | Continues from **True** when the flag is set, else from **False**. |
+| **Branch on Flag** | Continues from **True** when the flag is set, else from **False**. |
 | **End** | Ends the conversation. |
 
-**Text** on Say, **Flag** on Set Flag and Branch On Flag, and **Event Name** on Trigger Event are required: **Compiler Results** lists an empty one as an error, and Play stops until you fill it in. A conversation also ends at an exec output with no wire.
+**Text** on Say, **Flag** on Set Flag and Branch on Flag, and **Event Name** on Trigger Event are required: **Compiler Results** lists an empty one as an error, and Play stops until you fill it in. A conversation also ends at an exec output with no wire.
 
 ## Play it from a Class
 
@@ -46,11 +46,11 @@ A **Dialogue Player** runs one Dialogue at a time. There are two ways to get one
 
 Then, on the player:
 
-1. Bind its events. Add **Bind Event To On Line** (and the other events you need) and connect the player to **Target**; **Assign On Line** adds the Bind node with a matching custom event. From another Class, drag from the player variable, or turn off **Context Sensitive** in Add Node, to see these rows.
+1. Bind its events. Add **Bind Event to On Line** (and the other events you need) and connect the player to **Target**; **Assign On Line** adds the Bind node with a matching custom event. From another Class, drag from the player variable, or turn off **Context Sensitive** in Add Node, to see these rows.
 2. Call **Start Dialogue**.
 3. When the player reads a line, call **Advance**. When it chooses, call **Choose Option** with the index of the choice.
 
-Events are only bound, never called: the Dialogue Player fires them itself. Add Node offers **Bind Event To**, **Unbind Event From**, **Unbind All Events From** and **Assign** for each.
+Events are only bound, never called: the Dialogue Player fires them itself. Add Node offers **Bind Event to**, **Unbind Event From**, **Unbind All Events From** and **Assign** for each.
 
 ### Events
 
@@ -78,13 +78,13 @@ Starting fires, in order: On Dialogue Started, On State Changed with **Line**, t
 | **Get Current Options** | The waiting Choice's options, as an array of text. Empty otherwise. |
 | **Get Dialogue State** | The player's **Dialogue State**. |
 | **Is Running** | Whether a run is in progress. |
-| **Set Flag**, **Get Flag** | Write and read a flag, as Set Flag and Branch On Flag do in the graph. A flag never set is false. |
+| **Set Flag**, **Get Flag** | Write and read a flag, as Set Flag and Branch on Flag do in the graph. A flag never set is false. |
 
 Get Current Text, Get Current Speaker, Get Current Options, Get Dialogue State, Is Running and Get Flag are pure: they have no exec pins.
 
 ### Dialogue State
 
-**Dialogue State** is an enum, so Add Node offers **Switch On Dialogue State**, **Equal Dialogue State** and the other enum nodes, and variables and pins can have it as their **Enum Type**.
+**Dialogue State** is an enum, so Add Node offers **Switch on Dialogue State**, **Equal Dialogue State** and the other enum nodes, and variables and pins can have it as their **Enum Type**.
 
 | Value | When |
 | --- | --- |
@@ -99,6 +99,6 @@ Nodes that do not wait, such as Set Flag or a Trigger Event without Wait, leave 
 ### Good to know
 
 - Each Dialogue Player keeps its own run, line and flags. Two players can run at once without affecting each other.
-- Flags stay with the player across Starts, so a later Dialogue can Branch On Flag on what an earlier one set.
+- Flags stay with the player across Starts, so a later Dialogue can Branch on Flag on what an earlier one set.
 - When Play stops, a conversation in progress simply stops: no event fires.
 - [Execute Script](../scripting/typescript.md) reaches the same functions through the `dialogue` library, with the player first: `extensions.dialogue.advance(player)`.

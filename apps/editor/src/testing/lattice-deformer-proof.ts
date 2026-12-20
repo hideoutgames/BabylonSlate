@@ -173,7 +173,7 @@ export async function runLatticeDeformerProof() {
     setMeshLatticeDeformer(native, config()); transformReference(nativeReference, 0, 1);
     await pair("native-affine-normals", [native], [nativeReference]);
 
-    // Fit To Mesh puts a box's vertices on the cage's faces, where rounding can leave them a hair outside. They
+    // Fit to Mesh puts a box's vertices on the cage's faces, where rounding can leave them a hair outside. They
     // must still deform as on the face: a cage inset by far less than a cell gives the same affine shape.
     const faceBox = makeBox("Face Vertices"), faceReference = makeBox("Face Vertices Reference");
     const inset = 0.00002;

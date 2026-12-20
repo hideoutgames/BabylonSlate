@@ -11,7 +11,7 @@ Raises a sound from silent to a volume over time.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound At Location**. |
+| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound at Location**. |
 | Fade In Duration | Float | Seconds the fade takes. Defaults to 1. |
 | Volume | Float | Level from 0 to 1, multiplied with the Audio asset's own volume. Defaults to 1, and other values are clamped. |
 

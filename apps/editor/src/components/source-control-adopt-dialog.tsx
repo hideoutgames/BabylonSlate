@@ -16,7 +16,7 @@ import {
 /**
  * The one-Git-app warning shown before Haptic runs Git in a desktop working
  * copy: when Mode switches to Integrated, and from the **Haptic Does Not Run
- * Git In This Folder Yet** blocker. **Use Haptic's Git Here** runs `onAccept`
+ * Git in This Folder Yet** blocker. **Use Haptic's Git Here** runs `onAccept`
  * (it records the answer on this device) and closes once it succeeds; a
  * failure stays in the dialog. **Cancel** stores nothing.
  */
@@ -55,7 +55,7 @@ export function AdoptGitFolderDialog({
           <AlertDialogMedia>
             <TriangleAlertIcon aria-hidden="true" />
           </AlertDialogMedia>
-          <AlertDialogTitle>Use Haptic As This Folder&apos;s Git App?</AlertDialogTitle>
+          <AlertDialogTitle>Use Haptic as This Folder&apos;s Git App?</AlertDialogTitle>
           <AlertDialogDescription>
             Haptic will commit, pull and push in this folder. No other Git app may use it at the same time: two
             apps writing one repository can corrupt it. This device remembers your answer for this folder.

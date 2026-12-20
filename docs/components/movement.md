@@ -38,7 +38,7 @@ Select an actor, then choose **Add Component > General > Movement**. Place the a
 1. Add an [Event Input Axis](../scripting/class/event-input-axis.md) for a 2D Input Axis. Connect **Held** through **Convert Input** to **Set Movement Input**, and connect **Released** to **Set Movement Input** with a zero direction.
 2. Connect [Event Input Action](../scripting/class/event-input-action.md) **Started** to **Jump**.
 
-Other functions are **Add Movement Input**, **Set Velocity**, **Add Velocity** and **Stop Immediately**. Read **Velocity**, **Speed**, **Is Grounded**, **Is In Air** and **Is Moving**. Events: [Event On Movement Started](../scripting/class/event-on-movement-started.md), [Stopped](../scripting/class/event-on-movement-stopped.md), [Jumped](../scripting/class/event-on-movement-jumped.md), [Left Ground](../scripting/class/event-on-movement-left-ground.md) and [Landed](../scripting/class/event-on-movement-landed.md).
+Other functions are **Add Movement Input**, **Set Velocity**, **Add Velocity** and **Stop Immediately**. Read **Velocity**, **Speed**, **Is Grounded**, **Is in Air** and **Is Moving**. Events: [Event On Movement Started](../scripting/class/event-on-movement-started.md), [Stopped](../scripting/class/event-on-movement-stopped.md), [Jumped](../scripting/class/event-on-movement-jumped.md), [Left Ground](../scripting/class/event-on-movement-left-ground.md) and [Landed](../scripting/class/event-on-movement-landed.md).
 
 ## Without gravity
 
@@ -66,7 +66,7 @@ With a Dynamic Rigid Body:
 - Gravity Scale on Movement does nothing. Set **Gravity Scale** on the Rigid Body instead; 0 there moves the actor freely.
 - The actor keeps the shape of its [Colliders](collider.md) or Mesh collision. With no solid shape, Movement adds its capsule from Radius and Height.
 - The actor stays upright: collisions and impulses never tip it over. Set its facing from a graph.
-- Is Grounded, Is In Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity.
+- Is Grounded, Is in Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity.
 - [Add Impulse](../scripting/class/add-impulse.md) pushes the body, and Movement slows the push down at its Braking rate. Give the Collider a Friction of 0 so the actor does not stick to walls.
 
 With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by the actor's mass (1 without a Rigid Body) to Movement's velocity, so a launch pad can launch a walker.

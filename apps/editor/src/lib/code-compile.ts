@@ -14,7 +14,7 @@ import type { ScriptBundleDispatcher, ScriptBundleEntry } from "@haptic/bridge";
 import { nextCopyName } from "@haptic/assets";
 import {
   classHeaderMeta,
-  humanizePropertyLabel,
+  formatMemberName,
   normalizeCodeAsset,
   type ClassHeaderMeta,
   type ClassHeaderPin,
@@ -90,7 +90,7 @@ export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "values">, t
   const used: string[] = [];
   return dispatcher.values.map((value) => {
     // An unlabelled value is named as graphs name a new input: NewInput, NewInput_1, …
-    const name = value.label ? humanizePropertyLabel(value.label) : nextCopyName("NewInput", used);
+    const name = value.label ? formatMemberName(value.label) : nextCopyName("NewInput", used);
     used.push(name);
     const { typeId, typeClassId, container } = codePinValueType(value.annotation, types);
     return { name, typeId, ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const };
@@ -131,7 +131,7 @@ function dispatcherDiagnostics(analysis: CodeSourceAnalysis, input: CodeCompileI
   }
   const inherited = new Set(input.ancestorDispatchers ?? []);
   for (const field of [...analysis.dispatchers, ...analysis.fields]) {
-    const shown = humanizePropertyLabel(field.name);
+    const shown = formatMemberName(field.name);
     if (!inherited.has(shown)) continue;
     diagnostics.push({
       code: "code.dispatcher_redeclared",
@@ -163,7 +163,7 @@ export interface CodeCompileResult {
 
 /** The export name a graph's Call reaches a Code method by: its Title Case name as an identifier. */
 export function codeFunctionExportName(method: string): string {
-  return jsIdent(humanizePropertyLabel(method));
+  return jsIdent(formatMemberName(method));
 }
 
 /**
@@ -390,14 +390,14 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
       continue;
     }
     const exportName = codeFunctionExportName(method.name);
-    const args = method.params.map((param) => `ctx.args[${JSON.stringify(humanizePropertyLabel(param.name))}]`).join(", ");
+    const args = method.params.map((param) => `ctx.args[${JSON.stringify(formatMemberName(param.name))}]`).join(", ");
     // A graph's Call waits for an `async` method (`CodeCall.latent`): it goes on once the Promise settles.
     const call = callConstant(codeMethodReturns(method) ? { kind: "output", output: CODE_RETURN_VALUE } : undefined, method.isAsync);
     exportsText.push(`export function ${exportName}(ctx) { return ctx.codeInvoke(ctx, ${JSON.stringify(method.name)}, [${args}], ${call}); }`);
     // Its pins, as a graph function's: Code calling it through its library (`MathLib.double(2)`) passes them in order.
     entryPoints.push({
-      name: exportName, isAsync: method.isAsync, title: humanizePropertyLabel(method.name),
-      inputs: method.params.map((param) => humanizePropertyLabel(param.name)), outputs: codeMethodReturns(method) ? [CODE_RETURN_VALUE] : [],
+      name: exportName, isAsync: method.isAsync, title: formatMemberName(method.name),
+      inputs: method.params.map((param) => formatMemberName(param.name)), outputs: codeMethodReturns(method) ? [CODE_RETURN_VALUE] : [],
     });
   }
   // An interface this class names whose function a Code parent's method implements: this class's export runs it.
@@ -552,7 +552,7 @@ export function codeHeaderMeta(
           return {
             id: `code:${method.name}`,
             kind: "function",
-            name: humanizePropertyLabel(method.name),
+            name: formatMemberName(method.name),
             // Every public method is overridable, by a Code child and by a graph child (which calls up with Call Parent),
             // except one its doc comment seals (`@sealed`) or TypeScript's `private` keeps to the class.
             ...(method.sealed || method.declaredPrivate ? { overridable: false, ...(method.sealed ? { sealed: true as const } : {}) } : { overridable: true }),
@@ -562,7 +562,7 @@ export function codeHeaderMeta(
               // A parameter's id comes from its source name: renaming it in Code is a delete plus an add for graphs.
               ...method.params.map((param) => ({
                 id: `code:${method.name}:${param.name}`,
-                name: humanizePropertyLabel(param.name),
+                name: formatMemberName(param.name),
                 ...codePinValueType(param.annotation, types),
                 direction: "in" as const,
               })),

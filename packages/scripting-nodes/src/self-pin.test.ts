@@ -33,14 +33,14 @@ function edge(source: string, sourcePin: string, target: string, targetPin: stri
 /** Nodes whose optional Actor pin reads the actor running the graph when left unwired. */
 const CASES = [
   { typeId: "actor.destroy", title: "Destroy Actor", pin: "target", label: "Target", method: "destroyActor", pure: false },
-  { typeId: "actor.attachToBone", title: "Attach To Bone", pin: "actor", label: "Actor", method: "attachToBone", pure: false },
+  { typeId: "actor.attachToBone", title: "Attach to Bone", pin: "actor", label: "Actor", method: "attachToBone", pure: false },
   { typeId: "component.get", title: "Get Component", pin: "actor", label: "Actor", method: "getComponent", pure: true },
   { typeId: "component.has", title: "Has Component", pin: "actor", label: "Actor", method: "getComponent", pure: true },
   // With a Class picked: Add Component with none adds nothing.
   { typeId: "component.add", title: "Add Component", pin: "actor", label: "Actor", method: "addComponent", pure: false, properties: { "default:classId": "MeshComponent" } },
   { typeId: "transform.setLocation", title: "Set Actor Location", pin: "target", label: "Target", method: "setActorLocation", pure: false },
   { typeId: "physics.addImpulse", title: "Add Impulse", pin: "target", label: "Target", method: "addImpulse", pure: false },
-  { typeId: "navigation.moveTo", title: "Move To", pin: "target", label: "Target", method: "moveTo", pure: false },
+  { typeId: "navigation.moveTo", title: "Move to", pin: "target", label: "Target", method: "moveTo", pure: false },
   { typeId: "actor.getOwner", title: "Get Owner", pin: "target", label: "Target", method: "getOwner", pure: true },
   // A wired None is the request itself (back to the Layer Camera), so this node is never skipped for it.
   { typeId: "camera.possess", title: "Possess Camera", pin: "target", label: "Target", method: "possessCamera", pure: false, noneIsInput: true },
@@ -67,7 +67,7 @@ function graphFor(
     edges.push(edge("anchor", "out", "subject", "target"));
   }
   if (wired) {
-    // Get Actor Of Class reads null in the test context: a wired reference that is empty.
+    // Get Actor of Class reads null in the test context: a wired reference that is empty.
     nodes.push(node(registry, "source", "actor.getOfClass"));
     edges.push(edge("source", "out", "subject", testCase.pin));
   }

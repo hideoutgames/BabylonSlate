@@ -495,7 +495,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
       this.host.emit({ type: "assignMesh", slotId, meshAssetGuid: null, meshKind: null });
       this.state.meshSlots.delete(slotId);
     } else if (this.state.meshSlots.delete(slotId)) {
-      // The last visual stopped rendering (Render In Game off, Editor Only on): send the empty one.
+      // The last visual stopped rendering (Render in Game off, Editor Only on): send the empty one.
       this.host.emit({ type: "assignMesh", slotId, actorGuid: actor.guid, meshAssetGuid: null, meshKind: null,
         ...(actor.sceneLayerId ? { sceneLayerId: actor.sceneLayerId } : {}) });
     }

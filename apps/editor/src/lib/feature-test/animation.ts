@@ -79,7 +79,7 @@ const FEATURE_TEST_ANIMATION_NAMES = {
   knight: "FT_AnimKnight",
   rogue: "FT_AnimRogue",
   largeMannequin: "FT_AnimLargeMannequinActor",
-  /** Rig_Medium graph: Idle with Look At on the head and Two Bone IK on the right arm, toward Vector variables. */
+  /** Rig_Medium graph: Idle with Look at on the head and Two Bone IK on the right arm, toward Vector variables. */
   reacherGraph: "FT_AnimReacher",
   /** The Knight Model on the reacher graph; FT_Animation's scene script sets its targets. */
   reacher: "FT_AnimReacherActor",
@@ -354,7 +354,7 @@ async function placeAnimationScene(ctx: FeatureTestContext, refs: AnimationRefs,
   add(caption("ft-animscene-caption-feet", "Foot Placement Caption", metrePoint([stepX, 0.05, 1.1]), "Foot Placement", font, 0.35));
   add(caption("ft-animscene-caption-shared", "Shared Skeleton Caption", metrePoint([-2.4, 0.05, -1.6]), "Shared Skeleton", font, 0.35));
   add(caption("ft-animscene-caption-large", "Rig_Large Caption", metrePoint([1.2, 0.05, -1.6]), "Rig_Large", font, 0.35));
-  add(caption("ft-animscene-caption-ik", "IK Caption", metrePoint([REACHER.x, 0.05, -1.6]), "Look At and IK", font, 0.35));
+  add(caption("ft-animscene-caption-ik", "IK Caption", metrePoint([REACHER.x, 0.05, -1.6]), "Look at and IK", font, 0.35));
   await ctx.addSceneDocument({ kind: "scene", folder: SCENES_FOLDER, name: ANIMATION_SCENE, content: scene, order: SCENE_SAVE_ORDER.scene });
 }
 
@@ -368,7 +368,7 @@ function lookMarkerAt(seconds: number): Vec3 {
 }
 
 /**
- * `FT_Animation`'s scene script. Begin Play: Attach To Bone puts the prop on the Knight's grip socket, and the reacher's
+ * `FT_Animation`'s scene script. Begin Play: Attach to Bone puts the prop on the Knight's grip socket, and the reacher's
  * ReachTarget variable takes the Reach Target's location. Tick: the Look Marker sweeps by game time, and the
  * reacher's LookTarget variable follows it.
  */
@@ -596,7 +596,7 @@ const UPPER_BODY_WEIGHT = 0.6;
 
 /**
  * The adventurers' Move state: the Speed Blend Space saved as the Locomotion cached pose, played through Use Cached
- * Pose as a Layered Blend Per Bone's Base Pose, with Interact on the upper body (the spine's branch, ramping in over
+ * Pose as a Layered Blend per Bone's Base Pose, with Interact on the upper body (the spine's branch, ramping in over
  * two bones) through the UpperBody Slot, where the Throw their Classes play shows, and the head turned in its own
  * axes by Transform Bone, by the HeadTurn Rotator variable.
  */
@@ -729,7 +729,7 @@ function doorGraphDocument(ctx: FeatureTestContext): AnimGraphDocument {
   const base = { name: NAMES.doorGraph, skeletonGuid: null, variables: [] };
   if (clips.open && clips.close) {
     const open = animationClip(ctx, clips.open);
-    // Close picks pose 0 (its clip) through Blend Poses By Int; pose 1 holds the open door with a Sequence Evaluator.
+    // Close picks pose 0 (its clip) through Blend Poses by Int; pose 1 holds the open door with a Sequence Evaluator.
     const close: AnimState = {
       id: "close",
       name: "Close",
@@ -850,7 +850,7 @@ function largeMannequinGraphDocument(ctx: FeatureTestContext): AnimGraphDocument
 
 /** An Animation's clip name and length as imported (Play re-resolves both from the catalog). */
 /**
- * Rig_Medium: one Reach state, Idle with Look At turning the head toward LookTarget (eased, within 70°, its Y kept
+ * Rig_Medium: one Reach state, Idle with Look at turning the head toward LookTarget (eased, within 70°, its Y kept
  * up) and Two Bone IK putting the right wrist on ReachTarget. Both targets are World Space Vector variables.
  */
 function reacherGraphDocument(ctx: FeatureTestContext): AnimGraphDocument {

@@ -47,7 +47,7 @@ function hydratedPins(graph: SerializedGraph, graphs = classGraphs()) {
 const extraInputs = (pins: ReturnType<typeof hydratedPins>["pins"]) =>
   pins.filter((pin) => pin.direction === "in" && !["execIn", "classId", "transform"].includes(pin.id));
 
-describe("Expose On Spawn inputs", () => {
+describe("Expose on Spawn inputs", () => {
   it("adds one input per exposed variable of the picked Class and its parents, parents first, typed and defaulted as the variable", () => {
     const { pins, spawn } = hydratedPins(spawnerGraph({ "default:classId": "Champion" }));
     expect(extraInputs(pins)).toEqual([
@@ -129,7 +129,7 @@ describe("Expose On Spawn inputs", () => {
   });
 });
 
-describe("Expose On Spawn codegen", () => {
+describe("Expose on Spawn codegen", () => {
   function compileSpawner(spawnData: Record<string, unknown>, extra: Partial<SerializedGraph> = {}, graphs = classGraphs(), cache?: GraphScriptCompileCache) {
     return compileGraphDocuments([
       { path: "assets/Spawner.class.hasset", content: spawnerGraph(spawnData, extra), parentClassId: "Actor" },
@@ -176,7 +176,7 @@ describe("Expose On Spawn codegen", () => {
   });
 });
 
-describe("Create Object Expose On Spawn inputs", () => {
+describe("Create Object Expose on Spawn inputs", () => {
   /** Note (an Object) exposes Label; Memo, a Note, exposes a required Texture and Owner and a Count; Hidden is not exposed. */
   const objectGraphs = (): Record<string, SerializedGraph> => ({
     Note: { nodes: [], edges: [], members: [variable("var-label", "Label", "string", "none", { exposeOnSpawn: true })] },
@@ -254,7 +254,7 @@ describe("Spawn Actor presentation", () => {
   });
 });
 
-describe("Expose On Spawn row", () => {
+describe("Expose on Spawn row", () => {
   const lineage: Record<string, string> = {
     Hero: "Actor", Badge: "SceneLayerActor", SceneLayerActor: "Actor", GameInstance: "Object", Actor: "Object",
     SceneLayer: "Object", Scene: "Object", GameSubsystem: "Object", Inventory: "Object",

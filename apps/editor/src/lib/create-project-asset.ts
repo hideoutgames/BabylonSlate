@@ -72,7 +72,7 @@ export async function createProjectAsset(options: {
   classComponents?: import("@haptic/core").SerializedComponent[];
   /** A new Scene's camera framing (`projectSceneCameraFraming`). */
   sceneCameraFraming?: import("@haptic/core").SceneCameraFraming | null;
-  /** A new Sprite's Pixels Per Unit: the project's. */
+  /** A new Sprite's Pixels per Unit: the project's. */
   pixelsPerUnit?: number;
 }): Promise<IndexedAsset> {
   const { type } = options;

@@ -427,7 +427,7 @@ export function BlendSpaceAnimationsPanel(_props: IDockviewPanelProps) {
   const assetOpen = useAssetOpen();
   const lastClick = useRef<{ guid: string; at: number } | null>(null);
   const onRowClick = (guid: string, event: ReactMouseEvent) => {
-    // Add At Preview Point is its own action.
+    // Add at Preview Point is its own action.
     if ((event.target as Element).closest("button")) return;
     const now = event.timeStamp;
     const previous = lastClick.current;
@@ -470,7 +470,7 @@ export function BlendSpaceAnimationsPanel(_props: IDockviewPanelProps) {
                 <span className="min-w-0 flex-1 truncate">{animation.name}</span>
                 {placed > 0 ? <span className="text-xs tabular-nums text-muted-foreground">{placed}</span> : null}
                 <IconActionButton
-                  label="Add At Preview Point"
+                  label="Add at Preview Point"
                   variant="ghost"
                   data-testid={`blend-space-add-${animation.guid}`}
                   onClick={() => {

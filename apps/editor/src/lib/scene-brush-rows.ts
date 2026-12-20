@@ -33,7 +33,7 @@ export function foliagePlacementRows(brush: FoliageBrush, set: (next: FoliageBru
   return [
     { id: "spacing", label: "Minimum Spacing", kind: "number", value: brush.spacing, min: 0.05 * UNITS_PER_METRE, max: 50 * UNITS_PER_METRE, sensitivity: 1, onChange: (spacing) => set({ ...brush, spacing }) },
     { id: "maxSlope", label: "Maximum Slope", kind: "slider", value: brush.maxSlope, min: 0, max: 90, step: 1, onChange: (maxSlope) => set({ ...brush, maxSlope }) },
-    { id: "alignToNormal", label: "Align To Surface", kind: "boolean", value: brush.alignToNormal, onChange: (alignToNormal) => set({ ...brush, alignToNormal }) },
+    { id: "alignToNormal", label: "Align to Surface", kind: "boolean", value: brush.alignToNormal, onChange: (alignToNormal) => set({ ...brush, alignToNormal }) },
     { id: "randomYaw", label: "Random Rotation", kind: "boolean", value: brush.randomYaw, onChange: (randomYaw) => set({ ...brush, randomYaw }) },
   ];
 }

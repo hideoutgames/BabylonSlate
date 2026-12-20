@@ -80,7 +80,7 @@ export function AnimGraphEditingProvider({ children }: { children: ReactNode }) 
     setSelectedTransitionIdState(null);
     setFocusedNodeId(nodeId);
   }, [setSelectedIdsState]);
-  // The open rule's transition is the selection, so Back To State Machine returns to it.
+  // The open rule's transition is the selection, so Back to State Machine returns to it.
   const openTransitionRule = useCallback((id: string) => {
     setOpenTransitionId(id);
     setSelectedTransitionId(id);

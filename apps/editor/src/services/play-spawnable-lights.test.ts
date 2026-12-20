@@ -71,7 +71,7 @@ describe("the lights a Play load may spawn", () => {
   });
 
   it("adds them when an asset of the load depends on a Class asset it does not hold, and not for one it holds", () => {
-    // A Load On Demand reference (a Class variable's or a data asset's value) names a Class the load may spawn later.
+    // A Load on Demand reference (a Class variable's or a data asset's value) names a Class the load may spawn later.
     const scripts = [plain("Torch")];
     const kinds = (dependencies: string[]) => spawnableLightsOfLoad({
       scripts, assets: [{ guid: "scene", dependencies }], isClass: (guid) => guid === "torch" || guid === "lamp",

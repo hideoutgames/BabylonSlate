@@ -209,7 +209,7 @@ describe("particle graph lowering", () => {
     expect(particleGraphCompileKey({ ...broken, settings: { ...broken.settings, capacity: 64 } })).not.toBe(key);
   });
 
-  it("feeds a degree-unit angle through Degrees To Radians, wired or literal, and keys the unit", () => {
+  it("feeds a degree-unit angle through Degrees to Radians, wired or literal, and keys the unit", () => {
     const literal = edited((doc) => {
       Object.assign(nodeOf(doc, "create").properties, { angleUnit: "degrees", "default:angle": [90] });
     });

@@ -119,14 +119,14 @@ describe("navigation nodes", () => {
     expect(run({ x: 1, y: 2, z: 3 })).toEqual([true, { x: 1, y: 2, z: 3 }]);
   });
 
-  describe("Move To's two exec outputs", () => {
+  describe("Move to's two exec outputs", () => {
     const registry = createDefaultNodeRegistry();
     const node = (id: string, type: string, properties: Record<string, unknown> = {}) => ({
       id, typeId: type, position: { x: 0, y: 0 }, pins: registry.get(type)!.pins(properties), properties,
     });
     const edge = (source: string, sourcePin: string, target: string, targetPin: string) =>
       ({ id: `${source}.${sourcePin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
-    /** Begin Play → Move To; a log of Result on the first output, and on On Finished when `finished`. */
+    /** Begin Play → Move to; a log of Result on the first output, and on On Finished when `finished`. */
     function compileMove(finished: boolean) {
       return compileGraph({
         id: "g",

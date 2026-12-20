@@ -1,6 +1,6 @@
 /**
  * Timers in Code: an Engine function whose node takes an Event takes a JavaScript function, which runs later as a call
- * on the object that passed it. Each run case plays a Code class and the equivalent graph Class (Set Timer By Event
+ * on the object that passed it. Each run case plays a Code class and the equivalent graph Class (Set Timer by Event
  * wired to a Custom Event that Logs, the handle kept in a variable and read by the handle nodes) on the same ticks,
  * and compares what both observe.
  */

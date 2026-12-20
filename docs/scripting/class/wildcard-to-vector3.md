@@ -2,7 +2,7 @@
 node: wildcard.to_vec3
 ---
 
-# Wildcard To Vector3
+# Wildcard to Vector3
 
 Converts an Any value to a Vector3 and reports whether it worked.
 

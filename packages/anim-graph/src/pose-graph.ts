@@ -93,7 +93,7 @@ const PINS_LAYERED_BY_COUNT: Array<readonly string[] | undefined> = [];
 const PINS_POSE_INT_BY_COUNT: Array<readonly string[] | undefined> = [];
 const PINS_FRAME_INT_BY_COUNT: Array<readonly string[] | undefined> = [];
 
-/** The pose (or frame) inputs of a node type, in order; `count` is a Blend Poses By Int / Select By Int's or a Layered Blend Per Bone's. */
+/** The pose (or frame) inputs of a node type, in order; `count` is a Blend Poses by Int / Select by Int's or a Layered Blend per Bone's. */
 export function poseInputPins(type: string, count?: unknown): readonly string[] {
   switch (type) {
     case ANIM_POSE_LAYERED_BLEND_TYPE: {
@@ -159,7 +159,7 @@ function inputCount(value: unknown): number {
   return Number.isFinite(count) ? Math.max(2, Math.min(16, Math.round(count))) : 2;
 }
 
-/** A Layered Blend Per Bone's blend inputs (its `count`): 1 to 16. */
+/** A Layered Blend per Bone's blend inputs (its `count`): 1 to 16. */
 export function layeredBlendInputCount(value: unknown): number {
   const count = Number(value);
   return Number.isFinite(count) ? Math.max(1, Math.min(16, Math.round(count))) : 1;
@@ -170,7 +170,7 @@ const layeredBlendFilterCache = new WeakMap<
   { count: number; layers: unknown; filters: AnimBranchFilter[][] }
 >();
 
-/** Each blend input's branch filters, as stored on a Layered Blend Per Bone (`layers[i].branches`). */
+/** Each blend input's branch filters, as stored on a Layered Blend per Bone (`layers[i].branches`). */
 export function layeredBlendFilters(node: SerializedGraphNode): AnimBranchFilter[][] {
   const count = layeredBlendInputCount(node.data.count);
   const layersRaw = node.data.layers;

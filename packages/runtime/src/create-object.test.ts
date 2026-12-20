@@ -99,7 +99,7 @@ async function start() {
   return { scenario, makerActor, lifetime };
 }
 
-describe("Create Object Expose On Spawn inputs", () => {
+describe("Create Object Expose on Spawn inputs", () => {
   it("sets the values passed for the picked Class's exposed variables before its On Init runs, keeping the other defaults", async () => {
     // Tagged's On Init copies Label into Seen: Seen shows what On Init read.
     const tagged = compileClassScript({

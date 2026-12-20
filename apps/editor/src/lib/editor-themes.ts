@@ -144,7 +144,7 @@ export const THEME_COLOR_GROUPS: ThemeColorGroup[] = [
   },
   {
     id: "text",
-    label: "Text And Lines",
+    label: "Text and Lines",
     colors: [
       color("foreground", "Text"),
       color("muted-foreground", "Muted Text"),

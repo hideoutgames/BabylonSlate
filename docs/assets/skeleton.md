@@ -29,7 +29,7 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 
 ## Sockets
 
-A socket is a named point that follows a bone, such as where a character holds a weapon. Anything that attaches to a bone by name also takes a socket's name: [Attach To Bone](../scripting/class/attach-to-bone.md), [Spawn Particles Attached](../scripting/class/spawn-particles-attached.md) and an [Animation Event's](animation.md#animation-events) **Spawn Particle System**. Every Model on the Skeleton has its sockets.
+A socket is a named point that follows a bone, such as where a character holds a weapon. Anything that attaches to a bone by name also takes a socket's name: [Attach to Bone](../scripting/class/attach-to-bone.md), [Spawn Particles Attached](../scripting/class/spawn-particles-attached.md) and an [Animation Event's](animation.md#animation-events) **Spawn Particle System**. Every Model on the Skeleton has its sockets.
 
 - To add one, select a bone and choose **Add Socket**. It is named after the bone and sits at the bone.
 - Select a socket, in the tree or by tapping its marker in the **Preview**, to edit it under the tree, or drag its gizmo in the **Preview** to move it.
@@ -57,7 +57,7 @@ Rigs imported before a matching Skeleton existed keep their own. To merge them, 
 ## Use it
 
 - To reuse [Animation](animation.md) clips on a character with another Skeleton, select the clips in the **Content Browser**, choose **Retarget…** and pick the target Skeleton.
-- To attach an actor to a bone, use [Attach To Bone](../scripting/class/attach-to-bone.md).
+- To attach an actor to a bone, use [Attach to Bone](../scripting/class/attach-to-bone.md).
 
 ## Related
 

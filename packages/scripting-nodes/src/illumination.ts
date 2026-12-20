@@ -56,7 +56,7 @@ export const illuminationNodes: NodeDefinition[] = [
   {
     // Through the view the main Scene is drawn with, in game view pixels (Get Cursor Position's).
     id: "camera.projectWorldToScreen",
-    title: "Project World To Screen",
+    title: "Project World to Screen",
     category: "camera",
     pure: true,
     searchAliases: ["world to screen", "screen position", "convert world location to screen location"],
@@ -72,9 +72,9 @@ export const illuminationNodes: NodeDefinition[] = [
     },
   },
   {
-    // The ray Project Cursor To Scene casts through a screen point, without the trace.
+    // The ray Project Cursor to Scene casts through a screen point, without the trace.
     id: "camera.deprojectScreenToWorld",
-    title: "Deproject Screen To World",
+    title: "Deproject Screen to World",
     category: "camera",
     pure: true,
     searchAliases: ["screen to world", "convert screen location to world space", "unproject"],
@@ -92,7 +92,7 @@ export const illuminationNodes: NodeDefinition[] = [
   },
   {
     id: "camera.getFieldOfView",
-    title: "Get Field Of View",
+    title: "Get Field of View",
     category: "camera",
     pure: true,
     pins: () => [
@@ -105,7 +105,7 @@ export const illuminationNodes: NodeDefinition[] = [
   },
   {
     id: "camera.setFieldOfView",
-    title: "Set Field Of View",
+    title: "Set Field of View",
     category: "camera",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

@@ -95,7 +95,7 @@ describe("validateBehaviourTree", () => {
     expect(codes(doc)).not.toContain("bt.missing_blackboard_key");
   });
 
-  it("flags a Move To Blackboard Key whose linked key was changed to a nonspatial type", () => {
+  it("flags a Move to Blackboard Key whose linked key was changed to a nonspatial type", () => {
     const doc = createDefaultBehaviourTree();
     const task = doc.nodes.find((node) => node.kind === "task")!;
     task.classId = "BTTask_MoveToBlackboardKey";

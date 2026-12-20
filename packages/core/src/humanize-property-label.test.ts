@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { formatEventTitle, formatMemberName, humanizePropertyLabel, lowercaseShortPrepositions } from "./humanize-property-label";
+
+describe("lowercaseShortPrepositions", () => {
+  it("lowercases to, by, of, at, for, per, via and as after the first word, the last word included", () => {
+    expect(lowercaseShortPrepositions("Convert To Color")).toBe("Convert to Color");
+    expect(lowercaseShortPrepositions("Cast To")).toBe("Cast to");
+    expect(lowercaseShortPrepositions("Get All Actors Of Class")).toBe("Get All Actors of Class");
+    expect(lowercaseShortPrepositions("Sort Array By Field")).toBe("Sort Array by Field");
+    expect(lowercaseShortPrepositions("Look At")).toBe("Look at");
+    expect(lowercaseShortPrepositions("Wait For Load Handle")).toBe("Wait for Load Handle");
+    expect(lowercaseShortPrepositions("Pixels Per Unit")).toBe("Pixels per Unit");
+    expect(lowercaseShortPrepositions("Route Via Portal")).toBe("Route via Portal");
+    expect(lowercaseShortPrepositions("Use As Project Default")).toBe("Use as Project Default");
+  });
+
+  it("keeps a first word, longer words, in and on, and words that only contain a preposition", () => {
+    expect(lowercaseShortPrepositions("To String")).toBe("To String");
+    expect(lowercaseShortPrepositions("For Each Loop")).toBe("For Each Loop");
+    expect(lowercaseShortPrepositions("Vector2 From Vector3")).toBe("Vector2 From Vector3");
+    expect(lowercaseShortPrepositions("Fade In")).toBe("Fade In");
+    expect(lowercaseShortPrepositions("Event On Hit")).toBe("Event On Hit");
+    expect(lowercaseShortPrepositions("Total Byte Count")).toBe("Total Byte Count");
+    expect(lowercaseShortPrepositions("Atlas Size")).toBe("Atlas Size");
+  });
+});
+
+describe("humanizePropertyLabel", () => {
+  it("writes short prepositions of a key in lowercase, as hand-written names do", () => {
+    expect(humanizePropertyLabel("fieldOfView")).toBe("Field of View");
+    expect(humanizePropertyLabel("pixels_per_unit")).toBe("Pixels per Unit");
+    expect(humanizePropertyLabel("actorsToIgnore")).toBe("Actors to Ignore");
+    expect(humanizePropertyLabel("toString")).toBe("To String");
+    expect(humanizePropertyLabel("move to target")).toBe("Move to Target");
+  });
+
+  it("keeps the in, on, and, or and articles an author wrote in lowercase in a Title Case name", () => {
+    expect(humanizePropertyLabel("Search in")).toBe("Search in");
+    expect(humanizePropertyLabel("Less or Equal")).toBe("Less or Equal");
+    expect(humanizePropertyLabel("Fade In")).toBe("Fade In");
+    // Typed all in lowercase, or split from a key, every word is capitalized.
+    expect(humanizePropertyLabel("fade in")).toBe("Fade In");
+    expect(humanizePropertyLabel("searchIn")).toBe("Search In");
+  });
+
+  it("formats an event's title the same way", () => {
+    expect(formatEventTitle("onSwitchedTo")).toBe("Event On Switched to");
+    expect(formatEventTitle("Go To Door")).toBe("Event Go to Door");
+  });
+});
+
+describe("formatMemberName", () => {
+  it("capitalizes every word of a Code member's name, so graphs and Play keep calling it by that name", () => {
+    expect(formatMemberName("openBy")).toBe("Open By");
+    expect(formatMemberName("spawnedAt")).toBe("Spawned At");
+    expect(formatMemberName("health")).toBe("Health");
+  });
+});

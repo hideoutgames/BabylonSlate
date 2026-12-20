@@ -485,7 +485,7 @@ export class PhysicsWorldSync {
 
   setTileContent(options: TileContent): void {
     // A Scene Layer's world is in design pixels: its tiles and sprites collide at one unit per texel whatever the
-    // project's or the Sprite's Pixels Per Unit.
+    // project's or the Sprite's Pixels per Unit.
     this.colliders.tiles.setTileContent(typeof this.observedLayerId === "string" ? { ...options, layerSpace: true } : options);
     if (this.world) this.markActorsDirty(componentOwners(this.world, "TilemapComponent"));
   }
@@ -1487,7 +1487,7 @@ export class PhysicsWorldSync {
       else if (this.bodyOwnerByActor.get(owner.guid) === owner && this.bodyByActor.has(owner.guid))
         this.applyActorColliders(owner, this.bodyByActor.get(owner.guid)!, this.liveTransforms(owner).get(owner.guid)!);
     }
-    // Its Physics And Light shapes stop or start casting, body or not.
+    // Its Physics and Light shapes stop or start casting, body or not.
     this.collidersPublished?.(actor);
   }
 

@@ -2,7 +2,7 @@
 node: tags.select
 ---
 
-# Select By Tag
+# Select by Tag
 
 Returns the value that belongs to the case matching a Tag.
 

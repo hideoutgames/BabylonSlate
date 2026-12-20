@@ -136,7 +136,7 @@ const HIT_TEST: EngineScriptVariable = {
 
 const SORTING_VARIABLES: readonly EngineScriptVariable[] = [
   { name: "Sorting Layer", typeId: "string", propertyKey: "sortingLayer" },
-  { name: "Order In Layer", typeId: "int", propertyKey: "orderInLayer" },
+  { name: "Order in Layer", typeId: "int", propertyKey: "orderInLayer" },
 ];
 
 const TEXT_VARIABLES: readonly EngineScriptVariable[] = [
@@ -568,7 +568,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Tint", typeId: "color", propertyKey: "tint" },
       { name: "Width", typeId: "float", propertyKey: "width" },
       { name: "Height", typeId: "float", propertyKey: "height" },
-      { name: "Pixels Per Unit", typeId: "float", propertyKey: "pixelsPerUnit" },
+      { name: "Pixels per Unit", typeId: "float", propertyKey: "pixelsPerUnit" },
       { name: "Clear Each Frame", typeId: "bool", propertyKey: "clearEachFrame" },
       { name: "Fill", typeId: "bool", propertyKey: "fill" },
       { name: "Stroke", typeId: "bool", propertyKey: "stroke" },
@@ -588,10 +588,10 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       painterFunction("Draw Circle", "DrawCircle", [["center", "vec2"], ["radius", "float"]]),
       painterFunction("Draw Ellipse", "DrawEllipse", [["center", "vec2"], ["radius", "vec2"]]),
       painterFunction("Begin Path", "BeginPath"),
-      painterFunction("Move To", "MoveTo", [["point", "vec2"]]),
-      painterFunction("Line To", "LineTo", [["point", "vec2"]]),
-      painterFunction("Quadratic Curve To", "QuadraticTo", [["control", "vec2"], ["point", "vec2"]]),
-      painterFunction("Bezier Curve To", "BezierTo", [["control1", "vec2"], ["control2", "vec2"], ["point", "vec2"]]),
+      painterFunction("Move to", "MoveTo", [["point", "vec2"]]),
+      painterFunction("Line to", "LineTo", [["point", "vec2"]]),
+      painterFunction("Quadratic Curve to", "QuadraticTo", [["control", "vec2"], ["point", "vec2"]]),
+      painterFunction("Bezier Curve to", "BezierTo", [["control1", "vec2"], ["control2", "vec2"], ["point", "vec2"]]),
       painterFunction("Arc", "Arc", [["center", "vec2"], ["radius", "vec2"], ["rotation", "float"], ["startAngle", "float"], ["endAngle", "float"], ["anticlockwise", "bool"]]),
       painterFunction("Close Path", "ClosePath"),
       painterFunction("Fill Path", "FillPath"),
@@ -647,7 +647,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Update Rate", typeId: "string", propertyKey: "updateRate" },
       { name: "Capture Only Actors", typeId: "bool", propertyKey: "captureOnlyActors" },
       { name: "Capture Actors", typeId: "object", typeClassId: "Actor", container: "array", propertyKey: "actorIds" },
-      { name: "Field Of View", typeId: "float", propertyKey: "fieldOfView" },
+      { name: "Field of View", typeId: "float", propertyKey: "fieldOfView" },
       { name: "Near Clip", typeId: "float", propertyKey: "nearClip" },
       { name: "Far Clip", typeId: "float", propertyKey: "farClip" },
     ],
@@ -749,7 +749,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Appear Interval", typeId: "float", propertyKey: "appearInterval" },
       { name: "Appear Duration", typeId: "float", propertyKey: "appearDuration" },
       { name: "Appear Start", typeId: "enum", typeClassId: ENGINE_TEXT2D_APPEAR_START_ENUM_ID, propertyKey: "appearStart" },
-      { name: "Appear Size To Revealed", typeId: "bool", propertyKey: "appearSizeToRevealed" },
+      { name: "Appear Size to Revealed", typeId: "bool", propertyKey: "appearSizeToRevealed" },
       { name: "Appear Sound", typeId: "bool", propertyKey: "appearSound" },
       { name: "Appear Sound Asset", typeId: "asset", typeClassId: "Audio", propertyKey: "appearSoundAssetGuid" },
       { name: "Appear Sound Play", typeId: "enum", typeClassId: ENGINE_TEXT2D_APPEAR_SOUND_PLAY_ENUM_ID, propertyKey: "appearSoundPlay" },
@@ -855,7 +855,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   {
     classId: "CameraComponent",
     variables: [
-      { name: "Field Of View", typeId: "float", propertyKey: "fieldOfView" },
+      { name: "Field of View", typeId: "float", propertyKey: "fieldOfView" },
       {
         name: "Orthographic Size",
         typeId: "float",
@@ -923,7 +923,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Strength", typeId: "float", propertyKey: "strength" },
       { name: "Resolution", typeId: "vec3", propertyKey: "resolution" },
       { name: "Control Point Offsets", typeId: "float", container: "array", propertyKey: "offsets" },
-      { name: "Fit To Mesh", typeId: "bool", propertyKey: "fitToMesh" },
+      { name: "Fit to Mesh", typeId: "bool", propertyKey: "fitToMesh" },
       { name: "Bounds Min", typeId: "vec3", propertyKey: "boundsMin" },
       { name: "Bounds Max", typeId: "vec3", propertyKey: "boundsMax" },
     ],
@@ -946,7 +946,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
         description: "Length of the path in world units, following its curve and the actor's and component's transforms.",
         searchAliases: ["path", "curve", "length"],
         pins: [EXEC_IN, EXEC_OUT, { name: "length", typeId: "float", direction: "out" }] },
-      { name: "Get Location At Distance Along Spline", runtime: "getSplineLocationAtDistance",
+      { name: "Get Location at Distance Along Spline", runtime: "getSplineLocationAtDistance",
         description: "World location and travel direction this far along the path from its first point. A Closed Loop wraps around; an open path stops at its ends.",
         searchAliases: ["path", "curve", "follow", "travel", "direction", "tangent"],
         pins: [EXEC_IN, EXEC_OUT, { name: "distance", typeId: "float", direction: "in" },
@@ -1122,7 +1122,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Layer", typeId: "int", propertyKey: "layer" },
       { name: "Mask", typeId: "int", propertyKey: "mask" },
       { name: "Overlap Mask", typeId: "int", propertyKey: "overlapMask" },
-      { name: "Render In Game", typeId: "bool", propertyKey: "renderInGame" },
+      { name: "Render in Game", typeId: "bool", propertyKey: "renderInGame" },
     ],
     events: COLLIDER_EVENTS,
   },
@@ -1226,7 +1226,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Velocity", typeId: "vec3", propertyKey: "velocity", getOnly: true },
       { name: "Speed", typeId: "float", propertyKey: "speed", getOnly: true },
       { name: "Is Grounded", typeId: "bool", propertyKey: "isGrounded", getOnly: true },
-      { name: "Is In Air", typeId: "bool", propertyKey: "isInAir", getOnly: true },
+      { name: "Is in Air", typeId: "bool", propertyKey: "isInAir", getOnly: true },
       { name: "Is Moving", typeId: "bool", propertyKey: "isMoving", getOnly: true },
     ],
     functions: [
@@ -1270,7 +1270,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
     ],
     functions: [
       {
-        name: "Move To",
+        name: "Move to",
         runtime: "moveTo",
         pins: [
           EXEC_IN,

@@ -26,7 +26,7 @@ Draws each particle as one cell of a sprite sheet: a texture divided into a grid
 | Rows | How many cells the sheet has down. |
 | Start Cell | The cell particles are born on, and where [Animate Sprite Sheet](animate-sprite-sheet.md) starts. |
 | End Cell | The last cell Animate Sprite Sheet shows. |
-| Frames Per Second | How many cells Animate Sprite Sheet steps through each second of a particle's life. 0 holds the first cell. |
+| Frames per Second | How many cells Animate Sprite Sheet steps through each second of a particle's life. 0 holds the first cell. |
 | Loop | After End Cell, Animate Sprite Sheet starts again at Start Cell. Off, it stays on End Cell. |
 | Random Start Cell | Each particle is born on a random cell from Start Cell to End Cell. |
 

@@ -355,7 +355,7 @@ describe("type asset member table", () => {
     expect(screen.queryByTestId("structure-field-loading")).toBeNull();
     selectRow("member:0");
     const loading = screen.getByTestId("structure-field-loading");
-    expect(loading.textContent).toContain("Soft (Load On Demand)");
+    expect(loading.textContent).toContain("Soft (Load on Demand)");
     fireEvent.click(loading);
     const hard = screen.getByRole("option", { name: "Hard (Load With Owner)" });
     fireEvent.pointerDown(hard);

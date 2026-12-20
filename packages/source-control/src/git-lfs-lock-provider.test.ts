@@ -457,7 +457,7 @@ describe("GitLfsLockProvider", () => {
           http: async () => jsonResponse(status, { message: "Not Found" }),
         });
         const verified = await provider.verify();
-        expect(isErr(verified) && verified.error).toEqual({ kind: "http", message: "Repository Not Found Or No Access", status });
+        expect(isErr(verified) && verified.error).toEqual({ kind: "http", message: "Repository Not Found or No Access", status });
         const created = await provider.create("assets/a.hasset");
         expect(isErr(created) && created.error.kind).toBe("http");
       }

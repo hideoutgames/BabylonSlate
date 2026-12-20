@@ -824,7 +824,7 @@ export function ParticleEmitterEditor({
       ? { ...row, labelAccessory: (
           <>
             {row.labelAccessory}
-            <Badge variant="secondary" data-testid={`particle-bound-${row.id}`}>{`Bound To ${binding.parameterName}`}</Badge>
+            <Badge variant="secondary" data-testid={`particle-bound-${row.id}`}>{`Bound to ${binding.parameterName}`}</Badge>
           </>
         ) }
       : row);
@@ -875,7 +875,7 @@ export function ParticleEmitterEditor({
                 countNoun={{ one: "burst", other: "bursts" }}
                 renderItemHeader={({ index }) => (
                   <span className="px-1 text-xs font-medium text-muted-foreground">
-                    {`Burst ${index + 1}${boundTo("spawn.burstScale") ? ` · Count Bound To ${boundTo("spawn.burstScale")!.parameterName}` : ""}`}
+                    {`Burst ${index + 1}${boundTo("spawn.burstScale") ? ` · Count Bound to ${boundTo("spawn.burstScale")!.parameterName}` : ""}`}
                   </span>
                 )}
                 renderItem={({ item, index }) => (

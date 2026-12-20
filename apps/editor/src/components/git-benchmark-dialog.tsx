@@ -197,7 +197,7 @@ export function GitBenchmarkDialog({ open, onOpenChange }: GitBenchmarkDialogPro
     }
   };
   const copy = async (text: string) => setCopied((await copyText(text)) ? "copied" : "failed");
-  const copyLabel = (idle: string) => (copied === "copied" ? "Copied" : copied === "failed" ? "Copy Failed: Select The Text" : idle);
+  const copyLabel = (idle: string) => (copied === "copied" ? "Copied" : copied === "failed" ? "Copy Failed: Select the Text" : idle);
   const runAgain = () => {
     setCopied("idle");
     setRun({ kind: "idle" });
@@ -292,7 +292,7 @@ export function GitBenchmarkDialog({ open, onOpenChange }: GitBenchmarkDialogPro
               ) : null}
               <Alert data-testid="git-benchmark-warning">
                 <TriangleAlertIcon className="text-(--warning)" />
-                <AlertTitle>Pushes A New Branch</AlertTitle>
+                <AlertTitle>Pushes a New Branch</AlertTitle>
                 <AlertDescription>
                   Run pushes a new haptic-benchmark-… branch with the LFS objects to this repository as the account
                   signed in for its host. Delete the branch there afterwards.

@@ -162,7 +162,7 @@ export function compileGraphDocument(
     latentFunctions?: ReadonlySet<string>;
     parentOf?: (classId: string) => string | null | undefined;
     otherClassGraphs?: Record<string, SerializedGraph>;
-    /** Every project Class's graph or header, for the Expose On Spawn inputs of spawn nodes and the signatures Calls take; `otherClassGraphs` when absent. */
+    /** Every project Class's graph or header, for the Expose on Spawn inputs of spawn nodes and the signatures Calls take; `otherClassGraphs` when absent. */
     spawnClassGraphs?: Record<string, SerializedGraph>;
     /** Strips Execute Script bodies' types (`typeScriptStripperFor`); without it they compile as JavaScript. */
     transformScriptBody?: ScriptBodyTransform;
@@ -190,7 +190,7 @@ export function compileGraphDocument(
     options.parentOf ??
     ((id: string) =>
       id === classId ? (options.parentClassId ?? null) : null);
-  // Spawn nodes take the picked Class's Expose On Spawn inputs, in function graphs too (which carry no members).
+  // Spawn nodes take the picked Class's Expose on Spawn inputs, in function graphs too (which carry no members).
   typeOptions.spawnVariables = serialized ? spawnVariableLookupForCompile(classId, serialized, options) : undefined;
   // Calls compile with the signatures of the functions and Custom Events they name, as the canvas shows them.
   Object.assign(typeOptions, callSignatureOptions(classId, options));
@@ -680,7 +680,7 @@ function saveGameFingerprint(definition: HydrateGraphOptions["saveGameDefinition
   return fnv1a(JSON.stringify(definition.fields, (key, value) => key === "defaultValue" ? undefined : value));
 }
 
-/** The Expose On Spawn lookup a Class's compile uses: its own members, the other Classes' graphs, the hierarchy. */
+/** The Expose on Spawn lookup a Class's compile uses: its own members, the other Classes' graphs, the hierarchy. */
 function spawnVariableLookupForCompile(
   classId: string,
   content: SerializedGraph,
@@ -776,7 +776,7 @@ function graphDocumentCompileCacheKey(
     dataAssets: options.dataFingerprint ?? fnv1a(JSON.stringify(options.dataAssets ?? [])),
     tags: tagRegistryCompileFingerprint(options.tagRegistry),
     stripsTypeScript: options.transformScriptBody !== undefined,
-    // A spawned Class's Expose On Spawn variables are this Class's spawn node inputs.
+    // A spawned Class's Expose on Spawn variables are this Class's spawn node inputs.
     spawnVariables: isLogicGraphPayload(doc.content)
       ? undefined
       : spawnVariablesFingerprint(doc.content, spawnVariableLookupForCompile(classId, doc.content, {
@@ -1058,7 +1058,7 @@ export type GraphDocumentsCompileOptions = GraphCompileCacheOptions & {
   throwOnError?: boolean;
   onCodegenError?: (document: { path: string; classId?: string; className?: string }, error: unknown) => void;
   /**
-   * Every project Class's graph (a closed one's from its header), for the Expose On Spawn inputs of spawn nodes
+   * Every project Class's graph (a closed one's from its header), for the Expose on Spawn inputs of spawn nodes
    * whose Class is not among `documents`, as when Play loads a spawned Class on demand, and for the signatures of
    * the functions and Custom Events their Calls name.
    */

@@ -35,7 +35,7 @@ export interface NodePaletteProps {
   pinCompatibility?: PinCompatibilityRule;
   /**
    * Host class hierarchy: with a dragged object or class reference under
-   * Context Sensitive, a Cast To row is listed only for a related class.
+   * Context Sensitive, a Cast to row is listed only for a related class.
    */
   classesRelated?: ClassRelationRule;
   /** Reorders the pin-compatible rows (Add Node history). */

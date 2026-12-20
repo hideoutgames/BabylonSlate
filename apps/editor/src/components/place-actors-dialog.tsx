@@ -289,7 +289,7 @@ export function PlaceActorsDialog({
   onSelect: (item: PlaceActorItem) => void;
   projectItems: PlaceActorItem[];
   overlay?: boolean;
-  /** Names where a pick goes, e.g. `Place In Menu Box`. */
+  /** Names where a pick goes, e.g. `Place in Menu Box`. */
   title?: string;
   /** Viewport point the popup opens from; centered without one. */
   anchor?: { x: number; y: number } | null;

@@ -324,7 +324,7 @@ it("hides unrelated settings when search has no matching section", () => {
   fireEvent.change(screen.getByTestId("settings-modal-search"), {
     target: { value: "compile" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Compile On Save/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Compile on Save/ }));
   expect(screen.getByTestId("settings-compile-on-save")).toBeTruthy();
 });
 
@@ -370,15 +370,15 @@ describe("Auto-Save in Engine Settings", () => {
     expect(screen.getByText("No Matching Settings")).toBeTruthy();
   });
 
-  it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows under Undo And Saving › Saving by %s", (query) => {
+  it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows under Undo and Saving › Saving by %s", (query) => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value: query } });
     const toggle = screen.getByRole("button", { name: /^Auto-Save\b(?! Interval)/ });
-    expect(toggle.textContent).toContain("Undo And Saving › Saving");
+    expect(toggle.textContent).toContain("Undo and Saving › Saving");
     expect(screen.getByRole("button", { name: /Auto-Save Interval/ })).toBeTruthy();
   });
 
-  it("opens Engine Settings on the Undo And Saving page with both rows under Saving, explained only in their labels' tooltips", async () => {
+  it("opens Engine Settings on the Undo and Saving page with both rows under Saving, explained only in their labels' tooltips", async () => {
     await withAutoSave({ autoSave: true, autoSaveIntervalMinutes: 2 }, async () => {
       render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
       const saving = screen.getByTestId("settings-section-saving");
@@ -437,7 +437,7 @@ it("finds the Garbage Collection Interval and saves seconds within its range", (
   expect(updateProjectSettings).not.toHaveBeenCalled();
 });
 
-it("finds Physics Rate and Max Physics Steps Per Frame under Physics › Simulation and saves whole values in range", () => {
+it("finds Physics Rate and Max Physics Steps per Frame under Physics › Simulation and saves whole values in range", () => {
   render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
   fireEvent.change(screen.getByTestId("settings-modal-search"), { target: { value: "physics rate" } });
   fireEvent.click(screen.getByRole("button", { name: /Physics Rate/ }));
@@ -470,7 +470,7 @@ it("follows the display by default and stages a Play Frame Cap in frames per sec
   expect(mode.textContent).toContain("Display Refresh Rate");
   expect(screen.queryByTestId("setting-play-frame-cap-fps")).toBeNull();
   fireEvent.click(mode);
-  const option = await screen.findByRole("option", { name: "Frames Per Second" });
+  const option = await screen.findByRole("option", { name: "Frames per Second" });
   fireEvent.pointerDown(option);
   fireEvent.click(option);
   const fps = await screen.findByTestId("setting-play-frame-cap-fps") as HTMLInputElement;
@@ -606,6 +606,7 @@ describe("SettingsModal sub-categories", () => {
       view.unmount();
     }
   }, 60_000);
+
 });
 
 describe("SettingsModal Engine Settings Scalability", () => {
@@ -704,10 +705,10 @@ describe("SettingsModal project authoring", () => {
     const field = await screen.findByTestId("settings-audio-reverb-decay-scale");
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
-  it("finds Generate MSDF Atlas For Fonts in Engine Settings and reveals its switch", async () => {
+  it("finds Generate MSDF Atlas for Fonts in Engine Settings and reveals its switch", async () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
     fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "msdf" } });
-    fireEvent.click(screen.getByRole("button", { name: /Generate MSDF Atlas For Fonts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate MSDF Atlas for Fonts/ }));
     const field = await screen.findByTestId("setting-font-import-msdf");
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
@@ -1289,10 +1290,10 @@ describe("SettingsModal project authoring", () => {
     expect(screen.queryByText("Release Locks After Push")).toBeNull();
   });
 
-  it("chooses Lock On Edit from Ask, Always and Never, Ask by default", () => {
+  it("chooses Lock on Edit from Ask, Always and Never, Ask by default", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-sourceControl"));
-    const lockOnEdit = screen.getByRole("group", { name: "Lock On Edit" });
+    const lockOnEdit = screen.getByRole("group", { name: "Lock on Edit" });
     expect(within(lockOnEdit).getAllByRole("button").map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
       ["Ask", "true"],
       ["Always", "false"],
@@ -1363,7 +1364,7 @@ describe("SettingsModal project authoring", () => {
     sourceControl.setAdoption.mockImplementation(desktop.setAdoption);
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-sourceControl"));
-    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git In This Folder Yet");
+    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git in This Folder Yet");
     expect(screen.queryByTestId("settings-source-control-stop-using")).toBeNull();
 
     // Cancel stores nothing; the blocker stays, and nothing asks again by itself.
@@ -1385,7 +1386,7 @@ describe("SettingsModal project authoring", () => {
     await act(async () => {
       fireEvent.click(await screen.findByTestId("settings-source-control-stop-using"));
     });
-    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git In This Folder Yet");
+    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git in This Folder Yet");
     expect(desktop.adoption.adopted).toBe(false);
     expect(desktop.service.getSnapshot().active).toBe(false);
     expect(updateProjectSettings).not.toHaveBeenCalled();
@@ -1573,3 +1574,4 @@ describe("SettingsModal project authoring", () => {
     expect(await accounts.current!.list()).toEqual([]);
   });
 });
+

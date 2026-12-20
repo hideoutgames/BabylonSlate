@@ -14,13 +14,13 @@ describe("wholePixelScale", () => {
 
 describe("pixelMatchedScale", () => {
   it("picks the whole ratio nearest what the authored height would frame over the design area", () => {
-    // 360 design rows at 100 Pixels Per Unit are 3.6 units: Orthographic Size 1.8 frames them at one texel per pixel.
+    // 360 design rows at 100 Pixels per Unit are 3.6 units: Orthographic Size 1.8 frames them at one texel per pixel.
     expect(pixelMatchedScale(3.6, 360, 100)).toBe(1);
     expect(pixelMatchedScale(1.8, 360, 100)).toBe(2);
     expect(pixelMatchedScale(2.6, 360, 100)).toBe(1);
     // The default Orthographic Size 5 (10 units) is nearest three texels per design pixel.
     expect(pixelMatchedScale(10, 360, 100)).toBe(1 / 3);
-    // 180 rows at 16 Pixels Per Unit are 11.25 units: a 16 x 9 Layer Camera frames them at one texel per pixel.
+    // 180 rows at 16 Pixels per Unit are 11.25 units: a 16 x 9 Layer Camera frames them at one texel per pixel.
     expect(pixelMatchedScale(9, 180, 16)).toBe(1);
   });
 });

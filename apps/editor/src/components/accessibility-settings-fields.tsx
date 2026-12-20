@@ -187,7 +187,7 @@ export function AccessibilitySettingsFields({
         </Field>
       </SettingsSection>
 
-      <SettingsSection id="touchInput" title="Touch And Input">
+      <SettingsSection id="touchInput" title="Touch and Input">
         <SteppedSliderField
           id="setting-touch-target-size"
           label="Touch Target Size"
@@ -251,7 +251,7 @@ export function AccessibilitySettingsFields({
       <SettingsSection id="graphPins" title="Graph Pins">
         <SwitchField
           id="setting-tap-to-connect"
-          label="Tap To Connect Pins"
+          label="Tap to Connect Pins"
           hint="Tap a pin, then a pin on the other side, to connect them. Dragging between pins always works."
           checked={settings.graphTapToConnect}
           onChange={(graphTapToConnect) => void onChange({ graphTapToConnect })}
@@ -322,7 +322,7 @@ export function AccessibilitySettingsFields({
         </Field>
         <SwitchField
           id="setting-graph-shake"
-          label="Shake Nodes To Disconnect"
+          label="Shake Nodes to Disconnect"
           hint="Shaking a node back and forth while dragging it breaks all its wires."
           checked={settings.graphShakeEnabled}
           onChange={(graphShakeEnabled) => void onChange({ graphShakeEnabled })}

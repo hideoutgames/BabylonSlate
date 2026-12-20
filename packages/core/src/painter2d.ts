@@ -34,7 +34,7 @@ export const PAINTER_MAX_PATH_SEGMENTS = 8_192;
 export const PAINTER_MAX_TOTAL_SEGMENTS = 65_536;
 export const PAINTER_MAX_MASK_DEPTH = 32;
 /**
- * A Painter's Pixels Per Unit is its canvas's texels per layer unit (design pixel): 1 (the default) paints one texel per
+ * A Painter's Pixels per Unit is its canvas's texels per layer unit (design pixel): 1 (the default) paints one texel per
  * design pixel, a larger value paints sharper on a high-density screen.
  */
 export const PAINTER_MIN_PIXELS_PER_UNIT = 0.01;

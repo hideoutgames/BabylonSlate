@@ -72,7 +72,7 @@ describe("scene and emitter material ownership", () => {
     service.setLibrary({ emitters: new Map([["flash", emitter]]), systems: new Map([["flash", system("flash")]]) });
     const builds = vi.spyOn(NodeMaterial.prototype, "build");
     const particleMaterials = () => host.scene.materials.filter((material) => material.name.startsWith("material:"));
-    // Spawn Particles At Location: each spawn is a new actor with one Play On Start component, the previous ones still playing.
+    // Spawn Particles at Location: each spawn is a new actor with one Play on Start component, the previous ones still playing.
     for (const [slot, actor] of ["a", "b", "c"].entries()) {
       service.handleCommand({ type: "assignParticle", slotId: slot + 1, actorGuid: actor, componentId: "particle", particleSystemGuid: "flash" });
       await vi.waitFor(() => expect(service.playbackState(actor, "particle")).toBe("playing"));

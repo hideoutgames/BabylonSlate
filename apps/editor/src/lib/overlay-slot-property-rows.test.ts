@@ -200,7 +200,7 @@ describe("transform groups", () => {
     expect(row(overlayTransformGroups(transform(panel), [panel], doc.lookup, laidOut).transform, "actor-size"))
       .toMatchObject({ kind: "vector3", label: "Size", value: [200, 50, 0], defaultValue: [100, 100, 0] });
     const sized = { ...doc.get("panel"), layoutContainer: { sizeToContent: true } };
-    expect(row(overlayTransformGroups(transform(sized), [sized], doc.lookup).transform, "actor-size")).toMatchObject({ kind: "text", disabled: true, status: "Size To Content sets the size" });
+    expect(row(overlayTransformGroups(transform(sized), [sized], doc.lookup).transform, "actor-size")).toMatchObject({ kind: "text", disabled: true, status: "Size to Content sets the size" });
   });
 
   it("keep slotted actors' stored X and Y when a mixed selection's Position is edited", () => {
@@ -212,17 +212,17 @@ describe("transform groups", () => {
 });
 
 describe("Container and Size Limits rows", () => {
-  it("edit a slot parent's Padding and Size To Content, omitted at their defaults", () => {
+  it("edit a slot parent's Padding and Size to Content, omitted at their defaults", () => {
     const doc = document();
     expect(overlayContainerPropertyRows([doc.get("column")], doc.update(["column"]))).toEqual([]);
     expect(overlayContainerPropertyRows([doc.get("a")], doc.update(["a"]))).toEqual([]);
     const rows = overlayContainerPropertyRows([doc.get("panel")], doc.update(["panel"]));
-    expect(rows.map((entry) => entry.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
+    expect(rows.map((entry) => entry.label)).toEqual(["Content Padding", "Size to Content", "Clipping"]);
     const padding = row(rows, "actor-padding"), sized = row(rows, "actor-size-to-content");
     if (padding.kind !== "margin" || sized.kind !== "boolean") throw new Error("unexpected row kinds");
     padding.onChange([50, 10, 20, 30]);
     sized.onChange(true);
-    // The actor and its panel are one element: Size To Content is stored on the panel, whose card shows it too.
+    // The actor and its panel are one element: Size to Content is stored on the panel, whose card shows it too.
     expect(doc.get("panel").layoutContainer).toEqual({ paddingLeft: 50, paddingTop: 10, paddingRight: 20, paddingBottom: 30 });
     expect(doc.get("panel").components[0]!.properties.layoutContainer).toEqual({ sizeToContent: true });
     padding.onChange([0, 0, 0, 0]);
@@ -234,7 +234,7 @@ describe("Container and Size Limits rows", () => {
     expect(doc.get("panel").components[0]!.properties).not.toHaveProperty("layoutContainer");
   });
 
-  it("show and write one Size To Content for an actor and its root visual, whichever block holds it", () => {
+  it("show and write one Size to Content for an actor and its root visual, whichever block holds it", () => {
     let actor = surface("panel", null, { layoutContainer: { sizeToContent: true } });
     const update = (change: (entry: SerializedActor) => SerializedActor) => { actor = change(actor); };
     // Stored on the actor (a script's write): both rows read it.
@@ -257,7 +257,7 @@ describe("Container and Size Limits rows", () => {
     const placedCard = componentPropertyRows("panel", placed.components[0]!, () => {}, {
       ...context, actorComponents: () => placed.components, elementSizeToContent: (_id, component) => overlayElementSizeToContent(placed, component, update, lookup),
     });
-    expect(placedCard.some((entry) => entry.label === "Size To Content")).toBe(false);
+    expect(placedCard.some((entry) => entry.label === "Size to Content")).toBe(false);
   });
 
   it("edit a container's Clipping, omitted at Inherit, showing what Inherit resolves to and a mixed selection", () => {
@@ -331,7 +331,7 @@ describe("component rows", () => {
   it("give a slot-parent component Container rows and a slotted one only its Z-Order and Size", () => {
     const writes: Array<[string, unknown]> = [];
     const rows = componentPaddingPropertyRows("button", hit, (key, value) => writes.push([key, value]));
-    expect(rows.map((entry) => entry.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
+    expect(rows.map((entry) => entry.label)).toEqual(["Content Padding", "Size to Content", "Clipping"]);
     const padding = rows[0]!;
     if (padding.kind !== "margin") throw new Error("expected a Padding row");
     padding.onChange([0, 25, 0, 0]);
@@ -357,7 +357,7 @@ describe("component rows", () => {
 });
 
 describe("laid-out sizes", () => {
-  // Hand-checked layouts: a 1000 x 200 Horizontal Box holding an Auto 2D Material 300 wide (scale 3) and Fill ones, and a free Size To Content panel.
+  // Hand-checked layouts: a 1000 x 200 Horizontal Box holding an Auto 2D Material 300 wide (scale 3) and Fill ones, and a free Size to Content panel.
   const options = {};
   /** A 2D Panel actor of `scale`. */
   const panel = (id: string, parentId: string | null, extra: Partial<SerializedActor> = {}, scale: [number, number, number] = [1, 1, 1]) =>
@@ -407,21 +407,21 @@ describe("laid-out sizes", () => {
     expect(size(doc, ["capped"])[0]).toMatchObject({ value: [400, 300, 0] });
   });
 
-  it("show a Size To Content element's laid-out size, slotted or free, and a placed panel's content size without it", () => {
+  it("show a Size to Content element's laid-out size, slotted or free, and a placed panel's content size without it", () => {
     const padded = { paddingLeft: 50, paddingRight: 50 };
     const content = (id: string, parentId: string | null) => panel(id, parentId, { layoutContainer: { sizeToContent: true, ...padded } }, [8, 8, 1]);
     const doc = layout([visual("slotted", "row", { layoutContainer: { sizeToContent: true, ...padded } }, [8, 8, 1]), visual("inner", "slotted", {}, [2, 1, 1]),
       panel("hugging", "row", { layoutContainer: padded }, [8, 8, 1]), visual("held", "hugging", {}, [2, 1, 1]),
       content("free", null), visual("child", "free", {}, [1.5, 0.5, 1])]);
-    // Size To Content sets its width; the row's Fill sets its height, whatever its content asks for.
-    expect(size(doc, ["slotted"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Size To Content sets the size; Fill sets the height" }]);
-    // A placed panel is its content and Padding with no Size To Content, and has no row for it.
+    // Size to Content sets its width; the row's Fill sets its height, whatever its content asks for.
+    expect(size(doc, ["slotted"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Size to Content sets the size; Fill sets the height" }]);
+    // A placed panel is its content and Padding with no Size to Content, and has no row for it.
     expect(size(doc, ["hugging"])).toMatchObject([{ kind: "vector3", value: [300, 200, 0], disabled: true, status: "Content sets the size; Fill sets the height" }]);
     expect(overlayContainerPropertyRows([doc.get("hugging")], () => {}, undefined, doc.lookup).map((entry) => entry.label)).toEqual(["Content Padding", "Clipping"]);
-    expect(overlayContainerPropertyRows([doc.get("free")], () => {}, undefined, doc.lookup).map((entry) => entry.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
+    expect(overlayContainerPropertyRows([doc.get("free")], () => {}, undefined, doc.lookup).map((entry) => entry.label)).toEqual(["Content Padding", "Size to Content", "Clipping"]);
     const free = row(overlayTransformGroups(transform(doc.get("free")), [doc.get("free")], doc.lookup, doc.laidOut).transform, "actor-size");
     // Its child's 150 x 50 (scale 1.5 x 0.5) plus Padding; the stored 8, 8 is not what draws.
-    expect(free).toMatchObject({ kind: "vector3", value: [250, 50, 0], disabled: true, status: "Size To Content sets the size" });
+    expect(free).toMatchObject({ kind: "vector3", value: [250, 50, 0], disabled: true, status: "Size to Content sets the size" });
   });
 
   it("show nothing until the layout inputs are ready", () => {

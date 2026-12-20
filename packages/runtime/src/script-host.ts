@@ -1,4 +1,4 @@
-import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY, humanizePropertyLabel, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY, formatMemberName, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
 import {
   interfaceHandlerKey,
   isCreatableObjectChain,
@@ -1218,7 +1218,7 @@ export class ScriptHost {
     if (code?.kind === "field") member = { kind: "codeField", variable: code.variable };
     else if (code?.kind === "dispatcher") member = { kind: "dispatcher", spec: code.spec };
     else if (code?.kind === "method") {
-      const title = humanizePropertyLabel(name);
+      const title = formatMemberName(name);
       member = { kind: "codeMethod", codeClassId: codeClassId!, method: name, exportName: jsIdent(title), title };
     }
     for (const loaded of member ? [] : this.scriptLineage(target.classId)) {
@@ -1362,7 +1362,7 @@ export class ScriptHost {
         const named = script.code
           // A Code method's export is titled as graphs show it, or, implementing an interface function, as that function.
           ? (script.code.methods ?? []).flatMap((method) => {
-            const point = points.find((entry) => entry.title === humanizePropertyLabel(method) || camelCaseName(entry.title!) === method);
+            const point = points.find((entry) => entry.title === formatMemberName(method) || camelCaseName(entry.title!) === method);
             return point ? [[method, point] as const] : [];
           })
           : points.map((point) => [camelCaseName(point.title!), point] as const);
@@ -1421,7 +1421,7 @@ export class ScriptHost {
         if (!reachedCode && script.classId !== codeClassId) continue;
         reachedCode = true;
         for (const method of script.code.methods ?? []) {
-          const member = graphFunctions.get(jsIdent(humanizePropertyLabel(method)));
+          const member = graphFunctions.get(jsIdent(formatMemberName(method)));
           if (!member || overrides.has(method)) continue;
           overrides.set(method, (self, args) => this.callGraphFunction(self, member, args));
         }
@@ -1460,7 +1460,7 @@ export class ScriptHost {
   }
 
   /**
-   * Push an engine task's pose write (Behaviour Tree Rotate To Face) to the
+   * Push an engine task's pose write (Behaviour Tree Rotate to Face) to the
    * actor's physics body through the same binding script transform writes use.
    */
   teleportActor(actor: Actor): void {

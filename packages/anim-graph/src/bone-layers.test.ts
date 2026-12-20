@@ -41,7 +41,7 @@ function oneState(stateGraph: SerializedGraph): AnimGraphDocument {
 
 const layerOf = (state: AnimEvalState, guid: string) => state.layers.filter((layer) => layer.clipAssetGuid === guid);
 
-describe("Layered Blend Per Bone", () => {
+describe("Layered Blend per Bone", () => {
   const upperBody = [{ branches: [{ bone: "spine_01", blendDepth: 2 }, { bone: "neck", blendDepth: -1 }] }];
   const layered = (data: Record<string, unknown> = {}) => graphOf(
     [player("walk"), player("attack", 500), node("layers", ANIM_POSE_LAYERED_BLEND_TYPE, { count: 1, layers: upperBody, ...data })],

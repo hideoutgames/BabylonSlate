@@ -36,7 +36,7 @@ function controlled(type: string, data: Record<string, unknown>): AnimGraphDocum
   };
 }
 
-describe("Look At", () => {
+describe("Look at", () => {
   it("sends its bone, target, axes and limit, at Alpha", () => {
     const state = evaluateAnimGraph(controlled(ANIM_CONTROL_LOOK_AT_TYPE, {
       bone: "head", targetSpace: "world", aimAxis: "-y", upAxis: "z", limitDegrees: 60,

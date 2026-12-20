@@ -2,7 +2,7 @@
 node: quat.toRotator
 ---
 
-# Quaternion To Rotator
+# Quaternion to Rotator
 
 Converts a quaternion into a rotator in degrees.
 

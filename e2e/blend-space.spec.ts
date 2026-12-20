@@ -29,14 +29,14 @@ test.describe("Blend Space", () => {
     await expect(walk).toHaveCount(1);
 
     // Idle at the preview point's start (Speed 0), then Walk at Speed 2.
-    await idle.getByRole("button", { name: "Add At Preview Point" }).click();
+    await idle.getByRole("button", { name: "Add at Preview Point" }).click();
     await expect(page.getByTestId("blend-space-sample-0")).toHaveAttribute("data-x", "0");
     const box = (await grid.boundingBox())!;
     // The plot spans 48 px from the left to 20 px from the right for Speed 0 … 6.
     const atSpeed = (speed: number) => box.x + 48 + ((box.width - 68) * speed) / 6;
     await page.mouse.click(atSpeed(2), box.y + box.height / 2);
     await expect(grid).toHaveAttribute("data-point-x", /^(1\.9|2)/);
-    await walk.getByRole("button", { name: "Add At Preview Point" }).click();
+    await walk.getByRole("button", { name: "Add at Preview Point" }).click();
     await expect(page.getByTestId("blend-space-sample-1")).toHaveAttribute("data-x", "2");
 
     // Halfway between them both play.

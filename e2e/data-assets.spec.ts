@@ -169,7 +169,7 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await page.getByTestId("node-palette-search").fill("Read Data Entry");
   await page.getByTestId("node-palette-item-data.readEntry").click();
   const graph = page.getByTestId("graph-panel");
-  await graph.getByRole("button", { name: "Size Graph To Fit" }).click();
+  await graph.getByRole("button", { name: "Size Graph to Fit" }).click();
   const readNode = graph.locator('.react-flow__node[data-id^="data.readEntry-"]');
   await readNode.getByText("Read Data Entry", { exact: true }).click();
   const inspector = page.getByTestId("inspector-panel");
@@ -195,7 +195,7 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await page.getByTestId("node-palette-search").fill("Break ItemStats Data");
   await page.getByTestId(`node-palette-item-struct.break:${definitionGuid}`).click();
   const breakNode = graph.locator('.react-flow__node[data-id^="struct.break:"]');
-  await graph.getByRole("button", { name: "Size Graph To Fit" }).click();
+  await graph.getByRole("button", { name: "Size Graph to Fit" }).click();
   // Break pins are keyed by field id; find them by their labels, the field names.
   await expect(breakNode.locator('[data-graph-pin][aria-label="Damage"]')).toHaveAttribute("data-pin-type", "int");
   await expect(breakNode.locator('[data-graph-pin][aria-label="Display Name"]')).toHaveAttribute("data-pin-type", "string");
@@ -220,7 +220,7 @@ test("Data Trees own hierarchical values and infer mixed Definition graph types"
   await readNode.getByRole("button", { name: "Tree", exact: true }).click();
   await page.getByTestId("graph-pin-asset-picker").getByTestId(`search-item-${treeGuid}`).click();
   await openTree.click();
-  await tree.getByTestId(`tree-row-${swordId}`).getByRole("button", { name: "Entry Menu For Iron Sword", exact: true }).click();
+  await tree.getByTestId(`tree-row-${swordId}`).getByRole("button", { name: "Entry Menu for Iron Sword", exact: true }).click();
   await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
   const renameSword = tree.getByRole("textbox", { name: "Rename Iron Sword", exact: true });
   await expect(renameSword).toBeFocused();

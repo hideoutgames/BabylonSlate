@@ -11,7 +11,7 @@ Lowers a sound to silent over time, then stops it.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound At Location**. |
+| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound at Location**. |
 | Fade Out Duration | Float | Seconds the fade takes. Defaults to 1. |
 
 ## Outputs

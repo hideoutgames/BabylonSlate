@@ -9,7 +9,7 @@ export const GRAPH_HINT_DELAY_MS = 1000;
 
 /**
  * What a pin's tooltip says: its type, as its menu's header words it, its loading policy when it is Soft
- * (`Soft (Load On Demand)`), then its documentation, if any.
+ * (`Soft (Load on Demand)`), then its documentation, if any.
  */
 export type PinHintContent = { type: string; loading?: string; description?: string };
 

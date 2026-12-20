@@ -65,7 +65,7 @@ export type ComponentPropertyContext = {
    */
   componentLayoutAxes?: (actorId: string, component: SerializedComponent) => ComponentLayoutAxes | null;
   /**
-   * An actor's root visual's Size To Content as one element with the actor (`overlayElementSizeToContent`): its card row
+   * An actor's root visual's Size to Content as one element with the actor (`overlayElementSizeToContent`): its card row
    * shows and writes what the actor's Layout row does. Omitted where the component has no actor (a Prefab's stand-ins).
    */
   elementSizeToContent?: (actorId: string, component: SerializedComponent) => ElementSizeToContent | undefined;

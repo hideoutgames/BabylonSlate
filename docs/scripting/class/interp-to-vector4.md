@@ -2,7 +2,7 @@
 node: vector.interpTo4
 ---
 
-# Interp To Vector4
+# Interp to Vector4
 
 Moves a vector smoothly toward a target, slowing as it arrives.
 

@@ -20,5 +20,5 @@ Returns the object's Class, or None for a missing object.
 
 ## Notes
 
-- Use the result with [Class Is Child Of](class-is-child-of.md), or compare it with **Equal**.
+- Use the result with [Class Is Child of](class-is-child-of.md), or compare it with **Equal**.
 - Returns None for an empty or destroyed object.

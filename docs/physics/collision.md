@@ -67,9 +67,9 @@ Query nodes look into the physics world and return a result straight away, on th
 | [Box Trace](../scripting/class/box-trace.md), [Capsule Trace](../scripting/class/capsule-trace.md) | Move a turned box or capsule between two points and report the first hit. |
 | [Multi Line Trace](../scripting/class/multi-line-trace.md), [Multi Sphere Trace](../scripting/class/multi-sphere-trace.md) | Report every actor along the way, nearest first. |
 | [Box Overlap Actors](../scripting/class/box-overlap-actors.md), [Capsule Overlap Actors](../scripting/class/capsule-overlap-actors.md) | List the actors whose colliders overlap a turned box or capsule. |
-| [Project Cursor To Scene](../scripting/class/project-cursor-to-scene.md) | Casts a ray from the camera through the cursor or touch point. |
+| [Project Cursor to Scene](../scripting/class/project-cursor-to-scene.md) | Casts a ray from the camera through the cursor or touch point. |
 
-A hit returns **Hit**, **Location**, **Normal**, **Distance** and the **Actor**. A miss returns false, zeros and an empty Actor. Every trace and sweep (**Line Trace**, **Sphere Shape Sweep**, the Box, Capsule and Multi traces) takes **Actors To Ignore**, the actors it passes through, and **Ignore Self**, on by default, so a trace that starts inside the calling actor's own collider does not hit that actor. In a component's graph, Self is the component's actor.
+A hit returns **Hit**, **Location**, **Normal**, **Distance** and the **Actor**. A miss returns false, zeros and an empty Actor. Every trace and sweep (**Line Trace**, **Sphere Shape Sweep**, the Box, Capsule and Multi traces) takes **Actors to Ignore**, the actors it passes through, and **Ignore Self**, on by default, so a trace that starts inside the calling actor's own collider does not hit that actor. In a component's graph, Self is the component's actor.
 
 [Set Actor Enable Collision](../scripting/class/set-actor-enable-collision.md) turns all of an actor's collision off: it then blocks and overlaps nothing, and every query passes through it.
 

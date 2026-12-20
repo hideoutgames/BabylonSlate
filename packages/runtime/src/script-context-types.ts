@@ -64,7 +64,7 @@ export type Vec2 = { x: number; y: number };
 export type Vec4 = { x: number; y: number; z: number; w: number };
 import type { TweenReference } from "./tween-runtime";
 
-/** What is under a point of the game view: Project Cursor To Scene and Project Touch To Scene. */
+/** What is under a point of the game view: Project Cursor to Scene and Project Touch to Scene. */
 export type ScreenProjection = {
   hit: boolean;
   location: Vec3 | null;
@@ -151,7 +151,7 @@ export interface ScriptContext {
   /**
    * Create Object: a new object of a plain Object class, after its On Init
    * ran; null for any other class. It lives while a reference reaches it.
-   * `values` (its Expose On Spawn inputs, by variable name) are set before On Init.
+   * `values` (its Expose on Spawn inputs, by variable name) are set before On Init.
    */
   createObject(classId: unknown, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: a collection pass runs at the end of the current tick. */
@@ -325,7 +325,7 @@ export interface ScriptContext {
     float(): number;
     bool(): boolean;
   };
-  /** Random In Range nodes: draws from the seeded session RNG (integers inclusive, others from Min up to Max). */
+  /** Random in Range nodes: draws from the seeded session RNG (integers inclusive, others from Min up to Max). */
   randomInRange(kind: RangeKind, min: unknown, max: unknown): unknown;
   /** Random Bool With Weight, Random Unit Vector, Random Array Item, Shuffle Array: from the global seed. */
   randomDraw(draw: RandomDraw, a?: unknown, b?: unknown): unknown;
@@ -340,7 +340,7 @@ export interface ScriptContext {
   setGlobalRandomSeed(seed: unknown): void;
   /** Get Step Count: the Seed's Step. */
   randomSeedStep(seed: unknown): number;
-  /** Set Actor Hidden In Game: the actor's `visible`, which hides its components but not attached actors. */
+  /** Set Actor Hidden in Game: the actor's `visible`, which hides its components but not attached actors. */
   setActorHidden(actor: unknown, hidden: unknown): void;
   isActorHidden(actor: unknown): boolean;
   /** Set Visibility: the component's `visible` (and its attached components' with `propagate`), re-sent to the renderer. */
@@ -360,11 +360,11 @@ export interface ScriptContext {
   setRenderTransform(target: unknown, translation: unknown, rotation: unknown, scale: unknown, shear: unknown, pivot: unknown): void;
   /** Set Render Translation / Rotation / Scale / Shear / Pivot. */
   setRenderTransformValue(target: unknown, channel: import("./render-transform-writes").RenderTransformChannel, value: unknown): void;
-  /** Get Distance To: between the two actors' world locations; 0 when either is missing. */
+  /** Get Distance to: between the two actors' world locations; 0 when either is missing. */
   actorDistance(a: unknown, b: unknown): number;
   /** Find Nearest Actor: the live actor of `actors` nearest `origin`, and its distance; null and 0 when there is none. */
   findNearestActor(origin: unknown, actors: unknown): { actor: Actor | null; distance: number };
-  /** Get Direction To Actor: the unit vector from `from` to `to`; zero when either is empty or they share a location. */
+  /** Get Direction to Actor: the unit vector from `from` to `to`; zero when either is empty or they share a location. */
   directionToActor(from: unknown, to: unknown): { x: number; y: number; z: number };
   addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
   addActorLocalOffsetXYZ(actor: unknown, dx: number, dy: number, dz: number): void;
@@ -400,7 +400,7 @@ export interface ScriptContext {
   easeAlpha(curve: unknown, alpha: unknown): number;
   /** Play Camera Shake: a shake of the main Scene's view, whichever camera is in view; `{ Id: 0 }` when none plays. */
   playCameraShake(asset: unknown, scale: unknown): { Id: number };
-  /** Play Camera Shake On Scene Layer: a shake of the Scene Layer's own view. */
+  /** Play Camera Shake on Scene Layer: a shake of the Scene Layer's own view. */
   playCameraShakeOnSceneLayer(layer: unknown, asset: unknown, scale: unknown): { Id: number };
   /** Play World Camera Shake: the main view's shake, strongest near Epicenter (`worldCameraShakeScale`). */
   playWorldCameraShake(asset: unknown, epicenter: unknown, innerRadius: unknown, outerRadius: unknown, falloff: unknown): { Id: number };
@@ -434,9 +434,9 @@ export interface ScriptContext {
   /** Get Channel Volume, Get Global Volume. */
   getChannelVolume(channelGuid: unknown): number;
   getGlobalVolume(): number;
-  /** Get Physics Linear Velocity, or Angular Velocity In Degrees (`angular`): the body's, zero without one. */
+  /** Get Physics Linear Velocity, or Angular Velocity in Degrees (`angular`): the body's, zero without one. */
   physicsVelocity(actor: unknown, angular: boolean): Vec3;
-  /** Set Physics Linear Velocity, or Angular Velocity In Degrees (`angular`), optionally added to the current one. */
+  /** Set Physics Linear Velocity, or Angular Velocity in Degrees (`angular`), optionally added to the current one. */
   setPhysicsVelocity(actor: unknown, angular: boolean, velocity: unknown, addToCurrent: unknown): void;
   /** Add Force: an impulse of force × `deltaSeconds` (this tick's game time). */
   addForce(actor: unknown, force: unknown, deltaSeconds: unknown): void;
@@ -456,7 +456,7 @@ export interface ScriptContext {
   /** Set Actor Enable Collision: while off, the actor's shapes block and overlap nothing and queries skip it. */
   setActorCollisionEnabled(actor: unknown, enabled: unknown): void;
   isActorCollisionEnabled(actor: unknown): boolean;
-  /** Set Timer By Event: a timer owned by this context's object; `{ Id: 0 }` when Time is not above 0. */
+  /** Set Timer by Event: a timer owned by this context's object; `{ Id: 0 }` when Time is not above 0. */
   setTimer(delegate: unknown, time: unknown, looping: unknown, firstDelay: unknown): { Id: number };
   clearTimer(handle: unknown): void;
   setTimerPaused(handle: unknown, paused: boolean): void;
@@ -569,7 +569,7 @@ export interface ScriptContext {
   /** Remove Component: destroys the component and takes it off its actor; an object that is no component is reported. */
   removeComponent(component: unknown): void;
   spawnActor(classId: string, transform?: unknown): Actor | null;
-  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose On Spawn values. */
+  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose on Spawn values. */
   spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   finishDeferredSpawnActor(actor: unknown): Actor | null;
@@ -617,21 +617,21 @@ export interface ScriptContext {
   getTimeNow(): TimeOfDay;
   /** Get Date Now: the engine Date Structure for the wall clock in UTC. */
   getDateNow(): CalendarDate;
-  /** Get Time In Milliseconds: Unix time in milliseconds. */
+  /** Get Time in Milliseconds: Unix time in milliseconds. */
   getTimeMs(): number;
   /** Get Time Dilation: 1 is normal speed; 1 outside a simulation. */
   getTimeDilation(): number;
   /** Set Time Dilation: clamped to 0..8 like `slomo`; applies from the next tick. A non-number does nothing. */
   setTimeDilation(rate: unknown): void;
-  /** Get Game Time In Seconds: dilated steps since the session started, including the current one. */
+  /** Get Game Time in Seconds: dilated steps since the session started, including the current one. */
   getGameTimeSeconds(): number;
-  /** Get Real Time In Seconds: the same steps without time dilation. */
+  /** Get Real Time in Seconds: the same steps without time dilation. */
   getRealTimeSeconds(): number;
-  /** Get Frames Per Second: frames per second over the last second of real time; 0 before the first frame. */
+  /** Get Frames per Second: frames per second over the last second of real time; 0 before the first frame. */
   getFramesPerSecond(): number;
   /** Format Time: seconds as `M:SS`, or `H:MM:SS` from one hour (`formatTimeSeconds`). */
   formatTime(seconds: unknown): string;
-  /** Add Days To Date / Days Between Dates (`addDaysToDate`, `daysBetweenDates`). */
+  /** Add Days to Date / Days Between Dates (`addDaysToDate`, `daysBetweenDates`). */
   addDaysToDate(date: unknown, days: unknown): CalendarDate;
   daysBetweenDates(from: unknown, to: unknown): number;
   /** Get Local Time Now: the engine Time Structure in the device's time zone. */
@@ -669,7 +669,7 @@ export interface ScriptContext {
   getViewportSize(): { x: number; y: number };
   /** Get Locale: a BCP 47 tag such as `en-US` and its language, `en`. */
   getLocale(): { locale: string; language: string };
-  /** Copy To Clipboard: best effort; the host may refuse. */
+  /** Copy to Clipboard: best effort; the host may refuse. */
   copyToClipboard(text: unknown): void;
   /** Open URL: http and https only, anything else logs a warning; best effort, the host may refuse. */
   openUrl(url: unknown): void;
@@ -723,7 +723,7 @@ export interface ScriptContext {
     kind: "event" | "function",
     params: readonly string[],
   ): EventDelegate | null;
-  /** Bind Event To <Dispatcher>: adds `delegate` once to `owner`'s dispatcher `name`. */
+  /** Bind Event to <Dispatcher>: adds `delegate` once to `owner`'s dispatcher `name`. */
   bindDispatcher(owner: unknown, name: string, delegate: unknown): void;
   /** Unbind Event From <Dispatcher>. */
   unbindDispatcher(owner: unknown, name: string, delegate: unknown): void;
@@ -813,12 +813,12 @@ export interface ScriptContext {
     options?: { drawDebug?: boolean; duration?: number },
   ): ScreenProjection;
   /**
-   * Project World To Screen: where a world point shows in the game view, in Get Cursor Position's pixels, through the
+   * Project World to Screen: where a world point shows in the game view, in Get Cursor Position's pixels, through the
    * view the main Scene is drawn with. `behindCamera` points project mirrored through the view's centre.
    */
   projectWorldToScreen(worldLocation: Vec3): { screenPosition: { x: number; y: number }; behindCamera: boolean };
   /**
-   * Deproject Screen To World: the ray Project Cursor To Scene casts through a game view point, and in a 2D Scene the
+   * Deproject Screen to World: the ray Project Cursor to Scene casts through a game view point, and in a 2D Scene the
    * point on the 2D plane (Z 0) under it (`worldLocation`; the ray's origin in a 3D Scene).
    */
   deprojectScreenToWorld(screenPosition: { x: number; y: number }): { worldOrigin: Vec3; worldDirection: Vec3; worldLocation: Vec3 };
@@ -865,7 +865,7 @@ export interface ScriptContext {
   ): void;
   /** Play Sound: a Sound Handle naming the new voice (`script:<Id>`). */
   playSound(asset: string, volume?: number, pitch?: unknown): { Id: number };
-  /** Play Sound At Location: a voice at a fixed world position (spatial when its Audio has Sound Attenuation). */
+  /** Play Sound at Location: a voice at a fixed world position (spatial when its Audio has Sound Attenuation). */
   playSoundAtLocation(asset: string, location: unknown, volume?: number, pitch?: unknown): { Id: number };
   spawnParticlesAtLocation(system: unknown, location: unknown, rotation: unknown, scale: unknown, autoDestroy?: unknown): Actor | null;
   spawnParticlesAttached(system: unknown, attachTo: unknown, bone: unknown, locationOffset: unknown, rotationOffset: unknown,
@@ -958,7 +958,7 @@ export interface ScriptContext {
   getSceneCameraManager(): EngineObject | null;
   getRenderTargetMode(guid: string | null): RenderTargetMode;
   getRenderTargetTextureTarget(guid: string | null): string | null;
-  /** Convert To Sprite: the texture-backed Sprite value showing a Texture whole (`textureSpriteId`); "" for none or a Render Target Texture. */
+  /** Convert to Sprite: the texture-backed Sprite value showing a Texture whole (`textureSpriteId`); "" for none or a Render Target Texture. */
   convertTextureToSprite(guid: unknown): string;
   captureRenderTarget(target: unknown): void;
   /** Recapture every reflection probe once the play world settles. */
@@ -977,7 +977,7 @@ export interface ScriptContext {
   /** Get Sprite Tint / Get Sprite Flip: white and unflipped without a Sprite component. */
   getSpriteTint(target: unknown): Vec4;
   getSpriteFlip(target: unknown): { flipX: boolean; flipY: boolean };
-  /** World To Tile / Tile To World: a Tilemap's cell at a world location, and a cell's centre in the world. */
+  /** World to Tile / Tile to World: a Tilemap's cell at a world location, and a cell's centre in the world. */
   worldToTile(target: unknown, location: unknown): { x: number; y: number; inBounds: boolean };
   tileToWorld(target: unknown, x: unknown, y: unknown): { location: Vec3; inBounds: boolean };
   /** Get Tile: the Tileset and its tile id (1 up; 0 empty) on a layer's cell. */
@@ -1001,9 +1001,9 @@ export interface ScriptContext {
   getBlackboard(key: string): unknown;
   setBlackboard(key: string, value: unknown): void;
   findPathTo(from: Vec3, to: Vec3): Vec3[];
-  /** Move To: starts the move; `track` (its On Finished is wired) returns the handle for `waitMoveTo`, else 0. */
+  /** Move to: starts the move; `track` (its On Finished is wired) returns the handle for `waitMoveTo`, else 0. */
   moveTo(actor: EngineObject | null | undefined, destination: Vec3, track?: boolean): number;
-  /** Move To's On Finished: how the move ended, never in the tick it started. */
+  /** Move to's On Finished: how the move ended, never in the tick it started. */
   waitMoveTo(handle: number): PromiseLike<MoveToResult> | MoveToResult;
   stopMovement(actor: EngineObject | null | undefined): void;
   isPathValid(from: Vec3, to: Vec3): boolean;

@@ -48,7 +48,7 @@ export const TEXT2D_APPEAR_TRANSITION_LABELS: Record<Text2DAppearTransitionMembe
 export const TEXT2D_APPEAR_STARTS = ["revealed", "hidden", "play"] as const;
 export type Text2DAppearStart = (typeof TEXT2D_APPEAR_STARTS)[number];
 export const TEXT2D_APPEAR_START_LABELS: Record<Text2DAppearStart, string> = {
-  revealed: "Fully Revealed", hidden: "Hidden", play: "Play On Start",
+  revealed: "Fully Revealed", hidden: "Hidden", play: "Play on Start",
 };
 
 export const TEXT2D_APPEAR_SOUND_PLAYS = [

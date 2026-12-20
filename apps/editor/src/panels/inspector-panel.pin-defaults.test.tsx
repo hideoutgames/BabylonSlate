@@ -59,7 +59,7 @@ vi.mock("../context/document-context", async () => {
               ],
               "default:asset": "audio-1",
             } : {
-              title: "Get All Actors Of Class",
+              title: "Get All Actors of Class",
               __nodeType: "actor.getAllOfClass",
               __pins: [pin("classId", "Class", "in", classRef("Actor"))],
               "default:classId": "Pawn",

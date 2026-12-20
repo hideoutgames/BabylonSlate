@@ -707,7 +707,7 @@ const ADD_SCORE = fnMember("ft-game-fn-add-score", "AddScore", [{ id: "Amount", 
 const GI_BOOTED = varMember("ft-game-var-booted", "Booted", "bool", false);
 /** Set by the Game Instance on its Spawn Actor Deferred result before Begin Play; `ft_spawn` keeps the default. */
 const SPAWNED_BY = varMember("ft-script-var-spawned-by", "SpawnedBy", "string", "ft_spawn");
-/** Expose On Spawn: the Game Instance's Spawn Actor Deferred sets it through its own input; `ft_spawn` keeps the default. */
+/** Expose on Spawn: the Game Instance's Spawn Actor Deferred sets it through its own input; `ft_spawn` keeps the default. */
 const SPAWN_ZONE = varMember("ft-script-var-spawn-zone", "SpawnZone", "string", "none", { exposeOnSpawn: true });
 const GI_OBJECT_CLASS = varMember("ft-game-var-object-class", "ObjectClass", "class", CLASS.dataObject, {
   typeClassId: CLASS.dataObject,
@@ -717,7 +717,7 @@ const GI_OBJECT_TICKS = varMember("ft-game-var-object-ticks", "ObjectTicks", "fl
 /** Exposed on spawn: the Object Probe's Create Object sets it, and its On Init would already see that value. */
 const DATA_OBJECT_NOTE = varMember("ft-script-var-note", "Note", "string", "FeatureTest Object", { exposeOnSpawn: true });
 /** What the Object Probe's Create Object passes for Note. */
-const KEPT_OBJECT_NOTE = "Made By Create Object";
+const KEPT_OBJECT_NOTE = "Made by Create Object";
 /** Pure with exec pins: its graph runs from Input to Output, and its Calls have no exec pins. */
 const DATA_OBJECT_DESCRIBE = fnMember("ft-script-fn-describe-object", "DescribeObject", [
   { id: "Text", name: "Text", typeId: "string", direction: "out" },
@@ -974,7 +974,7 @@ async function saveSpawned(ctx: FeatureTestContext, materialGuid: string | null)
  * calls the Score subsystem, Tick spins by `ComputeWave` (overridable, calls
  * the static library), `FT_ScriptPulse` pulses and `FT_ScriptNudge` slides.
  * Begin Play also sorts Configs (an Array of Config) by Rate, descending, and
- * asserts that the slowest, Fast, is then last (Sort and Find Array Item By Field).
+ * asserts that the slowest, Fast, is then last (Sort and Find Array Item by Field).
  */
 /** The Spinner's variables that placed Spinners set values of, by member id. */
 const SPINNER_VAR = {
@@ -1051,7 +1051,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
       gNode("find-fast", "array.findByField", 760, -760, { fieldId: SPIN_FIELD.label, "default:value": "Fast" }),
       gNode("assert-sorted", "debug.assertEqual", 1000, -520, {
         "default:expected": 2,
-        "default:message": "Sort Array By Field did not put Fast (the lowest Rate) last in Configs",
+        "default:message": "Sort Array by Field did not put Fast (the lowest Rate) last in Configs",
       }),
       printText("ready", 480, -240, "ft-script-spinner", "FT_ScriptSpinner Begin Play"),
       getVar("get-mode", speedMode, 220, 200),
@@ -1065,7 +1065,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
       gNode("tag-exec-knot", "flow.reroute", 640, 200),
       gNode("tag-condition-knot", "flow.reroute", 640, 420),
       printText("tagged", 1000, 260, "ft-script-tag", "Spinner tagged FeatureTest.Scripting"),
-      onPulsedNode("bind-pulsed", 480, 600, "flow.dispatcher.bind", "Bind Event To On Pulsed"),
+      onPulsedNode("bind-pulsed", 480, 600, "flow.dispatcher.bind", "Bind Event to On Pulsed"),
       delay("pulse-delay", 760, 600, 2),
       callEvent("pulse-call", 1040, 600, pulse, { "default:Strength": 2.5 }),
       gNode(pulsedEcho.id, "flow.event.custom", 1240, 860, { title: "Event Pulsed Echo", name: pulsedEcho.name, pins: pulsedEcho.pins }),
@@ -1314,7 +1314,7 @@ async function saveSceneWatcher(ctx: FeatureTestContext): Promise<void> {
  * Game Instance (Project Settings): On Init flags Booted; On First Scene
  * Loaded prints the scene, spawns `FT_ScriptSpawned` with Spawn Actor
  * Deferred when the Scripting zone exists (its SpawnZone through the node's
- * Expose On Spawn input, its SpawnedBy with a Set on the typed result before
+ * Expose on Spawn input, its SpawnedBy with a Set on the typed result before
  * Begin Play; Finish Deferred Spawn Actor's typed Out reads SpawnZone back
  * without a Cast) and runs the `ft_stats` console command. On Game Loaded prints once
  * a Load Game, such as the Save Probe's, has restored the saved state.
@@ -1341,7 +1341,7 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       }),
       gNode("spawn", "actor.deferredSpawn", 1180, 240, {
         "default:classId": CLASS.spawned,
-        // The Expose On Spawn input of SpawnZone, by its member id.
+        // The Expose on Spawn input of SpawnZone, by its member id.
         [`default:${SPAWN_ZONE.id}`]: "Scripting",
       }),
       setVarOn("set-spawned-by", SPAWNED_BY, CLASS.spawned, 1660, 240, "FT_GameInstance"),
@@ -1349,7 +1349,7 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       gNode("assert-spawned", "debug.assertIsValid", 2140, 240, { "default:message": "Game Instance could not spawn FT_ScriptSpawned" }),
       getVarOn("spawned-zone", SPAWN_ZONE, CLASS.spawned, 2140, 420),
       gNode("assert-zone", "debug.assertEqual", 2380, 240, {
-        "default:expected": "Scripting", "default:message": "Expose On Spawn did not set SpawnZone",
+        "default:expected": "Scripting", "default:message": "Expose on Spawn did not set SpawnZone",
       }),
       delay("stats-delay", 2620, 240, 1),
       gNode("stats", "debug.executeConsoleCommand", 2860, 240, { "default:command": "ft_stats" }),
@@ -1580,7 +1580,7 @@ async function saveObjectProbe(ctx: FeatureTestContext, font: string, materialGu
       delay("settle", 220, 0, 1),
       gNode("make-kept", "object.create", 440, 0, {
         "default:class": CLASS.dataObject,
-        // The Expose On Spawn input of Note, by its member id.
+        // The Expose on Spawn input of Note, by its member id.
         [`default:${DATA_OBJECT_NOTE.id}`]: KEPT_OBJECT_NOTE,
       }),
       setVar("set-kept", kept, 680, 0),
@@ -1698,7 +1698,7 @@ async function savePaletteProbe(ctx: FeatureTestContext, font: string, materialG
       gNode("same", "colorPalettes.equals", 720, 200),
       gNode("assert-same", "debug.assert", 720, 0, { "default:message": "Make Palette Color by name did not give the Tint reference" }),
       gNode("calm-by-name", "colorPalettes.getColorByName", 960, 200, { "default:paletteName": FT_PALETTE.name, "default:colorName": "Calm" }),
-      gNode("assert-calm", "debug.assert", 960, 0, { "default:message": "Get Palette Color By Name did not find FT_ScriptPalette's Calm" }),
+      gNode("assert-calm", "debug.assert", 960, 0, { "default:message": "Get Palette Color by Name did not find FT_ScriptPalette's Calm" }),
       getVar("get-accents", accents, 960, 400),
       gNode("accent-count", "array.length", 1200, 400),
       gNode("color-names", "colorPalettes.getColorNames", 1200, 560, { "default:paletteName": FT_PALETTE.name }),
@@ -1812,7 +1812,7 @@ async function saveTouchProbe(ctx: FeatureTestContext, types: ScriptingTypes, fo
   return { ref, components };
 }
 
-/** The Data Probe's Seeds and the first Random Int In Range (1 to 1000) each gives, from `drawSeeded` in core. */
+/** The Data Probe's Seeds and the first Random Int in Range (1 to 1000) each gives, from `drawSeeded` in core. */
 const LOOT_SEED = "FeatureTest Loot";
 /** Break Structure on a built-in range: the range nodes take its Min and Max as separate inputs. */
 const INT_RANGE_FIELDS = { structGuid: "engine:IntRange", fields: [{ name: "Min", typeId: "int" }, { name: "Max", typeId: "int" }] };
@@ -1893,7 +1893,7 @@ async function saveDataProbe(
       getVar("get-spawn-count", spawnCount, 1420, 400),
       gNode("spawn-bounds", "struct.break", 1420, 560, INT_RANGE_FIELDS),
       gNode("clamp-spawn", "range.clampInt", 1660, 400, { "default:value": 9 }),
-      gNode("assert-spawn", "debug.assertEqual", 1660, 0, { "default:expected": 5, "default:message": "Clamp Int To Range ignored Spawn Count" }),
+      gNode("assert-spawn", "debug.assertEqual", 1660, 0, { "default:expected": 5, "default:message": "Clamp Int to Range ignored Spawn Count" }),
       gNode("falloff-object", "curveObject.getFloat", 2140, 400, { "default:curveAsset": types.curves.float }),
       gNode("falloff-at", "curveObject.valueAtTimeFloat", 2380, 400, { "default:time": 1 }),
       gNode("assert-asset", "debug.assertEqual", 2140, 0, { "default:expected": 80, "default:message": "Get Float Curve Object read the wrong FT_DataFalloffCurve value" }),
@@ -1927,7 +1927,7 @@ async function saveDataProbe(
       gNode("assert-date", "debug.assert", 4540, -200, { "default:message": "Get Date Now has no Month" }),
       gNode("time-ms", "time.getTimeMs", 5260, -380),
       gNode("time-ms-positive", "math.greater", 5500, -380),
-      gNode("assert-time-ms", "debug.assert", 5260, -200, { "default:message": "Get Time In Milliseconds read no Unix time" }),
+      gNode("assert-time-ms", "debug.assert", 5260, -200, { "default:message": "Get Time in Milliseconds read no Unix time" }),
       gNode("dilation", "time.getTimeDilation", 5740, -380),
       gNode("dilation-positive", "math.greater", 5980, -380),
       gNode("assert-dilation", "debug.assert", 5740, -200, { "default:message": "Get Time Dilation read no game speed" }),
@@ -1952,7 +1952,7 @@ async function saveDataProbe(
       gNode("assert-not-paused", "debug.assertEqual", 8620, -200, { "default:expected": false, "default:message": "Is Game Paused read true before anything paused the game" }),
       getVar("get-loot", lootSeed, 8860, -560),
       callSelf("call-roll-loot", 8860, -200, rollLoot),
-      gNode("assert-loot-roll", "debug.assertEqual", 9100, -200, { "default:expected": LOOT_FIRST_ROLL, "default:message": "Seeded Random Int In Range rolled the wrong value from LootSeed" }),
+      gNode("assert-loot-roll", "debug.assertEqual", 9100, -200, { "default:expected": LOOT_FIRST_ROLL, "default:message": "Seeded Random Int in Range rolled the wrong value from LootSeed" }),
       gNode("loot-step", "random.getStepCount", 9340, -380),
       gNode("assert-loot-step", "debug.assertEqual", 9340, -200, { "default:expected": 1, "default:message": "The roll did not move LootSeed on through its Pass-By-Reference input" }),
       callSelf("call-rewind-loot", 9580, -200, rewindLoot),
@@ -1961,10 +1961,10 @@ async function saveDataProbe(
       seedNode("global-seed-value", 10060, -560, GLOBAL_SEED),
       gNode("set-global-seed", "random.setGlobalSeed", 10060, -200),
       gNode("global-roll", "range.randomInt", 10300, -380, { "default:min": 1, "default:max": 1000 }),
-      gNode("assert-global-roll", "debug.assertEqual", 10300, -200, { "default:expected": GLOBAL_FIRST_ROLL, "default:message": "Random Int In Range ignored Set Global Randomization Seed" }),
+      gNode("assert-global-roll", "debug.assertEqual", 10300, -200, { "default:expected": GLOBAL_FIRST_ROLL, "default:message": "Random Int in Range ignored Set Global Randomization Seed" }),
       gNode("global-seed", "random.getGlobalSeed", 10540, -560),
       gNode("global-step", "random.getStepCount", 10540, -380),
-      gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int In Range draw" }),
+      gNode("assert-global-step", "debug.assertEqual", 10540, -200, { "default:expected": 1, "default:message": "Get Global Randomization Seed did not count the Random Int in Range draw" }),
       gNode("weighted", "random.boolWithWeight", 10780, -380, { "default:weight": 1 }),
       gNode("assert-weighted", "debug.assert", 10780, -200, { "default:message": "Random Bool With Weight 1 returned false" }),
       getVar("loot-table", lootTable, 11020, -380),
@@ -1982,14 +1982,14 @@ async function saveDataProbe(
       gNode("tagged-found", "math.greaterEqual", 12220, -380, { "default:b": 1 }),
       gNode("assert-tagged-found", "debug.assert", 12220, -200, { "default:message": "Get All Actors With Tag missed the Data Probe" }),
       gNode("probe-hidden", "actor.isHiddenInGame", 12460, -380),
-      gNode("assert-not-hidden", "debug.assertEqual", 12460, -200, { "default:expected": false, "default:message": "Is Actor Hidden In Game read true for a visible probe" }),
+      gNode("assert-not-hidden", "debug.assertEqual", 12460, -200, { "default:expected": false, "default:message": "Is Actor Hidden in Game read true for a visible probe" }),
       gNode("probe-mesh", "component.get", 12700, -560, { "default:classId": "MeshComponent" }),
       gNode("mesh-visible", "component.isVisible", 12700, -380),
       gNode("assert-mesh-visible", "debug.assert", 12700, -200, { "default:message": "Is Visible read false for the probe's box" }),
       gNode("probe-self", "actor.getSelf", 12940, -740),
       gNode("probe-class", "object.getClass", 12940, -560),
       gNode("probe-is-actor", "object.classIsChildOf", 12940, -380, { "default:parentClass": "Actor" }),
-      gNode("assert-is-actor", "debug.assert", 12940, -200, { "default:message": "Class Is Child Of did not find Actor above the Data Probe's Class" }),
+      gNode("assert-is-actor", "debug.assert", 12940, -200, { "default:message": "Class Is Child of did not find Actor above the Data Probe's Class" }),
       gNode("mesh-world", "transform.getComponentWorldLocation", 13180, -560),
       gNode("probe-location", "transform.getLocation", 13180, -740),
       gNode("mesh-offset", "vector.distance3", 13180, -380),
@@ -2409,7 +2409,7 @@ async function saveSystemCommand(ctx: FeatureTestContext): Promise<void> {
 
 /**
  * `ft_spawn [count]`: For Loop of Spawn Actor in a 10 × 10 grid, stacked in layers. Its Preload Class is off, so
- * `FT_ScriptSpawned` stays a Load On Demand reference of the command's Class (`ft_code` keeps the default, on).
+ * `FT_ScriptSpawned` stays a Load on Demand reference of the command's Class (`ft_code` keeps the default, on).
  */
 async function saveSpawnCommand(ctx: FeatureTestContext): Promise<void> {
   const origin = zonePoint("scripting", [-10, 3, 1]);

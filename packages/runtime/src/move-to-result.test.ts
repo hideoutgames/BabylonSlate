@@ -23,7 +23,7 @@ function edge(sourceNodeId: string, sourcePinId: string, targetNodeId: string, t
 
 const at = (x: number, z = 0) => ({ x, y: 0, z });
 
-/** A Move To and a Debug Log of its Result on each of its outputs: category `Then` now, `<label>` on On Finished. */
+/** A Move to and a Debug Log of its Result on each of its outputs: category `Then` now, `<label>` on On Finished. */
 function moveTo(id: string, destination: { x: number; y: number; z: number }, label: string): { nodes: GraphNode[]; edges: GraphEdge[] } {
   return {
     nodes: [
@@ -40,7 +40,7 @@ function moveTo(id: string, destination: { x: number; y: number; z: number }, la
   };
 }
 
-/** Begin Play runs `first`; `after` is appended to the first Move To's instant output chain. */
+/** Begin Play runs `first`; `after` is appended to the first Move to's instant output chain. */
 function beginPlayGraph(parts: Array<{ nodes: GraphNode[]; edges: GraphEdge[] }>, chain: GraphEdge[] = []): LogicGraph {
   return {
     id: "events",
@@ -103,7 +103,7 @@ async function play(options: {
 
 const summary = (lines: readonly Line[]) => lines.map((line) => `${line.category}: ${line.message}`);
 
-describe("Move To's On Finished and Result", () => {
+describe("Move to's On Finished and Result", () => {
   let ground: Uint8Array;
   let islands: Uint8Array;
   beforeAll(async () => {
@@ -153,10 +153,10 @@ describe("Move To's On Finished and Result", () => {
     expect(summary(lines)).toEqual(["Then: None", "Finished: Failed"]);
   });
 
-  it("finishes the first move Aborted when a second Move To supersedes it, and the second with Success", async () => {
+  it("finishes the first move Aborted when a second Move to supersedes it, and the second with Success", async () => {
     const first = moveTo("first", at(-4 * M, 4 * M), "First");
     const second = moveTo("second", at(4 * M, -4 * M), "Second");
-    // The second Move To runs on the first one's instant output.
+    // The second Move to runs on the first one's instant output.
     const lines = await play({ graph: beginPlayGraph([first, second], [edge("first-then", "execOut", "second", "execIn")]), navmesh: ground });
 
     expect(summary(lines)).toEqual(["Then: None", "Then: None", "First: Aborted", "Second: Success"]);

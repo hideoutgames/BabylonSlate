@@ -90,7 +90,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly demandAssetCatalog: boolean;
   /** The fixed physics step: 1 / Physics Rate. */
   readonly dt: number;
-  /** Max Physics Steps Per Frame: with `dt`, the frame clamp. */
+  /** Max Physics Steps per Frame: with `dt`, the frame clamp. */
   readonly maxPhysicsStepsPerFrame: number;
   readonly seed: number;
   readonly acquireScene?: AcquireRuntimeScene;
@@ -117,9 +117,9 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly inputMode: import("./runtime-input-mode").RuntimeInputMode;
   liveVoiceOwners(): Iterable<[voiceId: string, ownerGuid: string | null]>;
   voicePausedByScript(voiceId: string): boolean;
-  /** Get Game Time In Seconds: the dilated frame deltas since the session started, advanced by the tick phases. */
+  /** Get Game Time in Seconds: the dilated frame deltas since the session started, advanced by the tick phases. */
   gameTimeSeconds: number;
-  /** Get Real Time In Seconds: the same frame deltas without time dilation. */
+  /** Get Real Time in Seconds: the same frame deltas without time dilation. */
   realTimeSeconds: number;
   readonly frameRate: import("./frame-rate").FrameRateMeter;
   /** The running frame's physics step length: the fixed step × the time dilation the frame captured. */

@@ -69,7 +69,7 @@ describe("playAssetCatalog", () => {
 
   it("adds what a literal Asset Registry query matches, from the saved header or an open document's working copy", () => {
     expect(guids({ startupSceneGuid: "guid-Loot" }, "guid-Loot")).toEqual(["guid-Loot", "guid-Spare"]);
-    // Main's working copy, not yet saved, gained a Get Assets By Path on assets/Spare.
+    // Main's working copy, not yet saved, gained a Get Assets by Path on assets/Spare.
     const working = collectAssetDependencyMetadata("Scene", { actors: [], script: { edges: [], nodes: [
       { id: "query", type: "assetRegistry.getAssetsByPath", data: { "default:folder": "assets/Spare" } },
     ] } });

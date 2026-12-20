@@ -2,7 +2,7 @@
 node: camera.getFieldOfView
 ---
 
-# Get Field Of View
+# Get Field of View
 
 Returns a camera's field of view in degrees.
 

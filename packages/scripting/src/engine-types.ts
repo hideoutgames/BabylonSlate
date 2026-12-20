@@ -48,7 +48,7 @@ export const ENGINE_ASSET_LOAD_PRIORITY_ENUM_ID = "engine:AssetLoadPriority";
 
 export const ENGINE_COLLISION_CHANNEL_ENUM_ID = "engine:CollisionChannel";
 export const ENGINE_NAV_OBSTACLE_KIND_ENUM_ID = "engine:NavObstacleKind";
-/** Move To's Result: None until its On Finished runs, then how the move ended (`RuntimeNavigation` move requests). */
+/** Move to's Result: None until its On Finished runs, then how the move ended (`RuntimeNavigation` move requests). */
 export const ENGINE_MOVE_TO_RESULT_ENUM_ID = "engine:MoveToResult";
 export const MOVE_TO_RESULTS = ["None", "Success", "Failed", "Aborted"] as const;
 export type MoveToResult = (typeof MOVE_TO_RESULTS)[number];
@@ -62,7 +62,7 @@ export const ENGINE_TIME_STRUCT_ID = "engine:Time";
 export const ENGINE_DATE_STRUCT_ID = "engine:Date";
 /** A random sequence (Seed text) and the number of values drawn from it (Step): `RandomSeed` in core. */
 export const ENGINE_SEED_STRUCT_ID = "engine:Seed";
-/** Set Timer By Event's handle: the timer's id, 0 for none (`ScriptTimers` in runtime). */
+/** Set Timer by Event's handle: the timer's id, 0 for none (`ScriptTimers` in runtime). */
 export const ENGINE_TIMER_HANDLE_STRUCT_ID = "engine:TimerHandle";
 /** Play Sound's handle: the voice's number (`script:<Id>` in runtime), 0 for none. */
 export const ENGINE_SOUND_HANDLE_STRUCT_ID = "engine:SoundHandle";
@@ -242,7 +242,7 @@ export const ENGINE_ENUMS: readonly EngineEnum[] = [
   },
   {
     id: ENGINE_MOVE_TO_RESULT_ENUM_ID,
-    name: "Move To Result",
+    name: "Move to Result",
     members: MOVE_TO_RESULTS.map((name, value) => ({ name, value })),
   },
   {
@@ -411,7 +411,7 @@ export const ENGINE_STRUCTS: readonly EngineStruct[] = ([
     ],
   },
   {
-    // `utcCalendarDate` in core produces this shape; Day Of Week counts from Sunday (0).
+    // `utcCalendarDate` in core produces this shape; Day of Week counts from Sunday (0).
     id: ENGINE_DATE_STRUCT_ID,
     name: "Date",
     fields: [

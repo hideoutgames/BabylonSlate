@@ -2,7 +2,7 @@
 node: array.findByField
 ---
 
-# Find Array Item By Field
+# Find Array Item by Field
 
 Returns the first Structure in an array whose field, picked on the node, equals a value.
 

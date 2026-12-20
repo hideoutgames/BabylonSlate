@@ -2,7 +2,7 @@
 node: array.minOfFloat
 ---
 
-# Min Of Float Array
+# Min of Float Array
 
 Returns the smallest number in an array and its index.
 

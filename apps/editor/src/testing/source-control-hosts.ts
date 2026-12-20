@@ -5,7 +5,7 @@ import { SourceControlAccounts } from "../services/source-control-accounts";
 
 /**
  * Manual mode on a GitHub repository, which {@link signedInHosts} holds a
- * credential for, locking each edited file at once (Lock On Edit Always).
+ * credential for, locking each edited file at once (Lock on Edit Always).
  */
 export const MANUAL_SOURCE_CONTROL: SourceControlProjectSettings = {
   ...DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS,

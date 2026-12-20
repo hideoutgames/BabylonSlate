@@ -28,7 +28,7 @@ export interface SceneLayerTextLayoutOptions {
 /**
  * How Play lays Scene Layer text out in the game worker: from the layout fonts its host measured at load (and any a
  * later load added), exactly as that host's renderer draws, and from what texts draw beyond their variables (a Rich
- * Text's drawn text, a Size To Revealed reveal's started characters). Without layout fonts (a host that measures no
+ * Text's drawn text, a Size to Revealed reveal's started characters). Without layout fonts (a host that measures no
  * fonts, such as headless tests) glyphs take the bundled face's cells, as a renderer without a canvas draws them.
  *
  * A glyph, face or variant the table lacks (a script wrote a character no load measured) is estimated for that layout

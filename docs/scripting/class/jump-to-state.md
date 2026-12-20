@@ -2,7 +2,7 @@
 node: anim.actor.jumpToState
 ---
 
-# Jump To State
+# Jump to State
 
 Switches an Animation Graph to a named state, skipping its transitions.
 

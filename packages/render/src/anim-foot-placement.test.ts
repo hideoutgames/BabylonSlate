@@ -98,7 +98,7 @@ describe("Foot Placement", () => {
     expect(at("foot.l").y).toBeCloseTo(0.1, 4);
   });
 
-  it("turns a foot to a slope, and leaves it upright without Align To Ground", () => {
+  it("turns a foot to a slope, and leaves it upright without Align to Ground", () => {
     ground("slope", -1, 1, 0, 20);
     place({ traceUp: 1, traceDown: 1 });
     const up = () => Vector3.TransformNormal(Vector3.Up(), nodes["foot.l"]!.computeWorldMatrix(true)).normalize();

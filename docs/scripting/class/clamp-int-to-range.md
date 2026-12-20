@@ -2,7 +2,7 @@
 node: range.clampInt
 ---
 
-# Clamp Int To Range
+# Clamp Int to Range
 
 Returns **Value** limited to **Min** and **Max**.
 

@@ -2,7 +2,7 @@
 node: timelineProxy.bindActor
 ---
 
-# Bind Actor To Timeline Proxy
+# Bind Actor to Timeline Proxy
 
 Adds an actor to an Actor proxy of a Timeline Clip asset instance, so the proxy's tracks animate it.
 

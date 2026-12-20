@@ -197,7 +197,7 @@ describe("Scene Layer 2D paint order", () => {
     layer.root(2, 1);
     layer.root(3, 1);
     layer.component(1, "panel", "blended");
-    // Sprites as the sorting step leaves them: Background with a high Order In Layer, Default with a low one.
+    // Sprites as the sorting step leaves them: Background with a high Order in Layer, Default with a low one.
     const sprite = (slot: number, id: string, sortingLayer: string, order: number) =>
       applySortingToMesh(layer.component(slot, id, "cutout"), resolveSortingLayer(layers, sortingLayer, order));
     sprite(2, "back", "Background", 40);
@@ -208,7 +208,7 @@ describe("Scene Layer 2D paint order", () => {
     await layer.prepare();
     // The Default sprite draws above every 2D element whatever its place; the Background one by its place alone.
     expect(layer.order()).toEqual(["panel", "back", "front"]);
-    // Behind the panel by Z-Order: the Background sprite draws beneath it, its Order In Layer notwithstanding.
+    // Behind the panel by Z-Order: the Background sprite draws beneath it, its Order in Layer notwithstanding.
     layer.scene.getMeshByName("actor-2|back")!.position.z = 0.25;
     expect(layer.order()).toEqual(["back", "panel", "front"]);
   });

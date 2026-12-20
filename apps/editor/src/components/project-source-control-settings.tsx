@@ -346,7 +346,7 @@ export function ProjectSourceControlSettings({
       </SettingsSection>
       <SettingsSection id="locking" title="Locking">
         <Field orientation="horizontal" className="settings-field">
-          <FieldLabel id="settings-source-control-lock-on-edit-label">Lock On Edit</FieldLabel>
+          <FieldLabel id="settings-source-control-lock-on-edit-label">Lock on Edit</FieldLabel>
           <ToggleGroup
             id="settings-source-control-lock-on-edit"
             aria-labelledby="settings-source-control-lock-on-edit-label"

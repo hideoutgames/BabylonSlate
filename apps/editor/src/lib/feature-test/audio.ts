@@ -216,7 +216,7 @@ export async function placeFeatureTestAudio(ctx: FeatureTestContext): Promise<vo
 
   const slotLabel = (guid: string | null, label: string) => (guid ? label : `${label} (Empty Slot)`);
   add(caption("ft-audio-caption-loop", "Loop Caption", zone.at(-5, 0.3, -5), slotLabel(loop, "Spatial Loop"), font));
-  add(caption("ft-audio-caption-cues", "Cue Caption", zone.at(4.5, 0.3, -5), slotLabel(oneShot, "Cue One Shot And Shaped Loop"), font));
+  add(caption("ft-audio-caption-cues", "Cue Caption", zone.at(4.5, 0.3, -5), slotLabel(oneShot, "Cue One Shot and Shaped Loop"), font));
 }
 
 // ---------------------------------------------------------------------------

@@ -76,14 +76,14 @@ export function StatusMarker({
 // The badge's name belongs with the badge.
 // eslint-disable-next-line react-refresh/only-export-components
 export function lockHolderLabel(state: "mine" | "theirs", ownerName?: string): string {
-  return state === "mine" ? "Locked By You" : `Locked By ${ownerName || "Another User"}`;
+  return state === "mine" ? "Locked by You" : `Locked by ${ownerName || "Another User"}`;
 }
 
 /**
  * A Git LFS lock: this device's own as a filled chip with a lock, someone
  * else's as an outlined red chip with a person and a lock, so they differ in
  * shape and glyph as well as colour. The image is named for the holder
- * (`Locked By You`, `Locked By Bob`), also as its tooltip. `md` sits in a
+ * (`Locked by You`, `Locked by Bob`), also as its tooltip. `md` sits in a
  * tile's corner; `sm` ends a row.
  */
 export function LockBadge({

@@ -76,8 +76,8 @@ A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `E
 | --- | --- |
 | [Event On Any Key Pressed](../scripting/class/event-on-any-key-pressed.md) | Runs for every newly pressed key, button or stick. |
 | [Get Cursor Position](../scripting/class/get-cursor-position.md) | The pointer position on the game view. |
-| [Project Cursor To Scene](../scripting/class/project-cursor-to-scene.md) | What is under the pointer in the world. |
-| [Project World To Screen](../scripting/class/project-world-to-screen.md), [Deproject Screen To World](../scripting/class/deproject-screen-to-world.md) | Where a world point shows on the game view, and the ray from the camera through a point on it. |
+| [Project Cursor to Scene](../scripting/class/project-cursor-to-scene.md) | What is under the pointer in the world. |
+| [Project World to Screen](../scripting/class/project-world-to-screen.md), [Deproject Screen to World](../scripting/class/deproject-screen-to-world.md) | Where a world point shows on the game view, and the ray from the camera through a point on it. |
 | [Show Cursor](../scripting/class/show-cursor.md), [Hide Cursor](../scripting/class/hide-cursor.md) | Show or hide the pointer over the game view. |
 | [Set Gamepad Rumble](../scripting/class/set-gamepad-rumble.md) | Vibrates a gamepad. |
 | [Vibrate Device](../scripting/class/vibrate-device.md) | Vibrates an Android phone or tablet. iPhone and iPad browsers cannot vibrate. |
@@ -106,7 +106,7 @@ The touch nodes see every finger on the game view, plus pen tips and the left mo
 | [Event On Touch Began](../scripting/class/event-on-touch-began.md), [Event On Touch Moved](../scripting/class/event-on-touch-moved.md), [Event On Touch Ended](../scripting/class/event-on-touch-ended.md) | Run once for each touch that begins, moves or ends in a tick. |
 | [Get Touch Count](../scripting/class/get-touch-count.md), [Get Touch](../scripting/class/get-touch.md) | Read every touch this tick, lowest finger first. |
 | [Find Touch](../scripting/class/find-touch.md) | Read the touch with a given finger number, to follow one finger. |
-| [Project Touch To Scene](../scripting/class/project-touch-to-scene.md) | What is under a touch in the world. |
+| [Project Touch to Scene](../scripting/class/project-touch-to-scene.md) | What is under a touch in the world. |
 
 Each node also returns the whole touch as a **Touch** structure:
 

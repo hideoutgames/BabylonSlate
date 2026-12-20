@@ -93,7 +93,7 @@ export const assetLoadingNodes: NodeDefinition[] = [
     },
   },
   {
-    id: "assets.waitForHandle", title: "Wait For Load Handle", category: "assets", latent: true,
+    id: "assets.waitForHandle", title: "Wait for Load Handle", category: "assets", latent: true,
     searchAliases: ["await load", "wait for load", "wait for streamable", "wait for preload", "wait for asset"],
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),

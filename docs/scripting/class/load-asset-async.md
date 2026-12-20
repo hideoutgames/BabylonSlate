@@ -28,7 +28,7 @@ Loads an asset and its required dependencies in the background while gameplay co
 ## Notes
 
 - Runs **Completed** when the asset is ready, or **Failed** with an **Error** if it cannot load.
-- **Soft (Load On Demand)** references need this to be ready at once. **Hard (Load With Owner)** references, the default, already load with their owner, and so does every asset picked on a node's pin, this node's **Asset** included: wire a Soft variable to it to load on demand. A Soft asset set on a component, or used by Spawn Decal or Spawn Particles, also loads on its own and applies a little later ([Soft and Hard assets](../variables.md#soft-and-hard-assets)).
+- **Soft (Load on Demand)** references need this to be ready at once. **Hard (Load With Owner)** references, the default, already load with their owner, and so does every asset picked on a node's pin, this node's **Asset** included: wire a Soft variable to it to load on demand. A Soft asset set on a component, or used by Spawn Decal or Spawn Particles, also loads on its own and applies a little later ([Soft and Hard assets](../variables.md#soft-and-hard-assets)).
 - An asset that is already loaded is not loaded again: the new handle holds it too and runs **Completed** a moment later, never in the same step.
 - The load belongs to the calling object until you release it, that object is destroyed or Play stops.
 - Latent: the node finishes later without pausing the rest of the game.

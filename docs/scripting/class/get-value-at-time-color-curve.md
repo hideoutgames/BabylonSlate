@@ -2,7 +2,7 @@
 node: curveObject.valueAtTimeColor
 ---
 
-# Get Value At Time (Color Curve)
+# Get Value at Time (Color Curve)
 
 Returns the Color Curve's value at **Time**.
 

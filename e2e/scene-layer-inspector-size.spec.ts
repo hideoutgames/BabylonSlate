@@ -79,7 +79,7 @@ test("a Scene Layer actor's Size shows its drawn pixels and sets its Scale, link
     createActor("fit-child", "Fit Child", { classId: "SceneLayerActor", parentId: "fit", transform: at(0, 0, [2, 1, 1]),
       components: [{ id: "inner", classId: "2DMaterialComponent", properties: {} }] }),
     createActor("model", "Model", { classId: "SceneLayerActor", transform: at(500, -300), components: [createMeshComponent("mesh", "box")] }),
-    // On a layer the Sprite's 32 x 16 px Texture draws at its own pixels (its 16 Pixels Per Unit is for the world): 48 x 16 at this scale.
+    // On a layer the Sprite's 32 x 16 px Texture draws at its own pixels (its 16 Pixels per Unit is for the world): 48 x 16 at this scale.
     createActor("flag", "Flag", { classId: "SceneLayerActor", transform: at(500, 300, [1.5, 1, 1]),
       components: [{ id: "sprite", classId: "SpriteComponent", properties: { assetGuid: SPRITE_GUID } }] }),
   ];
@@ -155,10 +155,10 @@ test("a Scene Layer actor's Size shows its drawn pixels and sets its Scale, link
   await expect.poll(async () => (await actorById(page, "label"))?.components[0]?.properties.wrapWidth).toBe(400);
   expect((await actorById(page, "label"))!.transform.scale).toEqual([1, 1, 1]);
 
-  // A free Size To Content panel: Size shows what its content sets, disabled, saying why.
+  // A free Size to Content panel: Size shows what its content sets, disabled, saying why.
   await workspace.getByTestId("tree-row-actor:fit").click();
   await expect(width).toBeDisabled();
-  await expect(inspector.getByText("Size To Content sets the size")).toBeVisible();
+  await expect(inspector.getByText("Size to Content sets the size")).toBeVisible();
   // Its 200 x 100 px child (scale 2 x 1) plus 25 px Padding each side: 250 x 150 px.
   await expect.poll(() => pixels(width)).toBeCloseTo(250, 1);
   expect(await pixels(height)).toBeCloseTo(150, 1);

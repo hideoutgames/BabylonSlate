@@ -377,7 +377,7 @@ function nodePropertyRows(
         {
           id: "framesPerSecond",
           kind: "number",
-          label: "Frames Per Second",
+          label: "Frames per Second",
           value: sheet.framesPerSecond,
           min: PARTICLE_SPRITE_SHEET_LIMITS.framesPerSecond.min,
           max: PARTICLE_SPRITE_SHEET_LIMITS.framesPerSecond.max,

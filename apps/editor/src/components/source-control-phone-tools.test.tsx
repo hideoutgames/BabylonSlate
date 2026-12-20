@@ -49,7 +49,7 @@ describe("More Tools in Integrated mode", () => {
     });
     // Choosing closes the sheet, and the switch asks first.
     expect(onAction).toHaveBeenCalled();
-    expect((await screen.findByTestId("source-control-switch-confirm")).textContent).toContain("Switch To art?");
+    expect((await screen.findByTestId("source-control-switch-confirm")).textContent).toContain("Switch to art?");
   });
 
   it("starts New Branch… and opens History", async () => {

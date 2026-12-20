@@ -57,11 +57,11 @@ export interface MeshAssetContext {
   modelClipAnimationGuids?: ReadonlyMap<string, ReadonlyMap<string, string>>;
   /** Retargeted Animation loads keyed by the actor (target) Model guid. */
   retargetAnimationLoads?: ReadonlyMap<string, readonly RetargetAnimationLoad[]>;
-  /** The project's 2D Pixels Per Unit: world units per Sprite or Tilemap pixel. Scene Layer content ignores it (`layerSpace`). */
+  /** The project's 2D Pixels per Unit: world units per Sprite or Tilemap pixel. Scene Layer content ignores it (`layerSpace`). */
   pixelsPerUnit?: number;
   /**
    * The content is a Scene Layer's, whose units are design pixels (`SCENE_LAYER_PIXELS_PER_UNIT`): a Sprite or Tilemap
-   * draws one design pixel per texel, whatever its own or the project's Pixels Per Unit (`spritePixelsPerUnit`).
+   * draws one design pixel per texel, whatever its own or the project's Pixels per Unit (`spritePixelsPerUnit`).
    */
   layerSpace?: boolean;
   sortingLayers?: readonly string[];
@@ -159,8 +159,8 @@ function spriteTextureSize(
 
 /**
  * The Sprite a SpriteComponent's Sprite value shows (`resolveSpritePayload` for the renderer): the installed Sprite
- * for a Sprite guid, or for a texture-backed value (Convert To Sprite) the Sprite Create Sprite would make from its
- * Texture, sized from the Texture's authored pixels or bytes, at the project's Pixels Per Unit. Every renderer Sprite
+ * for a Sprite guid, or for a texture-backed value (Convert to Sprite) the Sprite Create Sprite would make from its
+ * Texture, sized from the Texture's authored pixels or bytes, at the project's Pixels per Unit. Every renderer Sprite
  * lookup goes through here; texture-backed results are memoised, so per-frame calls do not allocate. `spritePayloads`
  * replaces the installed Sprites when a caller holds its own.
  */
@@ -176,7 +176,7 @@ export function spritePayloadFor(
 }
 
 /**
- * The Pixels Per Unit a Sprite or Tilemap converts its pixels to units with: 1 in Scene Layer space (`layerSpace`,
+ * The Pixels per Unit a Sprite or Tilemap converts its pixels to units with: 1 in Scene Layer space (`layerSpace`,
  * design pixels), else its own (`own`, a Sprite's) or the project's, `DEFAULT_PIXELS_PER_UNIT` when neither is set.
  */
 export function spritePixelsPerUnit(

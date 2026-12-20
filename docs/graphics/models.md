@@ -44,13 +44,13 @@ See [Materials](materials.md) to edit imported Materials or make your own.
 - An **Animation** previews one clip on its model. Turn on **Show Bones** to see the bones instead of the mesh.
 - To reuse clips on another character, select Animation assets in the **Content Browser**, choose **Retarget…** and pick the target Skeleton.
 
-To play clips in a game, use an [Animation Graph](../assets/animation-graph.md) with the [Animation Graph](../components/animation-graph.md) component. Bone sockets are covered by [Attach To Bone](../scripting/class/attach-to-bone.md).
+To play clips in a game, use an [Animation Graph](../assets/animation-graph.md) with the [Animation Graph](../components/animation-graph.md) component. Bone sockets are covered by [Attach to Bone](../scripting/class/attach-to-bone.md).
 
 ## Automatic LOD
 
 Haptic simplifies eligible meshes when a model loads and switches to simpler versions as the model gets smaller on screen.
 
-- Turn it on or off per Model with **Auto LOD** under **Level Of Detail** in the Model's editor. It is on by default.
+- Turn it on or off per Model with **Auto LOD** under **Level of Detail** in the Model's editor. It is on by default.
 - Eligible meshes have at least 1024 triangles. Each mesh gets up to three simpler levels.
 - Levels take over when the model's bounds shrink below 1/2, 1/4 and 1/8 of the view height. **LOD Distance Scale** moves these switch points.
 

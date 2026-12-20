@@ -730,7 +730,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
 
   /**
    * Preview Build always, and Play when it does not keep them (`keepEditorViewsForPlay`: Drop Editor World During
-   * Simulation And Play, a lost context), release every open Scene viewport's authoring Scene, as such a Simulation
+   * Simulation and Play, a lost context), release every open Scene viewport's authoring Scene, as such a Simulation
    * releases its own: their GPU memory (shadow maps, probe cubes) is then never held beside the game's. Stop rebuilds
    * them. Play, on the same Engine, takes over the textures it shares with them; Preview Build's own Engine takes none.
    * Otherwise Play keeps them, paused (`editorViewsPaused`), and Stop shows them again at once. False when the session
@@ -1039,7 +1039,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           settings: projectDocument.settings.saveGame,
           loadDefinition: loadSaveGameDefinition,
         });
-        // Wipe On Play resets the preview saves: that waits until the content has prepared, so a Play that fails or is
+        // Wipe on Play resets the preview saves: that waits until the content has prepared, so a Play that fails or is
         // stopped before then keeps them.
         const saveGame = projectDocument.settings.saveGame?.wipeOnPlay ? null : prepareSaveGame();
         // Awaited below, after the content: a failure there comes first, and these are then moot.

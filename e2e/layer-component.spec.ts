@@ -48,7 +48,7 @@ for (const space of ["world", "screen"] as const) {
       ...actor, transform: { position: [0, 0, -500], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     }));
     scene.settings.environmentColor = [0, 0, 0];
-    // Draw Size 400 × 400 px: the 400 × 400 px Checkbox fills the canvas (at 1 Pixel Per Unit the World panel is 400 units, 4 m, across).
+    // Draw Size 400 × 400 px: the 400 × 400 px Checkbox fills the canvas (at 1 Pixel per Unit the World panel is 400 units, 4 m, across).
     scene.actors.push(createActor("sign", "Sign", { components: [{
       id: "sign-layer", classId: "LayerComponent", properties: { layerAssetGuid: layerGuid, space, drawSize: [400, 400], pixelsPerUnit: 1 },
     }] }));

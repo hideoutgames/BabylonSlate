@@ -2,7 +2,7 @@
 node: actor.setHiddenInGame
 ---
 
-# Set Actor Hidden In Game
+# Set Actor Hidden in Game
 
 Hides or shows the actor and all its components. Actors attached to it keep their own visibility; collision is unchanged.
 

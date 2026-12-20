@@ -2,7 +2,7 @@
 node: tags.switch
 ---
 
-# Switch On Tag
+# Switch on Tag
 
 Runs the output for the case that matches a Tag.
 

@@ -36,7 +36,7 @@ export function documentationGesture(
 }
 
 /**
- * Whether a key press is **Open Documentation For Selection**: one of its bound chords (F1 by default), or one of
+ * Whether a key press is **Open Documentation for Selection**: one of its bound chords (F1 by default), or one of
  * them with Shift added, which opens another tab.
  */
 export function documentationSelectionKey(
@@ -58,7 +58,7 @@ function boundChord(chord: KeyChord | null, chords: readonly KeyChord[]): OpenDo
 
 /**
  * The host over a loaded index (or none yet: no descriptions, nothing to open). `gestureChords` are the bound
- * **Open Documentation** click chords, `selectionChords` the **Open Documentation For Selection** key chords.
+ * **Open Documentation** click chords, `selectionChords` the **Open Documentation for Selection** key chords.
  */
 export function documentationHost(
   index: DocsIndex | null,

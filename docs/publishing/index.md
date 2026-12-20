@@ -4,7 +4,7 @@
 
 ## Before you package
 
-1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start In Open Scene** says.
+1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start in Open Scene** says.
 2. **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>). Packaging uses the saved project, not unsaved edits in open tabs.
 3. Bake each NavMesh your scenes use. Packaging does not bake navigation.
 4. Try a [Preview Build](preview-build.md) to check the packaged game.
@@ -186,13 +186,13 @@ Export includes only what the game can reach:
 - the Game Instance class and every subsystem class;
 - Input assets and your console command classes;
 - everything in **Always Package Folders**;
-- every asset an Asset Registry node asks for with a folder or path typed on the node, such as **Get Assets By Path** with **Folder** set to `assets/Loot`.
+- every asset an Asset Registry node asks for with a folder or path typed on the node, such as **Get Assets by Path** with **Folder** set to `assets/Loot`.
 
 Every export also includes `legal/THIRD-PARTY-NOTICES.txt`, the licences of the open-source software the game runs on. Keep it when you upload or repackage the game.
 
 Editor-only assets, such as Editor Utility Objects, Plugin Settings and Skybox Creator, never ship. Neither does content from disabled plugins.
 
-Asset Registry nodes ([Find Assets](../scripting/class/find-assets.md), **Get Assets By Path**, **Get Assets By Type**, **Get Assets By Class**, **Get Asset By Path**, **Folder Has Assets** and **Get Sub Folders**) list packaged assets only, in Play as in the exported game. A folder, path, type or Class typed on the node packages what it matches, with what those assets use. A query with an empty folder searches every folder, so a by-type or by-Class query with no folder packages every matching asset in the project, and an unfiltered one packages the whole project.
+Asset Registry nodes ([Find Assets](../scripting/class/find-assets.md), **Get Assets by Path**, **Get Assets by Type**, **Get Assets by Class**, **Get Asset by Path**, **Folder Has Assets** and **Get Sub Folders**) list packaged assets only, in Play as in the exported game. A folder, path, type or Class typed on the node packages what it matches, with what those assets use. A query with an empty folder searches every folder, so a by-type or by-Class query with no folder packages every matching asset in the project, and an unfiltered one packages the whole project.
 
 ::: tip
 A folder or path built while the game runs, for example joined from strings or read from a variable, is not packaged. Add its folder to **Always Package Folders**. In Play, a query that misses project assets for this reason logs a warning naming the folder, once per folder. Play also warns once when such a folder does not exist in the project or holds no assets.

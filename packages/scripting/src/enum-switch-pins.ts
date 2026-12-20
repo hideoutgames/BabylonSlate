@@ -1,6 +1,6 @@
 export const ENUM_SWITCH_CASE_PREFIX = "case:";
 
-/** A Switch On Enum case pin's id: the member's id (`enumMemberId`), so a rename keeps its wire. */
+/** A Switch on Enum case pin's id: the member's id (`enumMemberId`), so a rename keeps its wire. */
 export function enumSwitchCasePinId(memberId: string): string {
   return `${ENUM_SWITCH_CASE_PREFIX}${memberId}`;
 }
@@ -32,7 +32,7 @@ export const ENUM_TYPED_NODE_IDS: ReadonlySet<string> = new Set([
   "enum.forEach",
 ]);
 
-/** An Enum-typed node's title for the Enum named `enumName`, such as `Switch On Team` or `Int To Team`. */
+/** An Enum-typed node's title for the Enum named `enumName`, such as `Switch on Team` or `Int to Team`. */
 export function enumTypedNodeTitle(typeId: string, enumName: string): string {
   switch (typeId) {
     case "enum.make":
@@ -44,15 +44,15 @@ export function enumTypedNodeTitle(typeId: string, enumName: string): string {
     case "enum.toString":
       return `${enumName} to String`;
     case "enum.switch":
-      return `Switch On ${enumName}`;
+      return `Switch on ${enumName}`;
     case "enum.select":
       return `Select ${enumName}`;
     case "enum.toInt":
-      return `${enumName} To Int`;
+      return `${enumName} to Int`;
     case "enum.fromInt":
-      return `Int To ${enumName}`;
+      return `Int to ${enumName}`;
     case "enum.fromString":
-      return `String To ${enumName}`;
+      return `String to ${enumName}`;
     case "enum.count":
       return `Get ${enumName} Count`;
     case "enum.forEach":

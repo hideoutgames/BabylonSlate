@@ -190,7 +190,7 @@ type LayerRecord = SceneLayerView & {
   retirements: PostProcessRetirement;
   /** Cached strict layer readiness; invalidated by renderer dirtiness/rebuild. */
   probedReady: boolean;
-  /** Play Camera Shake On Scene Layer: created with the layer's first shake. */
+  /** Play Camera Shake on Scene Layer: created with the layer's first shake. */
   shake: CameraShakeView | null;
   /** Keeps the camera's near and far planes around the content, so Z-Order orders draws and never clips them. */
   depth: OrthographicDepthFit;
@@ -1033,7 +1033,7 @@ export class SceneLayerCompositor {
 
   /**
    * The World Layer Component under a pick-space point, nearest first, and where on its canvas: the world camera's ray
-   * through the point meets its quad (the core's geometry, as scripts' Project Cursor To Layer Component), unless a
+   * through the point meets its quad (the core's geometry, as scripts' Project Cursor to Layer Component), unless a
    * nearer world mesh the camera draws is in the way. Null when none is hit.
    */
   private worldHostAt(canvasX: number, canvasY: number): { record: LayerRecord; u: number; v: number } | null {

@@ -47,7 +47,7 @@ async function selectField(page: Page, name: string): Promise<Locator> {
   return workspace;
 }
 
-test("Sort Array By Field and Find Array Item By Field pick a Structure field that follows renames and deletes", async ({ page }, testInfo) => {
+test("Sort Array by Field and Find Array Item by Field pick a Structure field that follows renames and deletes", async ({ page }, testInfo) => {
   test.setTimeout(240_000);
   const outputPath = (name: string) => testInfo.outputPath(name);
   await enableTapToConnect(page);
@@ -99,8 +99,8 @@ test("Sort Array By Field and Find Array Item By Field pick a Structure field th
   await expect(get).toBeVisible({ timeout: 15_000 });
 
   // Both nodes come from Add Node; unwired, their field pickers are disabled with a placeholder.
-  const find = await addNode(page, graph, "Find Array Item By Field", "array.findByField");
-  const sort = await addNode(page, graph, "Sort Array By Field", "array.sortByField");
+  const find = await addNode(page, graph, "Find Array Item by Field", "array.findByField");
+  const sort = await addNode(page, graph, "Sort Array by Field", "array.sortByField");
   // Add Node puts both at one spot: lay them out apart, as a user would drag them, and print Find's Index after Sort
   // so both run (and are checked) in Begin Play.
   const added = await host(page).content(MAIN_CLASS_FILE) as SerializedGraph;
@@ -118,12 +118,12 @@ test("Sort Array By Field and Find Array Item By Field pick a Structure field th
       { id: "found", source: idOf("array.findByField"), sourceHandle: "index", target: "print", targetHandle: "value" },
     ],
   })).toBe(true);
-  await graph.getByRole("button", { name: "Size Graph To Fit" }).click();
+  await graph.getByRole("button", { name: "Size Graph to Fit" }).click();
   const findPicker = find.locator('[data-testid^="struct-field-array.findByField-"]');
   const sortPicker = sort.locator('[data-testid^="struct-field-array.sortByField-"]');
   await expect(findPicker).toBeDisabled();
   await expect(findPicker).toHaveText("Connect an Array of a Structure");
-  await expect(find.getByText("Find Array Item By Field", { exact: true })).toBeVisible();
+  await expect(find.getByText("Find Array Item by Field", { exact: true })).toBeVisible();
   await shot(find, "field-picker-disabled", outputPath);
 
   // Wired to the Array, each lists the Structure's fields; picking one types Find's Value as the field.
@@ -201,6 +201,6 @@ test("Sort Array By Field and Find Array Item By Field pick a Structure field th
   const workspace = page.getByTestId("document-workspace-graph");
   await workspace.locator(".dv-tab", { hasText: "Compiler Results" }).click();
   const results = workspace.getByTestId("compiler-results");
-  await expect(results).toContainText("Find Array Item By Field's field is no longer in PlayerStats. Pick another field on the node.", { timeout: 15_000 });
-  await expect(results).toContainText("Sort Array By Field's field is no longer in PlayerStats. Pick another field on the node.");
+  await expect(results).toContainText("Find Array Item by Field's field is no longer in PlayerStats. Pick another field on the node.", { timeout: 15_000 });
+  await expect(results).toContainText("Sort Array by Field's field is no longer in PlayerStats. Pick another field on the node.");
 });

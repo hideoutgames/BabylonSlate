@@ -14,4 +14,4 @@ Fails a node if it runs for longer than a set time.
 
 ## Notes
 
-- The node is aborted when the limit passes, so a long [**Wait**](wait.md) or [**Move To**](move-to.md) cannot stall the tree.
+- The node is aborted when the limit passes, so a long [**Wait**](wait.md) or [**Move to**](move-to.md) cannot stall the tree.

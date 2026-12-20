@@ -15,7 +15,7 @@ Casts a ray from a start point to an end point and reports the first thing it hi
 | End | Vector3 |  |
 | Channel | CollisionChannel | Limits what the trace can hit: All, Static, Dynamic, Character, Solid (ignores triggers) or Triggers (only triggers). Defaults to All. |
 | Draw Debug | Boolean | On by default. Draws the trace for one frame, red for a miss and green for a hit. |
-| Actors To Ignore | Array of Actor Reference | Actors whose colliders are skipped, so they cannot block the trace. |
+| Actors to Ignore | Array of Actor Reference | Actors whose colliders are skipped, so they cannot block the trace. |
 | Ignore Self | Boolean | On by default. The trace passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs

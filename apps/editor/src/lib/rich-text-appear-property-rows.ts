@@ -68,7 +68,7 @@ export function richTextAppearPropertyRows(
       onChange: (next) => update("appearDuration", Math.max(0, next)),
     },
     {
-      kind: "boolean", id: id("appearSizeToRevealed"), label: "Size To Revealed", value: parsed.appearSizeToRevealed,
+      kind: "boolean", id: id("appearSizeToRevealed"), label: "Size to Revealed", value: parsed.appearSizeToRevealed,
       disabled: off,
       description: "Lays the text out from the letters revealed so far, as if typed.",
       onChange: (next) => update("appearSizeToRevealed", next),

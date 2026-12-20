@@ -35,8 +35,8 @@ describe("validateSerializedGraph with nodes whose pins come from their data", (
     ["Make Array", "array.make", { count: 3 }],
     ["Make Map", "map.make", { count: 2 }],
     ["Format String", "string.format", { "default:format": "{name} has {points}" }],
-    ["Switch On Int", "flow.switchInt", { cases: [1, 2, 5] }],
-    ["Switch On String", "flow.switchString", { cases: ["red", "blue"] }],
+    ["Switch on Int", "flow.switchInt", { cases: [1, 2, 5] }],
+    ["Switch on String", "flow.switchString", { cases: ["red", "blue"] }],
     ["Sequence", "flow.sequence", { count: 4 }],
     ["Select Float", "select.float", {}],
     ["Math Expression", "math.expression", { formula: "Out = A * B + C" }],
@@ -140,8 +140,8 @@ describe("Timeline Clip dispatchers", () => {
   it("offers Bind, Unbind and Assign but no Call for a clip's track and the built-in events", () => {
     const nodes = scriptPaletteNodes(registry, { parentClass: "Scene", classId: "Scene:level", parentOf, ownedActors: [], ownedTimelineClips: clips });
     const titles = (classId: string) => nodes.filter((node) => node.defaultData?.classId === classId && node.category === "eventDispatchers").map((node) => node.title);
-    expect(titles("TimelineClip:level:intro")).toEqual(expect.arrayContaining(["Bind Event To On Line", "Unbind Event From On Line", "Unbind All Events From On Line", "Assign On Line"]));
-    expect(titles("TimelineClip")).toEqual(expect.arrayContaining(["Bind Event To On Finished", "Bind Event To On Looped"]));
+    expect(titles("TimelineClip:level:intro")).toEqual(expect.arrayContaining(["Bind Event to On Line", "Unbind Event From On Line", "Unbind All Events From On Line", "Assign On Line"]));
+    expect(titles("TimelineClip")).toEqual(expect.arrayContaining(["Bind Event to On Finished", "Bind Event to On Looped"]));
     expect(nodes.some((node) => node.title === "Call On Line" || node.title === "Call On Finished")).toBe(false);
     const getter = nodes.find((node) => node.nodeType === "scene.getOwnedTimelineClip")!;
     expect(getter.pins?.[0]?.type).toEqual(objectRef("TimelineClip:level:intro"));
@@ -191,7 +191,7 @@ describe("Timeline Asset scripting", () => {
   const parentOf = (id: string) => (id.startsWith("TimelineClip:") ? "TimelineClip" : id.startsWith("Timeline:") ? "Timeline"
     : id === "TimelineClip" || id === "Timeline" || id === "Actor" ? "Object" : id === "Door" ? "Actor" : null);
 
-  it("offers each clip's getter on its Timeline, Bind rows for the re-fired events and Cast To the asset", () => {
+  it("offers each clip's getter on its Timeline, Bind rows for the re-fired events and Cast to the asset", () => {
     const nodes = scriptPaletteNodes(registry, { parentClass: "Actor", classId: "Door", parentOf, timelineAssets: [story] });
     const getter = nodes.find((node) => node.nodeType === "timeline.getClip")!;
     expect(getter.title).toBe("Get Intro Timeline Clip");
@@ -200,17 +200,17 @@ describe("Timeline Asset scripting", () => {
     expect(nodes.some((node) => node.id === "timeline.getClip")).toBe(false);
     const titles = (classId: string) => nodes.filter((node) => node.defaultData?.classId === classId && node.category === "eventDispatchers").map((node) => node.title);
     expect(titles("Timeline:story")).toEqual(expect.arrayContaining([
-      "Bind Event To On Line (Intro)", "Bind Event To On Finished (Intro)", "Unbind Event From On Looped (Intro)", "Assign On Line (Intro)",
+      "Bind Event to On Line (Intro)", "Bind Event to On Finished (Intro)", "Unbind Event From On Looped (Intro)", "Assign On Line (Intro)",
     ]));
-    expect(nodes.find((node) => node.title === "Bind Event To On Line (Intro)")?.defaultData?.pins).toEqual([
+    expect(nodes.find((node) => node.title === "Bind Event to On Line (Intro)")?.defaultData?.pins).toEqual([
       { name: "Text", typeId: "string", direction: "in" },
       { name: "Timeline Clip", typeId: "object", typeClassId: "TimelineClip:level:intro", direction: "in" },
     ]);
     // The clip reached through the Timeline has its own and the built-in Bind rows, and none has Call.
-    expect(titles("TimelineClip:level:intro")).toContain("Bind Event To On Line");
-    expect(titles("TimelineClip")).toContain("Bind Event To On Finished");
+    expect(titles("TimelineClip:level:intro")).toContain("Bind Event to On Line");
+    expect(titles("TimelineClip")).toContain("Bind Event to On Finished");
     expect(nodes.some((node) => node.title.startsWith("Call On"))).toBe(false);
-    expect(nodes.find((node) => node.id === "casting.cast:Timeline:story")?.title).toBe("Cast To Story");
+    expect(nodes.find((node) => node.id === "casting.cast:Timeline:story")?.title).toBe("Cast to Story");
     // A clip asset has a Create row on its Timeline, with an input per proxy typed to its Class.
     const create = nodes.find((node) => node.id === "timeline.createClip:story:swing")!;
     expect(create.title).toBe("Create Door Swing Timeline Clip");
@@ -226,7 +226,7 @@ describe("Timeline Asset scripting", () => {
     expect(nodes.some((node) => node.id === "timelineProxy.unbindAll")).toBe(true);
     // Without Timeline Assets a Class reaches no Timeline Clip.
     expect(scriptPaletteNodes(registry, { parentClass: "Actor", classId: "Door", parentOf })
-      .some((node) => node.title === "Bind Event To On Finished")).toBe(false);
+      .some((node) => node.title === "Bind Event to On Finished")).toBe(false);
   });
 
   it("types the Timeline from the default of the variable wired into it, and checks Binds on it", () => {
@@ -290,6 +290,32 @@ describe("hydrateSerializedGraphForEditor", () => {
     expect(hydrated.nodes.map((node) => node.data.__interface)).toEqual([true, true]);
     const ordinary = hydrateSerializedGraphForEditor({ ...hydrated, members: [{ id: "apply", kind: "function", name: "Apply" }] }, registry, { functionId: "apply" });
     expect(ordinary.nodes.map((node) => node.data.__interface)).toEqual([false, false]);
+  });
+
+  it("shows a saved node's title and pin names as the catalog spells them now, without rewriting the document", () => {
+    const saved = (typeId: string, title: string, rename: Record<string, string>) => ({
+      title,
+      __pins: registry.get(typeId)!.pins({}).map((pin) => ({ ...pin, name: rename[pin.id] ?? pin.name })),
+    });
+    const graph: SerializedGraph = {
+      nodes: [
+        { id: "spawn", type: "particles.spawnAtLocation", position: { x: 0, y: 0 }, data: saved("particles.spawnAtLocation", "Spawn Particles At Location", {}) },
+        { id: "trace", type: "physics.lineTrace", position: { x: 0, y: 0 }, data: saved("physics.lineTrace", "Line Trace", { actorsToIgnore: "Actors To Ignore" }) },
+        { id: "named", type: "physics.lineTrace", position: { x: 0, y: 0 }, data: saved("physics.lineTrace", "Trace For Cover", {}) },
+      ],
+      edges: [],
+    };
+    const before = JSON.stringify(graph);
+    const hydrated = hydrateSerializedGraphForEditor(graph, registry);
+    const data = (id: string) => hydrated.nodes.find((node) => node.id === id)!.data;
+    expect(data("spawn").title).toBe("Spawn Particles at Location");
+    expect((data("trace").__pins as SerializedPin[]).find((pin) => pin.id === "actorsToIgnore")?.name).toBe("Actors to Ignore");
+    // A title that is not the catalog's, spelled another way, is the author's.
+    expect(data("named").title).toBe("Trace For Cover");
+    expect(JSON.stringify(graph)).toBe(before);
+    const logic = materializeLogicGraph(graph, "g");
+    expect(logic.nodes.find((node) => node.id === "spawn")!.properties.title).toBe("Spawn Particles at Location");
+    expect(logic.nodes.find((node) => node.id === "trace")!.pins.find((pin) => pin.id === "actorsToIgnore")?.name).toBe("Actors to Ignore");
   });
 
   it("replaces the pins saved on nodes whose Target or Actor now reads Self, keeping their wires", () => {
@@ -568,7 +594,7 @@ describe("hydrateSerializedGraphForEditor", () => {
           position: { x: 0, y: 0 },
           data: {
             "default:class": "Hero",
-            title: "Cast To Object",
+            title: "Cast to Object",
             __pins: [
               {
                 id: "result",
@@ -586,7 +612,7 @@ describe("hydrateSerializedGraphForEditor", () => {
     const hydrated = hydrateSerializedGraphForEditor(graph, registry, {
       parentOf: (id) => (id === "Hero" ? "Actor" : undefined),
     });
-    expect(hydrated.nodes[0]?.data.title).toBe("Cast To Hero");
+    expect(hydrated.nodes[0]?.data.title).toBe("Cast to Hero");
     const pins = hydrated.nodes[0]?.data.__pins as Array<{
       id: string;
       type: { kind: string; classId?: string };
@@ -597,7 +623,7 @@ describe("hydrateSerializedGraphForEditor", () => {
     });
   });
 
-  it("titles a wired Cast node Cast To Class and types Result from the connected constraint", () => {
+  it("titles a wired Cast node Cast to Class and types Result from the connected constraint", () => {
     const graph: SerializedGraph = {
       nodes: [
         {
@@ -633,7 +659,7 @@ describe("hydrateSerializedGraphForEditor", () => {
     const hydrated = hydrateSerializedGraphForEditor(graph, registry, {
       parentOf: (id) => (id === "Hero" ? "Actor" : undefined),
     });
-    expect(hydrated.nodes[1]?.data.title).toBe("Cast To Class");
+    expect(hydrated.nodes[1]?.data.title).toBe("Cast to Class");
     const pins = hydrated.nodes[1]?.data.__pins as Array<{
       id: string;
       type: { kind: string; classId?: string };
@@ -671,7 +697,7 @@ describe("hydrateSerializedGraphForEditor", () => {
     expect(properties("load")["default:priority"]).toBeUndefined();
   });
 
-  describe("Get Assets By Class", () => {
+  describe("Get Assets by Class", () => {
     const classes = (hydrated: SerializedGraph, nodeId: string) =>
       (hydrated.nodes.find((node) => node.id === nodeId)?.data.__pins as Array<{ id: string; type: unknown }>)
         .find((pin) => pin.id === "classes")?.type;
@@ -1800,7 +1826,7 @@ describe("scriptPaletteNodes", () => {
     );
   });
 
-  it("injects Cast To scene display names and Get-only placed components", () => {
+  it("injects Cast to scene display names and Get-only placed components", () => {
     const nodes = scriptPaletteNodes(registry, {
       parentClass: "GameInstance",
       classId: "MyGame",
@@ -1824,7 +1850,7 @@ describe("scriptPaletteNodes", () => {
     const sceneCast = nodes.find(
       (node) => node.id === "casting.cast:Scene:scene-1",
     );
-    expect(sceneCast?.title).toBe("Cast To Main Hall");
+    expect(sceneCast?.title).toBe("Cast to Main Hall");
     expect(sceneCast?.defaultData).toEqual({ "default:class": "Scene:scene-1" });
     expect(nodes.some((node) => node.title === "Get Scene Name")).toBe(true);
     expect(nodes.some((node) => node.title === "Set Scene Name")).toBe(false);
@@ -2425,7 +2451,7 @@ describe("scriptPaletteNodes", () => {
     ).toMatchObject({ runtime: "addImpulse", "default:strength": 1 });
     expect(
       nodes.some(
-        (node) => node.id === "functions.call:NavAgentComponent:Move To",
+        (node) => node.id === "functions.call:NavAgentComponent:Move to",
       ),
     ).toBe(true);
     expect(
@@ -2809,7 +2835,7 @@ describe("scriptPaletteNodes", () => {
       },
     });
     expect(hydrated.nodes[1]?.data.enumGuid).toBe("enum-team");
-    expect(hydrated.nodes[1]?.data.title).toBe("Switch On Team");
+    expect(hydrated.nodes[1]?.data.title).toBe("Switch on Team");
     const pins = hydrated.nodes[1]?.data.__pins as Array<{ id: string }>;
     expect(pins?.map((pin) => pin.id)).toEqual([
       "execIn",
@@ -3069,7 +3095,7 @@ describe("scriptPaletteNodes", () => {
     ).toHaveLength(1);
   });
 
-  it("hides generic Cast catalog ids and injects Cast To <Class> rows", () => {
+  it("hides generic Cast catalog ids and injects Cast to <Class> rows", () => {
     const nodes = scriptPaletteNodes(registry, {
       parentClass: "Actor",
       classId: "Hero",
@@ -3080,7 +3106,7 @@ describe("scriptPaletteNodes", () => {
     });
     expect(nodes.some((node) => node.id === "casting.cast")).toBe(false);
     const actorCast = nodes.find((node) => node.id === "casting.cast:Actor");
-    expect(actorCast?.title).toBe("Cast To Actor");
+    expect(actorCast?.title).toBe("Cast to Actor");
     expect(actorCast?.pure).not.toBe(true);
     expect(actorCast?.pins?.some((pin) => pin.id === "execIn")).toBe(true);
     expect(actorCast?.pins?.filter((pin) => pin.kind === "exec" && pin.direction === "out").map((pin) => pin.id))
@@ -3095,10 +3121,10 @@ describe("scriptPaletteNodes", () => {
       ),
     ).toBe(true);
     const heroCast = nodes.find((node) => node.id === "casting.cast:Hero");
-    expect(heroCast?.title).toBe("Cast To Hero");
+    expect(heroCast?.title).toBe("Cast to Hero");
     expect(heroCast?.defaultData).toEqual({ "default:class": "Hero" });
     const giCast = nodes.find((node) => node.id === "casting.cast:GameInstance");
-    expect(giCast?.title).toBe("Cast To GameInstance");
+    expect(giCast?.title).toBe("Cast to GameInstance");
   });
 
   it("does not include removed UserInterface engine classes in the known-class set", () => {
@@ -3203,9 +3229,9 @@ describe("scriptPaletteNodes", () => {
   });
 
   it.each([
-    ["enum.toInt", "Team To Int", "in"],
-    ["enum.fromInt", "Int To Team", "out"],
-    ["enum.fromString", "String To Team", "out"],
+    ["enum.toInt", "Team to Int", "in"],
+    ["enum.fromInt", "Int to Team", "out"],
+    ["enum.fromString", "String to Team", "out"],
     ["enum.forEach", "For Each Team", "value"],
   ])("injects a typed %s row named %s whose %s pin is the Enum", (typeId, title, pinId) => {
     const nodes = scriptPaletteNodes(registry, {
@@ -3232,9 +3258,9 @@ describe("scriptPaletteNodes", () => {
   });
 
   it.each([
-    ["enum.toInt", "Team To Int"],
-    ["enum.fromInt", "Int To Team"],
-    ["enum.fromString", "String To Team"],
+    ["enum.toInt", "Team to Int"],
+    ["enum.fromInt", "Int to Team"],
+    ["enum.fromString", "String to Team"],
     ["enum.count", "Get Team Count"],
     ["enum.forEach", "For Each Team"],
   ])("refreshes a saved %s node's members and title from its Enum", (typeId, title) => {
@@ -3389,7 +3415,7 @@ describe("Add Node from a dragged pin", () => {
     expect(suggested(nodes, output({ kind: "resolvingWildcard" }))).not.toContain("light.setIntensity");
     // Destroy Actor's Actor input reads Self while unwired.
     expect(suggested(nodes, execOut)).toContain("actor.destroy");
-    // Attach To Bone's Actor reads Self, but its Target must be wired.
+    // Attach to Bone's Actor reads Self, but its Target must be wired.
     expect(suggested(nodes, execOut)).not.toContain("actor.attachToBone");
     expect(suggested(nodes, output({ kind: "objectRef", classId: "Actor" }))).toContain("actor.attachToBone");
   });
@@ -3414,7 +3440,7 @@ describe("Add Node from a dragged pin", () => {
     const own = ids.filter((id) => id.includes(":CableComponent:"));
     expect(own).toContain("variables.set:CableComponent:Material");
     expect(ids.slice(0, own.length)).toEqual(own);
-    // Set Visibility takes any Actor Component; Cast To takes no Target, so it follows.
+    // Set Visibility takes any Actor Component; Cast to takes no Target, so it follows.
     const setVisibility = ids.indexOf("component.setVisibility");
     expect(setVisibility).toBeGreaterThanOrEqual(own.length);
     expect(setVisibility).toBeLessThan(ids.indexOf("casting.cast:CableComponent"));
@@ -3485,7 +3511,7 @@ describe("Add Node from a dragged pin", () => {
     expect(validateSerializedGraph(plain, options).map((entry) => entry.code)).toContain("type.mismatch");
   });
 
-  it("lists only Cast To rows up or down the dragged class's hierarchy under Context Sensitive", () => {
+  it("lists only Cast to rows up or down the dragged class's hierarchy under Context Sensitive", () => {
     const nodes = myDoor();
     const related = scriptClassesRelated(classHierarchyFromParentOf(parentOf));
     const casts = (pin: SerializedPin) =>
@@ -3510,7 +3536,7 @@ describe("Add Node from a dragged pin", () => {
     const fromObject = casts(output({ kind: "objectRef", classId: "Object" }));
     expect(fromObject).toEqual(expect.arrayContaining(["casting.cast:2DMaskComponent", "casting.cast:Door"]));
     expect(fromObject).not.toContain("casting.cast:Object");
-    // Without the rule every Cast To row still connects to an object.
+    // Without the rule every Cast to row still connects to an object.
     expect(filterPaletteForPin(nodes, output({ kind: "objectRef", classId: "2DJoystickComponent" }), rule).map((node) => node.id))
       .toContain("casting.cast:2DMaskComponent");
   });
@@ -4091,7 +4117,7 @@ describe("sequence hydrate", () => {
 });
 
 describe("flow switch hydrate", () => {
-  it("regenerates Switch On Int case pins, keeps matching wires, and prunes removed ones", () => {
+  it("regenerates Switch on Int case pins, keeps matching wires, and prunes removed ones", () => {
     const keepPin = "case:1";
     const dropPin = "case:9";
     const graph: SerializedGraph = {
@@ -4170,7 +4196,7 @@ describe("flow switch hydrate", () => {
     expect(hydrated.edges.map((edge) => edge.id)).toEqual(["keep"]);
   });
 
-  it("regenerates Switch On String encoded case pins and materializes the same shape", () => {
+  it("regenerates Switch on String encoded case pins and materializes the same shape", () => {
     const graph: SerializedGraph = {
       nodes: [
         {
@@ -4517,7 +4543,7 @@ describe("subsystems", () => {
     ]));
   });
 
-  it("never offers Cast To the hidden Subsystem base", () => {
+  it("never offers Cast to the hidden Subsystem base", () => {
     const ids = scriptPaletteNodes(registry, { parentClass: "Actor", parentOf, subsystemClasses }).map(
       (node) => node.id,
     );

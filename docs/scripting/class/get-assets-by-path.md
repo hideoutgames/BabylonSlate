@@ -2,7 +2,7 @@
 node: assetRegistry.getAssetsByPath
 ---
 
-# Get Assets By Path
+# Get Assets by Path
 
 Lists the assets in a folder, sorted by path.
 

@@ -20,7 +20,7 @@ export async function enableTouchLayout(page: Page): Promise<void> {
 }
 
 /**
- * Tap To Connect Pins is off by default. Specs that wire graphs by tapping
+ * Tap to Connect Pins is off by default. Specs that wire graphs by tapping
  * one pin and then another turn it on for every load.
  */
 export async function enableTapToConnect(page: Page): Promise<void> {

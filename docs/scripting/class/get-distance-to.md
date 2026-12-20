@@ -2,7 +2,7 @@
 node: actor.getDistanceTo
 ---
 
-# Get Distance To
+# Get Distance to
 
 Returns the distance between the two actors' world locations, or 0 when either is missing.
 

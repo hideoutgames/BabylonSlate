@@ -216,13 +216,13 @@ describe("ParticleEmitterEditor", () => {
     expect(screen.queryByTestId("particle-bound-rate")).toBeNull();
     fireEvent.click(screen.getByTestId("particle-emitter-bindings-add"));
     expect(history.read().bindings).toEqual([{ target: "spawn.rateScale", parameterName: "Intensity", defaultValue: [1] }]);
-    expect(screen.getByTestId("particle-bound-rate").textContent).toBe("Bound To Intensity");
+    expect(screen.getByTestId("particle-bound-rate").textContent).toBe("Bound to Intensity");
 
     const name = screen.getByTestId("property-binding-spawn.rateScale-name");
     fireEvent.change(name, { target: { value: "  Heat " } });
     fireEvent.blur(name);
     expect(history.read().bindings[0]!.parameterName).toBe("Heat");
-    expect(screen.getByTestId("particle-bound-rate").textContent).toBe("Bound To Heat");
+    expect(screen.getByTestId("particle-bound-rate").textContent).toBe("Bound to Heat");
 
     // A second binding takes the next free target and the freed default name; a used target is not offered twice.
     fireEvent.click(screen.getByTestId("particle-emitter-bindings-add"));

@@ -192,7 +192,7 @@ export const rotatorNodes: NodeDefinition[] = [
   },
   {
     id: "rotator.lookAt",
-    title: "Find Look At Rotation",
+    title: "Find Look at Rotation",
     category: "rotator",
     pure: true,
     pins: () => [

@@ -10,8 +10,8 @@ import {
 } from "./catalog";
 import { newParticleNodeProperties } from "./document";
 
-/** Title Case words, optionally ending in one parenthesized unit word: "Angle (Degrees)". */
-const TITLE_CASE = /^[A-Z0-9][A-Za-z0-9]*( [A-Z0-9][A-Za-z0-9]*)*( \([A-Z][A-Za-z0-9]*\))?$/;
+/** Title Case words (short prepositions and conjunctions in lowercase), optionally ending in one parenthesized unit word: "Angle (Degrees)". */
+const TITLE_CASE = /^[A-Z0-9][A-Za-z0-9]*( [A-Z0-9][A-Za-z0-9]*| (?:to|by|of|at|for|per|via|as|in|on|and|or))*( \([A-Z][A-Za-z0-9]*\))?$/;
 const PIN_WIDTH: Record<string, number> = {
   generic: 1,
   float: 1,

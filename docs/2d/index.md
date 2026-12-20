@@ -35,7 +35,7 @@ Each Sprite and Tilemap has a **Shading Mode**:
 
 | Setting | Description |
 | --- | --- |
-| Pixels Per Unit | Texture pixels per world unit. Default 1, so one texel is one unit, as on a Scene Layer ([units](../start/units.md)). Sizes tilemaps in scenes; each Sprite has its own value. Scene Layers are measured in pixels and ignore it. |
+| Pixels per Unit | Texture pixels per world unit. Default 1, so one texel is one unit, as on a Scene Layer ([units](../start/units.md)). Sizes tilemaps in scenes; each Sprite has its own value. Scene Layers are measured in pixels and ignore it. |
 | Pixel-Perfect Mode | Draws the 2D editor view at your screen's own pixels, with every texture pixel on whole screen pixels. Play and exported games snap the game camera to the pixel grid. |
 | Nearest Texture Filtering | Samples every Material texture with nearest-neighbour filtering, in 3D too. Only available while **Pixel-Perfect Mode** is on. |
 
@@ -55,14 +55,14 @@ While **Pixel-Perfect Mode** is on, the **Scene** viewport in 2D draws at your s
 
 - **Z-Order** sets depth. An actor with a higher Z-Order is nearer the camera and draws in front.
 - Any whole number works, negative or large. Every 2D view (the 2D viewport, the Layer Camera and orthographic camera actors) draws every Z-Order, wherever the camera sits, so an actor never disappears because of its Z-Order.
-- Between -1,000,000 and 1,000,000, actors one Z-Order apart always draw in order, and Project Cursor To Scene and Project Touch To Scene reach them. Beyond that they still draw, but neighbouring Z-Orders may draw in either order.
+- Between -1,000,000 and 1,000,000, actors one Z-Order apart always draw in order, and Project Cursor to Scene and Project Touch to Scene reach them. Beyond that they still draw, but neighbouring Z-Orders may draw in either order.
 - In a 2D scene or a [Scene Layer](../scenes/scene-layers.md), an actor you place from **Place Actors** or the **Assets** window gets Z-Order 0. A copy you paste, duplicate or drag from the **Outliner** onto the viewport keeps the Z-Order of its original.
 - To stack new actors instead, set **Stack New 2D Actors** in **Engine Settings > Viewport** to **Scenes Only**, **Scene Layers Only** or **Both** (default **Disabled**). There, every actor you place, drag in, paste or duplicate goes one Z-Order above the highest actor that draws (Sprites, Tilemaps, meshes, text, particles and 2D elements), so it appears on top; several at once stack in order. Cameras and lights do not count.
 - In both cases X and Y are kept, actors inside a pasted or duplicated group keep their offsets from their parent, and Camera actors keep their depth, since it is their distance from the scene.
-- At the same depth, **Sorting Layer** and **Order In Layer** decide. Layers later in the project list draw on top, and within a layer a higher order draws on top.
+- At the same depth, **Sorting Layer** and **Order in Layer** decide. Layers later in the project list draw on top, and within a layer a higher order draws on top.
 - On a [Scene Layer](../scenes/scene-layers.md#draw-order), the **Outliner** and component order decide at the same Z-Order instead.
 
-Sprite, Tilemap layers and Particle components each have a **Sorting Layer** and an **Order In Layer**.
+Sprite, Tilemap layers and Particle components each have a **Sorting Layer** and an **Order in Layer**.
 
 ## The game camera
 
@@ -70,7 +70,7 @@ A 2D game can look through the scene's **Layer Camera**: set **Default Camera** 
 
 A camera actor works too. The camera in a **Basic 2D** project's scene is the Default Camera and is already orthographic; **Orthographic Size** is half the view height in world units (default 500). See [Cameras](../graphics/cameras.md).
 
-With **Pixel-Perfect Mode** and **Nearest Texture Filtering** on, Play pixel-matches these cameras: **Pixels Per Unit** fixes the scale, the size or zoom picks a whole number of design pixels per texture pixel, and a window wider or taller than the design resolution shows more of the scene instead of stretching it. See [Pixel-matched cameras](../graphics/cameras.md#pixel-matched-cameras).
+With **Pixel-Perfect Mode** and **Nearest Texture Filtering** on, Play pixel-matches these cameras: **Pixels per Unit** fixes the scale, the size or zoom picks a whole number of design pixels per texture pixel, and a window wider or taller than the design resolution shows more of the scene instead of stretching it. See [Pixel-matched cameras](../graphics/cameras.md#pixel-matched-cameras).
 
 In such a project, the starter scene frames the design resolution at one design pixel per texel: its camera's **Orthographic Size** is half the design height in units and the Layer Camera's **Width** and **Height** are the design size in units. A new Scene has no camera actor, but its Layer Camera gets the same **Width** and **Height**. A Camera component you add later starts at **Orthographic Size** 500; its **Inspector** row shows the pixel scale that picks, so set it to half the design height in units for one pixel per texel.
 
@@ -95,20 +95,20 @@ Each shape has **Blocks**:
 
 | Blocks | Physics | 2D light shadows |
 | --- | --- | --- |
-| Physics And Light (default) | Collides, and traces, sweeps and overlaps find it | Casts |
+| Physics and Light (default) | Collides, and traces, sweeps and overlaps find it | Casts |
 | Physics Only | Collides | Casts nothing |
 | Light Only | Never collides, and no trace or overlap finds it | Casts |
 
 When a shape casts a 2D light shadow:
 
 - **Light Only** shapes cast on their own: they need no Collider or Rigid Body, and work in a scene of either physics world.
-- A Sprite's (or frame's) **Physics And Light** shapes cast only while they collide: the actor needs a non-trigger [Collider](../components/collider.md) with the **Sprite Collision** shape, and its collision must be on. A Sprite with no such Collider casts nothing but its Light Only shapes.
+- A Sprite's (or frame's) **Physics and Light** shapes cast only while they collide: the actor needs a non-trigger [Collider](../components/collider.md) with the **Sprite Collision** shape, and its collision must be on. A Sprite with no such Collider casts nothing but its Light Only shapes.
 - A tile's shapes cast on Tilemap layers with **Blocks Light** on; whether the layer's **Collision** is on does not matter.
 - **Physics Only** shapes never cast.
 
 ### Edit shapes
 
-The editor draws the shapes over the image in their Blocks colour: **Physics And Light** in the accent colour, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
+The editor draws the shapes over the image in their Blocks colour: **Physics and Light** in the accent colour, **Physics Only** in teal and **Light Only** in amber with a dashed line. Under **Collision** in the **Inspector**:
 
 - **Add Shape** adds a Box, Circle, Polygon or Chain. Tap a shape in the list or on the image to select it. A shape's duplicate button adds a copy in the same place right after it and selects it, up to 32 shapes; the trash button deletes it.
 - The selected shape's **Blocks**, its **Position** and **Size** (a Box), **Center** and **Radius** (a Circle), and **Loop** (a Chain). Values are in the image's pixels.

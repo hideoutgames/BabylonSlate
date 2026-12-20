@@ -213,13 +213,13 @@ it("sets a reference field's Loading in Details and forgets it when the field st
   const view = render(<View />);
   const details = within(screen.getByTestId("data-definition-details-panel"));
   expect(details.getByTestId("data-definition-field-loading").textContent).toContain("Hard (Load With Owner)");
-  chooseLoading(details, "Soft (Load On Demand)");
+  chooseLoading(details, "Soft (Load on Demand)");
   await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ id: "icon", typeClassId: "Texture", loading: "soft" }] }));
   view.rerender(<View />);
   chooseLoading(details, "Hard (Load With Owner)");
   await waitFor(() => expect(savedField()).not.toHaveProperty("loading"));
   view.rerender(<View />);
-  chooseLoading(details, "Soft (Load On Demand)");
+  chooseLoading(details, "Soft (Load on Demand)");
   await waitFor(() => expect(state.documents[0]!.content).toMatchObject({ fields: [{ loading: "soft" }] }));
   view.rerender(<View />);
   fireEvent.click(details.getByTestId("inspector-member-type"));
@@ -255,7 +255,7 @@ it("shows Loading but keeps it read-only in a locked Definition", () => {
   state.assets[0]!.header.payload = payload;
   render(<View />);
   const trigger = screen.getByTestId("data-definition-field-loading") as HTMLButtonElement;
-  expect(trigger.textContent).toContain("Soft (Load On Demand)");
+  expect(trigger.textContent).toContain("Soft (Load on Demand)");
   expect(trigger.disabled).toBe(true);
 });
 

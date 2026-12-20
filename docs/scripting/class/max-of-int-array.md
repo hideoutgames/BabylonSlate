@@ -2,7 +2,7 @@
 node: array.maxOfInt
 ---
 
-# Max Of Int Array
+# Max of Int Array
 
 Returns the largest integer in an array and its index.
 

@@ -93,19 +93,19 @@ function execNode(id: string, title: string, category: string, inputs: GraphPin[
 
 export const sceneObjectNodes: NodeDefinition[] = [
   // Visibility
-  execNode("actor.setHiddenInGame", "Set Actor Hidden In Game", "actor",
+  execNode("actor.setHiddenInGame", "Set Actor Hidden in Game", "actor",
     [selfActorPin("target", "Target"), input("hidden", "New Hidden", BOOL, true)],
     (ctx) => `ctx.setActorHidden(${ctx.input("target")}, ${ctx.input("hidden")});`),
   {
     id: "actor.isHiddenInGame",
-    title: "Is Actor Hidden In Game",
+    title: "Is Actor Hidden in Game",
     category: "actor",
     pure: true,
     pins: () => [selfActorPin("target", "Target"), pin("hidden", "Hidden", "out", BOOL)],
     codegen: (ctx) => ({ hidden: `ctx.isActorHidden(${ctx.input("target")})` }),
   },
   execNode("component.setVisibility", "Set Visibility", "component",
-    [componentTarget(), input("visible", "New Visibility", BOOL, false), input("propagate", "Propagate To Children", BOOL, false)],
+    [componentTarget(), input("visible", "New Visibility", BOOL, false), input("propagate", "Propagate to Children", BOOL, false)],
     (ctx) => `ctx.setComponentVisible(${ctx.input("target")}, ${ctx.input("visible")}, ${ctx.input("propagate")});`),
   {
     id: "component.isVisible",
@@ -178,7 +178,7 @@ export const sceneObjectNodes: NodeDefinition[] = [
     (ctx) => `ctx.teleportActor(${ctx.input("target")}, ${ctx.input("location")}, ${ctx.input("rotation")}, ${ctx.input("reset")});`),
   {
     id: "actor.getDistanceTo",
-    title: "Get Distance To",
+    title: "Get Distance to",
     category: "actor",
     pure: true,
     pins: () => [selfActorPin("target", "Target"), pin("other", "Other Actor", "in", objectRef("Actor")), pin("distance", "Distance", "out", FLOAT)],
@@ -186,7 +186,7 @@ export const sceneObjectNodes: NodeDefinition[] = [
   },
   {
     id: "actor.getDirectionTo",
-    title: "Get Direction To Actor",
+    title: "Get Direction to Actor",
     category: "actor",
     searchAliases: ["direction to", "look direction", "unit direction"],
     pure: true,
@@ -256,7 +256,7 @@ export const sceneObjectNodes: NodeDefinition[] = [
   },
   {
     id: "object.classIsChildOf",
-    title: "Class Is Child Of",
+    title: "Class Is Child of",
     category: "object",
     pure: true,
     pins: () => [{ ...pin("testClass", "Test Class", "in", classRef("Object")), whenEmpty: "reads false" }, { ...pin("parentClass", "Parent Class", "in", classRef("Object")), whenEmpty: "reads false" }, pin("out", "Out", "out", BOOL)],

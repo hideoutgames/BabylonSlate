@@ -2,7 +2,7 @@
 node: assetRegistry.getAssetsByType
 ---
 
-# Get Assets By Type
+# Get Assets by Type
 
 Lists the assets of one type, sorted by path.
 

@@ -46,7 +46,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 
 | Setting | Description |
 | --- | --- |
-| Use As Project Default | Makes this the project's active Save Game and adds its fields to NodeGraphs. The button then reads **Project Default**. |
+| Use as Project Default | Makes this the project's active Save Game and adds its fields to NodeGraphs. The button then reads **Project Default**. |
 | Default Slot | The slot used when a node names none. Shown once this is the project default. |
 | Default Profile | Keeps each player's saves together. Shown once this is the project default. |
 

@@ -84,7 +84,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Clamp](clamp.md) | Limits a value so that it stays between a minimum and a maximum. |
 | [Cosine (Degrees)](cosine-degrees.md) | Returns the cosine of an angle in degrees. |
 | [Cosine (Radians)](cosine.md) | Returns the cosine of an angle in radians. |
-| [Degrees To Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
+| [Degrees to Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
 | [Divide](divide.md) | Divides one value by another, component by component. |
 | [Exponential](exponential.md) | Returns e raised to the power of the input. |
 | [Exponential (Base 2)](exponential-base-2.md) | Returns 2 raised to the power of the input. |
@@ -100,7 +100,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Multiply](multiply.md) | Multiplies two values together, component by component. |
 | [Negate](negate.md) | Flips the sign of the input. |
 | [Power](power.md) | Raises a base to the power of an exponent. |
-| [Radians To Degrees](radians-to-degrees.md) | Converts the input from radians to degrees. |
+| [Radians to Degrees](radians-to-degrees.md) | Converts the input from radians to degrees. |
 | [Reciprocal](reciprocal.md) | Returns the result of dividing 1 by the input. |
 | [Remap](remap.md) | Rescales Value from the range From Min to From Max into the range To Min to To Max. |
 | [Round](round.md) | Rounds the input to the nearest whole number. |
@@ -140,9 +140,9 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | --- | --- |
 | [And](and.md) | Returns 1 where both A and B are true and 0 otherwise. |
 | [Equal](equal.md) | Returns 1 where A equals B and 0 where it does not. |
-| [Greater Or Equal](greater-or-equal.md) | Returns 1 where A is greater than or equal to B and 0 otherwise. |
+| [Greater or Equal](greater-or-equal.md) | Returns 1 where A is greater than or equal to B and 0 otherwise. |
 | [Greater Than](greater-than.md) | Returns 1 where A is greater than B and 0 otherwise. |
-| [Less Or Equal](less-or-equal.md) | Returns 1 where A is less than or equal to B and 0 otherwise. |
+| [Less or Equal](less-or-equal.md) | Returns 1 where A is less than or equal to B and 0 otherwise. |
 | [Less Than](less-than.md) | Returns 1 where A is less than B and 0 otherwise. |
 | [Not](not.md) | Returns 0 where Value is true and 1 where it is not. |
 | [Not Equal](not-equal.md) | Returns 1 where A differs from B and 0 where it is equal. |
@@ -194,10 +194,10 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Contrast](contrast.md) | Pushes a colour away from or toward mid grey. |
 | [Desaturate](desaturate.md) | Blends a colour toward grey by the amount set in Level. |
 | [Gradient](gradient.md) | Maps a Value from 0 to 1 onto a colour gradient that you edit in the **Inspector**. |
-| [HSL To RGB](hsl-to-rgb.md) | Converts hue, saturation and lightness to a colour. |
+| [HSL to RGB](hsl-to-rgb.md) | Converts hue, saturation and lightness to a colour. |
 | [Luminance](luminance.md) | Returns how bright a colour is, as one Float. |
 | [Posterize](posterize.md) | Rounds Value down to a fixed number of even steps, for banded shading. |
-| [RGB To HSL](rgb-to-hsl.md) | Converts a colour to hue, saturation and lightness. |
+| [RGB to HSL](rgb-to-hsl.md) | Converts a colour to hue, saturation and lightness. |
 
 ## Landscape
 

@@ -1,9 +1,9 @@
 /**
  * Script graph conversions: a wire from an Actor or component reference into a Vector3, Rotator, Transform or
  * String input inserts the getter that reads that value, a number, Bool, vector, Rotator or Color into a String
- * input inserts its To String node, a Vector2 into a Vector3 input and back inserts Vector2 To Vector3 / Vector3
+ * input inserts its To String node, a Vector2 into a Vector3 input and back inserts Vector2 to Vector3 / Vector3
  * To Vector2, a Palette Color into a Color input inserts Get Palette Color, and a Texture into a Sprite input
- * inserts Convert To Sprite (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the
+ * inserts Convert to Sprite (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the
  * type system never converts implicitly. Keep `docs/scripting/pin-types.md` "Conversions" in step.
  */
 import { TRANSFORMLESS_COMPONENT_CLASS_IDS } from "@haptic/core";

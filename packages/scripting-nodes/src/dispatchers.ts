@@ -46,7 +46,7 @@ export function isDispatcherNodeType(typeId: string): boolean {
   return DISPATCHER_NODE_IDS.has(typeId);
 }
 
-/** Canvas title of a dispatcher node: `Call On Damaged`, `Bind Event To On Damaged`. */
+/** Canvas title of a dispatcher node: `Call On Damaged`, `Bind Event to On Damaged`. */
 export function dispatcherNodeTitle(
   action: DispatcherNodeAction,
   dispatcherName: string,
@@ -55,7 +55,7 @@ export function dispatcherNodeTitle(
     case "call":
       return `Call ${dispatcherName}`;
     case "bind":
-      return `Bind Event To ${dispatcherName}`;
+      return `Bind Event to ${dispatcherName}`;
     case "unbind":
       return `Unbind Event From ${dispatcherName}`;
     case "unbindAll":
@@ -196,7 +196,7 @@ export const dispatcherNodes: NodeDefinition[] = [
   },
   bindingNode(
     DISPATCHER_NODE_TYPE_IDS.bind,
-    "Bind Event To Event Dispatcher",
+    "Bind Event to Event Dispatcher",
     "bindDispatcher",
   ),
   bindingNode(

@@ -268,7 +268,7 @@ export class ScriptRuntime {
   }
 
   /** Tick the main Scene's script and each ready Scene Layer's, once their Begin Play has run. */
-  /** While the game is paused, only the SceneLayerScripts of layers with Tick On Pause tick. */
+  /** While the game is paused, only the SceneLayerScripts of layers with Tick on Pause tick. */
   tickEmbeddedScripts(dt: number, gamePaused = false): void {
     const world = this.host.world();
     const ctx = this.embeddedTickCtx;
@@ -309,7 +309,7 @@ export class ScriptRuntime {
 
   /**
    * Create Object: an instance of a plain Object class with its class
-   * defaults, then `values` (Create Object's Expose On Spawn inputs, by
+   * defaults, then `values` (Create Object's Expose on Spawn inputs, by
    * variable name), and interface handlers, handed to `register` (the
    * collector) before its On Init runs. A class implementing Tickable Object ticks in the
    * World's Objects phase from the next tick. Null, with an error, for a

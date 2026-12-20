@@ -7,7 +7,7 @@ import { ProjectService } from "./project-service";
 
 /*
  * Asset Registry queries end to end, as a user builds them: eight Enum assets nothing references in assets/Loot, and an
- * Actor Class whose Begin Play lists them with Get Assets By Path and logs the count and each name from a For Each.
+ * Actor Class whose Begin Play lists them with Get Assets by Path and logs the count and each name from a For Each.
  * The graph is saved, then played headlessly through the editor's own Play preparation, catalog and runtime.
  */
 

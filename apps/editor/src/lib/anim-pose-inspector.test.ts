@@ -34,7 +34,7 @@ describe("Phase 5b pose node rows", () => {
     return { rows, patches };
   };
 
-  it("sets a Layered Blend Per Bone's blend inputs from 1 to 16", () => {
+  it("sets a Layered Blend per Bone's blend inputs from 1 to 16", () => {
     const { rows, patches } = rowsOf("anim.pose.layeredBlendPerBone", {});
     const count = rows.find((row) => row.id === "count");
     expect(count).toMatchObject({ label: "Blend Poses", value: 1, min: 1, max: 16 });
@@ -69,7 +69,7 @@ describe("Phase 5b pose node rows", () => {
     expect(rowsOf("anim.control.transformBone", {}).rows[0]).toMatchObject({ kind: "text", label: "Bone" });
   });
 
-  it("shows Look At's target space, axes, limit and easing", () => {
+  it("shows Look at's target space, axes, limit and easing", () => {
     const { rows, patches } = rowsOf("anim.control.lookAt", { bone: "head" }, { bones: ["root", "head"] });
     expect(rows.map((row) => row.label)).toEqual(["Bone", "Target Space", "Aim Axis", "Up Axis", "Angle Limit", "Interpolation Time"]);
     expect(rows.map((row) => "value" in row ? row.value : undefined)).toEqual(["head", "actor", "z", "none", 180, 0]);
@@ -80,7 +80,7 @@ describe("Phase 5b pose node rows", () => {
 
   it("shows Foot Placement's pelvis, traces and alignment, its Feet being a list of their own", () => {
     const { rows, patches } = rowsOf("anim.control.footPlacement", { feet: ["foot.l"] }, { bones: ["hips", "foot.l"] });
-    expect(rows.map((row) => row.label)).toEqual(["Pelvis Bone", "Trace Up", "Trace Down", "Align To Ground"]);
+    expect(rows.map((row) => row.label)).toEqual(["Pelvis Bone", "Trace Up", "Trace Down", "Align to Ground"]);
     const pelvis = rows.find((row) => row.id === "pelvisBone");
     expect(pelvis).toMatchObject({ value: "" });
     if (pelvis?.kind === "enum") pelvis.onChange("hips");

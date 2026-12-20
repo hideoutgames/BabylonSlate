@@ -56,7 +56,7 @@ export function LinkHostWarningDialog({
 // Device sign-in and the credential store load only once a link is accepted.
 const SourceControlSignInDialog = lazy(() => import("./source-control-sign-in-dialog"));
 
-/** Sign In To GitHub / GitLab, loaded on first use. */
+/** Sign In to GitHub / GitLab, loaded on first use. */
 export function HostSignInDialog(props: { host: DeviceSignInHost; onDone: (linked: boolean) => void }) {
   return (
     <Suspense fallback={null}>

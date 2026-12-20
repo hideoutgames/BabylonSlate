@@ -2,7 +2,7 @@
 node: casting.floatToInt
 ---
 
-# Float To Int
+# Float to Int
 
 Converts a Float to an Integer by dropping the fractional part.
 

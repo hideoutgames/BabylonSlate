@@ -2,7 +2,7 @@
 node: wildcard.typeOf
 ---
 
-# Wildcard Type Of
+# Wildcard Type of
 
 Returns the name of the type a value holds, such as int or vec3.
 

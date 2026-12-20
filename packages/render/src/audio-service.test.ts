@@ -776,7 +776,7 @@ describe("AudioService", () => {
     service.dispose();
   });
 
-  it("places a Play Sound At Location voice at its fixed position, whatever its emitter does", async () => {
+  it("places a Play Sound at Location voice at its fixed position, whatever its emitter does", async () => {
     const backend = new FakeAudioPlaybackBackend();
     const diagnostics: Array<{ code: string }> = [];
     const service = new AudioService({ backend, onDiagnostic: (entry) => diagnostics.push(entry) });

@@ -24,7 +24,7 @@ export function pinShapeForContainer(
 
 /**
  * The glyph for a pin or variable type. Array and Map draw Tabler's layout list and layout grid as published: the
- * outline unplugged, the filled icon once `connected`. A `soft` circle (a Soft, Load On Demand, asset or Class
+ * outline unplugged, the filled icon once `connected`. A `soft` circle (a Soft, Load on Demand, asset or Class
  * reference) has a dashed outline, and once `connected` its fill sits inside that dashed ring; other shapes ignore it.
  */
 export function PinShapeGlyph({
@@ -42,7 +42,7 @@ export function PinShapeGlyph({
   connected?: boolean;
   /** A filled circle keeps its outline in its own colour, so it stays the size of the hollow one; list chrome turns it off for plain marks. */
   outlined?: boolean;
-  /** A Soft (Load On Demand) reference: a circle draws a dashed outline. */
+  /** A Soft (Load on Demand) reference: a circle draws a dashed outline. */
   soft?: boolean;
   color?: string;
   size?: string | number;

@@ -44,7 +44,7 @@ const block = (id: string, color: Rgb, x: number, y: number, w: number, h: numbe
 });
 
 /**
- * On a Custom 800 × 600 canvas (800 × 600 layer units, Root Center, Fit To Screen): a button 20 px from the
+ * On a Custom 800 × 600 canvas (800 × 600 layer units, Root Center, Fit to Screen): a button 20 px from the
  * bottom-right corner, a label 20 px from the top-left, a top bar 20 px in from each side, an unanchored centre panel, and a flag at the
  * top right that the test anchors with the preset picker.
  */
@@ -81,7 +81,7 @@ type ViewportHost = typeof globalThis & { __hapticViewportTest: {
 const bounds = (page: Page, id: string) => page.evaluate((actorId) => (globalThis as ViewportHost).__hapticViewportTest.visualBounds2D([actorId]), id);
 const fraction = (page: Page, id: string) => page.evaluate((actorId) => (globalThis as ViewportHost).__hapticViewportTest.actorCanvasFraction(actorId), id);
 
-/** The view an 800 × 600 Fit To Screen canvas shows at `aspect`: the canvas widened or heightened, centred. */
+/** The view an 800 × 600 Fit to Screen canvas shows at `aspect`: the canvas widened or heightened, centred. */
 const viewAt = (aspect: number) => aspect >= 800 / 600 ? { width: 600 * aspect, height: 600 } : { width: 800, height: 800 / aspect };
 /** An element's edges as fractions of a view (u from the left, v from the top). */
 const fractions = (b: Bounds, view: { width: number; height: number }) => ({

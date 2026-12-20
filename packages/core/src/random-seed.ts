@@ -125,7 +125,7 @@ function shuffleArray(rng: Rng, array: unknown): unknown[] {
 
 /**
  * One Random node's draw. `a` and `b` are its inputs: Weight, the Array, or Min and Max. Every value drawn
- * advances the generator by one Step: Random Unit Vector takes two, a Vector In Range three.
+ * advances the generator by one Step: Random Unit Vector takes two, a Vector in Range three.
  */
 export function drawRandom(rng: Rng, draw: RandomDraw, a?: unknown, b?: unknown): unknown {
   switch (draw) {

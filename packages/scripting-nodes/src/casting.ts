@@ -52,7 +52,7 @@ function castCodegen(
 export const castingNodes: NodeDefinition[] = [
   {
     id: "casting.intToFloat",
-    title: "Int To Float",
+    title: "Int to Float",
     category: "casting",
     pure: true,
     pins: () => [
@@ -63,7 +63,7 @@ export const castingNodes: NodeDefinition[] = [
   },
   {
     id: "casting.floatToInt",
-    title: "Float To Int",
+    title: "Float to Int",
     category: "casting",
     pure: true,
     pins: () => [
@@ -77,7 +77,7 @@ export const castingNodes: NodeDefinition[] = [
   },
   {
     id: "casting.cast",
-    title: "Cast To Object",
+    title: "Cast to Object",
     category: "casting",
     pins: castPins,
     codegen: castCodegen,

@@ -62,7 +62,7 @@
         }
       ],
       "properties": {
-        "title": "Spawn Particles At Location"
+        "title": "Spawn Particles at Location"
       }
     }
   ],
@@ -75,6 +75,6 @@
       "targetPinId": "execIn"
     }
   ],
-  "message": "\"System\" on Spawn Particles At Location has no asset chosen, so the node cannot spawn an effect. Choose one or wire one in.",
+  "message": "\"System\" on Spawn Particles at Location has no asset chosen, so the node cannot spawn an effect. Choose one or wire one in.",
   "severity": "error"
 }

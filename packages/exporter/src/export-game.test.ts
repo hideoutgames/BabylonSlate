@@ -224,7 +224,7 @@ describe("exportGame", () => {
     expect(parseGameManifest(JSON.stringify(json)).garbageCollectionIntervalSeconds).toBe(60);
   });
 
-  it("writes Physics Rate and Max Physics Steps Per Frame to game.json and reads them back within range", async () => {
+  it("writes Physics Rate and Max Physics Steps per Frame to game.json and reads them back within range", async () => {
     const exported = async (physics: { physicsRate?: number; maxPhysicsStepsPerFrame?: number }) => {
       const result = await exportGame({
         platform: "web",

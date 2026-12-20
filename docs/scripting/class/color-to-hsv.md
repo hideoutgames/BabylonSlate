@@ -2,7 +2,7 @@
 node: color.toHsv
 ---
 
-# Color To HSV
+# Color to HSV
 
 Splits a colour into hue, saturation and value.
 
@@ -25,4 +25,4 @@ Splits a colour into hue, saturation and value.
 
 - A grey, black or white colour has Hue 0 and Saturation 0.
 - Values above 1 in **Color**, from HDR colours, give a Value above 1.
-- [HSV To Color](hsv-to-color.md) turns the four numbers back into a colour.
+- [HSV to Color](hsv-to-color.md) turns the four numbers back into a colour.

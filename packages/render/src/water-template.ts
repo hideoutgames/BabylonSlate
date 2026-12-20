@@ -17,7 +17,7 @@ function compileBuiltInWater(scene: Scene): CompiledMaterial {
 
 /**
  * The graph Material built-in water draws with, on the light block. It is the water starter
- * (`createWaterMaterialDocument`, what Edit As Material creates), compiled once per Scene and shared by every water
+ * (`createWaterMaterialDocument`, what Edit as Material creates), compiled once per Scene and shared by every water
  * mesh without a Custom Material: each mesh's asset, terrain, contacts and blend reach the water nodes through its own
  * `WaterNodeSurface`, and its variants through its own draw wrappers. Disposed with the Scene.
  */

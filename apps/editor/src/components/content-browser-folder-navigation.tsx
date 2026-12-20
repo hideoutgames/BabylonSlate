@@ -109,7 +109,7 @@ export function ContentBrowserFolderNavigation({
             ) : undefined,
           // Folders are never marked.
           ...(asset && unsavedPaths.has(asset.path) ? { labelSuffix: <UnsavedMarker /> } : {}),
-          // Part of the row's name, as on its tile: Forest Modified, Rock Locked By Bob.
+          // Part of the row's name, as on its tile: Forest Modified, Rock Locked by Bob.
           ...(change || lock
             ? {
                 preview: (

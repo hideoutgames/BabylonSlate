@@ -134,8 +134,8 @@ test("an open Scene Layer's instance follows a Class reparent, a discarded Class
   await expect.poll(() => layerRows(page)).toEqual([["title", "Before"]]);
 
   // The closed Class's file changes outside the editor: the rescan finds it and the layer follows with no prompt.
-  await writeMainClassOnDisk(page, [label("title", "On Disk", 200), label("subtitle", "Also On Disk", -200)]);
-  await expect.poll(() => layerRows(page)).toEqual([["title", "On Disk"], ["subtitle", "Also On Disk"]]);
+  await writeMainClassOnDisk(page, [label("title", "On Disk", 200), label("subtitle", "Also on Disk", -200)]);
+  await expect.poll(() => layerRows(page)).toEqual([["title", "On Disk"], ["subtitle", "Also on Disk"]]);
   await expect(page.getByTestId("external-change-reload-clean")).toHaveCount(0);
 
   // An open, unchanged Class tab asks first; reloading it brings the layer along.

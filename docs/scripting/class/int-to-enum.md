@@ -2,7 +2,7 @@
 node: enum.fromInt
 ---
 
-# Int To Enum
+# Int to Enum
 
 Returns the enum member that has a value, and whether one does.
 
@@ -28,4 +28,4 @@ Returns the enum member that has a value, and whether one does.
 ## Notes
 
 - When no member has the value, **Out** is the enum's first member and **Found** is false. An enum with no members returns an empty value.
-- **Add Node** lists the node for each enum in the project, named after it, such as **Int To Team**.
+- **Add Node** lists the node for each enum in the project, named after it, such as **Int to Team**.

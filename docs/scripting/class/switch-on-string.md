@@ -2,7 +2,7 @@
 node: flow.switchString
 ---
 
-# Switch On String
+# Switch on String
 
 Runs the output whose text matches a string value, or Default if none match.
 

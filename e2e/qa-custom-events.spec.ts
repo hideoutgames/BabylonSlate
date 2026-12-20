@@ -81,7 +81,7 @@ test("Create New Custom Event… and Rename Event open the event's name in its n
   const eventId = await graph.locator(".react-flow__node").filter({ hasText: "Event Pong" }).getAttribute("data-id");
   const event = graph.locator(`.react-flow__node[data-id="${eventId}"]`);
 
-  await graph.getByRole("button", { name: "Size Graph To Fit" }).click();
+  await graph.getByRole("button", { name: "Size Graph to Fit" }).click();
   await event.getByText("Event Pong", { exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: /^Rename Event/ }).click();
   await expect(rename).toBeFocused();

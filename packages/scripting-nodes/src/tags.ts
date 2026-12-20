@@ -132,7 +132,7 @@ export const tagNodes: NodeDefinition[] = [
   binaryContainer("tags.intersection", "Intersect Tags", "intersection"),
   binaryContainer("tags.difference", "Difference Tags", "difference"),
   {
-    id: "tags.switch", title: "Switch On Tag", category: "tags",
+    id: "tags.switch", title: "Switch on Tag", category: "tags",
     structuredFlow: { kind: "switchOnTag" },
     pins: (properties) => [
       pin("execIn", "Exec", "in", EXEC), input("value", "Tag", TAG), exactPin(true),
@@ -142,7 +142,7 @@ export const tagNodes: NodeDefinition[] = [
     codegen: () => { /* Structured execution is emitted by the compiler. */ },
   },
   {
-    id: "tags.select", title: "Select By Tag", category: "tags", pure: true,
+    id: "tags.select", title: "Select by Tag", category: "tags", pure: true,
     pins: (properties) => [
       input("index", "Tag", TAG), exactPin(true),
       ...tagCasesOf(properties).map((tag) => input(tagOptionPinId(tag), caseName(properties, tag), RESOLVING_WILDCARD)),

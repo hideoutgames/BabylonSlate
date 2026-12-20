@@ -19,7 +19,7 @@ export interface ViewportJoystickProps {
 
 /**
  * The editor camera stick in its viewport corner, while the Joystick Engine
- * Setting is on and, with **Disable Joystick In 2D Views**, the viewport
+ * Setting is on and, with **Disable Joystick in 2D Views**, the viewport
  * shows 3D (Scene Layer viewports are always 2D). Hiding it unmounts the
  * stick, which ends a held drag: the fly loop stops and `onActiveChange(false)`
  * releases the render lease.

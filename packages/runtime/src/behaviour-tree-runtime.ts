@@ -117,7 +117,7 @@ interface BehaviourTreeRuntimeHost {
   canTick(actor: Actor): boolean;
   /** The render slot this actor's own commands target. */
   slot(actor: Actor): number | undefined;
-  /** MoveTo tasks steer the actor's crowd agent; Rotate To Face turns it. */
+  /** MoveTo tasks steer the actor's crowd agent; Rotate to Face turns it. */
   navigation(): RuntimeNavigation;
   /** The main Scene's physics world kind; 2D faces in XY. */
   worldKind(): PhysicsWorldKind;

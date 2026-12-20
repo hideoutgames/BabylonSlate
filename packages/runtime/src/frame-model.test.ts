@@ -193,7 +193,7 @@ describe("fixed physics steps inside variable frames", () => {
   });
 });
 
-describe("Physics Rate and Max Physics Steps Per Frame from the load message", () => {
+describe("Physics Rate and Max Physics Steps per Frame from the load message", () => {
   const ball = () => createActor("ball", "Ball", {
     transform: { position: [0, 50, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
@@ -233,7 +233,7 @@ describe("Physics Rate and Max Physics Steps Per Frame from the load message", (
     },
   );
 
-  it("clamps a long frame to Max Physics Steps Per Frame steps and that much game time", () => {
+  it("clamps a long frame to Max Physics Steps per Frame steps and that much game time", () => {
     const { runtime } = session(120, 2);
     try {
       const [long] = runFrames(runtime, [0.5]);

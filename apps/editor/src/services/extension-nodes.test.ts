@@ -15,7 +15,7 @@ const contributes = normalizeExtensionContributions({ nodes: [
   { id: "split", title: "Split Name", call: "split", pure: true,
     inputs: [{ id: "full", name: "Full Name", type: "string" }],
     outputs: [{ id: "first", name: "First", type: "string" }, { id: "last", name: "Last", type: "string" }] },
-  { id: "wait", title: "Wait For Save", call: "wait", latent: true, outputs: [{ id: "saved", name: "Saved", type: "bool" }] },
+  { id: "wait", title: "Wait for Save", call: "wait", latent: true, outputs: [{ id: "saved", name: "Saved", type: "bool" }] },
 ] });
 
 function extension(overrides: Partial<ExtensionDescriptor["settings"]> = {}): ExtensionDescriptor {
@@ -70,7 +70,7 @@ describe("Extension graph nodes", () => {
     expect(compiled.trustGatedNodes).toEqual(expect.arrayContaining([
       { nodeId: "add", kind: "extension", title: "Add Scores" },
       { nodeId: "split", kind: "extension", title: "Split Name" },
-      { nodeId: "wait", kind: "extension", title: "Wait For Save" },
+      { nodeId: "wait", kind: "extension", title: "Wait for Save" },
     ]));
     expect(compiled.trustGatedNodes).toHaveLength(3);
     const logs: string[] = [];

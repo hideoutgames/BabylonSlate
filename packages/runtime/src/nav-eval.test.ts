@@ -530,7 +530,7 @@ describe("runtime navmesh import and crowd", () => {
     expect(await walk(8 * M)).toBeGreaterThan((await walk()) + 0.5);
   });
 
-  it("Call Move To on Begin Play registers the crowd agent and walks", async () => {
+  it("Call Move to on Begin Play registers the crowd agent and walks", async () => {
     const runtime = createInProcessRuntime({
       seed: 1,
       maxActors: 8,
@@ -587,7 +587,7 @@ describe("runtime navmesh import and crowd", () => {
     runtime.stop();
   });
 
-  it("Call Stop Movement holds the crowd agent after Move To", async () => {
+  it("Call Stop Movement holds the crowd agent after Move to", async () => {
     const runtime = createInProcessRuntime({
       seed: 1,
       maxActors: 8,
@@ -714,7 +714,7 @@ describe("runtime navmesh import and crowd", () => {
     runtime.stop();
   });
 
-  describe("Move To that cannot produce a path", () => {
+  describe("Move to that cannot produce a path", () => {
     const at = (x: number) => ({ position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
     const hero = (id: string, withAgent: boolean, x = 0) => createActor(id, id, {
       classId: "Hero",
@@ -785,8 +785,8 @@ describe("runtime navmesh import and crowd", () => {
       const { commands } = await play([hero("Walker", true), hero("Statue", false), hero("Pillar", false)], bytes);
 
       expect(navigationReport(commands).sort()).toEqual([
-        'warning nav.no_agent [nav-scene] Move To: "Pillar" has no Nav Agent component, so it does not move.',
-        'warning nav.no_agent [nav-scene] Move To: "Statue" has no Nav Agent component, so it does not move.',
+        'warning nav.no_agent [nav-scene] Move to: "Pillar" has no Nav Agent component, so it does not move.',
+        'warning nav.no_agent [nav-scene] Move to: "Statue" has no Nav Agent component, so it does not move.',
       ]);
       // The Session Report entry also reaches the Output Log; no second Navigation line repeats it.
       expect(navigationLogLines(commands)).toEqual([]);
@@ -796,9 +796,9 @@ describe("runtime navmesh import and crowd", () => {
       const { commands } = await play([hero("Walker", true), hero("Statue", false)], null);
 
       expect(navigationReport(commands).sort()).toEqual([
-        'warning nav.no_agent [nav-scene] Move To: "Statue" has no Nav Agent component, so it does not move.',
-        'warning nav.no_navmesh [nav-scene] Move To: "Statue" does not move because the scene has no baked NavMesh.',
-        'warning nav.no_navmesh [nav-scene] Move To: "Walker" does not move because the scene has no baked NavMesh.',
+        'warning nav.no_agent [nav-scene] Move to: "Statue" has no Nav Agent component, so it does not move.',
+        'warning nav.no_navmesh [nav-scene] Move to: "Statue" does not move because the scene has no baked NavMesh.',
+        'warning nav.no_navmesh [nav-scene] Move to: "Walker" does not move because the scene has no baked NavMesh.',
       ]);
     });
 
@@ -807,7 +807,7 @@ describe("runtime navmesh import and crowd", () => {
       const { commands, walked } = await play([hero("Walker", true)], bytes, { x: 30 * M, z: 0 });
 
       expect(navigationReport(commands)).toEqual([
-        'warning nav.destination_off_navmesh [nav-scene] Move To: "Walker" does not move because its destination is more than 400 units (4 m) from the NavMesh.',
+        'warning nav.destination_off_navmesh [nav-scene] Move to: "Walker" does not move because its destination is more than 400 units (4 m) from the NavMesh.',
       ]);
       expect(walked).toBe(0);
     });
@@ -816,7 +816,7 @@ describe("runtime navmesh import and crowd", () => {
       const { commands } = await play([hero("Walker", true, 30 * M)], bytes);
 
       expect(navigationReport(commands)).toEqual([
-        'warning nav.agent_off_navmesh [nav-scene] Move To: "Walker" does not move because it is not standing on the NavMesh.',
+        'warning nav.agent_off_navmesh [nav-scene] Move to: "Walker" does not move because it is not standing on the NavMesh.',
       ]);
     });
 
@@ -824,18 +824,18 @@ describe("runtime navmesh import and crowd", () => {
       const { commands } = await play([hero("Walker", true, -6 * M)], islands, { x: 6 * M, z: 0 });
 
       expect(navigationReport(commands)).toEqual([
-        'warning nav.unreachable [nav-scene] Move To: "Walker" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.',
+        'warning nav.unreachable [nav-scene] Move to: "Walker" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.',
       ]);
     });
 
     it.each([
       ["a Nav Agent but the scene has no baked NavMesh", true, false, { x: 4 * M, y: 0, z: 4 * M },
-        'nav.no_navmesh [nav-scene] Move To: "Guard" does not move because the scene has no baked NavMesh.'],
+        'nav.no_navmesh [nav-scene] Move to: "Guard" does not move because the scene has no baked NavMesh.'],
       ["no Nav Agent", false, true, { x: 4 * M, y: 0, z: 4 * M },
-        'nav.no_agent [nav-scene] Move To: "Guard" has no Nav Agent component, so it does not move.'],
+        'nav.no_agent [nav-scene] Move to: "Guard" has no Nav Agent component, so it does not move.'],
       ["a destination too far from the NavMesh", true, true, { x: 30 * M, y: 0, z: 0 },
-        'nav.destination_off_navmesh [nav-scene] Move To: "Guard" does not move because its destination is more than 400 units (4 m) from the NavMesh.'],
-    ] as const)("warns once when a Behaviour Tree Move To task fails for %s", async (_label, withAgent, withNavmesh, destination, message) => {
+        'nav.destination_off_navmesh [nav-scene] Move to: "Guard" does not move because its destination is more than 400 units (4 m) from the NavMesh.'],
+    ] as const)("warns once when a Behaviour Tree Move to task fails for %s", async (_label, withAgent, withNavmesh, destination, message) => {
       const commands: CommandMessage[] = [];
       const runtime = createInProcessRuntime({
         seed: 1, onCommand: (command) => commands.push(command),

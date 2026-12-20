@@ -366,7 +366,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
     { read: (document) => document.metadata.appearance?.coverFile ?? null }),
   value("metadata.appearance.cover", "project", "Use Picture", onOff, { read: (document) => document.metadata.appearance?.cover !== "icon" }),
 
-  value("compileOnSave", "general", "Compile On Save", onOff),
+  value("compileOnSave", "general", "Compile on Save", onOff),
   value("infiniteLoopDetection", "general", "Infinite Loop Detection", onOff),
   value("loopCount", "general", "Loop Count", number),
   value("garbageCollectionIntervalSeconds", "general", "Garbage Collection Interval", withUnit("s")),
@@ -375,7 +375,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   value("sourceControl.mode", "sourceControl", "Mode", choice(SOURCE_CONTROL_MODES)),
   value("sourceControl.repositoryUrl", "sourceControl", "Repository", (shown) => (shown ? String(shown) : "None")),
   value("sourceControl.branch", "sourceControl", "Branch", text),
-  value("sourceControl.lockOnEdit", "sourceControl", "Lock On Edit", choice(LOCK_ON_EDIT)),
+  value("sourceControl.lockOnEdit", "sourceControl", "Lock on Edit", choice(LOCK_ON_EDIT)),
   value("sourceControl.releaseLocksAfterPush", "sourceControl", "Release Locks After Push", onOff),
 
   keyedList<ExportPreset>({
@@ -411,7 +411,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
 
   value("startupSceneGuid", "game", "Startup Scene", asset()),
   value("gameInstanceClass", "game", "Game Instance", classRef),
-  value("twoD.pixelsPerUnit", "game", "Pixels Per Unit", number),
+  value("twoD.pixelsPerUnit", "game", "Pixels per Unit", number),
   value("twoD.pixelPerfect", "game", "Pixel-Perfect Mode", onOff),
   value("twoD.nearestTextures", "game", "Nearest Texture Filtering", onOff),
   namedList("twoD.sortingLayers", "game", "Sorting Layer", "Sorting Layer Order", (document) => document.settings.twoD.sortingLayers),
@@ -438,10 +438,10 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   value("saveGame.definitionGuid", "saveGames", "Default Definition", asset()),
   value("saveGame.defaultSlot", "saveGames", "Default Slot", text),
   value("saveGame.defaultProfile", "saveGames", "Default Profile", text),
-  value("saveGame.wipeOnPlay", "saveGames", "Wipe Preview Saves On Play", onOff),
+  value("saveGame.wipeOnPlay", "saveGames", "Wipe Preview Saves on Play", onOff),
 
   value("physics.physicsRate", "physics", "Physics Rate", withUnit("Hz")),
-  value("physics.maxPhysicsStepsPerFrame", "physics", "Max Physics Steps Per Frame", number),
+  value("physics.maxPhysicsStepsPerFrame", "physics", "Max Physics Steps per Frame", number),
   {
     // Bit order: a layer's position is the bit colliders store, so rows follow positions.
     kind: "list",

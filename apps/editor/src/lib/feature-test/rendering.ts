@@ -353,7 +353,7 @@ function cameraTourStart(): { position: Vec3; ahead: Vec3 } {
 /**
  * Camera tour: `FT_RenderCameraPath` carries the closed tour Spline, and the
  * main camera `FT_RenderCameraTour` rides it. Each Tick advances Distance by
- * TourSpeed (wrapped by Get Spline Length), moves the actor to Get Location At
+ * TourSpeed (wrapped by Get Spline Length), moves the actor to Get Location at
  * Distance Along Spline and faces the travel direction; the camera sits on a
  * lagging Spring Arm, so it trails the path smoothly in Play.
  */
@@ -413,7 +413,7 @@ async function saveCameraTour(ctx: FeatureTestContext): Promise<{ tourPath: Plac
       gNode("advance", "math.add", 900, 260),
       gNode("wrap", "math.mod", 1100, 200),
       setVar("set-distance", distance, 1300, 0),
-      at(splineFunction("Get Location At Distance Along Spline"), 1540, 0),
+      at(splineFunction("Get Location at Distance Along Spline"), 1540, 0),
       gNode("ahead", "math.add", 1800, 240, { aType: "vec3", bType: "vec3" }),
       gNode("face", "rotator.lookAt", 2020, 200),
       gNode("self", "actor.getSelf", 2020, 360),

@@ -153,7 +153,7 @@ describe("SceneLayer schema", () => {
     expect(normalizeScene(createDefaultScene()).settings).not.toHaveProperty("layerCanvas");
   });
 
-  it("keeps Tick On Pause off unless set, and round-trips it through the editor scene", () => {
+  it("keeps Tick on Pause off unless set, and round-trips it through the editor scene", () => {
     expect(normalizeSceneLayer({}).settings.tickOnPause).toBe(false);
     expect(normalizeSceneLayer({ settings: { tickOnPause: "yes" } }).settings.tickOnPause).toBe(false);
     const layer = normalizeSceneLayer({ name: "Pause Menu", settings: { tickOnPause: true } });

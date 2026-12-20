@@ -9,7 +9,7 @@ const sheet = (settings: Partial<ParticleSpriteSheetSettings> = {}): ParticleSpr
 });
 
 describe("animatedSpriteCell", () => {
-  it("steps Frames Per Second cells a second from the first cell and loops back to Start Cell", () => {
+  it("steps Frames per Second cells a second from the first cell and loops back to Start Cell", () => {
     const cells = [0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5].map((age) => animatedSpriteCell(sheet(), 2, age));
     expect(cells).toEqual([2, 2, 3, 4, 5, 2, 3]);
     // Whole frames stay whole after 1/60 s steps accumulate.

@@ -2,7 +2,7 @@
 node: wildcard.to_color
 ---
 
-# Wildcard To Color
+# Wildcard to Color
 
 Converts an Any value to a Color and reports whether it worked.
 

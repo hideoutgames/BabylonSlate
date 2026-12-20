@@ -1052,7 +1052,7 @@ export function spawnActorPropertyRows(
     label: "Preload Class",
     value: spawnActorPreloadsClass(data),
     defaultValue: true,
-    description: "On, the picked Class loads with the graph's owner (Hard). Off, it is Soft (Load On Demand) and loads when it first spawns.",
+    description: "On, the picked Class loads with the graph's owner (Hard). Off, it is Soft (Load on Demand) and loads when it first spawns.",
     onChange: (value) => onPatch({ [SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY]: value }),
   }];
 }
@@ -1061,7 +1061,7 @@ export function isFlowSwitchTypeId(typeId: string): boolean {
   return typeId === "flow.switchInt" || typeId === "flow.switchString";
 }
 
-/** NamedListEditor display values for Switch On Int / String cases. */
+/** NamedListEditor display values for Switch on Int / String cases. */
 export function flowSwitchCaseListValues(
   typeId: string,
   data: Record<string, unknown>,

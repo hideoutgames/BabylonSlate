@@ -618,7 +618,7 @@ describe("installEnginePluginDefaults", () => {
     await engine.openDocumentsProject("engine-plugins");
     const settings = createDefaultPluginSettings({
       pluginGuid: "aaaa0000-0000-4000-8000-000000000001",
-      displayName: "On By Default",
+      displayName: "On by Default",
     });
     settings.enabledByDefault = true;
     await engine.mkdir("on-by-default/assets", true);

@@ -194,7 +194,7 @@ describe("NodePalette", () => {
 
   it("matches query words in any order, so Int to String finds To String (Int)", () => {
     const nodes: PaletteNode[] = [
-      { id: "literal.intToFloat", title: "Int To Float", category: "literal" },
+      { id: "literal.intToFloat", title: "Int to Float", category: "literal" },
       { id: "literal.toStringFloat", title: "To String (Float)", category: "literal" },
       { id: "literal.toStringInt", title: "To String (Int)", category: "literal" },
       { id: "literal.makeInt", title: "Make Int", category: "literal" },
@@ -303,7 +303,7 @@ describe("NodePalette", () => {
     const moveTo: PaletteNode = {
       id: "MoveTo",
       nodeType: "bt.node",
-      title: "Move To",
+      title: "Move to",
       category: "Tasks",
       defaultData: { kind: "task" },
     };
@@ -730,7 +730,7 @@ describe("NodePalette Class member categories", () => {
   const castHero: PaletteNode = {
     id: "casting.cast:Hero",
     nodeType: "casting.cast",
-    title: "Cast To Hero",
+    title: "Cast to Hero",
     category: "casting",
     pins: [objectPin("in", "Object", "object"), objectPin("out", "Hero", "result")],
     defaultData: { "default:class": "Hero" },
@@ -926,7 +926,7 @@ describe("NodePalette documentation", () => {
     }
   });
 
-  it("opens the highlighted row's page, or the hovered row's, with Open Documentation For Selection", () => {
+  it("opens the highlighted row's page, or the hovered row's, with Open Documentation for Selection", () => {
     const opened: { target: DocumentationTarget; newTab?: boolean }[] = [];
     const onAddNode = vi.fn();
     const { getByPlaceholderText, getByTestId } = render(

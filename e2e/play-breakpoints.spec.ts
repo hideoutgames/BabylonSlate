@@ -73,7 +73,7 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await expect(overlay).toBeHidden();
   await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "print");
   await expect(page.getByTestId("play-break-resume")).toBeVisible();
-  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped At main › Event Tick › Print on Hero");
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at main › Event Tick › Print on Hero");
   await expect(page.getByTestId("graph-debug-instance-select")).toContainText("Hero");
   // Nothing was watched while Play ran, yet the frame it stopped in is lit, and stepping sits beside Resume.
   await expect.poll(() => heldNodes(page), { timeout: 15_000 }).toEqual(["print", "tick"]);

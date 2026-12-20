@@ -2,7 +2,7 @@
 node: enum.toInt
 ---
 
-# Enum To Int
+# Enum to Int
 
 Returns the value an enum member has in its Enum asset.
 
@@ -28,4 +28,4 @@ Returns the value an enum member has in its Enum asset.
 
 - **Out** is the member's **Value** from the Enum asset, not its position in the list. Use [**For Each Enum**](for-each-enum.md) for positions.
 - A value that names no member, such as a custom easing curve on an **Easing Curve** pin, returns -1.
-- **Add Node** lists the node for each enum in the project, named after it, such as **Team To Int**.
+- **Add Node** lists the node for each enum in the project, named after it, such as **Team to Int**.

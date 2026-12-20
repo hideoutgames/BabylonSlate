@@ -218,6 +218,8 @@ export {
   formatEventMemberName,
   formatEventTitle,
   humanizePropertyLabel,
+  lowercaseShortPrepositions,
+  TITLE_CASE_LOWERCASE_WORDS,
 } from "./humanize-property-label";
 export { LabelHint } from "./label-hint";
 export {

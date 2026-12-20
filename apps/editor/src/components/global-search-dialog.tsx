@@ -182,7 +182,7 @@ export function GlobalSearchDialog({
                 <EmptyMedia variant="icon">
                   <SearchIcon />
                 </EmptyMedia>
-                <EmptyTitle>Type To Search</EmptyTitle>
+                <EmptyTitle>Type to Search</EmptyTitle>
                 <EmptyDescription>
                   Names, class ids, graph nodes, and variable names.
                 </EmptyDescription>

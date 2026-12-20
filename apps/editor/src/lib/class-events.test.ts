@@ -411,7 +411,7 @@ describe("nativeEventStubs", () => {
     const events = nativeEventStubs(options);
     expect(events).toContainEqual({ eventType: "flow.event.sceneLayerActorSwitching", name: "Event On Scene Layer Actor Switching" });
     expect(events).toContainEqual({ eventType: "flow.event.sceneLayerActorSwitched", name: "Event On Scene Layer Actor Switched" });
-    expect(events).toContainEqual({ eventType: "flow.event.sceneLayerActorSwitchedTo", name: "Event On Scene Layer Actor Switched To" });
+    expect(events).toContainEqual({ eventType: "flow.event.sceneLayerActorSwitchedTo", name: "Event On Scene Layer Actor Switched to" });
     expect(isScriptCatalogNodeAllowed("flow.event.sceneLayerActorSwitching", options)).toBe(true);
     expect(isScriptCatalogNodeAllowed("flow.event.sceneLayerActorSwitching", { parentClass: "SceneLayerActor" })).toBe(false);
     expect(isScriptCatalogNodeAllowed("flow.event.sceneLayerActorSwitchedTo", { parentClass: "Actor" })).toBe(false);

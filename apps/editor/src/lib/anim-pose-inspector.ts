@@ -128,7 +128,7 @@ function axisValue(value: unknown, fallback: string): string {
   return ANIM_BONE_AXES.find((axis) => axis === value) ?? fallback;
 }
 
-/** Look At's rows after its bone: the target's space, the axes it aims and keeps up, its limit and easing. */
+/** Look at's rows after its bone: the target's space, the axes it aims and keeps up, its limit and easing. */
 function lookAtRows(data: Record<string, unknown>, onPatch: (patch: Record<string, unknown>) => void): PropertyRow[] {
   const number = (value: unknown, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
   return [
@@ -296,7 +296,7 @@ function footPlacementRows(data: Record<string, unknown>, bones: readonly string
       onChange: (traceDown) => onPatch({ traceDown: Math.max(0, traceDown) }),
     },
     {
-      kind: "boolean", id: "alignToGround", label: "Align To Ground", value: settings.alignToGround,
+      kind: "boolean", id: "alignToGround", label: "Align to Ground", value: settings.alignToGround,
       onChange: (alignToGround) => onPatch({ alignToGround }),
     },
   ];
@@ -335,8 +335,8 @@ function boneChannelRows(
 
 /**
  * Settings stored on a pose node rather than on a pin: a player's or Sequence Evaluator's clip and Loop, a Blend
- * Poses By Bool's blend times, a Blend Poses By Int's or Select Frame By Int's inputs and blend time, a Layered Blend
- * Per Bone's inputs, a cached pose's name, a Transform Bone's bone and channel modes and spaces, and a Look At's or
+ * Poses by Bool's blend times, a Blend Poses by Int's or Select Frame by Int's inputs and blend time, a Layered Blend
+ * Per Bone's inputs, a cached pose's name, a Transform Bone's bone and channel modes and spaces, and a Look at's or
  * Two Bone IK's bone, spaces and settings.
  */
 export function animPoseNodePropertyRows(

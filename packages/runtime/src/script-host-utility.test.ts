@@ -78,7 +78,7 @@ describe("ScriptHost utility bindings", () => {
     expect(bools.some((value) => !value)).toBe(true);
   });
 
-  it("Get All / Get Actor Of Class use ClassRegistry ancestry and spawn order", async () => {
+  it("Get All / Get Actor of Class use ClassRegistry ancestry and spawn order", async () => {
     const nodeRegistry = createDefaultNodeRegistry();
     const classRegistry = new ClassRegistry();
     classRegistry.register({

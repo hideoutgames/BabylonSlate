@@ -1177,7 +1177,7 @@ describe("Graph panel run tips", () => {
 });
 
 describe("Graph panel Make Array retype", () => {
-  /** The Class graph with Tap To Connect on, as the Accessibility setting turns it on. */
+  /** The Class graph with Tap to Connect on, as the Accessibility setting turns it on. */
   const mount = async (name: string) => {
     render(
       <DocumentProvider>
@@ -1243,7 +1243,7 @@ describe("Graph panel Make Array retype", () => {
 });
 
 describe("Graph panel automatic conversions", () => {
-  /** The Class graph with Tap To Connect on, as the Accessibility setting turns it on. */
+  /** The Class graph with Tap to Connect on, as the Accessibility setting turns it on. */
   const mount = async (name: string, graph: Pick<SerializedGraph, "nodes" | "edges">) => {
     render(
       <DocumentProvider>
@@ -1297,7 +1297,7 @@ describe("Graph panel automatic conversions", () => {
     expect(openContent<SerializedGraph>(MAIN_CLASS_ID).edges).toEqual([]);
   });
 
-  it("inserts Vector2 To Vector3 when the wire starts from the Vector3 input", async () => {
+  it("inserts Vector2 to Vector3 when the wire starts from the Vector3 input", async () => {
     await mount("Lift", {
       nodes: [
         { id: "flat", type: "vector.make2", position: { x: 0, y: 0 }, data: {} },

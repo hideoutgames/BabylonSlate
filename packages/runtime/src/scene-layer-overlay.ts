@@ -69,7 +69,7 @@ interface SceneLayerOverlayDeps {
   text2dLayoutFonts?: Text2DLayoutFonts;
   /** The host sends the layout fonts after the load (`addText2DLayoutFonts`); layers hold readiness until it does. */
   text2dLayoutFontsPending?: boolean;
-  /** The reveal runtime: drawn Rich Text and Size To Revealed reveals, which text layout measures. */
+  /** The reveal runtime: drawn Rich Text and Size to Revealed reveals, which text layout measures. */
   textReveals?: () => SceneLayerTextReveals | undefined;
   /** The project's design resolution in pixels (`sceneLayerDesignResolution`): a Fullscreen canvas's size. */
   designResolution: { width: number; height: number };
@@ -83,7 +83,7 @@ interface SceneLayerOverlayHost {
   saveBoundaryActive(): boolean;
   /** The driver is already removing this actor instance. */
   removing(actor: Actor): boolean;
-  /** The world's Pixels Per Unit: pixel-matched world cameras frame with it. Layers are in design pixels. */
+  /** The world's Pixels per Unit: pixel-matched world cameras frame with it. Layers are in design pixels. */
   pixelsPerUnit(): number;
   scripts(): ScriptHost;
   slot(actor: Actor): number | undefined;
@@ -167,7 +167,7 @@ export class SceneLayerOverlay {
       remove: (actor) => this.removeActorSubtree(actor),
       event: (actor, event, args) => {
         // Switching during Tick queues the new actor's World spawn. Its Begin
-        // Play and Switched To precede the switcher's completion notification.
+        // Play and Switched to precede the switcher's completion notification.
         const readyOwner = event === "onSceneLayerActorSwitched" && args.currentActor instanceof Actor
           ? args.currentActor : actor;
         admission.run(readyOwner, () =>
@@ -225,7 +225,7 @@ export class SceneLayerOverlay {
 
   /**
    * What a pixel-matched camera frames from (`pixelMatchedView`): the design resolution, the output in design pixels
-   * (the design size until the host first reports one) and the world's Pixels Per Unit, as the renderer frames it.
+   * (the design size until the host first reports one) and the world's Pixels per Unit, as the renderer frames it.
    */
   pixelMatchContext(): PixelMatchedContext {
     const design = this.deps.designResolution;

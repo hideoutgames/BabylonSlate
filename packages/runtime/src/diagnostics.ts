@@ -26,7 +26,7 @@ const DEFAULT_CAP = 64;
 /**
  * What makes two diagnostics the same error: its code, asset and node (graph or behaviour-tree). A diagnostic with no
  * node (a Code asset's error, a script's own log) is told apart by where it was thrown, its body line and column, or by
- * its message when it has no line. The Session Report merges on it, and Pause On Errors pauses once per key.
+ * its message when it has no line. The Session Report merges on it, and Pause on Errors pauses once per key.
  */
 export function diagnosticSourceKey(diag: Pick<RuntimeDiagnostic, "code" | "message" | "assetGuid" | "nodeId" | "btNodeId" | "bodyLine" | "bodyColumn">): string {
   const node = diag.nodeId ?? diag.btNodeId;

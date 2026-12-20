@@ -3,7 +3,7 @@ import { SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS } from "./engine-components";
 /**
  * Scene Layer element Visibility, as Unreal's widget Visibility: one stored setting on Scene Layer actors
  * (`SerializedActor.visibility`) and 2D components (their `visibility` property), omitted at Visible. It is the only
- * visibility a Scene Layer element stores or reads: 3D actors keep `visible` and Hidden In Game.
+ * visibility a Scene Layer element stores or reads: 3D actors keep `visible` and Hidden in Game.
  *
  * - `visible`: drawn, laid out and hit-testable.
  * - `collapsed`: not drawn, takes no cell (its parent lays out as if it were not there), no input, no focus.

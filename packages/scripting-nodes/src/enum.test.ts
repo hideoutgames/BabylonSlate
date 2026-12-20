@@ -116,7 +116,7 @@ describe("enum nodes", () => {
     expect(compiled.source).toContain('"Blue"');
   });
 
-  it("compiles Switch On Enum to if/else if/else on member names", () => {
+  it("compiles Switch on Enum to if/else if/else on member names", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
@@ -267,7 +267,7 @@ describe("enum conversion nodes", () => {
     ["Gold", "7"],
     // A value that names no member, such as a custom easing curve: -1.
     ["Platinum", "-1"],
-  ])("Enum To Int turns %s into its member's value %s", (member, expected) => {
+  ])("Enum to Int turns %s into its member's value %s", (member, expected) => {
     const registry = createDefaultNodeRegistry();
     const logs = runLogging(
       registry,
@@ -282,7 +282,7 @@ describe("enum conversion nodes", () => {
     [0, "Silver", "true"],
     // No member has the value: the first member, and Found is false.
     [3, "Bronze", "false"],
-  ])("Int To Enum turns %i into %s (Found %s)", (value, member, found) => {
+  ])("Int to Enum turns %i into %s (Found %s)", (value, member, found) => {
     const registry = createDefaultNodeRegistry();
     const logs = runLogging(
       registry,
@@ -297,7 +297,7 @@ describe("enum conversion nodes", () => {
     // Names match exactly, as stored values compare.
     ["gold", "Bronze", "false"],
     ["", "Bronze", "false"],
-  ])("String To Enum turns %j into %s (Found %s)", (text, member, found) => {
+  ])("String to Enum turns %j into %s (Found %s)", (text, member, found) => {
     const registry = createDefaultNodeRegistry();
     const logs = runLogging(
       registry,
@@ -307,7 +307,7 @@ describe("enum conversion nodes", () => {
     expect(logs).toEqual([member, found]);
   });
 
-  it("Int To Enum and String To Enum on an Enum with no members give an empty value and Found false", () => {
+  it("Int to Enum and String to Enum on an Enum with no members give an empty value and Found false", () => {
     const registry = createDefaultNodeRegistry();
     const empty = { enumGuid: "enum-empty", members: [] };
     const logs = runLogging(

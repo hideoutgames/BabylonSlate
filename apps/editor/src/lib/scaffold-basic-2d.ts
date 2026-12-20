@@ -51,7 +51,7 @@ export async function applyBasic2DStarterScaffold(options: {
   classGraph: SerializedGraph;
   classId: string;
   robotBytes: Uint8Array;
-  /** The project's Pixels Per Unit, which a new Sprite takes. */
+  /** The project's Pixels per Unit, which a new Sprite takes. */
   pixelsPerUnit: number;
 }): Promise<{ classGraph: SerializedGraph; scene: SerializedScene }> {
   const { registry } = options;

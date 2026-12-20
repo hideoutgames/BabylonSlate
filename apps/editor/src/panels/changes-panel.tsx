@@ -284,7 +284,7 @@ function InactiveChanges({ blocker }: { blocker: IntegratedBlocker | null }) {
           ) : null}
         </div>
       ) : (
-        <p className="p-2 text-sm text-muted-foreground">Opening The Repository…</p>
+        <p className="p-2 text-sm text-muted-foreground">Opening the Repository…</p>
       )}
       <AdoptGitFolderDialog open={asking} onOpenChange={setAsking} onAccept={() => setSourceControlAdoption(true)} />
     </PanelFrame>

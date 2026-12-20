@@ -48,7 +48,7 @@ const hierarchy: ClassHierarchy = {
   },
 };
 
-describe("Get Assets By Class", () => {
+describe("Get Assets by Class", () => {
   const registry = createDefaultNodeRegistry();
   const def = registry.get(ASSET_REGISTRY_BY_CLASS_NODE_ID)!;
   const classesPin = (properties: Record<string, unknown>) =>

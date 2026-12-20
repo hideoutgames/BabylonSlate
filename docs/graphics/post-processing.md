@@ -28,7 +28,7 @@ A scene can change any project effect for itself, such as turning off Volumetric
 
 1. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
 2. Expand **Post Processing**. Each field shows the project value it follows.
-3. Choose **Override** on a field to change it for this scene only. **Reset To Project** follows the project again.
+3. Choose **Override** on a field to change it for this scene only. **Reset to Project** follows the project again.
 
 Fields you do not override keep following Project Settings, so later project changes still reach the scene. A scene that turns an effect on or off hides or shows that effect's settings, whatever the project says. Scripts that change effects for the session apply on top of the scene's overrides.
 

@@ -51,7 +51,7 @@ export function CollisionResponsesField({
                 type="button"
                 disabled={disabled}
                 className="rounded px-1 text-muted-foreground hover:text-foreground disabled:pointer-events-none"
-                aria-label={`Set All Layers To ${response.label}`}
+                aria-label={`Set All Layers to ${response.label}`}
                 data-testid={`${testId}-all-${response.value}`}
                 onClick={() => setAll(response.value)}
               >

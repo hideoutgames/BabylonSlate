@@ -33,7 +33,7 @@ export const colorPaletteNodes: NodeDefinition[] = [
     }),
   },
   {
-    id: "colorPalettes.getColorByName", title: "Get Palette Color By Name", category: CATEGORY, pure: true,
+    id: "colorPalettes.getColorByName", title: "Get Palette Color by Name", category: CATEGORY, pure: true,
     searchAliases: ["palette", "swatch", "find color"],
     pins: () => [
       input("paletteName", "Palette Name", STRING, ""), input("colorName", "Color Name", STRING, ""),

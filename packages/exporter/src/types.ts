@@ -175,7 +175,7 @@ export type GameManifest = {
   garbageCollectionIntervalSeconds: number;
   /** Project Physics Rate in Hz. */
   physicsRate: number;
-  /** Project Max Physics Steps Per Frame. */
+  /** Project Max Physics Steps per Frame. */
   maxPhysicsStepsPerFrame: number;
   touchMinTargetPx?: number;
   pixelsPerUnit: number;
@@ -227,7 +227,7 @@ export type ExportGameOptions = {
   renderSettings: RenderSettings;
   playFrameCap?: number;
   garbageCollectionIntervalSeconds?: number;
-  /** Project Physics Rate (Hz) and Max Physics Steps Per Frame; omitted: 60 and 4. */
+  /** Project Physics Rate (Hz) and Max Physics Steps per Frame; omitted: 60 and 4. */
   physicsRate?: number;
   maxPhysicsStepsPerFrame?: number;
   touchMinTargetPx?: number;

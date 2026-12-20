@@ -107,7 +107,7 @@ describe("a node that writes a variable of a Target that is None or destroyed", 
 /** Nodes that read the variable's value as well: the Get node reports its Target, once, and the node reports nothing more. */
 const READERS: ReadonlyArray<[family: string, subject: Subject, variable: string]> = [
   ["Seeded Random Float", { typeId: "random.seededFloat", pin: "seed", output: "out", variable: { variableName: "Seed", typeId: "struct", typeClassId: ENGINE_SEED_STRUCT_ID } }, "Seed"],
-  ["Clear And Invalidate Timer By Handle", { typeId: "timers.clearAndInvalidateTimer", pin: "handle", variable: { variableName: "Timer", typeId: "struct", typeClassId: ENGINE_TIMER_HANDLE_STRUCT_ID } }, "Timer"],
+  ["Clear and Invalidate Timer by Handle", { typeId: "timers.clearAndInvalidateTimer", pin: "handle", variable: { variableName: "Timer", typeId: "struct", typeClassId: ENGINE_TIMER_HANDLE_STRUCT_ID } }, "Timer"],
 ];
 
 describe("a node that reads and writes a variable of a Target that is None or destroyed", () => {

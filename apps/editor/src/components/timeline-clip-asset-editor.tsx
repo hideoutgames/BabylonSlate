@@ -351,7 +351,7 @@ export function TimelineClipInspectorPanel(_props: IDockviewPanelProps) {
     { kind: "vector3", id: "timeline-proxy-location", label: "Location", value: preview.location, onChange: (location) => setPreview({ location: [...location] as [number, number, number] }, "location") },
     { kind: "vector3", id: "timeline-proxy-rotation", label: "Rotation", unit: "°", value: preview.rotation, onChange: (rotation) => setPreview({ rotation: [...rotation] as [number, number, number] }, "rotation") },
     { kind: "vector3", id: "timeline-proxy-scale", label: "Scale", value: preview.scale, onChange: (scale) => setPreview({ scale: [...scale] as [number, number, number] }, "scale") },
-    { kind: "enum", id: "timeline-proxy-preview-as", label: "Preview As", value: preview.previewAs,
+    { kind: "enum", id: "timeline-proxy-preview-as", label: "Preview as", value: preview.previewAs,
       options: [{ value: "relative", label: "Relative" }, { value: "absolute", label: "Absolute" }],
       description: "How transform keys show here: as offsets from the preview placement, or as exact values. In Play, each binding chooses.",
       onChange: (previewAs) => setPreview({ previewAs: previewAs === "absolute" ? "absolute" : "relative" }, "preview-as") },

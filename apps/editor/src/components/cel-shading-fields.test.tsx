@@ -23,9 +23,9 @@ it("disables specular independently without losing highlight settings and resets
   fireEvent.click(specular);
   expect(specular.getAttribute("aria-checked")).toBe("false");
   expect((screen.getByLabelText("Specular Strength") as HTMLInputElement).value).toBe("0.2");
-  fireEvent.click(screen.getByRole("button", { name: "Reset Specular To Project Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Specular to Project Settings" }));
   expect(specular.getAttribute("aria-checked")).toBe("true");
-  expect(screen.queryByRole("button", { name: "Reset Specular To Project Settings" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reset Specular to Project Settings" })).toBeNull();
 });
 function SceneFields({
   bands = 3,
@@ -69,7 +69,7 @@ it("overrides distance fade fields independently and retains distances while dis
   view.rerender(<SceneFields outlineFadeStart={30} />);
   expect((screen.getByLabelText("Outline Fade Start") as HTMLInputElement).value).toBe("20");
   expect((screen.getByLabelText("Outline Fade End") as HTMLInputElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Reset Outline Fade Start To Project Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Outline Fade Start to Project Settings" }));
   expect((screen.getByLabelText("Outline Fade Start") as HTMLInputElement).value).toBe("30");
   expect(fade.getAttribute("aria-checked")).toBe("false");
 });
@@ -91,12 +91,12 @@ it("edits outline color and width independently, preserves appearance while disa
   expect((screen.getByLabelText("Outline Color Hex") as HTMLInputElement).value).toBe("#804020");
   view.rerender(<SceneFields outlineWidth={4} outlineColor={[0, 1, 0]} />);
   expect((screen.getByLabelText("Outline Width") as HTMLInputElement).value).toBe("2.375");
-  fireEvent.click(screen.getByRole("button", { name: "Reset Outline Width To Project Settings" }));
-  fireEvent.click(screen.getByRole("button", { name: "Reset Outline Color To Project Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Outline Width to Project Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Outline Color to Project Settings" }));
   expect((screen.getByLabelText("Outline Width") as HTMLInputElement).value).toBe("4");
   expect((screen.getByLabelText("Outline Color Hex") as HTMLInputElement).value).toBe("#00ff00");
   expect(outlines.getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(screen.getByRole("button", { name: "Reset Outlines To Project Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Outlines to Project Settings" }));
   expect(outlines.getAttribute("aria-checked")).toBe("true");
 });
 
@@ -121,7 +121,7 @@ it("shows live project values until a field is overridden, and reset restores in
   expect(bands.value).toBe("6");
   fireEvent.click(
     screen.getByRole("button", {
-      name: "Reset Shadow Bands To Project Settings",
+      name: "Reset Shadow Bands to Project Settings",
     }),
   );
   bands = screen.getByLabelText("Shadow Bands") as HTMLInputElement;
@@ -158,7 +158,7 @@ it("overrides light mixing independently and resets to the current project choic
   ).toContain("Blend");
   fireEvent.click(
     screen.getByRole("button", {
-      name: "Reset Light Mixing To Project Settings",
+      name: "Reset Light Mixing to Project Settings",
     }),
   );
   expect(

@@ -148,7 +148,7 @@ describe("graph pin tooltips", () => {
     expect(pinTipLines()).toEqual(["String"]);
   });
 
-  it("draws a Soft pin as a dashed circle, says Soft (Load On Demand) under its type, and leaves Hard pins as they are", () => {
+  it("draws a Soft pin as a dashed circle, says Soft (Load on Demand) under its type, and leaves Hard pins as they are", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const assetPins: SerializedPin[] = [
       { id: "soft", name: "Soft Cue", kind: "data", direction: "out", type: { kind: "assetRef", assetType: "Audio" }, soft: true },
@@ -166,7 +166,7 @@ describe("graph pin tooltips", () => {
     hover(label(container, "get", "Soft Cue"));
     const [type, loading, ...rest] = pinTipLines()!;
     expect(type).toBeTruthy();
-    expect(loading).toBe("Soft (Load On Demand)");
+    expect(loading).toBe("Soft (Load on Demand)");
     expect(rest).toEqual([]);
     fireEvent.pointerOut(label(container, "get", "Soft Cue"), { pointerType: "mouse", relatedTarget: container });
     hover(label(container, "get", "Hard Cue"));

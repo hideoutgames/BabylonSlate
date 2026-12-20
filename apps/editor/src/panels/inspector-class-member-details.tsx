@@ -105,7 +105,7 @@ function ClassMemberRows({
   enumMembers: EnumMemberChoices;
   /** This document's class id, so renames and signature edits reach only its own Calls. */
   classId?: string;
-  /** Whether Spawn Actor or Create Object can make this Class, so its variables offer Expose On Spawn. */
+  /** Whether Spawn Actor or Create Object can make this Class, so its variables offer Expose on Spawn. */
   spawnable?: boolean;
   /** Event Dispatchers a Delegate type can take its signature from. */
   delegateSignatures?: readonly DelegateSignatureEntry[];
@@ -254,7 +254,7 @@ function ClassMemberRows({
                   {
                     id: "exposeOnSpawn",
                     kind: "boolean" as const,
-                    label: "Expose On Spawn",
+                    label: "Expose on Spawn",
                     description: "Spawn Actor and Create Object show an input for it when this Class is picked.",
                     value: member.exposeOnSpawn === true,
                     onChange: (exposeOnSpawn: boolean) =>

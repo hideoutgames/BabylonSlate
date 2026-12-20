@@ -10,7 +10,7 @@ import { usePrefabNestedPreview } from "./use-scene-layer-nested-preview";
 const OVERLAY_CLASS_IDS: ReadonlySet<string> = new Set(SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS);
 
 /**
- * What layout makes of a document's 2D elements, read by the Inspector where layout decides a size (Fill, Size To
+ * What layout makes of a document's 2D elements, read by the Inspector where layout decides a size (Fill, Size to
  * Content): the same pure resolver and inputs the viewport lays the document out with, run on the current document.
  */
 export interface OverlayLaidOut {
@@ -22,7 +22,7 @@ export interface OverlayLaidOut {
   inherited(actorId: string, componentId?: string): readonly [number, number] | undefined;
   /** A 2D Text or Rich Text component's unwrapped size in layer units at scale 1, measured as layout measures it. */
   unwrappedTextSize(component: SerializedComponent): readonly [number, number];
-  /** An element's laid-out local X and Y scale: what a Size To Content element's Scale draws. */
+  /** An element's laid-out local X and Y scale: what a Size to Content element's Scale draws. */
   scale(actorId: string, componentId?: string): readonly [number, number] | undefined;
   /**
    * What a slot container's Clipping resolves to (an Inherit one takes the container holding it): the layout's
@@ -30,7 +30,7 @@ export interface OverlayLaidOut {
    */
   clipping(actorId: string, componentId?: string): OverlayEffectiveClipping;
   /**
-   * Whether Size To Content sizes an element (`resolveOverlayLayout`'s `contentSized`): it asks to and holds content.
+   * Whether Size to Content sizes an element (`resolveOverlayLayout`'s `contentSized`): it asks to and holds content.
    * An actor and its root visual are one element, keyed by the actor.
    */
   contentSized(actorId: string, componentId?: string): boolean;

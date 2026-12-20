@@ -566,7 +566,7 @@ describe("ViewportToolbar", () => {
   it("toggles the gizmo between world and local space", () => {
     const { rerender } = renderToolbar();
     fireEvent.click(
-      screen.getByRole("button", { name: "World Space; Switch To Local Space" }),
+      screen.getByRole("button", { name: "World Space; Switch to Local Space" }),
     );
     expect(harness.setGizmoSpace).toHaveBeenLastCalledWith("local");
 
@@ -577,7 +577,7 @@ describe("ViewportToolbar", () => {
       </TooltipProvider>,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Local Space; Switch To World Space" }),
+      screen.getByRole("button", { name: "Local Space; Switch to World Space" }),
     );
     expect(harness.setGizmoSpace).toHaveBeenLastCalledWith("world");
   });
@@ -977,7 +977,7 @@ describe("ViewportToolbar in a narrow panel", () => {
     renderToolbar({ onDrop: vi.fn(), dropDisabled: false });
     expect(screen.getByTestId("viewport-toolbar").dataset.collapse).toBe("1");
     expect(screen.getByTestId("gizmo-space-toggle").textContent).toBe("");
-    expect(screen.getByRole("button", { name: "World Space; Switch To Local Space" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "World Space; Switch to Local Space" })).toBeTruthy();
     expect(screen.getByTestId("gizmo-snap-toggle").textContent).toBe("");
     expect(screen.getByTestId("viewport-view").textContent).toBe("");
     expect(screen.getByRole("button", { name: "View: PBR" })).toBeTruthy();
@@ -1116,9 +1116,9 @@ describe("ViewportToolbar in brush modes", () => {
     fireEvent.change(density, { target: { value: "2" } });
     fireEvent.blur(density);
     expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 400 2 null");
-    fireEvent.click(screen.getByRole("button", { name: "More Brush Settings: Minimum Spacing, Maximum Slope, Align To Surface, Random Rotation" }));
+    fireEvent.click(screen.getByRole("button", { name: "More Brush Settings: Minimum Spacing, Maximum Slope, Align to Surface, Random Rotation" }));
     const popup = screen.getByTestId("scene-brush-settings-popup");
-    for (const label of ["Minimum Spacing", "Maximum Slope", "Align To Surface", "Random Rotation"]) expect(within(popup).getByText(label)).toBeTruthy();
+    for (const label of ["Minimum Spacing", "Maximum Slope", "Align to Surface", "Random Rotation"]) expect(within(popup).getByText(label)).toBeTruthy();
     expect(screen.queryByTestId("viewport-game-camera-toggle")).toBeNull();
   });
 });

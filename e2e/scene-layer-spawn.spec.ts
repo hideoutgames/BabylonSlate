@@ -38,7 +38,7 @@ const edge = (source: string, sourceHandle: string, target: string, targetHandle
 
 /**
  * The minimal project plus:
- * - Badge, a SceneLayerActor Class with a red 200 × 200 px quad and an Offset variable marked Expose On Spawn, whose Begin Play
+ * - Badge, a SceneLayerActor Class with a red 200 × 200 px quad and an Offset variable marked Expose on Spawn, whose Begin Play
  *   moves it to Offset;
  * - Hud, a Scene Layer the Scene lists, whose script's Begin Play spawns a Badge with Offset (800, 400) px;
  * - Plain, a Scene Layer with no script and a blue quad, which Main's Begin Play (a world Class) adds with Create Scene Layer.
@@ -58,7 +58,7 @@ async function spawnProject() {
   const quadComponent = (id: string, materialGuid: string, scale: number): SerializedComponent =>
     ({ id, classId: "2DMaterialComponent", properties: { materialGuid }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale, scale, 1] } });
 
-  // The header a save writes: Play reads a closed Class's Expose On Spawn variables from it.
+  // The header a save writes: Play reads a closed Class's Expose on Spawn variables from it.
   const classFile = async (path: string, guid: string, name: string, parentClass: string, graph: SerializedGraph, dependencies: string[]) =>
     files.set(path, await encodeAssetDocument({
       guid, type: "Class", name, version: versions.currentVersion("Class"), payload: graph as unknown as Record<string, unknown>,
@@ -85,7 +85,7 @@ async function spawnProject() {
     }, { dependencies }));
   };
   await layer(HUD_GUID, "Hud", [], {
-    // A variable of the layer's own script: no spawn node spawns a Scene Layer, so it offers no Expose On Spawn.
+    // A variable of the layer's own script: no spawn node spawns a Scene Layer, so it offers no Expose on Spawn.
     members: [{ id: "var-score", kind: "variable", name: "Score", typeId: "int", defaultValue: 0 }],
     nodes: [
       node("begin", "flow.event.beginPlay", {}, 0, 0),
@@ -177,7 +177,7 @@ const noDiagnostics = async (page: Page) => {
 };
 
 test.describe("Spawn Actor in a Scene Layer", () => {
-  test("a Scene Layer script spawns a SceneLayerActor with its Expose On Spawn value, and a world script adds a scriptless layer", async ({ page }, testInfo) => {
+  test("a Scene Layer script spawns a SceneLayerActor with its Expose on Spawn value, and a world script adds a scriptless layer", async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -202,14 +202,14 @@ test.describe("Spawn Actor in a Scene Layer", () => {
     await enableTapToConnect(page);
     await openMinimalTestProject(page, await spawnProject());
 
-    // The Badge's Offset variable carries the Expose On Spawn row.
+    // The Badge's Offset variable carries the Expose on Spawn row.
     await openAssetFromBrowser(page, BADGE_FILE);
     const classPanel = page.locator('[data-testid="my-class-panel"]:visible');
     await expect(classPanel).toBeVisible({ timeout: 15_000 });
     await classPanel.getByText("Offset", { exact: true }).click();
     // Each open document keeps its own Inspector mounted; only the visible one is in play.
     const inspector = page.locator('[data-testid="inspector-panel"]:visible');
-    await expect(inspector.getByText("Expose On Spawn", { exact: true })).toBeVisible();
+    await expect(inspector.getByText("Expose on Spawn", { exact: true })).toBeVisible();
     await inspector.screenshot({ path: testInfo.outputPath("expose-on-spawn-row.png") });
 
     await openAssetFromBrowser(page, HUD_FILE);
@@ -219,7 +219,7 @@ test.describe("Spawn Actor in a Scene Layer", () => {
     await expect(graph).toBeVisible();
     await classPanel.getByText("Score", { exact: true }).click();
     await expect(inspector.getByText("Score", { exact: true }).first()).toBeVisible();
-    await expect(inspector.getByText("Expose On Spawn", { exact: true })).toHaveCount(0);
+    await expect(inspector.getByText("Expose on Spawn", { exact: true })).toHaveCount(0);
 
     await addPaletteRow(page, "spawn", "actor.spawn", testInfo.outputPath("add-node-spawn.png"));
     const spawn = graph.locator('.react-flow__node[data-id^="actor.spawn-"]');

@@ -98,7 +98,7 @@ const menu = (entries: unknown[], initialIndex?: number): FixtureClass => ({ cla
   properties: { sceneLayerActors: entries, ...(initialIndex === undefined ? {} : { initialIndex }) } });
 
 describe("Scene Layer nested content preview", () => {
-  it("previews a Switcher's Play-start entry inside its Size To Content frame where Play lays it out", async () => {
+  it("previews a Switcher's Play-start entry inside its Size to Content frame where Play lays it out", async () => {
     const { played, previewed } = await playAndPreview([switcherFrame()], [menu(["CardA", "CardB"]), cardA, cardB, row, chip]);
     expect([...previewed.keys()]).toContain("menu/CardA#e");
     expectSamePicture(played, previewed);

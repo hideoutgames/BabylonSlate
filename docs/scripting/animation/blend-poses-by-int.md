@@ -2,7 +2,7 @@
 node: anim.pose.blendByInt
 ---
 
-# Blend Poses By Int
+# Blend Poses by Int
 
 Blends to the pose Active Index picks.
 

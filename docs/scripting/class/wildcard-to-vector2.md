@@ -2,7 +2,7 @@
 node: wildcard.to_vec2
 ---
 
-# Wildcard To Vector2
+# Wildcard to Vector2
 
 Converts an Any value to a Vector2 and reports whether it worked.
 

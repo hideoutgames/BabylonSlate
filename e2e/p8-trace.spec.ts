@@ -83,7 +83,7 @@ test.describe("P8 Trace document tab", () => {
     await expect(page.getByTestId("trace-log-panel")).toBeVisible();
     const timingChart = page
       .getByTestId("trace-playback-graph")
-      .getByRole("group", { name: "Script And Physics Tick Times" });
+      .getByRole("group", { name: "Script and Physics Tick Times" });
     await expect(timingChart).toBeVisible();
     await expect(page.getByTestId("trace-playback-scrubber")).toBeVisible();
 

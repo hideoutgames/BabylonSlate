@@ -18,7 +18,7 @@ Puts an actor created by **Spawn Actor Deferred** into the game, running its **E
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Out | Actor Reference | The same actor, typed as the Class of what is connected to **Actor**, so you reach its variables without a [**Cast To**](cast-to.md). |
+| Out | Actor Reference | The same actor, typed as the Class of what is connected to **Actor**, so you reach its variables without a [**Cast to**](cast-to.md). |
 
 ## Notes
 

@@ -2,7 +2,7 @@
 node: enum.switch
 ---
 
-# Switch On Enum
+# Switch on Enum
 
 Runs one execution path depending on which enum member a value holds.
 

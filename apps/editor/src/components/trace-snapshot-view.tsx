@@ -315,8 +315,8 @@ export function TraceSnapshotView({
             ) : (
               <p className="text-xs text-muted-foreground">
                 {state.selectedId
-                  ? "Selected Value Is Not Present In This Frame"
-                  : "Select A Value To Inspect"}
+                  ? "Selected Value Is Not Present in This Frame"
+                  : "Select a Value to Inspect"}
               </p>
             )}
           </div>

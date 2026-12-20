@@ -479,7 +479,7 @@ export function TilemapDetails({
       {
         id: "layer-order",
         kind: "number",
-        label: "Order In Layer",
+        label: "Order in Layer",
         value: layer.orderInLayer,
         onChange: (orderInLayer) => patchLayer({ orderInLayer }, "orderInLayer"),
       },

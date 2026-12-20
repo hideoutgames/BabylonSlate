@@ -428,7 +428,7 @@ export const flowNodes: NodeDefinition[] = [
     { id: "previousIndex", name: "Previous Index", type: INT },
     { id: "index", name: "Index", type: INT },
   ])),
-  ...["To", "From"].map((suffix) => argsEvent(`flow.event.sceneLayerActorSwitched${suffix}`, `Event On Scene Layer Actor Switched ${suffix}`, [
+  ...[["To", "to"], ["From", "From"]].map(([suffix, word]) => argsEvent(`flow.event.sceneLayerActorSwitched${suffix}`, `Event On Scene Layer Actor Switched ${word}`, [
     { id: "switcher", name: "Switcher", type: objectRef("SceneLayerActorSwitcher") },
     { id: "index", name: "Index", type: INT },
   ])),
@@ -756,7 +756,7 @@ export const flowNodes: NodeDefinition[] = [
   },
   {
     id: "flow.switchInt",
-    title: "Switch On Int",
+    title: "Switch on Int",
     category: "flow",
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
@@ -777,7 +777,7 @@ export const flowNodes: NodeDefinition[] = [
   },
   {
     id: "flow.switchString",
-    title: "Switch On String",
+    title: "Switch on String",
     category: "flow",
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),

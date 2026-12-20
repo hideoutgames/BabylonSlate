@@ -1,4 +1,4 @@
-import { UNITS_PER_METRE } from "@haptic/core";
+import { lowercaseShortPrepositions, UNITS_PER_METRE } from "@haptic/core";
 import type { MaterialValueType } from "./types";
 
 /**
@@ -248,7 +248,7 @@ function unaryGeneric(
 
 function titleCasePin(id: string): string {
   const spaced = id.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  return lowercaseShortPrepositions(spaced.charAt(0).toUpperCase() + spaced.slice(1));
 }
 
 const CONSTANT_NODES: MaterialNodeDefinition[] = [
@@ -683,8 +683,8 @@ const MATH_NODES: MaterialNodeDefinition[] = [
   generic("math.divide", "Divide", "Math", ["a", "b"], 1, { b: 1 }),
   unaryGeneric("math.negate", "Negate"),
   unaryGeneric("math.reciprocal", "Reciprocal", "Math", 1, 1),
-  unaryGeneric("math.radians", "Degrees To Radians"),
-  unaryGeneric("math.degrees", "Radians To Degrees"),
+  unaryGeneric("math.radians", "Degrees to Radians"),
+  unaryGeneric("math.degrees", "Radians to Degrees"),
   unaryGeneric("math.sin", "Sine (Radians)", "Math", 2),
   unaryGeneric("math.sinDegrees", "Sine (Degrees)", "Math", 3),
   unaryGeneric("math.cos", "Cosine (Radians)", "Math", 2),
@@ -898,8 +898,8 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
   generic("logic.notEqual", "Not Equal", "Logic", ["a", "b"]),
   generic("logic.lessThan", "Less Than", "Logic", ["a", "b"]),
   generic("logic.greaterThan", "Greater Than", "Logic", ["a", "b"]),
-  generic("logic.lessOrEqual", "Less Or Equal", "Logic", ["a", "b"]),
-  generic("logic.greaterOrEqual", "Greater Or Equal", "Logic", ["a", "b"]),
+  generic("logic.lessOrEqual", "Less or Equal", "Logic", ["a", "b"]),
+  generic("logic.greaterOrEqual", "Greater or Equal", "Logic", ["a", "b"]),
   // Masks: a value above 0.5 is true, as Select reads its Condition, and the result is 1 or 0.
   generic("logic.and", "And", "Logic", ["a", "b"]),
   generic("logic.or", "Or", "Logic", ["a", "b"]),
@@ -1189,7 +1189,7 @@ const SHADING_NODES: MaterialNodeDefinition[] = [
   },
   {
     type: "color.rgbToHsl",
-    title: "RGB To HSL",
+    title: "RGB to HSL",
     category: "Color",
     cost: 6,
     inputs: [{ id: "color", name: "RGB", type: VEC3, colorHint: true, defaultValue: [1, 1, 1] }],
@@ -1197,7 +1197,7 @@ const SHADING_NODES: MaterialNodeDefinition[] = [
   },
   {
     type: "color.hslToRgb",
-    title: "HSL To RGB",
+    title: "HSL to RGB",
     category: "Color",
     cost: 6,
     inputs: [{ id: "hsl", name: "HSL", type: VEC3, defaultValue: [0, 0, 1] }],

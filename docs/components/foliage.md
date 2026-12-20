@@ -39,7 +39,7 @@ In **Foliage Settings**:
 | Density | Instances per square metre. Default 0.25. |
 | Minimum Spacing | Smallest gap between instances, in centimetres. Default 50. |
 | Maximum Slope | Steepest surface that receives foliage, in degrees. Default 60. |
-| Align To Surface | Tilts each instance to the surface. Default on. |
+| Align to Surface | Tilts each instance to the surface. Default on. |
 | Random Rotation | Turns each instance by a random angle around the up axis. Default on. |
 
 ## Notes

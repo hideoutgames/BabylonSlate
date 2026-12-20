@@ -180,7 +180,7 @@ export class SourceControlService {
    * its file or the lock branch moves, so its next edit is handled again.
    */
   private editsHandled = new Set<string>();
-  /** Lock On Edit is Ask: edited paths waiting for **Lock** or **Don't Lock**, oldest first. */
+  /** Lock on Edit is Ask: edited paths waiting for **Lock** or **Don't Lock**, oldest first. */
   private askPending: readonly string[] = NO_PATHS;
   private banners = new Map<string, DocumentLockBanner>();
   private listeners = new Set<() => void>();
@@ -231,7 +231,7 @@ export class SourceControlService {
   }
 
   /**
-   * Lock On Edit is Ask: the edited paths the Lock prompt asks about, in one
+   * Lock on Edit is Ask: the edited paths the Lock prompt asks about, in one
    * prompt however many there are. Empty while there is nothing to lock with
    * (no provider, no locking API) or the sign-in prompt is up; the paths wait
    * for it. Keeps its identity until the list changes.
@@ -309,7 +309,7 @@ export class SourceControlService {
    * The working copy's checked-out branch, from the Integrated sync: `""`
    * while it is not known, null where Haptic runs no Git client (a blocked
    * folder). A move checks the locks again, since a host that scopes them by
-   * ref lists another branch's, and lets Lock On Edit handle each path again.
+   * ref lists another branch's, and lets Lock on Edit handle each path again.
    */
   setCheckedOutBranch(branch: string | null): void {
     this.checkedOut = branch;
@@ -744,7 +744,7 @@ export class SourceControlService {
     return true;
   }
 
-  /** No locking API: stop polling and Lock On Edit; the Locks window says so instead of an error. */
+  /** No locking API: stop polling and Lock on Edit; the Locks window says so instead of an error. */
   private markUnsupported(): void {
     this.unsupported = true;
     this.scheduler?.stop();
@@ -754,7 +754,7 @@ export class SourceControlService {
   }
 
   /**
-   * Every applied edit of `path` (the first-edit hook). Lock On Edit decides
+   * Every applied edit of `path` (the first-edit hook). Lock on Edit decides
    * what its first edit does: **Always** locks the file, **Ask** adds it to
    * the Lock prompt (not while the sign-in prompt is up or someone else holds
    * it), **Never** does nothing. Waits while the lock branch is not known.
@@ -844,7 +844,7 @@ export class SourceControlService {
 
   /**
    * **Lock** (the Content Browser's Source Control menu): locks each path not
-   * already ours, one at a time, whatever Lock On Edit says. A
+   * already ours, one at a time, whatever Lock on Edit says. A
    * path someone else holds is listed as theirs and named with its holder;
    * failures are joined into `operationError`, as Release All My Locks does.
    */

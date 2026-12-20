@@ -12,7 +12,7 @@ import {
 import { titleCaseEnumMember } from "@haptic/scripting-nodes";
 
 /**
- * The field picker drawn in the body of Sort Array By Field and Find Array Item By Field, as Create Event draws its
+ * The field picker drawn in the body of Sort Array by Field and Find Array Item by Field, as Create Event draws its
  * member picker: the fields of the Structure the node's Array holds, by display name, each with its type. Picking one
  * stores its id. With no Structure wired in it is disabled; a stored id the Structure no longer has reads Missing Field.
  */

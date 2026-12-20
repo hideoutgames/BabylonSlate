@@ -133,11 +133,11 @@ describe("EngineSettingsForm accessibility", () => {
   const tapPin = (view: ReturnType<typeof render>, nodeId: string, pinId: string) =>
     fireEvent.click(view.container.querySelector(`[data-id="${nodeId}"] [data-handleid="${pinId}"]`)!);
 
-  it("connects tapped pins in an open graph only once Tap To Connect Pins is on", async () => {
+  it("connects tapped pins in an open graph only once Tap to Connect Pins is on", async () => {
     const store = new MemoryAppSettingsStore();
     const onChange = vi.fn();
     const view = renderLive(store, onChange);
-    const toggle = view.getByRole("switch", { name: "Tap To Connect Pins" });
+    const toggle = view.getByRole("switch", { name: "Tap to Connect Pins" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     tapPin(view, "b", "execIn");
     tapPin(view, "a", "execOut");
@@ -287,11 +287,11 @@ describe("EngineSettingsForm viewport", () => {
     );
     expect((view.getByLabelText("Placement Trace Distance") as HTMLInputElement).disabled).toBe(true);
   });
-  it("lists Joystick and then Disable Joystick In 2D Views, both on, the latter editable only while Joystick is on", () => {
+  it("lists Joystick and then Disable Joystick in 2D Views, both on, the latter editable only while Joystick is on", () => {
     const onChange = vi.fn();
     const view = render(<EngineSettingsForm settings={defaultEngineSettings()} onChange={onChange} categoryId="viewport" />);
     const joystick = view.getByRole("switch", { name: "Joystick" });
-    const in2D = view.getByRole("switch", { name: "Disable Joystick In 2D Views" });
+    const in2D = view.getByRole("switch", { name: "Disable Joystick in 2D Views" });
     expect([joystick.getAttribute("aria-checked"), in2D.getAttribute("aria-checked")]).toEqual(["true", "true"]);
     const rows = Array.from(view.container.querySelectorAll("[data-testid^='setting-']"), (row) => row.getAttribute("data-testid"));
     const at = rows.indexOf("setting-viewport-joystick");
@@ -301,7 +301,7 @@ describe("EngineSettingsForm viewport", () => {
     fireEvent.click(joystick);
     expect(onChange).toHaveBeenCalledWith({ viewportJoystickEnabled: false });
     view.rerender(<EngineSettingsForm settings={{ ...defaultEngineSettings(), viewportJoystickEnabled: false }} onChange={onChange} categoryId="viewport" />);
-    expect(view.getByRole("switch", { name: "Disable Joystick In 2D Views" }).hasAttribute("data-disabled")).toBe(true);
+    expect(view.getByRole("switch", { name: "Disable Joystick in 2D Views" }).hasAttribute("data-disabled")).toBe(true);
   });
   it("stacks new 2D actors nowhere by default and writes the chosen hosts", async () => {
     const onChange = vi.fn();
@@ -401,7 +401,7 @@ describe("EngineSettingsForm assets", () => {
     expect(onChange).toHaveBeenCalledWith({ viewportIdleHalfRate: false });
   });
 
-  it("shows Drop Editor World During Simulation And Play off by default and reports turning it on", () => {
+  it("shows Drop Editor World During Simulation and Play off by default and reports turning it on", () => {
     const onChange = vi.fn();
     const { getByTestId } = render(
       <EngineSettingsForm

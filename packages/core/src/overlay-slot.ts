@@ -79,7 +79,7 @@ export type OverlayEffectiveClipping = Exclude<OverlayClipping, "inherit">;
 
 /**
  * What a slot parent does for its children (`layoutContainer`): the inset of its rectangle (pixels), its Clipping (omitted at
- * Inherit) and, for a scale-sized visual, Size To Content (its size becomes its children's). Layout boxes keep their own
+ * Inherit) and, for a scale-sized visual, Size to Content (its size becomes its children's). Layout boxes keep their own
  * Padding properties instead, and store only Clipping here.
  */
 export interface OverlayLayoutContainer {
@@ -147,7 +147,7 @@ export function normalizeOverlayLayoutSlot(value: unknown): OverlayLayoutSlot | 
   return Object.keys(slot).length > 0 ? slot : undefined;
 }
 
-/** The container settings an element stores, or undefined at the defaults (no padding, Size To Content off, Clipping Inherit). */
+/** The container settings an element stores, or undefined at the defaults (no padding, Size to Content off, Clipping Inherit). */
 export function normalizeOverlayLayoutContainer(value: unknown): OverlayLayoutContainer | undefined {
   const source = record(value);
   if (!source) return undefined;
@@ -283,12 +283,12 @@ export function overlaySlotParentUsesPadding(actor: SlotActor): boolean {
     !components.some((component) => SLOT_BOX_CLASSES.has(component.classId));
 }
 
-/** Whether an element of this class can size itself to its children (Size To Content): the scale-sized visuals. */
+/** Whether an element of this class can size itself to its children (Size to Content): the scale-sized visuals. */
 export const overlayClassSizesToContent = isOverlayScaleSizedClass;
 
 /**
  * Scale-sized visuals that have no size of their own in a slot, as Unreal's Border and Button: slotted, they are their
- * content plus their Padding (Size Limits, a Fill or the cell decide the rest), whatever their scale or Size To Content.
+ * content plus their Padding (Size Limits, a Fill or the cell decide the rest), whatever their scale or Size to Content.
  * Free, they keep their own size. A 2D Texture and a 2D Material keep their own size in a slot too.
  */
 export const OVERLAY_CONTENT_SIZED_CLASS_IDS = ["2DPanelComponent", "2DButtonComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"] as const;
@@ -386,7 +386,7 @@ export function overlaySlotSchema(parent: { components: readonly { classId: stri
 /**
  * An actor's own visual when it is one scale-sized element (`overlayActorSizesToContent`): its first root scale-sized
  * component that draws (a 2D Button beside one is interaction-only), else its root 2D Button. The actor's rectangle and
- * this visual are one element: its Size To Content is either one's, and its content both their slotted children.
+ * this visual are one element: its Size to Content is either one's, and its content both their slotted children.
  */
 export function overlayActorRootVisual<C extends { classId: string; destroyed?: boolean; parentId?: string | null }>(actor: { components: readonly C[] }): C | undefined {
   if (!overlayActorSizesToContent(actor)) return undefined;
@@ -394,7 +394,7 @@ export function overlayActorRootVisual<C extends { classId: string; destroyed?: 
   return roots.find((component) => component.classId !== "2DButtonComponent") ?? roots[0];
 }
 
-/** Whether an actor's element asks to size itself to its content: Size To Content on the actor or on its root visual. */
+/** Whether an actor's element asks to size itself to its content: Size to Content on the actor or on its root visual. */
 export function overlayActorElementSizesToContent(actor: Pick<SlotActor, "components"> & { layoutContainer?: unknown }): boolean {
   if (!overlayActorSizesToContent(actor)) return false;
   if (normalizeOverlayLayoutContainer(actor.layoutContainer)?.sizeToContent === true) return true;

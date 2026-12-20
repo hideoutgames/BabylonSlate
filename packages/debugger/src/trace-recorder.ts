@@ -72,7 +72,7 @@ export type TraceAnimGraphState = {
   /** Present with `state` when the graph was initialized and evaluated for this component. */
   graphGuid?: string;
   state?: Record<string, unknown>;
-  /** A script Jump To State not applied yet. */
+  /** A script Jump to State not applied yet. */
   pendingJumpStateId?: string;
 };
 

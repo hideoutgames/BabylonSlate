@@ -374,7 +374,7 @@ describe("ViewportPanel engine", () => {
     await waitFor(() => expect(handle.editor.setLinkedScaleActors).toHaveBeenLastCalledWith(["a", "b"]));
   });
 
-  it("places with the Place On Surfaces settings and rests a placed actor in its placement's Undo step", async () => {
+  it("places with the Place on Surfaces settings and rests a placed actor in its placement's Undo step", async () => {
     const box = createActor("box", "Box");
     box.transform.position = [1, 0, 2];
     const moved = createActor("moved", "Moved");

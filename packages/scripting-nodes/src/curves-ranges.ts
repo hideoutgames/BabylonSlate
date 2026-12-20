@@ -64,7 +64,7 @@ export const RANDOM_RANGE_NODES: ReadonlyArray<{ id: string; title: string; spec
 function randomNode(id: string, title: string, spec: RangeSpec): NodeDefinition {
   return {
     id: `range.random${id}`,
-    title: `Random ${title} In Range`,
+    title: `Random ${title} in Range`,
     category: "random",
     pure: true,
     pins: () => [...minMaxPins(spec), pin("value", "Value", "out", spec.type)],
@@ -75,7 +75,7 @@ function randomNode(id: string, title: string, spec: RangeSpec): NodeDefinition 
 function clampNode(id: string, title: string, spec: RangeSpec): NodeDefinition {
   return {
     id: `range.clamp${id}`,
-    title: `Clamp ${title} To Range`,
+    title: `Clamp ${title} to Range`,
     category: "range",
     pure: true,
     referentiallyTransparent: true,
@@ -93,7 +93,7 @@ function clampNode(id: string, title: string, spec: RangeSpec): NodeDefinition {
 function inRangeNode(id: string, title: string, spec: RangeSpec): NodeDefinition {
   return {
     id: `range.is${id}InRange`,
-    title: `Is ${title} In Range`,
+    title: `Is ${title} in Range`,
     category: "range",
     pure: true,
     referentiallyTransparent: true,
@@ -131,7 +131,7 @@ function curveObjectNodes(spec: CurveSpec): NodeDefinition[] {
       pins: () => [{ ...pin("curveAsset", "Curve Asset", "in", spec.asset), whenEmpty: "outputs None" }, pin("object", "Object", "out", spec.object)],
       codegen: (ctx) => ({ object: `ctx.getCurveObject(${kind}, ${ctx.input("curveAsset")})` }),
     },
-    read("valueAtTime", `Get Value At Time (${spec.title} Curve)`, () => [target(), pin("time", "Time", "in", FLOAT), pin("value", "Value", "out", spec.value)],
+    read("valueAtTime", `Get Value at Time (${spec.title} Curve)`, () => [target(), pin("time", "Time", "in", FLOAT), pin("value", "Value", "out", spec.value)],
       (ctx) => ({ value: `ctx.curveObjectValue(${kind}, ${ctx.input("target")}, ${ctx.input("time")})` })),
     read("timeRange", `Get Time Range (${spec.title} Curve)`, () => [target(), pin("timeRange", "Time Range", "out", FLOAT_RANGE)],
       (ctx) => ({ timeRange: `ctx.curveObjectTimeRange(${ctx.input("target")})` })),

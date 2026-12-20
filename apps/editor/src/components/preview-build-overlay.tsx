@@ -83,7 +83,7 @@ export function PreviewBuildOverlay({
   const onDetachedRef = useRef(onDetached);
   onDetachedRef.current = onDetached;
   useEffect(() => () => { onDetachedRef.current?.(); }, []);
-  useEffect(() => { if (error) recordErrorScreen("Preview Build Failed To Start", error); }, [error]);
+  useEffect(() => { if (error) recordErrorScreen("Preview Build Failed to Start", error); }, [error]);
   const onOutputLogRef = useRef(onOutputLog);
   onOutputLogRef.current = onOutputLog;
   const [consoleOpen, setConsoleOpen] = useState(false);
@@ -343,7 +343,7 @@ export function PreviewBuildOverlay({
           style={{ "--safe-overlay-pad": "1rem" } as React.CSSProperties}
         >
           <Alert variant="destructive" data-testid="preview-build-error">
-            <AlertTitle>Preview Build Failed To Start</AlertTitle>
+            <AlertTitle>Preview Build Failed to Start</AlertTitle>
             <AlertDescription>
               <SelectableText>{error}</SelectableText>
             </AlertDescription>

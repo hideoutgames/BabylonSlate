@@ -72,7 +72,7 @@ With **Occlusion Culling** on (**Project Settings > Rendering > Pipeline**, on b
 | **Black Bars** | Adds bars to keep the design size. Off fills the window without stretching. |
 | **Upscaling** | Shown with Custom Resolution. **Smooth** fits the design size to the window. **Pixelated** enlarges it by the largest whole multiple that fits, so every game pixel is the same sharp square: a 320 × 180 game shows at × 4 in a 1366 × 768 window. With **Black Bars**, bars fill the rest. Without them, the view extends past the design size to fill the window, and cameras show more of the scene there instead of stretching it. Pixelated always draws at full resolution: **Resolution Scale** does not apply, and neither do **FSR Upscaling** or **Anti-Aliasing**, which would soften the pixels. Menus and text from Scene Layers enlarge with the game, unless **Native Resolution Scene Layers** is on. |
 | **Native Resolution Scene Layers** | Shown with Custom Resolution; it takes effect only with **Pixelated** upscaling. Off by default. When on, the world still draws at the design size and enlarges by the same whole multiple, pixel for pixel as before, but [Scene Layers](../scenes/scene-layers.md) draw at the screen's full resolution, so menus, shapes and text stay sharp instead of enlarging into blocks. See [Sharp Scene Layers over pixel art](#sharp-scene-layers-over-pixel-art). |
-| **Play Frame Cap** | How often Play, Preview Build and exported games run and draw a frame. **Display Refresh Rate**, the default, runs once per refresh of the display: 60 frames a second on a 60 Hz screen, 120 on a 120 Hz one. **Frames Per Second** sets a cap instead; see [Frame cap](#frame-cap). |
+| **Play Frame Cap** | How often Play, Preview Build and exported games run and draw a frame. **Display Refresh Rate**, the default, runs once per refresh of the display: 60 frames a second on a 60 Hz screen, 120 on a 120 Hz one. **Frames per Second** sets a cap instead; see [Frame cap](#frame-cap). |
 | **Follow System**, **Aspect Ratio** | Play Preview aspect. Turn off Follow System to use a fixed ratio. |
 
 ### Sharp Scene Layers over pixel art
@@ -116,7 +116,7 @@ Scripts can change rendering for the current session without editing project set
 - [Set Render Scale](../scripting/class/set-render-scale.md), [Set Render Resolution](../scripting/class/set-render-resolution.md), [Set Frame Cap](../scripting/class/set-frame-cap.md) and [Set Render Mode](../scripting/class/set-render-mode.md) change one setting.
 - [Set Anti-Aliasing Method](../scripting/class/set-anti-aliasing-method.md), [Set Occlusion Culling](../scripting/class/set-occlusion-culling.md) and [Set Shadow Appearance](../scripting/class/set-shadow-appearance.md) override the project's own choices for the session. Levels never change them.
 - [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reads what the renderer applied, and [Event On Scalability Changed](../scripting/class/event-on-scalability-changed.md) runs when a request is confirmed or rejected.
-- [Reset Scalability To Defaults](../scripting/class/reset-scalability-to-defaults.md) clears session changes.
+- [Reset Scalability to Defaults](../scripting/class/reset-scalability-to-defaults.md) clears session changes.
 
 Other Scalability nodes cover each group, such as [Set Shadow Quality](../scripting/class/set-shadow-quality.md) and [Set Texture Quality](../scripting/class/set-texture-quality.md). During Play you can also use the `quality` console command; see [Console](../debugging/console.md).
 

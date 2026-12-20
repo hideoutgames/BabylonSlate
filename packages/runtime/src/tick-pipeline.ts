@@ -47,7 +47,7 @@ interface TickPipelineHost {
 interface TickPipelineOptions {
   /** The fixed physics step, 1 / Physics Rate. */
   dt: number;
-  /** Max Physics Steps Per Frame: a frame's real time past this many fixed steps is dropped (the frame clamp). */
+  /** Max Physics Steps per Frame: a frame's real time past this many fixed steps is dropped (the frame clamp). */
   maxPhysicsStepsPerFrame: number;
   seed: number;
   generation: number;
@@ -170,7 +170,7 @@ export class TickPipeline {
    * recorded share.
    */
   get physicsAlpha(): number { return this._physicsAlpha; }
-  /** The longest frame delta: Max Physics Steps Per Frame fixed steps. */
+  /** The longest frame delta: Max Physics Steps per Frame fixed steps. */
   get maxFrameDeltaSeconds(): number { return this.options.maxPhysicsStepsPerFrame * this.options.dt; }
 
   /** One frame of exactly the fixed step with exactly one physics step: Step, the console and deterministic tests. */
@@ -208,7 +208,7 @@ export class TickPipeline {
    * The physics phase's fixed step count for the running frame, asked once per frame by the physics phase (only
    * frames whose physics may run feed the accumulator: not game-paused, the Scene ticking). A forced count bypasses
    * the accumulator; otherwise the frame's delta joins it and every whole fixed step it holds runs, at most
-   * Max Physics Steps Per Frame, the excess over that cap dropped.
+   * Max Physics Steps per Frame, the excess over that cap dropped.
    */
   takePhysicsSteps(): number {
     if (this.framePhysicsSteps >= 0) return 0;

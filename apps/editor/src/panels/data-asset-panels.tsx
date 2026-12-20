@@ -189,7 +189,7 @@ function useTreeActions(state: TreeState) {
     return [
       { id: "add-child", label: "Add Child", disabled, onSelect: () => void run(() => state.addEntry(id)) },
       { id: "rename-entry", label: "Rename", disabled, onSelect: () => setRenamingId(id) },
-      { id: "move-entry", label: "Move To", disabled, onSelect: () => setMoveId(id) },
+      { id: "move-entry", label: "Move to", disabled, onSelect: () => setMoveId(id) },
       { id: "move-up", label: "Move Up", disabled: disabled || position <= 0, onSelect: () => void run(() => state.moveEntry(id, siblings[position - 1]!.id, "before")) },
       { id: "move-down", label: "Move Down", disabled: disabled || position >= siblings.length - 1, onSelect: () => void run(() => state.moveEntry(id, siblings[position + 1]!.id, "after")) },
       { type: "separator", id: "entry-separator" },
@@ -202,7 +202,7 @@ function useTreeActions(state: TreeState) {
   const removedPath = removeId ? state.index?.pathById.get(removeId) : undefined;
   const removeCount = removedPath ? state.index!.orderedEntries.filter((entry) => entry.id === removeId || state.index!.pathById.get(entry.id)!.startsWith(`${removedPath}/`)).length : 0;
   const dialogs = <>
-    <DataTreeEntryPicker open={moveId !== null} onOpenChange={(open) => { if (!open) setMoveId(null); }} title="Move Entry To" entries={destinations} includeRoot testId="data-tree-move-picker" onPick={(path) => {
+    <DataTreeEntryPicker open={moveId !== null} onOpenChange={(open) => { if (!open) setMoveId(null); }} title="Move Entry to" entries={destinations} includeRoot testId="data-tree-move-picker" onPick={(path) => {
       if (moveId) void run(() => state.moveEntry(moveId, path ? state.index?.idByPath.get(path) ?? null : null));
       setMoveId(null);
     }} />
@@ -236,7 +236,7 @@ function DataTreeRowMenu({ entryId, name, actionSize }: {
   const menuItems = useContext(DataTreeRowMenuItemsContext);
   const [open, setOpen] = useState(false);
   const items = useRetainedValue(open ? menuItems(entryId) : null, NO_ROW_MENU_ITEMS);
-  return <NestedMenu size="chrome" open={open} onOpenChange={setOpen} items={items} trigger={<Button variant="ghost" size={actionSize} className={QUIET_ROW_ACTION} aria-label={`Entry Menu For ${name}`}><MoreHorizontalIcon className="size-3.5" /></Button>} />;
+  return <NestedMenu size="chrome" open={open} onOpenChange={setOpen} items={items} trigger={<Button variant="ghost" size={actionSize} className={QUIET_ROW_ACTION} aria-label={`Entry Menu for ${name}`}><MoreHorizontalIcon className="size-3.5" /></Button>} />;
 }
 
 export function DataTreeHierarchyPanel(_props: IDockviewPanelProps) {
@@ -432,8 +432,8 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
       event.preventDefault(); state.selectEntry(filtered[next]?.id ?? null, false);
     }}>
       <div role="row" className="sticky z-10 grid h-7 items-center border-b border-border bg-panel-header text-xs text-muted-foreground pointer-coarse:h-11" style={{ gridTemplateColumns: gridColumns, top: headerHeight }}>
-        <span role="columnheader" aria-sort={sort?.field === "$name" ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" aria-label="Sort By Entry Name" className="w-full justify-start px-2 pointer-coarse:min-h-11" onClick={() => sortColumn("$name")}>{descendants ? "Path" : "Name"}{sort?.field === "$name" ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>
-        {definition ? visibleFields.map((field) => <span role="columnheader" key={field.id ?? field.name} aria-sort={sort?.field === structFieldKey(field) ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" className="w-full justify-start truncate px-2 pointer-coarse:min-h-11" aria-label={`Sort By ${humanizePropertyLabel(field.name)}`} onClick={() => sortColumn(structFieldKey(field))}>{humanizePropertyLabel(field.name)}{sort?.field === structFieldKey(field) ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>) : <><span role="columnheader" className="px-2">Definition</span><span role="columnheader" className="px-2">Children</span></>}
+        <span role="columnheader" aria-sort={sort?.field === "$name" ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" aria-label="Sort by Entry Name" className="w-full justify-start px-2 pointer-coarse:min-h-11" onClick={() => sortColumn("$name")}>{descendants ? "Path" : "Name"}{sort?.field === "$name" ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>
+        {definition ? visibleFields.map((field) => <span role="columnheader" key={field.id ?? field.name} aria-sort={sort?.field === structFieldKey(field) ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" className="w-full justify-start truncate px-2 pointer-coarse:min-h-11" aria-label={`Sort by ${humanizePropertyLabel(field.name)}`} onClick={() => sortColumn(structFieldKey(field))}>{humanizePropertyLabel(field.name)}{sort?.field === structFieldKey(field) ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>) : <><span role="columnheader" className="px-2">Definition</span><span role="columnheader" className="px-2">Children</span></>}
         <span role="columnheader" className="px-2">Status</span>
       </div>
       <WindowedList itemCount={filtered.length} rowHeight={rowHeight} activeIndex={selectedIndex}>{(entryIndex) => {
@@ -501,7 +501,7 @@ export function DataTreeValuesPanel(_props: IDockviewPanelProps) {
     const control = field?.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled]), select:not([disabled])") ?? field?.querySelector<HTMLElement>('[id^="property-"]:not([disabled]), button:not([disabled]), [tabindex]');
     field?.scrollIntoView?.({ block: "nearest" }); control?.focus();
   }, [focusRequest, selectedEntryId]);
-  if (!entry) return <PanelFrame data-testid="data-tree-values-panel"><DataEmpty title={index ? "Select An Entry" : "Invalid Hierarchy"}>{index ? "Select an entry to edit its owned values and Definition." : "Resolve the issues in Validation before editing this tree."}</DataEmpty></PanelFrame>;
+  if (!entry) return <PanelFrame data-testid="data-tree-values-panel"><DataEmpty title={index ? "Select an Entry" : "Invalid Hierarchy"}>{index ? "Select an entry to edit its owned values and Definition." : "Resolve the issues in Validation before editing this tree."}</DataEmpty></PanelFrame>;
   const entryPath = index?.pathById.get(entry.id) ?? entry.name;
   const fieldCount = definition && !recursive ? definition.fields.length : 0;
   return <PanelFrame data-testid="data-tree-values-panel">

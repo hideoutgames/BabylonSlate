@@ -9,7 +9,7 @@ A navigation mesh (NavMesh) marks where AI characters can walk, so they can find
 3. Turn on **Show Navmesh** in the viewport's **View** menu (<kbd>Shift</kbd>+<kbd>N</kbd>) to see the walkable area in green. If it cannot be drawn, the **Output Log** says why.
 4. Save the scene. The NavMesh is stored with it.
 
-Bake again after you change level geometry. Turn on **Auto Bake On Save** to rebake every time you save the scene. Play and Packaging never bake: they use the NavMesh saved with the scene.
+Bake again after you change level geometry. Turn on **Auto Bake on Save** to rebake every time you save the scene. Play and Packaging never bake: they use the NavMesh saved with the scene.
 
 What the bake uses:
 
@@ -27,7 +27,7 @@ Blocking Volumes are physics only and do not affect the NavMesh.
 | Walkable Height, Walkable Climb, Walkable Radius | The headroom, step height and radius of the agents the mesh is built for, in world units. Defaults 200, 40 and 50, which suit the default Nav Agent. The bake rounds them to whole cells. |
 | Generate | **Solo** (default) or **Tiled**. |
 | Support Dynamic Obstacles | Needed for blockers that move and for [Add Obstacle](../scripting/class/add-obstacle.md). Off by default. |
-| Auto Bake On Save | Rebakes when you save the scene. Off by default. |
+| Auto Bake on Save | Rebakes when you save the scene. Off by default. |
 | Bake Bounds | Bakes only inside **Bake Bounds Min** and **Bake Bounds Max**, so a large scene bakes faster. |
 
 See [NavMesh](../components/nav-mesh.md) for every setting.
@@ -36,18 +36,18 @@ See [NavMesh](../components/nav-mesh.md) for every setting.
 
 1. Select the character and choose **Add Component > AI > Nav Agent**.
 2. Set its **Radius** (default 50), **Height** (default 200), **Max Speed** (default 350 units per second) and **Max Acceleration** (default 800).
-3. Move it from a graph with [Move To](../scripting/class/move-to.md), or from a Behaviour Tree with the [Move To](../scripting/behaviour-tree/move-to.md) or [Move To Blackboard Key](../scripting/behaviour-tree/move-to-blackboard-key.md) task.
+3. Move it from a graph with [Move to](../scripting/class/move-to.md), or from a Behaviour Tree with the [Move to](../scripting/behaviour-tree/move-to.md) or [Move to Blackboard Key](../scripting/behaviour-tree/move-to-blackboard-key.md) task.
 
 Agents steer around each other and face the direction they move. A scene holds up to 128 agents.
 
 | Node | Use |
 | --- | --- |
-| [Move To](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once; **On Finished** runs when the move ends, with its **Result**: **Success**, **Failed** or **Aborted**. |
+| [Move to](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once; **On Finished** runs when the move ends, with its **Result**: **Success**, **Failed** or **Aborted**. |
 | [Stop Movement](../scripting/class/stop-movement.md) | Stops the agent and clears its destination. |
-| [Find Path To](../scripting/class/find-path-to.md) | Returns the corner points of a route, or an empty array. |
+| [Find Path to](../scripting/class/find-path-to.md) | Returns the corner points of a route, or an empty array. |
 | [Is Path Valid](../scripting/class/is-path-valid.md) | Checks whether a route exists. |
 | [Get Closest Navigable Point](../scripting/class/get-closest-navigable-point.md) | Snaps a position onto the NavMesh. |
-| [Get Random Point In Radius](../scripting/class/get-random-point-in-radius.md) | Picks a walkable point, for wandering. |
+| [Get Random Point in Radius](../scripting/class/get-random-point-in-radius.md) | Picks a walkable point, for wandering. |
 
 ## Block or slow areas
 
@@ -72,8 +72,8 @@ Type these in the Play [console](../debugging/console.md):
 
 ## Gotchas
 
-- Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move To task fails.
-- Navigation queries reach 400 units (4 m) from the NavMesh along each axis. A Move To destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path To returns an empty path.
+- Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move to task fails.
+- Navigation queries reach 400 units (4 m) from the NavMesh along each axis. A Move to destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path to returns an empty path.
 - An actor that is not standing on the NavMesh does not move. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
 - Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**.
 - On a dynamic Rigid Body in 3D, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.

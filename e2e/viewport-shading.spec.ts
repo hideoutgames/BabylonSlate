@@ -144,7 +144,7 @@ test("Emissive color popup stays reachable outside the graph and within a short 
   await openAssetFromBrowser(page, "assets/EmissivePicker.material.hasset");
   const graph = page.getByTestId("material-graph-editor");
   await page.setViewportSize({ width: 1100, height: 420 });
-  await graph.getByRole("button", { name: "Size Graph To Fit" }).click();
+  await graph.getByRole("button", { name: "Size Graph to Fit" }).click();
   const trigger = graph.getByTestId("pin-default-output-emissive");
   await trigger.click();
   const dialog = page.getByTestId("pin-default-output-emissive-dialog");

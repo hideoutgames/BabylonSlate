@@ -77,7 +77,7 @@ interface RuntimeCameraHost {
   /** Pixel-Perfect Mode with Nearest Texture Filtering: orthographic cameras are pixel-matched (`pixelMatchedView`). */
   pixelMatchedCameras?: boolean;
   physics(): Pick<RuntimePhysicsWorlds, "main" | "layer" | "kind">;
-  /** False strips Project Cursor and Touch To Scene's debug lines whatever `drawDebug` says; true when omitted. */
+  /** False strips Project Cursor and Touch to Scene's debug lines whatever `drawDebug` says; true when omitted. */
   traceDebugDraw?: boolean;
   warn(message: string): void;
   emit(command: CommandMessage): void;
@@ -94,7 +94,7 @@ function liveCameraComponent(actor: Actor): ActorComponent | null {
  * `attemptPossessViewTarget` camera), or a script `Possess Camera`. Possess
  * Camera with None, or with an actor that has no Camera component, and a
  * possessed actor that goes away all return the view to the Layer Camera.
- * Also `Project Cursor To Scene` and `Project Touch To Scene` through
+ * Also `Project Cursor to Scene` and `Project Touch to Scene` through
  * whichever camera is in view (through a Scene Layer's own camera for that
  * layer's scripts). Its `releaseSlot` hook forgets a possession whose slot was
  * released.
@@ -400,7 +400,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
   /**
    * The view the main Scene is drawn through, as a projection (`CameraView`): the possessed camera's view as Play last
    * drew it (else its Camera component's pose and lens at the canvas's aspect), or the Layer Camera's orthographic view.
-   * `deprojectViewRay` through it is the ray Project Cursor To Scene casts.
+   * `deprojectViewRay` through it is the ray Project Cursor to Scene casts.
    */
   currentView(): CameraView {
     const camera = this.cameraActor();
@@ -428,7 +428,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   /**
-   * Project World To Screen: where `worldLocation` shows through the view the main Scene is drawn with, in game view
+   * Project World to Screen: where `worldLocation` shows through the view the main Scene is drawn with, in game view
    * CSS pixels (the cursor's). Behind a perspective view means at or behind its position; behind an orthographic view,
    * behind both its position and its near plane, so a 2D view, whose planes reach every Z-Order, has nothing behind it.
    * A point behind projects mirrored through the view's centre.
@@ -444,7 +444,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   /**
-   * Deproject Screen To World: the ray through `screenPosition` (game view CSS pixels) that Project Cursor To Scene
+   * Deproject Screen to World: the ray through `screenPosition` (game view CSS pixels) that Project Cursor to Scene
    * casts, from the near plane. `worldLocation` is where it crosses the 2D plane (Z 0) in a 2D Scene, else its origin.
    */
   deprojectScreenToWorld(screenPosition: { x: number; y: number }) {
@@ -459,7 +459,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   /**
-   * Project Cursor To Layer Component (and Touch, with a finger's position): where `point` lands on a Layer
+   * Project Cursor to Layer Component (and Touch, with a finger's position): where `point` lands on a Layer
    * Component's canvas, as the last frame showed it. World: the cursor ray meets the component's quad, unless a nearer
    * physics body blocks it. Screen: the canvas sits on screen with its pivot where the component projects, one design
    * pixel per output design pixel. `layerLocation` is in the hosted layer's units, `canvasPosition` in design pixels
@@ -509,7 +509,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   /**
-   * `Project Cursor To Scene` (and `Project Touch To Scene`, with the
+   * `Project Cursor to Scene` (and `Project Touch to Scene`, with the
    * finger's position) from a Scene Layer's script: the cursor through
    * that layer's orthographic camera (z = -10 looking along +Z, its view
    * (`sceneLayerView`: size and centre), then the camera's zoom, roll and

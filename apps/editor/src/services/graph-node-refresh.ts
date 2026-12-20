@@ -168,7 +168,7 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === TIMELINE_CREATE_CLIP_NODE_ID ||
     isTimelineProxyPickerNode(typeId) ||
     STRUCT_TYPED_NODE_IDS.has(typeId) ||
-    // Find Array Item By Field's Value follows the picked field of the Structure its Array holds.
+    // Find Array Item by Field's Value follows the picked field of the Structure its Array holds.
     STRUCT_FIELD_NODE_IDS.has(typeId) ||
     ENUM_TYPED_NODE_IDS.has(typeId) ||
     typeId === "string.format" ||
@@ -309,7 +309,7 @@ function wiredPinType(
 }
 
 /**
- * Sort Array By Field and Find Array Item By Field follow the Structure the Array wired into them holds: its guid,
+ * Sort Array by Field and Find Array Item by Field follow the Structure the Array wired into them holds: its guid,
  * its current fields (the picked field's name and type come from them, by id) and, for an Enum field, the Enum's
  * member names in order. With no Structure wired in they keep only the picked field's id.
  */
@@ -759,6 +759,20 @@ export function callFunctionTitle(properties: Record<string, unknown>): string |
   return name || undefined;
 }
 
+/** Letters and digits of a name, lowercased: `Get All Actors Of Class` and `Get All Actors of Class` spell one name. */
+function nameSpelling(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * A stored title or pin name as the catalog spells it now. A document keeps the title and pin names its node had
+ * when it was saved; one that differs from the catalog's only in case, spaces or hyphens (`Spawn Particles At
+ * Location`, `Assign Tag Container`) shows the catalog's spelling, and any other (a member's or a typed name) its own.
+ */
+export function catalogSpelling(stored: string, catalog: string): string {
+  return stored !== catalog && nameSpelling(stored) === nameSpelling(catalog) ? catalog : stored;
+}
+
 export function hydratedNodeTitle(
   typeId: string,
   properties: Record<string, unknown>,
@@ -793,7 +807,7 @@ export function hydratedNodeTitle(
   ) {
     return properties.title;
   }
-  return authoredTitle ?? defTitle;
+  return authoredTitle === undefined ? defTitle : catalogSpelling(authoredTitle, defTitle);
 }
 
 export function refreshInputEvent(
@@ -857,7 +871,7 @@ export type HydrateGraphOptions = {
   /** The project's default Save Game, resolved: Get and Set Save field nodes follow its fields by id. */
   saveGameDefinition?: SaveGameDefinition;
   /**
-   * Expose On Spawn variables by Class, for the inputs of Spawn Actor, Spawn Actor Deferred and Create Object. Without
+   * Expose on Spawn variables by Class, for the inputs of Spawn Actor, Spawn Actor Deferred and Create Object. Without
    * it they come from `classId`'s own members and `otherClassGraphs` (a function slice has no members, so its compile
    * passes it).
    */

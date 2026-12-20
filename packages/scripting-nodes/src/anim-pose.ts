@@ -6,7 +6,7 @@ import { BOOL, FLOAT, FRAME, INT, POSE, ROTATOR, VEC3, pin, type GraphPin, type 
  * (`compilePoseDataGraph`). Each node's own settings (its Animation, Loop, blend times) live in its data.
  */
 
-/** Inputs a Blend Poses By Int or Select Frame By Int node starts with, and the most it takes. */
+/** Inputs a Blend Poses by Int or Select Frame by Int node starts with, and the most it takes. */
 export const ANIM_POSE_DEFAULT_INPUTS = 2;
 export const ANIM_POSE_MAX_INPUTS = 16;
 
@@ -15,7 +15,7 @@ export function animPoseInputCount(properties: Record<string, unknown>): number 
   return Number.isFinite(value) ? Math.max(2, Math.min(ANIM_POSE_MAX_INPUTS, Math.round(value))) : ANIM_POSE_DEFAULT_INPUTS;
 }
 
-/** A Layered Blend Per Bone's blend inputs: 1 to 16. */
+/** A Layered Blend per Bone's blend inputs: 1 to 16. */
 export function animLayeredBlendInputCount(properties: Record<string, unknown>): number {
   const value = Number(properties.count);
   return Number.isFinite(value) ? Math.max(1, Math.min(ANIM_POSE_MAX_INPUTS, Math.round(value))) : 1;
@@ -63,20 +63,20 @@ export const animPoseNodes: NodeDefinition[] = [
     pin("alpha", "alpha", "in", FLOAT, "data", true, 0.5),
     out(POSE),
   ]),
-  poseNode("anim.pose.blendByBool", "Blend Poses By Bool", () => [
+  poseNode("anim.pose.blendByBool", "Blend Poses by Bool", () => [
     pin("truePose", "truePose", "in", POSE),
     pin("falsePose", "falsePose", "in", POSE),
     pin("active", "active", "in", BOOL, "data", true, true),
     out(POSE),
   ]),
-  poseNode("anim.pose.blendByInt", "Blend Poses By Int", (properties) => [
+  poseNode("anim.pose.blendByInt", "Blend Poses by Int", (properties) => [
     ...Array.from({ length: animPoseInputCount(properties) }, (_, index) => pin(`pose${index}`, `pose${index}`, "in", POSE)),
     pin("activeIndex", "activeIndex", "in", INT, "data", true, 0),
     out(POSE),
   ]),
   poseNode(
     "anim.pose.layeredBlendPerBone",
-    "Layered Blend Per Bone",
+    "Layered Blend per Bone",
     (properties) => [
       pin("basePose", "basePose", "in", POSE),
       ...Array.from({ length: animLayeredBlendInputCount(properties) }, (_, index) => [
@@ -131,14 +131,14 @@ export const animPoseNodes: NodeDefinition[] = [
   ),
   poseNode(
     "anim.control.lookAt",
-    "Look At",
+    "Look at",
     () => [
       pin("sourcePose", "sourcePose", "in", POSE),
       pin("target", "target", "in", VEC3, "data", true, { x: 0, y: 0, z: 0 }),
       pin("alpha", "alpha", "in", FLOAT, "data", true, 1),
       out(POSE),
     ],
-    ["Aim", "Head Look", "Look At Target"],
+    ["Aim", "Head Look", "Look at Target"],
   ),
   poseNode(
     "anim.control.twoBoneIk",
@@ -170,7 +170,7 @@ export const animPoseNodes: NodeDefinition[] = [
       pin("alpha", "alpha", "in", FLOAT, "data", true, 1),
       out(POSE),
     ],
-    ["Foot IK", "Leg IK", "Ground Alignment", "Feet On Ground"],
+    ["Foot IK", "Leg IK", "Ground Alignment", "Feet on Ground"],
   ),
   // 2D frame graphs.
   poseNode("anim.frame.output", "Output Frame", () => [pin("frame", "frame", "in", FRAME)]),
@@ -185,13 +185,13 @@ export const animPoseNodes: NodeDefinition[] = [
     pin("playRate", "playRate", "in", FLOAT, "data", true, 1),
     out(FRAME),
   ]),
-  poseNode("anim.frame.selectByBool", "Select Frame By Bool", () => [
+  poseNode("anim.frame.selectByBool", "Select Frame by Bool", () => [
     pin("trueFrame", "trueFrame", "in", FRAME),
     pin("falseFrame", "falseFrame", "in", FRAME),
     pin("active", "active", "in", BOOL, "data", true, true),
     out(FRAME),
   ]),
-  poseNode("anim.frame.selectByInt", "Select Frame By Int", (properties) => [
+  poseNode("anim.frame.selectByInt", "Select Frame by Int", (properties) => [
     ...Array.from({ length: animPoseInputCount(properties) }, (_, index) => pin(`frame${index}`, `frame${index}`, "in", FRAME)),
     pin("activeIndex", "activeIndex", "in", INT, "data", true, 0),
     out(FRAME),

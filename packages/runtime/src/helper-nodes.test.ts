@@ -66,7 +66,7 @@ describe("Date arithmetic", () => {
   });
 });
 
-describe("Get Frames Per Second and Get PI", () => {
+describe("Get Frames per Second and Get PI", () => {
   it("averages the frames of the last second of real time, and gives PI", async () => {
     expect(await printed(printing("flow.event.tick", [["fps", "framesPerSecond"], ["pi", "out"]], [
       graphNode(registry, "fps", "time.getFramesPerSecond"),
@@ -75,7 +75,7 @@ describe("Get Frames Per Second and Get PI", () => {
   });
 });
 
-describe("Color To HSV and HSV To Color", () => {
+describe("Color to HSV and HSV to Color", () => {
   it("converts both ways, wrapping Hue and holding Saturation and Value to 0..1", async () => {
     expect(await printed(printing("flow.event.beginPlay", [
       ["orange", "hue"], ["orange", "saturation"], ["orange", "value"], ["orange", "alpha"], ["grey", "hue"], ["grey", "saturation"],
@@ -95,7 +95,7 @@ describe("Color To HSV and HSV To Color", () => {
   });
 });
 
-describe("Find Nearest Actor and Get Direction To Actor", () => {
+describe("Find Nearest Actor and Get Direction to Actor", () => {
   const actors = [
     createActor("probe", "Probe", { classId: "Probe" }),
     createActor("far", "Far", { classId: "Rock", transform: at(0, 0, 500) }),

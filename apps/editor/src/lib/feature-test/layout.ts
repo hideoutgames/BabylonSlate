@@ -40,18 +40,18 @@ interface FeatureTestZone {
 /** Zones (metres) sit on a 32 m grid; each keeps an 8 m gap to its neighbours. */
 export const FEATURE_TEST_ZONES: Readonly<Record<FeatureTestZoneId, FeatureTestZone>> = {
   hub: { id: "hub", title: "Feature Test", center: [0, 0], size: [24, 24] },
-  meshes: { id: "meshes", title: "Meshes And Materials", center: [-32, 0], size: [24, 24] },
-  lights: { id: "lights", title: "Lights And Shadows", center: [32, 0], size: [24, 24] },
+  meshes: { id: "meshes", title: "Meshes and Materials", center: [-32, 0], size: [24, 24] },
+  lights: { id: "lights", title: "Lights and Shadows", center: [32, 0], size: [24, 24] },
   effects: { id: "effects", title: "Effects", center: [-64, 0], size: [24, 24] },
   renderTargets: { id: "renderTargets", title: "Render Targets", center: [64, 0], size: [24, 24] },
   audio: { id: "audio", title: "Audio", center: [-64, 32], size: [24, 24] },
   physics: { id: "physics", title: "Physics", center: [-32, 32], size: [24, 24] },
-  movement: { id: "movement", title: "Constraints And Movement", center: [0, 32], size: [24, 24] },
+  movement: { id: "movement", title: "Constraints and Movement", center: [0, 32], size: [24, 24] },
   animation: { id: "animation", title: "Animation", center: [32, 32], size: [24, 24] },
   particles: { id: "particles", title: "Particles", center: [64, 32], size: [24, 24] },
   streaming: { id: "streaming", title: "Scene Streaming", center: [-64, 64], size: [24, 24] },
   scripting: { id: "scripting", title: "Scripting", center: [-32, 64], size: [24, 24] },
-  ai: { id: "ai", title: "AI And Navigation", center: [0, 64], size: [24, 24] },
+  ai: { id: "ai", title: "AI and Navigation", center: [0, 64], size: [24, 24] },
   lod: { id: "lod", title: "Model LOD", center: [64, 64], size: [56, 24] },
   layerComponents: { id: "layerComponents", title: "Layer Components", center: [0, 96], size: [24, 24] },
 };
@@ -79,7 +79,7 @@ export interface FeatureTestProfileView {
 
 /**
  * The Feature Test Check's Profile views (`possess "<name>"`), each static so a step and its baselines see the same
- * frame: `light`, a close look down at the Lights And Shadows zone (few draws, local and sun shadows); `heavy`, high
+ * frame: `light`, a close look down at the Lights and Shadows zone (few draws, local and sun shadows); `heavy`, high
  * over the left and middle of the zone grid toward the back row (many draws, with no Mirror on screen); `mirror`, the
  * Render Targets zone with both Mirrors and the capture monitors on screen (Mirrors and every-frame captures draw only there).
  */

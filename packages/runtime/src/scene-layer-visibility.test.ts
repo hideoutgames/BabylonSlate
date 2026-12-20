@@ -73,7 +73,7 @@ describe("Scene Layer Visibility in Play", () => {
     } finally { self.runtime.stop(); }
   });
 
-  it("keeps focus navigation off Not Hit-Testable buttons and what a Self And All Children one holds", () => {
+  it("keeps focus navigation off Not Hit-Testable buttons and what a Self and All Children one holds", () => {
     const focusable = (parent?: string) => {
       const { runtime } = layer({ parent });
       try {

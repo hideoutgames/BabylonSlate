@@ -59,7 +59,7 @@ export function cameraShakeDetailRows(
     rows.push(
       curve("locationCurveGuid", "Location Curve", "Offset along the view's right, up and forward axes over the shake's seconds."),
       curve("rotationCurveGuid", "Rotation Curve", "Pitch, yaw and roll in degrees (X, Y, Z) over the shake's seconds."),
-      curve("fovCurveGuid", "Field Of View Curve", "Field Of View change in degrees over the shake's seconds."),
+      curve("fovCurveGuid", "Field of View Curve", "Field of View change in degrees over the shake's seconds."),
     );
   } else {
     const { locationAmplitude: la, locationFrequency: lf, rotationAmplitude: ra, rotationFrequency: rf } = shake;
@@ -81,8 +81,8 @@ export function cameraShakeDetailRows(
         id: "rotationFrequency", kind: "vector3", label: "Rotation Frequency", unit: "Hz", axes: ROTATION_AXES, value: [rf.pitch, rf.yaw, rf.roll],
         onChange: ([pitch, yaw, roll]) => commit({ ...shake, rotationFrequency: { pitch: pitch!, yaw: yaw!, roll: roll! } }, "rotationFrequency"),
       },
-      number("fovAmplitude", "Field Of View Amplitude", "°", "An orthographic view zooms instead."),
-      number("fovFrequency", "Field Of View Frequency", "Hz"),
+      number("fovAmplitude", "Field of View Amplitude", "°", "An orthographic view zooms instead."),
+      number("fovFrequency", "Field of View Frequency", "Hz"),
     );
   }
   rows.push(curve("intensityCurveGuid", "Intensity Curve", "Multiplies the strength over the shake's seconds. None is full strength."));

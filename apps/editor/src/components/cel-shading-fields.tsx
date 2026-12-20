@@ -160,7 +160,7 @@ export function CelShadingFields({ project, overrides, onChange, hideTitle = fal
                     type="button"
                     variant="ghost"
                     size="sm"
-                    aria-label={`${overridden ? "Reset" : "Override"} ${label}${overridden ? " To Project Settings" : ""}`}
+                    aria-label={`${overridden ? "Reset" : "Override"} ${label}${overridden ? " to Project Settings" : ""}`}
                     onClick={() => {
                       if (!overridden) {
                         patch(key, effective[key]);
@@ -171,7 +171,7 @@ export function CelShadingFields({ project, overrides, onChange, hideTitle = fal
                       onChange(next);
                     }}
                   >
-                    {overridden ? "Reset To Project" : "Override"}
+                    {overridden ? "Reset to Project" : "Override"}
                   </Button>
                 ) : null}
               </div>

@@ -2,7 +2,7 @@
 node: rotator.interpTo
 ---
 
-# Interp To Rotator
+# Interp to Rotator
 
 Turns a rotator smoothly toward a target, slowing as it arrives.
 

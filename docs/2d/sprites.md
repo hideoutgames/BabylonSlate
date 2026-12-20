@@ -13,7 +13,7 @@ The **Preview** shows the image with a crosshair at the pivot and its collision 
 | Setting | Description |
 | --- | --- |
 | Texture | The image to show. |
-| Pixels Per Unit | Scales the sprite in the world: a higher value makes it smaller. New Sprites take the project's value (default 1). |
+| Pixels per Unit | Scales the sprite in the world: a higher value makes it smaller. New Sprites take the project's value (default 1). |
 | Pivot | The point of the image that sits at the actor's position, as fractions of the image: 0.5, 0.5 is the centre and 0, 0 the top-left corner. |
 | Collision | The collision shapes. The default is one box over the whole image. |
 
@@ -23,11 +23,11 @@ The **Preview** shows the image with a crosshair at the pivot and its collision 
 - Or pick your Sprite under **Content > Project**; it is placed with the asset already set.
 - Or select any actor and choose **Add Component > Rendering > Sprite**.
 
-The [Sprite](../components/sprite.md) component has **Asset**, **Sorting Layer** and **Order In Layer**. It works in scenes and in Scene Layers. See [2D](index.md) for draw order.
+The [Sprite](../components/sprite.md) component has **Asset**, **Sorting Layer** and **Order in Layer**. It works in scenes and in Scene Layers. See [2D](index.md) for draw order.
 
 ## Show a Texture from a script
 
-To show an image without making a Sprite asset, convert its Texture with [Convert To Sprite](../scripting/class/convert-to-sprite.md) and pass the result to Set Sprite on the Sprite component. Dropping a Texture wire on Set Sprite's input adds the node for you. The sprite shows the whole image as a new Sprite of that Texture would: pivot at the centre, one collision box over the image and the project's **Pixels Per Unit**. Make a Sprite asset when you want your own pivot or collision.
+To show an image without making a Sprite asset, convert its Texture with [Convert to Sprite](../scripting/class/convert-to-sprite.md) and pass the result to Set Sprite on the Sprite component. Dropping a Texture wire on Set Sprite's input adds the node for you. The sprite shows the whole image as a new Sprite of that Texture would: pivot at the centre, one collision box over the image and the project's **Pixels per Unit**. Make a Sprite asset when you want your own pivot or collision.
 
 ## Make a Sprite Animation
 
@@ -47,14 +47,14 @@ The **Preview** has **Play** / **Pause**, **Loop**, a scrubber with the current 
 2. Select a state and set its **Sprite Animation**.
 3. Add an **Animation Graph** component to the actor that has the Sprite component, and set its **Animation Graph**.
 
-Switch states from scripts with [Jump To State](../scripting/class/jump-to-state.md) or by setting graph variables with [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md).
+Switch states from scripts with [Jump to State](../scripting/class/jump-to-state.md) or by setting graph variables with [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md).
 
 ## Collision
 
 A Sprite's collision is a list of shapes over its image; a new Sprite has one box over the whole image. See [Collision shapes](index.md#collision-shapes).
 
 - To collide, give the actor a [Rigid Body](../components/rigid-body.md) and a [Collider](../components/collider.md) with the **Sprite Collision** shape. It takes every shape that blocks physics, placed by the Sprite's pivot. While a Sprite Animation plays, it follows each frame's shapes.
-- Light Only shapes cast 2D light shadows by themselves, with no Collider. Physics And Light shapes cast only while the Sprite Collision Collider makes them collide, so a decorative Sprite with its default box casts nothing.
+- Light Only shapes cast 2D light shadows by themselves, with no Collider. Physics and Light shapes cast only while the Sprite Collision Collider makes them collide, so a decorative Sprite with its default box casts nothing.
 
 ## Things to know
 

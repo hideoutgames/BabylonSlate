@@ -114,7 +114,7 @@ export class ScriptAssetLoads {
     if (current && Object.is(current.value, value)) return true;
     if (current) { writes!.delete(name); this.pendingCount--; }
     const written = typeof value === "string" ? value.trim() : "";
-    // A texture-backed Sprite (Convert To Sprite) names no Sprite asset: it waits for its Texture.
+    // A texture-backed Sprite (Convert to Sprite) names no Sprite asset: it waits for its Texture.
     const texture = property.type === "Sprite" ? textureGuidOfSpriteId(written) : null;
     const guid = texture ?? written;
     if (!this.needsLoad(guid)) return false;
@@ -221,7 +221,7 @@ export class ScriptAssetLoads {
     const owner = request.caller instanceof Scene ? "this Scene" : request.caller instanceof SceneLayer ? "this Scene Layer"
       : request.caller instanceof Actor || request.caller ? "this Class" : "its owner";
     this.report("warning", ASSET_LOAD_ON_DEMAND_DIAGNOSTIC_CODE, request, location,
-      `${this.assetLabel(request)} is Soft (Load On Demand) and was not loaded with ${owner}; ${request.onLoad}. ` +
+      `${this.assetLabel(request)} is Soft (Load on Demand) and was not loaded with ${owner}; ${request.onLoad}. ` +
       "Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.");
   }
 

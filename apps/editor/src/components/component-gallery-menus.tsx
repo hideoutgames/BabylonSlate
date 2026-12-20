@@ -54,7 +54,7 @@ const GALLERY_NESTED_ITEMS: NestedMenuItem[] = [
     type: "submenu",
     label: "Source Control",
     items: [
-      { type: "label", id: "holder", label: "Locked By Bob", icon: <LockBadge state="theirs" ownerName="Bob" size="sm" /> },
+      { type: "label", id: "holder", label: "Locked by Bob", icon: <LockBadge state="theirs" ownerName="Bob" size="sm" /> },
       { type: "separator", id: "holder-separator" },
       { id: "force-unlock", label: "Force Unlock…", variant: "destructive", onSelect: () => {} },
     ],

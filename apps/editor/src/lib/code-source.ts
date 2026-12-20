@@ -5,7 +5,7 @@
  * keyword, so it is read from the authored source's tokens, `findCodeMemberModifiers`). Pure: the caller passes Sucrase's transform and acorn's parser
  * (`code-tools.ts` loads both lazily), so nothing here type checks or transpiles beyond the strip.
  */
-import { findCodeMemberModifiers, humanizePropertyLabel, type CodeMemberName } from "@haptic/core";
+import { findCodeMemberModifiers, formatMemberName, type CodeMemberName } from "@haptic/core";
 
 type AcornParse = (input: string, options: Record<string, unknown>) => unknown;
 type SucraseTransform = (code: string, options: Record<string, unknown>) => { code: string };
@@ -628,7 +628,7 @@ export function analyzeCodeSource(
       continue;
     }
     if (isDispatcher) {
-      const dispatcherName = humanizePropertyLabel(key.name);
+      const dispatcherName = formatMemberName(key.name);
       const clash = variables.get(dispatcherName);
       if (clash !== undefined) {
         report("code.variable_name", `${key.name} and ${clash} are both shown as ${dispatcherName}; rename one of them.`, member.key as Node);
@@ -648,7 +648,7 @@ export function analyzeCodeSource(
       let pinClash = false;
       for (const entry of values.values) {
         if (!entry.label) continue;
-        const shown = humanizePropertyLabel(entry.label);
+        const shown = formatMemberName(entry.label);
         const other = pinNames.get(shown);
         if (other !== undefined) {
           report("code.dispatcher_pin", `${key.name}'s values ${other} and ${entry.label} are both shown as ${shown}; rename one of them.`, member.key as Node);
@@ -663,7 +663,7 @@ export function analyzeCodeSource(
     }
     // A field: a variable only when it is a public instance field with an initialiser.
     if (member.static === true || key.private || !member.value) continue;
-    const variable = humanizePropertyLabel(key.name);
+    const variable = formatMemberName(key.name);
     const clash = variables.get(variable);
     if (clash !== undefined) {
       report("code.variable_name", `${key.name} and ${clash} are both shown as ${variable}; rename one of them.`, member.key as Node);
@@ -698,7 +698,7 @@ export function analyzeCodeSource(
   }
   const methodNames = new Map<string, string>();
   for (const method of methods) {
-    const label = humanizePropertyLabel(method.name);
+    const label = formatMemberName(method.name);
     const clash = methodNames.get(label);
     if (clash !== undefined) {
       diagnostics.push({ code: "code.function_name", message: `${method.name} and ${clash} are both shown as ${label}; rename one of them.`, line: method.line, column: method.column });

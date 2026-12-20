@@ -52,7 +52,7 @@ function subscribePointers(listener: () => void): () => void {
 const anyPointerPressed = () => pressedPointers.size > 0;
 
 /**
- * **Lock {Name}?**: Lock On Edit is Ask and a file was edited for the first
+ * **Lock {Name}?**: Lock on Edit is Ask and a file was edited for the first
  * time. One prompt lists every file waiting (an operation that edits several
  * asks once), and its answer applies to the files it lists; Escape and
  * Don't Lock leave them unlocked. It opens only once

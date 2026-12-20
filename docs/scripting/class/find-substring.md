@@ -10,7 +10,7 @@ Returns where a piece of text first appears in a string.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Search In | String |  |
+| Search in | String |  |
 | Substring | String |  |
 | Search From End | Boolean | Off by default. |
 

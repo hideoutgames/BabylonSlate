@@ -43,7 +43,7 @@ export const BY_REFERENCE_ARGS_KEY = "__refs";
 
 /**
  * Expression for the reference a caller passed for a Pass-By-Reference function input, or null when the
- * function was entered without one (an event, a console command, Call In Editor).
+ * function was entered without one (an event, a console command, Call in Editor).
  */
 export function byReferenceArgument(name: string): string {
   return `(ctx.args.${BY_REFERENCE_ARGS_KEY}?.[${JSON.stringify(name)}] ?? null)`;

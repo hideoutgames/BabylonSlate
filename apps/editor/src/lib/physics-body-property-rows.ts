@@ -433,7 +433,7 @@ export function colliderPropertyRows(
     {
       kind: "boolean",
       id: rowId(actorId, component.id, "renderInGame"),
-      label: "Render In Game",
+      label: "Render in Game",
       value: component.properties.renderInGame === true,
       defaultValue: false,
       onChange: (next) => update("renderInGame", next),

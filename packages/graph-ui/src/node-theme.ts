@@ -24,7 +24,7 @@ export type NodeVisualRole =
   | "bt-task"
   /** Animation Graph pose nodes: players, blends, outputs. */
   | "anim-pose"
-  /** Animation Graph skeletal controls acting on a pose (IK, Look At, Spring Bones). */
+  /** Animation Graph skeletal controls acting on a pose (IK, Look at, Spring Bones). */
   | "anim-control";
 
 const ROLE_CLASS: Record<NodeVisualRole, string> = {

@@ -116,7 +116,7 @@ describe("Class graph Reroute knots", () => {
     }
   });
 
-  it("types Get Assets By Class from a Class wired through a knot, and ignores a knot nothing feeds", () => {
+  it("types Get Assets by Class from a Class wired through a knot, and ignores a knot nothing feeds", () => {
     const classes = (graph: SerializedGraph) =>
       (hydrateSerializedGraphForEditor(graph, registry).nodes.find((entry) => entry.id === "assets")!.data.__pins as Array<{ id: string; type: unknown }>)
         .find((pin) => pin.id === "classes")?.type;
@@ -141,7 +141,7 @@ describe("Class graph Reroute knots", () => {
       edges: [wire("a", "kind.value", "k.in"), wire("b", "k.out", "cast.class")],
     }, registry, { parentOf: (id) => (id === "Hero" ? "Actor" : null) });
     const cast = hydrated.nodes.find((entry) => entry.id === "cast")!.data;
-    expect(cast.title).toBe("Cast To Class");
+    expect(cast.title).toBe("Cast to Class");
     expect((cast.__pins as Array<{ id: string; type: unknown }>).find((pin) => pin.id === "result")?.type)
       .toEqual({ kind: "objectRef", classId: "Hero" });
   });

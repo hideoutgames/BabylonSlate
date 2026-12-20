@@ -92,7 +92,7 @@ describe("saved asset thumbnail revisions", () => {
     expect(await restored.cacheKey("material")).not.toBe(await missing.cacheKey("material"));
   });
 
-  it("draws a Tilemap again after its Tileset or that Tileset's Texture changes, but not for Pixels Per Unit", async () => {
+  it("draws a Tilemap again after its Tileset or that Tileset's Texture changes, but not for Pixels per Unit", async () => {
     const map = asset("map", "Tilemap", { dependencies: ["tileset"], chunks: documentChunk("map") });
     const tileset = asset("tileset", "Tileset", { dependencies: ["texture"], chunks: documentChunk("tileset-before") });
     const texture = asset("texture", "Texture", { chunks: documentChunk("texture-before") });

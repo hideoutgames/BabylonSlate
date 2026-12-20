@@ -347,7 +347,7 @@ describe("Source Control diff windows", () => {
     expect((await screen.findByTestId("diff-row-size")).textContent).toBe("Size1024 × 10242048 × 2048");
     expect(screen.getByTestId("diff-row-source").dataset.changed).toBe("true");
     expect(screen.getByTestId("diff-texture-base-none").textContent).toBe("No Preview");
-    expect(screen.getByTestId("diff-texture-materials").textContent).toBe("Used By 0 Materials");
+    expect(screen.getByTestId("diff-texture-materials").textContent).toBe("Used by 0 Materials");
   });
 
   // Each family's graph on its own canvas, loaded with its editor's chunk: its own node components, tagged by what changed.
@@ -611,7 +611,7 @@ describe("Source Control diff windows", () => {
     expect(screen.queryByTestId("tree-row-asset")).toBeNull();
     expect(screen.queryByTestId("diff-group-asset")).toBeNull();
     expect(screen.getByTestId("diff-item-name").textContent).toBe("Project Settings");
-    expect(screen.getByTestId("diff-row-compileOnSave").textContent).toBe("Compile On SaveOnOff");
+    expect(screen.getByTestId("diff-row-compileOnSave").textContent).toBe("Compile on SaveOnOff");
     expect(screen.getByTestId("diff-row-audio.reverbWetScale").textContent).toBe("Reverb Wet Scale11.5");
     expect(screen.getByTestId("diff-row-compileOnSave").dataset.changed).toBe("true");
 
@@ -642,7 +642,7 @@ describe("Source Control diff windows", () => {
     await waitFor(() => expect(screen.queryByTestId("source-control-revert-confirm")).toBeNull());
 
     act(() => diffService!.setRefs({ base: { kind: "working" }, compare: { kind: "head" } }));
-    await waitFor(() => expect(screen.getByTestId("diff-row-compileOnSave").textContent).toBe("Compile On SaveOffOn"));
+    await waitFor(() => expect(screen.getByTestId("diff-row-compileOnSave").textContent).toBe("Compile on SaveOffOn"));
     expect((screen.getByTestId("diff-revert") as HTMLButtonElement).disabled).toBe(true);
   });
 

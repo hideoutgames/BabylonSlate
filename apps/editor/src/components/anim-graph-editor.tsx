@@ -215,7 +215,7 @@ function transitionLabel(machine: AnimStateMachine, transition: AnimTransition):
   const to =
     machine.states.find((state) => state.id === transition.toStateId)?.name ??
     transition.toStateId;
-  return `${from} To ${to}`;
+  return `${from} to ${to}`;
 }
 
 /** The open Animation Graph: its document (clips resolved), catalog, guid and the graph on show. */
@@ -567,7 +567,7 @@ function isAnimStateGraphDiagnosticsId(documentId: string, graphId: string): boo
 
 /**
  * The State Machine (Graph): states, aliases and transitions. Double-tap a state, or **Open State Graph** in the
- * Inspector, to open its graph in its own tab beside this one; a transition's rule still opens here, with **Back To
+ * Inspector, to open its graph in its own tab beside this one; a transition's rule still opens here, with **Back to
  * State Machine**.
  */
 export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
@@ -830,7 +830,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
               }}
             >
               <ArrowLeftIcon data-icon="inline-start" aria-hidden />
-              Back To State Machine
+              Back to State Machine
             </Button>
             <span
               className="min-w-0 truncate px-1 text-sm font-medium"

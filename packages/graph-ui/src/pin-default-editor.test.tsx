@@ -145,7 +145,7 @@ describe("inline default editing sessions", () => {
     const initial = request("color", { x: 1, y: 0, z: 0, w: 0.25 });
     render(<PinDefaultEditor {...initial} />);
     fireEvent.click(screen.getByRole("button", { name: "Edit Value" }));
-    expect(screen.getByRole("slider", { name: "Saturation And Brightness" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Saturation and Brightness" })).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Hex" }), { target: { value: "#123456" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Alpha Value" }), { target: { value: "0.5" } });
     expect(initial.onChange).not.toHaveBeenCalled();
@@ -159,7 +159,7 @@ describe("inline default editing sessions", () => {
     initial.preview = { kind: "color", rgb: "rgb(255, 0, 0)" };
     render(<PinDefaultEditor {...initial} />);
     fireEvent.click(screen.getByRole("button", { name: "Edit Value" }));
-    expect(screen.getByRole("slider", { name: "Saturation And Brightness" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Saturation and Brightness" })).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Alpha Value" })).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Hex" }), { target: { value: "#000000" } });
     fireEvent.click(screen.getByRole("button", { name: "Done" }));

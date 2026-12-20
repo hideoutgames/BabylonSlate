@@ -26,7 +26,7 @@ export type SerializedPin = {
   /** A Pass-By-Reference function input on its Input node: drawn as a reference diamond. */
   byReference?: boolean;
   /**
-   * The value comes from a Soft (Load On Demand) asset or Class declaration (a variable or field): a circle pin
+   * The value comes from a Soft (Load on Demand) asset or Class declaration (a variable or field): a circle pin
    * draws a dashed outline and its tooltip says so. Never part of the pin's type, so connections ignore it.
    */
   soft?: boolean;

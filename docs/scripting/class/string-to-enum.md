@@ -2,7 +2,7 @@
 node: enum.fromString
 ---
 
-# String To Enum
+# String to Enum
 
 Returns the enum member with a name, and whether one has it.
 
@@ -29,4 +29,4 @@ Returns the enum member with a name, and whether one has it.
 
 - Names match exactly, including case, as the Enum asset spells them: `Red` finds **Red**, `red` does not. [**To String (Enum)**](to-string-enum.md) returns the same spelling.
 - When no member has the name, **Out** is the enum's first member and **Found** is false. An enum with no members returns an empty value.
-- **Add Node** lists the node for each enum in the project, named after it, such as **String To Team**.
+- **Add Node** lists the node for each enum in the project, named after it, such as **String to Team**.

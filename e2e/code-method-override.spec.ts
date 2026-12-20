@@ -119,7 +119,7 @@ test.describe("Overriding a Code method in a graph Class", () => {
     await clickBlankCanvas(graph);
     await expect(graph.locator(".react-flow__node.selected")).toHaveCount(0);
     await workspace.getByTestId("graph-format").click();
-    await workspace.getByRole("button", { name: "Size Graph To Fit" }).click();
+    await workspace.getByRole("button", { name: "Size Graph to Fit" }).click();
     await shot(page, "override-graph", testInfo);
     await saveAllIfEnabled(page);
 

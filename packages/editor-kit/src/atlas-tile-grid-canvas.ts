@@ -87,7 +87,7 @@ export interface AtlasGridColors {
   light: string;
 }
 
-/** The colour a collision shape is drawn with: Physics And Light primary, Physics Only and Light Only their own. */
+/** The colour a collision shape is drawn with: Physics and Light primary, Physics Only and Light Only their own. */
 export function collisionBlocksColor(colors: Pick<AtlasGridColors, "primary" | "physics" | "light">, blocks: Collision2DBlocks): string {
   return blocks === "physics" ? colors.physics : blocks === "light" ? colors.light : colors.primary;
 }

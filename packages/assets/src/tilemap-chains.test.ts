@@ -255,7 +255,7 @@ describe("tile shapes per Blocks", () => {
   };
 
   it("merges full cells with physics neighbours for physics and with light neighbours for light", () => {
-    // Physics And Light, Physics Only, Light Only side by side.
+    // Physics and Light, Physics Only, Light Only side by side.
     const options = row([1, 4, 5]);
     const physics = tilemapLayerChains(options);
     expect(physics).toHaveLength(1);
@@ -267,7 +267,7 @@ describe("tile shapes per Blocks", () => {
     expect(light.every((outline) => outline.closed)).toBe(true);
   });
 
-  it("merges a Light Only cell with a Physics And Light neighbour for light only", () => {
+  it("merges a Light Only cell with a Physics and Light neighbour for light only", () => {
     const options = row([1, 5]);
     expect(tilemapLayerLightOutlines(options).map((outline) => outlineBounds(outline.points))).toEqual([[0, 2, 0, 1]]);
     expect(tilemapLayerChains(options).map((chain) => outlineBounds(chain.points.flatMap((p) => [p.x, p.y])))).toEqual([[0, 1, 0, 1]]);

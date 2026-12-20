@@ -2,7 +2,7 @@
 node: wildcard.to_quat
 ---
 
-# Wildcard To Quaternion
+# Wildcard to Quaternion
 
 Converts an Any value to a Quaternion and reports whether it worked.
 

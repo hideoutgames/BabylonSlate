@@ -97,7 +97,7 @@ A class inherits its parent's variables, functions, events, interfaces and compo
 - To change a class's parent, choose **Parent Class** in the **Inspector** while nothing is selected, or with **Prefab Root** selected in **Components**. A new parent keeps the class's kind, so only parents of that kind are offered: an actor class takes an actor parent, a Game Instance class a Game Instance parent, a Game Subsystem or Scene Subsystem class a parent of the same subsystem kind, and so on. To make a different kind of class, create a new one.
 - Classes can inherit up to 16 levels deep.
 
-Use [Cast To](class/cast-to.md) to treat an object as one of its subclasses.
+Use [Cast to](class/cast-to.md) to treat an object as one of its subclasses.
 
 ## Console commands
 

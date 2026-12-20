@@ -556,7 +556,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
             <>
               <Button variant="outline" onClick={() => { clearUnfinishedCheck(); setPhase({ kind: "idle" }); }}>Run Again</Button>
               <Button variant="secondary" data-testid="feature-test-check-copy" onClick={() => void copy(phase.text)}>
-                {copied === "copied" ? "Copied" : copied === "failed" ? "Copy Failed: Select The Text" : "Copy Report"}
+                {copied === "copied" ? "Copied" : copied === "failed" ? "Copy Failed: Select the Text" : "Copy Report"}
               </Button>
             </>
           ) : (

@@ -189,7 +189,7 @@ export function NineSlicePreview({
   const showOverlay = Boolean(url && contain && splits);
   const emptyTitle =
     emptyReason === "no-material-texture"
-      ? "No Texture On Material"
+      ? "No Texture on Material"
       : source === "material"
         ? "No Material"
         : "No Texture";

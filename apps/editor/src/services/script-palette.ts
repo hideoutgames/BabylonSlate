@@ -227,12 +227,12 @@ function enumPaletteNodes(
     rows.push({
       id: `enum.switch:${entry.guid}`,
       nodeType: "enum.switch",
-      title: `Switch On ${entry.name}`,
+      title: `Switch on ${entry.name}`,
       category: switchDef.category,
       pins: switchDef.pins(defaultData),
       pure: switchDef.pure,
       latent: switchDef.latent,
-      defaultData: { ...defaultData, title: `Switch On ${entry.name}` },
+      defaultData: { ...defaultData, title: `Switch on ${entry.name}` },
     });
     const selectData: Record<string, unknown> = {
       enumGuid: entry.guid,
@@ -269,7 +269,7 @@ function enumPaletteNodes(
   return rows;
 }
 
-/** Enum-typed nodes whose only setting is the Enum: To Int, Int To, String To, Get Count and For Each. */
+/** Enum-typed nodes whose only setting is the Enum: To Int, Int to, String to, Get Count and For Each. */
 const ENUM_CONVERSION_NODE_IDS = ["enum.toInt", "enum.fromInt", "enum.fromString", "enum.count", "enum.forEach"] as const;
 
 export type ScriptPaletteBuildOptions = {
@@ -706,7 +706,7 @@ function scriptPaletteInjectorNodes(
  * on one, must have wired. Under Context Sensitive, a dragged pin lists such a
  * row only when it connects to that Target (a Target reading Self while
  * unwired lists it from any pin), and the dragged object's members rank first.
- * A required subject wins over one reading Self (Attach To Bone's `target`
+ * A required subject wins over one reading Self (Attach to Bone's `target`
  * over its `actor`). A Target reading Self in a graph whose class is not of
  * the Target's class (an Actor node in an Object, Game Instance or Function
  * Library graph) must be wired there, so the row lists it as such.

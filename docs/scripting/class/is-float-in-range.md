@@ -2,7 +2,7 @@
 node: range.isFloatInRange
 ---
 
-# Is Float In Range
+# Is Float in Range
 
 Returns true when **Value** lies between **Min** and **Max**.
 

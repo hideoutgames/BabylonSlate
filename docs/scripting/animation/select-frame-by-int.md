@@ -2,7 +2,7 @@
 node: anim.frame.selectByInt
 ---
 
-# Select Frame By Int
+# Select Frame by Int
 
 Shows the frame Active Index picks.
 

@@ -15,7 +15,7 @@ export const GRAPH_COMPACT_BELOW_LABEL_PX = 5.6;
 export const GRAPH_FULL_FROM_LABEL_PX = 6.4;
 
 /**
- * A graph with fewer nodes than this always draws full detail: compact drawing saves nothing there, and Size Graph To
+ * A graph with fewer nodes than this always draws full detail: compact drawing saves nothing there, and Size Graph to
  * Fit in a short pane can zoom one tall node below the threshold, where its pins would lose their names and fields.
  */
 export const GRAPH_COMPACT_MIN_NODES = 40;

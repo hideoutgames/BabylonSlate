@@ -27,7 +27,7 @@ const edge = (source: string, sourceHandle: string, target: string, targetHandle
 /**
  * The minimal project plus HUD_Main, a Scene Layer holding an Actor of the Widget Class, whose Begin Play calls
  * "Trigger Appear", a Function it does not declare. Main (the Scene's world Class) creates HUD_Main at Begin Play from
- * a Soft (Load On Demand) variable; nothing else names the layer, so Play loads it on demand. (Picked on Create Scene
+ * a Soft (Load on Demand) variable; nothing else names the layer, so Play loads it on demand. (Picked on Create Scene
  * Layer's pin it would be Hard, load with Main, and its compile error would block Play before it starts.)
  */
 async function staleLayerProject() {
@@ -88,7 +88,7 @@ test.describe("Scene Layer load errors", () => {
     // Mounted before Play, so the session's log lines are readable afterwards.
     await page.getByRole("tab", { name: "Output Log", exact: true }).click();
     await clickPlayAndWaitForOverlay(page);
-    // Pause On Errors pauses the session on the failed creation; Escape stops Play like Stop.
+    // Pause on Errors pauses the session on the failed creation; Escape stops Play like Stop.
     await expect(page.getByTestId("play-overlay-pause")).toHaveAttribute("aria-label", "Resume", { timeout: 60_000 });
     await page.keyboard.press("Escape");
     const report = page.getByTestId("preview-session-report");

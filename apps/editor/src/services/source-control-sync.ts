@@ -370,7 +370,7 @@ export class SourceControlSyncService {
       // Not opened: Refresh, foreground or the next configure tries again. No branch is
       // checked out here (a detached HEAD opens nothing), so none is shown, not the default.
       this.identity = "";
-      this.set({ ...IDLE, active: true, problem: problemFrom("Could Not Open The Repository", error) });
+      this.set({ ...IDLE, active: true, problem: problemFrom("Could Not Open the Repository", error) });
       return;
     }
     if (revision !== this.revision) return;
@@ -571,7 +571,7 @@ export class SourceControlSyncService {
   }
 
   private async fetchFor(revision: number): Promise<void> {
-    await this.run("fetch", "Could Not Check For Changes", async ({ port, signal, update }) => {
+    await this.run("fetch", "Could Not Check for Changes", async ({ port, signal, update }) => {
       const remote = await port.fetch({ signal });
       update({ head: remote.local, remoteHead: remote.remote, ahead: remote.ahead, behind: remote.behind, incoming: remote.incoming, lastFetchAt: Date.now() });
     }, revision);
@@ -633,7 +633,7 @@ export class SourceControlSyncService {
    */
   async createBranch(name: string): Promise<void> {
     const revision = this.revision;
-    const ran = await this.run(null, "Could Not Create The Branch", async ({ port }) => {
+    const ran = await this.run(null, "Could Not Create the Branch", async ({ port }) => {
       await port.createBranch(name);
     }, revision, { rethrow: true });
     if (!ran) throw new Error("The project closed before the branch was created.");
@@ -821,7 +821,7 @@ export class SourceControlSyncService {
   async addLfsRule(): Promise<void> {
     const revision = this.revision;
     let committed = false;
-    await this.run("commit", "Could Not Add The Git LFS Rule", async ({ port, input, storage }) => {
+    await this.run("commit", "Could Not Add the Git LFS Rule", async ({ port, input, storage }) => {
       const exists = await storage.exists(".gitattributes");
       const text = exists ? await storage.readText(".gitattributes") : "";
       await storage.writeText(".gitattributes", withLfsRule(text));

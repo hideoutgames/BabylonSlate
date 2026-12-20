@@ -134,7 +134,7 @@ export function TraceLogView({
       <ScrollArea className="min-h-0 flex-1 rounded-md border bg-background">
         {lines.length === 0 ? (
           <TraceEmptyState
-            title="No Log Output In This Window"
+            title="No Log Output in This Window"
             description={
               state.query || state.severity !== "all"
                 ? "Try clearing the search or severity filter."

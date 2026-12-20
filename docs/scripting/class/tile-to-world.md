@@ -2,7 +2,7 @@
 node: tilemap.tileToWorld
 ---
 
-# Tile To World
+# Tile to World
 
 Returns the world location of a Tilemap cell's centre.
 
@@ -24,5 +24,5 @@ Returns the world location of a Tilemap cell's centre.
 ## Notes
 
 - Follows the actor's and the component's location, rotation and scale, the map's tile size and an unbounded map's **Pivot**.
-- [World To Tile](world-to-tile.md) does the opposite.
+- [World to Tile](world-to-tile.md) does the opposite.
 - A **Target** actor without a Tilemap component gives 0, 0, 0 and false: Play warns once for each node and actor, naming the actor, in the **Output Log** and the **Preview Session Report**. An empty **Target** logs an error.

@@ -5,7 +5,7 @@ import { createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { BlackboardInspector, BlackboardKeys } from "./blackboard-editor";
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  // A Behaviour Tree on the AI Blackboard whose Move To task reads `alert`.
+  // A Behaviour Tree on the AI Blackboard whose Move to task reads `alert`.
   openDocuments: [{
     id: "behaviour-tree:assets/Patrol.hasset",
     ref: { kind: "behaviour-tree", path: "assets/Patrol.hasset", label: "Patrol" },

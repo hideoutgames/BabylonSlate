@@ -123,7 +123,7 @@ export function ProjectGameSettings({
           <Field className="settings-field">
             <LabelHint hint={PIXELS_PER_UNIT_HINT}>
               <FieldLabel htmlFor="pixels-per-unit">
-                Pixels Per Unit
+                Pixels per Unit
               </FieldLabel>
             </LabelHint>
           <NumberField

@@ -149,7 +149,7 @@ export interface SerializedActor {
   folderId: string | null;
   /** Scene Layer slot data, read when the actor's parent is a slot parent (`overlaySlotParent`); omitted when it stores none. */
   layoutSlot?: OverlayLayoutSlot;
-  /** Scene Layer container settings for this actor's slotted children (Padding, Size To Content); omitted at defaults. */
+  /** Scene Layer container settings for this actor's slotted children (Padding, Size to Content); omitted at defaults. */
   layoutContainer?: OverlayLayoutContainer;
   /** Scene Layer Min and Max Width and Height; omitted without limits. */
   layoutSize?: OverlayLayoutSize;
@@ -185,7 +185,7 @@ export function depthFromZOrder(order: number): number {
  * The Z-Order range (either way) every 2D view keeps apart and every 2D ray reaches. Every orthographic 2D view fits its
  * near and far planes to its Scene's content, so no Z-Order is ever clipped; within ±this limit two visuals one Z-Order
  * apart always draw in order (the fitted depth range keeps whole orders in separate 24-bit depth steps and float32
- * view depths), and Play's 2D rays (Project Cursor To Scene, taps) span world Z −limit … limit. Past it nothing is
+ * view depths), and Play's 2D rays (Project Cursor to Scene, taps) span world Z −limit … limit. Past it nothing is
  * clipped either, but neighbouring Z-Orders may share a depth and draw in either order, and rays do not reach them.
  */
 export const TWO_D_Z_ORDER_LIMIT = 1_000_000;
@@ -753,7 +753,7 @@ export function sceneLayerCameraFrame(
   scene: Pick<SerializedScene, "actors" | "settings" | "overlayEditor">,
   layer?: {
     context?: SceneLayerCanvasContext;
-    /** The project's Pixels Per Unit, which a world Scene's pixel-matched frame converts with. */
+    /** The project's Pixels per Unit, which a world Scene's pixel-matched frame converts with. */
     pixelsPerUnit?: number;
     contentBounds?: SceneLayerContentBounds | null;
     pixelMatched?: boolean;

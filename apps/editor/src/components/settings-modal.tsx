@@ -441,7 +441,7 @@ export function SettingsModal({
           <SettingsSection id="scripting" title="Scripting">
               <Field orientation="horizontal" className="settings-field">
               <FieldLabel htmlFor="settings-compile-on-save">
-                  Compile On Save
+                  Compile on Save
               </FieldLabel>
               <Switch
                 id="settings-compile-on-save"
@@ -589,7 +589,7 @@ export function SettingsModal({
             </Field>
             <Field className="settings-field">
               <LabelHint hint={MAX_PHYSICS_STEPS_HINT}>
-                <FieldLabel htmlFor="settings-max-physics-steps">Max Physics Steps Per Frame</FieldLabel>
+                <FieldLabel htmlFor="settings-max-physics-steps">Max Physics Steps per Frame</FieldLabel>
               </LabelHint>
               <NumberField
                 id="settings-max-physics-steps"

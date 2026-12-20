@@ -900,7 +900,7 @@ describe("GraphEditor", () => {
     }
   });
 
-  it("frames unmounted off-screen nodes with Size Graph To Fit", { timeout: 15_000 }, async () => {
+  it("frames unmounted off-screen nodes with Size Graph to Fit", { timeout: 15_000 }, async () => {
     const restore = installImmediateGraphHostSize();
     const nodes = [
       { id: "near", position: { x: 0, y: 0 } },
@@ -918,7 +918,7 @@ describe("GraphEditor", () => {
         />,
       );
       expect(container.querySelector('[data-id="far"]')).toBeNull();
-      fireEvent.click(getByRole("button", { name: "Size Graph To Fit" }));
+      fireEvent.click(getByRole("button", { name: "Size Graph to Fit" }));
       await waitFor(() => {
         expect(container.querySelector('[data-id="far"]')).not.toBeNull();
       });
@@ -1562,7 +1562,7 @@ describe("GraphEditor", () => {
       ]);
     });
 
-    it("ignores pin taps while Tap To Connect Pins is off", () => {
+    it("ignores pin taps while Tap to Connect Pins is off", () => {
       const onChange = vi.fn();
       const { container } = render(
         <GraphEditor initialGraph={graphWithPins()} onChange={onChange} />,
@@ -4199,7 +4199,7 @@ describe("GraphEditor", () => {
           type: "flow.dispatcher.bind",
           position: { x: 400, y: 0 },
           data: {
-            title: "Bind Event To On Hit",
+            title: "Bind Event to On Hit",
             __nodeType: "flow.dispatcher.bind",
             __category: "eventDispatchers",
             __pins: [
@@ -4353,7 +4353,7 @@ describe("GraphEditor", () => {
       [...root.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
     expect(labels(getByTestId("graph-tool-rail"))).toEqual(["Pointer", "Drag Select", "Pan", "Cut Links"]);
     expect(labels(getByTestId("graph-toolbar"))).toEqual(["Copy", "Paste", "Duplicate", "Delete", "Break Links", "Format"]);
-    expect(labels(getByTestId("graph-viewport-controls"))).toEqual(["Zoom In", "Zoom Out", "Size Graph To Fit"]);
+    expect(labels(getByTestId("graph-viewport-controls"))).toEqual(["Zoom In", "Zoom Out", "Size Graph to Fit"]);
     expect(queryByTestId("graph-zoom-level")).toBeNull();
     expect(queryByText(/\d+%/)).toBeNull();
     expect(getByTestId("graph-tool-pointer").getAttribute("aria-pressed")).toBe("true");
@@ -6246,7 +6246,7 @@ describe("GraphEditor", () => {
         contextMenuItemsForNode={() => [
           {
             id: "wrap",
-            label: "Wrap In Sequence",
+            label: "Wrap in Sequence",
             testId: "bt-menu-wrap",
             onSelect: wrap,
           },
@@ -6262,7 +6262,7 @@ describe("GraphEditor", () => {
   });
 
   it("opens Add Node from an empty-pane right-click with a node selected, leaving the selection and node menu alone", async () => {
-    const nodeItems = vi.fn(() => [{ id: "wrap", label: "Wrap In Sequence", testId: "bt-menu-wrap", onSelect: () => undefined }]);
+    const nodeItems = vi.fn(() => [{ id: "wrap", label: "Wrap in Sequence", testId: "bt-menu-wrap", onSelect: () => undefined }]);
     const graph: GraphDocument = {
       nodes: [
         {
@@ -6967,10 +6967,10 @@ it("edits a Palette Color pin with its palette's swatches and stores the referen
 it.each([
   [{ kind: "tag" }, "pin-tag-select-option:8", 8],
   [{ kind: "structRef", guid: "engine:TagContainer" }, "pin-tags-select-option:8", { Tags: [8] }],
-])("edits Select By Tag wildcard defaults after resolving %j", (type, pickerId, expected) => {
+])("edits Select by Tag wildcard defaults after resolving %j", (type, pickerId, expected) => {
   const onChange = vi.fn();
   const graph: GraphDocument = { nodes: [
-    { id: "select", type: "tags.select", position: { x: 0, y: 0 }, data: { __nodeType: "tags.select", title: "Select By Tag", __pins: [
+    { id: "select", type: "tags.select", position: { x: 0, y: 0 }, data: { __nodeType: "tags.select", title: "Select by Tag", __pins: [
       { id: "default", name: "Default", kind: "data", direction: "in", type: { kind: "resolvingWildcard" } },
       { id: "option:8", name: "State", kind: "data", direction: "in", type: { kind: "resolvingWildcard" } },
       { id: "out", name: "Value", kind: "data", direction: "out", type: { kind: "resolvingWildcard" } },
@@ -7463,7 +7463,7 @@ describe("pin conversion", () => {
     expectConverted(onChange.mock.calls.at(-1)![0] as GraphDocument);
   });
 
-  it("converts with Tap To Connect, from either end", () => {
+  it("converts with Tap to Connect, from either end", () => {
     const onChange = vi.fn();
     const { container } = renderTapToConnect(
       <GraphEditor initialGraph={conversionGraph()} onChange={onChange} pinConversion={conversion()} />,

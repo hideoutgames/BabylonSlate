@@ -471,8 +471,8 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
         {
           id: "place",
           label: placeContainer
-            ? `Place ${count > 1 ? `${count} Assets ` : ""}In ${placeContainer.name}`
-            : count > 1 ? `Place ${count} Assets` : overlay ? "Place In Scene Layer" : "Place in Scene",
+            ? `Place ${count > 1 ? `${count} Assets ` : ""}in ${placeContainer.name}`
+            : count > 1 ? `Place ${count} Assets` : overlay ? "Place in Scene Layer" : "Place in Scene",
           icon: <PlusIcon />,
           disabled: !canPlace,
           testId: "scene-assets-menu-place",
@@ -633,7 +633,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
 
   let body;
   if (!scene) {
-    body = <p className="p-3 text-sm text-muted-foreground">Open A Scene</p>;
+    body = <p className="p-3 text-sm text-muted-foreground">Open a Scene</p>;
   } else if (allEntries.length === 0) {
     body = (
       <Empty className="py-10" data-testid="scene-assets-empty">

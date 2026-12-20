@@ -12,7 +12,7 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
    - **All**, above **Featured**, lists every entry in one list: the built-in actors by category first, then your project's content, then its Models, each by name.
 3. The actor appears in the middle of the viewport. In a 3D scene it lands on the first surface straight ahead (ground, a wall or another mesh) and rests against it rather than sinking in. With nothing within **Placement Trace Distance** it is placed that far in front of the camera.
 
-Search matches names, categories, asset types and folders. In **Models** and **Project**, **Filter** (by asset type or folder) and **Sort** sit beside the search field. Tap outside **Place Actors** or press <kbd>Esc</kbd> to close it. It reopens with the search, category, filters, sort order and scroll position you left it with, until you close the project; Scenes and Scene Layers each keep their own. To place a copy of an existing actor at a spot, drag its row from the **Outliner** onto the viewport: in 3D it lands on the surface under the pointer the same way. **Duplicate** and **Paste** keep copies where the originals are. In a 2D scene or a Scene Layer, a dragged, duplicated or pasted copy keeps its **Z-Order** and a placed actor gets Z-Order 0, unless **Stack New 2D Actors** is on ([Draw order](../2d/index.md#draw-order)). Placing and resting is one Undo step. Turn this off, or change how far it looks (default 2500 units, 25 m), with **Place On Surfaces** and **Placement Trace Distance** in **Engine Settings > Viewport**.
+Search matches names, categories, asset types and folders. In **Models** and **Project**, **Filter** (by asset type or folder) and **Sort** sit beside the search field. Tap outside **Place Actors** or press <kbd>Esc</kbd> to close it. It reopens with the search, category, filters, sort order and scroll position you left it with, until you close the project; Scenes and Scene Layers each keep their own. To place a copy of an existing actor at a spot, drag its row from the **Outliner** onto the viewport: in 3D it lands on the surface under the pointer the same way. **Duplicate** and **Paste** keep copies where the originals are. In a 2D scene or a Scene Layer, a dragged, duplicated or pasted copy keeps its **Z-Order** and a placed actor gets Z-Order 0, unless **Stack New 2D Actors** is on ([Draw order](../2d/index.md#draw-order)). Placing and resting is one Undo step. Turn this off, or change how far it looks (default 2500 units, 25 m), with **Place on Surfaces** and **Placement Trace Distance** in **Engine Settings > Viewport**.
 
 ## Place from the Assets window
 
@@ -61,7 +61,7 @@ The row menu (**⋯**) also has **Select** / **Deselect**, **Frame Selection** a
 
 An actor you have renamed shows its type after the name, such as **Wall (Mesh)** or **Bob (Hero)**: the Class it was made from, else its Prefab, else its main component. Names the editor gave, such as **Box 2** or **Point Light Copy**, show alone. When two actors share a name, the actor id follows, such as **Wall (Mesh) (wall-2)**. Searching the Outliner matches the name and the type.
 
-Deleting with several actors selected, from the row menu or with <kbd>Delete</kbd>, offers **Delete This Object** (the row you opened the menu on, or the first selected actor for the key) or **Delete Selected**. Deleting a folder offers **Folder Only**, which moves its contents up a level, or **Folder And Contents**. All of these can be undone.
+Deleting with several actors selected, from the row menu or with <kbd>Delete</kbd>, offers **Delete This Object** (the row you opened the menu on, or the first selected actor for the key) or **Delete Selected**. Deleting a folder offers **Folder Only**, which moves its contents up a level, or **Folder and Contents**. All of these can be undone.
 
 ## Edit in the Inspector
 
@@ -82,7 +82,7 @@ With several actors selected, the heading reads **N Actors** and the **Inspector
 - **Name**, **Position**, **Rotation**, **Scale**, **Z-Order**, **Visible**, **Locked** and **Tags**. A field whose values differ shows **Mixed Values**. Typing a name renames every selected actor. In **Tags**, picking a tag adds it to every selected actor, or removes it from all of them, and keeps each actor's other tags.
 - One card for each kind of component that every selected actor has, such as **Mesh**. It shows the properties those components share and edits each actor's component. An actor with two components of that kind uses the first. Components that only some of the actors have are not shown.
 
-Each edit applies to every selected actor as one undo step. In a number field, `Mixed Values+4` moves each actor from its own value. Renaming a card or using its remove button changes that component on every selected actor, and **+** adds the component you pick to each of them. Reordering and **Edit In Viewport** work on one actor at a time, as do a card's extra editors such as **Text** or **Bake NavMesh**.
+Each edit applies to every selected actor as one undo step. In a number field, `Mixed Values+4` moves each actor from its own value. Renaming a card or using its remove button changes that component on every selected actor, and **+** adds the component you pick to each of them. Reordering and **Edit in Viewport** work on one actor at a time, as do a card's extra editors such as **Text** or **Bake NavMesh**.
 
 The Scale link shows as on only when every selected actor is linked, and pressing it links or unlinks them all. Linked actors keep their own proportions; the others change only the axis you edit. The Scale gizmo and the Scene Layer box work the same way: dragging scales every selected actor on that axis, and linked actors also keep their own proportions. When every selected actor is linked, the whole selection scales together.
 
@@ -99,9 +99,9 @@ Some components work only in world scenes and others only in [Scene Layers](scen
 ## Actors in scripts
 
 - [Spawn Actor](../scripting/class/spawn-actor.md) creates actors during Play, and [Destroy Actor](../scripting/class/destroy-actor.md) removes them.
-- [Get Actor Of Class](../scripting/class/get-actor-of-class.md) and [Get All Actors Of Class](../scripting/class/get-all-actors-of-class.md) find placed actors.
+- [Get Actor of Class](../scripting/class/get-actor-of-class.md) and [Get All Actors of Class](../scripting/class/get-all-actors-of-class.md) find placed actors.
 - [Set Actor Location](../scripting/class/set-actor-location.md) and [Attach Actor](../scripting/class/attach-actor.md) move and parent them; [Get Component World Location](../scripting/class/get-component-world-location.md) and its siblings read and move single components.
-- [Set Actor Hidden In Game](../scripting/class/set-actor-hidden-in-game.md) hides an actor and [Set Visibility](../scripting/class/set-visibility.md) one of its components.
+- [Set Actor Hidden in Game](../scripting/class/set-actor-hidden-in-game.md) hides an actor and [Set Visibility](../scripting/class/set-visibility.md) one of its components.
 - [Get All Actors With Tag](../scripting/class/get-all-actors-with-tag.md) finds actors by their [Tags](../scripting/tags.md#actor-tags).
 
 To give an actor its own events and variables, make it from a Class. See [Classes](../scripting/classes.md) and [Prefabs](prefabs.md).
@@ -111,8 +111,8 @@ To give an actor its own events and variables, make it from a Class. See [Classe
 Every built-in actor with a component that **Place Actors** makes, and every actor you drop from the **Assets** window, is a default actor: an engine class named after the component it holds, such as **2D Text Actor**, **Light Actor**, **Mesh Actor** or **Camera Actor**; an **Empty Actor** and a Prefab's instance stay a plain **Actor**. A reference to one, such as the actor's **Get** node in a Scene or Scene Layer script, has that class, so its component's functions, variables and events are on the actor itself:
 
 - Drag from the reference and pick **Set Text**, **Get Text** or any other member of its component under **Class Functions** and **Class Variables**. There is no need for **Get Component** first.
-- Its component's events, such as a 2D Button's **On Click** or a 2D Slider's **On Value Changed**, are Event Dispatchers on the actor: **Bind Event To On Click** or **Assign On Click** runs your event whenever the component raises it.
-- Nodes made for one component, such as **Set Light Intensity**, **Set Field Of View** or **Tween Scroll Offset**, also take the default actor that holds that component.
+- Its component's events, such as a 2D Button's **On Click** or a 2D Slider's **On Value Changed**, are Event Dispatchers on the actor: **Bind Event to On Click** or **Assign On Click** runs your event whenever the component raises it.
+- Nodes made for one component, such as **Set Light Intensity**, **Set Field of View** or **Tween Scroll Offset**, also take the default actor that holds that component.
 
 The member acts on the actor's first component of that kind. If you removed that component in the **Inspector**, the member does nothing, reads its type's default value and logs an error naming the missing component, as a member called on an empty reference does.
 

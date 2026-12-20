@@ -2,7 +2,7 @@
 node: scalability.reset
 ---
 
-# Reset Scalability To Defaults
+# Reset Scalability to Defaults
 
 Clears all temporary quality and rendering changes made during this session, so the game returns to the values it started with.
 

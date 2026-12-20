@@ -18,7 +18,7 @@ Select an actor, then choose **Add Component > Rendering > 2D Light**. You can a
 | Light Kind | **Point** or **Global**. Default **Point**. |
 | Color | The light's colour. Default white. |
 | Intensity | Brightness, 0 to 16. Default 1. |
-| Radius | How far a Point light reaches, in world units (pixels at the default Pixels Per Unit). Default 300. |
+| Radius | How far a Point light reaches, in world units (pixels at the default Pixels per Unit). Default 300. |
 | Inner Radius | The distance a Point light stays at full brightness before it starts to fade. Default 0. |
 | Outer Angle | The cone's full angle in degrees. The cone points along the actor's up (+Y) direction; 360 lights every direction. Default 360. |
 | Inner Angle | The part of the cone at full brightness. The light fades between the inner and outer angle. Default 360. |
@@ -35,7 +35,7 @@ Select an actor, then choose **Add Component > Rendering > 2D Light**. You can a
 
 ## Shadows
 
-- With **Cast Shadows** on, a Point light is blocked by 2D collision shapes that block light: [Collider](collider.md) shapes, a Movement capsule and a Blocking Volume; [Sprite](../assets/sprite.md) and Sprite Animation frame shapes (Light Only always, Physics And Light only through a Sprite Collision Collider); and Tileset tile shapes on Tilemap layers with **Blocks Light** on. Physics Only shapes and triggers never cast. See [Collision shapes](../2d/index.md#collision-shapes).
+- With **Cast Shadows** on, a Point light is blocked by 2D collision shapes that block light: [Collider](collider.md) shapes, a Movement capsule and a Blocking Volume; [Sprite](../assets/sprite.md) and Sprite Animation frame shapes (Light Only always, Physics and Light only through a Sprite Collision Collider); and Tileset tile shapes on Tilemap layers with **Blocks Light** on. Physics Only shapes and triggers never cast. See [Collision shapes](../2d/index.md#collision-shapes).
 - A Light Only shape needs no Rigid Body or Collider to cast. Sprite and tile shapes cast in a scene of either **Physics World**; Collider, Movement and Blocking Volume shapes cast only when it is **2D (Rapier)**. Shapes cast in the viewport and in Play, and moving actors' shadows follow them.
 - A caster's own surface stays lit; the shadow starts where light leaves it. Touching shapes, such as neighbouring tiles, act as one solid block.
 - A collider that contains the light casts no shadow for it, so a lamp carried inside a character's collider lights around the character.

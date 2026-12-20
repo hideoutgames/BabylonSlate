@@ -158,7 +158,7 @@ export class World {
   readonly clock: TickClock;
   /**
    * A script paused the game (Set Game Paused). A tick then runs only what ticks on pause: the
-   * Game Instance with Tick On Pause, and actors (with their components) for which
+   * Game Instance with Tick on Pause, and actors (with their components) for which
    * `ticksWhilePaused` holds. Game and Scene Subsystems, Tickable Objects and physics wait.
    * The runtime sets it before each tick.
    */
@@ -1037,7 +1037,7 @@ export class World {
     };
   }
 
-  /** An actor ticks while the game is paused when it, or the Scene Layer it belongs to, has Tick On Pause. */
+  /** An actor ticks while the game is paused when it, or the Scene Layer it belongs to, has Tick on Pause. */
   ticksWhilePaused(actor: Actor): boolean {
     if (actor.tickOnPause) return true;
     return actor.sceneLayerId !== null && this.findSceneLayer(actor.sceneLayerId)?.tickOnPause === true;

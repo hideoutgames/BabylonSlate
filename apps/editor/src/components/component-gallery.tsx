@@ -502,7 +502,7 @@ function GalleryResizable() {
           </ResizablePanel>
           <ResizableHandle
             id="gallery-resizable-divider"
-            aria-label="Resize Folders And Assets"
+            aria-label="Resize Folders and Assets"
             withHandle
           />
           <ResizablePanel id="gallery-resizable-assets" minSize="25%">

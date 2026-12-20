@@ -258,12 +258,12 @@ export function audioPropertyRows(
       update,
       context,
       "Pick Audio",
-      "Pick Audio — Play On Start needs an asset",
+      "Pick Audio — Play on Start needs an asset",
     ),
     {
       kind: "boolean",
       id: rowId(actorId, component.id, "playOnStart"),
-      label: "Play On Start",
+      label: "Play on Start",
       value: component.properties.playOnStart !== false,
       onChange: (next) => update("playOnStart", next),
     },
@@ -312,7 +312,7 @@ export function particlePropertyRows(
     {
       kind: "boolean",
       id: rowId(actorId, component.id, "playOnStart"),
-      label: "Play On Start",
+      label: "Play on Start",
       value: component.properties.playOnStart !== false,
       onChange: (next) => update("playOnStart", next),
     },

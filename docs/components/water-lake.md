@@ -28,7 +28,7 @@ Select an actor, then choose **Add Component > Water > Water Lake**. You can als
 
 - World scenes only.
 - The edge of the water is an oval set by Width and Length.
-- Select the actor to show handles you drag to change Width, Length and Depth. If the actor has several shapes, choose **Edit In Viewport** on the component to pick the one to edit.
+- Select the actor to show handles you drag to change Width, Length and Depth. If the actor has several shapes, choose **Edit in Viewport** on the component to pick the one to edit.
 - Water bodies that are close together merge into one surface. See Water Blend Distance in [Water](../graphics/water.md).
 - To float an object on it, add [Water Buoyancy](water-buoyancy.md).
 

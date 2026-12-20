@@ -693,7 +693,7 @@ describe("PhysicsWorldSync sprite collision", () => {
     sync.dispose();
   });
 
-  it("gives a texture-backed Sprite (Convert To Sprite) one full-image box sized from its Texture", () => {
+  it("gives a texture-backed Sprite (Convert to Sprite) one full-image box sized from its Texture", () => {
     const world = createWorld();
     const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
     actor.attachComponent(world.createComponent({
@@ -870,12 +870,12 @@ describe("PhysicsWorldSync 2D light casters", () => {
     sync.dispose();
   });
 
-  it("stops casting Physics And Light shapes while Enable Collision is off, keeping Light Only ones", () => {
+  it("stops casting Physics and Light shapes while Enable Collision is off, keeping Light Only ones", () => {
     const published: string[] = [];
     const world = createWorld();
     const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
     actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
-    // Sprite Collision makes the Physics And Light half collide, so it also casts; no body is needed for light.
+    // Sprite Collision makes the Physics and Light half collide, so it also casts; no body is needed for light.
     actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
     world.spawnActorNow(actor);
     const sprite = createDefaultSpritePayload(100);
@@ -896,8 +896,8 @@ describe("PhysicsWorldSync 2D light casters", () => {
     sync.dispose();
   });
 
-  it("casts a Sprite's Physics And Light shapes only through a non-trigger Sprite Collision Collider", () => {
-    // The default Sprite: one full Physics And Light box. With no Collider it casts nothing.
+  it("casts a Sprite's Physics and Light shapes only through a non-trigger Sprite Collision Collider", () => {
+    // The default Sprite: one full Physics and Light box. With no Collider it casts nothing.
     const bare = setup([box("physicsAndLight")]);
     expect(bare.sync.lightOutlines(bare.hero)).toEqual([]);
     bare.sync.dispose();

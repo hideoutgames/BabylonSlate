@@ -120,7 +120,7 @@ export type ScriptColor = { x: number; y: number; z: number; w: number };
 
 /** How a load handle settled: Loaded succeeds; a Failed handle carries its error. */
 export type ScriptAssetLoadResult = Pick<RuntimeAssetPreloadResult, "success" | "errorMessage">;
-/** `values`: Expose On Spawn values by variable name, set before the actor's Begin Play over its class defaults. */
+/** `values`: Expose on Spawn values by variable name, set before the actor's Begin Play over its class defaults. */
 export type SpawnActorOptions = { values?: Readonly<Record<string, unknown>> };
 
 /**
@@ -184,7 +184,7 @@ export interface ScriptHostServices {
   setTimeDilation?(rate: number): void;
   getGameTimeSeconds?(): number;
   getRealTimeSeconds?(): number;
-  /** Get Frames Per Second (`FrameRateMeter`). */
+  /** Get Frames per Second (`FrameRateMeter`). */
   getFramesPerSecond?(): number;
   /** Set Game Paused: from the next tick only what ticks on pause runs. Absent outside a simulation. */
   setGamePaused?(paused: boolean): void;
@@ -310,7 +310,7 @@ export interface ScriptHostServices {
   /** Play Slot Animation's waits: true once the play blends out, or for `completed` once it has played through. */
   waitSlotAnimation?(handle: number, phase: "blendOut" | "completed", owner?: EngineObject | null): PromiseLike<boolean> | boolean;
   spawnActor?(classId: string, transform?: unknown, owner?: EngineObject | null): Actor | null;
-  /** Create Object: a collectable instance of a plain Object class, or null. `values` (Expose On Spawn inputs) are set before its On Init. */
+  /** Create Object: a collectable instance of a plain Object class, or null. `values` (Expose on Spawn inputs) are set before its On Init. */
   createObject?(classId: string, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: request a collection pass at the end of the tick. */
   collectGarbage?(): void;
@@ -344,7 +344,7 @@ export interface ScriptHostServices {
   delayOneTick?(owner?: EngineObject | null): PromiseLike<void>;
   /** Restarts `key`'s wait for `owner`; the earlier wait rejects with a `retriggered` cancellation. */
   retriggerableDelay?(key: string, seconds: number, owner?: EngineObject | null): PromiseLike<void>;
-  /** Set Timer By Event and the Timer Handle nodes (`ScriptTimers`). */
+  /** Set Timer by Event and the Timer Handle nodes (`ScriptTimers`). */
   timers?: import("./runtime-host-timing").ScriptTimerService;
   tween?(request: TweenRequest): PromiseLike<boolean>;
   isTweenSessionActive?(): boolean;
@@ -370,9 +370,9 @@ export interface ScriptHostServices {
    * or with pixel-matched cameras its whole ratio's (`pixelMatchedDesignFrame`), stable through Set Orthographic Size.
    */
   cameraViewHalfHeight?(orthographicSize: number): number;
-  /** Project World To Screen through the main Scene's view, in game view CSS pixels (`RuntimeCamera`). */
+  /** Project World to Screen through the main Scene's view, in game view CSS pixels (`RuntimeCamera`). */
   projectWorldToScreen?(worldLocation: Vec3): { screenPosition: { x: number; y: number }; behindCamera: boolean };
-  /** Deproject Screen To World through the main Scene's view (`RuntimeCamera`). */
+  /** Deproject Screen to World through the main Scene's view (`RuntimeCamera`). */
   deprojectScreenToWorld?(screenPosition: { x: number; y: number }): { worldOrigin: Vec3; worldDirection: Vec3; worldLocation: Vec3 };
   projectCursorToScene?(
     channel?: string,
@@ -466,7 +466,7 @@ export interface ScriptHostServices {
   timelineClips?(timeline: TimelineObject, only?: { documentGuid: string; clipId: string }): TimelineClipObject[];
   /** A new instance of a clip asset on its Timeline (`Create <Name> Timeline Clip`). */
   createTimelineClip?(timeline: TimelineObject, assetGuid: string, inputs: Record<string, unknown>): TimelineClipObject | null;
-  /** A Timeline Proxy node on a clip asset instance (Bind Actor or Component To Timeline Proxy, Unbind, Unbind All). */
+  /** A Timeline Proxy node on a clip asset instance (Bind Actor or Component to Timeline Proxy, Unbind, Unbind All). */
   timelineProxy?(instance: TimelineClipInstance, action: string, proxyId: string, args: Record<string, unknown>): void;
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
   timelineProxyGet?(instance: TimelineClipInstance, proxyId: string): EngineObject[];
@@ -479,9 +479,9 @@ export interface ScriptHostServices {
   getLayerComponentSceneLayer?(component: ActorComponent): SceneLayer | null;
   /** Request Redraw on a World Layer Component. */
   requestLayerRedraw?(component: ActorComponent): void;
-  /** Project Cursor To Layer Component. */
+  /** Project Cursor to Layer Component. */
   projectCursorToLayerComponent?(component: ActorComponent): LayerComponentProjection;
-  /** Project Touch To Layer Component. */
+  /** Project Touch to Layer Component. */
   projectTouchToLayerComponent?(component: ActorComponent, finger: number): LayerComponentProjection;
   setFocusTarget?(target: unknown): boolean;
   clearFocusTarget?(target: unknown): void;
@@ -520,7 +520,7 @@ export interface ScriptHostServices {
       emitterActorGuid?: string | null;
       loop?: boolean;
       voiceId?: string;
-      /** Play Sound At Location's fixed spatial position. */
+      /** Play Sound at Location's fixed spatial position. */
       location?: { x: number; y: number; z: number } | null;
       /** Pitch multiplier on the Audio asset's pitch. */
       pitch?: number;
@@ -566,7 +566,7 @@ export interface ScriptHostServices {
     componentId?: string,
     restart?: boolean,
   ): void;
-  /** Spawn Particles At Location / Attached: a transient effect actor, or null when it cannot spawn. */
+  /** Spawn Particles at Location / Attached: a transient effect actor, or null when it cannot spawn. */
   spawnParticleEffect?(request: import("./runtime-particle-effects").ParticleEffectRequest, owner: EngineObject | null): Actor | null;
   /** Spawn Decal: emit a pooled runtime decal at a world pose with optional lifetime and fade-out. */
   spawnDecal?(decal: import("@haptic/core").DynamicDecalSpawnRequest): void;
@@ -627,9 +627,9 @@ export interface ScriptHostServices {
     from: Vec3,
     to: Vec3,
   ): Vec3[];
-  /** Move To: starts the move; with `track`, returns the handle `waitMoveTo` reports its end with, else 0. */
+  /** Move to: starts the move; with `track`, returns the handle `waitMoveTo` reports its end with, else 0. */
   moveTo?(actor: Actor | null | undefined, destination: Vec3, track?: boolean): number;
-  /** Move To's On Finished: how move `handle` ended (Move To Result), in a later tick than the Move To. */
+  /** Move to's On Finished: how move `handle` ended (Move to Result), in a later tick than the Move to. */
   waitMoveTo?(handle: number, owner?: EngineObject | null): PromiseLike<MoveToResult> | MoveToResult;
   stopMovement?(actor: Actor | null | undefined): void;
   isPathValid?(from: Vec3, to: Vec3): boolean;

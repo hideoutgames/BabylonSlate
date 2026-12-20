@@ -32,7 +32,7 @@ export function writeLayerVisibility(owner: Actor | ActorComponent, state: Overl
 
 /**
  * Whether a Scene Layer actor's own visuals take pointer input by Visibility (as the layout's `hitTestable`): it is
- * Visible, and no actor holding it is Not Hit-Testable (Self And All Children), Hidden or Collapsed.
+ * Visible, and no actor holding it is Not Hit-Testable (Self and All Children), Hidden or Collapsed.
  */
 export function layerActorTakesPointer(actor: Actor, findActor: (guid: string) => Actor | undefined): boolean {
   if (!overlayVisibilitySelfHitTestable(layerVisibilityOf(actor))) return false;
@@ -47,7 +47,7 @@ export function layerActorTakesPointer(actor: Actor, findActor: (guid: string) =
   return true;
 }
 
-/** Whether a 2D component takes pointer input and focus by Visibility: it is Visible and no component holding it is Not Hit-Testable (Self And All Children). */
+/** Whether a 2D component takes pointer input and focus by Visibility: it is Visible and no component holding it is Not Hit-Testable (Self and All Children). */
 export function layerComponentTakesInput(component: ActorComponent): boolean {
   if (!overlayVisibilitySelfHitTestable(layerVisibilityOf(component))) return false;
   const seen = new Set<ActorComponent>([component]);

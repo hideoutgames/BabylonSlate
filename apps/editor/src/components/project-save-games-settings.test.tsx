@@ -195,7 +195,7 @@ describe("Preview Saves manager", () => {
 
   it("enables Play reset without losing the selected definition or slot", async () => {
     render(<ProjectSaveGamesSettings />);
-    fireEvent.click(screen.getByRole("switch", { name: "Wipe Preview Saves On Play" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Wipe Preview Saves on Play" }));
     expect(harness.settings).toHaveBeenCalledWith({ saveGame: { definitionGuid: "progress", defaultProfile: "default", defaultSlot: "default", wipeOnPlay: true } });
     await screen.findByRole("button", { name: "Inspect default" });
   });

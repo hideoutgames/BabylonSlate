@@ -80,7 +80,7 @@ async function clip2DProjectFiles() {
     length: 2,
     proxies: [
       { id: "badge", name: "Badge", represents: "actor", classId: "Actor", tracks: [] },
-      { id: "chip", name: "Chip With A Name Long Enough To Fill The Proxies Window", represents: "actor", classId: "Actor", tracks: [] },
+      { id: "chip", name: "Chip With A Name Long Enough to Fill The Proxies Window", represents: "actor", classId: "Actor", tracks: [] },
     ],
     editorPreview: { proxies: {
       badge: { color: "#f97316", representation: "shape", location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], previewAs: "relative" },

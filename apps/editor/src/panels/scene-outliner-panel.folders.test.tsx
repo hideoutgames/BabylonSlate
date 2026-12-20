@@ -192,7 +192,7 @@ describe("Scene Outliner folders", () => {
     expect(screen.getByTestId(`tree-row-${actorRowId("lamp")}`)).toBeTruthy();
   });
 
-  it.each(["Folder Only", "Folder And Contents"])(
+  it.each(["Folder Only", "Folder and Contents"])(
     "restores the complete folder hierarchy and order in one undo after %s",
     (choice) => {
       const before: SerializedScene = {
@@ -224,7 +224,7 @@ describe("Scene Outliner folders", () => {
       view.rerender(<SceneOutlinerPanel {...({} as IDockviewPanelProps)} />);
       const deleted = harness.scene!;
       expect(applySceneChange).toHaveBeenCalledTimes(1);
-      if (choice === "Folder And Contents") {
+      if (choice === "Folder and Contents") {
         expect(deleted.folders.map((folder) => folder.id)).toEqual([
           "outer",
           "unrelated",

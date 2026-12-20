@@ -11,7 +11,7 @@ Changes the pitch of a playing sound.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound At Location**. |
+| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound at Location**. |
 | Pitch Multiplier | Float | Multiplies the Audio asset's own pitch. Defaults to 1. |
 
 ## Outputs

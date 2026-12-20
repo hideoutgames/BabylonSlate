@@ -4,7 +4,7 @@ import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID } from "@haptic/bridge";
 import { BreakpointStore } from "../services/breakpoint-store";
 import { stateMachineBreakpointView } from "./state-machine-breakpoints";
 
-const label = { className: "Loco", graphName: "State Machine", nodeTitle: "Run To Idle" };
+const label = { className: "Loco", graphName: "State Machine", nodeTitle: "Run to Idle" };
 
 describe("stateMachineBreakpointView", () => {
   it("shows a Both Ways pair's breakpoint in either direction on its one edge, enabled first", () => {

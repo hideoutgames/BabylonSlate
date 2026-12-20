@@ -2,7 +2,7 @@
 node: array.removeIndex
 ---
 
-# Remove Array Item At
+# Remove Array Item at
 
 Removes the item at an index of the array variable connected to **Target Array**.
 

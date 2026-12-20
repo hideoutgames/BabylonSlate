@@ -116,7 +116,7 @@ describe("createPlayMesh", () => {
     expect(model.isVisible).toBe(false);
   });
 
-  it("draws a texture-backed Sprite (Convert To Sprite) as its whole Texture, sized as Create Sprite would", () => {
+  it("draws a texture-backed Sprite (Convert to Sprite) as its whole Texture, sized as Create Sprite would", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const { scene } = handle;
@@ -335,7 +335,7 @@ describe("createPlayMesh", () => {
     expect(mesh.getTotalVertices()).toBe(36);
   });
 
-  it("sizes a 2DTexture plane to sniffed PNG pixels, one layer unit per pixel whatever the Pixels Per Unit", () => {
+  it("sizes a 2DTexture plane to sniffed PNG pixels, one layer unit per pixel whatever the Pixels per Unit", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const binding = createSnapshotSceneBinding();

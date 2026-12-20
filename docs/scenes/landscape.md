@@ -55,7 +55,7 @@ Set a Material's **Domain** to **Landscape** to unlock [Landscape Coordinates](.
 | Density | Instances per square metre. Default 0.25. |
 | Minimum Spacing | Closest distance between instances, in centimetres. Default 50. |
 | Maximum Slope | Steepest surface, in degrees, that receives foliage. Default 60. |
-| Align To Surface | Tilts instances to match the ground. On by default. |
+| Align to Surface | Tilts instances to match the ground. On by default. |
 | Random Rotation | Turns each instance randomly. On by default. |
 
 Each paint stroke becomes one entry in **Foliage Outliner**, with its instance count. Select one to **Frame** it or **Delete Component**.

@@ -114,7 +114,7 @@ describe("inline rename on custom nodes", () => {
 
   it("renames a Behaviour Tree node from its title, keeping the header's double-tap elsewhere", async () => {
     const treeGraph: GraphDocument = {
-      nodes: [{ id: "task", type: "bt.node", position: { x: 0, y: 0 }, data: { title: "Move To", kind: "task" } }],
+      nodes: [{ id: "task", type: "bt.node", position: { x: 0, y: 0 }, data: { title: "Move to", kind: "task" } }],
       edges: [],
     };
     const onNodeTitleDoubleClick = vi.fn();

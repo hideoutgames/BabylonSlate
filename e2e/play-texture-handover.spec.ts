@@ -48,7 +48,7 @@ for (const path of ["kept", "released"] as const) test(path === "kept"
   ? "Play shares the kept editor view's textures and Stop shows that view again without reloading or uploading them, nor does the next Play"
   : "Play takes over the released editor view's textures and hands them back on Stop instead of uploading them again, nor does the next Play", async ({ page }) => {
   test.setTimeout(180_000);
-  // The editor keeps its view under Play unless Drop Editor World During Simulation And Play is on.
+  // The editor keeps its view under Play unless Drop Editor World During Simulation and Play is on.
   if (path === "released") await dropEditorWorldDuringPlay(page);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

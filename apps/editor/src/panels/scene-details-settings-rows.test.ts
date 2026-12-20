@@ -11,11 +11,11 @@ function layerRows(scene: SerializedScene, mutate: (next: SerializedScene) => vo
 }
 
 describe("Scene Layer settings rows", () => {
-  it("shows Tick On Pause off by default and writes the layer setting", () => {
+  it("shows Tick on Pause off by default and writes the layer setting", () => {
     const mutate = vi.fn();
     const scene = sceneLayerToEditorScene(createDefaultSceneLayer());
     const row = layerRows(scene, mutate).find((entry) => entry.id === "scene-layer-tick-on-pause");
-    expect(row).toMatchObject({ kind: "boolean", label: "Tick On Pause", value: false, defaultValue: false });
+    expect(row).toMatchObject({ kind: "boolean", label: "Tick on Pause", value: false, defaultValue: false });
     (row as { onChange: (value: boolean) => void }).onChange(true);
     expect((mutate.mock.calls[0]![0] as SerializedScene).settings.layerTickOnPause).toBe(true);
   });

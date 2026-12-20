@@ -84,7 +84,7 @@ describe("component asset properties a script sets before their asset loads", ()
       expect(readBack()).toBe("wobble");
       expect(preloads().map((entry) => entry.assetGuids)).toEqual([["wobble"]]);
       expect(logs("warning")).toEqual([
-        'Material "Wobble" is Soft (Load On Demand) and was not loaded with this Class; it applies to Material on 2D Post Processing Panel of actor "Frame" ' +
+        'Material "Wobble" is Soft (Load on Demand) and was not loaded with this Class; it applies to Material on 2D Post Processing Panel of actor "Frame" ' +
         "when loaded. Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
       ]);
       // The same write again, every tick, starts nothing more and warns no more.
@@ -187,7 +187,7 @@ describe("component asset properties a script sets before their asset loads", ()
   });
 });
 
-describe("Set Sprite with a Texture converted by Convert To Sprite", () => {
+describe("Set Sprite with a Texture converted by Convert to Sprite", () => {
   /** A demand-driven session whose world actor's Class sets its Sprite to `ctx.convertTextureToSprite(texture)`. */
   async function spriteRuntime(ready: readonly string[] = []) {
     const commands: CommandMessage[] = [];
@@ -247,7 +247,7 @@ describe("Set Sprite with a Texture converted by Convert To Sprite", () => {
       expect(sprite.getVariable("assetGuid")).toBe("idle");
       expect(preloads()).toEqual([["hero-art"]]);
       expect(logs("warning")).toEqual([
-        'Texture "Hero Art" is Soft (Load On Demand) and was not loaded with this Class; it applies to Sprite on Sprite of actor "Hero" when loaded. ' +
+        'Texture "Hero Art" is Soft (Load on Demand) and was not loaded with this Class; it applies to Sprite on Sprite of actor "Hero" when loaded. ' +
         "Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
       ]);
       load("hero-art");
@@ -354,7 +354,7 @@ describe("Play Slot Animation with a clip its owner did not load", () => {
       expect(play("swing")).toBeGreaterThan(0);
       expect(preloads()).toEqual([["swing"]]);
       expect(logs("warning")).toEqual([
-        'Animation "Swing" is Soft (Load On Demand) and was not loaded with its owner; it plays on Animation Graph of actor "Hero" once loaded. ' +
+        'Animation "Swing" is Soft (Load on Demand) and was not loaded with its owner; it plays on Animation Graph of actor "Hero" once loaded. ' +
         "Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
       ]);
       runtime.tick();
@@ -449,9 +449,9 @@ describe("on-demand loads outside Set Variable", () => {
     node = "other-node";
     ctx.setVariableOn(decal, "materialGuid", "mat-b");
     expect(reports.map((report) => [report.severity, report.code, report.location?.nodeId, report.message.split(";")[0]])).toEqual([
-      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Splat" is Soft (Load On Demand) and was not loaded with this Class'],
-      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Other" is Soft (Load On Demand) and was not loaded with this Class'],
-      ["warning", "runtime.assetLoadOnDemand", "other-node", 'Material "Other" is Soft (Load On Demand) and was not loaded with this Class'],
+      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Splat" is Soft (Load on Demand) and was not loaded with this Class'],
+      ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Other" is Soft (Load on Demand) and was not loaded with this Class'],
+      ["warning", "runtime.assetLoadOnDemand", "other-node", 'Material "Other" is Soft (Load on Demand) and was not loaded with this Class'],
     ]);
   });
 
@@ -461,7 +461,7 @@ describe("on-demand loads outside Set Variable", () => {
     const ctx = scripts.createContext(actor, 0, 0);
     ctx.spawnDecal("decal-mat", { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
     expect(spawned).toEqual([]);
-    expect(reports[0]!.message).toContain('Material "Splat" is Soft (Load On Demand) and was not loaded with this Class; the decal spawns when it is loaded.');
+    expect(reports[0]!.message).toContain('Material "Splat" is Soft (Load on Demand) and was not loaded with this Class; the decal spawns when it is loaded.');
     pending.get("decal-mat")!.resolve();
     await flush();
     expect(spawned).toEqual(["decal-mat"]);

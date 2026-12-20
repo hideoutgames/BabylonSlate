@@ -72,7 +72,7 @@ function sortBy(fieldId: string, items: unknown[], descending = false, extra: Re
 
 const names = (items: unknown[]) => items.map((item) => (item as { Name: string }).Name);
 
-describe("Sort Array By Field", () => {
+describe("Sort Array by Field", () => {
   it.each([
     ["f-score", [{ Name: "a", Score: 3 }, { Name: "b", Score: -1 }, { Name: "c", Score: 2 }], ["b", "c", "a"]],
     ["f-speed", [{ Name: "a", Speed: 0.5 }, { Name: "b", Speed: 0.25 }, { Name: "c", Speed: 1.5 }], ["b", "a", "c"]],
@@ -117,7 +117,7 @@ describe("Sort Array By Field", () => {
   });
 });
 
-describe("Find Array Item By Field", () => {
+describe("Find Array Item by Field", () => {
   const players = [
     { Name: "a", Score: 3, Alive: true, Rank: "Gold", Spot: { x: 1, y: 2, z: 3 }, Inner: { Hp: 5 }, Owner: null },
     { Name: "b", Score: 7, Alive: false, Rank: "Silver", Spot: { x: 0, y: 0, z: 0 }, Inner: { Hp: 9 }, Owner: null },
@@ -211,8 +211,8 @@ describe("field node diagnostics", () => {
   const player = structRef("player");
 
   it.each([
-    ["array.sortByField", "Sort Array By Field"],
-    ["array.findByField", "Find Array Item By Field"],
+    ["array.sortByField", "Sort Array by Field"],
+    ["array.findByField", "Find Array Item by Field"],
   ])("%s reports an Array of no Structure, no field, and a deleted field as errors", (typeId, title) => {
     const arrayName = typeId === "array.sortByField" ? "Target Array" : "Array";
     expect(diagnostics(typeId, { kind: "int" }, {})).toEqual([["array.field_not_structure", "error",
@@ -226,28 +226,28 @@ describe("field node diagnostics", () => {
     expect(diagnostics(typeId, undefined, properties(""))).toEqual([]);
   });
 
-  it.each(["f-spot", "f-inner", "f-owner", "f-list", "f-map"])("Sort Array By Field cannot order by %s", (fieldId) => {
+  it.each(["f-spot", "f-inner", "f-owner", "f-list", "f-map"])("Sort Array by Field cannot order by %s", (fieldId) => {
     const found = diagnostics("array.sortByField", player, properties(fieldId));
     expect(found).toHaveLength(1);
     expect(found[0]!.slice(0, 2)).toEqual(["array.field_not_sortable", "error"]);
-    expect(found[0]![2]).toMatch(/^Sort Array By Field cannot order Player Stats items by .+\. Pick an Int, Float, String, Bool, Enum or Tag field\.$/);
+    expect(found[0]![2]).toMatch(/^Sort Array by Field cannot order Player Stats items by .+\. Pick an Int, Float, String, Bool, Enum or Tag field\.$/);
   });
 
-  it("names the field and its type when Sort Array By Field cannot order by it", () => {
+  it("names the field and its type when Sort Array by Field cannot order by it", () => {
     expect(diagnostics("array.sortByField", player, properties("f-spot"))[0]![2])
-      .toBe("Sort Array By Field cannot order Player Stats items by Spot (Vector3). Pick an Int, Float, String, Bool, Enum or Tag field.");
+      .toBe("Sort Array by Field cannot order Player Stats items by Spot (Vector3). Pick an Int, Float, String, Bool, Enum or Tag field.");
   });
 
-  it.each(["f-name", "f-score", "f-speed", "f-alive", "f-rank", "f-tag"])("Sort Array By Field orders by %s", (fieldId) => {
+  it.each(["f-name", "f-score", "f-speed", "f-alive", "f-rank", "f-tag"])("Sort Array by Field orders by %s", (fieldId) => {
     expect(diagnostics("array.sortByField", player, properties(fieldId))).toEqual([]);
   });
 
-  it("Find Array Item By Field compares every single value, but no Array or Map field", () => {
+  it("Find Array Item by Field compares every single value, but no Array or Map field", () => {
     for (const fieldId of ["f-name", "f-score", "f-alive", "f-rank", "f-tag", "f-spot", "f-inner", "f-owner"]) {
       expect(diagnostics("array.findByField", player, properties(fieldId))).toEqual([]);
     }
     expect(diagnostics("array.findByField", player, properties("f-list"))).toEqual([["array.field_not_comparable", "error",
-      "Find Array Item By Field cannot compare Player Stats items by List (Int Array): an Array or a Map field is no single value. Pick another field."]]);
+      "Find Array Item by Field cannot compare Player Stats items by List (Int Array): an Array or a Map field is no single value. Pick another field."]]);
     expect(diagnostics("array.findByField", player, properties("f-map")).map(([code]) => code)).toEqual(["array.field_not_comparable"]);
   });
 });

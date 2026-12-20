@@ -2,7 +2,7 @@
 node: timers.timerElapsed
 ---
 
-# Get Timer Elapsed Time By Handle
+# Get Timer Elapsed Time by Handle
 
 Seconds since the timer last ran or started, or -1 when there is no timer.
 
@@ -20,4 +20,4 @@ Seconds since the timer last ran or started, or -1 when there is no timer.
 
 ## Notes
 
-- **Handle** comes from [Set Timer By Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
+- **Handle** comes from [Set Timer by Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.

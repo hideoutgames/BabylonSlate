@@ -20,7 +20,7 @@ const pickedComponentClass = (properties: Record<string, unknown>) =>
 export const componentNodes: NodeDefinition[] = [
   {
     id: "component.getFirstOfType",
-    title: "Get First Component Of Type",
+    title: "Get First Component of Type",
     category: "component",
     pure: true,
     pins: (properties) => [
@@ -33,7 +33,7 @@ export const componentNodes: NodeDefinition[] = [
   },
   {
     id: "component.getAllOfType",
-    title: "Get All Components Of Type",
+    title: "Get All Components of Type",
     category: "component",
     pure: true,
     pins: (properties) => [

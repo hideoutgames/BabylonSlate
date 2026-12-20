@@ -341,7 +341,7 @@ test.describe("a Post Processing Panel under a Render Transform", () => {
     await openMainScene(page);
     await clickPlayAndWaitForOverlay(page);
     const canvas = page.getByTestId("play-canvas");
-    /** The mean RGB around a point in layer pixels (Fit To Screen: the 3200 × 1800 canvas widened to the frame's aspect). */
+    /** The mean RGB around a point in layer pixels (Fit to Screen: the 3200 × 1800 canvas widened to the frame's aspect). */
     const at = async (name: string, [x, y]: readonly [number, number]) => {
       const size = await page.evaluate((key) => {
         const image = (globalThis as unknown as FrameHost).__panelFrames[key]!;

@@ -2,7 +2,7 @@
 node: actor.getDirectionTo
 ---
 
-# Get Direction To Actor
+# Get Direction to Actor
 
 Returns the one-unit direction from one actor's world location toward another's.
 
@@ -23,4 +23,4 @@ Returns the one-unit direction from one actor's world location toward another's.
 
 - Measures between world locations, so attached actors count where they really are.
 - Returns 0 on every axis when either actor is missing or destroyed, or when both are at the same location.
-- [Get Distance To](get-distance-to.md) gives the distance between the same two locations.
+- [Get Distance to](get-distance-to.md) gives the distance between the same two locations.

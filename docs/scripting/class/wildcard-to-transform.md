@@ -2,7 +2,7 @@
 node: wildcard.to_transform
 ---
 
-# Wildcard To Transform
+# Wildcard to Transform
 
 Converts an Any value to a Transform and reports whether it worked.
 

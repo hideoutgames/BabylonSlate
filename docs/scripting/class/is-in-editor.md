@@ -2,7 +2,7 @@
 node: system.isInEditor
 ---
 
-# Is In Editor
+# Is in Editor
 
 Returns true while the game runs inside the editor.
 

@@ -2,7 +2,7 @@
 node: input.projectCursorToScene
 ---
 
-# Project Cursor To Scene
+# Project Cursor to Scene
 
 Casts a ray from the active camera through the cursor and returns what it hits.
 

@@ -109,7 +109,7 @@ export function PluginExportDialog({
                 })
               }
             >
-              Export To File
+              Export to File
             </Button>
             <Button
               variant="outline"
@@ -121,7 +121,7 @@ export function PluginExportDialog({
                 })
               }
             >
-              Export To Engine Plugins
+              Export to Engine Plugins
             </Button>
           </DialogFooter>
         </DialogContent>

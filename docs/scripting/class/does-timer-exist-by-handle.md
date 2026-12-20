@@ -2,7 +2,7 @@
 node: timers.timerExists
 ---
 
-# Does Timer Exist By Handle
+# Does Timer Exist by Handle
 
 True until the timer is cleared, its owner is destroyed or, when not looping, it has run.
 
@@ -20,4 +20,4 @@ True until the timer is cleared, its owner is destroyed or, when not looping, it
 
 ## Notes
 
-- **Handle** comes from [Set Timer By Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
+- **Handle** comes from [Set Timer by Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.

@@ -10,7 +10,7 @@ Returns the pitch multiplier of a playing sound.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound At Location**. |
+| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound at Location**. |
 
 ## Outputs
 
@@ -20,6 +20,6 @@ Returns the pitch multiplier of a playing sound.
 
 ## Notes
 
-- The multiplier the sound plays with, from **Play Sound**, **Play Sound At Location** or [Set Sound Pitch](set-sound-pitch.md), kept between 0.25 and 4. 1 when none was given.
+- The multiplier the sound plays with, from **Play Sound**, **Play Sound at Location** or [Set Sound Pitch](set-sound-pitch.md), kept between 0.25 and 4. 1 when none was given.
 - It multiplies the Audio asset's own pitch, which it does not include.
 - 0 once the sound has ended or was stopped.

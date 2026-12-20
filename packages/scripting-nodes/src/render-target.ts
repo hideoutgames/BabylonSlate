@@ -58,7 +58,7 @@ export const renderTargetNodes: NodeDefinition[] = [
   },
   {
     id: "render.convertToSprite",
-    title: "Convert To Sprite",
+    title: "Convert to Sprite",
     category: "render",
     pure: true,
     searchAliases: ["texture to sprite", "sprite from texture", "convert", "make sprite", "set sprite texture"],
@@ -90,7 +90,7 @@ export const renderTargetNodes: NodeDefinition[] = [
   ...propertyNodes("EveryFrame", "Every Frame", "captureEveryFrame", BOOL),
   ...propertyNodes("OnlyActors", "Only Actors", "captureOnlyActors", BOOL),
   ...propertyNodes("Actors", "Actors", "actorIds", arrayOf(objectRef("Actor"))),
-  ...propertyNodes("FieldOfView", "Field Of View", "fieldOfView", FLOAT),
+  ...propertyNodes("FieldOfView", "Field of View", "fieldOfView", FLOAT),
   ...propertyNodes("NearClip", "Near Clip", "nearClip", FLOAT),
   ...propertyNodes("FarClip", "Far Clip", "farClip", FLOAT),
 ];

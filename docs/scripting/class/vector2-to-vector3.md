@@ -2,7 +2,7 @@
 node: vector.vec2ToVec3
 ---
 
-# Vector2 To Vector3
+# Vector2 to Vector3
 
 Turns a Vector2 into a Vector3 with the same X and Y and the Z you give it.
 

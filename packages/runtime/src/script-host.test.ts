@@ -1615,7 +1615,7 @@ describe("script host runs compiled graphs", () => {
     runtime.stop();
   });
 
-  it.each(["actor.spawn", "actor.deferredSpawn"])("%s sets its Expose On Spawn inputs before the actor's Begin Play reads them", async (typeId) => {
+  it.each(["actor.spawn", "actor.deferredSpawn"])("%s sets its Expose on Spawn inputs before the actor's Begin Play reads them", async (typeId) => {
     const registry = createDefaultNodeRegistry();
     const childGraph: LogicGraph = {
       id: "event-graph",
@@ -2149,7 +2149,7 @@ describe("script host runs compiled graphs", () => {
     runtime.stop();
   });
 
-  it("Project Cursor To Scene hits a box through the Play camera and draws debug", async () => {
+  it("Project Cursor to Scene hits a box through the Play camera and draws debug", async () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "event-graph",
@@ -2434,7 +2434,7 @@ describe("script host runs compiled graphs", () => {
     }
   });
 
-  it("Project Cursor To Scene casts from a parented Play camera's world pose", async () => {
+  it("Project Cursor to Scene casts from a parented Play camera's world pose", async () => {
     const settings = createDefaultSceneSettings();
     settings.defaultCameraActorId = "camera";
     const runtime = createInProcessRuntime({

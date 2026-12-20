@@ -4,7 +4,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 
-/** A view's shake: offset in its own axes (X right, Y up, Z forward), rotation and Field Of View in degrees. */
+/** A view's shake: offset in its own axes (X right, Y up, Z forward), rotation and Field of View in degrees. */
 export interface CameraShakeViewOffset {
   x: number;
   y: number;
@@ -16,7 +16,7 @@ export interface CameraShakeViewOffset {
 }
 
 const DEGREES = Math.PI / 180;
-/** An orthographic view zooms as much as a Field Of View change would widen a view of this angle. */
+/** An orthographic view zooms as much as a Field of View change would widen a view of this angle. */
 const ORTHO_REFERENCE_FOV = 60 * DEGREES;
 const MIN_FOV = 1 * DEGREES;
 const MAX_FOV = 179 * DEGREES;

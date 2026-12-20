@@ -2,7 +2,7 @@
 node: physics.getAngularVelocity
 ---
 
-# Get Physics Angular Velocity In Degrees
+# Get Physics Angular Velocity in Degrees
 
 Returns how fast an actor's Rigid Body is spinning.
 

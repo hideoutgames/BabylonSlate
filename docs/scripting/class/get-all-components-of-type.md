@@ -2,7 +2,7 @@
 node: component.getAllOfType
 ---
 
-# Get All Components Of Type
+# Get All Components of Type
 
 Returns every component of a type across all actors in the game.
 

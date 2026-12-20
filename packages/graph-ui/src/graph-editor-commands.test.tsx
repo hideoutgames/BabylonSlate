@@ -116,7 +116,7 @@ describe("Reset Graph Zoom key", () => {
   });
 });
 
-describe("Open Documentation For Selection key", () => {
+describe("Open Documentation for Selection key", () => {
   it("opens the first selected node's page, and claims the key with nothing to open", () => {
     const opened: Array<{ target: DocumentationTarget; options?: OpenDocumentationOptions }> = [];
     const docs: DocumentationHost = {

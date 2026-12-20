@@ -27,7 +27,7 @@ On Android and the web, nothing else holds a copy of your project. Use **Project
 
 On the web, a project can be open in only one browser tab at a time. If you open it from the Project Browser in a second tab, Haptic stays in the Project Browser and shows **This project is open in another tab. Close it there and try again.** Editing or deleting the project from another tab is refused the same way.
 
-To open the project in the new tab, choose **Ask That Tab To Close It** on the message. The other tab comes forward if the browser allows it and closes the project the same way **Settings > Project Browser** does:
+To open the project in the new tab, choose **Ask That Tab to Close It** on the message. The other tab comes forward if the browser allows it and closes the project the same way **Settings > Project Browser** does:
 
 - With nothing unsaved, it closes at once and the project opens in your new tab.
 - With unsaved changes, that tab asks you to **Save All**, **Discard** or **Cancel**, and says another tab asked to open the project. Saving or discarding closes it there and opens it here. **Cancel** keeps it open there, and the message says **The other tab kept the project open.**

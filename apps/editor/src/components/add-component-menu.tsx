@@ -88,7 +88,7 @@ export function AddComponentMenu({
   projectItems?: readonly AddComponentItem[];
   overlay?: boolean;
   physicsWorld?: "2d" | "3d";
-  /** Names where the component goes, e.g. `Add Component To Mesh`. */
+  /** Names where the component goes, e.g. `Add Component to Mesh`. */
   title?: string;
   "data-testid"?: string;
 }) {

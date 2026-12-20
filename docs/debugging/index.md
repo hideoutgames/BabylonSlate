@@ -36,7 +36,7 @@ The **Debug** menu next to **Play** decides which controls appear. **Overlays** 
 | Item | Default |
 | --- | --- |
 | **Play Mode** | **Play**. **Preview Build** plays a packaged build instead ([Preview Build](../publishing/preview-build.md)); **Simulate** runs the open scene inside the editor viewport. The **Play** button shows the mode you chose, and Haptic remembers it. |
-| **Start In Open Scene** | On. Starts from the open scene; off starts from the project's Startup Scene. Simulate always uses the open scene. |
+| **Start in Open Scene** | On. Starts from the open scene; off starts from the project's Startup Scene. Simulate always uses the open scene. |
 | **Start Paused** | Off. Starts the game paused, ready for **Step**. |
 | **Overlays** > **Stats** | On: the **Stats** button is in the Play toolbar. |
 | **Overlays** > **Console**, **Inspector**, **Profiler** | Off |
@@ -54,7 +54,7 @@ While a Simulation runs, its controls sit in the toolbar where **Simulate** was:
 | **Pause** / **Resume** | Freezes gameplay so you can inspect values that would otherwise keep changing. |
 | **Stop** (red) | Ends the Simulation. Its tooltip says whether your changes are kept or discarded. |
 | **Game** / **Edit** | One button showing the current input; tap it to switch. **Game** sends keys, touch and the mouse to the game. **Edit** lets you select, inspect and move runtime objects with the **Move**, **Rotate** and **Scale** tools in the viewport. Only this button switches with the mouse or touch: clicking the viewport sends the click to the game, and **Stats**, **Console** and the rest of the editor keep the current input. While the game has the keyboard (after you click it), pressing <kbd>Tab</kbd> also switches to **Edit**; in the console, <kbd>Tab</kbd> stays with the console. <kbd>Esc</kbd> stops the Simulation ([Stop with Esc](#stop-with-esc)). |
-| **Return To Scene** | Appears when another tab is open, and brings the simulated scene back. |
+| **Return to Scene** | Appears when another tab is open, and brings the simulated scene back. |
 | **Debug Instance** | Appears while a Class, Behaviour Tree or Animation Graph is open. Picks which object's graph run you watch ([Watch a graph run](#watch-a-graph-run)). |
 
 While the Simulation is paused, a separate group of debugging controls sits to the left of these:
@@ -80,7 +80,7 @@ While a Simulation runs, the simulated scene's **Inspector** shows the runtime o
 
 When a script throws, a [Log](../scripting/class/log.md) node writes an Error, or an [Assert](../scripting/class/assert.md) fails during a Simulation, the Simulation pauses at the end of that tick and opens the graph at the node that caused it. The rest of that tick still runs. Choose **Resume** to carry on, or **Next Frame** to advance one tick at a time. Play stops the same way and shows the editor ([Stop in Play](#stop-in-play)).
 
-Each node pauses the game only the first time: later errors from the same node add to its count in the **Preview Session Report** without pausing again. In a Code asset, each place that throws counts on its own (its line and column), so a different error in the same Code asset pauses again and gets its own entry; the same error thrown again only adds to its count. Turn this off with **Pause On Errors** in **Engine Settings > Debugger**.
+Each node pauses the game only the first time: later errors from the same node add to its count in the **Preview Session Report** without pausing again. In a Code asset, each place that throws counts on its own (its line and column), so a different error in the same Code asset pauses again and gets its own entry; the same error thrown again only adds to its count. Turn this off with **Pause on Errors** in **Engine Settings > Debugger**.
 
 ### Breakpoints
 
@@ -98,7 +98,7 @@ When any object runs a node that has a breakpoint, the Simulation finishes that 
 
 In a Behaviour Tree, a breakpoint stops when its node starts running and when it fails, whether by its own result, a decorator, a Time Limit or an abort. A node that keeps running into the next tick does not start again; a breakpoint on the root stops at the start of every pass through the tree. The toolbar names the tree, the node, **Started** or **Failed**, and the actor, and **Debug Instance** switches to that actor.
 
-In a State Machine, a state's breakpoint stops when the graph enters the state: when it starts in it, when a transition enters it (a transition back to the same state too), or when [Jump To State](../scripting/class/jump-to-state.md) sets it. A transition's breakpoint stops when the transition is taken. The toolbar names the graph, the state or transition, **Entered** or **Taken**, and the actor.
+In a State Machine, a state's breakpoint stops when the graph enters the state: when it starts in it, when a transition enters it (a transition back to the same state too), or when [Jump to State](../scripting/class/jump-to-state.md) sets it. A transition's breakpoint stops when the transition is taken. The toolbar names the graph, the state or transition, **Entered** or **Taken**, and the actor.
 
 The **Breakpoints** window, opened from the **Windows** menu, lists every breakpoint in the project, including those in assets you have closed. From it you can switch a breakpoint on or off, remove it, or open its node to edit it. It also has **Enable All**, **Disable All** and **Remove All**.
 
@@ -109,7 +109,7 @@ Breakpoints are kept with the project on this device, not in its assets. Setting
 **Edit Breakpoint…** (in **Details** for a transition) sets when a breakpoint stops:
 
 - **Condition** (Class graph nodes only): one comparison on one of the node's pins, such as **Health** **≤** `0`. Pick an output, or an input that has a wire; an input without one always holds the same value. Numbers compare with `=`, `≠`, `<`, `≤`, `>` and `≥`, true/false and text values with `=` and `≠`, and object pins with **Is Valid** and **Is Not Valid**, which treat a destroyed object as not valid. A run of the node counts once, the first time the node reads (or produces) a value that meets the condition, whichever object runs it. Vectors, structures, arrays and wildcard pins can't have a condition.
-- **Stop Only On Hit**: the breakpoint stops only on that run, counting the runs that meet its condition (or every run without one), for every object. With **Stop Only On Hit** at `3`, it stops on the third run and not again.
+- **Stop Only on Hit**: the breakpoint stops only on that run, counting the runs that meet its condition (or every run without one), for every object. With **Stop Only on Hit** at `3`, it stops on the third run and not again.
 
 Counting starts with each Simulation or Play, and starts over when you change the breakpoint or switch it off and on. If another breakpoint already stopped the tick in which the counted run happens, the Simulation stops at that one instead. The **Breakpoints** window shows each breakpoint's settings next to its node, such as **Counter ≥ 2 · Hit 3**.
 
@@ -164,7 +164,7 @@ The **Blackboard** window lists the current values of the object's Blackboard.
 
 ### Animation Graph State Machines
 
-The State Machine's canvas lights each state it plays in a tick: the active state, and the state a blend is leaving, whether or not they play a clip. A transition's wire lights up when the transition is taken. A Both Ways pair is one wire, so it lights for either direction. [Jump To State](../scripting/class/jump-to-state.md) changes the active state without a transition. Transition rule graphs and state graphs do not show a run.
+The State Machine's canvas lights each state it plays in a tick: the active state, and the state a blend is leaving, whether or not they play a clip. A transition's wire lights up when the transition is taken. A Both Ways pair is one wire, so it lights for either direction. [Jump to State](../scripting/class/jump-to-state.md) changes the active state without a transition. Transition rule graphs and state graphs do not show a run.
 
 ### Watches
 

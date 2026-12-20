@@ -190,7 +190,7 @@ describe("TilesetAutotiles", () => {
     fireEvent.click(row("ground-water"));
     expect(current(row("ground-water"))).toBe(true);
     expect(current(row("ground"))).toBe(false);
-    expect(text("tileset-autotiles-pieces-title")).toBe("Ground · Next To Water");
+    expect(text("tileset-autotiles-pieces-title")).toBe("Ground · Next to Water");
     // A border set has no Layout of its own.
     expect(queryId("tileset-autotiles-layout-blob")).toBeNull();
     expect(slot(E | S).dataset.tileId).toBe("17");
@@ -524,7 +524,7 @@ describe("TilesetAutotiles", () => {
       ...sidesBlock(),
       17: { id: "water", mask: 0, border: "ground" },
     }));
-    expect(row("water-ground").textContent).toBe("Next To Ground");
+    expect(row("water-ground").textContent).toBe("Next to Ground");
     fireEvent.click(byId("tileset-autotiles-actions-ground"));
     fireEvent.click(byId("tileset-autotiles-rename"));
     const input = byId("tileset-autotiles-rename-ground");
@@ -532,7 +532,7 @@ describe("TilesetAutotiles", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(mergeKey()).toBe("tileset:autotile:ground:name");
     expect(last().terrains![0]).toEqual({ ...GROUND_SIDES, name: "Ledge" });
-    expect(row("water-ground").textContent).toBe("Next To Ledge");
+    expect(row("water-ground").textContent).toBe("Next to Ledge");
 
     fireEvent.click(byId("tileset-autotiles-actions-ground"));
     fireEvent.click(byId("tileset-autotiles-delete"));

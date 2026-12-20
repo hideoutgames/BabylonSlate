@@ -17,7 +17,7 @@ Sweeps a capsule from a start point to an end point and reports the first hit.
 | Half Height | Float | Half the length of the capsule's straight part, along its up axis. Defaults to 50. |
 | Orientation | Rotator | Turns the shape. Defaults to no turn. |
 | Channel | CollisionChannel | Limits which colliders count, as on [**Line Trace**](line-trace.md). Defaults to All. |
-| Actors To Ignore | Array of Actor Reference | Actors the query passes through. |
+| Actors to Ignore | Array of Actor Reference | Actors the query passes through. |
 | Ignore Self | Boolean | On by default. The query passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs

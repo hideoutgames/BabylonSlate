@@ -649,16 +649,16 @@ describe("AnimGraphEditor", () => {
     fireEvent.click(screen.getByTestId("anim-graph-open-rule-idle-to-run"));
     expect(screen.getByTestId("anim-rule-graph")).toBeTruthy();
     expect(screen.getByTestId("anim-rule-title").textContent).toBe(
-      "Idle To Run",
+      "Idle to Run",
     );
     await waitFor(() => {
       expect(screen.getByTestId("graph-editor")).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Back To State Machine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to State Machine" }));
     expect(screen.queryByTestId("anim-rule-graph")).toBeNull();
     expect(screen.getByTestId("anim-graph-editor")).toBeTruthy();
     // The rule's transition, not the state it was opened from, is the selection.
-    expect(screen.getByTestId("anim-graph-transition-idle-to-run-toggle").textContent).toBe("Idle To Run");
+    expect(screen.getByTestId("anim-graph-transition-idle-to-run-toggle").textContent).toBe("Idle to Run");
     // The canvas highlights the wire of the transition the Inspector shows.
     expect(screen.getByTestId("graph-editor").getAttribute("data-selected-edge-id")).toBe("idle-to-run");
   });
@@ -668,8 +668,8 @@ describe("AnimGraphEditor", () => {
     fireEvent.click(screen.getByTestId("anim-graph-state-idle"));
     await act(async () => {});
     fireEvent.click(within(screen.getByTestId("anim-graph-transition-idle-to-run")).getByRole("button", { name: "Open Reverse Rule" }));
-    await waitFor(() => expect(screen.getByTestId("anim-rule-title").textContent).toBe("Run To Idle"));
-    fireEvent.click(screen.getByRole("button", { name: "Back To State Machine" }));
+    await waitFor(() => expect(screen.getByTestId("anim-rule-title").textContent).toBe("Run to Idle"));
+    fireEvent.click(screen.getByRole("button", { name: "Back to State Machine" }));
     expect(screen.getByTestId("graph-editor").getAttribute("data-selected-edge-id")).toBe("idle-to-run");
   });
 
@@ -705,7 +705,7 @@ describe("AnimGraphEditor", () => {
       );
     });
     expect(screen.queryByTestId("property-name")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Back To State Machine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to State Machine" }));
     expect(screen.getByTestId("property-idle-to-run-direction")).toBeTruthy();
   });
 
@@ -794,10 +794,10 @@ describe("AnimGraphEditor", () => {
     // The selected state's transition shows a button for each direction.
     fireEvent.click(screen.getByTestId("anim-graph-state-run"));
     fireEvent.click(screen.getByText("Add Breakpoint"));
-    expect(breakpoints.get(at(reverseId))?.label.nodeTitle).toBe("Run To Idle");
+    expect(breakpoints.get(at(reverseId))?.label.nodeTitle).toBe("Run to Idle");
     expect(screen.getByTestId(`anim-graph-breakpoint-${reverseId}`).textContent).toBe("Remove Breakpoint");
     fireEvent.click(screen.getByText("Add Reverse Breakpoint"));
-    expect(breakpoints.get(at("idle-to-run"))?.label.nodeTitle).toBe("Idle To Run");
+    expect(breakpoints.get(at("idle-to-run"))?.label.nodeTitle).toBe("Idle to Run");
   });
 
   it("disables Flip Direction when the transition is Both Ways", () => {

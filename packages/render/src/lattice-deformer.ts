@@ -106,7 +106,7 @@ function fitPartBounds(root: AbstractMesh, parts: Iterable<[AbstractMesh, { mini
   return { min, max };
 }
 
-/** Fit To Mesh cage bounds in `root`'s local space, from undeformed geometry; null without geometry. */
+/** Fit to Mesh cage bounds in `root`'s local space, from undeformed geometry; null without geometry. */
 export function latticeFitBounds(root: AbstractMesh): { min: Vector3; max: Vector3 } | null {
   const parts = latticePartMeshes(root);
   if (!parts.length) return null;

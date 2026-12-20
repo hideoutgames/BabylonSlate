@@ -196,7 +196,7 @@ export interface AnimClipLayer {
   /** 2D: Flip Frame mirrors the frame. */
   flipX?: boolean;
   flipY?: boolean;
-  /** The Layered Blend Per Bone inputs it plays under (`AnimEvalState.layerBlends`), outermost first. */
+  /** The Layered Blend per Bone inputs it plays under (`AnimEvalState.layerBlends`), outermost first. */
   masks?: AnimLayerMaskRef[];
   /** Played under an Apply Additive's Additive input: render adds the clip's change from its base to the pose beneath. */
   additive?: boolean;
@@ -240,16 +240,16 @@ export interface AnimPlayerClock {
 export interface AnimEvalState extends AnimMachineEvalState {
   /** Player clocks by `graphKey#nodeId`. */
   players: Record<string, AnimPlayerClock>;
-  /** Blend Poses By Bool / Int input weights by `graphKey#nodeId`. */
+  /** Blend Poses by Bool / Int input weights by `graphKey#nodeId`. */
   selectors: Record<string, number[]>;
   /** Each Sync Group's shared cycle position and its leader's cycle length, by group name. */
   syncGroups?: Record<string, AnimSyncGroupClock>;
   layers: AnimClipLayer[];
-  /** The Layered Blend Per Bone nodes this tick reached, which layers' `masks` index; absent when none. */
+  /** The Layered Blend per Bone nodes this tick reached, which layers' `masks` index; absent when none. */
   layerBlends?: AnimLayerBlend[];
   /** Skeletal control changes, in the order render applies them after the layers blend; absent when none. */
   boneModifiers?: AnimBoneModifier[];
-  /** Each Look At's target as it eases toward the one it is given (its Interpolation Time), by `graphKey#nodeId`. */
+  /** Each Look at's target as it eases toward the one it is given (its Interpolation Time), by `graphKey#nodeId`. */
   lookAtTargets?: Record<string, number[]>;
   /** The root motion the clips made this tick, in the actor's axes; absent when they moved nothing. */
   rootMotion?: AnimRootMotionDelta;
@@ -608,7 +608,7 @@ export function validateAnimGraph(
 }
 
 const SKELETAL_CONTROL_TITLES: Record<string, string> = {
-  [ANIM_CONTROL_LOOK_AT_TYPE]: "Look At",
+  [ANIM_CONTROL_LOOK_AT_TYPE]: "Look at",
   [ANIM_CONTROL_TWO_BONE_IK_TYPE]: "Two Bone IK",
   [ANIM_CONTROL_SPRING_BONES_TYPE]: "Spring Bones",
 };

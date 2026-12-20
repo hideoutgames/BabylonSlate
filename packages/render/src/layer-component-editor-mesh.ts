@@ -13,7 +13,7 @@ const OUTLINE_COLOR = new Color3(1, 0.55, 0.1);
 
 /**
  * A Layer Component in the Scene or Prefab editor: its canvas on a quad the size the component draws in Play (Draw
- * Size over Pixels Per Unit, placed by its Pivot), showing the source's preview. In Screen space it turns to face the
+ * Size over Pixels per Unit, placed by its Pivot), showing the source's preview. In Screen space it turns to face the
  * camera and carries an orange outline, since Play draws it on screen at its pixel size instead.
  */
 export function createEditorLayerComponentMesh(scene: Scene, name: string, properties: Record<string, unknown>, assets?: MeshAssetContext): Mesh {

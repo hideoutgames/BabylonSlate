@@ -104,7 +104,7 @@ export function layerComponentPropertyRows(
   if (world) {
     rows.push(
       {
-        kind: "number", id: id("pixelsPerUnit"), label: "Pixels Per Unit", value: props.pixelsPerUnit, defaultValue: defaults.pixelsPerUnit,
+        kind: "number", id: id("pixelsPerUnit"), label: "Pixels per Unit", value: props.pixelsPerUnit, defaultValue: defaults.pixelsPerUnit,
         min: 0.01, sensitivity: 1,
         onChange: (next) => update("pixelsPerUnit", Math.max(0.01, next)),
       },

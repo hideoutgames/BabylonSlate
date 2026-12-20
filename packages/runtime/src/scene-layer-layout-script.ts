@@ -58,7 +58,7 @@ function schemaOf(world: World | undefined, target: Actor | ActorComponent): Ove
 
 const isBox = (target: Actor | ActorComponent): target is ActorComponent => target instanceof ActorComponent && isOverlayLayoutClass(target.classId);
 /**
- * An actor's root visual (`overlayActorRootVisual`): the actor and it are one element, whose Size To Content is either
+ * An actor's root visual (`overlayActorRootVisual`): the actor and it are one element, whose Size to Content is either
  * one's, so scripts read it from both and write it to the visual.
  */
 const rootVisualOf = (target: Actor | ActorComponent): ActorComponent | undefined =>
@@ -71,7 +71,7 @@ const slotActor = (actor: Actor) => ({ id: actor.guid, parentId: actorLayoutPare
 /**
  * Whether `target` is a placed content-sized element (`overlayActorContentSized`, `isOverlayContentSizedClass`): a
  * slotted panel, button, Background Blur or Post Processing Panel, or the root visual of a slotted actor that is one.
- * Its content always sizes it, so its Size To Content reads true and a write of it changes nothing.
+ * Its content always sizes it, so its Size to Content reads true and a write of it changes nothing.
  */
 function slottedContentSized(world: World | undefined, target: Actor | ActorComponent): boolean {
   if (target instanceof ActorComponent) {
@@ -140,7 +140,7 @@ function unknownOption(warn: ((message: string) => void) | undefined, node: stri
  * `fillWeight`, `fillEmptySpace`, `slotName` (an actor's; "" clears it), `row`, `column`, `rowSpan`, `columnSpan`; for a container `padding`, `sizeToContent`, `clipping` (`inherit`, `overflow`, `clip`); for size limits the four limits (negative clears one).
  * for a top-level layer actor's Canvas slot `anchorMin` and `anchorMax` (both, or neither), `alignment`, each a Vector 2
  * (clamped to 0–1, Max at least Min); on any other object it warns (`warn`) and writes nothing.
- * Invalid values leave their field as it was, and a placed content-sized element's Size To Content is not written
+ * Invalid values leave their field as it was, and a placed content-sized element's Size to Content is not written
  * (`slottedContentSized`). `write` stores a variable.
  */
 export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fields: Readonly<Record<string, unknown>>,
@@ -200,7 +200,7 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
     if (sizeToContent === undefined && padding === undefined && clipping === undefined) return;
     const visual = sizeToContent !== undefined ? rootVisualOf(target) : undefined;
     if (visual) {
-      // One element: its Size To Content lives on its visual, so the actor's own block never disagrees with it.
+      // One element: its Size to Content lives on its visual, so the actor's own block never disagrees with it.
       const own = plain(visual.getVariable("layoutContainer"));
       own.sizeToContent = sizeToContent;
       write(visual, "layoutContainer", normalizeOverlayLayoutContainer(own));

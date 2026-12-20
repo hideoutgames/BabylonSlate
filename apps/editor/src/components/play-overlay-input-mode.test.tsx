@@ -288,7 +288,7 @@ it("starts a Simulation with the enabled breakpoints and sends it each change", 
 });
 
 /**
- * Editor Play with breakpoints and Pause On Errors, inside the toolbar's controls. Its session's ticks are the
+ * Editor Play with breakpoints and Pause on Errors, inside the toolbar's controls. Its session's ticks are the
  * test's: `tick()` settles every `afterNextTick` waiting so far, as a completed runtime tick does.
  */
 async function startStoppablePlay() {
@@ -364,7 +364,7 @@ async function startStoppablePlay() {
 it("stops editor Play at a breakpoint behind the editor, and Resume returns to the game after a tick that does not stop", async () => {
   const play = await startStoppablePlay();
   const { options, at, overlay, controls, onPausedAt, onPlayBreak, setPauseReason, afterNextTick, focusCanvas } = play;
-  // Play runs with the breakpoints and Pause On Errors, as a Simulation does.
+  // Play runs with the breakpoints and Pause on Errors, as a Simulation does.
   expect(options.breakpoints).toEqual([at("print")]);
   expect(options.pauseOnErrors).toBe(true);
   expect(controls.current).toBeNull();

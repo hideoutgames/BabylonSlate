@@ -13,7 +13,7 @@ import { isRigJointNode } from "./skeleton-preview";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
 const MARKER_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: true, role: "preview" };
-/** Look At targets and Two Bone IK effectors. */
+/** Look at targets and Two Bone IK effectors. */
 const TARGET_COLOR: [number, number, number] = [1, 0.55, 0.15];
 const JOINT_TARGET_COLOR: [number, number, number] = [0.75, 0.45, 1];
 /** Spring Bones colliders, drawn see-through. */
@@ -26,7 +26,7 @@ const PLANE_SHARE = 0.4;
 /** What an Animation Graph Preview draws over its Model for its skeletal controls. */
 export interface SkeletalControlPreviewHandle {
   /**
-   * Places a marker at each Look At target, Two Bone IK effector and Joint Target, and each Spring Bones collider, the
+   * Places a marker at each Look at target, Two Bone IK effector and Joint Target, and each Spring Bones collider, the
    * changes name; hides the rest.
    */
   update(changes: readonly AnimBoneModifier[]): void;

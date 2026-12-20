@@ -198,7 +198,7 @@ export class EditorSceneSync {
   /** The Scene Layer tab's Preview Size (`setOverlayCanvas`); null lays the layer out on its canvas. */
   private overlayCanvas: OverlayLayoutCanvas | null = null;
   private lastSceneActors: { actors: SerializedActor[]; length: number; byId: Map<string, SerializedActor> } | null = null;
-  /** The elements Size To Content sized in the last applied layout (`OverlayLayoutResult.contentSized`). */
+  /** The elements Size to Content sized in the last applied layout (`OverlayLayoutResult.contentSized`). */
   private lastContentSized: ReadonlySet<string> = new Set();
   private stealActiveCamera = false;
   private restoreCamera: Camera | null = null;
@@ -1059,7 +1059,7 @@ export class EditorSceneSync {
     return this.overlayCanvas ? { ...options, canvas: this.overlayCanvas } : options;
   }
 
-  /** Whether Size To Content sized `actorId`'s element in the last applied layout: it asks to and holds content. */
+  /** Whether Size to Content sized `actorId`'s element in the last applied layout: it asks to and holds content. */
   overlayContentSized(actorId: string): boolean {
     return this.lastContentSized.has(actorId);
   }

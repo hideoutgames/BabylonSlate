@@ -29,8 +29,8 @@ The Graph shows the State Machine. Each state's graph opens in a tab of its own 
 - **Format** in the Graph toolbar lays the State Machine out from left to right: the entry state first, then each state in the column of the fewest transitions it takes to reach it from the entry, ordered and spaced so wires cross as little as possible and keep clear of the states they do not connect. A state the entry cannot reach that leads into the machine goes one column before the first state it leads to; states with no transitions into the machine go in a row below. Every transition it lays out moves to the sides its states face: left and right between columns, top and bottom within one. Select two or more states to lay out only those; the **Format Graph** shortcut, and **Format Whole Graph** (hold or right-click **Format**), always lay out the whole machine. The entry state keeps its place, and one **Undo** reverts it.
 - **State Alias**: add one from **Add Node** on the State Machine. It plays nothing: its transitions leave from every state it covers (**Any State**, or the states ticked under **Leaves From** in the **Inspector**), but never into the state already playing. Use it for a Hit, Death or Fall that can happen from many states. Wires only leave an alias; none can enter one.
 - **Two-way transitions**: a transition back between the same two sides shares the first one's wire, with an arrow at each end. Double-tapping a shared wire opens the rule of the direction whose arrowhead is nearer where you tapped. A transition back on other sides is a wire of its own.
-- **State graph**: each state's own graph, in its own tab, ending in its **Output Pose** (2D: **Output Frame**), which you cannot delete. Its result is what the state plays. A new state has one [Sequence Player](../scripting/animation/sequence-player.md) (2D: [Sprite Animation Player](../scripting/animation/sprite-animation-player.md)) wired to the output. Add nodes such as [Blend](../scripting/animation/blend.md), [Blend Poses By Bool](../scripting/animation/blend-poses-by-bool.md) or a [Blend Space Player](../scripting/animation/blend-space-player.md) to mix clips in one state, [Flip Frame](../scripting/animation/flip-frame.md) to face a sprite the other way, or a [Sprite Blend Space Player](../scripting/animation/sprite-blend-space-player.md) to pick a sprite by direction or speed.
-- **Transition rule**: the graph that decides when a transition fires. **Back To State Machine** returns with the transition selected.
+- **State graph**: each state's own graph, in its own tab, ending in its **Output Pose** (2D: **Output Frame**), which you cannot delete. Its result is what the state plays. A new state has one [Sequence Player](../scripting/animation/sequence-player.md) (2D: [Sprite Animation Player](../scripting/animation/sprite-animation-player.md)) wired to the output. Add nodes such as [Blend](../scripting/animation/blend.md), [Blend Poses by Bool](../scripting/animation/blend-poses-by-bool.md) or a [Blend Space Player](../scripting/animation/blend-space-player.md) to mix clips in one state, [Flip Frame](../scripting/animation/flip-frame.md) to face a sprite the other way, or a [Sprite Blend Space Player](../scripting/animation/sprite-blend-space-player.md) to pick a sprite by direction or speed.
+- **Transition rule**: the graph that decides when a transition fires. **Back to State Machine** returns with the transition selected.
 
 Pose and frame wires are thick and connect only to pins of their own type. The other inputs, such as **Play Rate**, **Alpha** and **Active**, take a value on the node or a wire from pure nodes: a Get Variable node, math, or the [state nodes](../scripting/animation/index.md#state) such as Get Normalized Time.
 
@@ -55,7 +55,7 @@ The **Preview** window plays the graph in the editor, without a Simulation. It r
 | Restart | Returns to the entry state at time 0. Preview Values are kept. |
 | Speed | 0.25× to 2×. |
 | Preview Model | 3D. The Model the Preview shows, from the Models on the graph's Skeleton, or with no Skeleton, the Models its Animations come from. The choice is saved with the graph and is used only in the editor. |
-| Bones | 3D. Shows the Skeleton's bones instead of the mesh, with a marker at each [Look At](../scripting/animation/look-at.md) target and [Two Bone IK](../scripting/animation/two-bone-ik.md) Effector (orange) and Joint Target (violet), and each [Spring Bones](../scripting/animation/spring-bones.md) collider (see-through blue). |
+| Bones | 3D. Shows the Skeleton's bones instead of the mesh, with a marker at each [Look at](../scripting/animation/look-at.md) target and [Two Bone IK](../scripting/animation/two-bone-ik.md) Effector (orange) and Joint Target (violet), and each [Spring Bones](../scripting/animation/spring-bones.md) collider (see-through blue). |
 
 The bar ends with the playing state and its time. A 3D graph plays on a floor grid; drag to orbit. A 2D graph shows the current frame on a checkerboard, flipped as the state graph flips it.
 
@@ -102,7 +102,7 @@ An alias's transitions take their turn among each covered state's own transition
 | Blend Time | How long the old clip blends into the new one. |
 | Priority | When several transitions leave a state, the lower number is checked first. |
 | Direction | **One Way** or **Both Ways**. Both Ways adds the reverse transition on the same two sides, sharing the wire. |
-| Open Rule, Open Reverse Rule | Opens the transition's rule graph, as double-tapping its wire does; **Open Reverse Rule**, on a Both Ways transition, opens the reverse one's. The transition fires when its **Exit State** and **Enter State** nodes are both true. An unconnected one counts as true. **Back To State Machine** returns to the State Machine with the transition selected. |
+| Open Rule, Open Reverse Rule | Opens the transition's rule graph, as double-tapping its wire does; **Open Reverse Rule**, on a Both Ways transition, opens the reverse one's. The transition fires when its **Exit State** and **Enter State** nodes are both true. An unconnected one counts as true. **Back to State Machine** returns to the State Machine with the transition selected. |
 | Flip Direction | Swaps the source and target of a One Way transition. |
 
 Variables can be Bool, Int, Float, String, Vector3, Rotator, Tag or Tag Container. Rule and state graphs read them with Get Variable nodes. A Vector3 suits a point a bone aims at or reaches for, a Rotator a turn for [Transform Bone](../scripting/animation/transform-bone.md).
@@ -115,16 +115,16 @@ Give looping players the same **Sync Group** name, in the state's or the player'
 
 A 3D state graph can play different clips on different parts of the body, reuse a pose, and adjust single bones:
 
-- [Layered Blend Per Bone](../scripting/animation/layered-blend-per-bone.md) plays each Blend Pose on the bones of its branches only, such as an attack on the spine and arms over a run on the legs. Pick each branch's bone in the **Inspector**.
+- [Layered Blend per Bone](../scripting/animation/layered-blend-per-bone.md) plays each Blend Pose on the bones of its branches only, such as an attack on the spine and arms over a run on the legs. Pick each branch's bone in the **Inspector**.
 - A pose output connects to one input. To use a pose in more than one place, or in more than one state, save it with [Save Cached Pose](../scripting/animation/save-cached-pose.md) and read it with [Use Cached Pose](../scripting/animation/use-cached-pose.md) nodes. A cached pose plays once a frame however many nodes use it, and keeps its time as the State Machine moves between states that use it.
 - [Apply Additive](../scripting/animation/apply-additive.md) adds an [additive Animation](animation.md#additive-animations), such as a lean or a flinch, on top of any pose.
 - [Transform Bone](../scripting/animation/transform-bone.md) changes one bone after the clips blend, such as tilting the head.
 
-## Look At and IK
+## Look at and IK
 
 Skeletal controls aim and place bones after the clips blend, toward points the game gives:
 
-- [Look At](../scripting/animation/look-at.md) turns a bone, such as the head, toward a target, within an angle limit.
+- [Look at](../scripting/animation/look-at.md) turns a bone, such as the head, toward a target, within an angle limit.
 - [Two Bone IK](../scripting/animation/two-bone-ik.md) puts a hand or foot on a point by bending its arm or leg, such as a hand on a door handle.
 - [Foot Placement](../scripting/animation/foot-placement.md) plants the feet on uneven ground, such as stairs and slopes, lowering the pelvis for the lower foot.
 
@@ -136,7 +136,7 @@ Give each target a Vector3 variable and set it from a script with [Set Anim Grap
 
 Play one-shots such as attacks, hurt flashes or emotes from scripts without adding states for them. Put a [Slot](../scripting/animation/slot.md) node (2D: [Frame Slot](../scripting/animation/frame-slot.md)) in a state graph, over the pose it shows otherwise, and give it a **Slot Name**. A script's [Play Slot Animation](../scripting/class/play-slot-animation.md) plays an Animation there, blending it in and out; [Stop Slot Animation](../scripting/class/stop-slot-animation.md) ends it early and [Is Slot Active](../scripting/class/is-slot-active.md) tells whether it is playing.
 
-A slot's Animation plays for the whole graph, whichever state is active, and every state with a Slot of its name shows it. Under a [Layered Blend Per Bone](../scripting/animation/layered-blend-per-bone.md) Blend Pose, it plays on the upper body only.
+A slot's Animation plays for the whole graph, whichever state is active, and every state with a Slot of its name shows it. Under a [Layered Blend per Bone](../scripting/animation/layered-blend-per-bone.md) Blend Pose, it plays on the upper body only.
 
 ## Animation events
 
@@ -158,10 +158,10 @@ To stop the game when the graph enters a state, choose **Add Breakpoint** from t
 ## Notes
 
 - Add an [Animation Graph component](../components/animation-graph.md) to an actor to run the graph.
-- Change variables and states from scripts with [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md) and [Jump To State](../scripting/class/jump-to-state.md), and read the active state with [Get Current State](../scripting/class/get-current-state.md).
+- Change variables and states from scripts with [Set Anim Graph Variable](../scripting/class/set-anim-graph-variable.md) and [Jump to State](../scripting/class/jump-to-state.md), and read the active state with [Get Current State](../scripting/class/get-current-state.md).
 - An Animation with [Root Motion](animation.md#root-motion) moves the actor while the graph plays it, by its weight in the pose.
 - A 3D graph blends its clips bone by bone, by weight. Where the weights add up to less than full, the rest pose takes the remainder, so blending a clip toward [Rest Pose](../scripting/animation/rest-pose.md) fades it out smoothly. Bones that no playing clip moves stay in their rest pose.
-- A graph has exactly one State Machine, so it cannot run a second set of states, such as upper-body gestures, beside another. Layer clips within a state with [Layered Blend Per Bone](../scripting/animation/layered-blend-per-bone.md) instead.
+- A graph has exactly one State Machine, so it cannot run a second set of states, such as upper-body gestures, beside another. Layer clips within a state with [Layered Blend per Bone](../scripting/animation/layered-blend-per-bone.md) instead.
 
 ## Related
 

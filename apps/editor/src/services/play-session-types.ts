@@ -217,7 +217,7 @@ export type PlaySessionOptions = {
   injectFixtureThrow?: boolean;
   /**
    * At Stop, keep the textures Play leased uploaded for the next Play (`retainTexturesForNextPlay`): set while the
-   * editor's world stays loaded during Play, never under Drop Editor World During Simulation And Play.
+   * editor's world stays loaded during Play, never under Drop Editor World During Simulation and Play.
    */
   retainTexturesForNextPlay?: boolean;
   /** Scene physics world and gravity from the open scene document. */
@@ -256,7 +256,7 @@ export type PlaySessionOptions = {
   garbageCollectionIntervalSeconds?: number;
   /** Project Physics Rate in Hz; omitted → 60. */
   physicsRate?: number;
-  /** Project Max Physics Steps Per Frame; omitted → 4. */
+  /** Project Max Physics Steps per Frame; omitted → 4. */
   maxPhysicsStepsPerFrame?: number;
   /** Engine Settings trace retention budget, captured when Play starts. */
   traceByteBudget?: number;
@@ -339,7 +339,7 @@ export type PlaySessionOptions = {
   sceneComponentChunks?: ReadonlyMap<string, Uint8Array>;
   audioReverbByScene?: ReadonlyMap<string, Uint8Array>;
   infiniteLoopDetection?: boolean;
-  /** Simulation: pause the first time each node reports an error (Engine Settings, Pause On Errors). */
+  /** Simulation: pause the first time each node reports an error (Engine Settings, Pause on Errors). */
   pauseOnErrors?: boolean;
   /** Simulation: the enabled node breakpoints when it starts; `setBreakpoints` changes them. */
   breakpoints?: Breakpoint[];

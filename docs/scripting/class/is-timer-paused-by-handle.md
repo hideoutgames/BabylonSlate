@@ -2,7 +2,7 @@
 node: timers.isTimerPaused
 ---
 
-# Is Timer Paused By Handle
+# Is Timer Paused by Handle
 
 True while the timer exists and is paused.
 
@@ -20,4 +20,4 @@ True while the timer exists and is paused.
 
 ## Notes
 
-- **Handle** comes from [Set Timer By Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
+- **Handle** comes from [Set Timer by Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.

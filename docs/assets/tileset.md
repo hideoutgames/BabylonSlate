@@ -65,7 +65,7 @@ Tap **+** beside **Autotiles**. A new autotile named **Autotile** appears in the
 
 Changing the Layout keeps every tile where it is. When the autotile already has tiles, the editor first tells you how many pieces will have a tile, how many will be missing, and which tiles become unused because another tile already draws their piece.
 
-Each row shows the autotile's fill tile, its name and a dot: green when every piece it needs has a tile (every 4 Sides piece, or Blob's **Main** and **Inner Corners**), amber otherwise. The **⋯** menu of a row holds **Rename**, **Add Next To** (see [Transitions](#transitions)) and **Delete**. Deleting an autotile takes its tiles out of it, and other autotiles' pieces next to it go too; you can undo it. Tilemaps keep the tiles already painted with it.
+Each row shows the autotile's fill tile, its name and a dot: green when every piece it needs has a tile (every 4 Sides piece, or Blob's **Main** and **Inner Corners**), amber otherwise. The **⋯** menu of a row holds **Rename**, **Add Next to** (see [Transitions](#transitions)) and **Delete**. Deleting an autotile takes its tiles out of it, and other autotiles' pieces next to it go too; you can undo it. Tilemaps keep the tiles already painted with it.
 
 ### Assign pieces
 
@@ -102,7 +102,7 @@ Maps painted with an autotile follow your changes to it by themselves. Every Til
 
 A transition joins two autotiles of the same Tileset, such as grass meeting dirt. Without one, an autotile treats a different autotile next to it as empty and draws its edge there. With one, the autotile has a second set of pieces drawn next to the other autotile: their open sides show the other autotile instead of nothing.
 
-To add one, open the **⋯** menu of an autotile and choose the other autotile under **Add Next To**. The set appears under the autotile as **Next To** followed by the other autotile's name; select it to assign its pieces as you would the ordinary ones. Its preview shows the autotile inside a field of the other one, and a tap switches a cell between the two. The **×** on the set's row removes it with its tiles; you can undo it.
+To add one, open the **⋯** menu of an autotile and choose the other autotile under **Add Next to**. The set appears under the autotile as **Next to** followed by the other autotile's name; select it to assign its pieces as you would the ordinary ones. Its preview shows the autotile inside a field of the other one, and a tap switches a cell between the two. The **×** on the set's row removes it with its tiles; you can undo it.
 
 - When each autotile has pieces drawn next to the other, each draws its own half of the seam.
 - When only one of them has pieces drawn next to the other, that one draws the whole seam, and the other continues under it as if the seam were more of itself.

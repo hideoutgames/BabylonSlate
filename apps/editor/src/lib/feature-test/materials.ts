@@ -278,7 +278,7 @@ export async function buildFeatureTestGlobalParameterMaterial(ctx: FeatureTestCo
 }
 
 /**
- * `Meshes And Materials` zone: floor, one of every primitive kind in the
+ * `Meshes and Materials` zone: floor, one of every primitive kind in the
  * surface Material, a row of Material / Instance spheres and shapes (instance,
  * chained instance, scene-owned private overrides, emissive, translucent,
  * masked), a row of crates varying a Per Instance Tint of one Material, and Holiday Pack Models keeping their slot Materials beside one with

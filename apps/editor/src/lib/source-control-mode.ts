@@ -93,7 +93,7 @@ export function publishReplacesRepository(folder: SourceControlFolder): boolean 
 export function integratedBlockerLabel(blocker: IntegratedBlocker): string {
   if (blocker === "no-repository") return "This Folder Has No Git Repository";
   if (blocker === "other-git-client") return "Another Git App Syncs This Folder";
-  if (blocker === "not-adopted") return "Haptic Does Not Run Git In This Folder Yet";
+  if (blocker === "not-adopted") return "Haptic Does Not Run Git in This Folder Yet";
   return "Source Control Is Not Available Here";
 }
 

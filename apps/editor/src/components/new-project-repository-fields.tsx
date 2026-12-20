@@ -23,7 +23,7 @@ const SIGN_IN_HOSTS: DeviceSignInHost[] = ["github", "gitlab"];
  * (GitHub, GitLab or a self-managed GitLab; a host without a REST API cannot
  * create one), its Owner, the Repository Name, which follows the project's
  * name until edited, and Private or Public. With no such account it offers
- * Sign In To GitHub / GitLab (the link warning, then device sign-in). The
+ * Sign In to GitHub / GitLab (the link warning, then device sign-in). The
  * repository to create, or null while one is missing, goes to
  * `onRequestChange`; the project opens, then Publish creates it.
  */
@@ -99,7 +99,7 @@ export default function NewProjectRepositoryFields({
                   onClick={() => void link({ kind: "sign-in", host })}
                 >
                   <Icon data-icon="inline-start" aria-hidden="true" />
-                  Sign In To {API_HOSTS[host].label}
+                  Sign In to {API_HOSTS[host].label}
                 </Button>
               );
             })}

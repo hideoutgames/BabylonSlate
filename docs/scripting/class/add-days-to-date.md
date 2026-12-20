@@ -2,7 +2,7 @@
 node: time.addDaysToDate
 ---
 
-# Add Days To Date
+# Add Days to Date
 
 Returns the calendar date a number of days after, or before, a date.
 
@@ -17,7 +17,7 @@ Returns the calendar date a number of days after, or before, a date.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Date | The new date, with its Day Of Week and Day Of Year. |
+| Out | Date | The new date, with its Day of Week and Day of Year. |
 
 ## Notes
 

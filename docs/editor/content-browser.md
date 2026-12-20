@@ -182,8 +182,8 @@ When a move changes how a plugin behaves, **Move…** shows **Plugin Content Cha
 
 Deleting asks for confirmation and cannot be undone.
 
-- If other assets or settings use what you are deleting, the dialog lists them under **Referenced By**. **Delete** clears those references.
-- When you delete a Class that is used elsewhere, choose a replacement under **Replace Class**, or leave **None**. **Delete** then asks once more: review the replacements and confirm with **Delete And Update References**. With **None**, a child of the deleted Class takes the deleted Class's own parent, so a child of an Actor Class stays an Actor.
+- If other assets or settings use what you are deleting, the dialog lists them under **Referenced by**. **Delete** clears those references.
+- When you delete a Class that is used elsewhere, choose a replacement under **Replace Class**, or leave **None**. **Delete** then asks once more: review the replacements and confirm with **Delete and Update References**. With **None**, a child of the deleted Class takes the deleted Class's own parent, so a child of an Actor Class stays an Actor.
 
 ## Show References
 
@@ -196,14 +196,14 @@ Deleting asks for confirmation and cannot be undone.
 
 Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, move or delete there. The read-only **Engine Content** folder holds the [built-in Fonts](../assets/font.md#built-in-fonts) every project has; pickers list them whether or not the folder is shown. See [Plugins](../projects/plugins.md).
 
-The content folder of an enabled gameplay extension appears when its **Appear In Content Browser** is on, whatever **Show Plugin Content** says. See [Gameplay extensions](../projects/extensions.md#gameplay-extensions).
+The content folder of an enabled gameplay extension appears when its **Appear in Content Browser** is on, whatever **Show Plugin Content** says. See [Gameplay extensions](../projects/extensions.md#gameplay-extensions).
 
 ## Source Control in the Content Browser
 
 While [Source Control](../projects/source-control.md) is on, assets show who has locked them, in the tile's top right corner and at the end of their row in the folder tree:
 
-- A filled lock badge is your own lock (**Locked By You**).
-- An outlined red badge with a person is someone else's lock. Its tooltip names them (**Locked By** and their name).
+- A filled lock badge is your own lock (**Locked by You**).
+- An outlined red badge with a person is someone else's lock. Its tooltip names them (**Locked by** and their name).
 
 In Integrated mode the corner also shows what changed since the last commit: a green **+** for an asset you added, **M** for one you changed. A deleted asset has no tile; the **Changes** window lists it.
 

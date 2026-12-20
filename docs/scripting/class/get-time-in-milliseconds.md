@@ -2,7 +2,7 @@
 node: time.getTimeMs
 ---
 
-# Get Time In Milliseconds
+# Get Time in Milliseconds
 
 Returns the current Unix time in milliseconds.
 

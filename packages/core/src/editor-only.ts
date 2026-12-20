@@ -129,11 +129,11 @@ export type ClassHeaderVariable = {
   unit?: string;
   /** Delegate variables: the signature's input types. */
   signature?: DelegateSignatureType[];
-  /** Expose On Spawn (`GraphClassMember.exposeOnSpawn`): a closed Class's spawn nodes still show the input. */
+  /** Expose on Spawn (`GraphClassMember.exposeOnSpawn`): a closed Class's spawn nodes still show the input. */
   exposeOnSpawn?: true;
-  /** Expose On Spawn variables only: the input must be set (`GraphClassMember.required`). */
+  /** Expose on Spawn variables only: the input must be set (`GraphClassMember.required`). */
   required?: true;
-  /** Expose On Spawn variables only: the default, which the spawn node's input shows. */
+  /** Expose on Spawn variables only: the default, which the spawn node's input shows. */
   defaultValue?: unknown;
 };
 

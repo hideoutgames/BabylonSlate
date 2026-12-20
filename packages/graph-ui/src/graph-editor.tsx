@@ -479,7 +479,7 @@ export interface GraphEditorProps {
   pinCompatibility?: PinCompatibilityRule;
   /**
    * Host class hierarchy for Add Node (Script graphs): under Context Sensitive a
-   * dragged object or class reference lists Cast To rows of related classes only.
+   * dragged object or class reference lists Cast to rows of related classes only.
    */
   classesRelated?: ClassRelationRule;
   /**
@@ -1771,7 +1771,7 @@ function GraphEditorCanvas({
     const description = pin && data ? describePinDocs?.(String(data.__nodeType ?? ""), data, pin) : undefined;
     return {
       type,
-      ...(pin?.soft === true ? { loading: "Soft (Load On Demand)" } : {}),
+      ...(pin?.soft === true ? { loading: "Soft (Load on Demand)" } : {}),
       ...(description ? { description } : {}),
     };
   }, [describePinDocs, nodes, pinDisplayTypes, pinTypeNames]);
@@ -4511,7 +4511,7 @@ function GraphEditorCanvas({
     [breakSelectionLinks, breakpoints, copySelection, duplicateHidden, duplicateSelection, formatUnavailable, formatWholeGraph, hiddenToolbar, pasteClipboard, refreshNodes, removeGraphElements, selectedBreakableIds, zoomTo],
   );
   /**
-   * Open Documentation For Selection (F1 by default): the first selected node's page. Returns null when the key is
+   * Open Documentation for Selection (F1 by default): the first selected node's page. Returns null when the key is
    * not that command, else whether a page opened.
    */
   const openSelectionDocumentation = useCallback((event: KeyboardEvent): boolean | null => {
@@ -5515,7 +5515,7 @@ function GraphEditorCanvas({
     {
       id: "breakLinks" as const,
       label: "Break Links",
-      hint: "Break Links On The Selected Nodes Or Blend Rule",
+      hint: "Break Links On the Selected Nodes or Blend Rule",
       icon: <UnlinkIcon />,
       disabled: !hasBreakableLinks,
       onClick: breakSelectionLinks,
@@ -5525,8 +5525,8 @@ function GraphEditorCanvas({
       id: "format" as const,
       label: "Format",
       hint: formatLayout
-        ? "Format: Lays Out The Selection, Or The Whole Graph When Nothing Is Selected"
-        : "Format Selection Or Whole Graph: Exec Runs Left To Right, Inputs Flow In From The Left",
+        ? "Format: Lays Out the Selection, Or the Whole Graph When Nothing Is Selected"
+        : "Format Selection or Whole Graph: Exec Runs Left to Right, Inputs Flow In From the Left",
       icon: <WaypointsIcon />,
       disabled: formatUnavailable,
       onClick: formatSelection,

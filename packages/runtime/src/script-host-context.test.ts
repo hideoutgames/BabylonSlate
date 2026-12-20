@@ -48,7 +48,7 @@ describe("ScriptContext members", () => {
     expect(getAllActorsOfClass("Hero")).toEqual([hero]);
   });
 
-  it("draws Random In Range values from the seeded session generator, in call order", () => {
+  it("draws Random in Range values from the seeded session generator, in call order", () => {
     const draws = (seed: number) => {
       const host = new ScriptHost(services({ seed }));
       const a = host.createContext(null, 0, 0);

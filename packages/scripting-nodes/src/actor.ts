@@ -25,7 +25,7 @@ import { pinDefaultClassId } from "./selector-typed-output";
 const pickedActorClass = (properties: Record<string, unknown>) => pinDefaultClassId(properties, "classId", "Actor");
 
 /**
- * The nodes that take the picked Class's Expose On Spawn variables as inputs, each to the id of the pin the Class
+ * The nodes that take the picked Class's Expose on Spawn variables as inputs, each to the id of the pin the Class
  * is picked on: Spawn Actor, Spawn Actor Deferred and Create Object.
  */
 export const SPAWN_VARIABLE_CLASS_PINS: ReadonlyMap<string, string> = new Map([
@@ -35,7 +35,7 @@ export const SPAWN_VARIABLE_CLASS_PINS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
- * One Expose On Spawn variable of the Class picked on a spawn or create node, as the node keeps it in
+ * One Expose on Spawn variable of the Class picked on a spawn or create node, as the node keeps it in
  * `spawnVariables`: the variable's stable member id (its pin id), name (its runtime key and pin label), type and
  * default. The editor refreshes the rows from the Class and its parents (`applySpawnVariables`); pins follow them.
  */
@@ -57,7 +57,7 @@ export type SpawnVariableRow = {
 /** The fixed pins of Spawn Actor, Spawn Actor Deferred and Create Object, which a variable's pin never takes. */
 const SPAWN_FIXED_PIN_IDS: ReadonlySet<string> = new Set(["execIn", "execOut", "classId", "transform", "out", "class", "object"]);
 
-/** The pin of an Expose On Spawn variable: its member id, so a rename keeps its wire and value. */
+/** The pin of an Expose on Spawn variable: its member id, so a rename keeps its wire and value. */
 export function spawnVariablePinId(memberId: string): string {
   return memberArgPinId(memberId, SPAWN_FIXED_PIN_IDS);
 }
@@ -72,7 +72,7 @@ export function spawnVariableRows(properties: Record<string, unknown>): SpawnVar
 }
 
 /**
- * The input pin of one Expose On Spawn row: typed and defaulted as the variable, optional unless the variable is
+ * The input pin of one Expose on Spawn row: typed and defaulted as the variable, optional unless the variable is
  * required, which also makes an empty input an error.
  */
 export function spawnVariablePin(row: SpawnVariableRow): GraphPin {
@@ -205,7 +205,7 @@ export const actorNodes: NodeDefinition[] = [
   },
   {
     id: "actor.getAllOfClass",
-    title: "Get All Actors Of Class",
+    title: "Get All Actors of Class",
     category: "actor",
     pure: true,
     pins: (properties) => [
@@ -218,7 +218,7 @@ export const actorNodes: NodeDefinition[] = [
   },
   {
     id: "actor.getOfClass",
-    title: "Get Actor Of Class",
+    title: "Get Actor of Class",
     category: "actor",
     pure: true,
     pins: (properties) => [
@@ -247,7 +247,7 @@ export const actorNodes: NodeDefinition[] = [
   },
   {
     id: "actor.attachToBone",
-    title: "Attach To Bone",
+    title: "Attach to Bone",
     category: "actor",
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),

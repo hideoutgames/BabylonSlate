@@ -24,7 +24,7 @@ const sheetSystem = (system: unknown) => system as SheetSystem;
 
 /**
  * The cell Animate Sprite Sheet shows `age` seconds into a particle's life that began on
- * `firstCell`: Frames Per Second cells a second from there through End Cell, then round to
+ * `firstCell`: Frames per Second cells a second from there through End Cell, then round to
  * Start Cell again (Loop) or held on End Cell.
  */
 export function animatedSpriteCell(sheet: ParticleSpriteSheetSettings, firstCell: number, age: number): number {

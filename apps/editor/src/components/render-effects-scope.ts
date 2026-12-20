@@ -19,7 +19,7 @@ export interface EffectsScope {
   scene?: {
     project: RenderEffectsSettings;
     overridden(path: EffectsPath): boolean;
-    /** Override starts from the shown value; Reset To Project removes the override. */
+    /** Override starts from the shown value; Reset to Project removes the override. */
     toggle(path: EffectsPath): void;
   };
 }

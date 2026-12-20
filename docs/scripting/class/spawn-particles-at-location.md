@@ -2,7 +2,7 @@
 node: particles.spawnAtLocation
 ---
 
-# Spawn Particles At Location
+# Spawn Particles at Location
 
 Plays a Particle System once at a place in the world, without an actor class of its own.
 

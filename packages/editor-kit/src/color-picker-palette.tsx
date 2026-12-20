@@ -94,7 +94,7 @@ export function ColorPickerPaletteSection({
       if (!swatch || !active || !actions) return [];
       return [
         { id: "rename", label: "Rename", testId: `${prefix}-swatch-rename`, onSelect: () => setDialog({ kind: "renameSwatch", paletteId: active.id, swatch }) },
-        { id: "update", label: "Update To Current Color", testId: `${prefix}-swatch-update`, onSelect: () => actions.updateSwatch(active.id, swatch.id, { color: draftColor() }) },
+        { id: "update", label: "Update to Current Color", testId: `${prefix}-swatch-update`, onSelect: () => actions.updateSwatch(active.id, swatch.id, { color: draftColor() }) },
         { id: "duplicate", label: "Duplicate", testId: `${prefix}-swatch-duplicate`, onSelect: () => actions.duplicateSwatch(active.id, swatch.id) },
         { type: "separator", id: "remove-separator" },
         { id: "remove", label: "Remove", variant: "destructive", testId: `${prefix}-swatch-remove`, onSelect: () => actions.removeSwatch(active.id, swatch.id) },
@@ -127,7 +127,7 @@ export function ColorPickerPaletteSection({
     ...(openProjectSettings ? [
       ...(actions ? [{ type: "separator", id: "settings-separator" } as const] : []),
       {
-        id: "settings", label: "Edit Palettes In Project Settings", testId: `${prefix}-settings`,
+        id: "settings", label: "Edit Palettes in Project Settings", testId: `${prefix}-settings`,
         onSelect: () => {
           onClosePicker();
           openProjectSettings();

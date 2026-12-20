@@ -2,7 +2,7 @@ import { resolvePixelsPerUnit } from "./world-units";
 
 /**
  * Pixel-matched orthographic game cameras (Pixel-Perfect Mode with Nearest Texture Filtering): the scale is fixed by
- * Pixels Per Unit, so one texture pixel covers a whole number of design pixels (or a design pixel shows a whole number
+ * Pixels per Unit, so one texture pixel covers a whole number of design pixels (or a design pixel shows a whole number
  * of texels when zoomed out). A camera's authored Orthographic Size, or the Layer Camera's Width × Height and zoom,
  * only choose that whole ratio: the nearest one to what they would frame over the design area. The view then covers
  * the whole output in design pixels (`sceneLayerOutputDesignSize`), so it never stretches: with Black Bars it is the
@@ -17,7 +17,7 @@ export function wholePixelScale(scale: number): number {
   return 1 / Math.max(1, Math.round(1 / scale));
 }
 
-/** What a pixel-matched camera frames from: the design resolution, the output in design pixels and Pixels Per Unit. */
+/** What a pixel-matched camera frames from: the design resolution, the output in design pixels and Pixels per Unit. */
 export interface PixelMatchedContext {
   /** The design resolution in pixels (`sceneLayerDesignResolution`). */
   design: { width: number; height: number };

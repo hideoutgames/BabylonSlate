@@ -19,7 +19,7 @@ export function GlobalParameterNamePin({ request }: { request: PinDefaultEditorR
     ? {
         id, kind: "enum", label: request.pin.name, value,
         options: [
-          ...(value && !names.includes(value) ? [{ value, label: `${value} (Not In Collection)` }] : []),
+          ...(value && !names.includes(value) ? [{ value, label: `${value} (Not in Collection)` }] : []),
           ...names.map((name) => ({ value: name, label: name })),
         ],
         onChange: (next) => { if (!request.disabled) request.onChange(next); },

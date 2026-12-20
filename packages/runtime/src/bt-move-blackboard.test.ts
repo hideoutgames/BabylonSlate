@@ -10,7 +10,7 @@ import { generateNavMesh } from "@haptic/navigation/bake";
 import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
 import { createInProcessRuntime } from "./driver";
 
-describe("Move To Blackboard Key", () => {
+describe("Move to Blackboard Key", () => {
   let bytes: Uint8Array;
   const runtimes: ReturnType<typeof createInProcessRuntime>[] = [];
 

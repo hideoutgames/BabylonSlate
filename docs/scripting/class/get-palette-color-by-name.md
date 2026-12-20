@@ -2,7 +2,7 @@
 node: colorPalettes.getColorByName
 ---
 
-# Get Palette Color By Name
+# Get Palette Color by Name
 
 Returns a project palette colour by its palette's name and its own name.
 

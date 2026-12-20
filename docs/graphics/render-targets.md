@@ -40,7 +40,7 @@ Depth Pass and World Normal skip lighting and post-processing, and leave out tra
 | **Capture Every Frame** | On | Off stops automatic captures, so scripts decide when to capture. |
 | **Update Rate** | Every Frame | In Play, how often Capture Every Frame captures: every frame, every 2nd or every 4th frame. Skipped frames keep the last image. See [Update rate](../components/render-target-capture.md#update-rate). |
 | **Capture Only Actors** | Off | Captures only the actors in **Capture Actors**. An empty list captures nothing. |
-| **Field Of View** | 60 | Lens angle in degrees, 1 to 179. |
+| **Field of View** | 60 | Lens angle in degrees, 1 to 179. |
 | **Near Clip**, **Far Clip** | 10, 100,000 | Capture range in centimetres. |
 
 Captures never include editor helpers.
@@ -86,4 +86,4 @@ In the editor viewport, a capture with Capture Every Frame off stays transparent
 
 ## From scripts
 
-Each capture setting except **Quality** has a Get and Set node, such as [Set Capture Enabled](../scripting/class/set-capture-enabled.md), [Set Capture Every Frame](../scripting/class/set-capture-every-frame.md), [Set Capture Field Of View](../scripting/class/set-capture-field-of-view.md), [Set Capture Only Actors](../scripting/class/set-capture-only-actors.md), [Set Capture Actors](../scripting/class/set-capture-actors.md) and [Set Capture Render Target](../scripting/class/set-capture-render-target.md). [Get Render Target Mode](../scripting/class/get-render-target-mode.md) and [Get Texture Render Target](../scripting/class/get-texture-render-target.md) read the assets.
+Each capture setting except **Quality** has a Get and Set node, such as [Set Capture Enabled](../scripting/class/set-capture-enabled.md), [Set Capture Every Frame](../scripting/class/set-capture-every-frame.md), [Set Capture Field of View](../scripting/class/set-capture-field-of-view.md), [Set Capture Only Actors](../scripting/class/set-capture-only-actors.md), [Set Capture Actors](../scripting/class/set-capture-actors.md) and [Set Capture Render Target](../scripting/class/set-capture-render-target.md). [Get Render Target Mode](../scripting/class/get-render-target-mode.md) and [Get Texture Render Target](../scripting/class/get-texture-render-target.md) read the assets.

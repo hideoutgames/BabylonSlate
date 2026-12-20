@@ -59,7 +59,7 @@ export function ActionFeedbackButton({
   const message =
     feedback.message ??
     (busy
-      ? `${label} In Progress`
+      ? `${label} in Progress`
       : feedback.status === "success"
         ? `${label} Complete`
         : feedback.status === "error"

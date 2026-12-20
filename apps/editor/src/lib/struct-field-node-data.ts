@@ -2,7 +2,7 @@ import type { SerializedGraph } from "@haptic/core";
 import { STRUCT_FIELD_NODE_IDS } from "@haptic/scripting";
 
 /**
- * What hydration copies onto Sort Array By Field and Find Array Item By Field from the Array wired in
+ * What hydration copies onto Sort Array by Field and Find Array Item by Field from the Array wired in
  * (`applyStructFieldNodeSchema`): derived on every hydrate and before every compile, never stored, so a document keeps
  * only the picked `fieldId` and a renamed or retyped field rewrites no graph.
  */

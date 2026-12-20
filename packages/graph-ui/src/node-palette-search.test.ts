@@ -8,7 +8,7 @@ const node = (id: string, title: string, searchAliases?: string[], category = "f
 const NODES: PaletteNode[] = [
   node("shift", "Shift Bits", undefined, "math"),
   node("modify", "Modify Curve", undefined, "math"),
-  node("interp", "Interp To Float", undefined, "math"),
+  node("interp", "Interp to Float", undefined, "math"),
   node("branch", "Branch", ["if", "else"]),
   node("parse", "Parse Int", ["to int", "string to int"], "string"),
   node("decal", "Spawn Decal", ["footprint", "bullet hole"], "decals"),
@@ -33,6 +33,9 @@ describe("searchPaletteNodes", () => {
     // A query word longer than three letters may sit inside a title word; a shorter one must start one.
     ["ift", []],
     ["hift", ["shift"]],
+    // Case never matters: a title's lowercase "to" is found typed either way.
+    ["Interp To Float", ["interp"]],
+    ["interp to float", ["interp"]],
   ])("ranks %s as %j", (query, expected) => {
     expect(ids(query)).toEqual(expected);
   });

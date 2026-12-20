@@ -1,8 +1,8 @@
-/** The real time Get Frames Per Second averages over, in seconds. */
+/** The real time Get Frames per Second averages over, in seconds. */
 export const FRAME_RATE_WINDOW_SECONDS = 1;
 
 /**
- * Get Frames Per Second: the frames of the last second of real time, as frames per second. Each frame records its
+ * Get Frames per Second: the frames of the last second of real time, as frames per second. Each frame records its
  * real length (`record`); the rate is the frames in the window over the window's length, so one long frame lowers it
  * at once and time dilation and the game pause do not change it.
  */

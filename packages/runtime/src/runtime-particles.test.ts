@@ -111,7 +111,7 @@ describe("particle playback reports in the runtime", () => {
     runtime.tick();
     return runtime;
   }
-  /** The generation of the latest Play sent for the component (Play On Start waits for owner admission). */
+  /** The generation of the latest Play sent for the component (Play on Start waits for owner admission). */
   const lastPlay = (commands: CommandMessage[]) => commands.flatMap((command) =>
     (command.type === "assignParticle" && command.play) || (command.type === "setParticlePlaying" && command.playing)
       ? [command.generation!] : []).at(-1)!;

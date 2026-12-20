@@ -28,7 +28,7 @@ const patrol = {
     {
       id: "move",
       kind: "task",
-      classId: "Move To",
+      classId: "Move to",
       children: [],
       decorators: [],
       services: [],
@@ -89,7 +89,7 @@ describe("behaviour tree debugger", () => {
     expect(
       view.getByRole("combobox", { name: "Behaviour Tree" }).textContent,
     ).toContain("Guard (Patrol)");
-    expect(view.getByText("Move To")).toBeTruthy();
+    expect(view.getByText("Move to")).toBeTruthy();
     expect(view.getByText('"Gate"')).toBeTruthy();
     expect(
       view.getByTestId("bt-debug-node-move").getAttribute("data-active"),

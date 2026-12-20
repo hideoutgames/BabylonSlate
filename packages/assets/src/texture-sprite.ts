@@ -2,7 +2,7 @@ import { resolvePixelsPerUnit } from "@haptic/core";
 import { createDefaultSpritePayload, type SpritePayload } from "./sprite-payload";
 
 /**
- * Texture-backed sprites: the Sprite value Convert To Sprite returns for a Texture. It names no asset; every
+ * Texture-backed sprites: the Sprite value Convert to Sprite returns for a Texture. It names no asset; every
  * Sprite lookup (`resolveSpritePayload`) turns it into the Sprite that Create Sprite would make from the Texture.
  * The prefix holds a colon, which no asset guid does, so it never names a real asset; it is not `engine:`, which
  * names built-in content that is never loaded.
@@ -32,12 +32,12 @@ export function spriteValueAssetGuid(id: string): string {
   return textureGuidOfSpriteId(id) ?? id;
 }
 
-/** Where a Sprite value resolves: stored Sprites, Texture pixel sizes and the project's Pixels Per Unit. */
+/** Where a Sprite value resolves: stored Sprites, Texture pixel sizes and the project's Pixels per Unit. */
 export interface SpritePayloadSources {
   spritePayloads?: ReadonlyMap<string, SpritePayload>;
   /** The Texture's pixel size; unknown leaves the quad at `DEFAULT_SPRITE_PIXEL_SIZE`. */
   textureSize?: (textureGuid: string) => { width: number; height: number } | null | undefined;
-  /** The project's Pixels Per Unit, which Create Sprite gives a new Sprite. */
+  /** The project's Pixels per Unit, which Create Sprite gives a new Sprite. */
   pixelsPerUnit?: number;
 }
 
@@ -46,7 +46,7 @@ const textureSprites = new Map<string, SpritePayload>();
 
 /**
  * The Sprite Create Sprite makes from `textureGuid`: the whole image, centred pivot, one full-image Physics And
- * Light box, the project's Pixels Per Unit, sized from the Texture. Memoised per Texture, size and Pixels Per
+ * Light box, the project's Pixels per Unit, sized from the Texture. Memoised per Texture, size and Pixels per
  * Unit, so per-frame lookups return the same object and allocate nothing; callers never mutate it.
  */
 export function textureSpritePayload(

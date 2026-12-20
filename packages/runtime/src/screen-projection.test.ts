@@ -89,7 +89,7 @@ const perspectiveCamera = createActor("camera", "Camera", {
   } }] as never,
 });
 
-describe("Project World To Screen and Deproject Screen To World", () => {
+describe("Project World to Screen and Deproject Screen to World", () => {
   it("project through the possessed perspective camera in game view pixels, and deproject to a ray from its near plane", async () => {
     const run = await play({
       viewportMode: "3d", actors: [perspectiveCamera], defaultCamera: "camera",

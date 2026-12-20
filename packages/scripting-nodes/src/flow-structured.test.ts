@@ -536,7 +536,7 @@ describe("structured flow compile + runtime", () => {
   it("snapshots For Each when a Pure Call read in the body can update the iterated array in place", () => {
     const registry = createDefaultNodeRegistry();
     const listProp = { variableName: "Items", typeId: "int", container: "array", implicitSelf: true };
-    // The called function: Remove Array Item At(Items, 0), which changes the array Items alone holds in place.
+    // The called function: Remove Array Item at(Items, 0), which changes the array Items alone holds in place.
     const calleeGraph: LogicGraph = {
       id: "dropFirst",
       kind: "event",

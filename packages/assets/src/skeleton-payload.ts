@@ -29,7 +29,7 @@ export interface SkeletonBone {
 
 /**
  * A named point that follows a bone: its offset from the bone, in the bone's own space. Anything that takes a bone
- * name (Attach To Bone, Spawn Particles Attached, an Animation Event's particles) takes a socket's name too.
+ * name (Attach to Bone, Spawn Particles Attached, an Animation Event's particles) takes a socket's name too.
  */
 export interface SkeletonSocket {
   /** Unique among the Skeleton's sockets and bones. */

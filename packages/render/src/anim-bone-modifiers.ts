@@ -283,7 +283,7 @@ export function nodeChainNames(node: unknown): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Look At and Two Bone IK. Both solve in actor space (the bone relative to the actor's root node, as Transform Bone's
+// Look at and Two Bone IK. Both solve in actor space (the bone relative to the actor's root node, as Transform Bone's
 // Actor Space), through matrices, so a rig that mirrors an axis (a glTF root) solves the same as one that does not.
 
 const EPSILON = 1e-6;
@@ -370,7 +370,7 @@ const lookParent = new Matrix();
 const lookActor = new Matrix();
 
 /**
- * The bone's local transform with Look At's turn, from `values` (its pose now) into `out`, not yet blended by alpha:
+ * The bone's local transform with Look at's turn, from `values` (its pose now) into `out`, not yet blended by alpha:
  * its Aim Axis turned onto the target about the bone's origin, by no more than the limit, then, with an Up Axis,
  * rolled about the aim so that axis leans toward the actor's up. Unchanged when the target is at the bone.
  */

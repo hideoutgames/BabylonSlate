@@ -18,5 +18,5 @@ Runs on a Scene Layer Actor Switcher after it has changed the actor on display.
 
 ## Notes
 
-- Runs after [**Event On Scene Layer Actor Switched From**](event-on-scene-layer-actor-switched-from.md) and [**Event On Scene Layer Actor Switched To**](event-on-scene-layer-actor-switched-to.md).
+- Runs after [**Event On Scene Layer Actor Switched From**](event-on-scene-layer-actor-switched-from.md) and [**Event On Scene Layer Actor Switched to**](event-on-scene-layer-actor-switched-to.md).
 - Only in Scene Layer Actor Switcher classes.

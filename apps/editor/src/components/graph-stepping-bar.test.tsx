@@ -71,7 +71,7 @@ describe("GraphSteppingBar", () => {
   it("runs another tick from the newest visit and opens that tick's first visit when it arrives", () => {
     const { store, controls, onFocus } = renderBar();
     fireEvent.click(screen.getByRole("button", { name: "Step Back" }));
-    fireEvent.click(screen.getByRole("button", { name: "Step Forward Into The Next Tick" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step Forward Into the Next Tick" }));
     expect(controls.step).toHaveBeenCalledOnce();
     act(() => store.receiveTrace(tick(8, true)));
     expect(position()).toBe("Tick 8 · Step 1 of 2");

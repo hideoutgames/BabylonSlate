@@ -19,7 +19,7 @@ Each document keeps its own Undo history. Save All writes every change, new asse
 - Placed instances of a Class or Prefab follow it in every open Scene and Scene Layer. Editing the Class, or undoing that edit, updates them without adding an Undo step to the Scene or marking it unsaved; Undo in the Scene leaves them in step with the Class. The Scene's file keeps the copies it was last saved with until you next save an edit of that Scene, and opening it, **Play** and export always use the Class as it is now.
 - In a **Tilemap**, each brush stroke is one Undo step, and a layer's **Layer Name** changes once, when you press <kbd>Enter</kbd> or leave the field.
 
-Set limits in **Engine Settings > Undo And Saving**:
+Set limits in **Engine Settings > Undo and Saving**:
 
 | Setting | Description |
 | --- | --- |
@@ -57,11 +57,11 @@ An asset you create in the [Content Browser](content-browser.md) (**New Asset**,
 
 Haptic saves automatically 2 minutes after your first unsaved change, so you lose at most a couple of minutes of work. Auto-save does what **Save All** does: it saves your edits and writes the new assets you have not saved yet, with their latest changes. When it finishes, the asterisks clear and the status bar shows **All Changes Saved**, as after **Save All**. Edits you make while it waits don't restart the countdown.
 
-Auto-save is an Engine Setting: it applies to every project you open on this device. Change the wait with **Engine Settings > Undo And Saving > Auto-Save Interval** (1 to 60 minutes, default 2); a new value starts a new countdown in the open project straight away. To save only when you choose **Save All**, turn off **Auto-Save** in the same section: nothing is written on its own, new assets included, and the prompts below still list your unsaved work. Turning it on again starts a new countdown if anything is unsaved.
+Auto-save is an Engine Setting: it applies to every project you open on this device. Change the wait with **Engine Settings > Undo and Saving > Auto-Save Interval** (1 to 60 minutes, default 2); a new value starts a new countdown in the open project straight away. To save only when you choose **Save All**, turn off **Auto-Save** in the same section: nothing is written on its own, new assets included, and the prompts below still list your unsaved work. Turning it on again starts a new countdown if anything is unsaved.
 
 If an auto-save fails or pauses, the status bar shows **Auto-Save Failed — Use Save All**. Choose **Save All** to save your changes yourself and see what could not be written. A new asset that auto-save could not write stays unsaved, and the next auto-save tries it again. Auto-save skips a file someone else has locked with source control, without asking; **Save All** tells you about it ([Source Control](../projects/source-control.md#working-with-locks)).
 
-**Compile On Save** (on by default, in **Project Settings > General**) compiles your scripts each time you save.
+**Compile on Save** (on by default, in **Project Settings > General**) compiles your scripts each time you save.
 
 Auto-save pauses while the **Unsaved Documents** prompt is open, so **Discard** drops what the prompt lists. It starts a new interval when you choose **Cancel**.
 
@@ -103,7 +103,7 @@ When you return to Haptic after another app changed the project's files, for exa
 | Prompt | When | Choices |
 | --- | --- | --- |
 | Reload Project | Many files or `project.json` changed | **Reload Project** or **Keep Open** |
-| File Changed On Disk | A document with unsaved edits changed | **Reload From Disk** (loses your edits) or **Keep Edits** |
+| File Changed on Disk | A document with unsaved edits changed | **Reload From Disk** (loses your edits) or **Keep Edits** |
 | Reload From Disk | Open documents without unsaved edits changed | **Reload From Disk** or **Keep Open** |
 
 Changes Haptic makes itself never prompt: saving, reparenting a Class, creating, importing (any number of files), duplicating, copying, moving or deleting assets and folders in the Content Browser, baking a Scene, and enabling, disabling, importing or deleting a plugin or extension. Plugins and extensions Haptic loads from outside your project folder, such as the ones that come with Haptic, are not part of this check.

@@ -52,7 +52,7 @@ export type TileContent = {
     | ReadonlyMap<string, TilesetPayload>
     | Readonly<Record<string, TilesetPayload>>;
   pixelsPerUnit?: number;
-  /** A Scene Layer's world: one layer unit (design pixel) per tile or sprite pixel, whatever any Pixels Per Unit. */
+  /** A Scene Layer's world: one layer unit (design pixel) per tile or sprite pixel, whatever any Pixels per Unit. */
   layerSpace?: boolean;
 };
 
@@ -64,12 +64,12 @@ export type SpriteContent = {
   spriteAnimations:
     | ReadonlyMap<string, SpriteAnimationPayload>
     | Readonly<Record<string, SpriteAnimationPayload>>;
-  /** Texture pixel sizes, which size a texture-backed Sprite (Convert To Sprite) as Create Sprite would. */
+  /** Texture pixel sizes, which size a texture-backed Sprite (Convert to Sprite) as Create Sprite would. */
   textureSizes?:
     | ReadonlyMap<string, { width: number; height: number }>
     | Readonly<Record<string, { width: number; height: number }>>;
   pixelsPerUnit?: number;
-  /** A Scene Layer's world: one layer unit (design pixel) per tile or sprite pixel, whatever any Pixels Per Unit. */
+  /** A Scene Layer's world: one layer unit (design pixel) per tile or sprite pixel, whatever any Pixels per Unit. */
   layerSpace?: boolean;
 };
 
@@ -283,7 +283,7 @@ export class SpriteTileColliders {
   /**
    * The actor's 2D light shadow casters, in its own frame before its world scale (the renderer applies its world
    * pose): each solid Collider's outline that blocks light, the light shapes of its Sprite's current frame and of
-   * its Tilemap's Blocks Light layers. A Sprite's Light Only shapes cast on their own; its Physics And Light shapes
+   * its Tilemap's Blocks Light layers. A Sprite's Light Only shapes cast on their own; its Physics and Light shapes
    * cast only while a non-trigger Sprite Collision Collider makes them collide. None of it needs a body. While
    * `collisionOn` is false (Set Actor Enable Collision) only Light Only shapes cast. `colliders2D` is false in a 3D
    * world, whose Collider shapes are 3D.

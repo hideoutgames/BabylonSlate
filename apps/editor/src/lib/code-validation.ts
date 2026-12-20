@@ -26,7 +26,7 @@
  *
  * Private names (`_x`, `#x`) are never members. Ordinary methods and fields are not checked.
  */
-import { humanizePropertyLabel } from "@haptic/core";
+import { formatMemberName } from "@haptic/core";
 import { codeBaseIsReferencedObject, isEngineObjectMemberName, type CodeBaseMember } from "@haptic/object-model";
 import { engineClassDisplayName, engineMembersByName } from "./code-members";
 import { CODE_DEBUG_COMMAND_STATIC, CODE_RESERVED_MEMBERS, type CodeSourceAnalysis, type CodeSourceDiagnostic } from "./code-source";
@@ -131,7 +131,7 @@ export function codeMemberDiagnostics(
     } else if (member.override && !overrides) {
       // A method named after another base's member already says it will never run.
       if (member.kind === "method" && foreignReported.has(member.name)) continue;
-      const title = everyBase.get(member.name)?.[0]?.title ?? humanizePropertyLabel(member.name);
+      const title = everyBase.get(member.name)?.[0]?.title ?? formatMemberName(member.name);
       diagnostics.push({ code: CODE_OVERRIDE_MISSING, message: `${context.parentName} has no ${member.static ? `static ${title}` : title}. Remove override, or rename the member.`, ...at });
     } else if (!member.override && overrides) {
       diagnostics.push({
@@ -145,7 +145,7 @@ export function codeMemberDiagnostics(
   const callable = new Set([...own.keys(), ...inherited, ...engineMembers, ...CODE_RESERVED_MEMBERS]);
   for (const call of analysis.superCalls) {
     if (callable.has(call.name) || call.name.startsWith("_")) continue;
-    const title = everyBase.get(call.name)?.[0]?.title ?? humanizePropertyLabel(call.name);
+    const title = everyBase.get(call.name)?.[0]?.title ?? formatMemberName(call.name);
     diagnostics.push({
       code: CODE_SUPER_MEMBER,
       message: `${context.parentName} has no ${title}. Call a member it has, or remove the super call.`,

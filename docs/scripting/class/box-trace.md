@@ -16,7 +16,7 @@ Sweeps a box from a start point to an end point and reports the first hit.
 | Half Size | Vector3 | Half the box's size along each axis, in world units. Defaults to 50 (a 1 m box). |
 | Orientation | Rotator | Turns the shape. Defaults to no turn. |
 | Channel | CollisionChannel | Limits which colliders count, as on [**Line Trace**](line-trace.md). Defaults to All. |
-| Actors To Ignore | Array of Actor Reference | Actors the query passes through. |
+| Actors to Ignore | Array of Actor Reference | Actors the query passes through. |
 | Ignore Self | Boolean | On by default. The query passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs

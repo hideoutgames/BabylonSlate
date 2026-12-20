@@ -2,7 +2,7 @@
 node: casting.intToFloat
 ---
 
-# Int To Float
+# Int to Float
 
 Converts an Integer to a Float with the same value.
 

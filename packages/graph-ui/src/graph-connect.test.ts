@@ -448,7 +448,7 @@ describe("filterPaletteForPin", () => {
     };
     const switchTeam: PaletteNode = {
       id: "enum.switch:enum-team",
-      title: "Switch On Team",
+      title: "Switch on Team",
       category: "enum",
       pins: [execIn, enumIn],
     };
@@ -543,12 +543,12 @@ describe("filterPaletteForPin", () => {
     ).toEqual(["literal.makeInt"]);
   });
 
-  it("prefers Switch On Int and Switch On String for matching selector pins", () => {
+  it("prefers Switch on Int and Switch on String for matching selector pins", () => {
     const assignable: PinCompatibilityRule = (outgoing, incoming) =>
       isAssignable(outgoing.type as PinType, incoming.type as PinType);
     const switchInt: PaletteNode = {
       id: "flow.switchInt",
-      title: "Switch On Int",
+      title: "Switch on Int",
       category: "flow",
       pins: [
         {
@@ -576,7 +576,7 @@ describe("filterPaletteForPin", () => {
     };
     const switchString: PaletteNode = {
       id: "flow.switchString",
-      title: "Switch On String",
+      title: "Switch on String",
       category: "flow",
       pins: [
         {
@@ -838,7 +838,7 @@ describe("filterPaletteForPin", () => {
     ).toEqual(["flow.branch", "logic.and", "debug.print"]);
   });
 
-  it("ranks the Object Class's own members, then inherited Target rows, above Cast To and wildcards", () => {
+  it("ranks the Object Class's own members, then inherited Target rows, above Cast to and wildcards", () => {
     const hierarchy = {
       isSubclassOf(child: string, parent: string) {
         if (child === parent) return true;
@@ -931,7 +931,7 @@ describe("filterPaletteForPin", () => {
     const castHero: PaletteNode = {
       id: "casting.cast:Hero",
       nodeType: "casting.cast",
-      title: "Cast To Hero",
+      title: "Cast to Hero",
       category: "casting",
       pins: [execIn, objectIn, asHero],
       defaultData: { "default:class": "Hero" },
@@ -1065,7 +1065,7 @@ describe("filterPaletteForPin", () => {
     });
   });
 
-  describe("Cast To rows with a class relation", () => {
+  describe("Cast to rows with a class relation", () => {
     // Object > ActorComponent > Joystick > TwinJoystick; ActorComponent > Anchor (a sibling of Joystick).
     const parents: Record<string, string> = {
       ActorComponent: "Object",
@@ -1087,7 +1087,7 @@ describe("filterPaletteForPin", () => {
     const cast = (classId: string): PaletteNode => ({
       id: `casting.cast:${classId}`,
       nodeType: "casting.cast",
-      title: `Cast To ${classId}`,
+      title: `Cast to ${classId}`,
       category: "casting",
       pins: [
         execIn,
@@ -1119,7 +1119,7 @@ describe("filterPaletteForPin", () => {
       ]);
     });
 
-    it("lists every cast but Cast To Object from a plain Object, including a cast row with no class", () => {
+    it("lists every cast but Cast to Object from a plain Object, including a cast row with no class", () => {
       const unset: PaletteNode = { ...cast("Object"), id: "casting.cast", defaultData: {} };
       const fromObject = filterPaletteForPin([...casts, unset], dataPin("out", "out", { kind: "objectRef", classId: "Object" }), assignable, undefined, related)
         .map((node) => node.id)

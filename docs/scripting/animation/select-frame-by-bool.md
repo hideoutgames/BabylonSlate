@@ -2,7 +2,7 @@
 node: anim.frame.selectByBool
 ---
 
-# Select Frame By Bool
+# Select Frame by Bool
 
 Shows True Frame or False Frame as Active changes.
 

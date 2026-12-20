@@ -68,7 +68,7 @@ export interface ContentBrowserNewAssetFlowDeps extends Pick<
   revealCreatedAsset: (asset: IndexedAsset) => void;
   /** The project's new-scene camera framing (`projectSceneCameraFraming`): a Pixel Art Optimized project's. */
   sceneCameraFraming: import("@haptic/core").SceneCameraFraming | null;
-  /** The project's Pixels Per Unit, which a new Sprite takes. */
+  /** The project's Pixels per Unit, which a new Sprite takes. */
   pixelsPerUnit?: number;
 }
 

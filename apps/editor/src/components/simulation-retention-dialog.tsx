@@ -11,7 +11,7 @@ export function SimulationRetentionDialog({ session, onStop }: { session: Simula
         <AlertDialogDescription>{state.reason}</AlertDialogDescription></AlertDialogHeader>
       <p className="text-sm text-muted-foreground">The authored Scene is unchanged. Retry after resolving the problem, or discard the Simulation changes and stop.</p>
       <AlertDialogFooter>
-        <Button size="sm" variant="outline" onClick={() => { session.discardChanges(); onStop(); }}>Discard Changes And Stop</Button>
+        <Button size="sm" variant="outline" onClick={() => { session.discardChanges(); onStop(); }}>Discard Changes and Stop</Button>
         <Button size="sm" onClick={onStop}>Retry Keep</Button>
       </AlertDialogFooter>
     </AlertDialogContent>

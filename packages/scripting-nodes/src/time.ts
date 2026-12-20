@@ -95,7 +95,7 @@ export const timeNodes: NodeDefinition[] = [
   },
   {
     id: "time.getGameTimeSeconds",
-    title: "Get Game Time In Seconds",
+    title: "Get Game Time in Seconds",
     category: "time",
     searchAliases: ["elapsed", "time since start", "world time", "game clock"],
     pure: true,
@@ -104,7 +104,7 @@ export const timeNodes: NodeDefinition[] = [
   },
   {
     id: "time.getRealTimeSeconds",
-    title: "Get Real Time In Seconds",
+    title: "Get Real Time in Seconds",
     category: "time",
     searchAliases: ["elapsed", "unscaled time", "real time", "time since start"],
     pure: true,
@@ -113,7 +113,7 @@ export const timeNodes: NodeDefinition[] = [
   },
   {
     id: "time.getTimeMs",
-    title: "Get Time In Milliseconds",
+    title: "Get Time in Milliseconds",
     category: "time",
     searchAliases: ["unix", "epoch", "timestamp", "milliseconds", "now"],
     pure: true,
@@ -122,11 +122,11 @@ export const timeNodes: NodeDefinition[] = [
   },
   {
     id: "time.getFramesPerSecond",
-    title: "Get Frames Per Second",
+    title: "Get Frames per Second",
     category: "time",
     searchAliases: ["fps", "frame rate", "framerate"],
     pure: true,
-    pins: () => [pin("framesPerSecond", "Frames Per Second", "out", FLOAT)],
+    pins: () => [pin("framesPerSecond", "Frames per Second", "out", FLOAT)],
     codegen: () => ({ framesPerSecond: "ctx.getFramesPerSecond()" }),
   },
   {
@@ -140,7 +140,7 @@ export const timeNodes: NodeDefinition[] = [
   },
   {
     id: "time.addDaysToDate",
-    title: "Add Days To Date",
+    title: "Add Days to Date",
     category: "time",
     searchAliases: ["date add", "add date", "next day", "date arithmetic"],
     pure: true,

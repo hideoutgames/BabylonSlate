@@ -142,7 +142,7 @@ describe("Trace document panels", () => {
     expect(summary.textContent).toContain("Frame Exceeded Budget");
     rerenderTrace(payload);
     expect(summary.textContent).toBe(
-      "Complete · 65536 B Serialized Data Budget · 0 Dropped Frames · Stopped By Request",
+      "Complete · 65536 B Serialized Data Budget · 0 Dropped Frames · Stopped by Request",
     );
   });
 
@@ -355,7 +355,7 @@ describe("Trace timeline chart", () => {
 
   it("selects a tapped tick, names a hovered one and the events a frame recorded", () => {
     renderTrace(payload);
-    const chart = screen.getByRole("group", { name: "Script And Physics Tick Times" });
+    const chart = screen.getByRole("group", { name: "Script and Physics Tick Times" });
     act(() => {
       dispatchPointerEvent(chart, "pointerdown", { clientX: 75, clientY: 20 });
       dispatchPointerEvent(chart, "pointerup", { clientX: 75, clientY: 20 });

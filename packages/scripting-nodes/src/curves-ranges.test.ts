@@ -160,12 +160,12 @@ describe("range and curve nodes", () => {
     [5, 2, 5, true],
     [6, 2, 5, false],
     [3, 5, 2, true],
-  ])("tests Is Int In Range for %i between Min %i and Max %i, both ends included", (value, min, max, expected) => {
+  ])("tests Is Int in Range for %i between Min %i and Max %i, both ends included", (value, min, max, expected) => {
     const inRange = node(registry, "in", "range.isIntInRange", { "default:value": value, "default:min": min, "default:max": max });
     expect(run([inRange], { node: "in", pin: "result", type: { kind: "bool" } })).toBe(expected);
   });
 
-  it("tests Is Float In Range with both ends included", () => {
+  it("tests Is Float in Range with both ends included", () => {
     const inRange = node(registry, "in", "range.isFloatInRange", { "default:value": 5.0001, "default:min": 2, "default:max": 5 });
     expect(run([inRange], { node: "in", pin: "result", type: { kind: "bool" } })).toBe(false);
   });
@@ -190,7 +190,7 @@ describe("range and curve nodes", () => {
     expect(run([random], { node: "random", pin: "value", type: { kind } as PinType }, [], sequence(draws))).toEqual(expected);
   });
 
-  it("draws Random Int In Range from 0 to 1 when nothing is set", () => {
+  it("draws Random Int in Range from 0 to 1 when nothing is set", () => {
     const random = node(registry, "random", "range.randomInt");
     expect(run([random], { node: "random", pin: "value", type: { kind: "int" } }, [], sequence([3]))).toBe(1);
   });

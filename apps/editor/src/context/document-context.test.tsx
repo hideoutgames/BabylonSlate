@@ -591,7 +591,7 @@ describe("DocumentProvider actions and route", () => {
     expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Hero");
   });
 
-  it("offers no File Changed On Disk on returning to the app after reparenting a Class with unsaved edits", async () => {
+  it("offers no File Changed on Disk on returning to the app after reparenting a Class with unsaved edits", async () => {
     const actions = await openProject();
     const registry = documents().assetRegistry!;
     await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
@@ -1212,7 +1212,7 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().externalChangePrompt).toBeNull();
   });
 
-  it("offers no File Changed On Disk when the folder watch reports the editor's own navmesh bake of the open Scene, yet still for another app's change", async () => {
+  it("offers no File Changed on Disk when the folder watch reports the editor's own navmesh bake of the open Scene, yet still for another app's change", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     await act(() => actions.saveAll());
@@ -1348,7 +1348,7 @@ describe("DocumentProvider actions and route", () => {
       expect(firstActorPosition(MAIN_SCENE_ID)).toEqual(pulled.actors[0]!.transform.position);
     });
 
-    it("asks Lock On Edit again for a file a pull or another app changed", async () => {
+    it("asks Lock on Edit again for a file a pull or another app changed", async () => {
       const actions = await openProject();
       await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
       const hosts = await signedInHosts();

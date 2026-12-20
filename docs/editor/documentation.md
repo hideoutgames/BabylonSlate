@@ -28,7 +28,7 @@ There are three ways to use it:
 
 - Right-click (or touch and hold) and choose **Open Documentation**. The item sits near the bottom of the menu.
 - Hold <kbd>Alt</kbd> and click. Add <kbd>Shift</kbd> to open the page in another **Documentation** tab. To use different keys, change **Open Documentation** in **Engine Settings > Keybinds** (see [Keyboard Shortcuts](../start/shortcuts.md#change-a-shortcut)).
-- Press <kbd>F1</kbd> (**Open Documentation For Selection**) in a graph to open the page of the first selected node, or in **Add Node** for the row under the pointer, else the highlighted row. Add <kbd>Shift</kbd> for another tab.
+- Press <kbd>F1</kbd> (**Open Documentation for Selection**) in a graph to open the page of the first selected node, or in **Add Node** for the row under the pointer, else the highlighted row. Add <kbd>Shift</kbd> for another tab.
 
 A dialog, popup or menu you opened the page from, such as **Settings** or **Add Node**, closes, and the **Documentation** tab takes keyboard focus.
 

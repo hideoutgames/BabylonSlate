@@ -920,7 +920,7 @@ export class SceneLayer extends EngineObject {
   ownerSceneGuid: string | null;
   /** Its asset's canvas: how its design canvas is sized and how Play scales it. */
   canvas: SceneLayerCanvasDesign;
-  /** Its actors and SceneLayerScript keep ticking while the game is paused, whatever their own Tick On Pause. */
+  /** Its actors and SceneLayerScript keep ticking while the game is paused, whatever their own Tick on Pause. */
   tickOnPause: boolean;
   /** Its Play camera: every instance starts on the asset's Camera Location and scripts move it. */
   readonly camera: LayerCamera;

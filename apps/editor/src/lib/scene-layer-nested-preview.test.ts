@@ -55,7 +55,7 @@ describe("Scene Layer nested preview in the editor", () => {
     expect(classOf("Missing")).toBeNull();
   });
 
-  it("previews a closed Switcher Class's Play-start entry and sizes its Size To Content frame to it, as the Inspector reads it", () => {
+  it("previews a closed Switcher Class's Play-start entry and sizes its Size to Content frame to it, as the Inspector reads it", () => {
     const preview = expandSceneLayerNestedPreview([menu()], { classOf: sceneLayerPreviewClasses(graphs, parentOf) });
     // Initial Index 1: the Row.
     expect(preview.generated.map((actor) => [actor.id, actor.classId, actor.parentId])).toEqual([["menu:preview:entry@1", "Row", "menu"]]);

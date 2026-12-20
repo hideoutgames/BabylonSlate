@@ -2,7 +2,7 @@
 node: input.projectTouchToScene
 ---
 
-# Project Touch To Scene
+# Project Touch to Scene
 
 Casts a ray from the active camera through a touch and returns what it hits.
 
@@ -32,6 +32,6 @@ Casts a ray from the active camera through a touch and returns what it hits.
 
 ## Notes
 
-- Works like [Project Cursor To Scene](project-cursor-to-scene.md), at the touch's **Position** instead of the cursor's: the ray goes through the point under the finger on the view exactly as the last frame showed it, whatever the screen's pixel density or the render resolution.
+- Works like [Project Cursor to Scene](project-cursor-to-scene.md), at the touch's **Position** instead of the cursor's: the ray goes through the point under the finger on the view exactly as the last frame showed it, whatever the screen's pixel density or the render resolution.
 - A finger with no touch this tick is a miss, and no ray is drawn. A touch that ended this tick can still be cast through.
 - Called from a Scene Layer, it uses that layer's own view and finds objects only when the layer has physics enabled.

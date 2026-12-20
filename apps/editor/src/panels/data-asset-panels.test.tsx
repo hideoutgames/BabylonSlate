@@ -82,7 +82,7 @@ it("searches values and sorts visible entries without reordering stored data", (
     { id: "axe", name: "Axe", values: { damage: 15, label: "Heavy" } },
   ]);
   render(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Sort By Damage" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sort by Damage" }));
   const rows = within(screen.getByRole("grid", { name: "Branch Entries" })).getAllByRole("row");
   expect(rows[1]?.getAttribute("data-testid")).toBe("data-tree-entry-axe");
   expect(tree().entries.map((row) => row.id)).toEqual(["sword", "axe"]);
@@ -219,7 +219,7 @@ it("pastes a typed 2 by 2 table over sorted visible entries as one tree change",
     { id: "axe", name: "Axe", values: { damage: 15, enabled: true } },
   ]);
   render(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Sort By Damage" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sort by Damage" }));
   fireEvent.paste(screen.getByRole("textbox", { name: "Axe Damage" }), { clipboardData: { getData: () => "25\ttrue\r\n10\tfalse\r\n" } });
   await waitFor(() => expect(tree().entries.map((row) => [row.id, row.values])).toEqual([
     ["sword", { damage: 10, enabled: false }], ["axe", { damage: 25, enabled: true }],
@@ -271,7 +271,7 @@ it("adds children with owned defaults, keeps stable identities on rename, and in
   await waitFor(() => expect(tree().entries[1]?.values.damage).toBe(40));
   expect(tree().entries[0]?.values.damage).toBe(25);
   view.rerender(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For New Entry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for New Entry" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
   const rename = screen.getByRole("textbox", { name: "Rename New Entry" });
   fireEvent.change(rename, { target: { value: "Iron Sword" } });
@@ -284,7 +284,7 @@ it("duplicates a whole subtree with independent values and remapped parent IDs t
   configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }]);
   tree().entries[1]!.parentId = "weapons";
   const view = render(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Weapons" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Weapons" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate Subtree" }));
   await waitFor(() => expect(tree().entries).toHaveLength(4));
   await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Duplicate Subtree" })).toBeNull());
@@ -296,7 +296,7 @@ it("duplicates a whole subtree with independent values and remapped parent IDs t
   expect(copiedChild.values).not.toBe(tree().entries.find((entry) => entry.id === "sword")!.values);
   expect(state.apply).toHaveBeenCalledTimes(1);
   view.rerender(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Weapons Copy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Weapons Copy" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Remove Subtree" }));
   expect(screen.getByText(/and 1 descendant/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -307,7 +307,7 @@ it("duplicates a whole subtree with independent values and remapped parent IDs t
 it("duplicates the selected entry's subtree with Mod+D while the tree has focus, and shows the chord in its menu", async () => {
   configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 25 } }, { id: "axe", name: "Axe", values: { damage: 30 } }]);
   render(<KeybindProvider><TreeViewFixture /></KeybindProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Sword" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Sword" }));
   expect(screen.getByRole("menuitem", { name: "Duplicate Subtree" }).textContent).toMatch(/D$/);
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -327,8 +327,8 @@ it("moves entries by canonical paths, excludes descendants from destinations, an
   configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }, { id: "armor", name: "Armor", values: { damage: 0 } }]);
   tree().entries[1]!.parentId = "weapons";
   const view = render(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Weapons" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Move To" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Weapons" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to" }));
   expect(screen.queryByRole("option", { name: /Weapons\/Sword/ })).toBeNull();
   expect(screen.queryByRole("option", { name: /^Weapons/ })).toBeNull();
   fireEvent.click(screen.getByRole("option", { name: /Armor/ }));
@@ -344,7 +344,7 @@ it("rejects sibling name collisions and names containing path separators", async
   configureEntries(fields, [{ id: "sword", name: "Sword", values: { damage: 5 } }, { id: "axe", name: "Axe", values: { damage: 25 } }]);
   render(<TreeViewFixture />);
   const renameAxe = (name: string) => {
-    fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Axe" }));
+    fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Axe" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const input = screen.getByRole("textbox", { name: "Rename Axe" });
     fireEvent.change(input, { target: { value: name } });
@@ -451,18 +451,18 @@ it("disables every row's entry menu while a tree change is in flight and re-enab
   let finish: (applied: boolean) => void = () => undefined;
   state.apply.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
   render(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Sword" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Sword" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate Subtree" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "Add Root" }) as HTMLButtonElement).disabled).toBe(true));
   // A closing menu leaves the DOM after the click that closed it; opening the next while it lingers would match two menus.
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Axe" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Axe" }));
   expect(screen.getByRole("menuitem", { name: "Rename" }).hasAttribute("data-disabled")).toBe(true);
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   await act(async () => { finish(true); });
   await waitFor(() => expect((screen.getByRole("button", { name: "Add Root" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Axe" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Axe" }));
   expect(screen.getByRole("menuitem", { name: "Rename" }).hasAttribute("data-disabled")).toBe(false);
 });
 
@@ -471,11 +471,11 @@ it("re-enables an open entry menu once the tree change in flight finishes", asyn
   let finish: (applied: boolean) => void = () => undefined;
   state.apply.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
   render(<TreeViewFixture />);
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Sword" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Sword" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate Subtree" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "Add Root" }) as HTMLButtonElement).disabled).toBe(true));
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Entry Menu For Axe" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Axe" }));
   expect(screen.getByRole("menuitem", { name: "Rename" }).hasAttribute("data-disabled")).toBe(true);
   await act(async () => { finish(true); });
   await waitFor(() => expect(screen.getByRole("menuitem", { name: "Rename" }).hasAttribute("data-disabled")).toBe(false));

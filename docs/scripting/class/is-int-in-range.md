@@ -2,7 +2,7 @@
 node: range.isIntInRange
 ---
 
-# Is Int In Range
+# Is Int in Range
 
 Returns true when **Value** lies between **Min** and **Max**.
 

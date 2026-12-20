@@ -37,7 +37,7 @@ describe("ViewportJoystickOverlay", () => {
     });
   });
 
-  it("hides the stick in 2D and shows it in 3D while Disable Joystick In 2D Views is on", () => {
+  it("hides the stick in 2D and shows it in 3D while Disable Joystick in 2D Views is on", () => {
     renderOverlay("2d");
     expect(stick()).toBeNull();
     act(() => controls.setViewportMode("3d"));

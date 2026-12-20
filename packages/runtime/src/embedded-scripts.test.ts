@@ -157,7 +157,7 @@ describe("Get <Actor> and Get <Component> (<Actor>)", () => {
     return { classId, parentClassId, assetGuid: classId, source: compiled.source, anchors: compiled.anchors, entryPoints: compiled.entryPoints };
   }
 
-  it("keeps only the SceneLayerScripts of layers with Tick On Pause ticking while the game is paused", async () => {
+  it("keeps only the SceneLayerScripts of layers with Tick on Pause ticking while the game is paused", async () => {
     const pauseMenu = { ...createDefaultSceneLayer(), settings: { ...createDefaultSceneLayer().settings, tickOnPause: true } };
     const runtime = createInProcessRuntime({
       seed: 1, preferSoftwarePhysics: true,

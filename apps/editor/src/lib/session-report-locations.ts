@@ -68,7 +68,7 @@ export function sessionReportAssetLabel(
   return labels.assets.get(assetRef) ?? assetRef;
 }
 
-/** `Enemy AI › Move To Target`; a node whose title is unknown (its document is gone or unreadable) leaves the asset alone. */
+/** `Enemy AI › Move to Target`; a node whose title is unknown (its document is gone or unreadable) leaves the asset alone. */
 export function sessionReportLocationLabel(
   labels: SessionReportLabels,
   entry: Pick<SessionReportEntry, "assetGuid" | "btNodeId" | "nodeId">,

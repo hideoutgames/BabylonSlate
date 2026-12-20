@@ -2,7 +2,7 @@
 node: array.minOfInt
 ---
 
-# Min Of Int Array
+# Min of Int Array
 
 Returns the smallest integer in an array and its index.
 

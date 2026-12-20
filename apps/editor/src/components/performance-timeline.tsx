@@ -268,10 +268,10 @@ export function PerformanceTimeline({ profile }: { profile: PerformanceProfile }
         <Facts title={`Sample ${index}`} aside={POPULATION_LABEL[population]} data={rowFacts(stream, index)} />
         {population === "frames" ? linked === null
           ? <p className="px-2 py-1.5 text-xs text-muted-foreground">The tick this frame presents was not recorded.</p>
-          : <Facts title={`Tick ${linked}`} aside="Presented By This Frame" data={rowFacts(profile.ticks, linked)} />
+          : <Facts title={`Tick ${linked}`} aside="Presented by This Frame" data={rowFacts(profile.ticks, linked)} />
           : population === "ticks" ? linked === null
             ? <p className="px-2 py-1.5 text-xs text-muted-foreground">No recorded frame presented this tick.</p>
-            : <Facts title={`Frame ${linked}`} aside="First To Present It" data={rowFacts(profile.frames, linked)} />
+            : <Facts title={`Frame ${linked}`} aside="First to Present It" data={rowFacts(profile.frames, linked)} />
             : null}
       </div>
     </div> : <TraceEmptyState title="No Samples" description="This population had no completed samples during the recording." />}

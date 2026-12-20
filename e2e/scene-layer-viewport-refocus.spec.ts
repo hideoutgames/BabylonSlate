@@ -141,7 +141,7 @@ test("a Scene Layer tab keeps its framing when Play stops behind it, and a click
   await select("uipanel");
 });
 
-test("the global Joystick setting follows Engine Settings and the toolbar, and Disable Joystick In 2D Views hides it in a Scene Layer tab", async ({ page }) => {
+test("the global Joystick setting follows Engine Settings and the toolbar, and Disable Joystick in 2D Views hides it in a Scene Layer tab", async ({ page }) => {
   test.setTimeout(120_000);
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   files.set("assets/Hud.scenelayer.hasset", await encodeAssetDocument({ guid: "00000000-0000-4000-8000-000000000071", type: "SceneLayer",
@@ -175,7 +175,7 @@ test("the global Joystick setting follows Engine Settings and the toolbar, and D
     await expect(page.getByTestId("engine-settings-modal")).toHaveCount(0);
   };
   const joystick = page.getByRole("switch", { name: "Joystick", exact: true });
-  const in2D = page.getByRole("switch", { name: "Disable Joystick In 2D Views", exact: true });
+  const in2D = page.getByRole("switch", { name: "Disable Joystick in 2D Views", exact: true });
 
   // Joystick off in Engine Settings: no stick in the 3D Scene either.
   await openViewportSettings();
@@ -201,7 +201,7 @@ test("the global Joystick setting follows Engine Settings and the toolbar, and D
   await openViewportSettings();
   await expect(joystick).toHaveAttribute("aria-checked", "true");
 
-  // Disable Joystick In 2D Views off: the Scene Layer tab shows the stick.
+  // Disable Joystick in 2D Views off: the Scene Layer tab shows the stick.
   await in2D.click();
   await expect(in2D).toHaveAttribute("aria-checked", "false");
   await closeSettings();

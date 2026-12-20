@@ -7,7 +7,7 @@ A Save Game stores a player's progress, such as coins or the last checkpoint, in
 1. In the **Content Browser**, choose **New Asset > Scripting > Save Game** and open it.
 2. In **Fields**, choose **Add Field**, pick the field's type, then type its name.
 3. In the **Inspector**, set its **Container** (**Single** or **Array**) and **Default Value**. You can change its **Type** there too.
-4. Under **Save Setup**, choose **Use As Project Default**. You can also pick it in **Project Settings > Save Games > Default Definition**.
+4. Under **Save Setup**, choose **Use as Project Default**. You can also pick it in **Project Settings > Save Games > Default Definition**.
 5. Optionally change **Default Slot** and **Default Profile**. Use profiles to keep several players' saves apart, and slots for manual saves. Keep the names short and not empty: **Project Settings > Save Games** marks a **Default Slot** or **Default Profile** that a save cannot store.
 
 Fields can be Boolean, Integer, Float, String, Tag, TagContainer, Enum, Vector2, Vector3, Vector4, Rotator, Quaternion, Color, Transform, Actor Reference, Class Reference, Asset Reference or Structure, as one value, an Array or a Map. A Map field's **Get Save** node returns a Map, and **Set Save** takes one. A Structure field holds any Structure without object references, such as an **Int Range** or a **Float Curve** ([Curves and ranges](curves-and-ranges.md)); choose it under **Structure**. An Enum field holds one member of the Enum you choose under **Enum**. To keep the fields in one place, a Save Game can take them from a [Data Definition](../assets/save-game.md#fields-from-a-data-definition). Renaming a field keeps existing saves working. When an older save loads, fields it does not have get their default value.
@@ -77,7 +77,7 @@ A migration sees only the Save Game's fields. It cannot read or convert the vari
 
 Play and Preview Build share a set of preview saves, separate from the saves of your exported game. Manage them in **Project Settings > Save Games**:
 
-- **Wipe Preview Saves On Play** starts every Play session without saves.
+- **Wipe Preview Saves on Play** starts every Play session without saves.
 - **Preview Saves** lists the saves of a **Profile**, each with the time it was saved, its **Schema** (the Schema Version it was saved with) and its **Generation** (how many times that slot has been written). Use **Inspect** to show a save's fields in its row, **Export Save** and **Delete Save** on a save, or **Import Save** to test recovery. **Refresh Saves** shows saves written since the list was loaded, such as during Play.
 - **Reset Preview Saves** removes all preview saves.
 - **Request Persistent Storage** asks the browser not to clear saves automatically. The browser can refuse.

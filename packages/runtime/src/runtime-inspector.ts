@@ -150,7 +150,7 @@ export class RuntimeInspector {
     if (target instanceof Actor) {
       // A Scene Layer actor shows its Visibility, the one visibility it stores, in place of Visible.
       const shown = target.sceneLayerId ? ["visibility", "Visibility", OVERLAY_VISIBILITY_TYPE_ID] : ["visible", "Visible", "bool"];
-      for (const [key, name, typeId] of [["name", "Name", "string"], shown, ["generateHitEvents", "Generate Hit Events", "bool"], ["generateOverlapEvents", "Generate Overlap Events", "bool"], ["tickOnPause", "Tick On Pause", "bool"]])
+      for (const [key, name, typeId] of [["name", "Name", "string"], shown, ["generateHitEvents", "Generate Hit Events", "bool"], ["generateOverlapEvents", "Generate Overlap Events", "bool"], ["tickOnPause", "Tick on Pause", "bool"]])
         values.set(key!, { key: key!, name: name!, typeId: typeId!, capability: "live" });
       // Seconds the tick hook reads every frame, so a live edit applies from the next frame.
       values.set("tickInterval", { key: "tickInterval", name: "Tick Interval", typeId: "float", capability: "live" });

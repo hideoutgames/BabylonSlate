@@ -33,7 +33,7 @@ describe("resolveSpritePayload", () => {
     expect(resolveSpritePayload(undefined, sources)).toBeUndefined();
   });
 
-  it("makes the Sprite Create Sprite would: whole Texture, centred pivot, full box, project Pixels Per Unit, Texture size", () => {
+  it("makes the Sprite Create Sprite would: whole Texture, centred pivot, full box, project Pixels per Unit, Texture size", () => {
     const payload = resolveSpritePayload(textureSpriteId("hero"), sources)!;
     expect(payload).toEqual({
       textureGuid: "hero",
@@ -48,7 +48,7 @@ describe("resolveSpritePayload", () => {
     expect(resolveSpritePayload(textureSpriteId("hero"), sources)).toBe(payload);
   });
 
-  it("leaves an unknown Texture size to the 100 px fallback and follows a changed Pixels Per Unit", () => {
+  it("leaves an unknown Texture size to the 100 px fallback and follows a changed Pixels per Unit", () => {
     const unknown = resolveSpritePayload(textureSpriteId("other"), sources)!;
     expect(unknown.textureGuid).toBe("other");
     expect(unknown.width).toBeUndefined();

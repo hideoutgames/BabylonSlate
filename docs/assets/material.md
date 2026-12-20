@@ -41,7 +41,7 @@ To return to the Material, choose **Stop Previewing** in the bar, or **Stop Prev
 
 Each pin is coloured and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
 
-- Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees To Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type.
+- Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees to Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type.
 - Any number connects to any numeric pin, and the value is widened or narrowed to fit. One rule applies everywhere a value changes width: on wires, to unconnected inputs' values, to Parameters whose type changes and in previews.
   - A **Float** fills every channel: 2 becomes (2, 2, 2), or (2, 2, 2, 2) as a Vector4 or RGBA.
   - A shorter vector keeps its channels and fills a missing X, Y or Z with 0 and a missing fourth channel (W or alpha) with 1: a Vector2 (0.3, 0.6) becomes (0.3, 0.6, 0) as a Vector3 or RGB, and (0.3, 0.6, 0, 1) as a Vector4 or RGBA.

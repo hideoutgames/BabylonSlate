@@ -37,9 +37,9 @@ A tag matches its parent categories: `State.Combat.Attacking` matches `State.Com
 | [Matches Tag](class/matches-tag.md) | Tests one tag against a query tag. |
 | [Has Tag](class/has-tag.md), [Has Any Tags](class/has-any-tags.md), [Has All Tags](class/has-all-tags.md) | Test a container. |
 | [Equal Tag](class/equal-tag.md), [Equal TagContainer](class/equal-tagcontainer.md) | Compare exactly. Container order does not matter. |
-| [Switch On Tag](class/switch-on-tag.md), [Select By Tag](class/select-by-tag.md) | Choose a path or a value by tag. |
+| [Switch on Tag](class/switch-on-tag.md), [Select by Tag](class/select-by-tag.md) | Choose a path or a value by tag. |
 
-Turn on **Exact Match** on a node to ignore parent categories. On **Switch On Tag** and **Select By Tag** it is on by default; with it off, the most specific matching case wins.
+Turn on **Exact Match** on a node to ignore parent categories. On **Switch on Tag** and **Select by Tag** it is on by default; with it off, the most specific matching case wins.
 
 ## Change containers
 

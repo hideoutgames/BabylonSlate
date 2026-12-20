@@ -227,7 +227,7 @@ export const animationNodes: NodeDefinition[] = [
   },
   {
     id: "anim.actor.jumpToState",
-    title: "Jump To State",
+    title: "Jump to State",
     category: "animation",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

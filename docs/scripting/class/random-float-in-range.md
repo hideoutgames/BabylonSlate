@@ -2,7 +2,7 @@
 node: range.randomFloat
 ---
 
-# Random Float In Range
+# Random Float in Range
 
 Returns a random number from **Min** up to, but not including, **Max**.
 
@@ -22,6 +22,6 @@ Returns a random number from **Min** up to, but not including, **Max**.
 ## Notes
 
 - Draws from the global seed, which each Play session starts afresh; see [Random numbers](../random-numbers.md).
-- [Seeded Random Float In Range](seeded-random-float-in-range.md) draws from a Seed variable instead.
+- [Seeded Random Float in Range](seeded-random-float-in-range.md) draws from a Seed variable instead.
 - If **Min** is greater than **Max**, the two are swapped.
 - To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

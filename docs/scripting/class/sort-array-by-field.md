@@ -2,7 +2,7 @@
 node: array.sortByField
 ---
 
-# Sort Array By Field
+# Sort Array by Field
 
 Puts the Structures in the array variable connected to **Target Array** in order of one field, picked on the node.
 

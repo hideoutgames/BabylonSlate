@@ -311,7 +311,7 @@ export type ControlMessage =
       garbageCollectionIntervalSeconds?: number;
       /** Project Physics Rate in Hz (fixed physics steps per second); omitted: 60. */
       physicsRate?: number;
-      /** Project Max Physics Steps Per Frame; omitted: 4. With the rate it sets the longest Delta Seconds. */
+      /** Project Max Physics Steps per Frame; omitted: 4. With the rate it sets the longest Delta Seconds. */
       maxPhysicsStepsPerFrame?: number;
       /** Serialized trace retention budget in bytes for this session. */
       traceByteBudget?: number;
@@ -371,7 +371,7 @@ export type ControlMessage =
       includeDebugCommands?: boolean;
       /** Debugging aid: check every snapshot publish against a whole-World pass (`stats` `snapshotMismatches`). */
       verifySnapshotPublishes?: boolean;
-      /** False strips the debug lines of Line Trace and Project Cursor To Scene, even for an explicit `drawDebug: true`. True when omitted; release players send false. */
+      /** False strips the debug lines of Line Trace and Project Cursor to Scene, even for an explicit `drawDebug: true`. True when omitted; release players send false. */
       traceDebugDraw?: boolean;
       infiniteLoopDetection?: boolean;
       loopCount?: number;
@@ -1203,7 +1203,7 @@ export type CommandMessage =
   | { type: "requestDeviceMotion"; frameId: number }
   /** Vibrate the phone or tablet for `durationMs` (0 stops it); ignored where the browser cannot. */
   | { type: "vibrateDevice"; durationMs: number; frameId: number }
-  /** Copy To Clipboard: write `text` to the system clipboard; ignored where the browser refuses. */
+  /** Copy to Clipboard: write `text` to the system clipboard; ignored where the browser refuses. */
   | { type: "copyToClipboard"; text: string; frameId: number }
   /** Open URL: open an http or https address in a new browser tab or the system browser; ignored where refused. */
   | { type: "openUrl"; url: string; frameId: number }
@@ -1362,7 +1362,7 @@ export type CommandMessage =
         /** A sprite layer mirrored by Flip Frame. */
         flipX?: boolean;
         flipY?: boolean;
-        /** The Layered Blend Per Bone inputs the layer plays under, outermost first. */
+        /** The Layered Blend per Bone inputs the layer plays under, outermost first. */
         masks?: import("@haptic/core").AnimLayerMaskRef[];
         /** Under an Apply Additive's Additive input: the clip adds its change from its base pose to the pose beneath. */
         additive?: boolean;
@@ -1371,7 +1371,7 @@ export type CommandMessage =
         /** A root motion clip's root bone, which render holds in place across the ground. */
         rootMotionBone?: string;
       }>;
-      /** The Layered Blend Per Bone nodes the layers' `masks` index. */
+      /** The Layered Blend per Bone nodes the layers' `masks` index. */
       layerBlends?: import("@haptic/core").AnimLayerBlend[];
       /** Skeletal control changes, applied in order after the layers blend. */
       boneModifiers?: import("@haptic/core").AnimBoneModifier[];
@@ -1440,7 +1440,7 @@ export type CommandMessage =
        */
       clipRoll?: number;
       pitchRoll?: number;
-      /** Play Sound At Location: a fixed world position for a spatial voice, used instead of the emitter's pose. */
+      /** Play Sound at Location: a fixed world position for a spatial voice, used instead of the emitter's pose. */
       location?: { x: number; y: number; z: number } | null;
       /** The play call's pitch multiplier on the Audio asset's pitch; 1 when omitted. */
       pitch?: number;
@@ -1449,7 +1449,7 @@ export type CommandMessage =
   | { type: "setVoiceGain"; voiceId: string; volume: number }
   /**
    * Camera shake: the summed offset of the shakes playing on the main Scene's view (`sceneLayerId` null) or a Scene
-   * Layer's, in the view's own axes (X right, Y up, Z forward; rotation and Field Of View in degrees). Null: unshaken.
+   * Layer's, in the view's own axes (X right, Y up, Z forward; rotation and Field of View in degrees). Null: unshaken.
    */
   | {
       type: "setCameraShake";

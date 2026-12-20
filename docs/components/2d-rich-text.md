@@ -19,11 +19,11 @@ Rich Text has every setting of [2D Text](2d-text.md), plus the settings that rev
 | Setting | Description |
 | --- | --- |
 | Appear Modes | A list of Fade, Scale, Slide and your own [custom modes](#custom-appear-modes-and-effects), each at most once. Custom modes are listed as their Class name followed by **(Custom)**. Instant replaces the rest. An empty list is Off, and the text shows at once. Default Off. |
-| Appear Start | Fully Revealed (default), Hidden or Play On Start. Sets the state at the start of Play. The editor always shows the full text. |
+| Appear Start | Fully Revealed (default), Hidden or Play on Start. Sets the state at the start of Play. The editor always shows the full text. |
 | Appear Transition | The curve each character follows, such as Linear, Cubic Out (default) or Bounce Out, or Instant. Your [custom easing curves](../scripting/curves-and-ranges.md#custom-easing-curves) follow, listed as their Class name followed by **(Custom)**. |
 | Time Between Characters | Seconds between one character starting and the next. 0 starts them together. Default 0.1. |
 | Character Reveal Duration | Seconds each character takes to appear. Default 0.3. |
-| Size To Revealed | Places the text as if only the letters revealed so far were there, as if they were being typed. With a Wrap Width, centred and right-aligned lines grow from their alignment inside it; with Wrap Width 0 the text box is the revealed letters' size, centred on the text, and its lines align inside it. With a Wrap Height and **Vertical Alignment** Center or Bottom the block grows line by line from there; without one, the revealed lines stay centred. Lines still break where the whole text breaks. A parent that places the text, such as a Size To Content button, follows the revealed size. Off by default. See [Size To Revealed](#size-to-revealed). |
+| Size to Revealed | Places the text as if only the letters revealed so far were there, as if they were being typed. With a Wrap Width, centred and right-aligned lines grow from their alignment inside it; with Wrap Width 0 the text box is the revealed letters' size, centred on the text, and its lines align inside it. With a Wrap Height and **Vertical Alignment** Center or Bottom the block grows line by line from there; without one, the revealed lines stay centred. Lines still break where the whole text breaks. A parent that places the text, such as a Size to Content button, follows the revealed size. Off by default. See [Size to Revealed](#size-to-revealed). |
 | Appear Sound | Plays a sound while the text appears. Off by default. The three settings below show only while it is on. |
 | Sound | The [Audio](../assets/audio.md) asset to play. |
 | Sound Play | When the sound plays: Every Letter (default), Every Other Letter, Every Third Letter, Every Fourth Letter, Once or Loop Until Finished. |
@@ -33,15 +33,15 @@ The transition, timing and sound settings are greyed out when they do not apply,
 
 Inside a container, the settings that place the text, such as its alignment and Padding in the container, come first on its card, in the **Layout** section ([Editing placed elements](../scenes/scene-layers.md#editing-placed-elements)).
 
-## Size To Revealed
+## Size to Revealed
 
 - A letter counts as soon as it starts appearing, so a letter that is still fading in already has its place. Spaces count only once a letter after them appears, so the visible words stay centred.
 - Left-aligned, top-aligned text with a Wrap Width and Wrap Height looks the same as without it.
 - With **Overflow Policy** Ellipsis, letters cut from the text are never revealed, and the "…" appears when the last letter kept before it starts ([Overflow Policy](2d-text.md#overflow-policy)).
 - The editor shows the whole text, and so does the text once it is fully revealed.
 - **Play Reverse** shrinks the text again as letters hide.
-- In a parent that places it, the text asks for the size of its revealed part, so a box or a Size To Content button around it grows as it types out; it is laid out again only when another letter starts. Clicks on the text still use the size of the whole text.
-- A Size To Content button narrower than the whole text, such as one with a **Max Width**, wraps it with **Auto Wrap Text** on, and grows taller as the later lines appear.
+- In a parent that places it, the text asks for the size of its revealed part, so a box or a Size to Content button around it grows as it types out; it is laid out again only when another letter starts. Clicks on the text still use the size of the whole text.
+- A Size to Content button narrower than the whole text, such as one with a **Max Width**, wraps it with **Auto Wrap Text** on, and grows taller as the later lines appear.
 - The text wraps as the whole text wraps, so a word that is still appearing already sits on the line it ends on and never jumps to the next one.
 
 ## Appear sound
@@ -49,7 +49,7 @@ Inside a container, the settings that place the text, such as its alignment and 
 - The letter options count visible characters and inline images, and skip spaces. Letters that start at the same moment share one sound.
 - **Once** plays the sound a single time when the reveal starts, after **Sound Offset**.
 - **Loop Until Finished** starts the sound after **Sound Offset** and stops it when the last character has appeared.
-- The sound plays when the text reveals forwards, from **Play On Start**, **Play** or **Play From Start**. **Play Reverse** is silent and stops a looping sound.
+- The sound plays when the text reveals forwards, from **Play on Start**, **Play** or **Play From Start**. **Play Reverse** is silent and stops a looping sound.
 - A reveal that continues from part-way plays only the sounds of the letters still to appear.
 - A `[pause]` plays no letter sounds. **Loop Until Finished** keeps playing through a pause, including one at the end of the text.
 

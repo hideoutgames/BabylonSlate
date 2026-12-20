@@ -83,7 +83,7 @@ For **Texture**, import a prefiltered environment cube as a `.env` or `.dds` fil
 
 Inside rooms and caves, add [Reflection Probes](#reflection-probes) so surfaces stop reflecting the outdoor sky.
 
-Project defaults are in **Project Settings > Rendering > Environment Lighting**. In a scene, choose **Override** on a field to change it there, or **Reset To Project** to follow the project again.
+Project defaults are in **Project Settings > Rendering > Environment Lighting**. In a scene, choose **Override** on a field to change it there, or **Reset to Project** to follow the project again.
 
 ## Reflection probes
 

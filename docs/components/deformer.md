@@ -18,13 +18,13 @@ Select an actor that has a Mesh, then choose **Add Component > Rendering > Defor
 | Target Mesh | The Mesh component on this actor to deform. |
 | Strength | Blends the offsets in, from 0 to 1. Default 1. |
 | Resolution | Control points along X, Y and Z. Each is 2 to 4, with up to 64 in total. Default 2, 2, 2. Changing it resets the offsets. |
-| Fit To Mesh | Fits the cage to the target's undeformed bounds. Default on. |
-| Bounds Min, Bounds Max | The cage bounds in the target's local space. Shown when Fit To Mesh is off. Max must be greater than Min on every axis. |
+| Fit to Mesh | Fits the cage to the target's undeformed bounds. Default on. |
+| Bounds Min, Bounds Max | The cage bounds in the target's local space. Shown when Fit to Mesh is off. Max must be greater than Min on every axis. |
 | Control 0, 0, 0 and so on | One offset for each control point, named by its grid position, in the target's local units. |
 
 ## Edit in the viewport
 
-Select the actor to show the cage around the Target Mesh: lines between the control points and a handle on each point. If the actor has several shapes, choose **Edit In Viewport** on the Deformer to pick it.
+Select the actor to show the cage around the Target Mesh: lines between the control points and a handle on each point. If the actor has several shapes, choose **Edit in Viewport** on the Deformer to pick it.
 
 - Drag a point to move it. With a point selected, the translate gizmo moves it.
 - Double-click a point to reset its offset.
@@ -38,7 +38,7 @@ Tap anywhere else in the viewport to give the gizmo back to the actor. Handles s
 - The deformation is applied after skeletal animation and any Material vertex offsets.
 - It is visual only. Collision and picking keep the original shape.
 - If several Deformers target the same Mesh, only the first enabled one applies.
-- Vertices outside the cage keep their positions. A vertex on the cage's surface, as Fit To Mesh places the mesh's outermost ones, always deforms with the cage. Turn off Fit To Mesh and widen the bounds if the mesh animates beyond its rest size.
+- Vertices outside the cage keep their positions. A vertex on the cage's surface, as Fit to Mesh places the mesh's outermost ones, always deforms with the cage. Turn off Fit to Mesh and widen the bounds if the mesh animates beyond its rest size.
 - Scripts can change the cage with the component's **Set Control Point Offset** and **Reset Control Points** functions.
 
 ## Related

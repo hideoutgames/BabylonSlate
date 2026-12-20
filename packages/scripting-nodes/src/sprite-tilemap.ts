@@ -23,7 +23,7 @@ const cellPins = () => [pin("x", "X", "in", INT), pin("y", "Y", "in", INT)];
 
 /**
  * Sprite and Tilemap nodes: a Sprite component's Tint and flips (the Inspector's Tint, Flip X and Flip Y), and a
- * Tilemap actor's cells. Category Render, beside Convert To Sprite.
+ * Tilemap actor's cells. Category Render, beside Convert to Sprite.
  */
 export const spriteTilemapNodes: NodeDefinition[] = [
   {
@@ -75,7 +75,7 @@ export const spriteTilemapNodes: NodeDefinition[] = [
   },
   {
     id: "tilemap.worldToTile",
-    title: "World To Tile",
+    title: "World to Tile",
     category: "render",
     searchAliases: ["tile at location", "location to tile", "world to cell"],
     pure: true,
@@ -94,7 +94,7 @@ export const spriteTilemapNodes: NodeDefinition[] = [
   },
   {
     id: "tilemap.tileToWorld",
-    title: "Tile To World",
+    title: "Tile to World",
     category: "render",
     searchAliases: ["tile location", "cell to world", "tile centre"],
     pure: true,

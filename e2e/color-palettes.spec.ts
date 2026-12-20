@@ -60,7 +60,7 @@ test("color pickers share project palettes: save a color, pick it elsewhere, edi
   await page.getByRole("option", { name: "Palette", exact: true }).click();
   await expect(picker.getByRole("button", { name: "#FF8000 #FF8000" })).toBeVisible();
 
-  // Edit Palettes In Project Settings opens the Color Palettes page on the shared active palette.
+  // Edit Palettes in Project Settings opens the Color Palettes page on the shared active palette.
   await picker.getByRole("button", { name: "Palette Actions" }).click();
   await page.getByTestId(`${emissive}-palette-settings`).click();
   await expect(picker).toHaveCount(0);

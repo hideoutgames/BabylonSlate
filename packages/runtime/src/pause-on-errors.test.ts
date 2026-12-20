@@ -32,7 +32,7 @@ async function start(pauseOnErrors: boolean) {
   return { runtime, logs, pauses };
 }
 
-describe("Pause On Errors", () => {
+describe("Pause on Errors", () => {
   it("pauses at the end of the tick of a source's first error and names it", async () => {
     const { runtime, logs, pauses } = await start(true);
     try {

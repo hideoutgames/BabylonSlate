@@ -24,7 +24,7 @@ const host = vi.hoisted(() => {
     },
     validation: { setDiagnostics: () => {}, setFocusDiagnostic: () => {} },
     settings: {
-      // Engine Settings' Drop Editor World During Simulation And Play is the only setting these tests change.
+      // Engine Settings' Drop Editor World During Simulation and Play is the only setting these tests change.
       settings: { debuggerDefaults: { overlayStats: false }, dropEditorWorldDuringPlay: false },
       updateDebuggerDefaults: async () => {},
     },
@@ -195,7 +195,7 @@ it("keeps the editor's Scene viewports paused under Play by default, and shows t
   expect(viewport.restore).not.toHaveBeenCalled();
 });
 
-it("releases them beside the content's preparation with Drop Editor World During Simulation And Play, and rebuilds them once Play's view released, before its worker stops", async () => {
+it("releases them beside the content's preparation with Drop Editor World During Simulation and Play, and rebuilds them once Play's view released, before its worker stops", async () => {
   host.settings.settings.dropEditorWorldDuringPlay = true;
   const { controls, view, viewport } = await renderPlay();
   const viewReleased = deferred<boolean>();

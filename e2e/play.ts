@@ -167,7 +167,7 @@ export async function waitForPreviewBuildBoot(page: Page) {
 }
 
 /**
- * Turn on Engine Settings' Drop Editor World During Simulation And Play for every load: Play and Simulation release the
+ * Turn on Engine Settings' Drop Editor World During Simulation and Play for every load: Play and Simulation release the
  * editor's Scene viewports and rebuild them after Stop instead of keeping them paused.
  */
 export async function dropEditorWorldDuringPlay(page: Page): Promise<void> {

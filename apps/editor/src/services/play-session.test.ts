@@ -599,7 +599,7 @@ describe("playSessionBootControls", () => {
     ]);
   });
 
-  it("appends setPaused after play when Pause On Play is on", () => {
+  it("appends setPaused after play when Pause on Play is on", () => {
     const controls = playSessionBootControls({
       load: { type: "load", sceneAssetGuid: "play-scene" },
       pauseOnPlay: true,

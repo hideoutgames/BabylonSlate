@@ -637,7 +637,7 @@ export interface CreateEngineOptions {
   }) => void;
   /**
    * The view a Play world draw went through a possessed camera, whenever it changed (`DrawnCameraViewReporter`):
-   * Project Cursor and Touch To Scene cast through it, so they trace through what the player sees.
+   * Project Cursor and Touch to Scene cast through it, so they trace through what the player sees.
    */
   onGameView?: (view: import("@haptic/core").DrawnCameraView) => void;
   /** Finished non-looping AudioComponent voice (Play graph On Audio Finished). */

@@ -22,7 +22,7 @@ Set both in **Project Settings > Physics > Simulation**. They apply to every sce
 | Setting | Description |
 | --- | --- |
 | **Physics Rate** | Physics steps per second, 30 to 240 Hz. Default 60. A higher rate keeps fast bodies and stacks steadier and costs more processing every second; the frame rate does not change it. |
-| **Max Physics Steps Per Frame** | The most steps one frame runs, 1 to 8. Default 4. It also sets the longest **Delta Seconds** a frame gives scripts: this many steps at the Physics Rate, 4 ÷ 60 ≈ 0.067 seconds by default. Lower it if slow frames should slow the game sooner rather than spend longer catching up. |
+| **Max Physics Steps per Frame** | The most steps one frame runs, 1 to 8. Default 4. It also sets the longest **Delta Seconds** a frame gives scripts: this many steps at the Physics Rate, 4 ÷ 60 ≈ 0.067 seconds by default. Lower it if slow frames should slow the game sooner rather than spend longer catching up. |
 
 **Step** and **Next Frame** ([Debugging](../debugging/index.md)) advance one frame of exactly one physics step, whatever the rate.
 
@@ -79,14 +79,14 @@ A Ground shape placed from **Place Actors** does not stop anything until you giv
   - a Mesh in a 2D scene has collision on, which only 3D physics supports. A Class does not know its scene, so only Scenes get this check.
 - Tap a warning to select its actor, or double-tap it to also frame the actor in the **Viewport**.
 - The editor always draws Collider outlines. Turn on **Show Collisions** in the viewport's **View** menu (<kbd>Alt</kbd>+<kbd>C</kbd>) to also see Mesh collision.
-- Turn on a Collider's **Render In Game** to draw its outline during Play, or type `showcollision` in the [console](../debugging/console.md).
+- Turn on a Collider's **Render in Game** to draw its outline during Play, or type `showcollision` in the [console](../debugging/console.md).
 
 ## Drive physics from scripts
 
 - [Add Impulse](../scripting/class/add-impulse.md) pushes a dynamic body. **Strength** defaults to 1.
 - [Add Force](../scripting/class/add-force.md) and [Add Torque](../scripting/class/add-torque.md) push and twist a dynamic body for one frame; call them every frame for a steady push.
 - [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before every physics step with the step's length. Put forces that depend on a body's position or speed there (springs, hover, drag, vehicles), so they act once per step on the body where the step starts and behave the same at any frame rate. Keep input, cameras, materials and the user interface in **Event Tick**.
-- [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md) and [Set Physics Angular Velocity In Degrees](../scripting/class/set-physics-angular-velocity-in-degrees.md) set how fast a body moves and spins; their **Get** nodes read it.
+- [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md) and [Set Physics Angular Velocity in Degrees](../scripting/class/set-physics-angular-velocity-in-degrees.md) set how fast a body moves and spins; their **Get** nodes read it.
 - [Set Motion Type](../scripting/class/set-motion-type.md) switches a body between Dynamic, Kinematic and Static, for example to start or stop simulating it.
 - [Set Lock Position](../scripting/class/set-lock-position.md) and [Set Lock Rotation](../scripting/class/set-lock-rotation.md) stop a Dynamic body moving along, or turning about, chosen world axes, as the Rigid Body's **Lock Position** and **Lock Rotation** do.
 - These nodes act from [Event Begin Play](../scripting/class/event-begin-play.md) on: an actor's body exists before its Begin Play runs, including an actor spawned while the game runs.

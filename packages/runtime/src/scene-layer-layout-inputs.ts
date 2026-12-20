@@ -22,7 +22,7 @@ const isLayoutValue = (value: unknown): boolean =>
 
 /**
  * What a text draws beyond its variables, which the layout measures: a Rich Text's drawn text (its Decorators expanded)
- * and, while a Size To Revealed reveal plays, its started characters. `revision` advances whenever either changes for
+ * and, while a Size to Revealed reveal plays, its started characters. `revision` advances whenever either changes for
  * any component, and whenever the layout fonts change, so the gate compares one number.
  */
 export interface SceneLayerTextInputs {

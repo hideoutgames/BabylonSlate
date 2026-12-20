@@ -238,7 +238,7 @@ export function ShadowSettingsFields({
                       onChange(next);
                     }}
                   >
-                    {overridden ? `Reset To ${owner}` : "Override"}
+                    {overridden ? `Reset to ${owner}` : "Override"}
                   </Button>
                 ) : null}
               </div>

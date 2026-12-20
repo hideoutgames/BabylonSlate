@@ -93,7 +93,7 @@ export default function SourceControlBranchFlow({ branch, onDone }: { branch: st
       <AlertDialog open={step.kind === "blocked" || step.kind === "failed"} onOpenChange={(open) => { if (!open) done(); }}>
         <AlertDialogContent data-testid="source-control-switch-blocked">
           <AlertDialogHeader>
-            <AlertDialogTitle>{step.kind === "failed" ? `Could Not Switch To ${branch}` : "Cannot Switch Branch Now"}</AlertDialogTitle>
+            <AlertDialogTitle>{step.kind === "failed" ? `Could Not Switch to ${branch}` : "Cannot Switch Branch Now"}</AlertDialogTitle>
             <AlertDialogDescription>{step.kind === "blocked" ? step.reason : step.kind === "failed" ? step.message : null}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -110,7 +110,7 @@ export default function SourceControlBranchFlow({ branch, onDone }: { branch: st
             <AlertDialogMedia>
               <TriangleAlertIcon aria-hidden="true" />
             </AlertDialogMedia>
-            <AlertDialogTitle>Switch To {branch}?</AlertDialogTitle>
+            <AlertDialogTitle>Switch to {branch}?</AlertDialogTitle>
             <AlertDialogDescription>
               Files that differ on {branch} are replaced with its versions; your other uncommitted changes stay. It cannot be undone.
             </AlertDialogDescription>
@@ -128,7 +128,7 @@ export default function SourceControlBranchFlow({ branch, onDone }: { branch: st
       <AlertDialog open={step.kind === "switching"}>
         <AlertDialogContent data-testid="source-control-switch-running">
           <AlertDialogHeader>
-            <AlertDialogTitle>Switching To {branch}</AlertDialogTitle>
+            <AlertDialogTitle>Switching to {branch}</AlertDialogTitle>
             <AlertDialogDescription>Documents are read-only until {branch}&apos;s files are loaded.</AlertDialogDescription>
           </AlertDialogHeader>
           <RewriteProgress after={`Loading ${branch}'s Files…`} label="Switching Branch" />
@@ -138,7 +138,7 @@ export default function SourceControlBranchFlow({ branch, onDone }: { branch: st
       <AlertDialog open={step.kind === "refused"} onOpenChange={(open) => { if (!open) done(); }}>
         <AlertDialogContent data-testid="source-control-switch-refused">
           <AlertDialogHeader>
-            <AlertDialogTitle>Cannot Switch To {branch}</AlertDialogTitle>
+            <AlertDialogTitle>Cannot Switch to {branch}</AlertDialogTitle>
             <AlertDialogDescription>
               {branch} has other versions of these assets, and their uncommitted changes would be lost. Commit or revert them first.
             </AlertDialogDescription>

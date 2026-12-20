@@ -60,7 +60,7 @@ const FEATURE_TEST_PARTICLE_NAMES = {
   /** A Once burst that `FT_FxFlashRelay` replays from Event On Particles Finished. */
   flash: "FT_FxFlash",
   flashRelay: "FT_FxFlashRelay",
-  /** Spawns the flash with Spawn Particles At Location and Spawn Particles Attached. */
+  /** Spawns the flash with Spawn Particles at Location and Spawn Particles Attached. */
   spawner: "FT_FxSpawner",
   /** Sets Glow Rate and Spark Tint while playing, reads Glow Rate back, then resets it. */
   glowPulse: "FT_FxGlowPulse",
@@ -165,7 +165,7 @@ async function saveSpawner(ctx: FeatureTestContext, flash: string): Promise<Feat
       gNode("self", "actor.getSelf", 240, 200),
       gNode("where", "transform.getLocation", 480, 200),
       gNode("at", "particles.spawnAtLocation", 480, 0, { "default:system": flash }),
-      gNode("check-at", "debug.assertIsValid", 740, 0, { "default:message": "Spawn Particles At Location returned no effect" }),
+      gNode("check-at", "debug.assertIsValid", 740, 0, { "default:message": "Spawn Particles at Location returned no effect" }),
       gNode("attached", "particles.spawnAttached", 1000, 0, { "default:system": flash, "default:locationOffset": { x: 0, y: m(1), z: 0 } }),
       gNode("check-attached", "debug.assertIsValid", 1260, 0, { "default:message": "Spawn Particles Attached returned no effect" }),
       printString("heard", 1520, 0, FEATURE_TEST_PARTICLE_LINES.spawner),
@@ -336,7 +336,7 @@ export async function placeFeatureTestParticles(ctx: FeatureTestContext): Promis
   // The layer outranks the order, so the fountain water draws over the mist.
   const fountain = zone.at(-7, 0.1, -2);
   ctx.addActor(
-    emitterActor("showcase", "Fountain And Glow Graph", system(NAMES.showcase), fountain, {
+    emitterActor("showcase", "Fountain and Glow Graph", system(NAMES.showcase), fountain, {
       sortingLayer: FEATURE_TEST_TWO_D_CHARACTERS_LAYER,
       orderInLayer: 0,
     }),

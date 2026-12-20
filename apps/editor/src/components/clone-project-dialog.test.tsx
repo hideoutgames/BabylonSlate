@@ -32,7 +32,7 @@ describe("Clone Project", () => {
   it("clones the chosen repository's branch under a project name taken from it", async () => {
     const onClone = vi.fn(async () => {});
     render(<CloneProjectDialog open onOpenChange={() => {}} existingNames={[]} onClone={onClone} />);
-    expect((await screen.findByTestId("clone-account-signed-in")).textContent).toBe("Signed In As ada");
+    expect((await screen.findByTestId("clone-account-signed-in")).textContent).toBe("Signed In as ada");
     const game = await screen.findByTestId("clone-repository-haptic-test/game");
     expect(game.textContent).toContain("Private");
     expect(game.textContent).toContain("Updated");

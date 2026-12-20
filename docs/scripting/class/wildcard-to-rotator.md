@@ -2,7 +2,7 @@
 node: wildcard.to_rotator
 ---
 
-# Wildcard To Rotator
+# Wildcard to Rotator
 
 Converts an Any value to a Rotator and reports whether it worked.
 

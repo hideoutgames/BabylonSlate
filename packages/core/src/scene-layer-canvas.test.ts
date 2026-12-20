@@ -28,7 +28,7 @@ describe("Scene Layer canvas", () => {
     expect(sceneLayerDesignResolution({ customResolution: true, width: 640, height: 360 })).toEqual({ width: 640, height: 360 });
   });
 
-  it("defaults to Fullscreen, Root Center and Fit To Screen, and drops unknown values", () => {
+  it("defaults to Fullscreen, Root Center and Fit to Screen, and drops unknown values", () => {
     expect(normalizeSceneLayerCanvasDesign({ sizeMode: "stretch", rootAnchor: "middle", scaling: "zoom" })).toEqual({
       sizeMode: "fullscreen", rootAnchor: "center", scaling: "fitToScreen", customSizePx: { width: 400, height: 300 },
     });

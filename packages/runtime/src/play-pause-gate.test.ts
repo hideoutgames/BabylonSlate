@@ -10,7 +10,7 @@ function deferred<T>() {
 }
 
 describe("createPlayPauseGate", () => {
-  it("applies setPaused after play boot so resume() cannot undo Pause On Play", async () => {
+  it("applies setPaused after play boot so resume() cannot undo Pause on Play", async () => {
     const events: string[] = [];
     const scripts = deferred<void>();
     const gate = createPlayPauseGate({

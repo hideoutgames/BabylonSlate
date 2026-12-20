@@ -22,7 +22,7 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
     { kind: "vector3", id: id("resolution"), label: "Resolution", value: properties.resolution, defaultValue: [2, 2, 2],
       sensitivity: 1,
       description: "2–4 control points per axis, up to 64 total. Changing resolution resets control offsets.", onChange: (value) => update("resolution", value.slice(0, 3)) },
-    { kind: "boolean", id: id("fitToMesh"), label: "Fit To Mesh", value: properties.fitToMesh, defaultValue: true,
+    { kind: "boolean", id: id("fitToMesh"), label: "Fit to Mesh", value: properties.fitToMesh, defaultValue: true,
       description: "Fit the cage to the target's undeformed bounds. Disable to author a target-local cage.", onChange: (value) => update("fitToMesh", value) },
     ...(!properties.fitToMesh ? (["boundsMin", "boundsMax"] as const).map((key): PropertyRow => ({
       kind: "vector3", id: id(key), label: key === "boundsMin" ? "Bounds Min" : "Bounds Max", value: properties[key],

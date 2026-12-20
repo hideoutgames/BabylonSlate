@@ -15,7 +15,7 @@ A **Basic 3D** or **Basic 2D** project's scene already contains a **Camera** act
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Projection Mode** | Perspective | **Perspective** or **Orthographic**. Cameras in 2D scenes start orthographic. |
-| **Field Of View** | 60 | Perspective only. Vertical angle in degrees, 1 to 179. |
+| **Field of View** | 60 | Perspective only. Vertical angle in degrees, 1 to 179. |
 | **Orthographic Size** | 500 | Orthographic only. Half the view height, in world units. |
 | **Near Clip**, **Far Clip** | 10, 100,000 | Nothing closer than Near Clip or farther than Far Clip is drawn, in centimetres (10 cm and 1 km). Near must be less than Far. An orthographic camera in a 2D scene has neither: it draws every [Z-Order](../2d/index.md#draw-order). |
 | **Attempt Possess View Target** | Off | Use this camera when Play starts if the scene has no Default Camera. |
@@ -56,10 +56,10 @@ The Layer Camera is an orthographic camera that looks along +Z at the scene's XY
 
 With **Pixel-Perfect Mode** and **Nearest Texture Filtering** both on (**Project Settings > Game > 2D**), as in a **Pixel Art Optimized** project, every orthographic camera in Play is pixel-matched: one texture pixel always covers a whole number of design pixels, so pixel art never shows uneven texels. Perspective cameras, and projects without both settings, are unchanged.
 
-- **Pixels Per Unit** sets the scale. At one design pixel per texel, a 640 × 360 design at the default 1 Pixels Per Unit shows 640 × 360 units.
+- **Pixels per Unit** sets the scale. At one design pixel per texel, a 640 × 360 design at the default 1 Pixels per Unit shows 640 × 360 units.
 - **Orthographic Size**, or the Layer Camera's **Width × Height** and zoom, only pick the whole step nearest to what they would frame over the design resolution: 2, 3 or more design pixels per texel zoomed in, or 2, 3 or more texels per design pixel zoomed out. Scripts that change the size or zoom move in these steps.
 - The view is never stretched. With **Black Bars** it shows exactly the design resolution. Without them, on a wider window (such as 21:9) the view is wider than the design resolution, and on a taller one (such as 4:3) it is taller: the design area stays centred at the same scale and you see more of the scene on the extra sides, as [Scene Layers](../scenes/scene-layers.md) do. **Pixelated** upscaling extends by whole game pixels; **Smooth** keeps the design height or width and widens the other side to the window's shape.
-- The **Inspector** shows what **Orthographic Size** and **Layer Camera Height** resolve to. The 2D viewport's orange outline, camera previews and [Get Orthographic Size](../scripting/class/get-orthographic-size.md) use the same framing, and so do Project Cursor To Scene and Project Touch To Scene.
+- The **Inspector** shows what **Orthographic Size** and **Layer Camera Height** resolve to. The 2D viewport's orange outline, camera previews and [Get Orthographic Size](../scripting/class/get-orthographic-size.md) use the same framing, and so do Project Cursor to Scene and Project Touch to Scene.
 
 ## Preview the game camera
 
@@ -111,9 +111,9 @@ For a camera actor:
 - [Possess Camera](../scripting/class/possess-camera.md) switches the view for the whole game; None returns it to the Layer Camera.
 - [Possess Camera With Blend](../scripting/class/possess-camera-with-blend.md) moves the view to another camera smoothly over a **Blend Time**.
 - [Play Camera Shake](../scripting/class/play-camera-shake.md) shakes the view with a [Camera Shake](../assets/camera-shake.md) asset; [Play World Camera Shake](../scripting/class/play-world-camera-shake.md) shakes it less the farther it is from a point.
-- [Get Field Of View](../scripting/class/get-field-of-view.md) and [Set Field Of View](../scripting/class/set-field-of-view.md) read and change a perspective camera's zoom.
+- [Get Field of View](../scripting/class/get-field-of-view.md) and [Set Field of View](../scripting/class/set-field-of-view.md) read and change a perspective camera's zoom.
 - [Get Orthographic Size](../scripting/class/get-orthographic-size.md) and [Set Orthographic Size](../scripting/class/set-orthographic-size.md) do the same for orthographic cameras.
-- Drag from a Camera component reference, such as **Get Camera Component**, for its **Projection Mode**, **Field Of View**, **Orthographic Size**, **Near Clip** and **Far Clip** variables and its **Possess** function.
+- Drag from a Camera component reference, such as **Get Camera Component**, for its **Projection Mode**, **Field of View**, **Orthographic Size**, **Near Clip** and **Far Clip** variables and its **Possess** function.
 
 During Play you can also switch to a selected camera from the Play Inspector. See [Debugging](../debugging/index.md).
 

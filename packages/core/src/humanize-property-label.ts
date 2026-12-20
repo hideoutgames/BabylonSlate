@@ -65,7 +65,28 @@ export function humanizePropertyLabel(key: string): string {
   return label;
 }
 
+/** Member names already formatted (`formatMemberName`), bounded like `labelCache`. */
+const memberNameCache = new Map<string, string>();
+
+/**
+ * The name a graph shows for a member a project's Code declares (a method, field, parameter or dispatcher): its words
+ * in Title Case, every word capitalized (`openBy` → `Open By`), so the member keeps the name graphs and Play call it
+ * by. Engine-authored labels use `humanizePropertyLabel`, which writes short prepositions in lowercase.
+ */
+export function formatMemberName(key: string): string {
+  const cached = memberNameCache.get(key);
+  if (cached !== undefined) return cached;
+  const name = titleCaseWords(key);
+  if (memberNameCache.size >= LABEL_CACHE_LIMIT) memberNameCache.clear();
+  memberNameCache.set(key, name);
+  return name;
+}
+
 function formatPropertyLabel(key: string): string {
+  return lowercaseShortPrepositions(titleCaseWords(key));
+}
+
+function titleCaseWords(key: string): string {
   const trimmed = key.trim();
   if (!trimmed) return key;
   const joined = trimmed.replace(/\b([23])\s+[Dd]\b/g, "$1D");
@@ -76,7 +97,31 @@ function formatPropertyLabel(key: string): string {
     return split.split(/\s+/).filter(Boolean);
   });
   if (words.length === 0) return key;
-  return words.map(titleCaseToken).join(" ").replace(Z_ORDER, "Z-Order");
+  // A name its author wrote in Title Case keeps the short words they wrote in lowercase (`Search in`, `Less or Equal`).
+  const authored = /[A-Z]/.test(trimmed);
+  return words
+    .map((word, index) => (authored && index > 0 && AUTHOR_LOWERCASE_WORDS.has(word) ? word : titleCaseToken(word)))
+    .join(" ")
+    .replace(Z_ORDER, "Z-Order");
+}
+
+/** Words an author writes in lowercase inside a Title Case name where they are prepositions, articles or conjunctions. */
+const AUTHOR_LOWERCASE_WORDS: ReadonlySet<string> = new Set(["in", "on", "and", "or", "the", "a", "an"]);
+
+/**
+ * Short prepositions a Title Case name writes in lowercase unless they begin it (`Convert to Color`, `Cast to`,
+ * `Pixels per Unit`). `in` and `on` are left to the author: they are also states and particles (`Fade In`, `Is On`).
+ */
+export const TITLE_CASE_LOWERCASE_WORDS: readonly string[] = ["to", "by", "of", "at", "for", "per", "via", "as"];
+
+const SHORT_PREPOSITION = new RegExp(`(?<=\\S[ ]+)(${TITLE_CASE_LOWERCASE_WORDS.join("|")})(?=[ ]|$)`, "gi");
+
+/**
+ * A Title Case name with its short prepositions (`TITLE_CASE_LOWERCASE_WORDS`) in lowercase, except the first
+ * word: `Move to Target` → `Move to Target`, `To String` stays.
+ */
+export function lowercaseShortPrepositions(name: string): string {
+  return name.replace(SHORT_PREPOSITION, (word: string) => word.toLowerCase());
 }
 
 /** Z-Order keeps its hyphen wherever it is spelled (`zOrder`, `Z-Order`, `z_order`), as node titles and docs write it. */

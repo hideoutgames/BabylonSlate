@@ -14,7 +14,7 @@ Variables store values on each object of a class, such as health, a score or a t
 | --- | --- |
 | Name | The name shown on its nodes. Renaming updates every Get and Set node that uses it, in this class, its child classes and other classes. |
 | Category | Groups variables into folders in the **Class** window. Separate subfolders with a vertical bar, for example `Combat\|AI`. |
-| Expose On Spawn | Variables of Actor, Scene Layer Actor and plain Object Classes only (not a function's local variables, and not shown for a Game Instance, a subsystem or a Scene's or Scene Layer's script): [Spawn Actor](class/spawn-actor.md), [Spawn Actor Deferred](class/spawn-actor-deferred.md) and [Create Object](class/create-object.md) show an input for the variable when this Class, or a Class that inherits from it, is picked on them. The value is set before the actor's **Event Begin Play** or the object's **Event On Init** runs. Off by default. |
+| Expose on Spawn | Variables of Actor, Scene Layer Actor and plain Object Classes only (not a function's local variables, and not shown for a Game Instance, a subsystem or a Scene's or Scene Layer's script): [Spawn Actor](class/spawn-actor.md), [Spawn Actor Deferred](class/spawn-actor-deferred.md) and [Create Object](class/create-object.md) show an input for the variable when this Class, or a Class that inherits from it, is picked on them. The value is set before the actor's **Event Begin Play** or the object's **Event On Init** runs. Off by default. |
 | Type | The kind of value. See [Pin Types](pin-types.md). |
 | Container | **Single** (one value), **Array** (an ordered list) or **Map** (values looked up by key). |
 | Key Type | Maps only: the type of the keys. |
@@ -22,7 +22,7 @@ Variables store values on each object of a class, such as health, a score or a t
 | Asset Type | Asset variables: the kind of asset, such as Audio or Material. |
 | Enum Type, Record Type | Enum and structure variables: the [Enum, Structure](structures-and-enums.md) or [Data Definition](data.md) to use. |
 | Unit | Integer, Float and Vector variables: shows a unit after the value in number fields, such as 90° for **Degrees** or 16 px for **Pixels**. The value itself is unchanged. The default value, array and map items, and the value input of Set nodes show it. |
-| Loading | Asset and Class variables: **Hard (Load With Owner)**, the default, loads with the object; **Soft (Load On Demand)** loads on first use or through the load nodes. See [Soft and Hard assets](#soft-and-hard-assets). |
+| Loading | Asset and Class variables: **Hard (Load With Owner)**, the default, loads with the object; **Soft (Load on Demand)** loads on first use or through the load nodes. See [Soft and Hard assets](#soft-and-hard-assets). |
 | Default | The starting value. Arrays use **Add Item** and maps use **Add Entry**. Object variables start empty. A Palette Color picks a palette, then one of its colours (see [Palette colors](pin-types.md#palette-colors)). |
 
 Changing the type or container resets the default.
@@ -69,12 +69,12 @@ One undo removes the variable, its node and its wires together.
 An asset the object loads with it is ready the moment a script uses it. Asset and Class references are **Hard (Load With Owner)** unless you choose otherwise, so they load with the object:
 
 - Assets placed on its components.
-- Asset and Class variables, structure fields and Data Definition fields, unless set to **Soft (Load On Demand)**. A value inside a structure, array or map follows the field or variable that declares it.
-- Every asset and Class picked on a node's pin, including those inside a structure, array or map value on the pin, even when a wire now feeds the pin. The one exception is [Spawn Actor](class/spawn-actor.md) with **Preload Class** off, which makes its picked Class **Soft (Load On Demand)**.
+- Asset and Class variables, structure fields and Data Definition fields, unless set to **Soft (Load on Demand)**. A value inside a structure, array or map follows the field or variable that declares it.
+- Every asset and Class picked on a node's pin, including those inside a structure, array or map value on the pin, even when a wire now feeds the pin. The one exception is [Spawn Actor](class/spawn-actor.md) with **Preload Class** off, which makes its picked Class **Soft (Load on Demand)**.
 
-Choose **Soft (Load On Demand)** for an asset or Class that the object rarely needs, or that is large and used only sometimes, such as a boss's Class or a cutscene's audio. A Soft reference is in the game, but it loads when something needs it or when you load it with [Load Asset (Async)](class/load-asset-async.md). To keep a picked asset Soft, put it in a Soft variable and wire the variable to the pin.
+Choose **Soft (Load on Demand)** for an asset or Class that the object rarely needs, or that is large and used only sometimes, such as a boss's Class or a cutscene's audio. A Soft reference is in the game, but it loads when something needs it or when you load it with [Load Asset (Async)](class/load-asset-async.md). To keep a picked asset Soft, put it in a Soft variable and wire the variable to the pin.
 
-On the graph, a Soft variable's pins, and the pins of a Soft structure field on [Make](class/make-structure.md) and [Break](class/break-structure.md), are drawn as a dashed circle, and their tooltip says **Soft (Load On Demand)** under the type. A Soft variable in the **Class** window has the same dashed mark. Array and Map pins keep their usual icon and say it in the tooltip only.
+On the graph, a Soft variable's pins, and the pins of a Soft structure field on [Make](class/make-structure.md) and [Break](class/break-structure.md), are drawn as a dashed circle, and their tooltip says **Soft (Load on Demand)** under the type. A Soft variable in the **Class** window has the same dashed mark. Array and Map pins keep their usual icon and say it in the tooltip only.
 
 When a script gives a component an asset that has not loaded, such as a Material on a [Post Processing Panel](../components/post-processing-panel.md) or a Mesh, Sprite or Texture on any component:
 
@@ -84,7 +84,7 @@ When a script gives a component an asset that has not loaded, such as a Material
 - If the actor is destroyed first, nothing changes. If the asset fails to load, or the game does not include it, the component keeps its current asset and an error names the asset.
 - The first time a node does this for a Soft asset, a warning in the **Output Log** names the asset and the component. Set the variable or field to **Hard (Load With Owner)**, or load the asset first with [Load Asset (Async)](class/load-asset-async.md), to have it ready at once.
 
-[Spawn Decal](class/spawn-decal.md) and [Spawn Particles At Location](class/spawn-particles-at-location.md) wait the same way, and [Play Slot Animation](class/play-slot-animation.md) starts its play once its Animation has loaded. A Save Game saves the asset the component shows.
+[Spawn Decal](class/spawn-decal.md) and [Spawn Particles at Location](class/spawn-particles-at-location.md) wait the same way, and [Play Slot Animation](class/play-slot-animation.md) starts its play once its Animation has loaded. A Save Game saves the asset the component shows.
 
 ## Arrays and maps
 
@@ -96,7 +96,7 @@ Nodes that read a container are pure: [Get Array Item](class/get-array-item.md),
 
 Nodes that change a container run from an execution pin and change the variable wired to their **Target Array**, **Target Map** or **Target Tags**:
 
-- Arrays: [Append Array Item](class/append-array-item.md), [Append Array](class/append-array.md), [Add Unique Array Item](class/add-unique-array-item.md), [Insert Array Item](class/insert-array-item.md), [Set Array Item](class/set-array-item.md), [Remove Array Item](class/remove-array-item.md), [Remove Array Item At](class/remove-array-item-at.md), [Swap Array Items](class/swap-array-items.md), [Resize Array](class/resize-array.md), [Sort Array](class/sort-array.md), [Reverse Array](class/reverse-array.md), [Clear Array](class/clear-array.md), [Shuffle Array](class/shuffle-array.md) and [Seeded Shuffle Array](class/seeded-shuffle-array.md).
+- Arrays: [Append Array Item](class/append-array-item.md), [Append Array](class/append-array.md), [Add Unique Array Item](class/add-unique-array-item.md), [Insert Array Item](class/insert-array-item.md), [Set Array Item](class/set-array-item.md), [Remove Array Item](class/remove-array-item.md), [Remove Array Item at](class/remove-array-item-at.md), [Swap Array Items](class/swap-array-items.md), [Resize Array](class/resize-array.md), [Sort Array](class/sort-array.md), [Reverse Array](class/reverse-array.md), [Clear Array](class/clear-array.md), [Shuffle Array](class/shuffle-array.md) and [Seeded Shuffle Array](class/seeded-shuffle-array.md).
 - Maps: [Set Map Value](class/set-map-value.md), [Remove Map Key](class/remove-map-key.md) and [Clear Map](class/clear-map.md).
 - TagContainers: [Add Tag](class/add-tag.md), [Remove Tag](class/remove-tag.md) and [Clear TagContainer](class/clear-tagcontainer.md).
 
@@ -105,7 +105,7 @@ To add an item to an **Inventory** array, drag **Inventory** onto the graph as a
 The Target is a [reference pin](pin-types.md#reference-pins). It takes the Get node of:
 
 - a variable of this Class or a parent Class;
-- a variable of another object, through the Get node's **Target** (for example an actor from [Get All Actors Of Class](class/get-all-actors-of-class.md));
+- a variable of another object, through the Get node's **Target** (for example an actor from [Get All Actors of Class](class/get-all-actors-of-class.md));
 - a local variable;
 - a function's [Pass-By-Reference](functions.md#pass-by-reference) input, which changes the caller's variable.
 
@@ -121,7 +121,7 @@ For example, with **Items** holding `a, b`:
 
 1. **Set Backup** from **Get Items**: **Backup** holds `a, b`.
 2. **Append Array Item** with **Get Items** as Target Array and `c` as Item: **Items** holds `a, b, c`, **Backup** still holds `a, b`.
-3. **Remove Array Item At** with **Get Backup** and index 0: **Backup** holds `b`, **Items** still holds `a, b, c`.
+3. **Remove Array Item at** with **Get Backup** and index 0: **Backup** holds `b`, **Items** still holds `a, b, c`.
 
 Each object starts with its own copy of a variable's default, so changing one actor's array leaves every other actor of the Class alone.
 

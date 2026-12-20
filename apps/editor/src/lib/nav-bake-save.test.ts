@@ -7,7 +7,7 @@ import {
 } from "./nav-bake-save";
 
 describe("nav bake save flush", () => {
-  it("lists NavMeshComponent properties when Auto Bake On Save is on", () => {
+  it("lists NavMeshComponent properties when Auto Bake on Save is on", () => {
     const scene = {
       ...createDefaultScene(),
       actors: [

@@ -836,7 +836,7 @@ export function SkyboxCreatorEditor({
                 onClick={() => commit({ ...helper, sourcePlacement: null })}
                 data-testid="skybox-creator-placement-reset"
               >
-                Fit To Net
+                Fit to Net
               </Button>
             }
           >

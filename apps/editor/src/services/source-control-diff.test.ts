@@ -206,7 +206,7 @@ describe("SourceControlDiffService", () => {
     expect(state.diff).toMatchObject({ status: "changed", type: "Project", header: [], chunks: [] });
     const view = state.diff!.view as PropertiesDiff;
     expect(view.groups.flatMap((group) => group.rows.filter((row) => row.changed).map((row) => [group.title, row.label, row.base, row.compare]))).toEqual([
-      ["General", "Compile On Save", "On", "Off"],
+      ["General", "Compile on Save", "On", "Off"],
     ]);
     expect(state.selection).toBe("group:general");
 
@@ -233,7 +233,7 @@ describe("SourceControlDiffService", () => {
     const state = await settled(diff);
     expect(state.diff?.status).toBe("added");
     const general = (state.diff!.view as PropertiesDiff).groups.find((group) => group.id === "general")!;
-    expect(general.rows.find((row) => row.label === "Compile On Save")).toMatchObject({ base: null, compare: "On", changed: true });
+    expect(general.rows.find((row) => row.label === "Compile on Save")).toMatchObject({ base: null, compare: "On", changed: true });
     detach();
   });
 });

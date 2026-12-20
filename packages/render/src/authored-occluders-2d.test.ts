@@ -24,7 +24,7 @@ describe("authoredOccluders2D", () => {
     expect(authoredOccluders2D(actor, undefined, false).shapes).toEqual([]);
   });
 
-  it("casts a Sprite's Light Only shapes with no Collider, and its Physics And Light ones only through Sprite Collision", () => {
+  it("casts a Sprite's Light Only shapes with no Collider, and its Physics and Light ones only through Sprite Collision", () => {
     const sprite = { ...createDefaultSpritePayload(), width: 200, height: 100, pixelsPerUnit: 100,
       collision: [box("light", 0, 0.5), box("physics", 0.5, 0.5), box("physicsAndLight", 0.5, 0.5)] };
     const assets = { spritePayloads: new Map([["hero", sprite]]) };

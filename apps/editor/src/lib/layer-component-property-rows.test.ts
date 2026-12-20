@@ -17,7 +17,7 @@ const row = (rows: PropertyRow[], label: string) => rows.find((entry) => entry.l
 describe("layerComponentPropertyRows", () => {
   it("shows World rows in World space and Z-Order in Screen space", () => {
     expect(labels(layerComponentPropertyRows("a", component({}), () => {}, context()))).toEqual([
-      "Source", "Space", "Draw Size", "Pivot", "Pixels Per Unit", "Blend Mode", "Two Sided", "Background Color",
+      "Source", "Space", "Draw Size", "Pivot", "Pixels per Unit", "Blend Mode", "Two Sided", "Background Color",
       "Background Opacity", "Receive Input", "Max Draw Distance", "Update Rate", "Manual Redraw",
     ]);
     expect(labels(layerComponentPropertyRows("a", component({ space: "screen" }), () => {}, context()))).toEqual([

@@ -161,7 +161,7 @@ const MEMBER_GROUPS: ReadonlyArray<readonly [GraphMemberGroupId, string]> = [
   ["inputs", "Inputs"],
   ["outputs", "Outputs"],
   ["functions", "Functions"],
-  ["others", "Events And Dispatchers"],
+  ["others", "Events and Dispatchers"],
 ];
 
 const PIN_DEFAULT_PREFIX = "default:";

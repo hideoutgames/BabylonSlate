@@ -335,11 +335,11 @@ function layoutNodes(): NodeDefinition[] {
       ["row", "column", "rowSpan", "columnSpan"]),
     {
       id: "scene-layer.getLayoutContainer", title: "Get Layout Container", category: "scene-layer", pure: true, targetClasses: SCENE_LAYER_ELEMENT_CLASSES,
-      pins: () => [elementPin(), pin("padding", "Padding", "out", VEC4), pin("sizeToContent", "Size To Content", "out", BOOL), pin("clipping", "Clipping", "out", STRING)],
+      pins: () => [elementPin(), pin("padding", "Padding", "out", VEC4), pin("sizeToContent", "Size to Content", "out", BOOL), pin("clipping", "Clipping", "out", STRING)],
       codegen: (ctx) => ({ padding: `${block(ctx, "container")}.padding`, sizeToContent: `${block(ctx, "container")}.sizeToContent`, clipping: `${block(ctx, "container")}.clipping` }),
     },
     setter("setContainerPadding", "Set Container Padding", "container", [["padding", "Padding", VEC4]], ["padding"]),
-    setter("setSizeToContent", "Set Size To Content", "container", [["sizeToContent", "Size To Content", BOOL]], ["sizeToContent"]),
+    setter("setSizeToContent", "Set Size to Content", "container", [["sizeToContent", "Size to Content", BOOL]], ["sizeToContent"]),
     setter("setClipping", "Set Clipping", "container", [["clipping", "Clipping", STRING]], ["clipping"]),
     // Visibility (`overlay-visibility.ts`): visible, collapsed, hidden, hitTestInvisible or selfHitTestInvisible.
     {

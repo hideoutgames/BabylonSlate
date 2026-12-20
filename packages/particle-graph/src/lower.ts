@@ -53,7 +53,7 @@ export interface ParticleOperation {
   /**
    * The graph node id: the anchor for build diagnostics and focus. A bound on a
    * wired `clampWired` pin is its own Maximum / Minimum / Clamp operation, and an
-   * angle pin in degrees its own Degrees To Radians operation, with the id
+   * angle pin in degrees its own Degrees to Radians operation, with the id
    * `<node id>/<pin id>`.
    */
   id: string;
@@ -109,7 +109,7 @@ function boundedOperation(
 
 /**
  * An angle pin authored in degrees (`angleUnit`) reaches its radian Babylon port
- * through Degrees To Radians, whether it is wired or a literal.
+ * through Degrees to Radians, whether it is wired or a literal.
  */
 function degreesToRadiansOperation(
   node: ParticleGraphNode,

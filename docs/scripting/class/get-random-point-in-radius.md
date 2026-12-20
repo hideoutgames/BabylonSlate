@@ -2,7 +2,7 @@
 node: navigation.getRandomPointInRadius
 ---
 
-# Get Random Point In Radius
+# Get Random Point in Radius
 
 Picks a random walkable point within a radius of a position.
 

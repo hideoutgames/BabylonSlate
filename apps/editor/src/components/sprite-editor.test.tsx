@@ -117,7 +117,7 @@ describe("SpriteEditor", () => {
     fireEvent.click(screen.getByTestId("sprite-collision-shapes-row-0-delete"));
     rerender(<SpriteEditor payload={payload} onChange={onChange} selectionKey="test:add" />);
     expect(payload.collision).toEqual([{ kind: "circle", x: 0.5, y: 0.5, radius: 0.25, blocks: "physicsAndLight" }]);
-    expect(screen.getByTestId("sprite-collision-shapes-row-0-blocks").textContent).toBe("Physics And Light");
+    expect(screen.getByTestId("sprite-collision-shapes-row-0-blocks").textContent).toBe("Physics and Light");
   });
 
   it("shows the Texture asset display name instead of the guid", () => {

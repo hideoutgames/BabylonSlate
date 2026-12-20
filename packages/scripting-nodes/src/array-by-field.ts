@@ -42,7 +42,7 @@ function fieldRead(ctx: Pick<CodegenContext, "poolConstant">, item: string, name
 }
 
 /**
- * Sort Array By Field: Sort Array's order (`<`, stable, Descending reversing it) over each item's picked field. Enum
+ * Sort Array by Field: Sort Array's order (`<`, stable, Descending reversing it) over each item's picked field. Enum
  * values go by their member order; a value no member has sorts first. With no field it can order, it leaves the
  * array as it is.
  */
@@ -61,7 +61,7 @@ function sortByFieldBody(ctx: CodegenContext, input: (pinId: string) => string):
 }
 
 /**
- * Find Array Item By Field: the first item whose picked field equals Value, as Find Array Item compares (vectors,
+ * Find Array Item by Field: the first item whose picked field equals Value, as Find Array Item compares (vectors,
  * Rotators, Colors, Transforms and Structures by value, everything else by `===`), with its Index; -1, the item
  * type's default and false when none does, or when no field it can compare is picked.
  */
@@ -90,18 +90,18 @@ function findByFieldCodegen(ctx: CodegenContext): Record<string, string> {
   };
 }
 
-/** Sort Array By Field and Find Array Item By Field: an Array of a Structure, by one field picked on the node. */
+/** Sort Array by Field and Find Array Item by Field: an Array of a Structure, by one field picked on the node. */
 export const arrayByFieldNodes: NodeDefinition[] = [
   arrayMutator({
     id: SORT_ARRAY_BY_FIELD_NODE_ID,
-    title: "Sort Array By Field",
+    title: "Sort Array by Field",
     searchAliases: ["sort by", "order by", "sort structure"],
     inputs: [pin("descending", "Descending", "in", BOOL, "data", true, false)],
     body: sortByFieldBody,
   }),
   {
     id: FIND_ARRAY_ITEM_BY_FIELD_NODE_ID,
-    title: "Find Array Item By Field",
+    title: "Find Array Item by Field",
     searchAliases: ["find by", "find where", "lookup by field"],
     category: "array",
     pure: true,

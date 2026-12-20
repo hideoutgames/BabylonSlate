@@ -77,7 +77,7 @@ export function traceRetentionSummary(payload: TracePayload): string {
     ? `${Number((retention.byteBudget / (1024 * 1024)).toFixed(2))} MiB`
     : `${retention.byteBudget} B`;
   const reason = {
-    requested: "Stopped By Request",
+    requested: "Stopped by Request",
     "session-ended": "Session Ended",
     "oversized-frame": "Frame Exceeded Budget",
   }[retention.stopReason];

@@ -2,7 +2,7 @@
 node: vector.interpToConstant
 ---
 
-# Interp To Constant Vector3
+# Interp to Constant Vector3
 
 Moves a vector straight toward a target at a steady speed.
 

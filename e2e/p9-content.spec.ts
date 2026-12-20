@@ -390,15 +390,15 @@ test.describe("P9 content systems", () => {
       await expect(wire).toHaveClass(/\bselected\b/);
     }
     const card = animStateMachine(page).locator('[data-testid^="anim-graph-transition-"][data-testid$="-toggle"]');
-    await expect(card).toHaveText("Idle To State");
+    await expect(card).toHaveText("Idle to State");
 
-    // Back To State Machine returns with the rule's transition selected and its wire highlighted.
+    // Back to State Machine returns with the rule's transition selected and its wire highlighted.
     await animStateMachine(page).locator('[data-testid^="anim-graph-open-rule-"]').first().click();
-    await expect(page.getByTestId("anim-rule-title")).toHaveText("Idle To State");
-    await page.getByRole("button", { name: "Back To State Machine" }).click();
+    await expect(page.getByTestId("anim-rule-title")).toHaveText("Idle to State");
+    await page.getByRole("button", { name: "Back to State Machine" }).click();
     await expect(page.getByTestId("anim-graph-editor")).toBeVisible();
     await expect(page.locator(".react-flow__edge").first()).toHaveClass(/\bselected\b/);
-    await expect(card).toHaveText("Idle To State");
+    await expect(card).toHaveText("Idle to State");
   });
 
   test("double-clicking an Animation Graph state opens its state graph in its own tab beside the Graph", async ({
@@ -454,7 +454,7 @@ test.describe("P9 content systems", () => {
     });
     await page.mouse.dblclick(point.x, point.y);
     await expect(page.getByTestId("anim-rule-graph")).toBeVisible();
-    await expect(page.getByTestId("anim-rule-title")).toHaveText("Idle To State");
+    await expect(page.getByTestId("anim-rule-title")).toHaveText("Idle to State");
   });
 
   test("Material preview compiles the authored graph and follows the primitive picker", async ({
