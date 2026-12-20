@@ -45,7 +45,7 @@
     "@haptic/test-kit": "workspace:*",
     "@haptic/vfs": "workspace:*",
     "fast-check": "^5.0.1",
-    "ktx-parse": "^1.1.0",
+    "ktx-parse": "^2.0.0",
     "typescript": "~6.0.3",
     "vitest": "^4.1.12"
   }
