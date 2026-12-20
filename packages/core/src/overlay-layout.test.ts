@@ -1300,3 +1300,32 @@ describe("Visibility", () => {
     expect(resolveOverlayLayout([world]).actors[0]).toBe(world);
   });
 });
+
+describe("a 2D Panel beside another visual at its actor's root", () => {
+  /** A panel with no Texture scaled to 500 × 90 and a "Row" label, both at the actor's root, as a list item Class has them. */
+  const parts = (prefix: string): SerializedComponent[] => {
+    const panel = component(`${prefix}-panel`, "2DPanelComponent", { tint: [0.2, 0.4, 0.5, 1] });
+    panel.transform!.scale = [5, 0.9, 1];
+    return [panel, component(`${prefix}-label`, "2DTextComponent", label("Row"))];
+  };
+  const list = actor("list", [component("items", "2DVirtualizedListComponent", { width: 560, height: 700, itemClassId: "Item", itemCount: 3, itemWidth: 500, itemHeight: 100, gap: 0, overscan: 0 })]);
+  const item = { ...actor("item", parts("item"), "list"), properties: { itemIndex: 0, virtualizedContainerId: "items" } };
+  const column = actor("column", [component("box", "2DVerticalBoxComponent", { widthMode: "fixed", heightMode: "fixed", width: 500, height: 500 })]);
+  const row = actor("row", parts("row"), "column");
+
+  it("keeps the actor's own size, so its label draws in a list item and in a box, as it does free", () => {
+    const result = resolveOverlayLayout([list, item, column, row, actor("free", parts("free"))], measured);
+    for (const id of ["item", "row", "free"]) {
+      // The empty panel no longer sizes the whole actor, label included, to nothing.
+      expect([rect(result, id).width, rect(result, id).height], id).toEqual([500, 90]);
+      expect([rect(result, `${id}/${id}-label`).width, rect(result, `${id}/${id}-label`).height], id).toEqual([rect(result, "free/free-label").width, 33]);
+    }
+    expect(rect(result, "free/free-label").width).toBeGreaterThan(0);
+  });
+
+  it("still sizes a panel that is its actor's only visual to its content: an empty one is no taller than nothing", () => {
+    // The column's default slot fills its width; the height is the panel's content, which it has none of.
+    const alone = actor("alone", [parts("alone")[0]!], "column");
+    expect(rect(resolveOverlayLayout([column, alone], measured), "alone")).toMatchObject({ width: 500, height: 0 });
+  });
+});

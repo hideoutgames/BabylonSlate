@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
   classHeaderMeta, createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE,
   type SerializedComponent,
@@ -21,8 +21,8 @@ const LAYER_GUID = "00000000-0000-4000-8000-000000000061";
 const versions = createDefaultMigrationRegistry();
 
 const transform = (x: number, y: number, sx = 1, sy = 1) => ({ position: [x, y, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [sx, sy, 1] as [number, number, number] });
-const text = (id: string, value: string, size: number, parentId: string | null = null): SerializedComponent => ({
-  id, classId: "2DTextComponent", parentId, properties: { text: value, size, color: [1, 1, 1] }, transform: transform(0, 0),
+const text = (id: string, value: string, size: number, parentId: string | null = null, color: [number, number, number] = [1, 1, 1]): SerializedComponent => ({
+  id, classId: "2DTextComponent", parentId, properties: { text: value, size, color }, transform: transform(0, 0),
 });
 const panel = (id: string, tint: [number, number, number, number], scale: [number, number], parentId: string | null = null): SerializedComponent => ({
   id, classId: "2DPanelComponent", parentId, properties: { tint }, transform: transform(0, 0, scale[0], scale[1]),
@@ -34,7 +34,8 @@ const card = (title: string, tint: [number, number, number, number], body: [numb
   panel("body", tint, body, "column"),
 ];
 const menuComponents = (): SerializedComponent[] => [panel("frame", [0.16, 0.17, 0.22, 1], [6, 5.5])];
-const itemComponents = (): SerializedComponent[] => [panel("background", [0.18, 0.42, 0.5, 1], [5, 0.9]), text("label", "Item", 40)];
+/** An item: a 2D Panel with no Texture (it draws nothing) beside a yellow label, both at the Class's root. */
+const itemComponents = (): SerializedComponent[] => [panel("background", [0.18, 0.42, 0.5, 1], [5, 0.9]), text("label", "Item", 40, null, [1, 1, 0])];
 
 type TestHost = typeof globalThis & {
   __hapticTest: {
@@ -95,6 +96,30 @@ const layerBytes = (page: Page) => page.evaluate(async (path) => [...(await (glo
 const layerDirty = (page: Page) => page.evaluate(() => (globalThis as TestHost).__hapticTest.dirtyDocuments().some((doc) => doc.kind === "scene-layer"));
 const shot = (page: Page, testInfo: TestInfo, name: string) =>
   page.screenshot({ path: process.env.HAPTIC_NESTED_PREVIEW_SHOTS ? `${process.env.HAPTIC_NESTED_PREVIEW_SHOTS}/${name}` : testInfo.outputPath(name) });
+/**
+ * The item labels a canvas shows: bands of rows holding yellow pixels in its right half, where the list is (nothing
+ * else there is yellow). Read from the pixels, so a label that is laid out but draws nothing counts for nothing.
+ */
+const yellowLabelBands = (canvas: Locator) => canvas.evaluate((node: HTMLCanvasElement) => {
+  const copy = document.createElement("canvas");
+  copy.width = node.width; copy.height = node.height;
+  const context = copy.getContext("2d", { willReadFrequently: true })!;
+  context.drawImage(node, 0, 0);
+  const half = Math.floor(copy.width / 2);
+  const { data } = context.getImageData(half, 0, copy.width - half, copy.height);
+  let bands = 0, inBand = false;
+  for (let y = 0; y < copy.height; y++) {
+    let yellow = 0;
+    for (let x = 0; x < copy.width - half; x++) {
+      const at = (y * (copy.width - half) + x) * 4;
+      if (data[at]! > 190 && data[at + 1]! > 190 && data[at + 2]! < 90) yellow++;
+    }
+    const row = yellow >= 2;
+    if (row && !inBand) bands++;
+    inBand = row;
+  }
+  return bands;
+});
 const layerTab = (page: Page) => page.locator('[data-testid="document-tab"][data-document-kind="scene-layer"]').getByTestId("document-tab-select");
 
 test("a Scene Layer draws its Switcher's entry and its list's items as Play starts them, read-only and owned by their Switcher or list", async ({ page }, testInfo) => {
@@ -110,6 +135,8 @@ test("a Scene Layer draws its Switcher's entry and its list's items as Play star
   // Play starts on the first entry, Card A; the list shows the six items its 700 px hold at 100 + 25 px each.
   await expect.poll(() => entryOf(page), { timeout: 30_000 }).toEqual([["main", ["Card A"], true]]);
   await expect.poll(() => itemCount(page)).toBe(6);
+  // Each of the six items draws its label: six yellow bands, read from the viewport's pixels.
+  await expect.poll(() => yellowLabelBands(workspace.getByTestId("viewport-canvas")), { timeout: 30_000 }).toBe(6);
   // The Outliner lists only the document's actors.
   await expect(workspace.locator('[data-testid^="tree-row-actor:"]')).toHaveCount(2);
 
@@ -196,6 +223,8 @@ test("a Scene Layer draws its Switcher's entry and its list's items as Play star
   await expect.poll(() => page.evaluate(() => ((globalThis as TestHost).__hapticPlayTest?.text2dLayouts() ?? []).filter((layout) => layout.width > 0).length),
     { timeout: 30_000 }).toBe(1 + 6);
   await waitForPlayLoaded(page, 30_000);
+  // Play draws the six labels too.
+  await expect.poll(() => yellowLabelBands(page.getByTestId("play-canvas")), { timeout: 30_000 }).toBe(6);
   await shot(page, testInfo, "nested-play.png");
 });
 
