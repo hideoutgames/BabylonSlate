@@ -266,7 +266,7 @@ const INVENTORY: Record<string, Row[]> = {
     field("ShadowDepthWrapper", "_subMeshToDepthWrapper", "object"), field("ShadowDepthWrapper", "_subMeshToEffect", "map"),
     // Wrapped per instance: the two releases that dispose a depth Effect at once, and the build that names its caster.
     method("ShadowDepthWrapper", "_makeEffect", 4), method("ShadowDepthWrapper", "_setDepthEffect", 6),
-    method("ShadowDepthWrapper", "_deleteDepthWrapperEffect", 1),
+    method("ShadowDepthWrapper", "_deleteDepthWrapperEffect", 1), referenced("Effect", "_refCount"),
     // Babylon releases a shadow map's depth Effects with its render pass, through the deferred `DrawWrapper.dispose`.
     method("ShadowDepthWrapper", "_releaseRenderPass", 1),
     patched("ShadowDepthWrapper", "constructor", "a standalone caster whose recorded base Effect went with a released pass keeps its other generators' depth Effects",
@@ -291,6 +291,7 @@ const INVENTORY: Record<string, Row[]> = {
   "draw-batching.ts": [
     statics("RenderingGroup", "_RenderSorted", "function", 6), statics("RenderingGroup", "_RemoveRetired", "function", 2),
     method("RenderingGroup", "_removeReleased", 1), field("SubMesh", "_isDisposed", "boolean"), method("SubMesh", "_isRetired", 0),
+    field("SubMesh", "_alphaIndex", "number"), field("SubMesh", "_distanceToCamera", "number"),
     field("Scene", "_activeMeshesFrozenButKeepClipping", "boolean"),
   ],
   "draw-calls.ts": [field("Engine", "_drawCalls", "object")],
@@ -590,6 +591,8 @@ const INVENTORY: Record<string, Row[]> = {
     field("Light", "_shadowGenerators"), field("ShadowGenerator", "_shadowMap", "object"), field("BaseTexture", "_texture", "null"),
     patched("CascadedShadowGenerator", "_computeMatrices", "each cascade snaps to its own tile size (`_cascadeMapSizes`)", ["_cascadeMapSizes"]),
   ],
+  // Asks a caster's depth readiness in the shadow map's own passes, as `forceCompilation` does.
+  "shadow-caster-variants.ts": [method("ShadowGenerator", "_isReadyForShadowMap", 2)],
   "shadow-controller.ts": [
     field("ObjectRenderer", "_currentRefreshId", "number"), field("RenderTargetTexture", "_objectRenderer", "object"),
     field("Engine", "_features", "object"), field("Scene", "_intermediateRendering", "boolean"), method("Light", "_markMeshesAsLightDirty"),
