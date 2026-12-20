@@ -7,7 +7,7 @@ import {
   type SerializedActor,
   type SerializedTransform,
 } from "@haptic/core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { authoredActorMatrices, authoredActorWorldTransform, authoredTransformMatrix } from "./authored-transform-matrices";
 
@@ -111,8 +111,8 @@ describe("authored actor matrices", () => {
     expect(copied).toEqual(attached.map((value) => expect.closeTo(value, 5)));
   });
 
-  it("match the runtime's matrix composition", () => {
-    fc.assert(fc.property(hierarchy, (actors) => {
+  it("match the runtime's matrix composition", async () => {
+    await fc.assert(fc.property(hierarchy, (actors) => {
       const authored = authoredActorMatrices(actors);
       const runtime = runtimeWorlds(actors);
       for (const entry of actors) {

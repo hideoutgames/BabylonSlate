@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { SerializedGraph } from "@haptic/core";
 import {
   AddEdgeCommand,
@@ -418,8 +418,8 @@ const graphArb: fc.Arbitrary<SerializedGraph> = fc.record({
 });
 
 describe("diffGraphCommands round trip", () => {
-  it("reproduces rewired edges, retyped nodes and row order, undoes exactly, and replays from the journal", () => {
-    fc.assert(
+  it("reproduces rewired edges, retyped nodes and row order, undoes exactly, and replays from the journal", async () => {
+    await fc.assert(
       fc.property(graphArb, graphArb, (before, after) => {
         const commands = diffGraphCommands(before, after);
         const session = new EditSession();
