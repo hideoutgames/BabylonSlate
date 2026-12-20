@@ -99,25 +99,56 @@ const causeSentence = (text: string) => {
   return sentence(end === -1 ? text : text.slice(0, end + 1));
 };
 
+/** An asset a diagnostic names by path (a graph or content document) or guid (a Code class), as messages name it. */
+function diagnosticAssetWords(registry: Pick<AssetRegistry, "getByGuid" | "getByPath">, ref: string): string {
+  const asset = registry.getByPath(ref) ?? registry.getByGuid(ref);
+  return asset && !asset.placeholder ? formatPlayAsset(describePlayAsset(registry, asset.header.guid)) : `Script "${ref}"`;
+}
+
+/**
+ * A content check's error (`contentDiagnostics`: a Timeline Clip's, a track's, a stored value's) as a Play preparation
+ * reports it: the document, then the check's own message: `Scene "Arena": Intro: "On Finished" is the name of a built-in
+ * Timeline Clip event.` Never worded as a compile error: nothing failed to compile.
+ */
+export function playContentProblemMessage(registry: Pick<AssetRegistry, "getByGuid" | "getByPath">, entry: Diagnostic): string {
+  return `${diagnosticAssetWords(registry, entry.assetGuid)}: ${sentence(entry.message)}`;
+}
+
+/** "1 more error", "2 more compile errors". */
+const moreErrors = (count: number, kind: string) => count ? ` ${count} more ${kind}error${count === 1 ? "" : "s"}.` : "";
+
 /**
  * Scripts of the assets a Play preparation needs do not compile. `diagnostics` are the compile errors, each at its
  * own node, with its message naming its asset and the error's cause (`causeSentence`): `Class "Widget" does not compile.
- * Widget no longer has the function Go.`
- * The message is the first, and how many more there are.
+ * Widget no longer has the function Go.`, then the content checks' errors of the same preparation, if any, worded as
+ * such (`playContentProblemMessage`). The message is the first, and how many more there are.
  */
 export class PlayScriptCompileError extends Error {
   override readonly name = "PlayScriptCompileError";
   readonly diagnostics: readonly Diagnostic[];
 
+  constructor(registry: Pick<AssetRegistry, "getByGuid" | "getByPath">, errors: readonly Diagnostic[], contentErrors: readonly Diagnostic[] = []) {
+    const diagnostics = [
+      ...errors.map((entry) => ({ ...entry, message: `${diagnosticAssetWords(registry, entry.assetGuid)} does not compile. ${causeSentence(entry.message)}` })),
+      ...contentErrors.map((entry) => ({ ...entry, message: playContentProblemMessage(registry, entry) })),
+    ];
+    super(`${diagnostics[0]!.message}${moreErrors(errors.length - 1, "compile ")}${moreErrors(contentErrors.length, "")}`);
+    this.diagnostics = diagnostics;
+  }
+}
+
+/**
+ * The documents a Play preparation needs fail its content checks (a Timeline Clip whose Custom Event Track has a
+ * built-in event's name, say), while every script compiles. `diagnostics` are the errors, each worded by
+ * `playContentProblemMessage`; the message is the first, and how many more there are.
+ */
+export class PlayContentError extends Error {
+  override readonly name = "PlayContentError";
+  readonly diagnostics: readonly Diagnostic[];
+
   constructor(registry: Pick<AssetRegistry, "getByGuid" | "getByPath">, errors: readonly Diagnostic[]) {
-    // A compile diagnostic names its asset by path (a graph document) or guid (a Code class).
-    const named = (ref: string) => {
-      const asset = registry.getByPath(ref) ?? registry.getByGuid(ref);
-      return asset && !asset.placeholder ? formatPlayAsset(describePlayAsset(registry, asset.header.guid)) : `Script "${ref}"`;
-    };
-    const diagnostics = errors.map((entry) => ({ ...entry, message: `${named(entry.assetGuid)} does not compile. ${causeSentence(entry.message)}` }));
-    const more = diagnostics.length - 1;
-    super(`${diagnostics[0]!.message}${more ? ` ${more} more compile error${more === 1 ? "" : "s"}.` : ""}`);
+    const diagnostics = errors.map((entry) => ({ ...entry, message: playContentProblemMessage(registry, entry) }));
+    super(`${diagnostics[0]!.message}${moreErrors(diagnostics.length - 1, "")}`);
     this.diagnostics = diagnostics;
   }
 }
@@ -140,7 +171,7 @@ export class PlayAssetPreparationError extends Error {
     let diagnostics: readonly Diagnostic[] = [];
     const seen = new Set<unknown>();
     for (let cause = init.cause; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
-      if (cause instanceof PlayScriptCompileError || cause instanceof PlayRequiredAssetError) { diagnostics = cause.diagnostics; break; }
+      if (cause instanceof PlayScriptCompileError || cause instanceof PlayContentError || cause instanceof PlayRequiredAssetError) { diagnostics = cause.diagnostics; break; }
       seen.add(cause);
     }
     this.diagnostics = diagnostics;
@@ -333,3 +364,27 @@ function problemMessage(context: PlayAssetProblemContext, failure: PlayAssetFail
   const property = location?.property ? ` (${propertyLabel(location.property)})` : "";
   return failure.code === PLAY_MISSING_ASSET_CODE ? `${subject} uses ${what}${property}.` : `${subject}${property} uses ${what}.`;
 }
+
+/**
+ * How Play's blocked dialog and Simulation's names the errors that stop them: compile errors, content errors (rows the
+ * content checks made, `contentDiagnostics`), or both. Each row keeps its own message.
+ */
+export function playBlockedWording(diagnostics: readonly Diagnostic[], contentDiagnostics: readonly Diagnostic[]): {
+  title: string; description: string; simulationDescription: string; simulationLog: string;
+} {
+  const content = new Set(contentDiagnostics);
+  const errors = diagnostics.filter((entry) => entry.severity === "error");
+  const contentCount = errors.filter((entry) => content.has(entry)).length;
+  const kind = contentCount === 0 ? "compile" : contentCount === errors.length ? "content" : "both";
+  return {
+    title: kind === "compile" ? "Compile Errors" : kind === "content" ? "Content Errors" : "Compile and Content Errors",
+    description: kind === "content"
+      ? "Fix these problems in the game's Scenes, Timeline Clips or values before Play, or play anyway. Choose a row to go to it."
+      : "Fix errors before Play, or play anyway. Choose a row to go to it.",
+    simulationDescription: kind === "content"
+      ? "Simulation runs only when the game's content has no errors. Fix these problems, then press Simulate again. Choose a row to go to it."
+      : "Simulation runs only when every Class compiles and the game's content has no errors. Fix these errors, then press Simulate again. Choose a row to go to it.",
+    simulationLog: `Simulation could not start because the project has ${kind === "compile" ? "compile errors" : kind === "content" ? "content errors" : "compile and content errors"}.`,
+  };
+}
+

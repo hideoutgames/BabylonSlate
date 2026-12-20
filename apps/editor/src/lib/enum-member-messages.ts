@@ -1,6 +1,19 @@
-/** What a stored Enum value naming a deleted member shows, by the Enum's display name (rows and `enum.missing_member`). */
+import type { TypeSchemas } from "@haptic/scripting";
+
+/** What a stored Enum value naming a deleted member shows in its row, by the Enum's display name. */
 export function danglingEnumValueMessage(enumName: string | undefined): string {
   return `${enumName ?? "The Enum"} no longer has the member this value was for. Choose another member`;
+}
+
+/**
+ * `enum.missing_member`, wherever the value is stored: `where` names the place by display names (an asset, actor,
+ * clip, variable, field or key), then the Enum by its display name and the member the game reads instead, the Enum's
+ * first named member (`enumValueForRuntime`).
+ */
+export function danglingEnumValueDiagnosticMessage(where: string, enumGuid: string, enums: TypeSchemas["enums"] | undefined): string {
+  const schema = enums?.[enumGuid];
+  const first = schema?.members.find((member) => member.name.trim())?.name;
+  return `${where}: ${schema?.name ?? "The Enum"} no longer has the member this value was for, so the game uses ${first ? `its first member, ${first}` : "its first member"}. Choose another member.`;
 }
 
 /** What a stored Structure value holding a deleted field's key shows (`struct.missing_field`). */

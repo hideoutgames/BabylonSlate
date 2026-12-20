@@ -40,7 +40,7 @@ import { createFrameFlush } from "../lib/use-debug-console-logs";
 import { PlayFailedDialog, PlayPrepareDialog } from "../components/play-prepare-dialog";
 import { PlayUnsavedDialog } from "../components/play-unsaved-dialog";
 import { PlayBlockedDialog } from "../components/play-blocked-dialog";
-import { describePlayAssetForMessage, playRequiredAssetErrorOf } from "../services/play-asset-problems";
+import { describePlayAssetForMessage, playBlockedWording, playRequiredAssetErrorOf } from "../services/play-asset-problems";
 import { SimulationControlsProvider } from "./simulation-controls-context";
 import { GraphDebugProvider } from "./graph-debug-context";
 import { PlayOverlay, type PlayOverlayProps } from "../components/play-overlay";
@@ -303,6 +303,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const [playBlockedOpen, setPlayBlockedOpen] = useState(false);
   const [blockedDiagnostics, setBlockedDiagnostics] = useState<Diagnostic[]>([]);
+  // Play's blocked dialog names compile errors and content errors apart (`playBlockedWording`).
+  const [blockedWording, setBlockedWording] = useState(() => playBlockedWording([], []));
   /** A Play or Simulation that did not start: a refusal, or a preparation failure the Output Log would not show. */
   const [playFailure, setPlayFailure] = useState<{ title: string; description?: string; reason: string } | null>(null);
   /** Required assets Play could not resolve: rows that go to what uses each one. Play cannot run past them. */
@@ -363,6 +365,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     beginSimulationDocument,
     collectPlayInputAssets,
     collectPlayPreviewScripts,
+    checkPlayContent,
     createAssetLoadScope,
     exportGameArtifact,
     getAssetLoadState,
@@ -1013,6 +1016,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           // each a null check per node while nothing is set or followed. Preview Build and exports compile neither.
           traceExecution: true,
           compile: (required, storedDocuments) => collectPlayPreviewScripts(required, sourceDocuments, projectDocument, { traceExecution: true, storedDocuments }),
+          checkContent: checkPlayContent,
           // Workspace Trust, read at each acquisition: Play, Simulate and every Scene, Class or preload slot of the session.
           assertTrustGatedNodesAllowed: (findings) => extensionService.assertTrustGatedNodesAllowed(findings),
           // An opened Scene's reverb is baked in memory until a Save writes it to the file.
@@ -1092,14 +1096,15 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         setPrepareState(null);
 
         if (!inject && projectHasBlockingErrors(nextDiagnostics)) {
+          const wording = playBlockedWording(nextDiagnostics, prepared.contentDiagnostics);
           if (simulating) {
             // Simulation has no Play Anyway: the dialog lists what to fix.
-            appendLog("Simulation could not start because the project has compile errors.");
-            setAssetProblems({ simulating, diagnostics: nextDiagnostics,
-              description: "Simulation runs only when every Class compiles. Fix these errors, then press Simulate again. Choose a row to go to it." });
+            appendLog(wording.simulationLog);
+            setAssetProblems({ simulating, diagnostics: nextDiagnostics, description: wording.simulationDescription });
             return;
           }
           pendingScriptsRef.current = nextScripts;
+          setBlockedWording(wording);
           setBlockedDiagnostics(nextDiagnostics);
           setPlayBlockedOpen(true);
           return;
@@ -1164,6 +1169,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       beginSimulationDocument,
       collectPlayInputAssets,
       collectPlayPreviewScripts,
+      checkPlayContent,
       createAssetLoadScope,
       getAuthoringLock,
       getOpenDocuments,
@@ -1527,8 +1533,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         <PlayBlockedDialog
           open={playBlockedOpen}
           diagnostics={blockedDiagnostics}
-          title="Compile Errors"
-          description="Fix errors before Play, or play anyway. Choose a row to go to it."
+          title={blockedWording.title}
+          description={blockedWording.description}
           locationSources={reportLocationSources}
           onOpenChange={(open) => {
             setPlayBlockedOpen(open);

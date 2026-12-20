@@ -8,7 +8,7 @@
  */
 import type { SerializedActor, SerializedGraph } from "@haptic/core";
 import { diagnostic, missingEnumMemberIn, structValueProblemsIn, type Diagnostic, type TypeSchemas } from "@haptic/scripting";
-import { danglingEnumValueMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
+import { danglingEnumValueDiagnosticMessage, danglingStructFieldMessage, structFieldTypeMismatchMessage } from "./enum-member-messages";
 import { engineClassDisplayName } from "./code-members";
 import { lineageVariables, valueFitsVariable, valueTypeMismatchMessage, type LineageVariable } from "./class-variable-value-rows";
 
@@ -57,7 +57,7 @@ function storedValueDiagnostics(
       if (missing) out.push(diagnostic({
         severity: "warning",
         code: "enum.missing_member",
-        message: `${words.owner}'s ${variable.name}: ${danglingEnumValueMessage(schemas?.enums[missing.enumGuid]?.name)}; the game uses the first member`,
+        message: danglingEnumValueDiagnosticMessage(`${words.owner}'s ${variable.name}`, missing.enumGuid, schemas?.enums),
         ...anchor,
       }));
       for (const problem of schemas ? structValueProblemsIn(variable, value, schemas) : []) {

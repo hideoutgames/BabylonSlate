@@ -45,6 +45,8 @@ const harness = vi.hoisted(() => ({
   user: null as Record<string, unknown> | null,
   /** Saved Structure headers in the registry, besides the Item Data Definition. */
   structures: [] as Array<{ guid: string; fields: object[] }>,
+  /** Other saved assets in the registry (an Enum, say). */
+  assets: [] as Array<{ path: string; header: Record<string, unknown> }>,
 }));
 
 vi.mock("../context/document-workspace-context", () => ({
@@ -80,7 +82,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     ] },
   } }, ...harness.structures.map(({ guid, fields }) => ({ path: `assets/${guid}.structure.hasset`, header: {
     type: "Structure", guid, name: guid, payload: { kind: "structure", fields },
-  } }))] },
+  } })), ...harness.assets] },
 })));
 
 afterEach(() => {
@@ -89,6 +91,7 @@ afterEach(() => {
   rewriteTypeMemberValues.mockClear();
   harness.user = null;
   harness.structures = [];
+  harness.assets = [];
   harness.kind = "enum";
   harness.content = {
     kind: "enum",
@@ -308,6 +311,20 @@ describe("type asset member table", () => {
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeGreaterThan(0);
   });
+
+  it("shows the Missing Member issue on a Structure field's default naming a deleted Enum member", () => {
+      harness.kind = "structure";
+      harness.assets = [{ path: "assets/Team.enum.hasset", header: { type: "Enum", guid: "team", name: "Team",
+        payload: { kind: "enum", members: [{ id: "m-red", name: "Red", value: 0 }] } } }];
+      harness.content = { kind: "structure", guid: "s1", name: "Kit",
+        fields: [{ id: "side", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" }] };
+      render(<TypeAssetEditingProvider>
+        <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+        <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+      </TypeAssetEditingProvider>);
+      selectRow("member:0");
+      expect(screen.getByText("Team no longer has the member this value was for. Choose another member")).toBeTruthy();
+    });
 
   it("uses a Data Definition for a nested Structure field", async () => {
     harness.kind = "structure";

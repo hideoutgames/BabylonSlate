@@ -3,6 +3,7 @@ import {
   DEFAULT_PLAY_FRAME_CAP,
   DEFAULT_RENDER_PROJECT_SETTINGS,
   defaultExportPreset,
+  documentId,
   documentKindForAssetType,
   isErr,
   nearestTextureFiltering,
@@ -22,6 +23,8 @@ import { collectAudioReverbFlushScenes, flushAudioReverbForSave } from "../lib/a
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classParentLookup } from "../lib/class-asset-lookup";
 import { playSceneLibraryPaths } from "../lib/plugin-ui";
+import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnostics, projectContentDiagnosticContext } from "../lib/content-diagnostics";
+import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
 import {
   assetsFromIndexed,
   collectAndExportGame,
@@ -261,7 +264,22 @@ export async function exportProjectGameArtifact(
       ...(asset.requiredDependencies ? { requiredDependencies: [...new Set([...asset.requiredDependencies, ...metadata.requiredDependencies])] } : {}),
     };
   });
-  return collectAndExportGame({
+  // Play's content checks (`contentDiagnostics`) on every document the game includes, as saved: an error fails the
+  // export as a compile error does, and a warning (a dangling Enum value, a Timeline track that cannot animate) is
+  // reported with the export's warnings.
+  const contentContext = projectContentDiagnosticContext({ assets: list, openDocuments: [], values: registryRuntimeValueContext(list) });
+  const content = [...reachableGuids].flatMap((guid) => {
+    const asset = assetByGuid.get(guid);
+    if (!asset || !CONTENT_DIAGNOSTIC_TYPES.has(asset.header.type)) return [];
+    const payload = asset.header.type === "Scene" ? loaded.sceneByGuid(guid) : loaded.payloadByGuid(guid);
+    const kind = documentKindForAssetType(asset.header.type);
+    const name = asset.header.name;
+    return contentDiagnostics({ type: asset.header.type, path: asset.path, name, graphId: kind ? documentId({ kind, path: asset.path }) : asset.path, payload }, contentContext)
+      .map((entry) => ({ ...entry, message: entry.message.startsWith(`${name} ›`) ? entry.message : `${name}: ${entry.message}` }));
+  });
+  const contentErrors = content.filter((entry) => entry.severity === "error");
+  if (contentErrors.length > 0) return { ok: false as const, error: contentErrors.map((entry) => entry.message).join("\n") };
+  const packed = await collectAndExportGame({
     startupSceneGuid,
     project: exportDocument
       ? { ...exportDocument.metadata, buildNumber: exportDocument.settings.appIdentity.buildNumber }
@@ -328,4 +346,6 @@ export async function exportProjectGameArtifact(
     assertTrustGatedNodesAllowed: (findings) => projectService.extensions.assertTrustGatedNodesAllowed(findings),
     ...(appIcon ? { appIcon } : {}),
   });
+  if (!isErr(packed)) packed.value.warnings.push(...content.map((entry) => entry.message));
+  return packed;
 }

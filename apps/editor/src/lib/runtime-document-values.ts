@@ -36,6 +36,7 @@ import {
   type StructValueProblem,
   slotValueForDocument,
   slotValueForRuntime,
+  structFieldKey,
   type TypedValueSlot,
   type EnumValueVisitor,
   type FieldKeys,
@@ -278,7 +279,31 @@ export type StoredValueWalkContext = {
   /** Whether a member id the Class lacks is dangling (a project Class); otherwise its references are left alone. */
   knowsClass?: (classId: string) => boolean;
   blackboardKeys: RuntimeValueContext["blackboardKeys"];
+  /**
+   * When the document is a Class graph: its parent Class, whose variables its Class Defaults (`classDefaults`, by member
+   * id) hold values of. Without it a Class's Class Defaults are not walked.
+   */
+  classDefaultsClassId?: string | null;
+  /** Hears where each stored value is, just before the walk visits the Enum values in it. */
+  onSlot?: (location: StoredValueLocation) => void;
 };
+
+/**
+ * Where a stored value is, by display names (`parts`, outermost first: a clip, an actor or track, then the variable,
+ * field, key or input). `variable`: a placed actor's, component's or Actor Switcher entry's Class variable value;
+ * `classDefault`: a Class Default; `default`: a declared default (a Structure, Data Definition or Save Game field, a
+ * Blackboard key, a Class variable, a Timeline event input); `blackboardValue`: a Behaviour Tree node's value for a key;
+ * `dataEntry`: a Data entry's values; `eventKey`: a Timeline event-track key's value for an input; `timelineKey`: a
+ * Timeline key of a Class-variable track.
+ */
+export type StoredValueLocation = {
+  kind: "variable" | "classDefault" | "default" | "blackboardValue" | "dataEntry" | "eventKey" | "timelineKey";
+  parts: string[];
+};
+
+function named(...parts: unknown[]): string[] {
+  return parts.filter((part): part is string => typeof part === "string" && part.trim() !== "");
+}
 
 /** A Class variable's identity in documents: its member id, else (an engine variable) its name. */
 function variableKey(slot: { id?: string; name: string }): string {
@@ -329,10 +354,12 @@ export function mapDocumentTypedValues(
   const fieldsOf = context.fieldsOf;
   let changed = false;
   let holder: object = document;
-  const set = <K extends string | number>(target: Record<K, unknown>, key: K, slot: TypedValueSlot, slotFieldsOf: StructFieldsOf = fieldsOf) => {
+  const set = <K extends string | number>(target: Record<K, unknown>, key: K, slot: TypedValueSlot, location: StoredValueLocation,
+    slotFieldsOf: StructFieldsOf = fieldsOf) => {
     if (!slotHoldsTypedValues(slot)) return;
     const value = target[key];
     if (value === undefined) return;
+    context.onSlot?.(location);
     const next = mapTypedValuesInSlot(slot, value, slotFieldsOf, visit, keys);
     if (next === value) return;
     target[key] = next;
@@ -340,9 +367,11 @@ export function mapDocumentTypedValues(
     onHolder?.(holder);
   };
   const actorClassById = new Map<string, string>();
+  const actorNameById = new Map<string, string>();
   if (Array.isArray(document.actors)) {
     for (const actor of document.actors) {
       if (isRecord(actor) && typeof actor.id === "string" && typeof actor.classId === "string") actorClassById.set(actor.id, actor.classId);
+      if (isRecord(actor) && typeof actor.id === "string" && typeof actor.name === "string") actorNameById.set(actor.id, actor.name);
     }
   }
   const dataTree = document.kind === "dataTree";
@@ -386,20 +415,31 @@ export function mapDocumentTypedValues(
     changed = true;
     onHolder?.(entry);
   };
-  const walk = (value: unknown, depth: number) => {
+  /** `clip`: the name of the Scene Timeline Clip being walked, for locations. */
+  const walk = (value: unknown, depth: number, clip?: string) => {
     if (depth > 64 || typeof value !== "object" || value === null) return;
     if (Array.isArray(value)) {
-      for (const entry of value) walk(entry, depth + 1);
+      for (const entry of value) walk(entry, depth + 1, clip);
       return;
     }
     const record = value as Record<string, unknown>;
     holder = record;
+    if (typeof record.name === "string" && Array.isArray(record.objects) && Array.isArray(record.eventTracks)) clip = record.name;
     // Declared defaults: fields, keys, inputs and Save Game fields carry their own type.
     if (Object.hasOwn(record, "defaultValue")) {
       const slot = typeof record.typeId === "string" ? record as TypedValueSlot
         : saveFieldSlot(record) ?? typedValueSlotOfPinType(isRecord(record.type) ? record.type as PinType : undefined);
-      if (slot) set(record, "defaultValue", slot);
+      if (slot) set(record, "defaultValue", slot, { kind: "default", parts: named(record.name) });
     }
+    // A Class graph's Class Defaults: values of its parent's variables, by member id.
+    if (record === document && context.classDefaultsClassId && isRecord(record.classDefaults)) {
+      const classDefaults = record.classDefaults;
+      holder = classDefaults;
+      for (const slot of context.classVariables(context.classDefaultsClassId)) {
+        if (slot.id && Object.hasOwn(classDefaults, slot.id)) set(classDefaults, slot.id, slot, { kind: "classDefault", parts: named(slot.name) });
+      }
+    }
+    holder = record;
     // Actor Switcher entries: `{ classId, defaults, variables }` in a Switcher's `sceneLayerActors`.
     if (Array.isArray(record.sceneLayerActors)) for (const entry of record.sceneLayerActors) if (isRecord(entry)) switcherEntries.add(entry);
     const switcherEntry = switcherEntries.has(record) && typeof record.classId === "string";
@@ -409,13 +449,15 @@ export function mapDocumentTypedValues(
       // Placed actors and Class-typed components by member id.
       if (isRecord(record.variables)) {
         const variables = record.variables;
-        for (const slot of slots) if (slot.id && Object.hasOwn(variables, slot.id)) set(variables, slot.id, slot);
+        for (const slot of slots) {
+          if (slot.id && Object.hasOwn(variables, slot.id)) set(variables, slot.id, slot, { kind: "variable", parts: named(record.name, slot.name) });
+        }
       }
       if (blackboardKeys && BLACKBOARD_VALUE_NODES.has(record.classId) && isRecord(record.properties)) {
         const properties = record.properties;
         const key = blackboardKeys.find((entry) => entry.name === properties.key);
         const slot = typedValueSlotOfPinType(key?.type);
-        if (slot) set(properties, "value", slot);
+        if (slot) set(properties, "value", slot, { kind: "blackboardValue", parts: named(properties.key) });
       }
       holder = record;
       if (switcherEntry && toGame) switcherEntryForGame(record, record.classId);
@@ -424,11 +466,20 @@ export function mapDocumentTypedValues(
     if (isRecord(record.values) && typeof record.id === "string" && (dataTree || Array.isArray(record.schema))) {
       const definition = effectiveDefinition.get(record.id);
       const snapshot = Array.isArray(record.schema) ? schemaSlots(record.schema) : undefined;
-      if (definition && fieldsOf(definition)) set(record, "values", { typeId: "struct", typeClassId: definition });
-      else if (snapshot) {
-        const entryGuid = `entry:${record.id}`;
-        set(record, "values", { typeId: "struct", typeClassId: entryGuid }, (guid) => guid === entryGuid ? snapshot : fieldsOf(guid));
-      }
+      const entryName = typeof record.name === "string" ? record.name : record.id;
+      const entry: StoredValueLocation = { kind: "dataEntry", parts: named(entryName) };
+      const entryGuid = `entry:${record.id}`;
+      const entryFieldsOf: StructFieldsOf = (guid) => guid === entryGuid ? snapshot : fieldsOf(guid);
+      const entryFields = definition && fieldsOf(definition) ? fieldsOf(definition) : snapshot;
+      if (entryFields && keys.from === "id" && keys.to === "id" && !keys.visitRecord && !keys.missingField && isRecord(record.values)) {
+        // Read as stored, field by field, so each value's place names its field (`Units › Scout › Team`).
+        const values = record.values;
+        for (const field of entryFields) {
+          const key = structFieldKey(field);
+          if (Object.hasOwn(values, key)) set(values, key, field, { kind: "dataEntry", parts: named(entryName, field.name) }, entryFieldsOf);
+        }
+      } else if (definition && fieldsOf(definition)) set(record, "values", { typeId: "struct", typeClassId: definition }, entry);
+      else if (snapshot) set(record, "values", { typeId: "struct", typeClassId: entryGuid }, entry, entryFieldsOf);
       if (keys.to === "name" && Object.hasOwn(record, "schema")) {
         delete record.schema;
         changed = true;
@@ -441,7 +492,9 @@ export function mapDocumentTypedValues(
         if (!isRecord(key) || !isRecord(key.values)) continue;
         holder = key;
         const values = key.values;
-        for (const input of inputs) if (Object.hasOwn(values, input.name)) set(values, input.name, input);
+        for (const input of inputs) {
+          if (Object.hasOwn(values, input.name)) set(values, input.name, input, { kind: "eventKey", parts: named(clip, record.name, input.name) });
+        }
       }
     }
     // Timeline property tracks of an Enum Class variable: a placed actor's (a Scene's clip), or a Timeline Clip asset's
@@ -470,7 +523,10 @@ export function mapDocumentTypedValues(
         kept.push(track);
         if (!slot) continue;
         if (track.valueType === "enum" && Array.isArray(track.keys)) {
-          for (const key of track.keys) if (isRecord(key)) { holder = key; set(key, "Value", slot); }
+          const owner = typeof record.actorId === "string" ? actorNameById.get(record.actorId) : record.name;
+          for (const key of track.keys) {
+            if (isRecord(key)) { holder = key; set(key, "Value", slot, { kind: "timelineKey", parts: named(clip, owner, slot.name) }); }
+          }
         }
         const property = toGame ? slot.name : fromGame ? variableKey(slot) : target.property;
         if (property !== target.property) {
@@ -482,29 +538,41 @@ export function mapDocumentTypedValues(
       if (kept.length !== record.tracks.length) record.tracks = kept;
     }
     for (const child of Object.values(record)) {
-      if (typeof child === "object" && child !== null) walk(child, depth + 1);
+      if (typeof child === "object" && child !== null) walk(child, depth + 1, clip);
     }
   };
   walk(document, 0);
   return changed ? document : payload;
 }
 
+/** A stored Enum value naming a member its project Enum no longer has, and where it is. */
+export type MissingEnumMember = { enumGuid: string; value: string; location: StoredValueLocation };
+
 /**
- * The stored Enum values in a document that name a member their project Enum no longer has (`enum.missing_member`):
- * the same places `documentValuesForRuntime` translates. Values of Class variables on placed actors and components
- * are also reported per actor by `class-variable-value-diagnostics.ts`.
+ * The stored Enum values in a document that name a member their project Enum no longer has (`enum.missing_member`),
+ * once per place (a value, a Timeline key, a Data entry) and Enum: the same places `documentValuesForRuntime`
+ * translates, and a Class graph's Class Defaults with `classDefaultsClassId`. Engine Enums keep names, so their values
+ * are never dangling; a Map keyed by an Enum has each key checked as a value of it.
  */
-export function missingEnumMembersInDocument(payload: unknown, context: RuntimeValueContext): Array<{ enumGuid: string; value: string }> {
-  const found: Array<{ enumGuid: string; value: string }> = [];
+export function missingEnumMembersInDocument(
+  payload: unknown,
+  context: RuntimeValueContext,
+  options: { classDefaultsClassId?: string | null } = {},
+): MissingEnumMember[] {
+  const found: MissingEnumMember[] = [];
   const enums = context.schemas.enums;
-  mapDocumentTypedValues(payload, walkContext(context), (value, enumGuid) => {
-    if (typeof value !== "string" || value === "" || isEngineEnumGuid(enumGuid)) return value;
-    const members = enums[enumGuid]?.members;
-    if (members && !members.some((member) => enumMemberId(member) === value) && !found.some((entry) => entry.enumGuid === enumGuid && entry.value === value)) {
-      found.push({ enumGuid, value });
-    }
-    return value;
-  });
+  let location: StoredValueLocation = { kind: "default", parts: [] };
+  const where = (entry: StoredValueLocation) => `${entry.kind}\0${entry.parts.join("\0")}`;
+  mapDocumentTypedValues(payload, { ...walkContext(context), classDefaultsClassId: options.classDefaultsClassId, onSlot: (next) => { location = next; } },
+    (value, enumGuid) => {
+      if (typeof value !== "string" || value === "" || isEngineEnumGuid(enumGuid)) return value;
+      const members = enums[enumGuid]?.members;
+      if (members && !members.some((member) => enumMemberId(member) === value)
+        && !found.some((entry) => entry.enumGuid === enumGuid && where(entry.location) === where(location))) {
+        found.push({ enumGuid, value, location });
+      }
+      return value;
+    });
   return found;
 }
 
@@ -513,16 +581,19 @@ export function missingEnumMembersInDocument(payload: unknown, context: RuntimeV
  * a value a retyped field no longer takes (the game uses the field's default): the same places `documentValuesForRuntime`
  * translates. Data entries are left to the Data editor's own issues (`unknown-field`, `type-mismatch`).
  */
-export function structValueProblemsInDocument(payload: unknown, context: RuntimeValueContext): StructValueProblem[] {
-  const found: StructValueProblem[] = [];
-  const walk = walkContext(context);
+export function structValueProblemsInDocument(payload: unknown, context: RuntimeValueContext): Array<StructValueProblem & { location: StoredValueLocation }> {
+  const found: Array<StructValueProblem & { location: StoredValueLocation }> = [];
+  let location: StoredValueLocation = { kind: "default", parts: [] };
+  const walk = { ...walkContext(context), onSlot: (next: StoredValueLocation) => { location = next; } };
   const schemas = { structs: { ...context.schemas.structs, ...context.schemas.dataDefinitions } };
   mapDocumentTypedValues(payload, walk, (value) => value, undefined, {
     ...DOCUMENT_FIELD_KEYS,
     visitRecord: (record, structGuid) => {
       if (context.schemas.dataDefinitions?.[structGuid]) return record;
       for (const problem of structValueProblemsIn({ typeId: "struct", typeClassId: structGuid }, record, schemas)) {
-        if (problem.structGuid === structGuid && !found.some((entry) => JSON.stringify(entry) === JSON.stringify(problem))) found.push(problem);
+        if (problem.structGuid === structGuid && !found.some((entry) => JSON.stringify({ ...entry, location: undefined }) === JSON.stringify(problem))) {
+          found.push({ ...problem, location });
+        }
       }
       return record;
     },

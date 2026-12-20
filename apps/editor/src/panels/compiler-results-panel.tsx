@@ -1,5 +1,4 @@
 import type { IDockviewPanelProps } from "dockview-react";
-import { classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import { useDataCatalog } from "../lib/use-data-catalog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isDockviewDocumentKind, primaryDockPanel } from "../shell/window-catalog";
@@ -21,7 +20,6 @@ import {
   documentKindForAssetType,
   documentKindLabel,
   isAssetDocumentKind,
-  normalizeTimelineClipAsset,
   parseDocumentId,
   type SerializedScene,
   isAnimGraphDocumentKind,
@@ -52,8 +50,8 @@ import {
 } from "../lib/physics-pairing-diagnostics";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { actorTransformDiagnostics } from "../lib/actor-transform-diagnostics";
-import { timelineClipAssetDiagnostics, timelineClipBindingDiagnostics, timelineClipDiagnostics, timelineTrackDiagnostics } from "../lib/timeline-clip-diagnostics";
-import { timelineProxyScene } from "../lib/timeline-proxy-scene";
+import { contentDiagnostics, type ContentDiagnosticContext } from "../lib/content-diagnostics";
+import { runtimeValueContext } from "../lib/runtime-document-values";
 import { useTimelinePropertyContext } from "../context/use-timeline-clip";
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { projectTimelineClips } from "../lib/timeline-asset-index";
@@ -217,9 +215,22 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
   const { graphs: classGraphs, parentOf: classParentOf, classLabel } = useTimelinePropertyContext();
   // With the project's Enums, a stored value naming a deleted member is reported too.
   const { schemas: typeSchemas } = useDataCatalog();
-  const timelineProperties = useMemo(() => ({ graphs: classGraphs, parentOf: classParentOf, schemas: typeSchemas }), [classGraphs, classParentOf, typeSchemas]);
-  // Stored Class variable values name a Class by its asset's name.
-  const valueContext = useMemo(() => ({ ...timelineProperties, classLabel }), [timelineProperties, classLabel]);
+  // The content checks Play runs on this document too (`contentDiagnostics`), as the open tabs hold the project now.
+  const contentContext = useMemo((): ContentDiagnosticContext => {
+    void registryEpoch; // Registry headers mutate without replacing the registry.
+    const parentOf = registryClassParentLookup(assetRegistry);
+    return {
+      classes: { graphs: classGraphs, parentOf: classParentOf, schemas: typeSchemas, classLabel },
+      values: runtimeValueContext({ schemas: typeSchemas, classGraph: (classId) => classGraphs[classId], parentOf: classParentOf }),
+      timelineClips: projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments),
+      assetName: (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
+      timelineAssetName: (guid) => {
+        const asset = assetRegistry?.getByGuid?.(guid);
+        return asset?.header.type === "Timeline" ? asset.header.name : undefined;
+      },
+      classExists: (classId) => parentOf(classId) !== null,
+    };
+  }, [assetRegistry, classGraphs, classLabel, classParentOf, registryEpoch, sceneDocuments, typeSchemas]);
 
   useEffect(() => {
     if (!documentId || documentId !== activeDocumentId) return;
@@ -236,39 +247,25 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
         modelSimpleColliderCount: modelSimpleColliderCounter(assetRegistry, modelDocuments),
       }) : []),
       ...(mainScene ? actorTransformDiagnostics(actors, options) : []),
-      ...timelineClipDiagnostics(scene?.timelineClips, options),
-      ...(scene ? timelineTrackDiagnostics(scene, timelineProperties, options) : []),
-      // A placed actor's or component's Class variable value whose variable is gone or no longer takes it.
-      ...classVariableValueDiagnostics(actors, valueContext, options),
-      ...timelineClipBindingDiagnostics(
-        projectTimelineClips(assetRegistry?.list() ?? [], sceneDocuments), scenePath!, options,
-        (guid) => assetRegistry?.getByGuid?.(guid)?.header.name,
-      ),
+      // Timeline Clips and tracks, placed actors' Class variable values and stored Enum values, as Play checks them.
+      ...contentDiagnostics({
+        type: mainScene ? "Scene" : "SceneLayer", path: scenePath!, graphId: documentId,
+        name: assetRegistry?.getByPath?.(scenePath!)?.header.name ?? doc?.ref.label ?? scenePath!, payload: scene,
+      }, contentContext),
     ], { replaces });
-  }, [activeDocumentId, assetRegistry, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneDocuments, sceneKind, scenePath, setDiagnostics, timelineProperties, valueContext]);
+  }, [activeDocumentId, assetRegistry, contentContext, doc?.ref.label, documentId, mainScene, modelDocuments, registryEpoch, sceneContent, sceneKind, scenePath, setDiagnostics]);
 
   // A 2D or 3D Timeline Clip asset: its Timeline Asset and its proxies' names, Classes and placement.
   const clipKind = doc?.ref.kind === "timeline-clip-2d" || doc?.ref.kind === "timeline-clip-3d" ? doc.ref.kind : undefined;
   useEffect(() => {
     if (!documentId || documentId !== activeDocumentId || !clipKind || !sceneContent) return;
     void registryEpoch;
-    const parentOf = registryClassParentLookup(assetRegistry);
-    const payload = normalizeTimelineClipAsset(sceneContent);
-    const twoD = clipKind === "timeline-clip-2d";
-    const anchor = { assetGuid: scenePath!, graphId: documentId };
     const name = assetRegistry?.getByPath?.(scenePath!)?.header.name ?? "Clip";
-    setDiagnostics([...timelineClipAssetDiagnostics(payload, {
-      twoD,
-      timelineAssetName: (guid) => {
-        const asset = assetRegistry?.getByGuid?.(guid);
-        return asset?.header.type === "Timeline" ? asset.header.name : undefined;
-      },
-      classExists: (classId) => parentOf(classId) !== null,
-    }, anchor),
-    // The proxies as the Timeline lists them: a component a proxy's Class lost, or a variable it dropped.
-    ...timelineTrackDiagnostics(timelineProxyScene(payload, name, timelineProperties.graphs, twoD), timelineProperties, anchor)],
-    { replaces: ownLiveCheckRow(documentId, scenePath!) });
-  }, [activeDocumentId, assetRegistry, clipKind, documentId, registryEpoch, sceneContent, scenePath, setDiagnostics, timelineProperties]);
+    // Its Timeline Asset, proxies and tracks, and its stored Enum values, as Play checks them.
+    setDiagnostics(contentDiagnostics({
+      type: clipKind === "timeline-clip-2d" ? "TimelineClip2D" : "TimelineClip3D", path: scenePath!, graphId: documentId, name, payload: sceneContent,
+    }, contentContext), { replaces: ownLiveCheckRow(documentId, scenePath!) });
+  }, [activeDocumentId, assetRegistry, clipKind, contentContext, documentId, registryEpoch, sceneContent, scenePath, setDiagnostics]);
 
   const rows = useMemo(() => flattenCompilerRows(diagnostics), [diagnostics]);
   const registryName = useCallback((ref: string) => {
