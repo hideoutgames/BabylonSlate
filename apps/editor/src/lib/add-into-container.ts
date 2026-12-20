@@ -1,11 +1,11 @@
 /**
  * Adding into the selection in a Scene Layer host: a new element goes into the one selected container instead of the
  * layer's root, taking the container's default slot, or a grid's next free cell. Containers are actors that are a
- * layout box or a 2D Panel framing its content; Place Actors also places into a 2D Background Blur, a Post Processing
+ * layout box or a 2D Panel framing its content; Place Actors also places into a 2D Background Blur, a Post-Processing
  * Panel, a 2D Button drawing its own rectangle and an image button, whose label it centres. Other 2D elements can hold
  * children too (a 2D Slider, a plain 2D Texture), but adding next to them is the common case, so they are not
  * containers here. Add Component on one actor follows the box and Panel rule only: there a 2D Button makes the actor's
- * visual clickable, and a new component beside a Blur or Post Processing Panel draws over it.
+ * visual clickable, and a new component beside a Blur or Post-Processing Panel draws over it.
  */
 import {
   isOverlayHelperActor,
@@ -41,7 +41,7 @@ const TEXT_CLASS_IDS: ReadonlySet<string> = new Set(["2DTextComponent", "2DRichT
 
 /**
  * Whether Place Actors (not Add Component) puts new actors into this actor beyond its root container: a root 2D
- * Background Blur or Post Processing Panel; an image button (its root visual a 2D Texture or 2D Material, with a 2D
+ * Background Blur or Post-Processing Panel; an image button (its root visual a 2D Texture or 2D Material, with a 2D
  * Button and no 2D Text or Rich Text on the actor); or a 2D Button that is its actor's only visual and no helper
  * making its parent's visual clickable.
  */

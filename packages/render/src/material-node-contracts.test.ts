@@ -547,7 +547,7 @@ describe("material node contracts", () => {
     expect(live.material.mode).toBe(2);
     expect(preview.material.compiledShaders).not.toContain("particle_color");
   });
-  it("compiles Camera Position for Post Processing", async () => {
+  it("compiles Camera Position for Post-Processing", async () => {
     const doc = createDefaultMaterialDocument("PP", "postProcess");
     node(doc, "camera", "input.cameraPosition");
     node(doc, "split", "vector.split");

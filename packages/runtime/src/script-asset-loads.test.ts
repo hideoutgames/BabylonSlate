@@ -84,7 +84,7 @@ describe("component asset properties a script sets before their asset loads", ()
       expect(readBack()).toBe("wobble");
       expect(preloads().map((entry) => entry.assetGuids)).toEqual([["wobble"]]);
       expect(logs("warning")).toEqual([
-        'Material "Wobble" is Soft (Load on Demand) and was not loaded with this Class; it applies to Material on 2D Post Processing Panel of actor "Frame" ' +
+        'Material "Wobble" is Soft (Load on Demand) and was not loaded with this Class; it applies to Material on 2D Post-Processing Panel of actor "Frame" ' +
         "when loaded. Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.",
       ]);
       // The same write again, every tick, starts nothing more and warns no more.
@@ -166,7 +166,7 @@ describe("component asset properties a script sets before their asset loads", ()
       expect(component.getVariable("materialGuid")).toBe("blur");
       expect(readBack()).toBe("blur");
       expect(logs("error")).toHaveLength(1);
-      expect(logs("error")[0]).toContain('Material "Wobble" failed to load, so Material on 2D Post Processing Panel of actor "Frame" keeps its current value');
+      expect(logs("error")[0]).toContain('Material "Wobble" failed to load, so Material on 2D Post-Processing Panel of actor "Frame" keeps its current value');
       expect(logs("error")[0]).toContain("wobble is damaged");
     } finally { runtime.stop(); }
   });
@@ -180,7 +180,7 @@ describe("component asset properties a script sets before their asset loads", ()
       expect(readBack()).toBe("blur");
       expect(preloads()).toEqual([]);
       expect(logs("error")).toEqual([
-        'Material missing-guid is not included in this game, so Material on 2D Post Processing Panel of actor "Frame" keeps its current value. ' +
+        'Material missing-guid is not included in this game, so Material on 2D Post-Processing Panel of actor "Frame" keeps its current value. ' +
         "Reference it from a Class, Scene or Data asset the game ships, or add its folder to Always Package Folders.",
       ]);
     } finally { runtime.stop(); }

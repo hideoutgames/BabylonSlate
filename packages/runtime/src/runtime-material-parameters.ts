@@ -14,7 +14,7 @@ import {
 
 type Definition = MaterialParameterCatalog[string];
 
-/** The Material domain a reference's parameters come from: a post-process pass's, a Post Processing Panel's, or a surface. */
+/** The Material domain a reference's parameters come from: a post-process pass's, a Post-Processing Panel's, or a surface. */
 function materialDomainOf(material: MaterialInstanceObject): "surface" | "postProcess" {
   if (material instanceof PostProcessMaterialObject) return "postProcess";
   return material.component.classId === POST_PROCESSING_PANEL_CLASS_ID ? "postProcess" : "surface";

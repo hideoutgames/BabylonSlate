@@ -291,7 +291,7 @@ describe("FeatureTest starter", () => {
     expect(readers.filter((classId) => placed.has(classId))).toEqual(["FT_RenderFrustumWatcher"]);
   });
 
-  it("overrides the project's Post Processing in a Scene", async () => {
+  it("overrides the project's Post-Processing in a Scene", async () => {
     const overridden = (await sceneDocuments()).filter((scene) =>
       "viewportMode" in scene && Object.keys(scene.settings.effectsOverrides ?? {}).length > 0);
     expect(overridden.map((scene) => scene.name)).toContain("FT_Lights");

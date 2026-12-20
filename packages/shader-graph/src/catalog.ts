@@ -1340,7 +1340,7 @@ const OUTPUT_NODES: MaterialNodeDefinition[] = [
   },
   {
     type: "output.postProcess",
-    title: "Post Process Output",
+    title: "Post-Process Output",
     category: "Output",
     domains: ["postProcess"],
     terminal: "postProcess",

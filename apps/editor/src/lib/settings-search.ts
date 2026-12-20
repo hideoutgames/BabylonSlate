@@ -137,7 +137,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Environment Rotation", "project-environment-rotationYDegrees"],
       ["CEL Environment Strength", "project-environment-celStrength"],
     ]],
-    ["postProcessing", "Post Processing", [
+    ["postProcessing", "Post-Processing", [
       ["Color Pipeline Legacy Scene Linear", "project-effects-pipeline"],
       ["Tone Mapping", "project-effects-tone-mapping"],
       ["Exposure", "project-effects-exposure"],
@@ -321,7 +321,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Textures Quality", "quality-textures"],
       ["Geometry Quality", "quality-geometry"],
       ["Water Quality", "quality-water"],
-      ["Post Processing Quality", "quality-postprocessing"],
+      ["Post-Processing Quality", "quality-postprocessing"],
       ["Lighting Quality", "quality-lighting"],
       ["Resolution Scale", "quality-resolution-scale"],
       ["Texture LOD Bias", "quality-textures-lod"],
@@ -340,7 +340,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Water Planar Resolution Reflection", "quality-water-planar-scale"],
       ["Water FFT Size", "quality-water-fft-size"],
       ["Water FFT Cascades", "quality-water-fft-cascades"],
-      ["Post Processing Resolution Scale", "quality-postprocessing-scale"],
+      ["Post-Processing Resolution Scale", "quality-postprocessing-scale"],
       ["Allow Ambient Occlusion Quality", "quality-postprocessing-ambientOcclusion"],
       ["Allow Reflections Quality", "quality-postprocessing-reflections"],
       ["Anti-Aliasing Quality MSAA FXAA Antialiasing", "quality-postprocessing-antialiasing"],

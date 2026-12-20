@@ -243,7 +243,7 @@ describe("editor render transforms", () => {
     expect(overlayClipAllowsPoint(content, 0, 1.6)).toBe(false);
   });
 
-  it("turns a Post Processing Panel's whole actor by the panel component's transform, as the same transform on the actor would", () => {
+  it("turns a Post-Processing Panel's whole actor by the panel component's transform, as the same transform on the actor would", () => {
     const transform = renderTransformOf({ rotation: 30, shear: [10, 0], pivot: [0.2, 0.8] });
     const panelActor = (onComponent: boolean) => actor("panel", {
       transform: { position: [1, 0.5, 0], rotation: rollZ(0), scale: [6, 4, 1] },
@@ -253,7 +253,7 @@ describe("editor render transforms", () => {
         { id: "backdrop", classId: "2DMaterialComponent", properties: {} },
       ],
     });
-    // Centred at its own size (a Post Processing Panel's child fills it by default).
+    // Centred at its own size (a Post-Processing Panel's child fills it by default).
     const child = actor("child", { parentId: "panel", layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" }, transform: { position: [0, 0, 0], rotation: rollZ(0), scale: [0.5, 0.5, 1] },
       components: [{ id: "fill", classId: "2DMaterialComponent", properties: {} }] });
     const picture = (onComponent: boolean) => {

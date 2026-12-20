@@ -1011,7 +1011,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Geometry Quality](set-geometry-quality.md) | Turns automatic Model level of detail on or off and scales when simpler levels take over. |
 | [Set Lighting Quality](set-lighting-quality.md) | Chooses automatic or manual limits on how many local lights are drawn. |
 | [Set Occlusion Culling](set-occlusion-culling.md) | Overrides the project's Occlusion Culling for the current session. |
-| [Set Post Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
+| [Set Post-Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
 | [Set Render Mode](set-render-mode.md) | Switches between PBR and CEL rendering for the current session. |
 | [Set Render Resolution](set-render-resolution.md) | Locks the rendered output to a fixed width and height, with black bars if needed. |
 | [Set Render Scale](set-render-scale.md) | Sets the render scale of the 3D world. |
@@ -1036,7 +1036,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Material Vector2 Parameter](get-material-vector2-parameter.md) | Returns the current value of a named Vector2 parameter on a Material Object. |
 | [Get Material Vector3 Parameter](get-material-vector3-parameter.md) | Returns the current value of a named Vector3 parameter on a Material Object. |
 | [Get Material Vector4 Parameter](get-material-vector4-parameter.md) | Returns the current value of a named Vector4 parameter on a Material Object. |
-| [Get Post Process Entry](get-post-process-entry.md) | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. |
+| [Get Post-Process Entry](get-post-process-entry.md) | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. |
 | [Reset Material Color Parameter](reset-material-color-parameter.md) | Restores a Color parameter on a Material Object to its original value. |
 | [Reset Material Float Parameter](reset-material-float-parameter.md) | Restores a Float parameter on a Material Object to its original value. |
 | [Reset Material Texture Parameter](reset-material-texture-parameter.md) | Restores a Texture parameter on a Material Object to its original Texture. |

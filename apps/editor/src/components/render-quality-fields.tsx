@@ -67,7 +67,7 @@ const labels = {
   textures: "Textures",
   geometry: "Geometry",
   water: "Water",
-  postprocessing: "Post Processing",
+  postprocessing: "Post-Processing",
 };
 /** Each runs only when the project's Effects also enable it. */
 const postProcessingEffects: { field: PostProcessingEffectField; label: string; hint: string }[] = [
@@ -462,11 +462,11 @@ export function RenderQualityFields({
             onChange={(fftCascades) => edit("water", { fftCascades })}
           />
         </Field>
-        <h4 className="settings-group-heading">Post Processing</h4>
+        <h4 className="settings-group-heading">Post-Processing</h4>
         <Field className="settings-field">
           <LabelHint hint="Applies to passes with Scalable Resolution.">
             <FieldLabel htmlFor="quality-postprocessing-scale">
-              Post Processing Resolution Scale
+              Post-Processing Resolution Scale
             </FieldLabel>
           </LabelHint>
           <NumberField

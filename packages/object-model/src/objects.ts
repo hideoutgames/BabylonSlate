@@ -647,7 +647,7 @@ export class ActorComponent extends EngineObject {
   /** Overlay visuals read a default Opacity and Tint while they hold none; containers of visuals a default Opacity. */
   private readonly overlayStyleDefaults = supportsOverlayVisualStyle(this.classId);
   private readonly overlayOpacityDefault = supportsOverlayOpacity(this.classId);
-  /** Mesh classes answer `materialObject` with their material instance; a Post Processing Panel with its pass's. */
+  /** Mesh classes answer `materialObject` with their material instance; a Post-Processing Panel with its pass's. */
   private readonly materialObjectClass =
     this.classId === "MeshComponent" || this.classId === "DynamicRuntimeMeshComponent" || this.classId === POST_PROCESSING_PANEL_CLASS_ID;
 

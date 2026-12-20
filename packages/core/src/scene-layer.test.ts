@@ -265,7 +265,7 @@ describe("2DPanel properties", () => {
   });
 });
 
-describe("Post Processing Panel properties", () => {
+describe("Post-Processing Panel properties", () => {
   it.each([
     { label: "nothing authored", value: undefined, expected: { enabled: true, materialGuid: null }, active: false },
     { label: "a Material", value: { materialGuid: " mat-1 " }, expected: { enabled: true, materialGuid: "mat-1" }, active: true },

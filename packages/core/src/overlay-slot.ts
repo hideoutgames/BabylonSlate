@@ -210,7 +210,7 @@ export function clampOverlaySize(size: number, axis: 0 | 1, limits: OverlayLayou
 
 /**
  * The side, in layer units (design pixels), of the square a scale-sized visual draws at scale 1 (`OVERLAY_SCALE_SIZED_CLASS_IDS`):
- * a 2D Panel, 2D Button, 2D Material, 2D Background Blur or Post Processing Panel at scale 1 is 100 × 100 pixels.
+ * a 2D Panel, 2D Button, 2D Material, 2D Background Blur or Post-Processing Panel at scale 1 is 100 × 100 pixels.
  */
 export const OVERLAY_SURFACE_SIZE = 100;
 
@@ -297,7 +297,7 @@ export const isOverlayContentSizedClass = (classId: string): boolean => CONTENT_
 
 /**
  * Whether an actor's element is content-sized when slotted (`OVERLAY_CONTENT_SIZED_CLASS_IDS`): its root visual
- * (`overlayActorRootVisual`) is a panel, button, Background Blur or Post Processing Panel, and the only one that draws
+ * (`overlayActorRootVisual`) is a panel, button, Background Blur or Post-Processing Panel, and the only one that draws
  * at its root. A root 2D Button beside a surface (a text, say) is interaction-only, and a panel beside another root
  * surface is a background to it, not a frame around child content: such an actor keeps its own size, the largest of
  * what it draws, as a free one does (sized by its content, an empty panel would size the whole actor, its text

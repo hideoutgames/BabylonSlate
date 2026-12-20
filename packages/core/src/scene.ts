@@ -231,7 +231,7 @@ export interface SceneSettings {
   shadowOverrides?: import("./shadows").ShadowOverrides;
   /** Absent CEL fields inherit from Project Settings. Inactive in PBR mode. */
   celShading?: import("./cel-shading").CelShadingOverrides;
-  /** Post Processing (`render.effects`) fields this Scene sets; absent ones inherit from Project Settings. */
+  /** Post-Processing (`render.effects`) fields this Scene sets; absent ones inherit from Project Settings. */
   effectsOverrides?: RenderEffectsOverrides;
   /** Clear colour as [r, g, b] in 0..1. */
   environmentColor: [number, number, number];

@@ -57,7 +57,7 @@ it("reloads effective shadow changes in PBR and CEL and restores inherited value
   }
 });
 
-it("applies a Scene's Post Processing overrides as project effect changes, and restores inherited values", () => {
+it("applies a Scene's Post-Processing overrides as project effect changes, and restores inherited values", () => {
   const project = { effects: normalizeRenderEffectsSettings({ bloom: { enabled: true } }) };
   const initial = key(project);
   expect(key(project, {}, {}, {}, null, { bloom: { enabled: true } })).toBe(initial);

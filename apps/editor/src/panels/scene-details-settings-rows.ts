@@ -130,7 +130,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "boolean",
       id: "scene-fog",
       label: "Fog",
-      description: "Distance fog. For light scattering, use Volumetric Fog in Project Settings > Rendering > Post Processing.",
+      description: "Distance fog. For light scattering, use Volumetric Fog in Project Settings > Rendering > Post-Processing.",
       value: scene.settings.fogEnabled,
       defaultValue: defaults.fogEnabled,
       onChange: (fogEnabled) =>

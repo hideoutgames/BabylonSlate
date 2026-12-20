@@ -91,10 +91,10 @@ it("keeps a manually matched tier Custom through saved normalization until expli
     "value",
     "16",
   );
-  fireEvent.change(screen.getByLabelText("Post Processing Resolution Scale"), {
+  fireEvent.change(screen.getByLabelText("Post-Processing Resolution Scale"), {
     target: { value: "0.8" },
   });
-  expect(selected("Post Processing Quality")).toBe("Custom");
+  expect(selected("Post-Processing Quality")).toBe("Custom");
   expect(selected("Textures Quality")).toBe("Ultra");
 });
 
@@ -184,31 +184,31 @@ it("edits Water quality within its tier and disables rows whose feature is off",
   expect(selected("Geometry Quality")).toBe("High");
 });
 
-it("allows screen-space effects per Post Processing tier and keeps a manual allowance Custom", async () => {
+it("allows screen-space effects per Post-Processing tier and keeps a manual allowance Custom", async () => {
   render(<Fields />);
   const allowed = (name: string) => screen.getByRole("switch", { name }).getAttribute("aria-checked");
-  expect(selected("Post Processing Quality")).toBe("High");
+  expect(selected("Post-Processing Quality")).toBe("High");
   expect(allowed("Allow Reflections")).toBe("true");
-  await select("Post Processing Quality", "Medium");
+  await select("Post-Processing Quality", "Medium");
   expect([allowed("Allow Ambient Occlusion"), allowed("Allow Reflections"), allowed("Allow Volumetric Lighting")])
     .toEqual(["true", "true", "false"]);
   fireEvent.click(screen.getByRole("switch", { name: "Allow Volumetric Lighting" }));
   expect(allowed("Allow Volumetric Lighting")).toBe("true");
-  expect(selected("Post Processing Quality")).toBe("Custom");
+  expect(selected("Post-Processing Quality")).toBe("Custom");
   expect(selected("Textures Quality")).toBe("High");
 });
 
-it("shows each Post Processing tier's effect detail and keeps a manual detail Custom", async () => {
+it("shows each Post-Processing tier's effect detail and keeps a manual detail Custom", async () => {
   render(<Fields />);
   const details = () => [selected("Ambient Occlusion Detail"), selected("Volumetric Detail"), selected("Anti-Aliasing Quality")];
   expect(details()).toEqual(["Reduced", "Reduced", "Medium"]);
-  await select("Post Processing Quality", "Ultra");
+  await select("Post-Processing Quality", "Ultra");
   expect(details()).toEqual(["Full", "Full", "High"]);
   await select("Volumetric Detail", "Reduced");
   expect(details()).toEqual(["Full", "Reduced", "High"]);
-  expect(selected("Post Processing Quality")).toBe("Custom");
-  await select("Post Processing Quality", "Low");
+  expect(selected("Post-Processing Quality")).toBe("Custom");
+  await select("Post-Processing Quality", "Low");
   expect(details()).toEqual(["Reduced", "Reduced", "Low"]);
   await select("Anti-Aliasing Quality", "High");
-  expect(selected("Post Processing Quality")).toBe("Custom");
+  expect(selected("Post-Processing Quality")).toBe("Custom");
 });

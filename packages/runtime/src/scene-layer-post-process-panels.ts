@@ -20,7 +20,7 @@ export interface SceneLayerPostProcessPanelsHost {
   emit(command: CommandMessage): void;
 }
 
-/** An actor's first enabled Post Processing Panel with a Material, if any. */
+/** An actor's first enabled Post-Processing Panel with a Material, if any. */
 function activePanel(actor: Actor): ActorComponent | null {
   if (actor.destroyed || !actor.sceneLayerId) return null;
   for (const component of actor.components) {
@@ -35,7 +35,7 @@ function activePanel(actor: Actor): ActorComponent | null {
 }
 
 /**
- * The Scene Layer instances' Post Processing Panels, sent to the compositor as `sceneLayerPostProcessPanels`: per
+ * The Scene Layer instances' Post-Processing Panels, sent to the compositor as `sceneLayerPostProcessPanels`: per
  * layer, each enabled panel with a Material, the slots of the actors that draw into it (its own actor and every
  * descendant no nearer such panel holds) and the panel holding it, inner panels first. A panel switched off or
  * without a Material is not sent, so its actors draw as under any parent. A layer is sent again only when that list

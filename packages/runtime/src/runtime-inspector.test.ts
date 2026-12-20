@@ -30,7 +30,7 @@ async function fixture(mode: "simulate" | "play" = "simulate", deferMaterialEdit
 const mutation = (target: RuntimeObjectIdentity, sequence: number, value: number): RuntimeInspectorAction =>
   ({ kind: "setProperty", target, sequence, property: "health", value });
 
-describe("runtime Inspector on a Post Processing Panel", () => {
+describe("runtime Inspector on a Post-Processing Panel", () => {
   it.each([false, true])("assigns only post-process Materials and writes its pass's parameters (deferred material edits %s)", async (deferMaterialEdits) => {
     const commands: CommandMessage[] = [];
     const panel = { id: "panel", classId: "2DPostProcessingPanelComponent", properties: { enabled: true, materialGuid: "blur" } };

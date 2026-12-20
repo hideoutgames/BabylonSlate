@@ -124,7 +124,7 @@ export const materialNodes: NodeDefinition[] = [
   },
   {
     id: "material.getPostProcessEntry",
-    title: "Get Post Process Entry",
+    title: "Get Post-Process Entry",
     category: "material",
     pure: true,
     // Its Owner is a Scene or a Scene Layer (a reference to one), which no Code class is: a member of no class.

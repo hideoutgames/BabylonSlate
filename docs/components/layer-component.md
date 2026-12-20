@@ -34,7 +34,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 
 - A Scene Layer Actor Class shows as one instance of the Class, its Root at the centre of the canvas, as its Prefab editor's default frame shows it.
 - A Scene Layer shows all its actors and runs its layer script. Its **Root** keeps where its origin sits on the canvas; **Draw Size** replaces its own canvas size, and its scaling does not apply.
-- The content runs like any Scene Layer content: its scripts, Tick, timelines, buttons, layout, anchors and Post Processing Panels all work. Anchors place content on the canvas.
+- The content runs like any Scene Layer content: its scripts, Tick, timelines, buttons, layout, anchors and Post-Processing Panels all work. Anchors place content on the canvas.
 - Each component has its own copy, created with its actor and removed with it. Changing **Source** in Play creates a new copy.
 - Layer physics runs for a Scene Layer with physics enabled; a Class has no physics world of its own.
 - Its content keeps ticking while the game is paused when its actor has **Tick on Pause**, or the Scene Layer does.

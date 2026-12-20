@@ -269,7 +269,7 @@ export function parseOverlayPanelProperties(
   };
 }
 
-/** The Post Processing Panel: its content draws through a post-process Material into a target the size of its rectangle. */
+/** The Post-Processing Panel: its content draws through a post-process Material into a target the size of its rectangle. */
 export const POST_PROCESSING_PANEL_CLASS_ID = "2DPostProcessingPanelComponent";
 
 export type PostProcessingPanelProperties = {
@@ -288,7 +288,7 @@ export function parsePostProcessingPanelProperties(value: unknown): PostProcessi
 }
 
 /**
- * Whether a Post Processing Panel's content goes through its Material: enabled with a Material set. Otherwise the
+ * Whether a Post-Processing Panel's content goes through its Material: enabled with a Material set. Otherwise the
  * panel costs nothing and draws its content as any parent actor does.
  */
 export function postProcessingPanelActive(properties: PostProcessingPanelProperties): boolean {

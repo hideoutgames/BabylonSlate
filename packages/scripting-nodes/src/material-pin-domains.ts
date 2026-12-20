@@ -1,3 +1,4 @@
+import { materialDomainLabel } from "@haptic/core";
 import {
   diagnostic,
   listValidationRules,
@@ -24,17 +25,7 @@ export const MATERIAL_PIN_DOMAINS: ReadonlyMap<string, { pinId: string; domain: 
   ["material.setMaterialInstance", { pinId: "instance", domain: "surface" }],
 ] as const);
 
-const DOMAIN_LABELS: Readonly<Record<string, string>> = {
-  surface: "Surface",
-  landscape: "Landscape",
-  postProcess: "Post Process",
-  particle: "Particle",
-  text: "Text",
-  decal: "Decal",
-  ui: "User Interface",
-};
-
-const label = (domain: string) => DOMAIN_LABELS[domain] ?? domain;
+const label = materialDomainLabel;
 
 function validateMaterialPinDomains(graphs: readonly LogicGraph[], ctx: TypeContext) {
   const domains = ctx.materialDomains;

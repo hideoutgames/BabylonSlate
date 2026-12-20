@@ -491,7 +491,7 @@ const GET_MATERIAL: EngineScriptFunction = {
   pins: [{ name: "material", typeId: "object", typeClassId: "MaterialObject", direction: "out" }],
 };
 
-/** A Post Processing Panel's Get Material: its pass's Material Object, as a mesh's Get Material returns its own. */
+/** A Post-Processing Panel's Get Material: its pass's Material Object, as a mesh's Get Material returns its own. */
 const GET_PANEL_MATERIAL: EngineScriptFunction = {
   name: "Get Material",
   runtime: "getMaterialObject",

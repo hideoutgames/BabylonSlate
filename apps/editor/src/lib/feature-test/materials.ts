@@ -1221,7 +1221,7 @@ function textMultiplyMaterial(name: string): MaterialDocument {
   return doc;
 }
 
-/** Post Process for a Scene Layer: Scene Color × `Grade` (alpha 1), so the layer keeps its coverage. */
+/** Post-Process for a Scene Layer: Scene Color × `Grade` (alpha 1), so the layer keeps its coverage. */
 function layerGradeMaterial(name: string): MaterialDocument {
   const doc = blankMaterial(name, "postProcess");
   node(doc, "screenUv", "input.screenUv", 0, 0);

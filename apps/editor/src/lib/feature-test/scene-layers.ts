@@ -138,7 +138,7 @@ interface LayerRefs {
   uiMaterials: Record<"roundedPanel" | "roundedPanelInstance" | "healthBar" | "cooldown", string>;
   /** A solid colour Material Instance per 2D Button state. */
   buttonStates: Record<OverlayButtonState, string>;
-  /** The post-process grade, which the Texture Icon's Post Processing Panel names, switched off. */
+  /** The post-process grade, which the Texture Icon's Post-Processing Panel names, switched off. */
   postProcessMaterial: string;
   panelTexture: string;
   /** The optional one-shot Audio asset, which the rich text's reveal plays. */
@@ -985,7 +985,7 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   add(layerActor(row, "Widget Row", [
     ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 1380, height: 60, gap: 21, paddingLeft: 18, paddingRight: 18 }),
   ], { position: [0, -393], folderId: "ft-ui-folder-widgets" }));
-  // A Post Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
+  // A Post-Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
   // benchmark, and an enabled panel adds a target and a pass every frame. See the Feature Test reference's Known gaps.
   add(layerActor("ft-ui-texture", "Texture Icon", [
     ui("ft-ui-texture-image", "2DTextureComponent", { textureGuid: refs.icons.camera }, at(0, 0, 0, 0.6)),

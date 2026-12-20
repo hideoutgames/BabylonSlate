@@ -2,13 +2,13 @@
 component: 2DPostProcessingPanelComponent
 ---
 
-# Post Processing Panel
+# Post-Processing Panel
 
 Runs a post-process Material over the part of a Scene Layer inside its rectangle, such as a blur behind a menu or a glitch on one HUD element.
 
 ## Add it
 
-Select an actor in a Scene Layer, then choose **Add Component > Helpers > Post Processing Panel**. You can also place a ready-made actor from **Place Actors > Helpers > Post Processing Panel**.
+Select an actor in a Scene Layer, then choose **Add Component > Helpers > Post-Processing Panel**. You can also place a ready-made actor from **Place Actors > Helpers > Post-Processing Panel**.
 
 Everything on the actor and under it in the Outliner is the panel's content: its own visuals and every child, grandchild and further descendant. To add content, select the panel's actor and use **Place Actors**, which places into it (its title reads **Place In** and the actor's name). A child fills the panel by default.
 
@@ -17,7 +17,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 | Setting | Description |
 | --- | --- |
 | Enabled | Off, the content draws as under any other actor and the panel costs nothing. Default on. |
-| Material | A [Material](../assets/material.md) whose **Domain** is **Post Process**, or a Material Instance of one. It runs over the panel's content in the game. **None** (the default) draws the content as if the panel were not there. |
+| Material | A [Material](../assets/material.md) whose **Domain** is **Post-Process**, or a Material Instance of one. It runs over the panel's content in the game. **None** (the default) draws the content as if the panel were not there. |
 | Opacity | Fades the panel and everything it holds, from 0 (invisible) to 1 (default): each element inside draws at its own Opacity times this ([Opacity](../scenes/scene-layers.md#opacity)). |
 
 ## How it draws

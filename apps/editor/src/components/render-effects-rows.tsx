@@ -10,7 +10,7 @@ function defaultDisplay(value: unknown): string {
 }
 
 /**
- * One Post Processing row. In Project Settings a switch sits beside its label;
+ * One Post-Processing row. In Project Settings a switch sits beside its label;
  * in a Scene every row has Override / Reset to Project, stays disabled until
  * overridden, and states the project value it follows, as the Shadows and
  * Environment Lighting overrides do.

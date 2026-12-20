@@ -76,7 +76,7 @@ Choose **Soft (Load on Demand)** for an asset or Class that the object rarely ne
 
 On the graph, a Soft variable's pins, and the pins of a Soft structure field on [Make](class/make-structure.md) and [Break](class/break-structure.md), are drawn as a dashed circle, and their tooltip says **Soft (Load on Demand)** under the type. A Soft variable in the **Class** window has the same dashed mark. Array and Map pins keep their usual icon and say it in the tooltip only.
 
-When a script gives a component an asset that has not loaded, such as a Material on a [Post Processing Panel](../components/post-processing-panel.md) or a Mesh, Sprite or Texture on any component:
+When a script gives a component an asset that has not loaded, such as a Material on a [Post-Processing Panel](../components/post-processing-panel.md) or a Mesh, Sprite or Texture on any component:
 
 - The component keeps showing its current asset while the new one loads, then switches to it. A frame or more can pass.
 - Reading the variable back returns the asset you set at once, as for any other Set Variable.

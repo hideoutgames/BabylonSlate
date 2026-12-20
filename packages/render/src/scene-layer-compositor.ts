@@ -129,7 +129,7 @@ export interface SceneLayerCompositorOptions {
   screen?: () => { width: number; height: number } | null;
   /** A Desired layer's view changed after its content was measured. */
   onLayerView?: (layerId: string, view: SceneLayerRect) => void;
-  /** An actor slot's root in its layer's Scene, with the actor's visuals beneath it: Post Processing Panels draw them. */
+  /** An actor slot's root in its layer's Scene, with the actor's visuals beneath it: Post-Processing Panels draw them. */
   slotRoot?: (slotId: number) => AbstractMesh | null | undefined;
   /** The world Scene Play draws: World Layer Components' quads live there. */
   worldScene?: Scene;
@@ -194,7 +194,7 @@ type LayerRecord = SceneLayerView & {
   shake: CameraShakeView | null;
   /** Keeps the camera's near and far planes around the content, so Z-Order orders draws and never clips them. */
   depth: OrthographicDepthFit;
-  /** Its Post Processing Panels: created with the first list the runtime sends for it; null costs nothing. */
+  /** Its Post-Processing Panels: created with the first list the runtime sends for it; null costs nothing. */
   panels: ScenePostProcessPanels | null;
   /** A Layer Component's hosted layer; null for a HUD layer drawn over the world. */
   host: LayerHost | null;
@@ -606,7 +606,7 @@ export class SceneLayerCompositor {
   }
 
   /**
-   * A layer's Post Processing Panels (`sceneLayerPostProcessPanels`): each enabled panel with a Material draws its
+   * A layer's Post-Processing Panels (`sceneLayerPostProcessPanels`): each enabled panel with a Material draws its
    * content through its Material at its place in the layer (`ScenePostProcessPanels`). An empty list ends them all.
    */
   setPostProcessPanels(layerId: string, panels: readonly SceneLayerPostProcessPanelPayload[]): void {
@@ -621,7 +621,7 @@ export class SceneLayerCompositor {
   }
 
   /**
-   * A live parameter write on a Post Processing Panel's Material Object (`setMaterialParameter` for its slot and
+   * A live parameter write on a Post-Processing Panel's Material Object (`setMaterialParameter` for its slot and
    * component): false when the slot holds no such panel with that Material, so the write is a surface's.
    */
   setPostProcessPanelParameter(slotId: number, componentId: string | undefined, materialGuid: string, name: string, value: MaterialParameterValue, validate: () => boolean): boolean {
@@ -654,7 +654,7 @@ export class SceneLayerCompositor {
       setParameter: (name, value) => { attached?.setParameter?.(POST_PROCESS_PANEL_ENTRY_ID, name, value); },
       retire: () => {
         const retired = new PostProcessRetirement();
-        this.retireRenderer(renderer, attached, retired, `Post Processing Panel of SceneLayer ${layer.layerId}`);
+        this.retireRenderer(renderer, attached, retired, `Post-Processing Panel of SceneLayer ${layer.layerId}`);
         layer.retirements.add({ whenDisposed: () => retired.whenDisposed(), whenReleased: () => retired.whenReleased() });
         return retired.whenReleased();
       },
@@ -693,7 +693,7 @@ export class SceneLayerCompositor {
 
   /**
    * A slot's place in its layer's 2D paint order (`setOverlayPaintOrder`): keys for its root, its component visuals
-   * and its Post Processing Panel's result, which draws in its actor's place.
+   * and its Post-Processing Panel's result, which draws in its actor's place.
    */
   setPaintOrder(command: { slotId: number; rank: number; components: readonly string[] }): void {
     const { slotId, rank, components } = command;
@@ -901,7 +901,7 @@ export class SceneLayerCompositor {
    * falls inside the backbuffer's pass after the world's output: each layer that may draw this frame (ready, or
    * presenting) copies the images its shared page was asked for into their cells and uploads its written glyph pages.
    * Both are what the layer Scene's before-render work does first, which then finds nothing left; what a layer draws
-   * does not change, since only its own draws sample its pages. Post Processing Panel views and the shared stack's
+   * does not change, since only its own draws sample its pages. Post-Processing Panel views and the shared stack's
    * target stay in the layer pass: they draw the layer Scene's content, which its own frame steps first.
    */
   beforeWorld(presentingLayers: ReadonlySet<string> = new Set(), draw: (layerId: string, render: () => boolean, fallback: () => void) => void = (_id, render) => render()): void {
@@ -1334,7 +1334,7 @@ export class SceneLayerCompositor {
   /**
    * Hits in one layer along `ray` (layer space): the front pickable mesh, then (with `minWorld`) every touch target
    * whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
-   * or a World host's target), which Post Processing Panels clip picks by.
+   * or a World host's target), which Post-Processing Panels clip picks by.
    */
   private pickLayer(
     layer: LayerRecord,
@@ -1347,7 +1347,7 @@ export class SceneLayerCompositor {
   ): void {
     const touch = minWorld > 0;
     const panels = layer.panels;
-    // Content a Post Processing Panel draws is hit only where it shows: inside the panel's rectangle.
+    // Content a Post-Processing Panel draws is hit only where it shows: inside the panel's rectangle.
     const panelAllows = (mesh: AbstractMesh) => !panels || !panelPoint || panels.allowsPick(mesh, panelPoint.x, panelPoint.y, panelPoint.height);
     const pickable = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && overlayClipAllowsPoint(mesh, pickWorld.x, pickWorld.y) &&
       panelAllows(mesh);

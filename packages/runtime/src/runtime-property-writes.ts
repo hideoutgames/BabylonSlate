@@ -141,7 +141,7 @@ export class RuntimePropertyWrites {
       }
     }
     // Opacity multiplies everything under the element: the next publish sends what its subtree inherits. A container
-    // (a layout box, Button or Post Processing Panel) draws nothing of its own with it.
+    // (a layout box, Button or Post-Processing Panel) draws nothing of its own with it.
     if (propertyName === "opacity" && supportsOverlayOpacity(component.classId)) {
       this.host.overlay().noteOpacity(owner);
       if (!supportsOverlayVisualStyle(component.classId)) return;

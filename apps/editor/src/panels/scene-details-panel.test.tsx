@@ -1118,10 +1118,10 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByText("Project Setting: PCF.")).toBeTruthy();
   });
 
-  it("overrides Post Processing fields for the Scene and resets them to the live project effects", () => {
+  it("overrides Post-Processing fields for the Scene and resets them to the live project effects", () => {
     harness.render.effects = normalizeRenderEffectsSettings({ bloom: { enabled: true, weight: 0.4 } });
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    const section = () => screen.getByRole("button", { name: "Post Processing" });
+    const section = () => screen.getByRole("button", { name: "Post-Processing" });
     expect(section().getAttribute("aria-expanded")).toBe("false");
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "bloom weight" } });
     expect(section().getAttribute("aria-expanded")).toBe("true");

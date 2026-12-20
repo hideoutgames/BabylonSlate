@@ -88,7 +88,7 @@ describe("materialNodePreviewDocument", () => {
     expect(evaluate(preview.plan, preview.plan.outputs.baseColor!)).toEqual([0.25, 0.5, 0]);
   });
 
-  it("wires a Post Process Material's preview into the output's Color", () => {
+  it("wires a Post-Process Material's preview into the output's Color", () => {
     const doc = createDefaultMaterialDocument("Grade", "postProcess");
     const preview = materialNodePreviewDocument(doc, { nodeId: "screenUv", pinId: materialNodePreviewOutputs(doc, "screenUv")[0]!.pinId })!;
     expect(wiresInto(preview, "output")).toEqual(["__previewCombine.xyz -> color"]);

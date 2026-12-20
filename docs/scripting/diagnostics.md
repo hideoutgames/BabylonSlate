@@ -338,7 +338,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.function.unboundOutput` | A Material Function output has nothing wired into it. Wire a value into it. |
 | `material.function.duplicatePin` | A Material Function lists one pin twice. Delete one of them. |
 | `material.tooLarge` | The Material grows too large once its functions are inlined. Call nested functions fewer times. |
-| `material.postProcessCost` | A Post Process Material runs a full-screen pass and is off by default on iPad. Keep it cheap, or turn it on only where needed. |
+| `material.postProcessCost` | A Post-Process Material runs a full-screen pass and is off by default on iPad. Keep it cheap, or turn it on only where needed. |
 | `materialInstance.missingParent` | A Material Instance does not lead to a Material: a **Parent** is missing. Choose another **Parent**. |
 | `materialInstance.cycle` | Material Instance parents form a loop. Choose another parent. |
 | `materialInstance.tooDeep` | A Material Instance has too many parents above it. Choose a parent nearer a Material. |

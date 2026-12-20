@@ -2,7 +2,7 @@
 node: material.getPostProcessEntry
 ---
 
-# Get Post Process Entry
+# Get Post-Process Entry
 
 Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares.
 

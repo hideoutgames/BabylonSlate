@@ -730,12 +730,12 @@ describe("SettingsModal project authoring", () => {
     ["render width", /Render Width/, "Resolution", "setting-render-width"],
     ["play frame cap", /Play Frame Cap/, "Play Preview", "setting-play-frame-cap"],
     ["water blend", /Water Blend Distance/, "Water", "setting-water-blend-distance"],
-    ["reflections", /Real-Time Reflections/, "Post Processing", "project-effects-reflections"],
-    ["ssao", /Ambient Occlusion/, "Post Processing", "project-effects-ambient-occlusion"],
-    ["lut", /Color Grading/, "Post Processing", "project-effects-color-grading"],
-    ["upscaling", /FSR Upscaling/, "Post Processing", "project-effects-upscaling"],
-    ["volumetric lighting", /Volumetric Fog/, "Post Processing", "project-effects-volumetric"],
-    ["fog density", /Volumetric Fog/, "Post Processing", "project-effects-volumetric"],
+    ["reflections", /Real-Time Reflections/, "Post-Processing", "project-effects-reflections"],
+    ["ssao", /Ambient Occlusion/, "Post-Processing", "project-effects-ambient-occlusion"],
+    ["lut", /Color Grading/, "Post-Processing", "project-effects-color-grading"],
+    ["upscaling", /FSR Upscaling/, "Post-Processing", "project-effects-upscaling"],
+    ["volumetric lighting", /Volumetric Fog/, "Post-Processing", "project-effects-volumetric"],
+    ["fog density", /Volumetric Fog/, "Post-Processing", "project-effects-volumetric"],
   ])("opens the Rendering sub-category holding %s from search", async (query, result, section, targetId) => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     showRenderingSections();

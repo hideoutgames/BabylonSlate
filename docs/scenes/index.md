@@ -78,7 +78,7 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 | Grid Snap, Grid Size, Grid Subdivisions | The snap distance for moving actors, the distance between major grid lines, and how many minor cells each grid cell is split into. The same as the viewport toolbar's grid settings. |
 | Layer Camera Location, Layer Camera Width, Layer Camera Height | Where the scene's [Layer Camera](../graphics/cameras.md#layer-camera) starts and the area it frames, shown as the orange outline in 2D. Default 0, 0 and 1600 × 900. |
 
-Below the settings are the scene's **Post-Process Passes**, its overrides of **Project Settings > Rendering** (**Shadows**, **Environment Lighting**, **Post Processing** and, in the CEL render mode, **CEL Shading**, with the same fields in the same order as there), and the **Scene Layers** that appear with it. See [Post-Processing](../graphics/post-processing.md), [Shadows](../graphics/shadows.md) and [Scene Layers](scene-layers.md).
+Below the settings are the scene's **Post-Process Passes**, its overrides of **Project Settings > Rendering** (**Shadows**, **Environment Lighting**, **Post-Processing** and, in the CEL render mode, **CEL Shading**, with the same fields in the same order as there), and the **Scene Layers** that appear with it. See [Post-Processing](../graphics/post-processing.md), [Shadows](../graphics/shadows.md) and [Scene Layers](scene-layers.md).
 
 ::: tip
 Changing **Viewport** to 2D does not change **Physics World**. Set both for a 2D game.

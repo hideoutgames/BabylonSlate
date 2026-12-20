@@ -499,7 +499,7 @@ export const PROJECT_SETTING_ROWS: ReadonlyArray<ProjectSettingRow | ProjectSett
   rendering("environmentLighting.intensity", "Environment Intensity", number),
   rendering("environmentLighting.rotationYDegrees", "Environment Rotation", withUnit("°")),
   rendering("environmentLighting.celStrength", "CEL Environment Strength", number),
-  // Post Processing
+  // Post-Processing
   value(`${EFFECTS}.ambientOcclusion.enabled`, "rendering", "Ambient Occlusion", onOff),
   value(`${EFFECTS}.ambientOcclusion.radius`, "rendering", "Occlusion Radius", number),
   value(`${EFFECTS}.ambientOcclusion.strength`, "rendering", "Occlusion Strength", number),

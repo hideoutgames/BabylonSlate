@@ -2,7 +2,7 @@
 node: output.postProcess
 ---
 
-# Post Process Output
+# Post-Process Output
 
 Sets the colour of each pixel in a post-process pass.
 
@@ -16,4 +16,4 @@ Sets the colour of each pixel in a post-process pass.
 
 - Add the material as a pass under **Post-Process Passes** in the scene's **Inspector** to run it.
 - Unconnected, it writes opaque black. Connect [**Scene Color**](scene-color.md) to keep the original image.
-- Only in Post Process materials.
+- Only in Post-Process materials.

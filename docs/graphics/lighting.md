@@ -117,7 +117,7 @@ A Hemispheric Fill Light is ambient light in CEL: it is banded across the surfac
 
 **Emissive** and fog apply to CEL surfaces as they do in PBR. For per-actor outlines, use the [Outline](../components/outline.md) component; see [Geometry](geometry.md#outlines).
 
-**Real-Time Reflections** in **Post Processing** is one setting for both render modes. With it on, CEL surfaces reflect as their Materials do in PBR: metal and smooth surfaces reflect, unlit surfaces never do. A Material reflects from its own **Metallic** and **Roughness** inputs, whether those come from values or textures.
+**Real-Time Reflections** in **Post-Processing** is one setting for both render modes. With it on, CEL surfaces reflect as their Materials do in PBR: metal and smooth surfaces reflect, unlit surfaces never do. A Material reflects from its own **Metallic** and **Roughness** inputs, whether those come from values or textures.
 
 ## Control lights from scripts
 

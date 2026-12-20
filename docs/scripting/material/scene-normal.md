@@ -21,4 +21,4 @@ Returns the world-space normal of the scene geometry at a position on the screen
 ## Notes
 
 - Needs the scene's normal buffer. If it is unavailable, the pass is skipped and an error appears on this node.
-- Only in Post Process materials, in the fragment stage.
+- Only in Post-Process materials, in the fragment stage.

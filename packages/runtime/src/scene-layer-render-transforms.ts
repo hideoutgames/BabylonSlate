@@ -20,7 +20,7 @@ export const actorRenderTransform = (actor: Actor): RenderTransform2D | undefine
 const componentRenderTransform = (component: ActorComponent): RenderTransform2D | undefined =>
   normalizeRenderTransform(component.getVariable("renderTransform"));
 
-/** A Post Processing Panel component's render transform, which turns its whole actor (its processed picture). */
+/** A Post-Processing Panel component's render transform, which turns its whole actor (its processed picture). */
 const wholeActorTransform = (actor: Actor): boolean => actor.components.some((component) =>
   !component.destroyed && component.classId === POST_PROCESSING_PANEL_CLASS_ID && !!componentRenderTransform(component));
 

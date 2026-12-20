@@ -4054,7 +4054,7 @@ describe("Play createEngine view", () => {
     expect(attach.mock.calls.some(([value]) => value.scene === layer)).toBe(false);
   });
 
-  it("runs the Scene Layer post effects at full resolution whatever the Post Processing tier", () => {
+  it("runs the Scene Layer post effects at full resolution whatever the Post-Processing tier", () => {
     const attach = vi.spyOn(SceneRenderCoordinator.prototype, "attachPostProcess");
     const stack = [{ id: "pass", materialGuid: "pp", enabled: true }];
     const engine = sharedEngine();

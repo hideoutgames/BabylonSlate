@@ -1,4 +1,4 @@
-import { findGraphCycle, findPin, humanizePropertyLabel, type GlobalParameterCatalog } from "@haptic/core";
+import { findGraphCycle, findPin, humanizePropertyLabel, materialDomainLabel, type GlobalParameterCatalog } from "@haptic/core";
 import {
   materialNodeDefinition,
   materialNodeTakesTextureAsset,
@@ -9,17 +9,6 @@ import {
   type MaterialDomain,
   type MaterialNodeDefinition,
 } from "./catalog";
-
-/** The domain as the Material editor's Domain row names it. */
-function materialDomainLabel(domain: MaterialDomain): string {
-  if (domain === "text") return "Text";
-  if (domain === "ui") return "User Interface";
-  if (domain === "landscape") return "Landscape";
-  if (domain === "postProcess") return "Post Process";
-  if (domain === "particle") return "Particle";
-  if (domain === "decal") return "Decal";
-  return "Surface";
-}
 
 /** A pin id the node does not have, as the author would read it (`alphaClip` → Alpha Clip). */
 function unknownPinLabel(pinId: string): string {
@@ -43,7 +32,7 @@ function functionLoopLabel(recursion: readonly string[], functions: Record<strin
 function materialTerminalTitle(domain: MaterialDomain): string {
   if (domain === "text") return "Text Output";
   if (domain === "ui") return "User Interface Output";
-  if (domain === "postProcess") return "Post Process Output";
+  if (domain === "postProcess") return "Post-Process Output";
   if (domain === "particle") return "Particle Output";
   if (domain === "decal") return "Decal Output";
   return "Material Output";

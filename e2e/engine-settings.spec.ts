@@ -45,7 +45,7 @@ test("editor viewport applies hardware scaling and the post-processing gate", as
     .dblclick();
   await expect(page.getByTestId("document-workspace-material")).toBeVisible();
   await page.getByTestId("property-domain").click();
-  await page.getByRole("option", { name: "Post Process" }).click();
+  await page.getByRole("option", { name: "Post-Process" }).click();
   await saveAllIfEnabled(page);
   await createContentBrowserAsset(page, "SceneLayer", "Foreground_Layer_With_A_Long_Name");
   await openMainScene(page);

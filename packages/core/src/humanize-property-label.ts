@@ -83,8 +83,11 @@ export function formatMemberName(key: string): string {
 }
 
 function formatPropertyLabel(key: string): string {
-  return lowercaseShortPrepositions(titleCaseWords(key));
+  return lowercaseShortPrepositions(titleCaseWords(key)).replace(POST_PROCESS, "Post-Process$1");
 }
+
+/** Post-Process (the adjective) and Post-Processing (the noun) keep their hyphen, as every name writes them. */
+const POST_PROCESS = /\bPost Process(ing|es)?\b/g;
 
 function titleCaseWords(key: string): string {
   const trimmed = key.trim();

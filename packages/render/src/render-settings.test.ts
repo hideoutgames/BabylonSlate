@@ -236,11 +236,11 @@ it("replans screen-space effects when the session quality tier changes and repor
   updateSceneRenderingSettings(scene);
   expect(state.effectsPlan).toMatchObject({ ambientOcclusion: { enabled: true }, reflections: null });
   expect(state.effectsKey).not.toBe(medium);
-  expect(sceneEffectsQualityLimits(scene)).toEqual(["post processing quality skips reflections"]);
+  expect(sceneEffectsQualityLimits(scene)).toEqual(["post-processing quality skips reflections"]);
   state.qualityOverrides = qualityPresetPatch("low");
   updateSceneRenderingSettings(scene);
   expect(state.effectsPlan).toBeNull();
-  expect(sceneEffectsQualityLimits(scene)).toEqual(["post processing quality skips ambient occlusion, reflections"]);
+  expect(sceneEffectsQualityLimits(scene)).toEqual(["post-processing quality skips ambient occlusion, reflections"]);
 });
 
 it("plans Screen-Space Shadows only for a world view's Scene, and tells listeners once, when its device comes to draw them", () => {
@@ -319,7 +319,7 @@ it("plans no FSR upscale and no anti-aliasing under Upscaling Pixelated, whateve
       { upscaling: { enabled: true } });
     return { samples: sceneMultisampleCount(scene), fxaa: state.effectsPlan?.fxaa ?? false, upscale: state.effectsPlan?.upscale != null };
   };
-  // The Scene's Post Processing override turns FSR on over a project that leaves it off.
+  // The Scene's Post-Processing override turns FSR on over a project that leaves it off.
   expect(plan("smooth", "msaa4")).toEqual({ samples: 4, fxaa: false, upscale: true });
   expect(plan("smooth", "fxaa")).toEqual({ samples: 1, fxaa: true, upscale: true });
   expect(plan("pixelated", "msaa4")).toEqual({ samples: 1, fxaa: false, upscale: false });
@@ -397,7 +397,7 @@ it("tells listeners of each render-mode change once, after the plan is current, 
   updateSceneRenderingSettings(scene, { mode: "cel", effects });
   state.qualityOverrides = qualityPresetPatch("low");
   updateSceneRenderingSettings(scene);
-  expect(sceneEffectsQualityLimits(scene)).toEqual(["post processing quality skips reflections"]);
+  expect(sceneEffectsQualityLimits(scene)).toEqual(["post-processing quality skips reflections"]);
   state.qualityOverrides = qualityPresetPatch("high");
   updateSceneRenderingSettings(scene);
   setSceneEffectsEnabled(scene, false);
@@ -407,7 +407,7 @@ it("tells listeners of each render-mode change once, after the plan is current, 
   expect(seen).toEqual([["cel", true], ["pbr", true]]);
 });
 
-it("renders a Scene's Post Processing overrides over the project effects, below the session's", () => {
+it("renders a Scene's Post-Processing overrides over the project effects, below the session's", () => {
   const scene = fixture();
   const project = { effects: { ...DEFAULT_RENDER_EFFECTS, vignette: { ...DEFAULT_RENDER_EFFECTS.vignette, enabled: true } } };
   updateSceneRenderingSettings(scene, project, undefined, undefined, undefined, { bloom: { enabled: true }, vignette: { weight: 3 } });

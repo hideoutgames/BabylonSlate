@@ -691,9 +691,9 @@ test.describe("P9 content systems", () => {
     await expect(page.getByTestId("document-workspace-material")).toBeVisible();
     await expect(page.getByTestId("property-domain")).toBeVisible();
     await page.getByTestId("property-domain").click();
-    await page.getByRole("option", { name: "Post Process" }).click();
+    await page.getByRole("option", { name: "Post-Process" }).click();
     await expect(page.getByTestId("property-domain")).toContainText(
-      "Post Process",
+      "Post-Process",
     );
     await saveAllIfEnabled(page);
     await openMainScene(page);

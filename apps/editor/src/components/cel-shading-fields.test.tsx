@@ -133,7 +133,7 @@ it("shows live project values until a field is overridden, and reset restores in
 
 it("has no CEL-only Real-Time Reflections switch", () => {
   render(<CelShadingFields project={normalizeCelShadingSettings({})} onChange={() => {}} />);
-  // Post Processing's Real-Time Reflections is the one setting for PBR and CEL.
+  // Post-Processing's Real-Time Reflections is the one setting for PBR and CEL.
   expect(screen.queryByRole("switch", { name: "Real-Time Reflections" })).toBeNull();
 });
 

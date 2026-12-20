@@ -3,7 +3,7 @@
  * picker filters that prefer an open document's domain over the saved header.
  * `content-browser-helpers.ts` re-exports the names its importers use.
  */
-import { isMaterialTextureAssetType } from "@haptic/core";
+import { isMaterialTextureAssetType, materialDomainLabel } from "@haptic/core";
 import { isEnvironmentTexturePayload } from "@haptic/assets";
 import {
   MATERIAL_INSTANCE_MAX_DEPTH,
@@ -38,16 +38,6 @@ export function isMaterialAssetType(type: string): boolean {
   return type === "Material" || type === "MaterialInstance";
 }
 
-/** Domain names as the Material editor's Domain row shows them. */
-export const MATERIAL_DOMAIN_LABELS: Readonly<Record<MaterialDomain, string>> = {
-  surface: "Surface",
-  landscape: "Landscape",
-  postProcess: "Post Process",
-  particle: "Particle",
-  text: "Text",
-  decal: "Decal",
-  ui: "User Interface",
-};
 
 type IndexedMaterialAsset = {
   path: string;
@@ -188,9 +178,7 @@ export function materialSlotPickerAssets<T extends { guid: string }>(
   return leading ? [leading, ...offered] : offered;
 }
 
-function domainLabel(domain: string): string {
-  return MATERIAL_DOMAIN_LABELS[domain as MaterialDomain] ?? domain;
-}
+const domainLabel = materialDomainLabel;
 
 /** The slot's invalid-reference text when it holds a Material of another domain; undefined otherwise. */
 export function materialSlotError(

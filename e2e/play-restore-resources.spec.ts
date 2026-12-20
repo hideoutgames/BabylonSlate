@@ -13,7 +13,7 @@ if (SOFTWARE_GL) test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
  * reset`, the Profile's resolution and the part's off command), and each switch builds Play's world graph again. Back in
  * a state already drawn, Play links no program again (a byte-identical relink once kept one more program per switch,
  * from a stack entry's post-process pass named by its Material's build id) and holds the WebGL objects it held after
- * the first round (buffers to within a few). A Post Process Material in the Scene's stack, as the Feature Test main scene has one.
+ * the first round (buffers to within a few). A Post-Process Material in the Scene's stack, as the Feature Test main scene has one.
  */
 
 /** Live WebGL objects by kind, programs linked, and links of a program whose shader text was linked before. */
@@ -94,8 +94,8 @@ test("Play links nothing and holds its WebGL objects across a Profile's step and
   await page.locator('[data-asset-path="assets/Grade.material.hasset"]').dblclick();
   await expect(page.getByTestId("document-workspace-material")).toBeVisible();
   await page.getByTestId("property-domain").click();
-  await page.getByRole("option", { name: "Post Process" }).click();
-  await expect(page.getByTestId("property-domain")).toContainText("Post Process");
+  await page.getByRole("option", { name: "Post-Process" }).click();
+  await expect(page.getByTestId("property-domain")).toContainText("Post-Process");
   await saveAllIfEnabled(page);
   await openMainScene(page);
   await page.getByTestId("scene-post-process-stack-add").click();

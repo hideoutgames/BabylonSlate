@@ -87,7 +87,7 @@ Water is one of the most expensive things a scene draws. Low draws it as a blend
 
 A Water asset reflects scene objects only when its **Object Reflections** is on.
 
-Water takes no **Ambient Occlusion** or **Real-Time Reflections** from [Post Processing](post-processing.md), whether built in or drawn by a [Custom Material](#custom-water-materials): occlusion would darken the moving waves in patches, and the water draws its own reflections.
+Water takes no **Ambient Occlusion** or **Real-Time Reflections** from [Post-Processing](post-processing.md), whether built in or drawn by a [Custom Material](#custom-water-materials): occlusion would darken the moving waves in patches, and the water draws its own reflections.
 
 ## Custom water Materials
 

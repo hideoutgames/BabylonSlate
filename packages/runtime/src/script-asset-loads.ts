@@ -1,5 +1,6 @@
 import { Actor, engineScriptApiFor, Scene, SceneLayer, type ActorComponent, type EngineObject } from "@haptic/object-model";
 import { textureGuidOfSpriteId } from "@haptic/assets";
+import { humanizePropertyLabel } from "@haptic/core";
 import type { ScriptHostServices, ScriptNodeLocation, SlotClipLoad } from "./script-host-services";
 
 /** The diagnostic code of a script write or spawn that waits for an asset its owner did not load. */
@@ -30,7 +31,7 @@ interface LoadRequest {
   guid: string;
   /** The asset type the consumer takes, named when the catalog does not know the asset. */
   type: string;
-  /** What waits for the asset, e.g. `Material on 2D Post Processing Panel of actor "Hud"`. */
+  /** What waits for the asset, e.g. `Material on 2D Post-Processing Panel of actor "Hud"`. */
   consumer: string;
   /** What happens once it loads, e.g. `it applies to Material on …` or `the decal spawns`. */
   onLoad: string;
@@ -39,17 +40,17 @@ interface LoadRequest {
   caller: EngineObject | null;
 }
 
-/** "ParticleSystem" as messages name it: "Particle System" ("2DPostProcessingPanel": "2D Post Processing Panel"). */
+/** "ParticleSystem" as messages name it: "Particle System" ("2DPostProcessingPanel": "2D Post-Processing Panel"). */
 function typeLabel(type: string): string {
   return type.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2") || "Asset";
 }
 
-/** `2D Post Processing Panel of actor "Hud"`: the component's class without its suffix, and its actor's name. */
+/** `2D Post-Processing Panel of actor "Hud"`: the component's class without its suffix, and its actor's name. */
 function componentLabel(component: ActorComponent): string {
   const owner = component.owner;
   const name = owner?.getVariable("name");
   const actor = typeof name === "string" && name.trim() ? name.trim() : owner?.guid ?? "";
-  return `${typeLabel(component.classId.replace(/Component$/, ""))}${owner ? ` of actor "${actor}"` : ""}`;
+  return `${humanizePropertyLabel(typeLabel(component.classId.replace(/Component$/, "")))}${owner ? ` of actor "${actor}"` : ""}`;
 }
 
 /** What happens when the request's asset cannot load. */

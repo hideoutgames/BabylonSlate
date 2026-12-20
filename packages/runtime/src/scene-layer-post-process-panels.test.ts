@@ -65,7 +65,7 @@ async function panelRuntime() {
   return { runtime, commands, layer, actor, slot, panelLists };
 }
 
-describe("Scene Layer Post Processing Panels", () => {
+describe("Scene Layer Post-Processing Panels", () => {
   it("sends each enabled panel with a Material, inner first, with the slots drawn into it and its authored values", async () => {
     const { runtime, layer, slot, panelLists } = await panelRuntime();
     try {

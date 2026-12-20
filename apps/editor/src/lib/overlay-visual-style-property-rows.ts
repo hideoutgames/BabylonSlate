@@ -14,7 +14,7 @@ function showsTint(classId: string): boolean {
 
 /**
  * A 2D element's Tint and Opacity (`OverlayVisualStyle`), for the end of its class's own rows: Tint (where its class
- * shows one), then Opacity, which a container (a layout box, Button or Post Processing Panel) has too. Nothing for a
+ * shows one), then Opacity, which a container (a layout box, Button or Post-Processing Panel) has too. Nothing for a
  * class without an Opacity.
  */
 export function overlayVisualStylePropertyRows(

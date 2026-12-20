@@ -446,13 +446,13 @@ describe("Material details panel", () => {
     ]);
   });
 
-  it("offers Surface, Post Process, Particle and User Interface without Interface", async () => {
+  it("offers Surface, Post-Process, Particle and User Interface without Interface", async () => {
     render(<MaterialDetailsPanel {...panelProps} />);
     fireEvent.click(screen.getByTestId("property-domain"));
     await waitFor(() => {
       expect(screen.getByRole("option", { name: "Surface" })).toBeTruthy();
     });
-    expect(screen.getByRole("option", { name: "Post Process" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Post-Process" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "Particle" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "User Interface" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "Interface" })).toBeNull();

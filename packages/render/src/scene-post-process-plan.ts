@@ -38,7 +38,7 @@ export function prepareScenePostProcessPlan(
     const source = documentFor(entry.materialGuid);
     if (!source || source.domain !== "postProcess") {
       result.diagnostics.push(source
-        ? { materialGuid: entry.materialGuid, code: "material.framegraph.domain", message: "A post-process pass's Material is not a Post Process Material, so the pass is skipped. Choose a Material whose Domain is Post Process." }
+        ? { materialGuid: entry.materialGuid, code: "material.framegraph.domain", message: "A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose a Material whose Domain is Post-Process." }
         : { materialGuid: entry.materialGuid, code: POST_PROCESS_MATERIAL_MISSING_CODE, message: postProcessMaterialMissingMessage() });
       continue;
     }

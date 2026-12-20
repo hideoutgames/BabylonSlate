@@ -134,7 +134,7 @@ const sizesToContent = (actor: SerializedActor, laidOut?: OverlayLaidOut | null)
 const componentAsksSizeToContent = (component: SerializedComponent) =>
   overlayClassSizesToContent(component.classId) && normalizeOverlayLayoutContainer(component.properties.layoutContainer)?.sizeToContent === true;
 const STC_STATUS = "Size to Content sets the size";
-/** What sets a placed panel's, button's, Background Blur's or Post Processing Panel's size where no Fill does: it has none of its own. */
+/** What sets a placed panel's, button's, Background Blur's or Post-Processing Panel's size where no Fill does: it has none of its own. */
 const CONTENT_STATUS = "Content sets the size";
 /** Whether a placed actor has no size of its own (`overlayActorContentSized`): its content and Padding size it. */
 const placedContentSized = (actor: SerializedActor, lookup: ActorLookup) => overlayActorContentSized(actor) && !!overlaySlotParent(actor, lookup);

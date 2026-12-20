@@ -9,7 +9,7 @@ export type CookedCollisionMeshEntry = { guid: string } & CollisionTriangleMesh;
 /** Serializable runtime override of one named Material Graph parameter. */
 export type { MaterialParameterValue } from "@haptic/core";
 
-/** One Post Processing Panel of a Scene Layer instance (`sceneLayerPostProcessPanels`). */
+/** One Post-Processing Panel of a Scene Layer instance (`sceneLayerPostProcessPanels`). */
 export interface SceneLayerPostProcessPanelPayload {
   slotId: number;
   componentId: string;
@@ -1301,7 +1301,7 @@ export type CommandMessage =
       actor?: import("@haptic/core").RenderTransform2D;
       inheritSlotId?: number;
       /**
-       * `wholeActor`: a Post Processing Panel's, which turns its whole actor (child actors following) about the panel,
+       * `wholeActor`: a Post-Processing Panel's, which turns its whole actor (child actors following) about the panel,
        * so the panel's processed picture turns as one.
        */
       components?: Array<{ componentId: string; transform: import("@haptic/core").RenderTransform2D; size?: [number, number]; wholeActor?: true }>;
@@ -1615,7 +1615,7 @@ export type CommandMessage =
    */
   | { type: "sceneLayerPostProcess"; postProcessStack: ScenePostProcessEntry[] }
   /**
-   * A Scene Layer instance's Post Processing Panels with a Material, enabled, inner panels before the panels holding
+   * A Scene Layer instance's Post-Processing Panels with a Material, enabled, inner panels before the panels holding
    * them: each one's actor slot, component, Material, parameter values (the authored instance overrides and script
    * writes so far), the slots whose actors draw into it (its own actor and the descendants no nearer panel holds) and
    * the nearest panel holding it. Sent when the list changes; empty when the layer has none left.

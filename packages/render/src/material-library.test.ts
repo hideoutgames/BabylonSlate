@@ -985,7 +985,7 @@ describe("material library", () => {
     expect(library.getParameter(scene, "brick", "Tint")).toEqual({ kind: "color", value: [0.6, 0.2, 0.1, 1] });
   });
 
-  it("always compiles Material-mode library entries reading the Material record, leaving Post Process plain", async () => {
+  it("always compiles Material-mode library entries reading the Material record, leaving Post-Process plain", async () => {
     const scene = host();
     const library = new MaterialLibrary();
     disposers.push(() => library.dispose());
@@ -999,7 +999,7 @@ describe("material library", () => {
     expect(acquired.material.compiledShaders).toContain("uniform HapticMaterial");
     expect(library.getParameter(scene, "grit", "Grit", { instanceKey: "1|body" })).toEqual({ kind: "float", value: 0.8 });
     expect(worldDebugFingerprint(scene)).toBe("none");
-    // A Post Process Material never reads the record.
+    // A Post-Process Material never reads the record.
     const grade = createDefaultMaterialDocument("Grade", "postProcess");
     const pass = library.acquire(scene, "grade", grade);
     if (!pass.ok) throw new Error("acquire failed");

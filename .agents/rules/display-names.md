@@ -14,3 +14,7 @@ In a Title Case display name, these words are lowercase unless they are the FIRS
 - `lowercaseShortPrepositions` in `@haptic/editor-kit` applies the unambiguous part (`to`, `by`, `of`, `at`, `for`, `per`, `via`, `as`); `humanizePropertyLabel`, `formatEventTitle` and the catalog Title Case formatters call it. Write `in`, `on` and the articles and conjunctions by hand. `apps/editor/src/lib/display-names.test.ts` fails when a node title, pin name, asset type or settings label breaks the unambiguous part.
 - Names of a project's own members keep their words as written: graph members as typed, and Code members (methods, fields, parameters, dispatchers) through `formatMemberName`, which capitalizes every word (`openBy` is `Open By`), so graphs and Play keep calling them by the same name.
 - A saved graph keeps the title and pin names its nodes had; the editor shows the catalog's spelling at load (`catalogSpelling` in `apps/editor/src/services/graph-node-refresh.ts`), so a rename needs no migration.
+
+## Fixed spellings
+
+- `Post-Processing` (the noun, a feature or settings section) and `Post-Process` (the adjective: the Material Domain, `Post-Process Material`, `Post-Process Volume`) are hyphenated everywhere a name says them. `humanizePropertyLabel` writes them so, and the Material Domain names come from `materialDomainLabel` in `@haptic/core`.

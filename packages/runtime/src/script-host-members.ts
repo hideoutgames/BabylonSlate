@@ -849,7 +849,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     registerSceneLayerPostProcess: (materialGuid) => {
       const registered = services.registerSceneLayerPostProcess?.(String(materialGuid ?? ""));
-      // The same Material Object Get Post Process Entry returns for the new pass.
+      // The same Material Object Get Post-Process Entry returns for the new pass.
       return registered ? services.getPostProcessEntry?.(registered.owner, registered.entryId) ?? null : null;
     },
     unregisterSceneLayerPostProcess: (materialGuid) => {

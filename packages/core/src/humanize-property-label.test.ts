@@ -43,6 +43,12 @@ describe("humanizePropertyLabel", () => {
     expect(humanizePropertyLabel("searchIn")).toBe("Search In");
   });
 
+  it("hyphenates Post-Process and Post-Processing", () => {
+    expect(humanizePropertyLabel("postProcessing")).toBe("Post-Processing");
+    expect(humanizePropertyLabel("2DPostProcessingPanel")).toBe("2D Post-Processing Panel");
+    expect(humanizePropertyLabel("postProcessMaterial")).toBe("Post-Process Material");
+  });
+
   it("formats an event's title the same way", () => {
     expect(formatEventTitle("onSwitchedTo")).toBe("Event On Switched to");
     expect(formatEventTitle("Go To Door")).toBe("Event Go to Door");

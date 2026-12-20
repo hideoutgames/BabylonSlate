@@ -13,7 +13,7 @@ interface ComponentRenderTransform {
   transform: RenderTransform2D;
   /** A layout box's rectangle in its node's units: it draws nothing, so its attachment nodes carry it. */
   rect: RenderTransformRect | null;
-  /** A Post Processing Panel's: it turns its whole actor about the panel's unit square. */
+  /** A Post-Processing Panel's: it turns its whole actor about the panel's unit square. */
   wholeActor: boolean;
 }
 
@@ -45,7 +45,7 @@ const scratchPosition = new Vector3();
 const scratchRotation = new Quaternion();
 const scratchPose = new Matrix();
 
-/** A Post Processing Panel's rectangle in its mesh's space: the centred `OVERLAY_SURFACE_SIZE` square. */
+/** A Post-Processing Panel's rectangle in its mesh's space: the centred `OVERLAY_SURFACE_SIZE` square. */
 const PANEL_RECT: RenderTransformRect = { minX: -OVERLAY_SURFACE_SIZE / 2, maxX: OVERLAY_SURFACE_SIZE / 2, minY: -OVERLAY_SURFACE_SIZE / 2, maxY: OVERLAY_SURFACE_SIZE / 2 };
 const centredRect = (size: readonly [number, number]): RenderTransformRect =>
   ({ minX: -size[0] / 2, maxX: size[0] / 2, minY: -size[1] / 2, maxY: size[1] / 2 });
@@ -161,7 +161,7 @@ export function syncPlayRenderTransforms(binding: SnapshotSceneBinding): void {
     const specs = new Map<TransformNode, NodeRenderTransformSpec>();
     if (root && !root.isDisposed()) {
       const parts = componentMeshes ? [...componentMeshes.values()] : [root];
-      // A Post Processing Panel's transform turns the whole actor, about the panel's square in the panel node's frame.
+      // A Post-Processing Panel's transform turns the whole actor, about the panel's square in the panel node's frame.
       let wholeActorComponent: RenderTransformBoxFollow | null = null;
       for (const [componentId, { transform, wholeActor }] of entry.components) {
         const panel = wholeActor ? componentMeshes?.get(componentId) ?? (componentMeshes ? undefined : root) : undefined;

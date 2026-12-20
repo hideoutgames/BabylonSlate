@@ -70,7 +70,7 @@ const slotActor = (actor: Actor) => ({ id: actor.guid, parentId: actorLayoutPare
   components: actor.components.filter((component) => !component.destroyed).map((component) => ({ id: component.guid, classId: component.classId, parentId: component.parentId })) });
 /**
  * Whether `target` is a placed content-sized element (`overlayActorContentSized`, `isOverlayContentSizedClass`): a
- * slotted panel, button, Background Blur or Post Processing Panel, or the root visual of a slotted actor that is one.
+ * slotted panel, button, Background Blur or Post-Processing Panel, or the root visual of a slotted actor that is one.
  * Its content always sizes it, so its Size to Content reads true and a write of it changes nothing.
  */
 function slottedContentSized(world: World | undefined, target: Actor | ActorComponent): boolean {

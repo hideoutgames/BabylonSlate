@@ -30,7 +30,7 @@ export function sceneViewportRenderSettingsKey(
   return JSON.stringify({
     ...project,
     mode: project.mode ?? "pbr",
-    // The Scene's Post Processing overrides change the plan as the project's effects do.
+    // The Scene's Post-Processing overrides change the plan as the project's effects do.
     effects: resolveRenderEffectsSettings(project.effects, effectsOverrides),
     environmentLighting: {
       enabled: resolveEnvironmentLightingSettings(

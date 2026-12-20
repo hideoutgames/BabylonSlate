@@ -22,4 +22,4 @@ Returns the colour of the scene's environment lighting in a direction, blurred b
 ## Notes
 
 - Returns black when the scene has no environment texture. The result ignores **Environment Influence** and the scene's environment intensity.
-- Available in Surface, Landscape and Post Process materials, in the fragment stage only, so it cannot feed **World Position Offset**.
+- Available in Surface, Landscape and Post-Process materials, in the fragment stage only, so it cannot feed **World Position Offset**.

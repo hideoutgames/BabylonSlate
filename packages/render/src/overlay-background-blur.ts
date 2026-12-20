@@ -24,7 +24,7 @@ import { renderTargetAllocationBytes } from "./render-target-resource-cost";
  * inside its rectangle, then lets everything drawn after it (its children included) draw sharp over it.
  *
  * - **Grab at the draw.** The quad's own draw does the work: just before it (`onBeforeRenderObservable`), the target
- *   being drawn into (the backbuffer, the Scene Layer stack's shared target, a Post Processing Panel's target or an
+ *   being drawn into (the backbuffer, the Scene Layer stack's shared target, a Post-Processing Panel's target or an
  *   editor view) holds exactly what draws beneath it in paint order: the world, lower layers and the layer's earlier
  *   visuals. Its rectangle, widened by the blur's reach, is copied out, halved by linear blits down to the level whose
  *   texels make the blur at most `LEVEL_SIGMA` texels wide, blurred there by a separable Gaussian, and the quad draws

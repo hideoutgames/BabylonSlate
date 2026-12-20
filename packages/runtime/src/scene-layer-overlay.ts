@@ -73,7 +73,7 @@ interface SceneLayerOverlayDeps {
   textReveals?: () => SceneLayerTextReveals | undefined;
   /** The project's design resolution in pixels (`sceneLayerDesignResolution`): a Fullscreen canvas's size. */
   designResolution: { width: number; height: number };
-  /** Post Processing Panels hand the compositor their Material Objects' values. */
+  /** Post-Processing Panels hand the compositor their Material Objects' values. */
   materialParameters: () => Pick<RuntimeMaterialParameters, "captureOverrides" | "resend">;
 }
 

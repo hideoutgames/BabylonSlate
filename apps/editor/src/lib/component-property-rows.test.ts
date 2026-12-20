@@ -71,16 +71,16 @@ function rowsFor(
   return { rows, update, onPickAsset };
 }
 
-it("authors a Post Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
+it("authors a Post-Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
-  // A Post Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
+  // A Post-Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
   // scale-sized, so it may size to them.
   // Like every 2D component it ends with its Visibility.
   expect(rows.map((row) => row.label)).toEqual(["Content Padding", "Size to Content", "Clipping", "Enabled", "Material", "Opacity", "Visibility"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
-  if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
+  if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post-Processing Panel rows");
   expect([enabled.value, material.value]).toEqual([true, "blur"]);
   // Tooltips only: what switching it off does, and what the Material runs over.
   expect(enabled.description).toBeTruthy();

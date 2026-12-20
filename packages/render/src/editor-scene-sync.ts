@@ -1291,7 +1291,7 @@ export class EditorSceneSync {
       const visuals = origin ? parts.filter((mesh) => names.has(mesh.name)) : parts;
       const actorTransform = actor.renderTransform && !isIdentityRenderTransform(actor.renderTransform) ? actor.renderTransform : null;
       const boxes = this.boxFollows(actor, actorsById);
-      // A Post Processing Panel's transform turns the whole actor, its picture, about the panel's square.
+      // A Post-Processing Panel's transform turns the whole actor, its picture, about the panel's square.
       let wholeActorComponent: RenderTransformBoxFollow | null = null;
       const panel = origin ? actor.components.find((component) => component.classId === POST_PROCESSING_PANEL_CLASS_ID &&
         !isIdentityRenderTransform(componentRenderTransformOf(component))) : undefined;

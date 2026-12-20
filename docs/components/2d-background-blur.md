@@ -50,11 +50,11 @@ In these cases the rectangle draws tinted but not blurred:
 Two cases blur less than the whole picture behind:
 
 - When the Scene Layers have [post-processing](../scenes/scene-layers.md#scene-layer-post-processing) switched on, all layers draw together before they are placed over the world. A blur then sees the layers below it but not the world.
-- Inside a [Post Processing Panel](post-processing-panel.md), a blur sees only what the panel holds.
+- Inside a [Post-Processing Panel](post-processing-panel.md), a blur sees only what the panel holds.
 
 ## Related
 
 - [Scene Layers](../scenes/scene-layers.md)
 - [2D Panel](2d-panel.md)
 - [2D Material](2d-material.md)
-- [Post Processing Panel](post-processing-panel.md)
+- [Post-Processing Panel](post-processing-panel.md)
