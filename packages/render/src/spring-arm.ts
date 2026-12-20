@@ -3,7 +3,7 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
@@ -61,7 +61,7 @@ function crossLines(center: Vector3): Vector3[][] {
 /** Editor visual: pivot marker, the arm line, and a socket marker children attach to. */
 export function createEditorSpringArmMesh(scene: Scene, name: string, armLength: number): Mesh {
   const end = Vector3.FromArray(springArmSocketPosition(armLength));
-  const mesh = MeshBuilder.CreateLineSystem(
+  const mesh = CreateLineSystem(
     name,
     { lines: [...crossLines(Vector3.Zero()), [Vector3.Zero(), end], ...crossLines(end)] },
     scene,
@@ -221,7 +221,7 @@ class SpringArmDebugLines {
       if (index === 2 || index === 3) return OFFSET_COLOR;
       return LAGGED_COLOR;
     }));
-    this.mesh = MeshBuilder.CreateLineSystem(`${SPRING_ARM_DEBUG_PREFIX}${key}`, { lines, colors, updatable: true }, scene);
+    this.mesh = CreateLineSystem(`${SPRING_ARM_DEBUG_PREFIX}${key}`, { lines, colors, updatable: true }, scene);
     this.mesh.isPickable = false;
     this.mesh.receiveShadows = false;
     this.mesh.applyFog = false;
@@ -239,7 +239,7 @@ class SpringArmDebugLines {
     this.push(this.targetTrail, targetSocket);
     this.push(this.laggedTrail, laggedSocket);
     this.primed = true;
-    MeshBuilder.CreateLineSystem(this.mesh.name, {
+    CreateLineSystem(this.mesh.name, {
       lines: this.lines(targetPivot, targetSocket, laggedPivot, laggedSocket),
       instance: this.mesh,
     });

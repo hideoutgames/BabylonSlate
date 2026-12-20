@@ -2,7 +2,8 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { createEnginePlane, topLeftVertexData } from "./engine-primitives";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
+import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
@@ -140,13 +141,13 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       const shapeKey = `${p.width}:${p.height}:${discBackground}:${discIndicator}`;
       if (dimensions !== shapeKey) {
         // V = 0 at the top of each part, as every engine surface: a Material or texture on it reads upright.
-        const geometry = topLeftVertexData(discBackground ? VertexData.CreateDisc({ radius: 0.5, tessellation: 48 }) : VertexData.CreatePlane({ size: 1 }));
+        const geometry = topLeftVertexData(discBackground ? CreateDiscVertexData({ radius: 0.5, tessellation: 48 }) : CreatePlaneVertexData({ size: 1 }));
         if (geometry.positions) for (let index = 0; index < geometry.positions.length; index += 3) {
           geometry.positions[index] = geometry.positions[index]! * p.width;
           geometry.positions[index + 1] = geometry.positions[index + 1]! * p.height;
         }
         geometry.applyToMesh(mesh);
-        topLeftVertexData(discIndicator ? VertexData.CreateDisc({ radius: 0.5, tessellation: 48 }) : VertexData.CreatePlane({ size: 1 })).applyToMesh(indicator);
+        topLeftVertexData(discIndicator ? CreateDiscVertexData({ radius: 0.5, tessellation: 48 }) : CreatePlaneVertexData({ size: 1 })).applyToMesh(indicator);
         dimensions = shapeKey;
       }
       for (const part of [track, fill, thumb, upperThumb, indicator, caret, selection]) part.setEnabled(false);

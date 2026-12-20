@@ -4,7 +4,11 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateCapsule } from "@babylonjs/core/Meshes/Builders/capsuleBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreateLineSystem, CreateLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 // The bounding box renderer that draws `showBoundingBox` for `setShowBounds`.
 import "@babylonjs/core/Rendering/boundingBoxRenderer";
@@ -177,7 +181,7 @@ export function createPlayCollisionOverlay(scene: Scene): {
   ): Mesh | null => {
     const name = `${DEBUG_OVERLAY_PREFIX}${collider.id}`;
     if (collider.shape === "box" && collider.halfExtents) {
-      const mesh = MeshBuilder.CreateBox(
+      const mesh = CreateBox(
         name,
         {
           width: collider.halfExtents.x * 2,
@@ -191,7 +195,7 @@ export function createPlayCollisionOverlay(scene: Scene): {
       return mesh;
     }
     if (collider.shape === "sphere" && collider.radius != null) {
-      const mesh = MeshBuilder.CreateSphere(
+      const mesh = CreateSphere(
         name,
         { diameter: collider.radius * 2 },
         scene,
@@ -213,7 +217,7 @@ export function createPlayCollisionOverlay(scene: Scene): {
           ),
         );
       }
-      const line = MeshBuilder.CreateLines(name, { points }, scene);
+      const line = CreateLines(name, { points }, scene);
       line.color = lineColor;
       markPlayDebugOverlay(line);
       return line;
@@ -223,7 +227,7 @@ export function createPlayCollisionOverlay(scene: Scene): {
         (point: { x: number; y: number; z: number }) =>
           new Vector3(point.x, point.y, point.z),
       );
-      const line = MeshBuilder.CreateLines(name, { points }, scene);
+      const line = CreateLines(name, { points }, scene);
       line.color = lineColor;
       markPlayDebugOverlay(line);
       return line;
@@ -241,13 +245,13 @@ export function createPlayCollisionOverlay(scene: Scene): {
         }
       }
       points.push(points[0]!.clone());
-      const line = MeshBuilder.CreateLines(name, { points }, scene);
+      const line = CreateLines(name, { points }, scene);
       line.color = lineColor;
       markPlayDebugOverlay(line);
       return line;
     }
     if (collider.shape === "cylinder" && collider.radius != null && collider.height != null) {
-      const mesh = MeshBuilder.CreateCylinder(name, {
+      const mesh = CreateCylinder(name, {
         diameter: collider.radius * 2,
         height: collider.height,
         tessellation: 24,
@@ -271,7 +275,7 @@ export function createPlayCollisionOverlay(scene: Scene): {
       collider.radius != null &&
       collider.halfHeight != null
     ) {
-      const mesh = MeshBuilder.CreateCapsule(
+      const mesh = CreateCapsule(
         name,
         {
           radius: collider.radius,
@@ -289,7 +293,7 @@ export function createPlayCollisionOverlay(scene: Scene): {
         new Vector3(to.x, to.y, to.z),
       ]);
       if (lines.length === 0) return null;
-      const line = MeshBuilder.CreateLineSystem(name, { lines }, scene);
+      const line = CreateLineSystem(name, { lines }, scene);
       line.color = lineColor;
       markPlayDebugOverlay(line);
       return line;

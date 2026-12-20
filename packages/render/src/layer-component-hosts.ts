@@ -5,7 +5,7 @@ import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTa
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
@@ -116,7 +116,7 @@ export class LayerComponentQuad {
   private texture: RenderTargetTexture | null = null;
 
   constructor(scene: Scene, name: string) {
-    this.mesh = MeshBuilder.CreatePlane(name, { size: 1 }, scene);
+    this.mesh = CreatePlane(name, { size: 1 }, scene);
     this.mesh.isPickable = false;
     this.mesh.renderingGroupId = RENDERING_GROUP.world;
     this.mesh.metadata = { layerComponentQuad: true };

@@ -2,7 +2,7 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { painterRevision, painterTextureSize, parsePainter2DProperties, type Painter2DProperties, type PainterColor, type PainterCommand, type PainterPathSegment } from "@haptic/core";
 import { resampleMaterialTexture, trackMaterialTexture } from "./nearest-textures";
@@ -85,7 +85,7 @@ function textureSizeFor(scene: Scene, properties: Painter2DProperties): { width:
 
 export function createPainter2DMesh(scene: Scene, name: string, value: unknown): Mesh {
   const properties = parsePainter2DProperties(value);
-  const mesh = MeshBuilder.CreatePlane(name, { width: properties.width, height: properties.height }, scene);
+  const mesh = CreatePlane(name, { width: properties.width, height: properties.height }, scene);
   mesh.metadata = { ...(mesh.metadata ?? {}), painter2d: true };
   let texture: DynamicTexture | undefined;
   mesh.onDisposeObservable.addOnce(() => { visuals.delete(mesh); texture?.dispose(); });

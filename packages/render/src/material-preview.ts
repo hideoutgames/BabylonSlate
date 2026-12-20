@@ -9,7 +9,8 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { createEngineBox, createEngineCylinder, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { DEFAULT_DECAL_PROPERTIES, UNITS_PER_METRE } from "@haptic/core";
@@ -57,8 +58,8 @@ const MATERIAL_PREVIEW_DECAL_ACTOR = "materialPreviewDecal";
  * projection, its wrap over a curved surface and its Fade Angle show. Drawn with the Scene's own decal pass.
  */
 function createDecalPreviewStage(scene: Scene): { meshes: Mesh[]; dispose(): void } {
-  const floor = MeshBuilder.CreateGround(MATERIAL_PREVIEW_DECAL_RECEIVER, { width: 3 * M, height: 3 * M }, scene);
-  const ball = MeshBuilder.CreateSphere(`${MATERIAL_PREVIEW_DECAL_RECEIVER}:ball`, { diameter: 1.1 * M, segments: 24 }, scene);
+  const floor = CreateGround(MATERIAL_PREVIEW_DECAL_RECEIVER, { width: 3 * M, height: 3 * M }, scene);
+  const ball = CreateSphere(`${MATERIAL_PREVIEW_DECAL_RECEIVER}:ball`, { diameter: 1.1 * M, segments: 24 }, scene);
   ball.position.y = 0.15 * M;
   const anchor = new TransformNode(`${MATERIAL_PREVIEW_DECAL_ACTOR}:anchor`, scene);
   anchor.position.y = 0.5 * M;

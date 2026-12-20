@@ -32,7 +32,7 @@ import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { ColorEncodingBlock } from "./color-encoding-block";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
@@ -1076,7 +1076,7 @@ export function compileMaterialPlan(
         checkingShader = true;
         try {
         if (material.mode === NodeMaterialModes.Material) {
-          shaderProbe = MeshBuilder.CreateBox(`${options.name}_compileProbe`, { size: 1 }, scene);
+          shaderProbe = CreateBox(`${options.name}_compileProbe`, { size: 1 }, scene);
           shaderProbe.setEnabled(false);
           shaderProbe.material = material;
         } else if (plan.domain === "postProcess") {

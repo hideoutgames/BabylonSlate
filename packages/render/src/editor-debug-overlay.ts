@@ -10,7 +10,7 @@ import { CreateDashedLinesVertexData } from "@babylonjs/core/Meshes/Builders/lin
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateDashedLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Node } from "@babylonjs/core/node";
@@ -142,7 +142,7 @@ class DashedGuide {
     this.layers = layers.map(({ name, color }) => {
       // Placeholder dashes: a real mesh lets the line shader compile with the
       // Scene's load instead of on the first selection. The first reshape replaces it.
-      const lines = MeshBuilder.CreateDashedLines(
+      const lines = CreateDashedLines(
         `${namePrefix}${name}`,
         { points: [Vector3.Zero(), Vector3.Forward()], ...DASH_STYLE, updatable: true },
         scene,
