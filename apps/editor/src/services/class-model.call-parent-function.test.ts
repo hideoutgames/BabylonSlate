@@ -12,6 +12,7 @@ import { codeHeaderForSave, compileCodeDocumentsWith } from "./code-compiler";
 import { codeParentCatalog } from "../lib/code-header";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { addParentFunctionCall } from "../lib/parent-function-call";
+import { collectOverridableFunctionRows } from "../lib/overridable-functions";
 import { scriptPaletteNodes } from "./script-palette";
 import { defaultNodeRegistry } from "./graph-validation";
 
@@ -347,5 +348,126 @@ describe("Call Parent Function and Code super", () => {
     expect(viaGraph).toEqual(['described=["GBC"]']);
     expect(viaGraphOverCode).toEqual(viaGraph);
     expect(viaCode).toEqual(viaGraph);
+  });
+});
+
+describe("graph overrides of a Code class's methods", () => {
+  const RETURN = "Return Value";
+  /** Base's describe returns "B" + prefix; its Begin Play logs what this.describe("p") returns, then what Peek, another object's Code, gets. */
+  const BASE = `export default class Base extends Actor {
+  override beginPlay() {
+    super.beginPlay();
+    this.log("self " + this.describe("p"));
+  }
+  describe(prefix: string): string {
+    return "B" + prefix;
+  }
+  /** Never replaced.
+   * @sealed
+   */
+  label(): string {
+    return "base";
+  }
+}
+`;
+  /** Peek's Begin Play calls describe on every Base it finds, as Code on another object. */
+  const PEEK = `export default class Peek extends Actor {
+  override beginPlay() {
+    super.beginPlay();
+    for (const other of Engine.Actor.getAllActorsOfClass(Base)) this.log("other " + other.describe("q"));
+  }
+}
+`;
+
+  async function codeClasses(sources: Record<string, string>) {
+    const tools = await loadCodeTools();
+    const names = Object.keys(sources);
+    const compiled = compileCodeDocumentsWith(tools, names.map((name) => ({
+      path: `assets/${name}.code.hasset`, parentClassId: "Actor", content: { source: sources[name]! },
+    })), { parentOf: () => "Actor", codeClassIds: new Set(names), parentCatalog: codeParentCatalog([]) });
+    expect(compiled.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
+    const header = classGraphFromHeaderPayload((await codeHeaderForSave({ source: sources.Base! }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
+    return { bundles: compiled.bundles, header };
+  }
+
+  /** `name` : `parent` overrides `root`: its Call Parent's Return Value with `name`'s first letter appended. */
+  function overrideLevel(name: string, parent: string, root: GraphClassMember): ClassDoc {
+    const member = fnMember(`${name}-describe`, root.name, (root.pins ?? []).filter((pin) => pin.typeId !== "exec"), { overrides: { classId: "Base", memberId: root.id } });
+    const fn = fnGraph(member);
+    const up = callParentFn(`${name}-up`, root, member.pins);
+    const join = node(`${name}-join`, "string.concat", { "default:b": name[0] });
+    const out = root.pins!.find((pin) => pin.direction === "out")!;
+    fn.nodes.push(up, join);
+    fn.edges.push(...chain(fn.input, up, fn.output), link(fn.input, "Prefix", up, "Prefix"), link(up, RETURN, join, "a"),
+      wire(join.id, "out", fn.output.id, out.id ?? out.name));
+    return { name, parent, graph: { nodes: [], edges: [], members: [member], functionGraphs: { [member.id]: { nodes: fn.nodes, edges: fn.edges } } } };
+  }
+
+  /** Plays one actor of each class in `placed`: the Code log lines, then any error the game reported. */
+  async function codeLogs(scripts: ScriptBundleEntry[], placed: string[]) {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, playSceneGuid: "scene",
+      playScene: { ...createDefaultScene(), actors: placed.map((classId, index) => createActor(`a${index}`, `a${index}`, { classId })) },
+      onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts(scripts);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      runtime.tick();
+      for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+      return commands.flatMap((command) =>
+        command.type === "log" && (command.category === "Code" || command.severity === "error") ? [command.message]
+          : command.type === "diagnostic" ? [command.message] : []);
+    } finally {
+      runtime.stop();
+    }
+  }
+
+  it("Code's this.method() and another object's Code run the graph override, whose Call Parent chain ends in the Code method", async () => {
+    const { bundles, header } = await codeClasses({ Base: BASE, Peek: PEEK });
+    const describeMember = header.members!.find((member) => member.name === "Describe")!;
+    const graphs = compileDocs([overrideLevel("Child", "Base", describeMember), overrideLevel("Grand", "Child", describeMember)], { spawnClassGraphs: { Base: header } });
+    const scripts = [...bundles, ...graphs];
+    // Base alone runs its own; Child's override appends C; Grand's appends D after Child's, each calling up.
+    expect(await codeLogs(scripts, ["Base"])).toEqual(["self Bp"]);
+    expect(await codeLogs(scripts, ["Child"])).toEqual(["self BpC"]);
+    expect(await codeLogs(scripts, ["Grand"])).toEqual(["self BpCD"]);
+    expect(await codeLogs(scripts, ["Grand", "Peek"])).toEqual(["self BpCD", "other BqCD"]);
+  });
+
+  it("lists every public method in the override menu but a sealed or private one, and reports an override of a sealed one", async () => {
+    const source = `export default class Base extends Actor {
+  describe(prefix: string): string { return prefix; }
+  protected shown(): void {}
+  /** @sealed */
+  label(): string { return "base"; }
+  private hidden(): void {}
+  _secret(): void {}
+  static make(): void {}
+  get size(): number { return 1; }
+  async load(): Promise<number> { return 1; }
+}
+`;
+    const header = classGraphFromHeaderPayload((await codeHeaderForSave({ source }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
+    const rows = collectOverridableFunctionRows({ classId: "Child", parentOf: (id) => id === "Child" ? "Base" : id === "Base" ? "Actor" : null, parentGraphs: { Base: header } });
+    expect(rows.map((row) => row.name)).toEqual(["Describe", "Shown", "Load"]);
+
+    /** Child's override of Base's `name`, which only returns its defaults. */
+    const overrideProblems = (name: string) => {
+      const root = header.members!.find((member) => member.name === name)!;
+      const member = fnMember(`child-${name}`, root.name, (root.pins ?? []).filter((pin) => pin.typeId !== "exec"), { overrides: { classId: "Base", memberId: root.id } });
+      const fn = fnGraph(member, [], [], true);
+      const child: ClassDoc = { name: "Child", parent: "Base", graph: { nodes: [], edges: [], members: [member], functionGraphs: { [member.id]: { nodes: fn.nodes, edges: fn.edges } } } };
+      return errors(validateDoc(child, [{ name: "Base", parent: "Actor", graph: header }, child])).filter((line) => line.startsWith("member.override"));
+    };
+    expect(overrideProblems("Describe")).toEqual([]);
+    expect(overrideProblems("Label")).toEqual([
+      "member.override_sealed: Base's Label is sealed (@sealed in its code), so it cannot be overridden. Make Label a plain function or delete it, or remove @sealed from Label",
+    ]);
+    expect(overrideProblems("Hidden")).toEqual([
+      "member.override_missing: Base no longer has an overridable function Hidden. Make Hidden a plain function or delete it",
+    ]);
   });
 });

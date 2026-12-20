@@ -18,7 +18,7 @@ import { codeApiMembersOf } from "./code-api-members";
 import { codeAncestorStub, codeBaseTicks, codeMemberSignature, codeMemberStub, type CodeStubMember } from "./code-members";
 
 /** A Code ancestor's public method, as its saved header lists it (`CodeHeaderMeta.codeMethods`). */
-export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation">;
+export type CodeAncestorMethod = Pick<CodeMethod, "name" | "params" | "returnAnnotation" | "sealed">;
 
 /** A Code ancestor's public field, as its saved header lists it (`CodeHeaderMeta.codeFields`). */
 export type CodeAncestorField = Pick<CodeField, "name" | "annotation">;
@@ -224,8 +224,10 @@ export function codeOverrideCompletions(
   if (typedStatic(context.state, from)) return commands ? { from, options: [debugCommandOption()], validFor: /^[\w$]*$/ } : null;
   const stubs = parentStubs(parents);
   const offered = new Set(stubs.map((member) => member.name));
+  // A sealed method (`@sealed`) is never overridden, so it is not offered; `super.` still lists it.
+  const sealed = new Set(parents.ancestors.flatMap((ancestor) => ancestor.methods.filter((method) => method.sealed).map((method) => method.name)));
   const options = [
-    ...stubs.filter((member) => !defined.has(member.name))
+    ...stubs.filter((member) => !defined.has(member.name) && !sealed.has(member.name))
       .map((member) => overrideOption({ ...member, description: member.description ?? describe?.(member as CodeBaseMember) })),
     // A Code ancestor's method of the same name is what super reaches first, so it is offered as that.
     ...codeEngineMemberStubs(parents.engineBase).filter((member) => !defined.has(member.name) && !offered.has(member.name)).map(engineMemberOption),

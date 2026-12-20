@@ -472,6 +472,8 @@ export interface GraphClassMember {
   functionId?: string;
   /** User functions may be overridden by child classes. Default off. */
   overridable?: boolean;
+  /** A Code class's method its doc comment seals (`@sealed`, never overridable): an override of it is reported as sealed. */
+  sealed?: true;
   /**
    * Pure function: its Calls have no exec pins and run where their outputs are
    * read. Its own graph keeps exec pins to run statements, or has none and

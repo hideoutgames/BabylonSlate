@@ -731,6 +731,12 @@ describe("FeatureTest starter", () => {
     const spring = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === "FT_PhysSpring")!;
     expect(bundles.filter((bundle) => bundle.entryPoints.some((point) => point.event === "onPhysicsTick")).map((bundle) => bundle.classId))
       .toEqual([classIdFromClassAsset(spring), FEATURE_TEST_CODE_CLASSES.spin]);
+    // A graph Class overriding a Code class's method compiles its override under the method's export, which the Code's
+    // own `this.knock()` runs (Code does not play here: `code-compiler.test.ts` runs it).
+    const knocker = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === FEATURE_TEST_CODE_CLASSES.knocker)!;
+    const knockerBundle = bundles.find((bundle) => bundle.classId === classIdFromClassAsset(knocker));
+    expect(knockerBundle?.parentClassId).toBe(FEATURE_TEST_CODE_CLASSES.knock);
+    expect(knockerBundle?.entryPoints.filter((point) => point.event === undefined).map((point) => point.name)).toEqual(["Knock"]);
   });
 
   it("wires every script graph to nodes and pins that exist", async () => {

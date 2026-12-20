@@ -386,6 +386,7 @@ export function classGraphFromHeaderPayload(
       if ((entry as { overridable?: unknown }).overridable === true) {
         fn.overridable = true;
       }
+      if ((entry as { sealed?: unknown }).sealed === true) fn.sealed = true;
       if ((entry as { pure?: unknown }).pure === true) fn.pure = true;
       // A Code class's `async` method, or a graph Class's function that waits: its Calls wait for it.
       if ((entry as { async?: unknown }).async === true) fn.async = true;

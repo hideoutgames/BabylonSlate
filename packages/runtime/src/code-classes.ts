@@ -88,17 +88,31 @@ export interface CodeClassHost {
   reportError?(error: unknown, owner: EngineObject | null): void;
   /** Function Library `classId` as a value in Code (`CodeApiScope.library`). */
   library?(classId: string): unknown;
+  /**
+   * The public methods of Code class `codeClassId` (or a Code ancestor) that a graph Class between an object's class
+   * `classId` and it overrides, by method name, each with what runs the nearest override on an object: a graph's Call
+   * Function on it, with the method's arguments in order and its Return Value as the result.
+   */
+  graphOverrides?(classId: string, codeClassId: string): ReadonlyMap<string, (self: EngineObject, args: readonly unknown[]) => unknown>;
   /** The loop guard Code loops count on (`CodeApiScope.loop`): the host's counter and check, as graphs' `ctx.loopGuard`. */
   loopCounter?: InfiniteLoopCounter;
   checkInfiniteLoop?(): void;
 }
 
-/** The per-object state of a Code instance: the instance and its Tick Interval schedule. */
-type CodeInstance = TickIntervalSchedule & { instance: Record<string, unknown>; className: string };
+/**
+ * The per-object state of a Code instance: the instance and its Tick Interval schedule, and, for an object of a graph
+ * Class that overrides some of its Code class's methods, that Code class (whose own methods the graph's Call Parent
+ * runs) and the names its graph overrides replace.
+ */
+type CodeInstance = TickIntervalSchedule & {
+  instance: Record<string, unknown>;
+  className: string;
+  graphOverridden?: { codeClass: CodeClass; names: ReadonlySet<string> };
+};
 
 /** A new instance's state, its Tick Interval schedule not started. */
-function codeInstance(instance: Record<string, unknown>, className: string): CodeInstance {
-  return { instance, tickIntervalElapsed: 0, tickIntervalRemaining: 0, tickIntervalScheduled: 0, className };
+function codeInstance(instance: Record<string, unknown>, className: string, graphOverridden?: CodeInstance["graphOverridden"]): CodeInstance {
+  return { instance, tickIntervalElapsed: 0, tickIntervalRemaining: 0, tickIntervalScheduled: 0, className, ...(graphOverridden ? { graphOverridden } : {}) };
 }
 
 /** What the base constructor binds while the table makes an instance: its engine object, or none. */
@@ -118,6 +132,11 @@ type Constructing = { self: EngineObject | null; className: string };
 export class CodeClassTable {
   private entries = new Map<string, CodeEntry>();
   private classes = new Map<string, CodeClass>();
+  /**
+   * Per graph Class whose nearest Code class is not its own: that Code class extended with one method per method its
+   * graph Classes override, running the graph's override (`graphOverrides`), or null when they override none.
+   */
+  private graphChildClasses = new Map<string, { Class: CodeClass; codeClass: CodeClass; names: ReadonlySet<string> } | null>();
   private instances = new WeakMap<EngineObject, CodeInstance>();
   /**
    * Instances of a class for an object of another class (a Behaviour Tree node's, on the actor running its tree), and
@@ -220,6 +239,7 @@ export class CodeClassTable {
     this.dispatchers.clear();
     this.engineMemberNames = new Set(list.flatMap(({ script }) => script.code?.engineMembers ?? []));
     this.classes = new Map();
+    this.graphChildClasses = new Map();
     this.instances = new WeakMap();
     this.detached = new WeakMap();
     this.statics = new Map();
@@ -244,7 +264,9 @@ export class CodeClassTable {
   invoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, call: CodeCall): unknown {
     const state = this.instanceForCall(ctx.self, call.classId);
     if (!state) return missingCodeResult(call.result);
-    const fn = state.instance[method];
+    // An entry point runs the Code class's own method: a graph override that replaces it reaches it only through Call
+    // Parent, which must not run the override again.
+    const fn = state.graphOverridden?.names.has(method) ? state.graphOverridden.codeClass.prototype[method] : state.instance[method];
     if (typeof fn !== "function") return missingCodeResult(call.result);
     const self = ctx.self;
     const result = this.run(ctx, state.instance, () => (fn as (...values: unknown[]) => unknown).apply(state.instance, args ? [...args] : []));
@@ -508,7 +530,8 @@ export class CodeClassTable {
     if (existing) return existing;
     const classId = this.codeClassOf(self);
     if (!classId) return null;
-    const Class = this.build(classId, new Set());
+    const graphChild = self.classId !== classId && self.classId !== CODE_COMPONENT_CLASS_ID ? this.graphChildClass(self.classId, classId) : null;
+    const Class = graphChild?.Class ?? this.build(classId, new Set());
     const previous = this.constructing;
     this.constructing = { self, className: this.entries.get(classId)!.className };
     let instance: Record<string, unknown>;
@@ -519,7 +542,7 @@ export class CodeClassTable {
     }
     this.backFields(instance, self, classId);
     this.installDispatchers(instance, self, classId);
-    const state = codeInstance(instance, this.entries.get(classId)!.className);
+    const state = codeInstance(instance, this.entries.get(classId)!.className, graphChild ? { codeClass: graphChild.codeClass, names: graphChild.names } : undefined);
     this.instances.set(self, state);
     return state;
   }
@@ -570,6 +593,31 @@ export class CodeClassTable {
       }
       current = entry.parentClassId;
     }
+  }
+
+  /**
+   * The class an object of graph Class `classId` runs, whose nearest Code class is `codeClassId`: that Code class
+   * extended with each method its graph Classes override (`graphOverrides`), so the Code's own `this.<method>()` and
+   * other code's calls run the graph's override, as a JavaScript child's would; null when they override none.
+   */
+  private graphChildClass(classId: string, codeClassId: string): { Class: CodeClass; codeClass: CodeClass; names: ReadonlySet<string> } | null {
+    if (this.graphChildClasses.has(classId)) return this.graphChildClasses.get(classId)!;
+    const overrides = this.host.graphOverrides?.(classId, codeClassId);
+    let built: { Class: CodeClass; codeClass: CodeClass; names: ReadonlySet<string> } | null = null;
+    if (overrides && overrides.size > 0) {
+      const codeClass = this.build(codeClassId, new Set());
+      const Class = { [classId]: class extends codeClass {} }[classId] as unknown as CodeClass;
+      for (const [name, run] of overrides) {
+        const method = function (this: { self: EngineObject | null }, ...args: unknown[]): unknown {
+          return run(this.self!, args);
+        };
+        Object.defineProperty(method, "name", { value: name });
+        Object.defineProperty(Class.prototype, name, { value: method, writable: true, configurable: true });
+      }
+      built = { Class, codeClass, names: new Set(overrides.keys()) };
+    }
+    this.graphChildClasses.set(classId, built);
+    return built;
   }
 
   /** The class of `classId`, its Code parent built first; engine parents are the table's base classes. */

@@ -52,6 +52,10 @@ export interface CodeMethod {
   returnsValue: boolean;
   isAsync: boolean;
   isGenerator: boolean;
+  /** Its doc comment has the `@sealed` tag: no child class, graph or Code, may override it. */
+  sealed?: true;
+  /** Written with TypeScript's `private` (which the strip removes): callable as before, but no child may override it. */
+  declaredPrivate?: true;
   line: number;
   column: number;
 }
@@ -428,6 +432,20 @@ function importExpressions(program: Node): Node[] {
   return found;
 }
 
+/**
+ * Whether the doc comment of a member written at `memberStart` has TSDoc's `@sealed`, which seals a method (no child
+ * may override it): the last block comment opened with `/**` between the member before it (`gapStart`) and the
+ * member, as TypeScript attaches doc comments.
+ */
+function docCommentHasSealed(comments: ReadonlyArray<{ type: string; value: string; start: number; end: number }>, gapStart: number, memberStart: number): boolean {
+  let doc: string | null = null;
+  for (const comment of comments) {
+    if (comment.start < gapStart || comment.end > memberStart) continue;
+    if (comment.type === "Block" && comment.value.startsWith("*")) doc = comment.value;
+  }
+  return doc !== null && /(?:^|[\s*])@sealed(?![\w$-])/.test(doc);
+}
+
 function memberName(key: Node): { name: string; private: boolean } | null {
   if (key.type === "PrivateIdentifier") return { name: `#${String(key.name)}`, private: true };
   if (key.type === "Identifier") return { name: String(key.name), private: String(key.name).startsWith("_") };
@@ -447,8 +465,10 @@ export function analyzeCodeSource(
   if ("error" in strip) return emptyAnalysis("", [strip.error]);
   const stripped = strip.code;
   let program: Node;
+  // Block comments with their offsets, for the doc comment before each method (`@sealed`).
+  const comments: Array<{ type: string; value: string; start: number; end: number }> = [];
   try {
-    program = options.parse(stripped, { ecmaVersion: "latest", sourceType: "module", locations: true }) as Node;
+    program = options.parse(stripped, { ecmaVersion: "latest", sourceType: "module", locations: true, onComment: comments }) as Node;
   } catch (error) {
     const loc = (error as { loc?: { line: number; column: number } }).loc;
     const message = (error instanceof Error ? error.message : String(error)).replace(/ \(\d+:\d+\)$/, "");
@@ -528,7 +548,12 @@ export function analyzeCodeSource(
   const variables = new Map<string, string>();
   let debugCommand: CodeDebugCommand | null = null;
   const body = (declaration.body as Node).body as Node[];
+  /** The method each member index made, so its TypeScript modifiers reach it once they are read. */
+  const methodsByMember = new Map<number, CodeMethod>();
+  let previousEnd = (declaration.body as Node).start + 1;
   for (const member of body) {
+    const gapStart = previousEnd;
+    previousEnd = member.end;
     if (member.type !== "MethodDefinition" && member.type !== "PropertyDefinition") continue;
     if (member.computed) continue;
     const key = memberName(member.key as Node);
@@ -571,15 +596,18 @@ export function analyzeCodeSource(
           ...(fallback === NOT_LITERAL ? {} : { defaultValue: fallback }),
         };
       });
-      methods.push({
+      const method: CodeMethod = {
         name: key.name,
         params: strippedParams,
         returnAnnotation: signature.returnAnnotation,
         returnsValue: returnsValue(value.body as Node),
         isAsync: value.async === true,
         isGenerator: value.generator === true,
+        ...(docCommentHasSealed(comments, gapStart, member.start) ? { sealed: true as const } : {}),
         ...position,
-      });
+      };
+      methods.push(method);
+      methodsByMember.set(members.length - 1, method);
       continue;
     }
     if (member.static === true && key.name === CODE_DEBUG_COMMAND_STATIC) {
@@ -660,6 +688,8 @@ export function analyzeCodeSource(
     if (!found) return;
     const member = members[index]!;
     Object.assign(member, { override: found.modifiers.includes("override"), line: found.line, column: found.column });
+    const method = methodsByMember.get(index);
+    if (method && found.modifiers.includes("private")) method.declaredPrivate = true;
   });
   // `new EventDispatcher` anywhere but a field's value would make a placeholder no object owns.
   for (const made of newExpressionsOf(program, CODE_EVENT_DISPATCHER)) {

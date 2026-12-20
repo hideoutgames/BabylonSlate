@@ -345,6 +345,14 @@ const REGISTRY: Record<string, Entry> = {
       ]);
     },
   },
+  "scripting/code.md › Seal a method › 1": {
+    project: (text) => ({ code: [doc("Door", "Actor", text)] }),
+    // Graphs still call Open, but a child Class's Functions menu does not offer it, and an override of it is reported.
+    run: async (_compiled, project) => {
+      const { meta } = await codeHeaderForSave({ source: project.code[0]!.source }, "Actor", [], "Door");
+      expect(meta.functions.map((fn) => [fn.name, fn.overridable === true, fn.sealed === true])).toEqual([["Open", false, true]]);
+    },
+  },
   "scripting/code.md › Async methods › 1": {
     project: (text) => ({ code: [doc("Door", "Actor", inClass("Door", "Actor", text, ["openSpeed: number = 90;"]))] }),
     // A graph's Call waits for it, and its Return Value is a number.

@@ -79,6 +79,34 @@ export default class Door<T = number> extends Actor implements Options {
     ]);
   });
 
+  it("reads @sealed from a method's own doc comment and TypeScript's private keyword", async () => {
+    const tools = await loadCodeTools();
+    const analysis = tools.analyze(`export default class Door extends Actor {
+  /**
+   * Opens it.
+   * @sealed
+   */
+  override open(): void {}
+  /** @sealed */ protected async shut() {}
+  /* @sealed is only a doc tag in a doc comment */
+  lock() {}
+  /** @sealed */
+  // a line comment between does not detach it
+  bolt() {}
+  /** Mentions @sealedish and email@sealed.com only. */
+  knock() {}
+  private hide() {}
+  /** @sealed */
+  ring() {}
+  ping() {}
+}
+`, "Actor");
+    expect(analysis.methods.map((method) => [method.name, method.sealed === true, method.declaredPrivate === true])).toEqual([
+      ["open", true, false], ["shut", true, false], ["lock", false, false], ["bolt", true, false], ["knock", false, false],
+      ["hide", false, true], ["ring", true, false], ["ping", false, false],
+    ]);
+  });
+
   it("reads a static debugCommand as data, never as a field, and reports what is not a string literal", async () => {
     const tools = await loadCodeTools();
     const analysis = tools.analyze(`export default class Heal extends DebugCommand {

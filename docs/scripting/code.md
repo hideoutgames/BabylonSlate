@@ -49,6 +49,8 @@ export default class Door extends Actor {
 - A field named like a parent's member is an error, with or without `override`, such as **tick hides Actor's tick; a field cannot replace it, so rename it.** Only a method replaces a parent's member.
 - `override` on the constructor is an error.
 
+- A method a Code parent seals is an error to replace, with or without `override`, such as **open is sealed in Door (@sealed), so it cannot be overridden. Rename this method, or remove @sealed there.** See [Seal a method](#seal-a-method).
+
 Private members (`_name`, `#name`) are not checked. `override` belongs on the same line as the name, or before other modifiers on it: on a line of its own, TypeScript reads it as a field named `override`. In an external editor, the `tsconfig.json` Haptic writes turns on TypeScript's `noImplicitOverride`, so the editor reports the same two mistakes.
 
 ## Tick
@@ -704,7 +706,46 @@ export default class Caption extends Actor {
 
 ## Extend it with a graph Class
 
-A graph [Class](classes.md) can choose a Code asset as its **Parent Class**. It inherits the Code class's functions and variables, and its events' **Call Parent** runs the Code class's method for that event. It can [override](functions.md#override-a-parent-function) any of the Code class's public methods, and the override's [Call Parent Function](class/call-parent-function.md) runs the Code method, as `super.<method>(…)` does in a Code class that extends it. The other way round is not possible: a Code asset extends only engine bases and other Code assets.
+A graph [Class](classes.md) can choose a Code asset as its **Parent Class**. It inherits the Code class's functions and variables, and its events' **Call Parent** runs the Code class's method for that event. The other way round is not possible: a Code asset extends only engine bases and other Code assets.
+
+### Override a Code method in a graph
+
+Every public method of a Code class is overridable by default. In the child Class, tap **+** next to **Functions**: the menu lists the Code class's methods beside any other parent's overridable functions, marked with the parent's name. Pick one, and [override it](functions.md#override-a-parent-function) as you would a graph parent's function:
+
+- The override has the method's name in Title Case, an input per parameter and a **Return Value** when the method returns something, typed as a [Call](#types-of-variables-and-pins) of the method is (a type no pin has is a Wildcard pin), so every method's signature can be overridden.
+- It starts with [Call Parent Function](class/call-parent-function.md) wired in, which runs the Code method, as `super.<method>(…)` does in a Code class that extends it. A graph child of that Class can override the override again, and its **Call Parent** runs the one above, down to the Code method.
+- The override runs wherever the method is called on an object of the Class: a graph's **Call**, the Code class's own `this.<method>(…)` (also inside its other methods and events) and other Code calling it on the object.
+- An `async` method can be overridden by a function that waits, and Code that awaits the method waits for it. If the override of a method that is not `async` waits, Code calling it gets a `Promise`: make the method `async` and await it.
+- Renaming a method in the code, or changing its parameters or result, changes the override too, as it does the method's **Call** nodes. If the method is gone or made private, **Compiler Results** reports the override: make it a plain function or delete it.
+
+What cannot be overridden, and so is not in the menu:
+
+| Member | Why |
+| --- | --- |
+| `_name` and `#name` methods, and methods marked TypeScript `private` | They are private to the class. A `private` method's **Call** still works, as before. |
+| `static` methods, getters, setters and the constructor | They belong to the class or are no functions. |
+| Methods marked `@sealed` | The class keeps them as written ([Seal a method](#seal-a-method)). |
+| Engine events such as `beginPlay` and `tick` | A graph Class implements them with event nodes, whose **Call Parent** runs the Code method. |
+
+A `protected` method is public to its children, so it can be overridden.
+
+### Seal a method
+
+To keep a method as you wrote it, put `@sealed` in its doc comment, the `/** … */` comment right before it:
+
+```ts
+export default class Door extends Actor {
+  /**
+   * Always opens fully.
+   * @sealed
+   */
+  open(): void {
+    this.log("open");
+  }
+}
+```
+
+A sealed method is not in a child Class's **Functions** menu. A graph override of it is the error **Door's Open is sealed (@sealed in its code), so it cannot be overridden. Make Open a plain function or delete it, or remove @sealed from Open**, and a Code class that extends it cannot replace it either ([override](#override)). Children can still call it, and `super.open()` still runs it. `@sealed` only counts in a doc comment that starts with `/**`.
 
 A Code parent's [component event](#component-events) methods run for the graph Class too, as a parent graph Class's events on its components do. An event node the graph Class puts on one of its components replaces the parent's method for that component only; the method still runs for the others. As for a parent graph Class's events on components, **Call Parent** on such an event node does not run it.
 

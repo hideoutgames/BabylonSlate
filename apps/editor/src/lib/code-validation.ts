@@ -18,6 +18,8 @@
  *   it), as a graph Class's variable may not take a parent's member's name.
  * - `code.override_constructor` (error): `override` on the constructor, which never overrides.
  * - `code.dispatcher_override` (error, at the field): `override` on an Event Dispatcher field, which never overrides.
+ * - `code.override_sealed` (error, at the member): a method, getter or setter named like a Code ancestor's sealed
+ *   method (`@sealed` in its doc comment), which no child may replace.
  *
  * What a member overrides: the engine base's events and functions, its Code ancestors' public methods and the engine
  * members the base gives `this` (a method or field of that name replaces the engine's for this class's code).
@@ -37,6 +39,8 @@ export interface CodeMemberContext {
   parentName: string;
   /** Public methods of its Code ancestors. */
   ancestorMethods: readonly string[];
+  /** Its Code ancestors' sealed methods (`@sealed`), each with the class that seals it (the nearest). */
+  sealedAncestorMethods?: ReadonlyMap<string, string>;
   /**
    * The engine members its base gives `this` (`this.getActorLocation()`, `code-api-members.ts`). A method of that
    * name replaces the engine's for this class's code, so it is an override as TypeScript reads it, and
@@ -53,6 +57,7 @@ export const CODE_OVERRIDE_KEYWORD = "code.override_keyword";
 export const CODE_OVERRIDE_CONSTRUCTOR = "code.override_constructor";
 export const CODE_MEMBER_HIDDEN = "code.member_hidden";
 export const CODE_DISPATCHER_OVERRIDE = "code.dispatcher_override";
+export const CODE_OVERRIDE_SEALED = "code.override_sealed";
 
 /** The problems of `analysis`'s methods and `super` calls against the class's Parent. */
 export function codeMemberDiagnostics(
@@ -101,6 +106,16 @@ export function codeMemberDiagnostics(
     const at = { line: member.line, column: member.column, length: member.name.length };
     if (member.kind === "constructor") {
       if (member.override) diagnostics.push({ code: CODE_OVERRIDE_CONSTRUCTOR, message: "A constructor never overrides its parent's; remove override.", ...at });
+      continue;
+    }
+    // A method its Code ancestor seals (`@sealed`) is never replaced, with or without `override`.
+    const sealedIn = !member.static && member.kind !== "field" ? context.sealedAncestorMethods?.get(member.name) : undefined;
+    if (sealedIn !== undefined) {
+      diagnostics.push({
+        code: CODE_OVERRIDE_SEALED,
+        message: `${member.name} is sealed in ${sealedIn} (@sealed), so it cannot be overridden. Rename this method, or remove @sealed there.`,
+        ...at,
+      });
       continue;
     }
     // The one static a parent declares: a Debug Command's `debugCommand` (haptic.d.ts declares it on Debug Command).

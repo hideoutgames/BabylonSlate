@@ -45,7 +45,7 @@ export interface CodeCompileOptions extends CodeApiCompileOptions {
    * A Code class's public methods from its saved header (`CodeHeaderMeta.codeMethods`), for an ancestor that is not
    * among the compiled documents: a Code tab checks its `super` calls against them.
    */
-  headerMethods?: (classId: string) => readonly string[] | undefined;
+  headerMethods?: (classId: string) => ReadonlyArray<{ name: string; sealed?: boolean }> | undefined;
   /** A Code class's Event Dispatchers from its saved header (their names as graphs show them), as `headerMethods`. */
   headerDispatchers?: (classId: string) => readonly string[] | undefined;
   /**
@@ -210,6 +210,10 @@ export function compileCodeDocumentsWith(
     }
     const ancestors: CodeAncestor[] = [];
     const ancestorMethods: string[] = [];
+    const sealedAncestorMethods = new Map<string, string>();
+    const sealAll = (id: string, methods: ReadonlyArray<{ name: string; sealed?: boolean }>) => {
+      for (const method of methods) if (method.sealed && !sealedAncestorMethods.has(method.name)) sealedAncestorMethods.set(method.name, id);
+    };
     const ancestorDispatchers: string[] = [];
     const inheritedInterfaces: CodeInterfaceAsset[] = [];
     for (const id of walkAncestry(parentClassId, (ancestor) => options.parentOf(ancestor) ?? engineParentOf(ancestor) ?? null)) {
@@ -218,10 +222,13 @@ export function compileCodeDocumentsWith(
       if (analysis) {
         ancestors.push({ classId: id, analysis });
         ancestorMethods.push(...analysis.methods.map((method) => method.name));
+        sealAll(id, analysis.methods);
         ancestorDispatchers.push(...analysis.dispatchers.map((dispatcher) => dispatcher.dispatcherName));
         inheritedInterfaces.push(...declaredInterfaces(id));
       } else {
-        ancestorMethods.push(...options.headerMethods?.(id) ?? []);
+        const methods = options.headerMethods?.(id) ?? [];
+        ancestorMethods.push(...methods.map((method) => method.name));
+        sealAll(id, methods);
         ancestorDispatchers.push(...options.headerDispatchers?.(id) ?? []);
       }
     }
@@ -247,6 +254,7 @@ export function compileCodeDocumentsWith(
       isActor: ancestry.includes("Actor"),
       ancestors,
       ancestorMethods,
+      sealedAncestorMethods,
       inheritedMembers: new Set(codeApiMembersOf(codeEngineBaseOf(parentClassId, options.parentOf)).map((member) => member.name)),
       graphId: codeGraphId(doc.path),
       interfaces: interfaces.interfaces,

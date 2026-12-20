@@ -1428,6 +1428,14 @@ function validateInterfaceAndOverrides(
     const overrides = member.overrides;
     if (!overrides || !parents) continue;
     const parent = parents.find((entry) => entry.id === overrides.memberId);
+    if (parent?.sealed === true) {
+      out.push(diagnostic({
+        code: "member.override_sealed",
+        message: `${label(parent.classId)}'s ${parent.name} is sealed (@sealed in its code), so it cannot be overridden. Make ${member.name} a plain function or delete it, or remove @sealed from ${parent.name}`,
+        ...at(member),
+      }));
+      continue;
+    }
     if (!parent || parent.overridable === false) {
       out.push(diagnostic({
         code: "member.override_missing",

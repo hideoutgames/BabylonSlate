@@ -83,7 +83,7 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
       parentOf: classParentLookup(assets),
       codeClassIds: new Set(codeAssets.keys()),
       // Code ancestors are not compiled with the tab; their saved headers list their methods.
-      headerMethods: (classId) => headerCodeMethods(codeAssets.get(classId)).map((method) => method.name),
+      headerMethods: (classId) => headerCodeMethods(codeAssets.get(classId)),
       headerDispatchers: (classId) => headerDispatcherNames(codeAssets.get(classId)),
       parentCatalog: codeParentCatalog(assets),
     });
