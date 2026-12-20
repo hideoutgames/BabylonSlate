@@ -3,7 +3,7 @@ import {
   type ProjectDocument,
 } from "@haptic/core";
 import { AssetLoadError, sceneLayerPostProcessAssetGuids, type AssetRegistry } from "@haptic/assets";
-import { diagnostic, type Diagnostic } from "@haptic/scripting";
+import { diagnostic, isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { componentTypeLabel } from "../panels/add-component-catalog";
 
 /** A required asset Play cannot find. */
@@ -373,7 +373,8 @@ export function playBlockedWording(diagnostics: readonly Diagnostic[], contentDi
   title: string; description: string; simulationDescription: string; simulationLog: string;
 } {
   const content = new Set(contentDiagnostics);
-  const errors = diagnostics.filter((entry) => entry.severity === "error");
+  // Only the errors that stop Play, as the dialog lists them (`isBlockingError`).
+  const errors = diagnostics.filter(isBlockingError);
   const contentCount = errors.filter((entry) => content.has(entry)).length;
   const kind = contentCount === 0 ? "compile" : contentCount === errors.length ? "content" : "both";
   return {

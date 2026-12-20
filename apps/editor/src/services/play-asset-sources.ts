@@ -20,7 +20,7 @@ import { editorBuildPlatform } from "@haptic/vfs";
 import { measureText2DLayoutFonts, type SceneSourceAssets } from "@haptic/render";
 import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import type { ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
-import type { Diagnostic } from "@haptic/scripting";
+import { isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { assetHeaderDependencyMetadata, classIdFromClassAsset } from "../lib/content-browser-helpers";
 import { registryClassParentLookup } from "../lib/class-asset-lookup";
 import { instanceTemplatesForDocuments, syncSceneActorsFromPrefabs } from "../lib/prefab-instance-sync";
@@ -973,8 +973,8 @@ async function acquirePlayAssetSourcesAttempt(
     const diagnostics = [...compiled.diagnostics, ...contentDiagnostics];
     if (!options.allowCompileErrors) {
       // Compile errors and content errors stop an acquisition alike, each worded as what it is.
-      const errors = compiled.diagnostics.filter((entry) => entry.severity === "error");
-      const contentErrors = contentDiagnostics.filter((entry) => entry.severity === "error");
+      const errors = compiled.diagnostics.filter(isBlockingError);
+      const contentErrors = contentDiagnostics.filter(isBlockingError);
       if (errors.length) throw new PlayScriptCompileError(host.registry, errors, contentErrors);
       if (contentErrors.length) throw new PlayContentError(host.registry, contentErrors);
     }

@@ -1,6 +1,6 @@
 # Diagnostics
 
-**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph, a Behaviour Tree or an extension's graph such as a Dialogue. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**; a warning never does. **Play** and **Export** also check every Scene, Scene Layer, Timeline Clip and stored value the game includes, with the same codes the open document shows; an error there stops Play (the dialog is titled **Content Errors**, or **Compile and Content Errors** when scripts fail to compile too) and fails Export, and a warning is listed with Play's results and the export's warnings. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
+**Compiler Results** lists what Haptic found wrong in a graph, a Code asset, a Material, a Particle Graph, an Animation Graph, a Behaviour Tree or an extension's graph such as a Dialogue. Each row shows its message first, then its code and where it is: the asset and the node, such as **Hero › Set Actor Location**, and the pin when one is involved, such as **Hero › Branch › Condition**. **Copy Details** copies the same. Choose a row to go there. An error stops **Play** until you fix it or choose **Play Anyway**, except `ref.missing_pin`, which stays an error here but lets Play start; a warning never does. **Play** and **Export** also check every Scene, Scene Layer, Timeline Clip and stored value the game includes, with the same codes the open document shows; an error there stops Play (the dialog is titled **Content Errors**, or **Compile and Content Errors** when scripts fail to compile too) and fails Export, and a warning is listed with Play's results and the export's warnings. This page lists every code with what it means and what to do. The message itself names the node, pin, asset or type involved.
 
 ## Wires and pins
 
@@ -19,7 +19,7 @@
 | `exec.cycle` | Execution wires form a loop that may never end. Add a Branch that leaves the loop, or a Delay inside it. |
 | `pure.cycle` | Data wires form a loop, so a value depends on itself. Remove a wire to break the loop. |
 | `ref.missing_node` | A wire leads to a node that no longer exists. Delete the wire. |
-| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Reconnect the wire to an existing pin, or delete it. |
+| `ref.missing_pin` | A wire names a pin its node no longer has, so it carries nothing. It is an error for an execution wire, since the node after it never runs from there, and for a wire into a required input; otherwise a warning, and the input reads its default. Neither stops Play or Simulation: the graph runs without the wire, and the **Compile Errors** dialog does not list it. Reconnect the wire to an existing pin, or delete it. |
 
 ## Nodes
 

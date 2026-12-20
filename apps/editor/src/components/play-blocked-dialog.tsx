@@ -9,7 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
-import type { Diagnostic } from "@haptic/scripting";
+import { isBlockingError, type Diagnostic } from "@haptic/scripting";
 import { recordErrorScreen } from "../lib/page-error-trail";
 import {
   EMPTY_SESSION_REPORT_LABELS,
@@ -48,7 +48,8 @@ export function PlayBlockedDialog({
   onPlayAnyway,
   locationSources,
 }: PlayBlockedDialogProps) {
-  const errors = useMemo(() => diagnostics.filter((d) => d.severity === "error"), [diagnostics]);
+  // The errors that stop Play; one that does not (`ref.missing_pin`) stays in Compiler Results only.
+  const errors = useMemo(() => diagnostics.filter(isBlockingError), [diagnostics]);
   const [labels, setLabels] = useState<SessionReportLabels>(EMPTY_SESSION_REPORT_LABELS);
   useEffect(() => {
     if (!open || !locationSources) return;
