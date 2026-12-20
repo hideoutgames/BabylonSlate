@@ -578,6 +578,8 @@ export interface CreateEngineOptions {
       | "reverbDampingScale"
     >
   >;
+  /** An asset's name by guid, so audio and particle messages name the asset rather than leave it unnamed. */
+  assetName?: (guid: string) => string | undefined;
   onAudioDiagnostic?: (diagnostic: {
     code: string;
     message: string;

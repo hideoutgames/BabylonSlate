@@ -31,6 +31,7 @@ import {
 import type { CommandMessage } from "@haptic/bridge";
 import type { AudioDebugVoiceSnapshot } from "./audio-debug";
 import { AudioBufferCache } from "./audio-buffer-cache";
+import { assetMessageLabel, reasonSuffix } from "./asset-message-label";
 import type { NativePreparationPriority, NativePreparationScheduler } from "./native-preparation";
 import { attachAudioLifecycle } from "./audio-lifecycle";
 import type {
@@ -292,6 +293,7 @@ export class AudioService {
   private readonly evictListener = (guid: string): void => this.releaseEvictedClip(guid);
   private readonly ownedCache: boolean;
   private readonly onDiagnostic?: (diagnostic: AudioDiagnostic) => void;
+  private readonly assetName?: (guid: string) => string | undefined;
   private readonly onVoiceEnded?: (voiceId: string, dropped?: boolean) => void;
   private readonly onAssetReady?: (guid: string) => void;
   private readonly loadSourceBytes?: AudioSourceBytesLoader;
@@ -368,6 +370,8 @@ export class AudioService {
     backend: AudioPlaybackBackend;
     cache?: AudioBufferCache;
     onDiagnostic?: (diagnostic: AudioDiagnostic) => void;
+    /** An asset's name by guid, for messages that name it. */
+    assetName?: (guid: string) => string | undefined;
     /** A voice played to its end, or (`dropped`) never started, or was stolen at the voice cap. */
     onVoiceEnded?: (voiceId: string, dropped?: boolean) => void;
     onAssetReady?: (guid: string) => void;
@@ -386,6 +390,7 @@ export class AudioService {
     this.maxVoices = Math.max(1, options.maxVoices ?? AUDIO_MAX_CONCURRENT_VOICES);
     this.cache.addEvictListener(this.evictListener);
     this.onDiagnostic = options.onDiagnostic;
+    this.assetName = options.assetName;
     this.onVoiceEnded = options.onVoiceEnded;
     this.onAssetReady = options.onAssetReady;
     this.loadSourceBytes = options.loadSourceBytes;
@@ -421,6 +426,7 @@ export class AudioService {
       audio: library.audio,
       channels: library.channels,
       attenuations: library.attenuations,
+      nameOf: this.assetName,
     });
     for (const diagnostic of sanitized.diagnostics) {
       this.onDiagnostic?.({
@@ -901,6 +907,11 @@ export class AudioService {
     this.publishStats();
   }
 
+  /** An asset as a message names it (`assetMessageLabel`). */
+  private label(kind: string, guid: string | null | undefined, fallback: string): string {
+    return assetMessageLabel(kind, guid, this.assetName, fallback);
+  }
+
   private isCurrent(generation: number): boolean {
     return !this.disposed && generation === this.generation;
   }
@@ -912,7 +923,7 @@ export class AudioService {
       if (!mixer) {
         this.onDiagnostic?.({
           code: "audio.no_mixer",
-          message: "Set Channel Volume has no selected mixer.",
+          message: "Set Channel Volume did nothing: no Audio Mixer is chosen. Choose one in Project Settings > Audio.",
         });
         return;
       }
@@ -922,7 +933,7 @@ export class AudioService {
       if (!known) {
         this.onDiagnostic?.({
           code: "audio.unknown_channel",
-          message: "Set Channel Volume skipped an unknown channel.",
+          message: `Set Channel Volume did nothing: ${this.label("Audio Channel", command.channelGuid, "the Audio Channel")} is not on the chosen Audio Mixer. Add it to the Audio Mixer, or set another channel.`,
           assetGuid: command.channelGuid,
         });
         return;
@@ -938,7 +949,7 @@ export class AudioService {
       if (!this.activeMixer()) {
         this.onDiagnostic?.({
           code: "audio.no_mixer",
-          message: "Set Global Volume has no selected mixer.",
+          message: "Set Global Volume did nothing: no Audio Mixer is chosen. Choose one in Project Settings > Audio.",
         });
         return;
       }
@@ -1054,7 +1065,7 @@ export class AudioService {
     } catch (error) {
       if (!controller.signal.aborted && this.isCurrent(generation)) this.onDiagnostic?.({
         code: "audio.load_failed", assetGuid: command.assetGuid,
-        message: `Audio ${command.assetGuid}: ${error instanceof Error ? error.message : String(error)}`,
+        message: `${this.label("Audio", command.assetGuid, "An Audio asset")} could not load${reasonSuffix(error)}. Reimport it.`,
       });
     } finally {
       controller.signal.removeEventListener("abort", abort);
@@ -1116,7 +1127,7 @@ export class AudioService {
           if (!source || source.byteLength === 0) {
             this.onDiagnostic?.({
               code: "audio.missing_source",
-              message: "Audio source bytes are missing; playback skipped.",
+              message: `${this.label("Audio", assetGuid, "An Audio asset")} has no sound data, so it did not play. Reimport it.`,
               assetGuid,
             });
             return;
@@ -1135,7 +1146,7 @@ export class AudioService {
       if (!source || source.byteLength === 0) {
         this.onDiagnostic?.({
           code: "audio.missing_source",
-          message: "Audio source bytes are missing; playback skipped.",
+          message: `${this.label("Audio", assetGuid, "An Audio asset")} has no sound data, so it did not play. Reimport it.`,
           assetGuid,
         });
         return;
@@ -1152,7 +1163,8 @@ export class AudioService {
           if (!this.isCurrent(generation)) return;
           this.onDiagnostic?.({
             code: /budget/i.test(String(error)) ? "audio.budget_exceeded" : "audio.decode_failed",
-            message: `Audio ${assetGuid} failed to prepare: ${error instanceof Error ? error.message : String(error)}`,
+            message: `${this.label("Audio", assetGuid, "An Audio asset")} could not be prepared${reasonSuffix(error)}. ${
+              /budget/i.test(String(error)) ? "Play fewer sounds at once, or set long sounds to Streamed." : "Reimport it."}`,
             assetGuid,
           });
           return;
@@ -1175,7 +1187,7 @@ export class AudioService {
       spatial = null;
       this.onDiagnostic?.({
         code: "audio.missing_emitter",
-        message: "Spatial Audio has no Actor emitter; playing non-spatial.",
+        message: `${this.label("Audio", assetGuid, "An Audio asset")} has a Sound Attenuation but no actor or location to play from, so it plays at full volume everywhere. Play it with Play Sound At Location, or from an actor.`,
         assetGuid,
       });
     }
@@ -1247,7 +1259,7 @@ export class AudioService {
       await this.backend.play(request);
     } catch {
       if (!this.isCurrent(generation)) return;
-      this.failVoice(voice, "Audio playback failed; game continues.");
+      this.failVoice(voice, `${this.label("Audio", voice.assetGuid, "An Audio asset")} could not play; the game continues without it. Reimport it if it fails again.`);
       return;
     }
     this.voiceStarted(voice, request, generation);
@@ -1266,7 +1278,7 @@ export class AudioService {
       settle,
       timer: setTimeout(() => {
         if (this.endPendingStart(voice)) {
-          this.failVoice(voice, `Audio did not start within ${AUDIO_VOICE_START_TIMEOUT_MS / 1000} s; game continues.`);
+          this.failVoice(voice, `${this.label("Audio", voice.assetGuid, "An Audio asset")} did not start within ${AUDIO_VOICE_START_TIMEOUT_MS / 1000} s, so it was dropped; the game continues. Set long sounds to Streamed, or play fewer sounds at once.`);
         }
       }, AUDIO_VOICE_START_TIMEOUT_MS),
     };
@@ -1274,7 +1286,7 @@ export class AudioService {
     this.publishStats();
     this.backend.play(request).then(
       () => { if (this.endPendingStart(voice)) this.voiceStarted(voice, request, generation); },
-      () => { if (this.endPendingStart(voice) && this.isCurrent(generation)) this.failVoice(voice, "Audio playback failed; game continues."); },
+      () => { if (this.endPendingStart(voice) && this.isCurrent(generation)) this.failVoice(voice, `${this.label("Audio", voice.assetGuid, "An Audio asset")} could not play; the game continues without it. Reimport it if it fails again.`); },
     );
     return { settled };
   }
@@ -1337,11 +1349,11 @@ export class AudioService {
         this.blockedVoices.delete(voiceId);
         // Still starting: its play's settle reports it.
         if (this.endPendingStart(voice)) {
-          this.failVoice(voice, "Audio was not allowed to start; game continues.");
+          this.failVoice(voice, `${this.label("Audio", voice.assetGuid, "An Audio asset")} was not allowed to start: sound waits for the player's first tap, click or key press. Play it after the player's first input.`);
           return;
         }
         if (this.voices.get(voiceId) !== voice) return;
-        this.failVoice(voice, "Audio was not allowed to start; game continues.");
+        this.failVoice(voice, `${this.label("Audio", voice.assetGuid, "An Audio asset")} was not allowed to start: sound waits for the player's first tap, click or key press. Play it after the player's first input.`);
         this.onVoiceEnded?.(voiceId, true);
       }, AUDIO_VOICE_START_TIMEOUT_MS),
     });

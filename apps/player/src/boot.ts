@@ -335,6 +335,7 @@ function initializePlayer(
       });
       options.onDiagnostic?.(diagnostics);
     },
+    assetName: (guid) => manifest.assets.find((entry) => entry.guid === guid)?.name,
     onAudioDiagnostic: (diagnostic) => {
       options.onConsoleEvent?.({
         type: "log",

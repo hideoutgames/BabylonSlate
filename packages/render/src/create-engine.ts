@@ -993,6 +993,7 @@ function initializeEngine(
     ? new AudioService({
         backend: createPlayAudioBackend(options.audioBackend),
         onDiagnostic: options.onAudioDiagnostic,
+        assetName: options.assetName,
         onVoiceEnded: options.onAudioVoiceEnded,
         onAssetReady: options.onAudioAssetReady,
         loadSourceBytes: options.loadAudioSourceBytes,
@@ -1291,6 +1292,7 @@ function initializeEngine(
             .then(([buffer]) => cookComplexCollisionMesh(new Uint8Array(buffer), binding.modelPayloads?.get(guid))) : null;
         },
         onDiagnostic: options.onParticleDiagnostic,
+        assetName: options.assetName,
         onPlaybackEnded: options.onParticlePlaybackEnded,
         sortingLayers: () => binding.sortingLayers,
         globalParameters,

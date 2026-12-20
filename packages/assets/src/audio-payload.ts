@@ -575,9 +575,16 @@ export function resolveSoundAttenuationCurve(
   return { curve: BUILT_IN_FALLOFF_CURVES[DEFAULT_SOUND_ATTENUATION_FALLOFF], missing: true };
 }
 
+/** An audio asset as a message names it: `Kind "Name"` when its name is known, else `fallback` (never its guid). */
+function audioAssetLabel(kind: string, name: string | undefined, fallback: string): string {
+  return name?.trim() ? `${kind} "${name.trim()}"` : fallback;
+}
+
+/** `name` is the Audio asset's name, for the messages; without it they say "An Audio asset". */
 export function resolveAudioReferences(
   payload: AudioPayload | unknown,
   knownGuids: ReadonlySet<string>,
+  name?: string,
 ): { payload: AudioPayload; diagnostics: AudioDiagnostic[] } {
   const audio = normalizeAudioPayload(payload);
   const diagnostics: AudioDiagnostic[] = [];
@@ -586,7 +593,7 @@ export function resolveAudioReferences(
   if (audioChannelGuid && !knownGuids.has(audioChannelGuid)) {
     diagnostics.push({
       code: "audio.missing_channel",
-      message: "Audio Channel is missing; routing falls back to none.",
+      message: `${audioAssetLabel("Audio", name, "An Audio asset")} plays through an Audio Channel that is no longer in this project, so it plays through none. Choose another Audio Channel on it.`,
       guid: audioChannelGuid,
     });
     audioChannelGuid = null;
@@ -594,7 +601,7 @@ export function resolveAudioReferences(
   if (soundAttenuationGuid && !knownGuids.has(soundAttenuationGuid)) {
     diagnostics.push({
       code: "audio.missing_attenuation",
-      message: "Sound Attenuation is missing; playback is non-spatial.",
+      message: `${audioAssetLabel("Audio", name, "An Audio asset")} uses a Sound Attenuation that is no longer in this project, so it plays at full volume everywhere. Choose another Sound Attenuation on it.`,
       guid: soundAttenuationGuid,
     });
     soundAttenuationGuid = null;
@@ -614,7 +621,7 @@ export function validateAudioMixer(
     if (seen.has(entry.channelGuid)) {
       diagnostics.push({
         code: "audio.mixer.duplicate_channel",
-        message: "Audio Mixer lists the same Audio Channel more than once.",
+        message: "The Audio Mixer lists the same Audio Channel more than once. Remove the extra one.",
         guid: entry.channelGuid,
       });
     }
@@ -642,8 +649,10 @@ export function audioChannelHasParentCycle(
   return false;
 }
 
+/** `nameOf` names the channels in the messages. */
 export function validateAudioChannelGraph(
   channels: Record<string, Pick<AudioChannelPayload, "parentChannelGuid">>,
+  nameOf?: (guid: string) => string | undefined,
 ): AudioValidationResult & { resolvedParents: Record<string, string | null> } {
   const parents = new Map<string, string | null>();
   for (const [guid, channel] of Object.entries(channels)) {
@@ -657,7 +666,7 @@ export function validateAudioChannelGraph(
     if (parent && !parents.has(parent)) {
       diagnostics.push({
         code: "audio.channel.missing_parent",
-        message: "Audio Channel parent is missing; routing falls back to master.",
+        message: `${audioAssetLabel("Audio Channel", nameOf?.(guid), "An Audio Channel")} sits under a Parent Channel that is no longer in this project, so it sits under none. Choose another Parent Channel on it.`,
         guid: parent,
       });
       resolvedParents[guid] = null;
@@ -671,7 +680,7 @@ export function validateAudioChannelGraph(
   if (cyclic) {
     diagnostics.push({
       code: "audio.channel.parent_cycle",
-      message: "Audio Channel parent chain contains a cycle.",
+      message: "Audio Channels form a loop through their Parent Channels, so the channels in it sit under none. Choose another Parent Channel on one of them.",
     });
   }
   return { ok: !cyclic, diagnostics, resolvedParents };
@@ -681,6 +690,8 @@ export function sanitizeAudioLibrary(input: {
   audio: ReadonlyMap<string, AudioPayload | unknown>;
   channels: ReadonlyMap<string, AudioChannelPayload>;
   attenuations: ReadonlyMap<string, SoundAttenuationLibraryEntry>;
+  /** An asset's name by guid, for the messages. */
+  nameOf?: (guid: string) => string | undefined;
 }): {
   audio: Map<string, AudioPayload>;
   channels: Map<string, AudioChannelPayload>;
@@ -694,7 +705,7 @@ export function sanitizeAudioLibrary(input: {
   ]);
   const audio = new Map<string, AudioPayload>();
   for (const [guid, payload] of input.audio) {
-    const resolved = resolveAudioReferences(payload, known);
+    const resolved = resolveAudioReferences(payload, known, input.nameOf?.(guid));
     diagnostics.push(...resolved.diagnostics);
     audio.set(guid, resolved.payload);
   }
@@ -705,6 +716,7 @@ export function sanitizeAudioLibrary(input: {
         { parentChannelGuid: channel.parentChannelGuid },
       ]),
     ),
+    input.nameOf,
   );
   diagnostics.push(...graph.diagnostics);
   const channels = new Map<string, AudioChannelPayload>();
@@ -720,7 +732,7 @@ export function sanitizeAudioLibrary(input: {
     if (resolved.missing) {
       diagnostics.push({
         code: "audio.missing_falloff_curve",
-        message: `Sound Attenuation's Falloff Curve is missing; it falls off as ${SOUND_ATTENUATION_FALLOFF_LABELS[DEFAULT_SOUND_ATTENUATION_FALLOFF]}.`,
+        message: `${audioAssetLabel("Sound Attenuation", input.nameOf?.(guid), "A Sound Attenuation")} has a Custom Falloff with no Falloff Curve it can use, so it falls off as ${SOUND_ATTENUATION_FALLOFF_LABELS[DEFAULT_SOUND_ATTENUATION_FALLOFF]}. Choose a Falloff Curve, or another Falloff.`,
         guid,
       });
     }
