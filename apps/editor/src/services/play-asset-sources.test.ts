@@ -260,6 +260,40 @@ describe("Play source ownership", () => {
     loading.dispose();
   });
 
+  it("plays a Scene whose file holds no reverb with the reverb the editor baked in memory for its geometry, and a stored one over it", async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.pickProjectFolder();
+    await storage.mkdir("assets");
+    const writeScene = (chunks: Parameters<typeof encodeHasset>[0]["chunks"]) => encodeHasset({
+      header: {
+        guid: "scene", name: "Scene", type: "Scene", version: SCENE_SCHEMA_VERSION, engineVersion: "0.0.0", mode: "thin",
+        payload: { name: "Scene", actors: [] }, dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1,
+      }, chunks,
+    }).then((bytes) => storage.writeBinary("assets/scene.hasset", bytes));
+    await writeScene([]);
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const loading = createRegistryAssetLoadingService(registry, { projectId: "staged-reverb" });
+    const staged: Array<[string, unknown]> = [];
+    const host: PlayAssetSourceHost = {
+      registry, project: createEmptyProject("Staged Reverb"), createScope: (owner) => loading.createScope(owner),
+      compile: async () => ({ bundles: [], diagnostics: [] }),
+      stagedSceneReverb: (guid, payload) => { staged.push([guid, payload.name]); return new Uint8Array([7]); },
+    };
+    const options = { consumer: "Play Scene", signal: new AbortController().signal };
+    const unbaked = await acquirePlayAssetSources(host, ["scene"], options);
+    expect(unbaked.game.audioReverbBytes.get("scene")).toEqual(new Uint8Array([7]));
+    // Asked with the Scene's stored payload, whose geometry the in-memory bake is keyed on.
+    expect(staged).toEqual([["scene", "Scene"]]);
+    unbaked.release();
+    await writeScene([{ id: "audioReverb", kind: "audio-reverb", mime: "application/octet-stream", data: new Uint8Array([3]) }]);
+    await registry.reindexPath("assets/scene.hasset");
+    const saved = await acquirePlayAssetSources(host, ["scene"], options);
+    expect(saved.game.audioReverbBytes.get("scene")).toEqual(new Uint8Array([3]));
+    saved.release();
+    loading.dispose();
+  });
+
   it("retries a scene snapshot when a background reverb save completes during compilation", async () => {
     const fixture = await sceneSaveDuringCompilationFixture();
     fixture.host.compile.mockImplementationOnce(async () => {

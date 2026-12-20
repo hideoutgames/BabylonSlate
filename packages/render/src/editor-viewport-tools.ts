@@ -9,8 +9,10 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
 import type {
+  SerializedActor,
   ViewportMode,
 } from "@haptic/core";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   createEditorCamera,
   type EditorCameraController,
@@ -66,7 +68,9 @@ import { waterKindForClass, DEFORMER_COMPONENT_CLASS_ID, deformerTargetMesh, par
 import {
   isEditorModelPlaceholder,
 } from "./glb-anim";
-import { actorFramingRadius, actorFramingTarget } from "./actor-framing";
+import { actorFramingRadius, actorFramingTarget, authoredActorFramingBounds, type FramingBounds } from "./actor-framing";
+import { navMeshDebugSurfaceBounds } from "./nav-debug-overlay";
+import { visualHierarchyBoundingVectors } from "./visual-meshes";
 import {
   isSkyboxMesh,
 } from "./skybox";
@@ -737,11 +741,17 @@ export function createEditorViewportTools({
     frameActor: (actorId: string) => {
       const mesh = editorSync.meshForActor(actorId);
       if (!mesh || isSkyboxMesh(mesh)) return;
-      const center = actorFramingTarget(mesh);
+      // An actor whose volume draws no mesh (a NavMesh) frames the volume it covers, not its icon.
+      const sceneData = editorSync.serializedScene();
+      const bounds = authoredActorFramingBounds(sceneData?.actors.find((actor) => actor.id === actorId), {
+        bakedSurface: () => navMeshDebugSurfaceBounds(scene),
+        navigationGeometry: () => staticGeometryBounds(sceneData?.actors ?? []),
+      });
+      const center = actorFramingTarget(mesh, bounds);
       if (cameraController.mode === "3d") {
         cameraController.frame(
           center,
-          actorFramingRadius(mesh, { minZ: cameraController.camera.minZ }),
+          actorFramingRadius(mesh, { minZ: cameraController.camera.minZ, bounds }),
         );
       } else {
         cameraController.frame(center);
@@ -836,6 +846,21 @@ export function createEditorViewportTools({
         : [];
     },
   };
+  /** The drawn bounds of the static geometry a NavMesh bakes from by default: Mesh actors without a moving Rigid Body. */
+  const staticGeometryBounds = (actors: readonly SerializedActor[]): FramingBounds | null => {
+    let bounds: FramingBounds | null = null;
+    for (const actor of actors) {
+      if (!actor.components.some((component) => component.classId === "MeshComponent")) continue;
+      const moving = actor.components.some((component) => component.classId === "RigidBodyComponent" && component.properties?.motionType !== "static");
+      const mesh = moving ? null : editorSync.meshForActor(actor.id);
+      if (!mesh) continue;
+      const { min, max } = visualHierarchyBoundingVectors(mesh);
+      if (!bounds) bounds = { min: min.clone(), max: max.clone() };
+      else { Vector3.CheckExtends(min, bounds.min, bounds.max); Vector3.CheckExtends(max, bounds.min, bounds.max); }
+    }
+    return bounds;
+  };
+
   return {
     editor,
     debugOverlay: debugOverlayInstance,

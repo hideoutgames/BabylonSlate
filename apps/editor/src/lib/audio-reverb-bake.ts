@@ -359,7 +359,42 @@ export function createAudioReverbBakeController(options: {
   };
 }
 
-let saveFlush: ((scenes?: readonly AudioReverbBakeSceneEntry[], writer?: ProjectSceneWriter) => Promise<AudioReverbUnsavedResults>) | null = null;
+/**
+ * Background bakes for the open Scenes, which never write an unedited Scene's file: a Scene seen for the first time
+ * (opened) is baked in memory only (`opened`, for Play), and only a later edit of its static audio geometry bakes for
+ * its file (`edited`). Showing it again as it was opened bakes nothing more. Save and export flush every Scene. A
+ * Scene that closes is forgotten, so reopening it is a fresh open.
+ */
+export function createOpenSceneBakeScheduler(bakes: {
+  opened: AudioReverbBakeController["schedule"];
+  edited: AudioReverbBakeController["schedule"];
+}): {
+  update(scenes: Iterable<{ path: string; scene: AudioReverbBakeScene; fingerprint: string }>): void;
+} {
+  /** Each open Scene's fingerprint as opened, and its last one. */
+  const seen = new Map<string, { opened: string; last: string }>();
+  return {
+    update(scenes) {
+      const open = new Set<string>();
+      for (const { path, scene, fingerprint } of scenes) {
+        open.add(path);
+        const entry = seen.get(path);
+        if (!entry) {
+          seen.set(path, { opened: fingerprint, last: fingerprint });
+          bakes.opened(path, scene);
+          continue;
+        }
+        if (entry.last === fingerprint) continue;
+        entry.last = fingerprint;
+        // Undone back to the geometry it opened with: the file already holds what it had.
+        if (fingerprint !== entry.opened) bakes.edited(path, scene);
+      }
+      for (const path of [...seen.keys()]) if (!open.has(path)) seen.delete(path);
+    },
+  };
+}
+
+let saveFlush: ((scenes?:readonly AudioReverbBakeSceneEntry[], writer?: ProjectSceneWriter) => Promise<AudioReverbUnsavedResults>) | null = null;
 
 export function registerAudioReverbSaveFlush(
   flush: typeof saveFlush,

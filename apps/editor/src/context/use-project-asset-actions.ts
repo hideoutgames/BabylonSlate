@@ -261,6 +261,15 @@ export function useProjectAssetActions({
     [projectService, sourceControlRef],
   );
 
+  const stageSceneAudioReverb = useCallback(
+    (path: string, bytes: Uint8Array, payload: Record<string, unknown>) => projectService.stageSceneAudioReverb(path, bytes, payload),
+    [projectService],
+  );
+  const stagedSceneAudioReverb = useCallback(
+    (guid: string, payload: Record<string, unknown>) => projectService.stagedSceneAudioReverb(guid, payload),
+    [projectService],
+  );
+
   const writeAudioClipChunk = useCallback(
     async (
       path: string,
@@ -352,6 +361,8 @@ export function useProjectAssetActions({
       | "removeAudioClipChunk"
       | "writeSceneNavmeshChunk"
       | "writeSceneAudioReverbChunk"
+      | "stageSceneAudioReverb"
+      | "stagedSceneAudioReverb"
       | "loadAssetDocument"
       | "loadGraphDocument"
     > => ({
@@ -381,6 +392,8 @@ export function useProjectAssetActions({
       removeAudioClipChunk,
       writeSceneNavmeshChunk,
       writeSceneAudioReverbChunk,
+      stageSceneAudioReverb,
+      stagedSceneAudioReverb,
       loadAssetDocument,
       loadGraphDocument,
     }),
@@ -411,6 +424,8 @@ export function useProjectAssetActions({
       removeAudioClipChunk,
       writeSceneNavmeshChunk,
       writeSceneAudioReverbChunk,
+      stageSceneAudioReverb,
+      stagedSceneAudioReverb,
       loadAssetDocument,
       loadGraphDocument,
     ],

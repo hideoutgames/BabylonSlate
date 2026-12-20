@@ -3,10 +3,12 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { createTestEngine } from "./test-support/test-engine";
 import { DEFAULT_CAMERA_RADIUS } from "./editor-camera";
 import { MAX_CAMERA_RADIUS, MIN_CAMERA_RADIUS } from "./editor-camera-state";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
   ACTOR_FRAMING_RADIUS_PADDING,
   actorFramingRadius,
   actorFramingTarget,
+  authoredActorFramingBounds,
 } from "./actor-framing";
 
 const handles: Array<{ engine: { dispose: () => void }; scene: { dispose: () => void } }> =
@@ -71,5 +73,45 @@ describe("actorFramingRadius", () => {
     const { scene } = createHandle();
     const helper = MeshBuilder.CreatePlane("icon", { size: 50 }, scene);
     expect(actorFramingRadius(helper, { minZ: 800, defaultRadius: 50 })).toBe(1600);
+  });
+});
+
+describe("authoredActorFramingBounds", () => {
+  const navMesh = (properties: Record<string, unknown> = {}) => ({ components: [{ id: "nav", classId: "NavMeshComponent", properties }] });
+  const box = (min: [number, number, number], max: [number, number, number]) => ({ min: Vector3.FromArray(min), max: Vector3.FromArray(max) });
+  const plain = (bounds: ReturnType<typeof box> | null) => bounds && { min: bounds.min.asArray(), max: bounds.max.asArray() };
+
+  it("frames a NavMesh by its Bake Bounds when they are on, whatever it baked", () => {
+    const bounds = authoredActorFramingBounds(
+      navMesh({ bakeBoundsEnabled: true, bakeBoundsMin: { x: 500, y: 100, z: -800 }, bakeBoundsMax: { x: -500, y: -100, z: 800 } }),
+      { bakedSurface: () => box([0, 0, 0], [1, 1, 1]) },
+    );
+    // Corners in either order make the same box.
+    expect(plain(bounds)).toEqual({ min: [-500, -100, -800], max: [500, 100, 800] });
+  });
+
+  it("frames a NavMesh without Bake Bounds by the surface it baked, else by the geometry it bakes from", () => {
+    const surface = box([-900, 0, -900], [900, 10, 900]), geometry = box([-2000, -50, -2000], [2000, 400, 2000]);
+    expect(plain(authoredActorFramingBounds(navMesh(), { bakedSurface: () => surface, navigationGeometry: () => geometry })))
+      .toEqual(plain(surface));
+    expect(plain(authoredActorFramingBounds(navMesh(), { bakedSurface: () => null, navigationGeometry: () => geometry })))
+      .toEqual(plain(geometry));
+    expect(authoredActorFramingBounds(navMesh(), {})).toBeNull();
+  });
+
+  it("leaves every other actor to what it draws", () => {
+    expect(authoredActorFramingBounds({ components: [{ id: "fog", classId: "FogVolumeComponent", properties: {} }] },
+      { bakedSurface: () => box([0, 0, 0], [1, 1, 1]) })).toBeNull();
+    expect(authoredActorFramingBounds(undefined)).toBeNull();
+  });
+
+  it("aims at and pulls back to the authored volume instead of the actor's icon", () => {
+    const { scene } = createHandle();
+    const icon = MeshBuilder.CreatePlane("icon", { size: 40 }, scene);
+    const bounds = box([-5000, -1000, -5000], [5000, 1000, 5000]);
+    expect(actorFramingTarget(icon, bounds).asArray()).toEqual([0, 0, 0]);
+    const diagonal = Vector3.Distance(bounds.min, bounds.max);
+    expect(actorFramingRadius(icon, { minZ: 10, bounds })).toBeCloseTo(Math.min(MAX_CAMERA_RADIUS, diagonal * ACTOR_FRAMING_RADIUS_PADDING), 3);
+    expect(actorFramingRadius(icon, { minZ: 10 })).toBeLessThan(1000);
   });
 });

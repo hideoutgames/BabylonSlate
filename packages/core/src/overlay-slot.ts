@@ -297,13 +297,17 @@ export const isOverlayContentSizedClass = (classId: string): boolean => CONTENT_
 
 /**
  * Whether an actor's element is content-sized when slotted (`OVERLAY_CONTENT_SIZED_CLASS_IDS`): its root visual
- * (`overlayActorRootVisual`) is a panel, button, Background Blur or Post Processing Panel. A root 2D Button beside a
- * surface (a text, say) is interaction-only, so that actor keeps its own size; a root layout box makes it a box.
+ * (`overlayActorRootVisual`) is a panel, button, Background Blur or Post Processing Panel, and the only one that draws
+ * at its root. A root 2D Button beside a surface (a text, say) is interaction-only, and a panel beside another root
+ * surface is a background to it, not a frame around child content: such an actor keeps its own size, the largest of
+ * what it draws, as a free one does (sized by its content, an empty panel would size the whole actor, its text
+ * included, to nothing). A root layout box makes it a box.
  */
 export function overlayActorContentSized(actor: Pick<SlotActor, "components">): boolean {
   const visual = overlayActorRootVisual(actor);
   if (!visual || !CONTENT_SIZED_CLASSES.has(visual.classId)) return false;
-  return visual.classId !== "2DButtonComponent" || !live(actor).some((component) => SURFACE_CLASSES.has(component.classId));
+  if (visual.classId === "2DButtonComponent") return !live(actor).some((component) => SURFACE_CLASSES.has(component.classId));
+  return !live(actor).some((component) => component !== visual && !component.parentId && SURFACE_CLASSES.has(component.classId));
 }
 
 /** Whether an actor can size itself to its children: its root draws a scale-sized visual and is no layout box. */

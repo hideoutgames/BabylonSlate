@@ -2429,6 +2429,20 @@ export class ProjectService {
     else await write();
   }
 
+  /**
+   * Keep a reverb result for the Scene's geometry in memory only: its file is not written, so Play reads it
+   * (`stagedSceneAudioReverb`) and the next Save of that geometry writes it.
+   */
+  stageSceneAudioReverb(path: string, bytes: Uint8Array, payload: Record<string, unknown>): void {
+    const guid = this.assetRegistry?.getByPath(path)?.header.guid;
+    if (guid) this.rememberSceneAudioReverb(guid, staticAudioGeometryFingerprint(normalizeScene(payload)), bytes.slice());
+  }
+
+  /** A reverb result kept for this Scene payload's geometry (baked or staged), or null. */
+  stagedSceneAudioReverb(guid: string, payload: Record<string, unknown>): Uint8Array | null {
+    return this.sceneAudioReverb.get(guid)?.get(staticAudioGeometryFingerprint(normalizeScene(payload))) ?? null;
+  }
+
   /** Keep a result for its own geometry; the oldest beyond the limit is dropped. */
   private rememberSceneAudioReverb(guid: string, fingerprint: string, bytes: Uint8Array): void {
     const results = this.sceneAudioReverb.get(guid) ?? new Map<string, Uint8Array>();

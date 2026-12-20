@@ -12,6 +12,7 @@ import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import {
   collectAudioReverbFlushScenes,
   createAudioReverbBakeController,
+  createOpenSceneBakeScheduler,
   registerAudioReverbSaveFlush,
   sceneFromDocument,
   staticAudioGeometryFingerprint,
@@ -61,7 +62,7 @@ function createBakeFn(live: Set<AudioReverbWorkerHost>): (
 }
 
 export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
-  const { writeSceneAudioReverbChunk, withSceneWrite, loadAssetDocument } = useDocumentActions();
+  const { writeSceneAudioReverbChunk, stageSceneAudioReverb, withSceneWrite, loadAssetDocument } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { assetRegistry } = useRegistryState();
   // Only Scene edits can change static audio geometry.
@@ -71,6 +72,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
   // they run. Updated after commit, never during render.
   const latest = {
     write: writeSceneAudioReverbChunk,
+    stage: stageSceneAudioReverb,
     withSceneWrite,
     loadAssetDocument,
     projectDocument,
@@ -81,7 +83,7 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
     latestRef.current = latest;
   });
 
-  const fingerprints = useRef(new Map<string, string>());
+  const scheduler = useRef<ReturnType<typeof createOpenSceneBakeScheduler> | null>(null);
   // Scene edits replace the document content, so an unchanged Scene keeps its
   // object and its fingerprint while other open Scenes change.
   const fingerprintByContent = useRef(new WeakMap<object, string>());
@@ -98,6 +100,16 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
       },
     });
     controllerRef.current = controller;
+    // Opened Scenes bake into memory only, for Play, through a controller of their own: the file controller's
+    // results are what it wrote, so a Save still bakes and writes the Scene's chunk.
+    const staging = createAudioReverbBakeController({
+      bake: createBakeFn(workers),
+      write: async (entry) => latestRef.current.stage(entry.path, entry.bytes, entry.payload),
+    });
+    scheduler.current = createOpenSceneBakeScheduler({
+      opened: (path, scene) => staging.schedule(path, scene),
+      edited: (path, scene) => controller.schedule(path, scene),
+    });
     registerAudioReverbSaveFlush(async (persistedScenes, writer) => {
       const write = writer ? (entry: import("../lib/audio-reverb-bake").AudioReverbBakeWrite) =>
         writer.writeSceneAudioReverbChunk(entry.path, entry.bytes, entry.payload) : undefined;
@@ -116,27 +128,26 @@ export function AudioReverbBakeProvider({ children }: { children: ReactNode }) {
     return () => {
       registerAudioReverbSaveFlush(null);
       controller.dispose();
+      staging.dispose();
       for (const worker of [...workers]) worker.terminate();
       workers.clear();
       controllerRef.current = null;
+      scheduler.current = null;
     };
   }, []);
 
+  // Opening a Scene bakes into memory; only edits bake for its file.
   useEffect(() => {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    for (const doc of sceneDocuments) {
+    scheduler.current?.update(sceneDocuments.flatMap((doc) => {
       const scene = sceneFromDocument(doc.content);
-      if (!scene) continue;
+      if (!scene) return [];
       let fingerprint = fingerprintByContent.current.get(scene);
       if (fingerprint === undefined) {
         fingerprint = staticAudioGeometryFingerprint(scene);
         fingerprintByContent.current.set(scene, fingerprint);
       }
-      if (fingerprints.current.get(doc.ref.path) === fingerprint) continue;
-      fingerprints.current.set(doc.ref.path, fingerprint);
-      controller.schedule(doc.ref.path, scene);
-    }
+      return [{ path: doc.ref.path, scene, fingerprint }];
+    }));
   }, [sceneDocuments]);
 
   return children;

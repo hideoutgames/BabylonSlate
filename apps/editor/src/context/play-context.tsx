@@ -378,6 +378,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     saveAll,
     setActiveDocument,
     setSceneMode,
+    stagedSceneAudioReverb,
   } = useDocumentActions();
   const activeDocumentId = useActiveDocumentId();
   const { projectDocument } = useProjectState();
@@ -1014,6 +1015,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
           compile: (required, storedDocuments) => collectPlayPreviewScripts(required, sourceDocuments, projectDocument, { traceExecution: true, storedDocuments }),
           // Workspace Trust, read at each acquisition: Play, Simulate and every Scene, Class or preload slot of the session.
           assertTrustGatedNodesAllowed: (findings) => extensionService.assertTrustGatedNodesAllowed(findings),
+          // An opened Scene's reverb is baked in memory until a Save writes it to the file.
+          stagedSceneReverb: stagedSceneAudioReverb,
         };
         playSourceHostRef.current = sourceHost;
         // The extension libraries and the Save Game configuration need none of the content, so they prepare beside it.
@@ -1167,6 +1170,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       lockAuthoringWrites,
       saveAll,
       setActiveDocument,
+      stagedSceneAudioReverb,
     ],
   );
 
