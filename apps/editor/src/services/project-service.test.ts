@@ -874,8 +874,8 @@ describe("project round-trip", () => {
       const bound = vi.fn();
       // The picker is part of the storage the service is given: it wraps it as it is.
       const storage = Object.assign(new MemoryStorageAdapter("external"), {
-        reconnectFolder: async (validate: (picked: MemoryStorageAdapter) => Promise<void>) => {
-          await validate(candidate);
+        reconnectFolder: async (validate?: (picked: ProjectStorage) => Promise<void>) => {
+          await validate?.(candidate);
           bound();
           return storage.getCurrentFolder()!;
         },
