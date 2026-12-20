@@ -26,3 +26,23 @@ describe("diagnosticLocationLabel", () => {
     expect(diagnosticLocationLabel("Locomotion", ANIM_GRAPH, "AnimGraph", d)).toBe(expected);
   });
 });
+
+describe("diagnosticLocationLabel on a Class graph", () => {
+  const graph = {
+    nodes: [
+      { id: "ghost", type: "flow.noSuchNode", position: { x: 0, y: 0 }, data: {} },
+      { id: "print", type: "debug.printString", position: { x: 0, y: 0 }, data: {} },
+    ],
+    edges: [],
+  };
+  it.each([
+    // node.unknown_type: a type the registry lacks reads as its spaced name, never its id.
+    ["a node of an unknown type", { nodeId: "ghost" }],
+    // ref.missing_pin with no pin it can name: the node alone.
+    ["a pin the node does not have", { nodeId: "print", pinId: "noSuchPin" }],
+  ])("names %s without internal ids", (_case, d) => {
+    const label = diagnosticLocationLabel("Hero", graph, "Class", d)!;
+    expect(label.startsWith("Hero › ")).toBe(true);
+    expect(label).not.toMatch(/ghost|noSuchPin|flow\.|debug\./);
+  });
+});

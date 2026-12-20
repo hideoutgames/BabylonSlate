@@ -1054,7 +1054,7 @@ async function saveSpinner(ctx: FeatureTestContext, types: ScriptingTypes, mater
         "default:message": "Sort Array By Field did not put Fast (the lowest Rate) last in Configs",
       }),
       printText("ready", 480, -240, "ft-script-spinner", "FT_ScriptSpinner Begin Play"),
-      getVar("get-mode", speedMode, 220, 160),
+      getVar("get-mode", speedMode, 220, 200),
       gNode("mode-switch", "enum.switch", 480, -60, { enumGuid: types.speedMode.guid, members: types.speedMode.members }),
       ...SPEED_MODES.map((mode, index) =>
         setVar(`speed-${mode.toLowerCase()}`, spinSpeed, 760, -180 + index * 120, SPEED_BY_MODE[mode])),
