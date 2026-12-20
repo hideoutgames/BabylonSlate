@@ -10,6 +10,7 @@ import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
+import { layerRect, textDrawn } from "./canvas-pixels";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -43,6 +44,8 @@ test("a SceneLayerActor Class edit reaches its instance in an open Scene Layer a
     payload: { members: [], components: [label("title", "Before", 200)], nodes: [], edges: [] } as unknown as Record<string, unknown>,
   }, { parentClass: "SceneLayerActor" }));
   const layer = createDefaultSceneLayer();
+  // A Custom 3200 x 1800 px canvas: positions are its pixels.
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = [createActor("hud-bar", "Health Bar", {
     classId: "main",
     components: [{ ...label("hud-bar-2DTextComponent-1", "Before", 200), sourceId: "title" }],
@@ -51,6 +54,9 @@ test("a SceneLayerActor Class edit reaches its instance in an open Scene Layer a
     guid: layerGuid, type: "SceneLayer", name: "Hud", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
   }, { dependencies: [classGuid] }));
   const scene = createDefaultScene();
+  // Only the camera, over black: the white texts are all that shows.
+  scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  scene.settings.environmentColor = [0, 0, 0];
   scene.settings.sceneLayers = [{ assetGuid: layerGuid, zOrder: 0, enabled: true }];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
     guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown>,
@@ -86,8 +92,13 @@ test("a SceneLayerActor Class edit reaches its instance in an open Scene Layer a
   await page.screenshot({ path: testInfo.outputPath("propagation-after.png") });
 
   await clickPlayAndWaitForOverlay(page);
-  // Play draws both 2D Texts of the synced instance; the saved bake had one.
-  await expect.poll(() => page.evaluate(() => ((globalThis as TestHost).__hapticPlayTest?.text2dLayouts() ?? [])
-    .filter((layout) => layout.width > 0).length), { timeout: 30_000 })
-    .toBe(2);
+  // Play draws both 2D Texts of the synced instance, read from its pixels where each sits; the saved bake had one.
+  const canvas = page.getByTestId("play-canvas");
+  for (const [text, y] of [["After", 200], ["Added", -200]] as const) {
+    await expect.poll(() => textDrawn(canvas, layerRect(0, y, text.length * 96 * 0.6, 96 * 0.6), [255, 255, 255]), { timeout: 30_000, message: text })
+      .toBe(true);
+  }
+  expect(await page.evaluate(() => ((globalThis as TestHost).__hapticPlayTest?.text2dLayouts() ?? [])
+    .filter((layout) => layout.width > 0).length)).toBe(2);
+  await page.screenshot({ path: testInfo.outputPath("propagation-play.png") });
 });

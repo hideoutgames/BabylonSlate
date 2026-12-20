@@ -76,10 +76,16 @@ export interface AuthoringHold {
  * to `applyPulledChanges` as the hold, it retries.
  */
 export interface PulledReloadFailure extends AuthoringHold {
-  /** The changed files the editor could not load. */
-  readonly paths: readonly string[];
+  /** The changed files the editor could not load, each with why (`reloadFailedReason`). */
+  readonly files: readonly ReloadFailedFile[];
   /** Why the reload stopped; null when only some open documents could not be read. */
   readonly message: string | null;
+}
+
+/** A file a reload could not load, by its project path, and why in plain words. */
+export interface ReloadFailedFile {
+  readonly path: string;
+  readonly reason: string;
 }
 
 export interface CloneProjectRequest {
@@ -121,7 +127,8 @@ export type CloseProjectResult =
  * a save now would move the saved base the recovered edits replay onto) or
  * `no-document` (no project is open).
  */
-export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "authoring-locked" | "recovery-pending" | "no-document";
+/** `folder-missing`: the project folder cannot be found, so nothing was written; its banner says so. */
+export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "authoring-locked" | "recovery-pending" | "no-document" | "folder-missing";
 
 /** What a Save All the user asked for was for: Play and Preview Build cannot start while documents stay unsaved. */
 export type SaveFailedPurpose = "save" | "play" | "preview";

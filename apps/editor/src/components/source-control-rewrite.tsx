@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { Button } from "@haptic/ui/components/button";
 import { Progress } from "@haptic/ui/components/progress";
+import { SelectableText } from "@haptic/editor-kit";
 import { useDocumentActions, useIntegratedSync, useIntegratedSyncState, useSaveState } from "../context/document-context";
 import type { AuthoringHold, PulledReloadFailure } from "../context/document-context-types";
 import { transferLabel } from "../lib/source-control-labels";
@@ -180,7 +181,7 @@ export function ReloadFailedDialog({ summary, failure, busy, onRetry, onClosePro
   onCloseProject: () => void;
   testId: string;
 }) {
-  const count = failure?.paths.length ?? 0;
+  const count = failure?.files.length ?? 0;
   return (
     <ProgressDialog open={failure !== null}>
       <ProgressDialogContent failed data-testid={testId}>
@@ -194,8 +195,13 @@ export function ReloadFailedDialog({ summary, failure, busy, onRetry, onClosePro
             </>
           )}
         >
-          <ul className="max-h-32 divide-y overflow-y-auto rounded-md border bg-muted/30 text-xs">
-            {failure?.paths.map((path) => <li key={path} className="min-w-0 truncate px-2 py-1" title={path}>{path}</li>)}
+          <ul className="max-h-40 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-xs" data-testid={`${testId}-files`}>
+            {failure?.files.map(({ path, reason }) => (
+              <li key={path} className="flex min-w-0 flex-col px-2 py-1" data-testid={`${testId}-file`}>
+                <SelectableText className="wrap-anywhere">{path}</SelectableText>
+                <span className="text-muted-foreground wrap-anywhere">{reason}</span>
+              </li>
+            ))}
           </ul>
           <p className="text-xs text-muted-foreground">
             Until they are reloaded, open documents may show their old content, so documents stay read-only and nothing is saved over the new files. Retry, or close the project and open it again.

@@ -1,5 +1,5 @@
 import { rethrowStorageReadFailure, StorageReadCounter, validateStorageRange, validateStorageRangeResult } from "./storage-range";
-import { SourceRevisionChangedError, StorageNotFoundError, StorageWriteConflictError } from "@haptic/core";
+import { PROJECT_FILE, SourceRevisionChangedError, StorageNotFoundError, StorageWriteConflictError } from "@haptic/core";
 import type {
   DirEntry,
   FileStat,
@@ -39,6 +39,22 @@ async function remote<T>(path: string, call: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * A picked folder as `reconnectFolder`'s check sees it: its project.json and nothing else. Every other read or any
+ * write is refused, since the folder is not bound yet.
+ */
+function manifestOnlyStorage(manifest: string | null): ProjectStorage {
+  const refuse = async () => { throw new Error("Only the picked folder's project.json can be read before it is bound."); };
+  const candidate: Partial<ProjectStorage> = {
+    exists: async (path) => path === PROJECT_FILE && manifest !== null,
+    readText: async (path) => {
+      if (path !== PROJECT_FILE || manifest === null) throw new StorageNotFoundError(path);
+      return manifest;
+    },
+  };
+  return new Proxy(candidate, { get: (target, key) => (key in target ? target[key as keyof ProjectStorage] : refuse) }) as ProjectStorage;
+}
+
+/**
  * Renderer-side ProjectStorage over the Electron preload IPC bridge.
  * The main process backs this with `NodeStorageAdapter`.
  */
@@ -64,6 +80,20 @@ export class ElectronStorageAdapter implements ProjectStorage {
 
   async pickProjectFolder(): Promise<ProjectFolderHandle> {
     const handle = await this.requireBridge().pickProjectFolder();
+    this.folder = handle;
+    return handle;
+  }
+
+  /**
+   * **Choose Folder…** for a missing project folder: main shows the open-folder dialog and keeps the pick; `validate`
+   * sees only the picked folder's project.json (the same-project check), and only once it passes is the project bound
+   * there, in place. A refusal leaves the current binding as it was.
+   */
+  async reconnectFolder(validate?: (candidate: ProjectStorage) => Promise<void>): Promise<ProjectFolderHandle> {
+    const bridge = this.requireBridge();
+    const { manifest } = await bridge.pickRelocation();
+    await validate?.(manifestOnlyStorage(manifest));
+    const handle = await bridge.commitRelocation();
     this.folder = handle;
     return handle;
   }
@@ -181,6 +211,8 @@ function libraryProjectBridge(folder: LibraryFolder, library: ElectronLibraryBri
   };
   return {
     pickProjectFolder: projectOnly,
+    pickRelocation: projectOnly,
+    commitRelocation: projectOnly,
     openKnownFolder: projectOnly,
     listProjects: projectOnly,
     deleteProject: projectOnly,

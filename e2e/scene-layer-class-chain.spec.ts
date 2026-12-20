@@ -10,6 +10,7 @@ import { openMinimalTestProject } from "./minimal-project";
 import { openAssetFromBrowser, waitForSceneViewportReady } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { placedInstanceRows } from "./class-instance";
+import { layerRect, textDrawn } from "./canvas-pixels";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
@@ -39,16 +40,23 @@ const classFile = (guid: string, name: string, parentClass: string, payload: Rec
   }, { parentClass, headerMeta: classHeaderMeta(graph) });
 };
 
-/** A project whose Main Scene lists the Hud Scene Layer holding `actors`, with the given extra files. */
+/**
+ * A project whose Main Scene lists the Hud Scene Layer holding `actors`, with the given extra files. The layer has a
+ * Custom 3200 × 1800 px canvas, so positions are its pixels, and the Scene holds only its camera over a black
+ * background, so white text is all that shows.
+ */
 async function project(actors: SerializedScene["actors"], extra: Array<[string, Uint8Array]>) {
   const files = await minimalProjectFiles();
   for (const [path, bytes] of extra) files.set(path, bytes);
   const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
   layer.actors = actors;
   files.set(LAYER_FILE, await encodeAssetDocument({
     guid: LAYER_GUID, type: "SceneLayer", name: "Hud", version: versions.currentVersion("SceneLayer"), payload: layer as unknown as Record<string, unknown>,
   }));
   const scene = createDefaultScene();
+  scene.actors = scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId);
+  scene.settings.environmentColor = [0, 0, 0];
   scene.settings.sceneLayers = [{ assetGuid: LAYER_GUID, zOrder: 0, enabled: true }];
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
     guid: "00000000-0000-4000-8000-000000000001", type: "Scene", name: "Main", version: versions.currentVersion("Scene"), payload: scene as unknown as Record<string, unknown>,
@@ -56,8 +64,12 @@ async function project(actors: SerializedScene["actors"], extra: Array<[string, 
   return files;
 }
 
-const drawnTexts = (page: Page) => page.evaluate(() =>
+const laidOutTexts = (page: Page) => page.evaluate(() =>
   ((globalThis as TestHost).__hapticPlayTest?.text2dLayouts() ?? []).filter((layout) => layout.width > 0).length);
+const WHITE = [255, 255, 255] as const;
+/** Whether Play's canvas shows white text `text`, of `size` px, centred at (`x`, `y`) on the layer. */
+const drawsText = (page: Page, text: string, x: number, y: number, size: number) =>
+  textDrawn(page.getByTestId("play-canvas"), layerRect(x, y, text.length * size * 0.6, size * 0.6), WHITE);
 
 test("a root Class edit reaches an instance of its grandchild Class, nested under another instance, keeping the middle Class's override", async ({ page }, testInfo) => {
   test.setTimeout(240_000);
@@ -103,7 +115,12 @@ test("a root Class edit reaches an instance of its grandchild Class, nested unde
   await page.screenshot({ path: testInfo.outputPath("chain-after.png") });
 
   await clickPlayAndWaitForOverlay(page);
-  await expect.poll(() => drawnTexts(page), { timeout: 30_000 }).toBe(4);
+  // Play draws all four: each text's own pixels show where the layer puts it (the card 500 px below the frame).
+  for (const [text, y, size] of [["Root After", 200, 140], ["Added", -200, 96], ["Mid Title", -300, 140], ["Added", -700, 96]] as const) {
+    await expect.poll(() => drawsText(page, text, 0, y, size), { timeout: 30_000, message: `${text} at ${y}` }).toBe(true);
+  }
+  expect(await laidOutTexts(page)).toBe(4);
+  await page.screenshot({ path: testInfo.outputPath("chain-play.png") });
 });
 
 test("Play creates a Switcher Class's entry that nothing else names, with its parent Class's components", async ({ page }, testInfo) => {
@@ -120,7 +137,9 @@ test("Play creates a Switcher Class's entry that nothing else names, with its pa
   ]);
   await openMinimalTestProject(page, files);
   await clickPlayAndWaitForOverlay(page);
-  await expect.poll(() => drawnTexts(page), { timeout: 30_000 }).toBe(1);
   await waitForPlayLoaded(page, 30_000);
+  // The entry's face draws: its text's own pixels, at the Switcher's place.
+  await expect.poll(() => drawsText(page, "Card Face", 0, 0, 96), { timeout: 30_000 }).toBe(true);
+  expect(await laidOutTexts(page)).toBe(1);
   await page.screenshot({ path: testInfo.outputPath("switcher-entry-play.png") });
 });

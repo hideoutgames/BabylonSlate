@@ -31,6 +31,7 @@ export {
   type GamepadConnectionEvent,
   type ResolvedInputTick,
 } from "./resolver";
+export { InputSideGate, type HeldControls } from "./input-side-gate";
 export type { InputBindingControls } from "./input-bindings";
 export * from "./input-assets";
 

@@ -1,0 +1,56 @@
+import { expect, test } from "@playwright/test";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { openMinimalTestProject } from "./minimal-project";
+import { openContentBrowser, selectContentBrowserAssetsFolder } from "./open-test-project";
+
+const SHOT_DIR = process.env.HAPTIC_E2E_SHOT_DIR;
+
+test.use({ deviceScaleFactor: 2 });
+
+/** An Enum asset's file bytes, so the folder it is placed in exists. */
+async function enumAsset(guid: string, name: string) {
+  return encodeAssetDocument({
+    guid,
+    type: "Enum",
+    name,
+    version: createDefaultMigrationRegistry().currentVersion("Enum"),
+    payload: { members: [] },
+  });
+}
+
+test("Rename refuses a folder name that differs from another folder's only by letter case, inline, before writing", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const files = await minimalProjectFiles();
+  files.set("assets/Textures/Rock.hasset", await enumAsset("00000000-0000-4000-8000-0000000000b1", "Rock"));
+  files.set("assets/Other/Stone.hasset", await enumAsset("00000000-0000-4000-8000-0000000000b2", "Stone"));
+  await openMinimalTestProject(page, files);
+  await openContentBrowser(page);
+  await selectContentBrowserAssetsFolder(page);
+
+  await page.getByTestId("content-folder-assets/Other").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const field = page.getByTestId("content-folder-rename-assets/Other");
+  await expect(field).toBeFocused();
+  await field.fill("textures");
+  await field.press("Enter");
+
+  // The refused name opens in Rename Folder with why, and nothing moves.
+  const dialog = page.getByTestId("content-browser-name-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId("content-browser-name-taken")).toHaveText(
+    'A folder named "Textures" already exists here. Names that differ only by letter case cannot share a folder.',
+  );
+  await expect(page.getByTestId("content-browser-name-confirm")).toBeDisabled();
+  if (SHOT_DIR) await dialog.screenshot({ path: `${SHOT_DIR}/rename-folder-case-only.png` });
+
+  // Another name goes through.
+  await page.getByTestId("content-browser-name-input").fill("Stones");
+  await expect(page.getByTestId("content-browser-name-taken")).toHaveCount(0);
+  await page.getByTestId("content-browser-name-confirm").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("content-folder-assets/Stones")).toBeVisible();
+  await expect(page.getByTestId("content-folder-assets/Textures")).toBeVisible();
+});

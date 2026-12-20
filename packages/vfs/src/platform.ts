@@ -71,6 +71,10 @@ export interface ElectronHttpBridge {
 
 export interface ElectronProjectBridge {
   pickProjectFolder(): Promise<ProjectFolderHandle>;
+  /** Choose Folder… for a missing project folder: the picker, keeping the pick in main; the picked folder's project.json text, or null. */
+  pickRelocation(): Promise<{ manifest: string | null }>;
+  /** Binds the window's project to the folder `pickRelocation` kept (once), restarting the folder watch there. */
+  commitRelocation(): Promise<ProjectFolderHandle>;
   openDocumentsProject(name: string): Promise<ProjectFolderHandle>;
   openKnownFolder(handle: ProjectFolderHandle): Promise<ProjectFolderHandle>;
   listProjects(): Promise<ProjectFolderHandle[]>;

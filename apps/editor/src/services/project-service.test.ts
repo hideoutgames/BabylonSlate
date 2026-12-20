@@ -867,6 +867,53 @@ describe("project round-trip", () => {
     expect(await storage.readdir("")).toEqual([]);
   });
 
+  describe("Choose Folder… for a missing project folder", () => {
+    /** An open project whose storage's picker offers a folder holding `manifest(openGuid)` (null: no project.json). */
+    async function openWithPick(manifest: (guid: string) => string | null) {
+      const candidate = new MemoryStorageAdapter("external");
+      const bound = vi.fn();
+      // The picker is part of the storage the service is given: it wraps it as it is.
+      const storage = Object.assign(new MemoryStorageAdapter("external"), {
+        reconnectFolder: async (validate?: (picked: ProjectStorage) => Promise<void>) => {
+          await validate?.(candidate);
+          bound();
+          return storage.getCurrentFolder()!;
+        },
+      });
+      const service = new ProjectService(storage);
+      await service.createEmptyProject("Game", { kind: "2d" });
+      const guid = (JSON.parse(await storage.readText(PROJECT_FILE)) as { guid: string }).guid;
+      await candidate.pickProjectFolder("Moved");
+      const text = manifest(guid);
+      if (text !== null) await candidate.writeText(PROJECT_FILE, text);
+      return { service, bound, guid };
+    }
+
+    it("offers it only where storage can pick a folder", async () => {
+      expect(new ProjectService(new MemoryStorageAdapter("external")).canChooseProjectFolder).toBe(false);
+      expect((await openWithPick(() => null)).service.canChooseProjectFolder).toBe(true);
+    });
+
+    it("takes a folder holding this project, and keeps the open project as it is", async () => {
+      const { service, bound, guid } = await openWithPick((open) => JSON.stringify({ guid: open, kind: "project" }));
+      await service.chooseProjectFolder();
+      expect(bound).toHaveBeenCalledTimes(1);
+      expect(service.guid).toBe(guid);
+    });
+
+    it("refuses a different project's folder and a folder with no project, binding neither", async () => {
+      const other = await openWithPick(() => JSON.stringify({ guid: "another-project", kind: "project" }));
+      await expect(other.service.chooseProjectFolder()).rejects.toThrow('That folder holds a different project. Choose the folder of "Game".');
+      expect(other.bound).not.toHaveBeenCalled();
+      const empty = await openWithPick(() => null);
+      await expect(empty.service.chooseProjectFolder()).rejects.toThrow('That folder holds no Haptic project. Choose the folder of "Game".');
+      const array = await openWithPick(() => "[]");
+      await expect(array.service.chooseProjectFolder()).rejects.toThrow("That folder holds no Haptic project.");
+      expect(empty.bound).not.toHaveBeenCalled();
+      expect(array.bound).not.toHaveBeenCalled();
+    });
+  });
+
   it("rejects an array manifest during reconnect", async () => {
     const storage = new MemoryStorageAdapter("external");
     await storage.pickProjectFolder();

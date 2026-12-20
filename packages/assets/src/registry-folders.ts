@@ -1,4 +1,4 @@
-import { CODE_ASSET_TYPE, foldNameCase, SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
+import { caseOnlyNameMessage, CODE_ASSET_TYPE, foldNameCase, portablePathError, SourceRevisionChangedError, type PendingWrites, type ProjectStorage } from "@haptic/core";
 import { readCodeSource } from "./code-asset-files";
 import { codeHeaderWithSourceReferences } from "./code-asset-references";
 import type { BlobStore } from "./blob-store";
@@ -16,6 +16,24 @@ function unlistedFileIn(host: RegistryHost, rootId: string, folderPath: string):
   if (conflict) return `${conflict.path}, which is not listed because ${conflict.indexedPath} has the same asset id. Remove that file outside the editor first.`;
   const unreadable = [...host.unreadableAssets.values()].find((entry) => entry.rootId === rootId && isWithinFolder(entry.path, folderPath));
   if (unreadable) return `${unreadable.path}, which could not be read (${unreadable.reason}). Fix or remove that file outside the editor first.`;
+  return null;
+}
+
+/**
+ * Why the folder at `fromPath` cannot move or be copied to `toPath`: the first path it or anything in it would get
+ * that breaks the portable path rule (`portablePathProblem`), longest first, as a refusal; null when every one fits.
+ */
+export function portableSubtreeError(host: RegistryHost, fromPath: string, toPath: string): string | null {
+  const own = portablePathError(toPath);
+  if (own) return own;
+  const inside = [...host.byPath.keys(), ...host.knownFolders, ...host.sourceFiles]
+    .filter((path) => path !== fromPath && isWithinFolder(path, fromPath))
+    .map((path) => `${toPath}${path.slice(fromPath.length)}`)
+    .sort((a, b) => b.length - a.length);
+  for (const path of inside) {
+    const error = portablePathError(path);
+    if (error) return error;
+  }
   return null;
 }
 
@@ -104,9 +122,12 @@ export async function moveFolderUnlocked(host: RegistryHost, rootId: string, rel
   }
   // Folder names keep their case as typed, but two that differ only by case are one folder on macOS, Windows and iOS.
   const folded = foldNameCase(toPath);
-  if (folded !== foldNameCase(fromPath) && [...host.knownFolders].some((folder) => foldNameCase(folder) === folded)) {
-    throw new Error(`Folder already exists: ${toPath}`);
+  const holder = folded === foldNameCase(fromPath) ? undefined : [...host.knownFolders].find((folder) => foldNameCase(folder) === folded);
+  if (holder !== undefined) {
+    throw new Error(holder === toPath ? `Folder already exists: ${toPath}` : caseOnlyNameMessage("folder", holder.slice(holder.lastIndexOf("/") + 1)));
   }
+  const portable = portableSubtreeError(host, fromPath, toPath);
+  if (portable) throw new Error(portable);
 
   const assets = [...host.byGuid.values()].filter(
     (asset) =>
@@ -171,6 +192,8 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
   if (host.isPathReserved(toPath) || host.knownFolders.has(toPath) || await targetStorage.exists(toPath)) {
     throw new Error(`The folder cannot go to ${toPath}: something of that name is already there. Choose another name or folder.`);
   }
+  const portable = portableSubtreeError(host, fromPath, toPath);
+  if (portable) throw new Error(portable);
   const assets = [...host.byGuid.values()].filter(
     (asset) => asset.rootId === source.id && isWithinFolder(asset.path, fromPath),
   );

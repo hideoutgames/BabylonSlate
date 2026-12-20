@@ -152,6 +152,10 @@ function installRegistry(assets: IndexedAsset[], folders: string[] = []) {
     }),
     getByGuid: (guid: string) =>
       assets.find((asset) => asset.header.guid === guid),
+    // Rename, Rename Folder and New Asset check the path a name gives; these paths fit every host.
+    renamedAssetPath: (guid: string) => assets.find((asset) => asset.header.guid === guid)?.path ?? "",
+    folderMoveError: () => null,
+    newAssetPath: (_rootId: string, folder: string, name: string, suffix: string) => (folder ? `${folder}/${name}${suffix}` : `${name}${suffix}`),
   };
 }
 

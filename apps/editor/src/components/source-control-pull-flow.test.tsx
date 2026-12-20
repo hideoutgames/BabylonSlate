@@ -61,7 +61,8 @@ afterEach(() => {
 
 /** What the reload reports when the files it names could not be loaded. */
 function reloadFailure(paths: string[], message: string | null = null) {
-  return { paths, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
+  const files = paths.map((path) => ({ path, reason: message ? `was not loaded because the reload stopped: ${message}` : "could not be read: Storage unavailable" }));
+  return { files, message, lock: { readOnly: true as const, reason: "Read-only until the changed files are reloaded", revision: 2 }, release: vi.fn() };
 }
 
 const dirtyForest: OpenDocument = {
@@ -181,7 +182,11 @@ describe("Pull", () => {
     });
     const failed = await screen.findByTestId("source-control-pull-reload-failed");
     expect(failed.textContent).toContain("Pulled from main, but 2 files could not be reloaded. The project could not be read.");
-    expect([...failed.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["assets/Forest.scene.hasset", "assets/Rock.texture.hasset"]);
+    // Each file with why it was left out.
+    expect([...failed.querySelectorAll("li")].map((item) => [...item.children].map((part) => part.textContent))).toEqual([
+      ["assets/Forest.scene.hasset", "was not loaded because the reload stopped: The project could not be read."],
+      ["assets/Rock.texture.hasset", "was not loaded because the reload stopped: The project could not be read."],
+    ]);
     // The pull went through.
     expect(await storage.readText("assets/Rock.texture.hasset")).toBe("R2");
 
@@ -191,7 +196,9 @@ describe("Pull", () => {
     expect(state.applyPulledChanges).toHaveBeenLastCalledWith(["assets/Forest.scene.hasset", "assets/Rock.texture.hasset"], first);
     const again = screen.getByTestId("source-control-pull-reload-failed");
     expect(again.textContent).toContain("Pulled from main, but 1 file could not be reloaded.");
-    expect([...again.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["assets/Rock.texture.hasset"]);
+    expect([...again.querySelectorAll("li")].map((item) => [...item.children].map((part) => part.textContent))).toEqual([
+      ["assets/Rock.texture.hasset", "could not be read: Storage unavailable"],
+    ]);
     expect(second.release).not.toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();
 

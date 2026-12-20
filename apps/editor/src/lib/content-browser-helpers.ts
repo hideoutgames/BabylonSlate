@@ -622,24 +622,25 @@ export function isNewAssetNameTaken(
 ): boolean {
   const wanted = foldNameCase(name.trim());
   if (!wanted) return false;
-  return shownInFolder(assets, folderPath, newAssetFileSuffix(type), wanted);
+  return shownInFolder(assets, folderPath, newAssetFileSuffix(type), wanted) !== null;
 }
 
+/** The name another asset in `folderPath` whose file has `suffix` shows as `wanted` (case folded), or null. */
 function shownInFolder(
   assets: Iterable<{ path: string; header: { name: string; guid?: string } }>,
   folderPath: string,
   suffix: string,
   wanted: string,
   exceptPath?: string,
-): boolean {
+): string | null {
   const prefix = `${folderPath.replace(/\/+$/, "")}/`;
   for (const asset of assets) {
     if (asset.path === exceptPath || !asset.path.startsWith(prefix)) continue;
     const file = asset.path.slice(prefix.length);
     if (file.includes("/") || assetFileSuffix(file) !== suffix) continue;
-    if (foldNameCase(asset.header.name.trim()) === wanted) return true;
+    if (foldNameCase(asset.header.name.trim()) === wanted) return asset.header.name.trim();
   }
-  return false;
+  return null;
 }
 
 /**
@@ -652,12 +653,22 @@ export function isFolderNameTaken(
   name: string,
   exceptPath?: string,
 ): boolean {
-  if (!name.trim()) return false;
+  return takenFolderName(folderPaths, parentPath, name, exceptPath) !== null;
+}
+
+/** The name of the folder `isFolderNameTaken` finds, as it is spelled on disk, or null. */
+export function takenFolderName(
+  folderPaths: Iterable<string>,
+  parentPath: string,
+  name: string,
+  exceptPath?: string,
+): string | null {
+  if (!name.trim()) return null;
   const path = foldNameCase(joinAssetFolderPath(parentPath, safeFolderName(name)));
   for (const existing of folderPaths) {
-    if (existing !== exceptPath && foldNameCase(existing) === path) return true;
+    if (existing !== exceptPath && foldNameCase(existing) === path) return existing.slice(existing.lastIndexOf("/") + 1);
   }
-  return false;
+  return null;
 }
 
 /**
@@ -733,7 +744,16 @@ export function isRenameNameTaken(
   currentPath: string,
   newName: string,
 ): boolean {
-  if (contentEntryNameError(newName)) return false;
+  return takenRenameName(assets, currentPath, newName) !== null;
+}
+
+/** The name of the asset `isRenameNameTaken` finds, as it shows it, or null. */
+export function takenRenameName(
+  assets: Iterable<{ path: string; header: { name: string } }>,
+  currentPath: string,
+  newName: string,
+): string | null {
+  if (contentEntryNameError(newName)) return null;
   const folder = currentPath.includes("/") ? currentPath.slice(0, currentPath.lastIndexOf("/")) : "";
   return shownInFolder(assets, folder, assetFileSuffix(currentPath.slice(folder.length + 1)), foldNameCase(newName.trim()), currentPath);
 }

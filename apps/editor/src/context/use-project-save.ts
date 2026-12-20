@@ -13,6 +13,7 @@ import { truncateJournal } from "@haptic/assets";
 import { journalDiscardLine } from "@haptic/edit";
 import type { FileLock } from "@haptic/source-control";
 import type { JournalBuffer } from "../lib/journal-buffer";
+import type { ProjectFolderPresence } from "../lib/project-folder-presence";
 import { editorQuiet, subscribeEditorQuiet } from "../lib/editor-quiet";
 import { useAutoSaveIntervalMs } from "./app-settings-context";
 import { withEditorViewportFramesHeld } from "../lib/editor-frame-hold";
@@ -71,6 +72,11 @@ export interface ProjectSaveDeps {
   recoveryPendingRef: RefObject<boolean>;
   /** A save left Code documents unsaved because their `.ts` changed on disk: show the external-change prompt. */
   onCodeSourceConflict?: (paths: readonly string[]) => void;
+  /**
+   * The project folder, reachable or missing. While it is missing Auto-Save waits (no attempt, no message: the
+   * banner says it), and Save All checks it first and writes nothing while it is still gone (`folder-missing`).
+   */
+  folderPresence: ProjectFolderPresence;
 }
 
 /** Why a new asset's file could not be written, as Save Failed lists it. */
@@ -99,6 +105,7 @@ export function useProjectSave({
   bump,
   recoveryPendingRef,
   onCodeSourceConflict,
+  folderPresence,
 }: ProjectSaveDeps) {
   const saveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** This device's Auto-Save Interval (Engine Settings), or null while Auto-Save is off. */
@@ -401,13 +408,49 @@ export function useProjectSave({
    */
   const saveProject = useCallback(() => runSaveAll(), [runSaveAll]);
   /** Save All the user asked for: documents someone else has locked are listed in Save Failed. */
-  const saveAll = useCallback((purpose: SaveFailedPurpose = "save") => {
+  const saveAll = useCallback(async (purpose: SaveFailedPurpose = "save"): Promise<SaveAllOutcome> => {
     // Text still being typed (focus in an Inspector field or a Text Editor tab, as with Ctrl/Cmd+S)
     // commits first: the edits apply synchronously, before the queued save reads any content.
     // Auto-save does not, so it never commits text mid-typing.
     flushTextDrafts();
-    return runSaveAll({ reportLocked: purpose });
-  }, [runSaveAll]);
+    // A missing folder is checked once more; still gone, nothing is written and the banner already says why.
+    if (folderPresence.missing && !(await folderPresence.check())) return "folder-missing";
+    try {
+      return await runSaveAll({ reportLocked: purpose });
+    } catch (error) {
+      // The folder went away under the save: the banner reports it, once, instead of an error per save.
+      if (await folderPresence.noteFailure(error)) return "folder-missing";
+      throw error;
+    }
+  }, [folderPresence, runSaveAll]);
+
+  /** One auto-save now: the status bar shows it saving, then saved or why not. */
+  const runAutoSave = useCallback(() => {
+    const guid = projectService.guid;
+    setAutoSaveStatus({ state: "saving" });
+    void saveProject().then(
+      (outcome) => {
+        if (projectService.guid !== guid) return;
+        // Documents someone else has locked stay unsaved without a word: Save All names them.
+        // New assets that could not be written stay unsaved; the next auto-save tries them again.
+        setAutoSaveStatus(outcome === "saved" || outcome === "locked"
+          ? { state: "saved" }
+          : outcome === "assets-failed"
+            ? { state: "error", message: "Auto-Save could not write every new asset. Use Save All to see which." }
+            : { state: "error", message: "Auto-Save Paused. Use Save All to review the pending changes." });
+      },
+      async (error: unknown) => {
+        if (projectService.guid !== guid) return;
+        // A missing folder pauses Auto-Save behind its banner, with no message per failed save.
+        const missing = await folderPresence.noteFailure(error);
+        if (projectService.guid !== guid) return;
+        setAutoSaveStatus(missing ? null : {
+          state: "error",
+          message: `Auto-Save Failed: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      },
+    );
+  }, [folderPresence, projectService, saveProject]);
 
   const scheduleDebouncedSave = useCallback(() => {
     // Auto-Save off: nothing saves on its own, and an interval already waiting
@@ -419,7 +462,7 @@ export function useProjectSave({
       cancelDebouncedSave();
       return;
     }
-    if (autoSavePausedRef.current) return;
+    if (autoSavePausedRef.current || folderPresence.missing) return;
     // Later edits keep the running interval; a changed Auto-Save Interval
     // (which lands here too) starts a new one.
     if (saveDebounceRef.current) {
@@ -446,30 +489,26 @@ export function useProjectSave({
         scheduleDebouncedSaveRef.current();
         return;
       }
-      const guid = projectService.guid;
-      setAutoSaveStatus({ state: "saving" });
-      void saveProject().then(
-        (outcome) => {
-          if (projectService.guid !== guid) return;
-          // Documents someone else has locked stay unsaved without a word: Save All names them.
-          // New assets that could not be written stay unsaved; the next auto-save tries them again.
-          setAutoSaveStatus(outcome === "saved" || outcome === "locked"
-            ? { state: "saved" }
-            : outcome === "assets-failed"
-              ? { state: "error", message: "Auto-Save could not write every new asset. Use Save All to see which." }
-              : { state: "error", message: "Auto-Save Paused. Use Save All to review the pending changes." });
-        },
-        (error: unknown) => {
-          if (projectService.guid !== guid) return;
-          setAutoSaveStatus({
-            state: "error",
-            message: `Auto-Save Failed: ${error instanceof Error ? error.message : String(error)}`,
-          });
-        },
-      );
+      // The folder went missing while the interval ran: the save waits for it to come back.
+      if (folderPresence.missing) return;
+      runAutoSave();
     }, interval);
-  }, [cancelDebouncedSave, projectService, saveProject, recoveryPendingRef]);
+  }, [cancelDebouncedSave, folderPresence, recoveryPendingRef, runAutoSave]);
   scheduleDebouncedSaveRef.current = scheduleDebouncedSave;
+
+  /**
+   * The missing folder is back: the work that waited saves now, as an auto-save would have (unless Auto-Save is
+   * off, which leaves it to Save All), and the interval starts afresh after it.
+   */
+  const resumeAfterFolderBack = useCallback(() => {
+    if (!projectService.guid || autoSaveIntervalRef.current === null || autoSavePausedRef.current || !hasUnsavedWork()) return;
+    cancelDebouncedSave();
+    if (editorQuiet() || recoveryPendingRef.current || savesInFlightRef.current > 0) {
+      scheduleDebouncedSave();
+      return;
+    }
+    runAutoSave();
+  }, [cancelDebouncedSave, hasUnsavedWork, projectService, recoveryPendingRef, runAutoSave, scheduleDebouncedSave]);
 
   // An Auto-Save change in Engine Settings applies to the open project at once:
   // off drops the waiting interval, and on or a new interval starts one while
@@ -582,6 +621,7 @@ export function useProjectSave({
     resumeAfterRecovery,
     saveAll,
     saveProjectNow,
+    resumeAfterFolderBack,
     actions,
   };
 }

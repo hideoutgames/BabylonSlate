@@ -91,9 +91,9 @@ Menus in Scene Layers can also be driven by your inputs: **Project Settings > Fo
 
 - **Scene & Layers**: everything, as at the start of Play.
 - **Scene Only**: Scene Layer controls (buttons, form controls, scroll boxes, joysticks, focus) take no taps, keys or focus, though they still draw. Every script, Scene Layer scripts included, keeps its input.
-- **Layers Only**: Scene Layers alone, such as a pause menu. Everything else stops receiving input: its input events stop, after one **Released** for anything held and a cancelled **Event On Touch Ended** for each finger, and polling nodes such as [Is Input Action Held](../scripting/class/is-input-action-held.md) return resting values.
+- **Layers Only**: Scene Layers alone, such as a pause menu. Everything else stops receiving input: its input events stop, after one **Released** for anything held and a cancelled **Event On Touch Ended** for each finger, and polling nodes such as [Is Input Action Held](../scripting/class/is-input-action-held.md), axes, sticks and [Get Device Motion](../scripting/class/get-device-motion.md) return resting values.
 
-When input comes back, anything still held is ignored until it is released, so only a fresh press counts.
+When input comes back, anything still held then, whether it was pressed before the switch or during it, does not exist for the side that regains input until it is released: no press, no hold and no release. Only a fresh press counts, and other keys, buttons and fingers work as usual meanwhile. A finger held across the switch starts no touch, tap, swipe, pinch, joystick or button press; a second finger is the only one that side sees. Gamepads that connected or disconnected meanwhile are reported once, as they stand when input comes back; one that came and went reports nothing.
 
 The mode lasts for the whole Play session, across [Change Scene](../scripting/class/change-scene.md), and every Play session starts in **Scene & Layers**. The editor's own keys, such as **Escape** to stop Play, work in every mode.
 

@@ -21,7 +21,7 @@ import {
   type OverlaySafeAreaInsets,
   type Text2DFontMetricsTable, type Text2DLayoutFonts,
 } from "@haptic/core";
-import type { RawInputEvent, ResolvedInputTick } from "@haptic/input";
+import type { InputResolver, RawInputEvent } from "@haptic/input";
 import {
   Actor,
   attachSerializedComponents,
@@ -512,9 +512,9 @@ export class SceneLayerOverlay {
   }
 
   /** This tick's focus navigation input. */
-  tickFocus(events: readonly RawInputEvent[], input: ResolvedInputTick, dt: number): void {
+  tickFocus(events: readonly RawInputEvent[], device: InputResolver, dt: number): void {
     // Scene Only: the focused control loses focus (and a held activation ends without a Click), and nothing navigates.
-    this.focus.tick(events, input, dt, this.deps.layersTakeInput());
+    this.focus.tick(events, device, dt, this.deps.layersTakeInput());
     // A button that stopped taking input (Is Enabled, Visibility) ends its press; changed states send their Material.
     this.buttons.tick();
   }

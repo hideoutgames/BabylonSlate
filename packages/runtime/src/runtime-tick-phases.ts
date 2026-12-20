@@ -28,7 +28,7 @@ export function runTick(rt: RuntimeComposition): void {
   // A Set Game Paused made during the previous tick applies from this one.
   rt.gamePauseVoices.sync(rt);
   // A Set Input Mode made during the previous tick applies from this one; the host's Scene Layer input follows it.
-  const inputMode = rt.inputMode.sync(rt.resolvedInput, (key) => rt.resolver.isKeyDown(key));
+  const inputMode = rt.inputMode.sync();
   if (inputMode) rt.emit({ type: "setInputMode", mode: inputMode, frameId: rt.frameId });
   const gamePaused = rt.world.gamePaused;
   const timeDilation = rt.timeDilation;
@@ -46,7 +46,7 @@ export function runTick(rt: RuntimeComposition): void {
   for (const command of rt.voices.advance(realDt)) rt.emit(command);
   const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
-  tickWorld(rt, pending, simDt);
+  tickWorld(rt, simDt);
   if (rt.stopped) return;
   tickSceneSystems(rt, simDt);
   if (rt.stopped) return;
@@ -73,6 +73,8 @@ function resolveTickInput(rt: RuntimeComposition, simDt: number, realDt: number)
   const pending = rt.input.drain();
   // Gestures and touch velocity follow real time: the undilated frame delta.
   rt.resolvedInput = rt.resolver.resolve(pending, simDt, realDt);
+  // The Scene's side hears the same events through the input mode's gate.
+  rt.inputMode.resolve(pending, simDt, realDt);
   rt.connectionBox.current = rt.resolvedInput.gamepadConnections;
   rt.ticks.clearPrints();
   for (const connection of rt.resolvedInput.gamepadConnections) {
@@ -97,7 +99,7 @@ export function requestDeviceMotion(rt: RuntimeComposition): void {
 }
 
 /** Tick phase 2. An infinite-loop abort ends the phase early. */
-function tickWorld(rt: RuntimeComposition, pending: readonly RawInputEvent[], simDt: number): void {
+function tickWorld(rt: RuntimeComposition, simDt: number): void {
   rt.loopGuard.reset();
   const gamePaused = rt.world.gamePaused;
   // While the game is paused only what ticks on pause advances: its tweens, text reveals and painters.
@@ -113,7 +115,8 @@ function tickWorld(rt: RuntimeComposition, pending: readonly RawInputEvent[], si
   try {
     // Before any script ticks: Event Tick reads this tick's stick, as its Input Axis values do.
     rt.overlay.tickJoysticks(rt.resolver);
-    rt.overlay.tickFocus(pending, rt.resolvedInput, simDt);
+    // Focus navigation hears the device through the input mode's gate for Scene Layer controls.
+    rt.overlay.tickFocus(rt.inputMode.controlEvents(), rt.resolver, simDt);
     // Layer Components refused at the cap while places freed since the last tick show from this one.
     rt.layerComponents.admitRefused();
     rt.world.tick();

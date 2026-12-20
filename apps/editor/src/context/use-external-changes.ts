@@ -18,13 +18,14 @@ import {
 import { journalDiscardLine, type EditSession } from "@haptic/edit";
 import { projectFolderAssetMtimes, readProjectJsonMtime } from "../lib/external-change";
 import type { JournalBuffer } from "../lib/journal-buffer";
+import type { ProjectFolderPresence } from "../lib/project-folder-presence";
 import type { ProjectSaveState } from "../lib/project-save-state";
 import { editorTabContentForKind } from "../lib/scene-layer-document";
 import type { DocumentService, OpenDocument } from "../services/document-service";
 import type { ProjectService } from "../services/project-service";
 import type { ProjectWriteLease } from "../services/project-write-admission";
 import type { SourceControlService } from "../services/source-control-service";
-import type { AuthoringHold, DocumentActions, PulledReloadFailure } from "./document-context-types";
+import type { AuthoringHold, DocumentActions, PulledReloadFailure, ReloadFailedFile } from "./document-context-types";
 
 /** A time no file has: the previous time of a file a pull wrote, so it always classifies as changed. */
 const PULLED_MTIME = -1;
@@ -32,16 +33,32 @@ const PULLED_MTIME = -1;
 /** Why documents are read-only and saves refused while a pull's, switch's or revert's files are not loaded; Play and Save name it. */
 export const RELOAD_FAILED_REASON = "Read-only until the changed files are reloaded";
 
+/** Why an error happened, in its own words. */
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+/**
+ * Why a reload left a file out, for **Files Not Reloaded**: its open document could not be read (`readError`), or the
+ * reload stopped before it reached any file (`stopped`, the error that stopped it). These are the only two ways a
+ * file is left out: a document with unsaved edits goes to the external-change prompt, and a deleted file's tab closes.
+ */
+export function reloadFailedReason(cause: { readError: unknown } | { stopped: unknown }): string {
+  return "readError" in cause
+    ? `could not be read: ${errorText(cause.readError)}`
+    : `was not loaded because the reload stopped: ${errorText(cause.stopped)}`;
+}
+
 /** Open documents read from disk, not yet in their tabs. */
 interface OpenDocumentReads {
   contents: { id: string; content: NonNullable<OpenDocument["content"]> }[];
   /** Paths whose file is gone: their tabs close. */
   deleted: string[];
-  /** Paths that could not be read: their tabs keep their content. */
-  failed: string[];
+  /** Paths that could not be read, with why: their tabs keep their content. */
+  failed: ReloadFailedFile[];
 }
 
 export interface ExternalChangeDeps {
+  /** A rescan first checks the project folder is there: a missing one shows its banner and rescans nothing. */
+  folderPresence: ProjectFolderPresence;
   projectService: ProjectService;
   documentService: DocumentService;
   editSessionRef: RefObject<EditSession>;
@@ -87,6 +104,7 @@ function classifiedPaths(result: ExternalChangeClassification): string[] {
  * lifetime.
  */
 export function useExternalChanges({
+  folderPresence,
   projectService,
   documentService,
   editSessionRef,
@@ -165,7 +183,7 @@ export function useExternalChanges({
             continue;
           }
           console.warn(`[editor] Could not reload ${path} from disk`, error);
-          reads.failed.push(path);
+          reads.failed.push({ path, reason: reloadFailedReason({ readError: error }) });
         }
       }
       return reads;
@@ -208,7 +226,7 @@ export function useExternalChanges({
       const reads = await readOpenDocuments(paths);
       if (documentService.getAuthoringLock() !== authoring) return null;
       applyOpenDocuments(reads);
-      return reads.failed;
+      return reads.failed.map((file) => file.path);
     },
     [applyOpenDocuments, documentService, readOpenDocuments],
   );
@@ -234,6 +252,8 @@ export function useExternalChanges({
 
   const runForegroundRescan = useCallback(async () => {
     if (!projectDocumentRef.current) return;
+    // The folder is gone (moved, deleted, unplugged): nothing to rescan, and every file would read as deleted.
+    if (!(await folderPresence.check())) return;
     const guid = projectService.guid;
     const previous = mtimeSnapshotRef.current;
     await projectService.remountRegistry();
@@ -278,7 +298,7 @@ export function useExternalChanges({
       }
     }
     next.projectJson = nextProject;
-  }, [bump, documentService, filesChangedOnDiskRef, noteRegistryReread, projectService, projectDocumentRef, reloadDocumentsFromDisk, sourceControlRef]);
+  }, [bump, documentService, filesChangedOnDiskRef, folderPresence, noteRegistryReread, projectService, projectDocumentRef, reloadDocumentsFromDisk, sourceControlRef]);
   useLayoutEffect(() => {
     runForegroundRescanRef.current = runForegroundRescan;
   }, [runForegroundRescan]);
@@ -349,14 +369,14 @@ export function useExternalChanges({
     failedReloadWritesRef.current?.release();
     failedReloadWritesRef.current = null;
     /** Documents read-only and saves refused, taken over from `hold` in one synchronous step. */
-    const fail = (failed: readonly string[], message: string | null): PulledReloadFailure => {
+    const fail = (failed: readonly ReloadFailedFile[], message: string | null): PulledReloadFailure => {
       hold.release();
       const unlock = documentService.lockAuthoring(RELOAD_FAILED_REASON);
       const writes = projectService.lockAuthoringWrites(RELOAD_FAILED_REASON);
       failedReloadWritesRef.current = writes;
       bump();
       return {
-        paths: failed,
+        files: failed,
         message,
         lock: documentService.getAuthoringLock(),
         release: () => {
@@ -409,14 +429,14 @@ export function useExternalChanges({
       applyOpenDocuments(reads);
       filesChangedOnDiskRef.current(result.changedPaths);
       // A document that could not be read keeps its old time, so the next rescan offers it again.
-      for (const path of reads.failed) if (path in previous.assets) nextAssets[path] = previous.assets[path] ?? null;
+      for (const { path } of reads.failed) if (path in previous.assets) nextAssets[path] = previous.assets[path] ?? null;
       mtimeSnapshotRef.current = { assets: nextAssets, projectJson: nextProject };
       // The snapshot has moved on, so the next rescan will not report these again: ask now.
       if (result.dirtyChangedPaths.length > 0 || (result.kind === "reload-project" && !reloadProject)) setExternalChangePrompt(result);
       return reads.failed.length > 0 ? fail(reads.failed, null) : null;
     } catch (error) {
       // Stopped before the snapshot moved on: every changed file keeps its old time.
-      return fail(paths, error instanceof Error ? error.message : String(error));
+      return fail(paths.map((path) => ({ path, reason: reloadFailedReason({ stopped: error }) })), errorText(error));
     } finally {
       hold.release();
     }

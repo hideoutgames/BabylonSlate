@@ -11,6 +11,7 @@ import { openMinimalTestProject } from "./minimal-project";
 import { enableTapToConnect, openAssetFromBrowser, openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
+import { colourAt as canvasColourAt, isColour, layerPoint } from "./canvas-pixels";
 
 if (process.env.HAPTIC_RENDER_NATIVE_GPU !== "1" || process.env.CI)
   test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -123,15 +124,7 @@ async function spawnProject() {
 }
 
 /** The RGB of the Play canvas at a point of its layer pixels (the 3200 × 1800 canvas, x right, y up, fitted to the screen). */
-const colourAt = (page: Page, x: number, y: number) => page.getByTestId("play-canvas").evaluate((canvas: HTMLCanvasElement, [u, v]) => {
-  const copy = document.createElement("canvas");
-  copy.width = canvas.width; copy.height = canvas.height;
-  const context = copy.getContext("2d", { willReadFrequently: true })!;
-  context.drawImage(canvas, 0, 0);
-  const pixel = context.getImageData(Math.floor((u! + 1600) / 3200 * copy.width), Math.floor((900 - v!) / 1800 * copy.height), 1, 1).data;
-  return [pixel[0]!, pixel[1]!, pixel[2]!];
-}, [x, y] as const);
-const isColour = (rgb: number[], channel: 0 | 1 | 2) => rgb[channel]! > 200 && rgb.every((value, index) => index === channel || value < 60);
+const colourAt = (page: Page, x: number, y: number) => canvasColourAt(page.getByTestId("play-canvas"), layerPoint(x, y));
 
 async function addPaletteRow(page: Page, search: string, rowId: string, screenshot?: string) {
   // Open Class documents keep their graph windows mounted; only the visible one is in play.

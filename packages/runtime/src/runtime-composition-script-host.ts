@@ -78,7 +78,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     canRunOwner: (owner) => rt.admission.canRun(owner),
     inputBindings: rt.resolver.bindings,
     // The input mode decides which side of the game reads the device: the other reads idle input.
-    getInputState: (input, owner) => rt.inputMode.stateFor(owner, rt.resolver.getInputState(input)),
+    getInputState: (input, owner) => rt.inputMode.inputState(owner, input),
     deviceInput: rt.inputMode,
     // Input events reach an object only when it ticks: while the game is paused, only what ticks on pause.
     receivesInput: (owner) => rt.inputMode.receives(owner) && (!rt.world.gamePaused || ticksWhilePaused(rt.world, owner)),

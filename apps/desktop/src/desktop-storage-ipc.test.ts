@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeStorageAdapter } from "@haptic/vfs/node";
 import { LIBRARY_FOLDERS } from "@haptic/vfs/library-folders";
-import { deleteDesktopProject, DesktopLibraries, libraryIpcHandlers, windowWithProject } from "./desktop-storage-ipc";
+import { deleteDesktopProject, DesktopLibraries, DesktopProjectRelocation, libraryIpcHandlers, windowWithProject } from "./desktop-storage-ipc";
 import { knownProjectFolder, validateIpcArguments } from "./packaged-security";
 
 let userData: string;
@@ -153,5 +153,37 @@ describe("a project open in another window", () => {
 
     await other.releaseFolder();
     expect(await windowWithProject(documents, 1, join(projectsHome, "Game"))).toBeNull();
+  });
+});
+
+describe("desktop project relocation (Choose Folder… for a missing project folder)", () => {
+  it("keeps the picked folder for its window only, hands back its project.json, and binds it once", async () => {
+    const relocation = new DesktopProjectRelocation();
+    const read = async (folder: string) => (folder === "/moved/Game" ? '{"guid":"g"}' : null);
+    expect(await relocation.pick(1, async () => "/moved/Game", read)).toEqual({ manifest: '{"guid":"g"}' });
+    // Another window has no pick to bind.
+    expect(() => relocation.take(2)).toThrow("Choose the project folder first.");
+    expect(relocation.take(1)).toBe("/moved/Game");
+    // Once: a second bind needs a new pick.
+    expect(() => relocation.take(1)).toThrow("Choose the project folder first.");
+  });
+
+  it("keeps nothing for a cancelled pick or one whose manifest cannot be read, and forgets a pick on release", async () => {
+    const relocation = new DesktopProjectRelocation();
+    await relocation.pick(1, async () => "/first", async () => null);
+    await expect(relocation.pick(1, async () => null, async () => null)).rejects.toThrow("Folder picker cancelled");
+    expect(() => relocation.take(1)).toThrow("Choose the project folder first.");
+    await expect(relocation.pick(1, async () => "/big", async () => { throw new Error("too large"); })).rejects.toThrow("too large");
+    expect(() => relocation.take(1)).toThrow("Choose the project folder first.");
+    expect(await relocation.pick(1, async () => "/empty", async () => null)).toEqual({ manifest: null });
+    relocation.release(1);
+    expect(() => relocation.take(1)).toThrow("Choose the project folder first.");
+  });
+
+  it("takes no argument from the window on either channel", () => {
+    for (const channel of ["project:pickRelocation", "project:commitRelocation"]) {
+      expect(() => validateIpcArguments(channel, [])).not.toThrow();
+      expect(() => validateIpcArguments(channel, ["/etc"])).toThrow();
+    }
   });
 });

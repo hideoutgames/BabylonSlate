@@ -133,3 +133,47 @@ export function libraryIpcHandlers(
       STORAGE_OPERATIONS[operation](await libraries.storage(owner, scope), ...args),
   ]));
 }
+
+/** The most `project.json` text a relocation hands the window to check (the manifest holds no pictures). */
+export const MAX_RELOCATION_MANIFEST_BYTES = 1024 * 1024;
+
+/**
+ * **Choose Folder…** for a window whose project folder went missing (moved or renamed outside the editor): `pick`
+ * shows the folder picker (the same open-folder dialog Open uses) and keeps the chosen folder for that window only,
+ * handing back its `project.json` text (null when it has none) so the window can check it is the same project;
+ * `take` then gives the folder to bind, once. The window never names a path: only a folder the person picked here
+ * can be bound, so this adds nothing a window could not already open with Open.
+ */
+export class DesktopProjectRelocation {
+  private readonly pending = new Map<number, string>();
+
+  /**
+   * `choose` shows the picker and resolves the picked folder's real path, or null when cancelled (then this rejects
+   * and nothing is kept); `readManifest` reads its `project.json`, null when there is none.
+   */
+  async pick(
+    owner: number,
+    choose: () => Promise<string | null>,
+    readManifest: (folder: string) => Promise<string | null>,
+  ): Promise<{ manifest: string | null }> {
+    this.pending.delete(owner);
+    const folder = await choose();
+    if (!folder) throw new Error("Folder picker cancelled");
+    const manifest = await readManifest(folder);
+    this.pending.set(owner, folder);
+    return { manifest };
+  }
+
+  /** The folder `owner` picked last, removed: binding it twice, or without a pick, is refused. */
+  take(owner: number): string {
+    const folder = this.pending.get(owner);
+    if (folder === undefined) throw new Error("Choose the project folder first.");
+    this.pending.delete(owner);
+    return folder;
+  }
+
+  /** The window went or released its project: a pick it never bound is forgotten. */
+  release(owner: number): void {
+    this.pending.delete(owner);
+  }
+}
