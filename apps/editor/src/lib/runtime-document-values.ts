@@ -36,6 +36,7 @@ import {
   type StructValueProblem,
   slotValueForDocument,
   slotValueForRuntime,
+  structFieldKey,
   type TypedValueSlot,
   type EnumValueVisitor,
   type FieldKeys,
@@ -465,12 +466,20 @@ export function mapDocumentTypedValues(
     if (isRecord(record.values) && typeof record.id === "string" && (dataTree || Array.isArray(record.schema))) {
       const definition = effectiveDefinition.get(record.id);
       const snapshot = Array.isArray(record.schema) ? schemaSlots(record.schema) : undefined;
-      const entry: StoredValueLocation = { kind: "dataEntry", parts: named(typeof record.name === "string" ? record.name : record.id) };
-      if (definition && fieldsOf(definition)) set(record, "values", { typeId: "struct", typeClassId: definition }, entry);
-      else if (snapshot) {
-        const entryGuid = `entry:${record.id}`;
-        set(record, "values", { typeId: "struct", typeClassId: entryGuid }, entry, (guid) => guid === entryGuid ? snapshot : fieldsOf(guid));
-      }
+      const entryName = typeof record.name === "string" ? record.name : record.id;
+      const entry: StoredValueLocation = { kind: "dataEntry", parts: named(entryName) };
+      const entryGuid = `entry:${record.id}`;
+      const entryFieldsOf: StructFieldsOf = (guid) => guid === entryGuid ? snapshot : fieldsOf(guid);
+      const entryFields = definition && fieldsOf(definition) ? fieldsOf(definition) : snapshot;
+      if (entryFields && keys.from === "id" && keys.to === "id" && !keys.visitRecord && !keys.missingField && isRecord(record.values)) {
+        // Read as stored, field by field, so each value's place names its field (`Units › Scout › Team`).
+        const values = record.values;
+        for (const field of entryFields) {
+          const key = structFieldKey(field);
+          if (Object.hasOwn(values, key)) set(values, key, field, { kind: "dataEntry", parts: named(entryName, field.name) }, entryFieldsOf);
+        }
+      } else if (definition && fieldsOf(definition)) set(record, "values", { typeId: "struct", typeClassId: definition }, entry);
+      else if (snapshot) set(record, "values", { typeId: "struct", typeClassId: entryGuid }, entry, entryFieldsOf);
       if (keys.to === "name" && Object.hasOwn(record, "schema")) {
         delete record.schema;
         changed = true;

@@ -26,6 +26,7 @@ describe("storedTypeValueDiagnostics in every store", () => {
   it("names the owner and the place of each value naming a deleted member, store by store", () => {
     expect(messages(
       document("DataTree", "Units", { kind: "dataTree", defaultDefinitionGuid: "unit", entries: [{ id: "e1", name: "Scout", parentId: null, values: { "f-side": "m-gone" } }] }),
+      document("DataTree", "Loose", { entries: [{ id: "r", name: "Row", values: { s: "m-gone" }, schema: [{ id: "s", name: "Speed", typeId: "enum", typeClassId: "team" }] }] }),
       document("DataDefinition", "Unit", { kind: "dataDefinition", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" }] }),
       document("Structure", "Kit", { kind: "structure", fields: [{ id: "f-side", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "m-gone" },
         { id: "f-inner", name: "Spare", typeId: "struct", typeClassId: "kit", defaultValue: { "f-side": "m-gone" } }] }),
@@ -41,7 +42,8 @@ describe("storedTypeValueDiagnostics in every store", () => {
       document("SceneLayer", "HUD", { actors: [{ id: "s0", name: "Switcher", classId: "SceneLayerActorSwitcher", components: [], properties: {
         sceneLayerActors: [{ classId: "Hero", variables: { "var-side": "m-gone" } }] } }], timelineClips: [] }),
     )).toEqual([
-      ["enum.missing_member", "assets/Units.hasset", "Units › Scout"],
+      ["enum.missing_member", "assets/Units.hasset", "Units › Scout › Side"],
+      ["enum.missing_member", "assets/Loose.hasset", "Loose › Row › Speed"],
       ["enum.missing_member", "assets/Unit.hasset", "Unit › Side"],
       ["enum.missing_member", "assets/Kit.hasset", "Kit › Side"],
       ["enum.missing_member", "assets/Kit.hasset", "Kit › Spare"],
