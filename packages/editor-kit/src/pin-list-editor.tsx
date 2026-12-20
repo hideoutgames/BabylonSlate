@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CopyPlusIcon, PlusIcon } from "lucide-react";
-import { VALUE_UNITS, assetTypeLabel, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
+import { VALUE_UNITS, assetTypeLabel, humanizePropertyLabel, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
 import { EditableName } from "./inline-rename";
@@ -370,14 +370,14 @@ export function PinListEditor({
                 shape={pinPickerShape(row.type)}
               />
               <EditableName
-                value={row.name}
+                value={pinRowLabel(row)}
                 aria-label={`${itemLabel} ${index + 1} name`}
                 data-testid={`${testIdPrefix}-${row.id}-name`}
                 disabled={readOnly}
                 editing={renamingId === row.id}
                 onEditingChange={(editing) => setRenamingId(editing ? row.id : null)}
                 validate={validateName ? (name) => validateName(name, rows.filter((entry) => entry.id !== row.id)) : undefined}
-                onRename={(name) => onChange(patchRow(rows, row.id, { name }))}
+                onRename={(name) => { if (name !== pinRowLabel(row)) onChange(patchRow(rows, row.id, { name })); }}
                 className={selected ? "font-medium" : undefined}
               />
               <PinTypePicker
@@ -594,7 +594,7 @@ export function PinListEditor({
               <ListRowActions
                 index={index}
                 count={rows.length}
-                name={row.name}
+                name={pinRowLabel(row)}
                 testIdPrefix={testIdPrefix}
                 rowId={row.id}
                 onMove={(delta) => onChange(moveRow(rows, index, delta))}
@@ -654,4 +654,12 @@ export function PinListEditor({
       />
     </div>
   );
+}
+
+/**
+ * A row's name as the graph's pins show it: an execution pin's stored name (`exec`, `then`) in Title Case, as the canvas
+ * draws it; any other pin's name exactly as typed.
+ */
+function pinRowLabel(row: PinListRow): string {
+  return row.type === "exec" ? humanizePropertyLabel(row.name) : row.name;
 }

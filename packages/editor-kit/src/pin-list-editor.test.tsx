@@ -39,6 +39,21 @@ describe("PinListEditor", () => {
     cleanup();
   });
 
+  it("names execution rows as the canvas draws their pins, keeping their stored names", () => {
+    const onChange = vi.fn();
+    render(<PinListEditor rows={[
+      { id: "exec", name: "exec", type: "exec", direction: "in" },
+      { id: "then", name: "then", type: "exec", direction: "out" },
+      { id: "a", name: "amount", type: "float", direction: "in" },
+    ]} onChange={onChange} />);
+    expect(screen.getByTestId("pin-exec-name").textContent).toBe("Exec");
+    expect(screen.getByTestId("pin-then-name").textContent).toBe("Then");
+    // A typed name stays exactly as typed.
+    expect(screen.getByTestId("pin-a-name").textContent).toBe("amount");
+    expect(screen.getByRole("button", { name: "Remove Then" })).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("moves and removes rows", () => {
     const onChange = vi.fn();
     render(<PinListEditor rows={rows} onChange={onChange} />);
