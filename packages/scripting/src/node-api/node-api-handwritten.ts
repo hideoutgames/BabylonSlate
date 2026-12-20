@@ -257,6 +257,17 @@ const FIND_ARRAY_ITEM_BY_FIELD_SOURCE = `(() => {
   };
 })()`;
 
+/**
+ * `Engine.Random.shuffleArray(array)`: Shuffle Array in code, on the array itself rather than a variable passed by
+ * reference: its items put in a random order in place, from the global seed, with the node's draw (`randomDraw`), so a
+ * graph and a Code class given the same seed and the same calls get the same order. Anything but an array is left alone.
+ */
+const SHUFFLE_ARRAY_SOURCE = `function (ctx, array) {
+  if (!Array.isArray(array)) return;
+  const shuffled = ctx.randomDraw("shuffle", array);
+  for (let index = 0; index < shuffled.length; index++) array[index] = shuffled[index];
+}`;
+
 /** The hand-written function a node set up in its properties is replaced by, by node id: what its exclusion names. */
 export const NODE_API_HANDWRITTEN_FOR: Readonly<Record<string, string>> = {
   "saveGame.getField": "Engine.SaveGame.getSaveField",
@@ -318,6 +329,22 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     handWritten: true,
     graphNodes: ["array.findByField"],
     declaration: "findArrayItemByField<T = any>(array: readonly T[], field: string, value: unknown): { item: T | null; index: number; found: boolean };",
+  },
+  {
+    id: "handwritten:Engine.Random.shuffleArray",
+    title: "Shuffle Array",
+    namespace: "Random",
+    name: "shuffleArray",
+    params: [{ name: "array", type: "any[]", optional: false }],
+    returns: "void",
+    fields: [],
+    description: "Puts the items of the array in a random order, in place, as Shuffle Array does to its variable.",
+    async: false,
+    source: SHUFFLE_ARRAY_SOURCE,
+    usesContext: true,
+    handWritten: true,
+    graphNodes: ["random.shuffleArray"],
+    declaration: "shuffleArray(array: unknown[]): void;",
   },
   {
     id: "handwritten:Engine.Assets.loadAsset",

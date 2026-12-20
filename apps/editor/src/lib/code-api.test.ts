@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneSettings, createMeshComponent } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneSettings, createMeshComponent, RandomStream } from "@haptic/core";
 import { EngineObject } from "@haptic/object-model";
 import { CODE_API_OUTSIDE_CALL, createInProcessRuntime, ScriptHost, type RuntimeDriver, type ScriptHostServices } from "@haptic/runtime";
 import { compileGraph, NodeRegistry, pinFieldName, type GraphEdge, type GraphNode, type LogicGraph } from "@haptic/scripting";
@@ -558,6 +558,119 @@ describe("node functions and graph nodes", () => {
     expect(fromCode.slice(32, 36)).toEqual(["<Spawnable>", ["<Spawnable>"], undefined, ["<Spawnable>"]]);
     expect(fromCode.slice(37, 39)).toEqual([undefined, { x: 4, y: 5, z: 6 }]);
     expect(fromCode.at(-1)).toBe(0);
+  });
+});
+
+/** Begin Play of a graph Class whose String Array variable Items starts as `items`: `steps` in turn, each captured. */
+function randomGraph(items: string[]): ScriptBundleEntry {
+  const registry = new NodeRegistry();
+  registry.registerAll(createDefaultNodeRegistry().list());
+  registry.register({
+    id: "test.capture",
+    title: "Capture",
+    category: "test",
+    internal: true,
+    pins: () => [],
+    codegen: (ctx) => {
+      const fields = ctx.node.pins.filter((pin) => pin.kind === "data");
+      ctx.emit(`globalThis.__parity.push(${fields.length === 1 ? ctx.input(fields[0]!.id) : `{ ${fields.map((pin) => `${pin.name}: ${ctx.input(pin.id)}`).join(", ")} }`});`);
+    },
+  });
+  const nodes: GraphNode[] = [];
+  const edges: GraphEdge[] = [];
+  const add = (id: string, typeId: string, properties: Record<string, unknown> = {}) =>
+    nodes.push({ id, typeId, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties), properties });
+  const wireUp = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
+    edges.push({ id: `${edges.length}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+  const itemsVariable = { variableName: "Items", typeId: "string", container: "array", implicitSelf: true };
+  /** A capture of `pins` of node `from` after exec `after`. */
+  const capture = (id: string, after: string, from: string, pins: string[]) => {
+    nodes.push({
+      id, typeId: "test.capture", position: { x: 0, y: 0 }, properties: {},
+      pins: [
+        { id: "execIn", name: "execIn", kind: "exec", direction: "in", type: { kind: "exec" } },
+        { id: "execOut", name: "execOut", kind: "exec", direction: "out", type: { kind: "exec" } },
+        ...pins.map((pin) => ({ id: pin, name: pin, kind: "data" as const, direction: "in" as const, type: { kind: "boxedWildcard" } as const })),
+      ],
+    });
+    pins.forEach((pin) => wireUp(from, pin, id, pin));
+    wireUp(after, "execOut", id, "execIn");
+  };
+  add("begin", "flow.event.beginPlay");
+  add("seed", "random.setGlobalSeed", { "default:seed": { Seed: "loot", Step: 0 } });
+  add("shuffle", "random.shuffleArray");
+  add("target", "variables.get", itemsVariable);
+  add("read", "variables.get", itemsVariable);
+  add("readAgain", "variables.get", itemsVariable);
+  add("int", "range.randomInt", { "default:min": 1, "default:max": 1000 });
+  add("pick", "random.arrayItem");
+  add("weighted", "random.boolWithWeight", { "default:weight": 0.3 });
+  add("unit", "random.unitVector");
+  add("float", "range.randomFloat", { "default:min": -5, "default:max": 5 });
+  wireUp("begin", "execOut", "seed", "execIn");
+  wireUp("seed", "execOut", "shuffle", "execIn");
+  wireUp("target", "value", "shuffle", "target");
+  capture("c0", "shuffle", "read", ["value"]);
+  capture("c1", "c0", "int", ["value"]);
+  wireUp("readAgain", "value", "pick", "array");
+  capture("c2", "c1", "pick", ["item", "index"]);
+  capture("c3", "c2", "weighted", ["out"]);
+  capture("c4", "c3", "unit", ["out"]);
+  capture("c5", "c4", "float", ["value"]);
+  const result = compileGraph({ id: "random", kind: "event", nodes, edges }, { assetGuid: "random-graph", registry, className: "RandomGraph" });
+  return {
+    assetGuid: "random-graph", classId: "RandomGraph", className: "RandomGraph", parentClassId: "Actor",
+    source: result.source, anchors: result.anchors,
+    entryPoints: result.entryPoints.map((point) => ({ name: point.name, event: point.event, isAsync: point.isAsync })),
+    variables: [{ name: "Items", type: "string", container: "array", defaultValue: items }],
+  };
+}
+
+describe("random functions and Random nodes", () => {
+  it("give the same values, Shuffle Array's order included, for the same global seed and the same draws in the same order", async () => {
+    const items = ["a", "b", "c", "d", "e", "f"];
+    const code = await compile("RandomCode", `export default class RandomCode extends Actor {
+  items = ${JSON.stringify(items)};
+  override beginPlay() {
+    const out = globalThis.__parity;
+    Engine.Random.setGlobalRandomizationSeed({ Seed: "loot", Step: 0 });
+    Engine.Random.shuffleArray(this.items);
+    out.push([...this.items]);
+    out.push(Engine.Random.randomIntInRange(1, 1000));
+    out.push(Engine.Random.randomArrayItem(this.items));
+    out.push(Engine.Random.randomBoolWithWeight(0.3));
+    out.push(Engine.Random.randomUnitVector());
+    out.push(Engine.Random.randomFloatInRange(-5, 5));
+  }
+}`);
+    expect(code.diagnostics).toEqual([]);
+    const fromCode = await runParity(code.bundles, "RandomCode");
+    const fromGraph = await runParity([randomGraph(items)], "RandomGraph");
+    expect(fromCode).toEqual(fromGraph);
+    // The order hand-derived from the "loot" sequence (Fisher–Yates, one draw per item after the first), so both
+    // sides agreeing on another order still fails.
+    const stream = new RandomStream("loot");
+    const expected = [...items];
+    for (let index = expected.length - 1; index > 0; index--) {
+      const swap = stream.next() % (index + 1);
+      [expected[index], expected[swap]] = [expected[swap]!, expected[index]!];
+    }
+    expect(fromCode[0]).toEqual(expected);
+    expect(fromCode[0]).not.toEqual(items);
+    expect(fromCode[1]).toBe(1 + (stream.next() % 1000));
+  });
+
+  it("shuffleArray leaves anything but an array alone and draws nothing for it", async () => {
+    const code = await compile("RandomNothing", `export default class RandomNothing extends Actor {
+  override beginPlay() {
+    const out = globalThis.__parity;
+    Engine.Random.setGlobalRandomizationSeed({ Seed: "loot", Step: 0 });
+    Engine.Random.shuffleArray(null as unknown as unknown[]);
+    out.push(Engine.Random.getGlobalRandomizationSeed());
+  }
+}`);
+    expect(code.diagnostics).toEqual([]);
+    expect((await runParity(code.bundles, "RandomNothing"))[0]).toEqual({ Seed: "loot", Step: 0 });
   });
 });
 
