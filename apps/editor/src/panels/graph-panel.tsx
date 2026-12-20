@@ -16,7 +16,7 @@ import {
 } from "@haptic/graph-ui";
 import { formatEventMemberName, PanelFrame, useColorPalettes, useEditorReadOnly, walkAncestry, type NestedMenuItem } from "@haptic/editor-kit";
 import { isEditorGraphHost, type GraphClassMemberPin, type SerializedGraph, type SerializedScene, isAnimGraphDocumentKind } from "@haptic/core";
-import { variableTypeFromPinType, type PinType } from "@haptic/scripting";
+import { STRUCT_FIELD_NODE_IDS, variableTypeFromPinType, type PinType } from "@haptic/scripting";
 import { parseAnimGraphDocument } from "@haptic/anim-graph";
 import { animGraphEventEntries } from "../lib/anim-graph-events";
 import { nextCopyName } from "@haptic/assets";
@@ -75,6 +75,7 @@ import {
 } from "../lib/class-members";
 import { createEventCandidates, createEventPickData } from "../lib/create-event-members";
 import { CreateEventMemberPicker } from "../components/create-event-member-picker";
+import { StructFieldPicker } from "../components/struct-field-picker";
 import { CREATE_EVENT_NODE_TYPE_ID, isDispatcherNodeType } from "@haptic/scripting-nodes";
 import {
   classMemberSymbolsFromGraphs,
@@ -819,10 +820,23 @@ export function GraphPanel(
     },
     [classId, commitNodeData, graphContent, hierarchy, otherClassGraphs, parentOf],
   );
+  const editorReadOnly = useEditorReadOnly();
   const renderNodeBody = useCallback(
     (nodeId: string, data: Record<string, unknown>) => {
       const type = nodeTypeById.get(nodeId);
       if (type === CREATE_EVENT_NODE_TYPE_ID) return renderCreateEventBody(nodeId, data);
+      if (type && STRUCT_FIELD_NODE_IDS.has(type)) {
+        return (
+          <StructFieldPicker
+            nodeId={nodeId}
+            data={data}
+            typeNames={pinTypeNames}
+            disabled={editorReadOnly}
+            // A typed Value no longer fits another field: the new field's Value starts empty.
+            onPick={(fieldId) => { if (graphContent) commitNodeData(graphContent, nodeId, { fieldId, "default:value": undefined }); }}
+          />
+        );
+      }
       return type === "debug.executeScript" ? (
         <div className="w-88 border-t px-3 py-2">
           <LazyGlslCodePreview
@@ -832,7 +846,7 @@ export function GraphPanel(
         </div>
       ) : null;
     },
-    [nodeTypeById, renderCreateEventBody],
+    [commitNodeData, editorReadOnly, graphContent, nodeTypeById, pinTypeNames, renderCreateEventBody],
   );
   // Extension entries read the node the menu was opened on when they run.
   const extensionNodeRef = useRef<{ id: string; type: string | null } | null>(null);
@@ -897,7 +911,6 @@ export function GraphPanel(
     [breakpointLabel, classId, runGraphId, watchAsset],
   );
   // Add Super Node reads the Class's parent and its ancestors' custom events; a locked canvas offers none.
-  const editorReadOnly = useEditorReadOnly();
   const superNodeOptions = useMemo(
     () => ({ parentClass, parentOf, parentGraphs: otherClassGraphs, assetType: indexed?.header.type, graph: graphContent ?? undefined }),
     [graphContent, indexed?.header.type, otherClassGraphs, parentClass, parentOf],

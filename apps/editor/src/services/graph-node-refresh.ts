@@ -38,7 +38,6 @@ import {
   ENGINE_ENUMS,
   structFieldNodeArrayPinId,
   structFieldNodePickedField,
-  pinTypeEquals,
 } from "@haptic/scripting";
 import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
 import {
@@ -253,20 +252,40 @@ function connectedEnumGuid(
   return undefined;
 }
 
-/** How far `wiredStructGuid` follows wildcard nodes (Slice Array, Select) back to a typed Array. */
-const MAX_WIRED_STRUCT_DEPTH = 8;
+/** How far `wiredPinType` follows wildcard nodes (Slice Array, Make Array, Select) back to a typed source. */
+const MAX_WIRED_TYPE_DEPTH = 8;
+
+/** The type each resolving wildcard of `pattern` stands for in `actual`, added to `bindings`. */
+function bindWildcards(pattern: PinType, actual: PinType, bindings: Map<string, PinType>): void {
+  if (pattern.kind === "resolvingWildcard") {
+    if (actual.kind !== "resolvingWildcard" && !bindings.has(pattern.group ?? "")) bindings.set(pattern.group ?? "", actual);
+  } else if (pattern.kind === "array" && actual.kind === "array") {
+    bindWildcards(pattern.element, actual.element, bindings);
+  } else if (pattern.kind === "map" && actual.kind === "map") {
+    bindWildcards(pattern.key, actual.key, bindings);
+    bindWildcards(pattern.value, actual.value, bindings);
+  }
+}
+
+/** `type` with each bound wildcard replaced by its type. */
+function substituteWildcards(type: PinType, bindings: ReadonlyMap<string, PinType>): PinType {
+  if (type.kind === "resolvingWildcard") return bindings.get(type.group ?? "") ?? type;
+  if (type.kind === "array") return { kind: "array", element: substituteWildcards(type.element, bindings) };
+  if (type.kind === "map") return { kind: "map", key: substituteWildcards(type.key, bindings), value: substituteWildcards(type.value, bindings) };
+  return type;
+}
 
 /**
- * The Structure held by the Array wired into `pinId`, through Reroute knots: the source pin's own type, else, for a
- * source whose output is a wildcard (Slice Array, Select), the Array wired into its input of the same wildcard type.
+ * The type of the value wired into `pinId`, through Reroute knots: the source pin's own type, with a wildcard source
+ * (Slice Array, Make Array, Select) typed by the wires into its inputs of the same wildcard.
  */
-function wiredStructGuid(
+function wiredPinType(
   graph: SerializedGraph,
   nodeId: string,
   pinId: string,
   nodeRegistry: NodeRegistry,
   depth = 0,
-): string | undefined {
+): PinType | undefined {
   const edge = wiredSource(graph, nodeId, pinId);
   if (!edge) return undefined;
   const source = graph.nodes.find((node) => node.id === edge.nodeId);
@@ -278,18 +297,15 @@ function wiredStructGuid(
   delete properties.__nodeType;
   delete properties.title;
   const pins = nodeRegistry.get(typeId)?.pins(properties) ?? [];
-  const sourcePin = pins.find((pin) => pin.id === edge.pinId || pin.name === edge.pinId);
-  const type = sourcePin?.type;
-  if (type?.kind === "array" && type.element.kind === "structRef") return type.element.guid.trim() || undefined;
-  if (!type || depth >= MAX_WIRED_STRUCT_DEPTH) return undefined;
-  const wildcard = type.kind === "resolvingWildcard" || (type.kind === "array" && type.element.kind === "resolvingWildcard");
-  if (!wildcard) return undefined;
+  const type = pins.find((pin) => pin.id === edge.pinId || pin.name === edge.pinId)?.type;
+  if (!type || !JSON.stringify(type).includes("resolvingWildcard") || depth >= MAX_WIRED_TYPE_DEPTH) return type;
+  const bindings = new Map<string, PinType>();
   for (const pin of pins) {
-    if (pin.direction !== "in" || pin.kind !== "data" || !pinTypeEquals(pin.type, type)) continue;
-    const guid = wiredStructGuid(graph, source.id, pin.id, nodeRegistry, depth + 1);
-    if (guid) return guid;
+    if (pin.direction !== "in" || pin.kind !== "data" || !JSON.stringify(pin.type).includes("resolvingWildcard")) continue;
+    const wired = wiredPinType(graph, source.id, pin.id, nodeRegistry, depth + 1);
+    if (wired) bindWildcards(pin.type, wired, bindings);
   }
-  return undefined;
+  return substituteWildcards(type, bindings);
 }
 
 /**
@@ -306,7 +322,8 @@ export function applyStructFieldNodeSchema(
   options?: Pick<HydrateGraphOptions, "structs" | "enums">,
 ): void {
   if (!STRUCT_FIELD_NODE_IDS.has(typeId)) return;
-  const guid = wiredStructGuid(graph, nodeId, structFieldNodeArrayPinId(typeId), nodeRegistry);
+  const wired = wiredPinType(graph, nodeId, structFieldNodeArrayPinId(typeId), nodeRegistry);
+  const guid = wired?.kind === "array" && wired.element.kind === "structRef" ? wired.element.guid.trim() : "";
   const schema = guid ? options?.structs?.[guid] : undefined;
   delete properties.enumMembers;
   if (!guid) {
