@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { guidForPath } from "./material-graph";
-import { createContentBrowserAsset, openMainScene, openTestProject } from "./open-test-project";
+import { createContentBrowserAsset, openAssetFromBrowser, openMainScene, openTestProject } from "./open-test-project";
 import { clickPlayAndWaitForOverlay } from "./play";
 import { saveAllIfEnabled } from "./save-all";
 
@@ -76,6 +76,21 @@ test.describe("Code assets", () => {
     await page.keyboard.insertText(" Actor {");
     await expect(page.getByTestId("code-problems")).toHaveCount(0);
     await expect(codeSource(page)).toContainText("export default class Greeter extends Actor {");
+    await expect(codeSource(page)).toContainText('this.print("Hello from Code", 30);');
+
+    // A later edit of the saved asset saves too, and is there after the project opens again.
+    await codeSource(page).locator(".cm-line").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("  saved = 2;");
+    const codeTab = page.locator('[data-testid="document-tab"][data-document-kind="code"]');
+    await expect(codeTab.getByLabel("Unsaved Changes", { exact: true })).toBeVisible();
+    await saveAllIfEnabled(page);
+    await expect(codeTab.getByLabel("Unsaved Changes", { exact: true })).toHaveCount(0);
+    await page.reload();
+    await openTestProject(page);
+    await openAssetFromBrowser(page, CODE_PATH);
+    await expect(codeSource(page)).toContainText("saved = 2;");
     await expect(codeSource(page)).toContainText('this.print("Hello from Code", 30);');
   });
 });

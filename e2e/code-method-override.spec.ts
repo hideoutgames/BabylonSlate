@@ -62,7 +62,7 @@ test.describe("Overriding a Code method in a graph Class", () => {
     await enableTapToConnect(page);
   });
 
-  test("the override menu lists a Code method but not a sealed one, and the Code's own call runs the graph override, whose Call Parent runs the Code method", async ({ page }, testInfo) => {
+  test("the override menu lists a Code method but not a sealed one, the Code's own call runs the graph override, whose Call Parent runs the Code method, and sealing the method reports the override", async ({ page }, testInfo) => {
     test.setTimeout(300_000);
     await openTestProject(page);
 
@@ -134,5 +134,25 @@ test.describe("Overriding a Code method in a graph Class", () => {
     await shot(page, "override-play", testInfo);
     await page.getByTestId("play-overlay-close").click();
     await expect(page.getByTestId("play-overlay")).toHaveCount(0);
+
+    // Sealing knock in the code makes the override an error the graph Class reports.
+    await selectCodeTab(page);
+    await codeSource(page).locator(".cm-line").nth(6).click();
+    await page.keyboard.press("Home");
+    await page.keyboard.insertText("/** @sealed */ ");
+    await expect(codeSource(page)).toContainText(/\/\*\* @sealed \*\/\s+knock\(times: number\)/);
+    await expect(codeTab.getByLabel("Unsaved Changes", { exact: true })).toBeVisible();
+    await openAssetFromBrowser(page, CLASS_PATH);
+    await clickBlankCanvas(graph);
+    // The open Code tab's text reports it before it is saved, and the saved header after.
+    const sealed = workspace.getByTestId("compiler-result-row").filter({ hasText: "is sealed" });
+    const message = "Knocker's Knock is sealed (@sealed in its code), so it cannot be overridden.";
+    await expect(sealed).toContainText(message, { timeout: 20_000 });
+    await selectCodeTab(page);
+    await saveCode();
+    await openAssetFromBrowser(page, CLASS_PATH);
+    await clickBlankCanvas(graph);
+    await expect(sealed).toContainText(message, { timeout: 20_000 });
+    await shot(page, "override-sealed-diagnostic", testInfo);
   });
 });

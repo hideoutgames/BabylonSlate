@@ -715,14 +715,15 @@ Every public method of a Code class is overridable by default. In the child Clas
 - The override has the method's name in Title Case, an input per parameter and a **Return Value** when the method returns something, typed as a [Call](#types-of-variables-and-pins) of the method is (a type no pin has is a Wildcard pin), so every method's signature can be overridden.
 - It starts with [Call Parent Function](class/call-parent-function.md) wired in, which runs the Code method, as `super.<method>(…)` does in a Code class that extends it. A graph child of that Class can override the override again, and its **Call Parent** runs the one above, down to the Code method.
 - The override runs wherever the method is called on an object of the Class: a graph's **Call**, the Code class's own `this.<method>(…)` (also inside its other methods and events) and other Code calling it on the object.
-- An `async` method can be overridden by a function that waits, and Code that awaits the method waits for it. If the override of a method that is not `async` waits, Code calling it gets a `Promise`: make the method `async` and await it.
+- An `async` method can be overridden by a function that waits, and Code that awaits the method waits for it. If the override of a method that is not `async` waits, Code calling it gets a `Promise`, and **Compiler Results** warns at each node that waits: make the method `async` and await it, or remove the wait.
 - Graphs know a method by its name in the code, as its **Call** nodes do. Changing its parameter types or its result changes the override too. Renaming the method, removing it or making it private leaves the override without a method to override, and **Compiler Results** reports it: make it a plain function or delete it. Renaming a parameter replaces its input, so wires to the old one are dropped.
 
 What cannot be overridden, and so is not in the menu:
 
 | Member | Why |
 | --- | --- |
-| `_name` and `#name` methods, and methods marked TypeScript `private` | They are private to the class. A `private` method's **Call** still works, as before. |
+| `_name` and `#name` methods | They are private to the class: graphs neither call nor override them. |
+| Methods marked TypeScript `private` | Graphs can still call them, but no child Class can override them, as TypeScript forbids. |
 | `static` methods, getters, setters and the constructor | They belong to the class or are no functions. |
 | Methods marked `@sealed` | The class keeps them as written ([Seal a method](#seal-a-method)). |
 | Engine events such as `beginPlay` and `tick` | A graph Class implements them with event nodes, whose **Call Parent** runs the Code method. |

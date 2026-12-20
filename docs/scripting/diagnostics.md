@@ -71,6 +71,7 @@
 | `member.unknown_type` | A variable has a type this editor does not know. Choose another type. |
 | `member.override_missing` | An override's parent Class no longer has that function. Make it a plain function, or delete it. |
 | `member.override_sealed` | An override's parent is a Code class whose method is marked `@sealed`. Make it a plain function, or delete it, or remove `@sealed` from the method. |
+| `member.override_latent` | An override of a Code method that is not `async` waits, so Code calling the method gets a `Promise` instead of its result. Make the method `async` in the code, or remove the wait. |
 | `member.override_signature` | An override no longer matches its parent's function. Refresh its Input and Output nodes. |
 | `function.missing_exec_pins` | A function that is not Pure lacks an execution input or output. Add it back, or turn on **Pure**. |
 | `function.pure_exec_pins` | A Pure function has an execution pin on only one of its Input and Output nodes. Add the other, or remove this one. |

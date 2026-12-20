@@ -788,6 +788,13 @@ export class ProjectService {
    */
   async saveUnsavedAssets(): Promise<PendingFlushResult> {
     const result = await this.pendingWrites.flush();
+    // A Code document opened while its asset was unsaved read its `.ts` at the pending revision: it now has the
+    // file's, or the next save would take the flush for an outside edit and write nothing.
+    const flushed = new Map(result.revisions.map((entry) => [entry.pending, entry.revision]));
+    for (const [key, known] of this.codeSourceRevisions) {
+      const revision = known === null ? undefined : flushed.get(known);
+      if (revision !== undefined) this.codeSourceRevisions.set(key, revision);
+    }
     const registry = this.assetRegistry;
     if (registry) {
       for (const path of result.written) await registry.reindexPath(path);

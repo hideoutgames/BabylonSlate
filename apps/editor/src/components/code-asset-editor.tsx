@@ -11,9 +11,10 @@ import { IconActionButton } from "./icon-action-button";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 import type { Diagnostic } from "@haptic/scripting";
+import { usePublishCodeTabDiagnostics } from "../lib/code-tab-diagnostics";
+import { useOptionalValidation } from "../context/validation-context";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { useOptionalValidation } from "../context/validation-context";
 import { asRecord } from "../lib/as-record";
 import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { scheduleCodeNodeApiBuild } from "../lib/code-api";
@@ -120,7 +121,6 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
   };
   const [jump, setJump] = useState<{ line: number; column?: number } | undefined>(undefined);
   const validation = useOptionalValidation();
-  const setDiagnostics = validation?.setDiagnostics;
   // The engine functions Code calls are built in idle time once a Code tab shows, before the first completion.
   useEffect(() => void scheduleCodeNodeApiBuild(), []);
 
@@ -129,10 +129,8 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
     const timer = setTimeout(flush, IDLE_COMMIT_MS);
     return () => clearTimeout(timer);
   }, [code.source, draft, flush]);
-  // The Code tab's own Compiler Results list: the live problems in its source.
-  useEffect(() => {
-    setDiagnostics?.(diagnostics);
-  }, [diagnostics, setDiagnostics]);
+  // The Code tab's rows in Compiler Results: the live problems in its source, while it is the active document.
+  usePublishCodeTabDiagnostics({ active, documentId, path, diagnostics });
   const parents = useMemo(() => codeParentMembers(liveParent, assets), [assets, liveParent]);
   // A bare `this.` does not parse, so completion reads the class's members from the last source that did.
   const [parsed, setParsed] = useState<CodeSourceAnalysis | null>(null);
