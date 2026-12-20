@@ -12,7 +12,7 @@ Turns all of an actor's collision off, or back on.
 | --- | --- | --- |
 | In | Exec |  |
 | Target | Actor Reference | Left unconnected the pin shows **Self** and uses the actor running the graph. |
-| Enabled | Boolean | On by default. |
+| Enabled | Bool | On by default. |
 
 ## Outputs
 

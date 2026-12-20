@@ -19,7 +19,7 @@ Changes the key of an existing Input Axis binding.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

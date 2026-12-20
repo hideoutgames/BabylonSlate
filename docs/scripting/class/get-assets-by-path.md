@@ -11,7 +11,7 @@ Lists the assets in a folder, sorted by path.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Folder | String | A storage folder such as assets/Weapons. Matching is case sensitive, and leading and trailing slashes are ignored. |
-| Recursive | Boolean |  |
+| Recursive | Bool |  |
 
 ## Outputs
 

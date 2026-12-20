@@ -35,7 +35,7 @@
 | `flow.switch.empty_case` | An empty **Switch on String** case was removed. Nothing to do. |
 | `flow.switch.invalid_int` | A **Switch on Int** case that was not a whole number was removed. Nothing to do. |
 | `flow.switch.invalid_string` | A **Switch on String** case that was not text was removed. Nothing to do. |
-| `array.sort_not_comparable` | **Sort Array** cannot order items of this type and leaves the array as it is. Sort numbers, strings, Booleans, Enums or Tags. |
+| `array.sort_not_comparable` | **Sort Array** cannot order items of this type and leaves the array as it is. Sort numbers, strings, Bools, Enums or Tags. |
 | `array.field_not_structure` | **Sort Array by Field** or **Find Array Item by Field** is connected to an Array whose items are not a Structure. Connect an Array of a Structure, then pick a field on the node. |
 | `array.field_not_picked` | **Sort Array by Field** or **Find Array Item by Field** has no field picked. Pick one from the dropdown on the node. |
 | `array.field_missing` | The field picked on **Sort Array by Field** or **Find Array Item by Field** was deleted from its Structure. Pick another field on the node. |

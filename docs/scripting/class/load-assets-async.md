@@ -13,7 +13,7 @@ Loads several assets and their required dependencies as one request while gamepl
 | Exec | Exec |  |
 | Assets | Array of Asset |  |
 | Priority | AssetLoadPriority | How urgent the load is: Low, Normal or High. Normal by default. |
-| Session Wide | Boolean | When on, the load belongs to the session instead of the calling object. |
+| Session Wide | Bool | When on, the load belongs to the session instead of the calling object. |
 
 ## Outputs
 

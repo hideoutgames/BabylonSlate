@@ -11,16 +11,16 @@ Inserts an item at an index of the array variable connected to **Target Array**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
-| Index | Integer | Where the item goes; the items from there on move up by one. |
-| Item | Wildcard |  |
+| Target Array | Array of Any | The array variable to change. |
+| Index | Int | Where the item goes; the items from there on move up by one. |
+| Item | Any |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| Success | Boolean | True when the item was inserted. |
+| Success | Bool | True when the item was inserted. |
 
 ## Notes
 

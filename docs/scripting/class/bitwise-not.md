@@ -10,13 +10,13 @@ Flips every bit of an integer.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Integer |  |
+| Value | Int |  |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

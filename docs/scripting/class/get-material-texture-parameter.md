@@ -18,7 +18,7 @@ Returns the Texture assigned to a named Texture parameter on a Material Object.
 | Pin | Type |
 | --- | --- |
 | Value | Texture Asset |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

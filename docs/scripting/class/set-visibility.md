@@ -11,9 +11,9 @@ Shows or hides what the component draws. It keeps its place, so attached compone
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Target | Component Reference |  |
-| New Visibility | Boolean | True shows what the component draws, false hides it. |
-| Propagate to Children | Boolean | Also set every component attached below this one. |
+| Target | ActorComponent Reference |  |
+| New Visibility | Bool | True shows what the component draws, false hides it. |
+| Propagate to Children | Bool | Also set every component attached below this one. |
 
 ## Outputs
 

@@ -10,13 +10,13 @@ True while the component draws, unless Set Visibility turned it off.
 
 | Pin | Type |
 | --- | --- |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Visible | Boolean |
+| Visible | Bool |
 
 ## Notes
 

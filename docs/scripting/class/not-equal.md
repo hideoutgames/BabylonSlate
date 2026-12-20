@@ -17,4 +17,4 @@ Returns true when two numbers are not exactly equal.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |

@@ -11,14 +11,14 @@ Returns a random item of the Array and its index.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Seed | Seed | A Seed variable. Its Step moves on by the values drawn. |
-| Array | Array of Wildcard |  |
+| Array | Array of Any |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Item | Wildcard |  |
-| Index | Integer | The index of **Item**, or -1 when the Array is empty. |
+| Item | Any |  |
+| Index | Int | The index of **Item**, or -1 when the Array is empty. |
 
 ## Notes
 

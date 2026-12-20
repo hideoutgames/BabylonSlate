@@ -18,7 +18,7 @@ Returns true when two rotators are equal within a small tolerance.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

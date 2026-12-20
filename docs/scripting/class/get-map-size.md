@@ -10,13 +10,13 @@ Returns how many key and value pairs a map holds.
 
 | Pin | Type |
 | --- | --- |
-| Map | Map of Wildcard to Wildcard |
+| Map | Map of Any to Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

@@ -19,7 +19,7 @@ Restores a Texture parameter on a Material Object to its original Texture.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

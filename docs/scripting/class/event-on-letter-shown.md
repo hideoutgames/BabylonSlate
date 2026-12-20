@@ -11,7 +11,7 @@ Runs when a letter of a 2D Rich Text starts appearing.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Index | Integer | Position of the letter in the text, starting at 0. Tags do not count, and an inline image counts as one. |
+| Index | Int | Position of the letter in the text, starting at 0. Tags do not count, and an inline image counts as one. |
 | Character | String | The letter itself. It is empty for an inline image. |
 
 ## Notes

@@ -10,13 +10,13 @@ Returns a whole number with any negative sign removed.
 
 | Pin | Type |
 | --- | --- |
-| Value | Integer |
+| Value | Int |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

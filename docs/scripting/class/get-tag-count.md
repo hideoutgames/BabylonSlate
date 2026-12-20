@@ -16,7 +16,7 @@ Returns how many Tags a TagContainer holds.
 
 | Pin | Type |
 | --- | --- |
-| Count | Integer |
+| Count | Int |
 
 ## Notes
 

@@ -17,7 +17,7 @@ Returns true when an actor has a component of a given type.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

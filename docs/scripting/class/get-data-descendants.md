@@ -18,7 +18,7 @@ Returns the paths of every entry below an entry, with parents listed before thei
 | Pin | Type |
 | --- | --- |
 | Entry Paths | Array of String |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

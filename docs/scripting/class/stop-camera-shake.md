@@ -12,7 +12,7 @@ Stops a playing camera shake.
 | --- | --- | --- |
 | In | Exec |  |
 | Handle | CameraShakeHandle | The shake's handle from a Play Camera Shake node. |
-| Immediately | Boolean | Stops it at once instead of blending it out. Off by default. |
+| Immediately | Bool | Stops it at once instead of blending it out. Off by default. |
 
 ## Outputs
 

@@ -119,7 +119,7 @@ describe("TimelineInspector", () => {
     expect(within(grid).getByRole("combobox", { name: "Interpolation" }).textContent).toContain("Deleted (Custom)");
   });
 
-  it("edits a Boolean key's value", () => {
+  it("edits a Bool key's value", () => {
     renderInspector({ keys: [["t-vis", "v1"]] });
     const grid = screen.getByTestId("timeline-inspector-key");
     expect(within(grid).queryByRole("combobox", { name: "Interpolation" })).toBeNull();

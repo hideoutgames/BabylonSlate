@@ -16,4 +16,4 @@ Returns whether an actor's collision is on.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Enabled | Boolean | False while [**Set Actor Enable Collision**](set-actor-enable-collision.md) has turned it off. |
+| Enabled | Bool | False while [**Set Actor Enable Collision**](set-actor-enable-collision.md) has turned it off. |

@@ -11,15 +11,15 @@ Returns the world location of a Tilemap cell's centre.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Target | TilemapComponent Reference | The Tilemap component, or a Tilemap actor. |
-| X | Integer | The cell's column. |
-| Y | Integer | The cell's row, counting up. |
+| X | Int | The cell's column. |
+| Y | Int | The cell's row, counting up. |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Location | Vector3 | The cell's centre in the world. |
-| In Bounds | Boolean | False when the cell lies outside a bounded map; Location is still its centre. |
+| In Bounds | Bool | False when the cell lies outside a bounded map; Location is still its centre. |
 
 ## Notes
 

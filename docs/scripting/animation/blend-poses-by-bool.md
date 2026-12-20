@@ -12,7 +12,7 @@ Blends to True Pose or False Pose as Active changes.
 | --- | --- | --- |
 | True Pose | Pose | The pose while Active is true. |
 | False Pose | Pose | The pose while Active is false. |
-| Active | Boolean | Which pose to blend to. Defaults to true. |
+| Active | Bool | Which pose to blend to. Defaults to true. |
 
 ## Outputs
 

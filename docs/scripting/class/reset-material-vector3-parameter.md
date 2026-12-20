@@ -19,7 +19,7 @@ Restores a Vector3 parameter on a Material Object to its original value.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

@@ -13,15 +13,15 @@ Empties one cell of an actor's Tilemap while the game runs.
 | In | Exec |  |
 | Target | TilemapComponent Reference | The Tilemap component, or a Tilemap actor. |
 | Layer | String | The layer's name, as the Tilemap asset's Layers list shows it. Empty is the first layer. |
-| X | Integer | The cell's column. |
-| Y | Integer | The cell's row, counting up. |
+| X | Int | The cell's column. |
+| Y | Int | The cell's row, counting up. |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Success | Boolean | False for a cell outside a bounded map and the problems below. True for a cell that was already empty. |
+| Success | Bool | False for a cell outside a bounded map and the problems below. True for a cell that was already empty. |
 
 ## Notes
 

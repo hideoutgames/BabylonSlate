@@ -12,7 +12,7 @@ Sets whether a capture draws only the actors in its list.
 | --- | --- |
 | Exec | Exec |
 | Capture | RenderTargetCapture Reference |
-| Only Actors | Boolean |
+| Only Actors | Bool |
 
 ## Outputs
 

@@ -17,7 +17,7 @@ Returns true when two rotators do not turn to exactly the same angles.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

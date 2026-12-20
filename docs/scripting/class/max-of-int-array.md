@@ -10,14 +10,14 @@ Returns the largest integer in an array and its index.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Array | Array of Integer |  |
+| Array | Array of Int |  |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Index | Integer |
-| Value | Integer |
+| Index | Int |
+| Value | Int |
 
 ## Notes
 

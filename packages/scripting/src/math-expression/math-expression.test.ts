@@ -159,7 +159,7 @@ describe("Math Expression node pins", () => {
     expect(mathExpressionNodeState({ formula: "y = a +", pinFormula: "y = a + b" }).error?.code).toBe("mathExpression.parse");
   });
 
-  it("retypes an input to the type wired into it, Integer as Float, and leaves Inspector types alone", () => {
+  it("retypes an input to the type wired into it, Int as Float, and leaves Inspector types alone", () => {
     const properties = { formula: "a + b + c", "default:in_a": 3, inputTypes: { c: "vec2" } };
     const wires: Record<string, { kind: string }> = { in_a: VEC3, in_b: INT, in_c: VEC3 };
     const next = retypeMathExpressionInputs(properties, (pinId) => wires[pinId] as never);

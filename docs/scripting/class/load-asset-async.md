@@ -13,7 +13,7 @@ Loads an asset and its required dependencies in the background while gameplay co
 | Exec | Exec |  |
 | Asset | Asset | With none chosen or connected, the node loads nothing and runs **Failed**, and **Compiler Results** shows a warning. |
 | Priority | AssetLoadPriority | How urgent the load is: Low, Normal or High. Normal by default. |
-| Session Wide | Boolean | When on, the load belongs to the session instead of the calling object. |
+| Session Wide | Bool | When on, the load belongs to the session instead of the calling object. |
 
 ## Outputs
 

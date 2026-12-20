@@ -13,8 +13,8 @@ Runs on a Scene Layer Actor Switcher immediately before it changes the actor on 
 | Out | Exec |  |
 | Previous Actor | SceneLayerActor Reference | The actor on display before the switch. It is empty when none was shown. |
 | Current Actor | SceneLayerActor Reference | Still the previous actor at this point. |
-| Previous Index | Integer | Position of the previous actor, or -1 when none was shown. |
-| Index | Integer | Position being switched to, or -1 to show no actor. |
+| Previous Index | Int | Position of the previous actor, or -1 when none was shown. |
+| Index | Int | Position being switched to, or -1 to show no actor. |
 
 ## Notes
 

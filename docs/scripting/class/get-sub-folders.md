@@ -11,7 +11,7 @@ Lists the full paths of the folders below a folder.
 | Pin | Type |
 | --- | --- |
 | Folder | String |
-| Recursive | Boolean |
+| Recursive | Bool |
 
 ## Outputs
 

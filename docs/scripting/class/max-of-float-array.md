@@ -16,7 +16,7 @@ Returns the largest number in an array and its index.
 
 | Pin | Type |
 | --- | --- |
-| Index | Integer |
+| Index | Int |
 | Value | Float |
 
 ## Notes

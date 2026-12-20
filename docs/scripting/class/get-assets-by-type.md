@@ -12,7 +12,7 @@ Lists the assets of one type, sorted by path.
 | --- | --- |
 | Type | AssetType |
 | Folder | String |
-| Recursive | Boolean |
+| Recursive | Bool |
 
 ## Outputs
 

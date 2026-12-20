@@ -10,15 +10,15 @@ Returns the item at an index, and whether that index exists.
 
 | Pin | Type |
 | --- | --- |
-| Array | Array of Wildcard |
-| Index | Integer |
+| Array | Array of Any |
+| Index | Int |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Wildcard |  |
-| Success | Boolean | True when **Index** points at an item in the array. |
+| Out | Any |  |
+| Success | Bool | True when **Index** points at an item in the array. |
 
 ## Notes
 

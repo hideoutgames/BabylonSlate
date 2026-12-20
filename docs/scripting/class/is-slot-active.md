@@ -17,7 +17,7 @@ Whether a slot is playing an Animation, blending out included.
 
 | Pin | Type |
 | --- | --- |
-| Value | Boolean |
+| Value | Bool |
 
 ## Notes
 

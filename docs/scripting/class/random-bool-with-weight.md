@@ -16,7 +16,7 @@ Returns true with the chance **Weight**.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

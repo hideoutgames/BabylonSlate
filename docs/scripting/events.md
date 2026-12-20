@@ -39,7 +39,7 @@ When the Game Instance and subsystem events fire is described in [Game Instance 
 ## Custom events
 
 1. Choose **Create New Custom Event…** in **Add Node**: the new node's title opens for editing, so type a name and press <kbd>Enter</kbd>. Or tap **+** next to **Events** in the **Class** window and choose **New Event**: its name opens for editing there.
-2. With the event selected, add **Outputs** in the **Inspector** for the values it receives. Integer, Float and Vector outputs can have a **Unit**, shown on the Call node's value field.
+2. With the event selected, add **Outputs** in the **Inspector** for the values it receives. Int, Float and Vector outputs can have a **Unit**, shown on the Call node's value field.
 3. To rename the event, double-click or double-tap the node's title, or choose **Rename Event** in its node menu (<kbd>F2</kbd>) or the **Inspector**: the title opens for editing on the node. <kbd>Enter</kbd> renames it and <kbd>Esc</kbd> keeps the old name. You can also double-click the event in the **Class** window to rename it there.
 4. To run it, drag the event from the **Class** window onto the graph, or choose **Call** followed by its name in **Add Node**. This places a [Call Custom Event](class/call-custom-event.md) node with one input per output. Select several entries to drop a node for each.
 

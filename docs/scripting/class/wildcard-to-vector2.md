@@ -19,7 +19,7 @@ Converts an Any value to a Vector2 and reports whether it worked.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Success | Boolean | True when the value has the requested type. |
+| Success | Bool | True when the value has the requested type. |
 | Value | Vector2 | The converted value, or **Fallback** when the conversion fails. |
 
 ## Notes

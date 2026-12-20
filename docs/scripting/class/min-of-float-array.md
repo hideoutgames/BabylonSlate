@@ -16,7 +16,7 @@ Returns the smallest number in an array and its index.
 
 | Pin | Type |
 | --- | --- |
-| Index | Integer |
+| Index | Int |
 | Value | Float |
 
 ## Notes

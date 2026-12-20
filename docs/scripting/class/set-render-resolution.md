@@ -11,8 +11,8 @@ Locks the rendered output to a fixed width and height, with black bars if needed
 | Pin | Type |
 | --- | --- |
 | Exec | Exec |
-| Width | Integer |
-| Height | Integer |
+| Width | Int |
+| Height | Int |
 
 ## Outputs
 

@@ -18,7 +18,7 @@ Returns the current value of a named Vector4 parameter on a Material Object.
 | Pin | Type |
 | --- | --- |
 | Value | Vector4 |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

@@ -131,7 +131,7 @@ function savedValueFits(def: VariableDef | undefined, value: SaveGameValue): boo
   if (!def?.id || value === null) return true;
   return Object.hasOwn(classVariableValuesByName([def], { [def.id]: value }), def.name);
 }
-const TYPE_LABELS: Record<string, string> = { float: "a Float", int: "an Integer", bool: "a Boolean", string: "a String" };
+const TYPE_LABELS: Record<string, string> = { float: "a Float", int: "an Int", bool: "a Bool", string: "a String" };
 function typeLabel(def: VariableDef): string {
   return def.container === "array" ? "an Array" : def.container === "map" ? "a Map" : TYPE_LABELS[def.type] ?? `a ${def.type}`;
 }

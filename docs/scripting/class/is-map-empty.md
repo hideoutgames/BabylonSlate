@@ -10,13 +10,13 @@ Returns true when a map has no entries.
 
 | Pin | Type |
 | --- | --- |
-| Map | Map of Wildcard to Wildcard |
+| Map | Map of Any to Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

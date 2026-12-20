@@ -19,10 +19,10 @@ Converts an Any value to a Float and reports whether it worked.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Success | Boolean | True when the value has the requested type. |
+| Success | Bool | True when the value has the requested type. |
 | Value | Float | The converted value, or **Fallback** when the conversion fails. |
 
 ## Notes
 
-- Succeeds for Float and Integer values.
+- Succeeds for Float and Int values.
 - When the value has a different type, **Success** is false and **Value** is **Fallback**.

@@ -16,7 +16,7 @@ Returns the value an enum member has in its Enum asset.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Integer | The member's value, from 0 to 255, as set in the Enum asset. |
+| Out | Int | The member's value, from 0 to 255, as set in the Enum asset. |
 
 ## Settings
 

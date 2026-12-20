@@ -12,7 +12,7 @@ Sets whether a Scene Layer actor or 2D component in a Wrap Box takes a share of 
 | --- | --- | --- |
 | In | Exec |  |
 | Target | Object Reference | A Scene Layer actor or a 2D component. Left unconnected the pin shows **Self** and uses the object running the graph. |
-| Fill Empty Space | Boolean | On shares the space left at the end of the line with the other elements set to it. |
+| Fill Empty Space | Bool | On shares the space left at the end of the line with the other elements set to it. |
 
 ## Outputs
 

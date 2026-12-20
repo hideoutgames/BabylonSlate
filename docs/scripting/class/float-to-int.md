@@ -4,7 +4,7 @@ node: casting.floatToInt
 
 # Float to Int
 
-Converts a Float to an Integer by dropping the fractional part.
+Converts a Float to an Int by dropping the fractional part.
 
 ## Inputs
 
@@ -16,7 +16,7 @@ Converts a Float to an Integer by dropping the fractional part.
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

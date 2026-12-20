@@ -20,7 +20,7 @@ Picks a random walkable point within a radius of a position.
 | --- | --- |
 | Out | Exec |
 | Point | Vector3 |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

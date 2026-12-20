@@ -11,7 +11,7 @@ Sets the component's transform in the world; it stays attached and keeps that pl
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 | New Transform | Transform |
 
 ## Outputs

@@ -11,13 +11,13 @@ Returns true when a folder holds at least one packaged asset.
 | Pin | Type |
 | --- | --- |
 | Folder | String |
-| Recursive | Boolean |
+| Recursive | Bool |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Has Assets | Boolean |
+| Has Assets | Bool |
 
 ## Notes
 

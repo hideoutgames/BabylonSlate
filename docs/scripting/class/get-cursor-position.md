@@ -11,7 +11,7 @@ Returns the pointer position over the game view.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Position | Vector2 |  |
-| Pressed | Boolean | True while the left mouse button is down or a finger touches the view. |
+| Pressed | Bool | True while the left mouse button is down or a finger touches the view. |
 
 ## Notes
 

@@ -16,7 +16,7 @@ Returns whether a Render Target Capture actor is allowed to capture.
 
 | Pin | Type |
 | --- | --- |
-| Enabled | Boolean |
+| Enabled | Bool |
 
 ## Notes
 

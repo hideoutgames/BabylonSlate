@@ -18,7 +18,7 @@ Applies binding changes exported earlier, replacing the current changes.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

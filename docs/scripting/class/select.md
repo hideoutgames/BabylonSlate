@@ -16,7 +16,7 @@ Returns the value wired to the option that matches an enum member.
 
 | Pin | Type |
 | --- | --- |
-| Out | Wildcard |
+| Out | Any |
 
 ## Settings
 

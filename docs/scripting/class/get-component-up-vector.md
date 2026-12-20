@@ -10,7 +10,7 @@ Returns the component's up direction in the world, of length 1.
 
 | Pin | Type |
 | --- | --- |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 
 ## Outputs
 

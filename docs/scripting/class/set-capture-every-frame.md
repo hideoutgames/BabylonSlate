@@ -12,7 +12,7 @@ Sets whether a Render Target Capture actor updates every frame.
 | --- | --- |
 | Exec | Exec |
 | Capture | RenderTargetCapture Reference |
-| Every Frame | Boolean |
+| Every Frame | Bool |
 
 ## Outputs
 

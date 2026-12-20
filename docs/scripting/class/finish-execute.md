@@ -11,7 +11,7 @@ Ends the running task and reports success or failure to the Behaviour Tree.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Success | Boolean | True finishes the task as a success; false finishes it as a failure. Left unconnected, it counts as false. |
+| Success | Bool | True finishes the task as a success; false finishes it as a failure. Left unconnected, it counts as false. |
 
 ## Outputs
 

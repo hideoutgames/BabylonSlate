@@ -4,13 +4,13 @@ node: casting.intToFloat
 
 # Int to Float
 
-Converts an Integer to a Float with the same value.
+Converts an Int to a Float with the same value.
 
 ## Inputs
 
 | Pin | Type |
 | --- | --- |
-| In | Integer |
+| In | Int |
 
 ## Outputs
 
@@ -20,4 +20,4 @@ Converts an Integer to a Float with the same value.
 
 ## Notes
 
-- An Integer output also connects straight to a Float input, so this node is rarely needed.
+- An Int output also connects straight to a Float input, so this node is rarely needed.

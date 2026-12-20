@@ -12,7 +12,7 @@ Turns a light on or off.
 | --- | --- |
 | In | Exec |
 | Target | LightComponent Reference |
-| Enabled | Boolean |
+| Enabled | Bool |
 
 ## Outputs
 

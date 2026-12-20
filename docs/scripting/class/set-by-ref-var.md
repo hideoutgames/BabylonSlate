@@ -11,15 +11,15 @@ Writes **Value** into the variable connected to **Target**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Target | Wildcard | A writable variable, such as a function's Pass-By-Reference input. |
-| Value | Wildcard |  |
+| Target | Any | A writable variable, such as a function's Pass-By-Reference input. |
+| Value | Any |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Value | Wildcard | The value that was written. |
+| Value | Any | The value that was written. |
 
 ## Notes
 

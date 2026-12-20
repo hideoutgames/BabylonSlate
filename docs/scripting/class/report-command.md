@@ -11,7 +11,7 @@ Sets the success flag and output text returned by the running console command.
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Success | Boolean |
+| Success | Bool |
 | Output | String |
 
 ## Outputs

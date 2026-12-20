@@ -67,7 +67,7 @@ describe("scriptPinMenuItems: Convert Pin", () => {
   });
 
   it("offers a wired operand only the types its wire keeps", () => {
-    // An Integer wire: Integer, or Float (an Integer widens into it).
+    // An Int wire: Int, or Float (an Int widens into it).
     const intSource = node("ints", "math.add", { aType: "int", bType: "int" });
     const intWired = shown([intSource, node("add", "math.add")], [wire("ints", "out", "add", "a")]);
     expect(convertChoices(scriptPinMenuItems(intWired, "add", "a", vi.fn())))

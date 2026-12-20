@@ -18,7 +18,7 @@ Returns the path of an entry's parent.
 | Pin | Type |
 | --- | --- |
 | Parent Path | String |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

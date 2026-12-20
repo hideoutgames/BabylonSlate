@@ -10,7 +10,7 @@ Returns a component of an actor that this Scene or Scene Layer places, or null i
 
 | Pin | Type |
 | --- | --- |
-| Component | Component Reference |
+| Component | ActorComponent Reference |
 
 ## Notes
 

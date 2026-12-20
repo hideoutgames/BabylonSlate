@@ -11,15 +11,15 @@ Removes the first item equal to **Item** from the array variable connected to **
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
-| Item | Wildcard |  |
+| Target Array | Array of Any | The array variable to change. |
+| Item | Any |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| Success | Boolean | True when an item was removed. |
+| Success | Bool | True when an item was removed. |
 
 ## Notes
 

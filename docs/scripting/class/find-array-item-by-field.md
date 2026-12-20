@@ -10,16 +10,16 @@ Returns the first Structure in an array whose field, picked on the node, equals 
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Array | Array of Wildcard | The array of a Structure to search. |
-| Value | Wildcard | The value to look for. It takes the type of the picked field. |
+| Array | Array of Any | The array of a Structure to search. |
+| Value | Any | The value to look for. It takes the type of the picked field. |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Item | Wildcard | The first item whose field equals Value. |
-| Index | Integer | The item's index, or -1 when no item matches. |
-| Found | Boolean | True when an item matches. |
+| Item | Any | The first item whose field equals Value. |
+| Index | Int | The item's index, or -1 when no item matches. |
+| Found | Bool | True when an item matches. |
 
 ## Notes
 

@@ -18,7 +18,7 @@ Sweeps a capsule from a start point to an end point and reports the first hit.
 | Orientation | Rotator | Turns the shape. Defaults to no turn. |
 | Channel | CollisionChannel | Limits which colliders count, as on [**Line Trace**](line-trace.md). Defaults to All. |
 | Actors to Ignore | Array of Actor Reference | Actors the query passes through. |
-| Ignore Self | Boolean | On by default. The query passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
+| Ignore Self | Bool | On by default. The query passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs
 
@@ -26,7 +26,7 @@ Sweeps a capsule from a start point to an end point and reports the first hit.
 | --- | --- | --- |
 | Out | Exec |  |
 | Hit Result | HitResult | All results in one structure. Use **Break Hit Result** to read its fields. |
-| Hit | Boolean |  |
+| Hit | Bool |  |
 | Location | Vector3 | The point on the surface that was hit. |
 | Normal | Vector3 |  |
 | Distance | Float | How far the shape's centre travelled before the hit, in world units. |

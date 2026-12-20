@@ -89,7 +89,7 @@ describe("Scene Layer Visibility in Play", () => {
     expect(focusable("hitTestInvisible")).toEqual([]);
   });
 
-  it("reads and writes Visibility through the script nodes, the Boolean ones as Visible and Collapsed", () => {
+  it("reads and writes Visibility through the script nodes, the Bool ones as Visible and Collapsed", () => {
     const { runtime, actor } = layer({ middle: "hidden" });
     try {
       const warnings: string[] = [];

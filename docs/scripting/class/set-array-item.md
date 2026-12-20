@@ -11,16 +11,16 @@ Replaces the item at an index of the array variable connected to **Target Array*
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
-| Index | Integer |  |
-| Item | Wildcard |  |
+| Target Array | Array of Any | The array variable to change. |
+| Index | Int |  |
+| Item | Any |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| Success | Boolean | True when **Index** was inside the array and the item was replaced. |
+| Success | Bool | True when **Index** was inside the array and the item was replaced. |
 
 ## Notes
 

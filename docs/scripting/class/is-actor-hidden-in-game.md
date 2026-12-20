@@ -16,7 +16,7 @@ True while the actor is hidden.
 
 | Pin | Type |
 | --- | --- |
-| Hidden | Boolean |
+| Hidden | Bool |
 
 ## Notes
 

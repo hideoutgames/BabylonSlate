@@ -16,7 +16,7 @@ Returns how many keys the Color Curve has.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Count | Integer |  |
+| Count | Int |  |
 
 ## Notes
 

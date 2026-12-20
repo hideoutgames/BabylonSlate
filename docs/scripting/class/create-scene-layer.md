@@ -12,7 +12,7 @@ Creates a Scene Layer from an asset and waits until it is ready.
 | --- | --- | --- |
 | In | Exec |  |
 | Asset | SceneLayer Asset | The Scene Layer asset to create. Required: with none chosen, **Compiler Results** shows an error. A wired Scene Layer asset that is None when the node runs creates nothing, leaves **Layer** None, goes on to **Then** and is reported once in the **Output Log**. |
-| Z-Order | Integer | Draw order between layers. A layer with a higher value draws on top of one with a lower value. |
+| Z-Order | Int | Draw order between layers. A layer with a higher value draws on top of one with a lower value. |
 
 ## Outputs
 

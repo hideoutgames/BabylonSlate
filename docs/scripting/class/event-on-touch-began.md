@@ -12,7 +12,7 @@ Runs when a finger, a pen or the left mouse button touches the game view.
 | --- | --- | --- |
 | Then | Exec |  |
 | Touch | Touch | The whole touch as a single structure. |
-| Finger | Integer | The touch's finger number. It stays the same until the touch ends. |
+| Finger | Int | The touch's finger number. It stays the same until the touch ends. |
 | Position | Vector2 | Where the touch began, in pixels from the top-left corner of the game view. |
 
 ## Notes

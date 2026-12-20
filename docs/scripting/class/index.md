@@ -135,13 +135,13 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Cast to Object](cast-to.md) | Tests whether an object belongs to a class and returns it as that class if so. |
-| [Float to Int](float-to-int.md) | Converts a Float to an Integer by dropping the fractional part. |
-| [Int to Float](int-to-float.md) | Converts an Integer to a Float with the same value. |
+| [Float to Int](float-to-int.md) | Converts a Float to an Int by dropping the fractional part. |
+| [Int to Float](int-to-float.md) | Converts an Int to a Float with the same value. |
 | [Wildcard Is](wildcard-is.md) | Returns true when a value's type name matches the given tag. |
-| [Wildcard to Bool](wildcard-to-bool.md) | Converts an Any value to a Boolean and reports whether it worked. |
+| [Wildcard to Bool](wildcard-to-bool.md) | Converts an Any value to a Bool and reports whether it worked. |
 | [Wildcard to Color](wildcard-to-color.md) | Converts an Any value to a Color and reports whether it worked. |
 | [Wildcard to Float](wildcard-to-float.md) | Converts an Any value to a Float and reports whether it worked. |
-| [Wildcard to Int](wildcard-to-int.md) | Converts an Any value to an Integer and reports whether it worked. |
+| [Wildcard to Int](wildcard-to-int.md) | Converts an Any value to an Int and reports whether it worked. |
 | [Wildcard to Object](wildcard-to-object.md) | Converts an Any value to an Object Reference and reports whether it worked. |
 | [Wildcard to Quaternion](wildcard-to-quaternion.md) | Converts an Any value to a Quaternion and reports whether it worked. |
 | [Wildcard to Rotator](wildcard-to-rotator.md) | Converts an Any value to a Rotator and reports whether it worked. |
@@ -157,16 +157,16 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Make Asset](make-asset.md) | Returns a reference to an asset that you pick on the node. |
-| [Make Bool](make-bool.md) | Returns a Boolean value that you set on the node. |
+| [Make Bool](make-bool.md) | Returns a Bool value that you set on the node. |
 | [Make Class](make-class.md) | Returns a class that you pick on the node. |
 | [Make Float](make-float.md) | Returns a Float value that you set on the node. |
-| [Make Int](make-int.md) | Returns an Integer value that you set on the node. |
+| [Make Int](make-int.md) | Returns an Int value that you set on the node. |
 | [Make Quaternion (Literal)](make-quaternion-literal.md) | Returns a Quaternion value that you enter on the node. |
 | [Make String](make-string.md) | Returns a String value that you set on the node. |
-| [To String (Bool)](to-string-bool.md) | Converts a Boolean to the text true or false. |
+| [To String (Bool)](to-string-bool.md) | Converts a Bool to the text true or false. |
 | [To String (Color)](to-string-color.md) | Converts a Color to text that lists its four components. |
 | [To String (Float)](to-string-float.md) | Converts a Float to its text form, such as 1.5. |
-| [To String (Int)](to-string-int.md) | Converts an Integer to its text form, such as 42. |
+| [To String (Int)](to-string-int.md) | Converts an Int to its text form, such as 42. |
 | [To String (Rotator)](to-string-rotator.md) | Converts a Rotator to text that lists its pitch, roll and yaw. |
 | [To String (Vector2)](to-string-vector2.md) | Converts a Vector2 to text that lists its x and y values. |
 | [To String (Vector3)](to-string-vector3.md) | Converts a Vector3 to text that lists its x, y and z values. |
@@ -192,10 +192,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Bitwise Or](bitwise-or.md) | Returns the bits set in either of two integers. |
 | [Bitwise Xor](bitwise-xor.md) | Returns the bits set in exactly one of two integers. |
 | [And Bool](and-bool.md) | Returns true only when both inputs are true. |
-| [Equal Bool](equal-bool.md) | Returns true when two Boolean values are the same. |
+| [Equal Bool](equal-bool.md) | Returns true when two Bool values are the same. |
 | [Get PI](get-pi.md) | Returns the number PI, about 3.14159. |
 | [Not Bool](not-bool.md) | Returns the opposite of the input: true becomes false and false becomes true. |
-| [Not Equal Bool](not-equal-bool.md) | Returns true when two Boolean values differ. |
+| [Not Equal Bool](not-equal-bool.md) | Returns true when two Bool values differ. |
 | [Or Bool](or-bool.md) | Returns true when at least one input is true. |
 | [Xor Bool](xor-bool.md) | Returns true when exactly one of two booleans is true. |
 | [Ceil](ceil.md) | Rounds the input up to the nearest whole number. |
@@ -421,7 +421,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Pad Left](pad-left.md) | Adds characters before a string until it reaches a length. |
 | [Pad Right](pad-right.md) | Adds characters after a string until it reaches a length. |
 | [Parse Float](parse-float.md) | Converts text such as 3.5 into a Float and reports whether it worked. |
-| [Parse Int](parse-int.md) | Converts text such as 42 into an Integer and reports whether it worked. |
+| [Parse Int](parse-int.md) | Converts text such as 42 into an Int and reports whether it worked. |
 | [Replace](replace.md) | Replaces every occurrence of the search text in a string with new text. |
 | [Reverse String](reverse-string.md) | Returns a string with its characters in reverse order. |
 | [Split](split.md) | Splits a string into an array of pieces at each separator. |
@@ -486,22 +486,22 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Select Asset](select-asset.md) | Returns one of two Asset values, chosen by a Boolean condition. |
-| [Select Bool](select-bool.md) | Returns one of two Boolean values, chosen by a Boolean condition. |
-| [Select Class](select-class.md) | Returns one of two Object Class values, chosen by a Boolean condition. |
-| [Select Color](select-color.md) | Returns one of two Color values, chosen by a Boolean condition. |
-| [Select Float](select-float.md) | Returns one of two Float values, chosen by a Boolean condition. |
-| [Select Int](select-int.md) | Returns one of two Integer values, chosen by a Boolean condition. |
-| [Select Object](select-object.md) | Returns one of two Object Reference values, chosen by a Boolean condition. |
-| [Select Quaternion](select-quaternion.md) | Returns one of two Quaternion values, chosen by a Boolean condition. |
-| [Select Rotator](select-rotator.md) | Returns one of two Rotator values, chosen by a Boolean condition. |
-| [Select String](select-string.md) | Returns one of two String values, chosen by a Boolean condition. |
-| [Select Tag](select-tag.md) | Returns one of two Tag values, chosen by a Boolean condition. |
-| [Select TagContainer](select-tagcontainer.md) | Returns one of two TagContainer values, chosen by a Boolean condition. |
-| [Select Transform](select-transform.md) | Returns one of two Transform values, chosen by a Boolean condition. |
-| [Select Vector2](select-vector2.md) | Returns one of two Vector2 values, chosen by a Boolean condition. |
-| [Select Vector3](select-vector3.md) | Returns one of two Vector3 values, chosen by a Boolean condition. |
-| [Select Vector4](select-vector4.md) | Returns one of two Vector4 values, chosen by a Boolean condition. |
+| [Select Asset](select-asset.md) | Returns one of two Asset values, chosen by a Bool condition. |
+| [Select Bool](select-bool.md) | Returns one of two Bool values, chosen by a Bool condition. |
+| [Select Class](select-class.md) | Returns one of two Object Class values, chosen by a Bool condition. |
+| [Select Color](select-color.md) | Returns one of two Color values, chosen by a Bool condition. |
+| [Select Float](select-float.md) | Returns one of two Float values, chosen by a Bool condition. |
+| [Select Int](select-int.md) | Returns one of two Int values, chosen by a Bool condition. |
+| [Select Object](select-object.md) | Returns one of two Object Reference values, chosen by a Bool condition. |
+| [Select Quaternion](select-quaternion.md) | Returns one of two Quaternion values, chosen by a Bool condition. |
+| [Select Rotator](select-rotator.md) | Returns one of two Rotator values, chosen by a Bool condition. |
+| [Select String](select-string.md) | Returns one of two String values, chosen by a Bool condition. |
+| [Select Tag](select-tag.md) | Returns one of two Tag values, chosen by a Bool condition. |
+| [Select TagContainer](select-tagcontainer.md) | Returns one of two TagContainer values, chosen by a Bool condition. |
+| [Select Transform](select-transform.md) | Returns one of two Transform values, chosen by a Bool condition. |
+| [Select Vector2](select-vector2.md) | Returns one of two Vector2 values, chosen by a Bool condition. |
+| [Select Vector3](select-vector3.md) | Returns one of two Vector3 values, chosen by a Bool condition. |
+| [Select Vector4](select-vector4.md) | Returns one of two Vector4 values, chosen by a Bool condition. |
 
 ## Enum
 
@@ -1132,7 +1132,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Tween Component Scale](tween-component-scale.md) | Scales a component from scale A to scale B over Duration seconds. |
 | [Tween Component Transform](tween-component-transform.md) | Moves, rotates and scales a component from Transform A to Transform B together. |
 | [Tween Float](tween-float.md) | Animates a Float variable from A to B over Duration seconds. |
-| [Tween Int](tween-int.md) | Animates an Integer variable from A to B in whole-number steps. |
+| [Tween Int](tween-int.md) | Animates an Int variable from A to B in whole-number steps. |
 | [Tween Layer Camera Location](tween-layer-camera-location.md) | Pans a Layer Camera from location A to location B over Duration seconds. |
 | [Tween Layer Camera Rotation](tween-layer-camera-rotation.md) | Turns a Layer Camera from angle A to angle B over Duration seconds. |
 | [Tween Layer Camera Zoom](tween-layer-camera-zoom.md) | Zooms a Layer Camera from A to B over Duration seconds. |

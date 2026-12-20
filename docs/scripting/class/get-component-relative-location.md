@@ -10,7 +10,7 @@ Returns the component's location relative to the component it is attached to, or
 
 | Pin | Type |
 | --- | --- |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 
 ## Outputs
 

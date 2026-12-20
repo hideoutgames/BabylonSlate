@@ -12,13 +12,13 @@ Returns true when a TagContainer matches at least one Tag in a second TagContain
 | --- | --- | --- |
 | Container | TagContainer |  |
 | Queries | TagContainer | The Tags to look for. |
-| Exact Match | Boolean | When on, only identical Tags match and parent categories do not. |
+| Exact Match | Bool | When on, only identical Tags match and parent categories do not. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

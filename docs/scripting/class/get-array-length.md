@@ -10,13 +10,13 @@ Returns how many items an array holds.
 
 | Pin | Type |
 | --- | --- |
-| Array | Array of Wildcard |
+| Array | Array of Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

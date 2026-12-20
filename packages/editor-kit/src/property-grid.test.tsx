@@ -60,7 +60,7 @@ describe("PropertyGrid", () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith("Player");
   });
 
-  it("shows readable Boolean states and toggles from the value label", () => {
+  it("shows readable Bool states and toggles from the value label", () => {
     const onChange = vi.fn();
     const row: PropertyRow = {
       kind: "boolean",

@@ -17,7 +17,7 @@ Returns where a point in the world shows on the game view.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Screen Position | Vector2 | In pixels from the top-left corner of the game view, the same pixels as [Get Cursor Position](get-cursor-position.md). Outside the view's size when the point is off screen. |
-| Behind Camera | Boolean | True when the point is behind the camera. **Screen Position** is then mirrored through the centre of the view. |
+| Behind Camera | Bool | True when the point is behind the camera. **Screen Position** is then mirrored through the centre of the view. |
 
 ## Notes
 

@@ -16,7 +16,7 @@ Returns whether a camera shake is paused.
 
 | Pin | Type |
 | --- | --- |
-| Paused | Boolean |
+| Paused | Bool |
 
 ## Notes
 

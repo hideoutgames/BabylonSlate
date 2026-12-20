@@ -17,7 +17,7 @@ Converts text such as 3.5 into a Float and reports whether it worked.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Float |  |
-| Success | Boolean | True when **In** is valid number text. |
+| Success | Bool | True when **In** is valid number text. |
 
 ## Notes
 

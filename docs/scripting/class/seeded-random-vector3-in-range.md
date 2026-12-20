@@ -18,7 +18,7 @@ Returns a random vector between **Min** and **Max**, with each axis drawn on its
 
 | Pin | Type |
 | --- | --- |
-| Value | Vector |
+| Value | Vector3 |
 
 ## Notes
 

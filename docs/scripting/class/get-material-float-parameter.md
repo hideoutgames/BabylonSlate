@@ -18,7 +18,7 @@ Returns the current value of a named Float parameter on a Material Object.
 | Pin | Type |
 | --- | --- |
 | Value | Float |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

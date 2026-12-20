@@ -11,7 +11,7 @@ Adds characters before a string until it reaches a length.
 | Pin | Type | Description |
 | --- | --- | --- |
 | String | String |  |
-| Length | Integer | Defaults to 0. |
+| Length | Int | Defaults to 0. |
 | Pad Character | String | Defaults to a space. |
 
 ## Outputs

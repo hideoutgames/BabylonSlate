@@ -11,7 +11,7 @@ Sets the component's scale relative to the component it is attached to, or to it
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 | New Scale | Vector3 |
 
 ## Outputs

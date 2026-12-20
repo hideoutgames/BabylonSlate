@@ -16,7 +16,7 @@ Returns true when an object reference points to an object that still exists. It 
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

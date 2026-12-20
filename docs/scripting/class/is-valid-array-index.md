@@ -10,14 +10,14 @@ Returns true when an index points at an item in an array.
 
 | Pin | Type |
 | --- | --- |
-| Array | Array of Wildcard |
-| Index | Integer |
+| Array | Array of Any |
+| Index | Int |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

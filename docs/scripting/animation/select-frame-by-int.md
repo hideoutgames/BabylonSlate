@@ -12,7 +12,7 @@ Shows the frame Active Index picks.
 | --- | --- | --- |
 | Frame0 | Frame | The frame at index 0. |
 | Frame1 | Frame | The frame at index 1. |
-| Active Index | Integer | The frame to show. Defaults to 0. |
+| Active Index | Int | The frame to show. Defaults to 0. |
 
 ## Outputs
 

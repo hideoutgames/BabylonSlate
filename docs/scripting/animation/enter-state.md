@@ -10,7 +10,7 @@ Decides whether the transition may enter its target state.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Boolean | True lets the transition enter the target state. |
+| Value | Bool | True lets the transition enter the target state. |
 
 ## Notes
 

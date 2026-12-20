@@ -37,7 +37,7 @@ function loadBeginPlay(source: string): (ctx: unknown) => void {
 }
 
 describe("casting nodes", () => {
-  it("declares In, Success, Failed, Object, Class and Result pins, with no Boolean output", () => {
+  it("declares In, Success, Failed, Object, Class and Result pins, with no Bool output", () => {
     const def = castingNodes.find((entry) => entry.id === "casting.cast");
     const pins = def?.pins({}) ?? [];
     expect(pins.map((pin) => [pin.id, pin.name, pin.direction, pin.type])).toEqual([

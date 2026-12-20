@@ -12,7 +12,7 @@ Hides or shows the actor and all its components. Actors attached to it keep thei
 | --- | --- | --- |
 | In | Exec |  |
 | Target | Actor Reference |  |
-| New Hidden | Boolean | True hides the actor, false shows it again. |
+| New Hidden | Bool | True hides the actor, false shows it again. |
 
 ## Outputs
 

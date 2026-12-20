@@ -90,7 +90,7 @@ describe("numeric operator retype on connect", () => {
     expect([mul.type("a"), mul.type("b"), mul.type("out")]).toEqual(["vec3", "float", "vec3"]);
   });
 
-  it("keeps a Float operand Float when Integers are wired into it", () => {
+  it("keeps a Float operand Float when Ints are wired into it", () => {
     const graph: SerializedGraph = {
       nodes: [intSource(), node("int2", "literal.makeInt"), node("div", "math.div", { aType: "float", bType: "float" })],
       edges: [wire("a", "int.out", "div.a"), wire("b", "int2.out", "div.b")],
@@ -118,7 +118,7 @@ describe("numeric operator retype on connect", () => {
     expect(hydrated(graph, "second").type("out")).toBe("vec3");
   });
 
-  it("makes two Integers an Integer operation", () => {
+  it("makes two Ints an Int operation", () => {
     const graph: SerializedGraph = {
       nodes: [intSource(), node("int2", "literal.makeInt"), node("div", "math.div")],
       edges: [wire("a", "int.out", "div.a"), wire("b", "int2.out", "div.b")],
@@ -187,7 +187,7 @@ describe("Add Node from a dragged number or vector input", () => {
     ["math.mul", ["int", "int", "int"]],
     ["math.div", ["int", "int", "int"]],
     ["math.mod", ["int", "int", "int"]],
-  ])("offers %s for an Integer input, wired from Out, working on two Integers", (typeId, types) => {
+  ])("offers %s for an Int input, wired from Out, working on two Ints", (typeId, types) => {
     const result = added(input("int"), typeId, node("get", "array.get"), "index");
     expect(result.offered).toBe(true);
     expect(result.pinId).toBe("out");
@@ -196,7 +196,7 @@ describe("Add Node from a dragged number or vector input", () => {
     expect(validateSerializedGraph(result.graph, { assetGuid: "g", graphId: "g" }).filter((d) => d.code !== "pin.missing_input" && d.severity === "error")).toEqual([]);
   });
 
-  it("offers Negate for an Integer input and makes it an Integer Negate", () => {
+  it("offers Negate for an Int input and makes it an Int Negate", () => {
     const result = added(input("int"), "math.negate", node("get", "array.get"), "index");
     expect(result.pinId).toBe("out");
     expect([result.op.type("in"), result.op.type("out")]).toEqual(["int", "int"]);
@@ -224,7 +224,7 @@ describe("Add Node from a dragged number or vector input", () => {
     expect(rule(valued, input("int"))).toBe(false);
   });
 
-  it("keeps an operator whose operand is wired at the operand's type when its Out feeds an Integer", () => {
+  it("keeps an operator whose operand is wired at the operand's type when its Out feeds an Int", () => {
     const graph: SerializedGraph = {
       nodes: [floatSource(), node("add", "math.add"), node("get", "array.get")],
       edges: [wire("a", "float.out", "add.a"), wire("b", "add.out", "get.index")],

@@ -18,7 +18,7 @@ Alternates between two outputs each time it runs, starting with A.
 | --- | --- | --- |
 | A | Exec |  |
 | B | Exec |  |
-| Is A | Boolean | True when this pass ran A, false when it ran B. |
+| Is A | Bool | True when this pass ran A, false when it ran B. |
 
 ## Notes
 

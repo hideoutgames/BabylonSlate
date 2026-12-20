@@ -12,9 +12,9 @@ Runs when a touch lifts from the game view or is cancelled.
 | --- | --- | --- |
 | Then | Exec |  |
 | Touch | Touch | The whole touch as a single structure. |
-| Finger | Integer | The touch's finger number. It is free again from the next tick. |
+| Finger | Int | The touch's finger number. It is free again from the next tick. |
 | Position | Vector2 | Where the touch ended, in pixels from the top-left corner of the game view. |
-| Cancelled | Boolean | True when the touch was interrupted instead of lifted. |
+| Cancelled | Bool | True when the touch was interrupted instead of lifted. |
 
 ## Notes
 

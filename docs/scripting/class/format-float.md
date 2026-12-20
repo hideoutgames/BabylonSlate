@@ -11,7 +11,7 @@ Turns a number into text with a fixed number of decimals.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Value | Float |  |
-| Decimals | Integer | Defaults to 2. |
+| Decimals | Int | Defaults to 2. |
 
 ## Outputs
 

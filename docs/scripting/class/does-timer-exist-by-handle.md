@@ -16,7 +16,7 @@ True until the timer is cleared, its owner is destroyed or, when not looping, it
 
 | Pin | Type |
 | --- | --- |
-| Exists | Boolean |
+| Exists | Bool |
 
 ## Notes
 

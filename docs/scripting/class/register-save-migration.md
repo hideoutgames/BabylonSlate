@@ -11,7 +11,7 @@ Registers a step that upgrades saves from an older Save Game schema version.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| From Version | Integer | The older schema version this step upgrades from. Each step moves a save up by one version. |
+| From Version | Int | The older schema version this step upgrades from. Each step moves a save up by one version. |
 
 ## Outputs
 

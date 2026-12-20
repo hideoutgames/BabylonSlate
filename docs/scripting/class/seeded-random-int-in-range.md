@@ -11,14 +11,14 @@ Returns a random whole number from **Min** to **Max**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Seed | Seed | A Seed variable. Its Step moves on by the values drawn. |
-| Min | Integer | The lower end of the range. |
-| Max | Integer | The upper end of the range. |
+| Min | Int | The lower end of the range. |
+| Max | Int | The upper end of the range. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Value | Integer |
+| Value | Int |
 
 ## Notes
 

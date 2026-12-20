@@ -10,13 +10,13 @@ Passes one wire through a point you can move, to tidy the graph.
 
 | Pin | Type |
 | --- | --- |
-| In | Wildcard |
+| In | Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Wildcard |
+| Out | Any |
 
 ## Notes
 

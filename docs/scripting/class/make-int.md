@@ -4,19 +4,19 @@ node: literal.makeInt
 
 # Make Int
 
-Returns an Integer value that you set on the node.
+Returns an Int value that you set on the node.
 
 ## Inputs
 
 | Pin | Type |
 | --- | --- |
-| In | Integer |
+| In | Int |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

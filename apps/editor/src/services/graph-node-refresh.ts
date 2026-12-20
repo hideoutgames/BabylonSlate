@@ -422,8 +422,8 @@ type RetypeEdge = SerializedGraph["edges"][number];
  * connect and the retype are one edit. The wire is read through Reroute knots, and a wildcard
  * source counts once the graph resolves it. A retyped node's Out can retype the operator it feeds,
  * so passes repeat until nothing changes. An operator none of whose operands has a type, wire or
- * value takes the type of the Integer or vector input its Out feeds (`retypeNumericOperandsToOutput`),
- * so Add Node from an Integer input adds an Integer Add. `data.__pins` holds each node's current
+ * value takes the type of the Int or vector input its Out feeds (`retypeNumericOperandsToOutput`),
+ * so Add Node from an Int input adds an Int Add. `data.__pins` holds each node's current
  * pins; a changed node gets new data with fresh pins. Returns `nodes` itself when nothing changes.
  *
  * Cost: one scan when no operator has a wired operand or Out; else O(nodes + edges) per pass, plus a

@@ -10,14 +10,14 @@ Builds a map from key and value pairs. A new Make Map has one pair.
 
 | Pin | Type |
 | --- | --- |
-| Key 0 | Wildcard |
-| Value 0 | Wildcard |
+| Key 0 | Any |
+| Value 0 | Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Map of Wildcard to Wildcard |
+| Out | Map of Any to Any |
 
 ## Settings
 

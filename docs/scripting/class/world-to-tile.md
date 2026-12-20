@@ -17,9 +17,9 @@ Returns the Tilemap cell under a world location.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| X | Integer | The cell's column. |
-| Y | Integer | The cell's row. |
-| In Bounds | Boolean | False when the cell lies outside a bounded map; X and Y are still the cell. |
+| X | Int | The cell's column. |
+| Y | Int | The cell's row. |
+| In Bounds | Bool | False when the cell lies outside a bounded map; X and Y are still the cell. |
 
 ## Notes
 

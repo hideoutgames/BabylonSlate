@@ -17,7 +17,7 @@ Returns true when two enum values are the same member.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Settings
 

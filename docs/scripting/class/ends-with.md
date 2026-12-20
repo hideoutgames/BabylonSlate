@@ -17,7 +17,7 @@ Returns true when a string finishes with a given suffix.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

@@ -10,7 +10,7 @@ Returns how many logic frames the game has finished since Play started.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Frame Count | Integer | Logic frames finished before the current one. It reads 0 during the first frame. |
+| Frame Count | Int | Logic frames finished before the current one. It reads 0 during the first frame. |
 
 ## Notes
 

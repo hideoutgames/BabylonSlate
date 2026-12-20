@@ -10,7 +10,7 @@ Returns whether the current state's clip loops.
 
 | Pin | Type |
 | --- | --- |
-| Value | Boolean |
+| Value | Bool |
 
 ## Notes
 

@@ -10,7 +10,7 @@ Returns true unless the game is a release export.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Development Build | Boolean | True in the editor, in Preview Build and in exports that bundle the debugger. False in a release export. |
+| Development Build | Bool | True in the editor, in Preview Build and in exports that bundle the debugger. False in a release export. |
 
 ## Notes
 

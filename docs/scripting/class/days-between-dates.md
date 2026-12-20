@@ -17,7 +17,7 @@ Returns how many calendar days lie from one date to another.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Days | Integer | The whole days from **From** to **To**: negative when **To** is earlier, 0 on the same day. |
+| Days | Int | The whole days from **From** to **To**: negative when **To** is earlier, 0 on the same day. |
 
 ## Notes
 

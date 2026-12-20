@@ -16,7 +16,7 @@ Returns true while Pause Sound holds a playing sound.
 
 | Pin | Type |
 | --- | --- |
-| Paused | Boolean |
+| Paused | Bool |
 
 ## Notes
 

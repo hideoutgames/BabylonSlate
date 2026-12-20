@@ -11,16 +11,16 @@ Runs Loop Body once for every key and value pair in a map.
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Map | Map of Wildcard to Wildcard |
+| Map | Map of Any to Any |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Loop Body | Exec |  |
-| Key | Wildcard | The key for the current pass. Its type matches the map. |
-| Value | Wildcard | The value stored under that key. |
-| Index | Integer | Position of the pair, starting at 0. |
+| Key | Any | The key for the current pass. Its type matches the map. |
+| Value | Any | The value stored under that key. |
+| Index | Int | Position of the pair, starting at 0. |
 | Completed | Exec |  |
 
 ## Notes

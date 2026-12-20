@@ -11,7 +11,7 @@ Runs when a checkbox, radio button or toggle changes its checked state.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Checked | Boolean | True when the control is now checked. |
+| Checked | Bool | True when the control is now checked. |
 
 ## Notes
 

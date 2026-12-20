@@ -13,7 +13,7 @@ Sets how fast an actor's Rigid Body spins.
 | In | Exec |  |
 | Target | Actor Reference | Left unconnected the pin shows **Self** and uses the actor running the graph. |
 | Angular Velocity | Vector3 | Degrees per second about each world axis. |
-| Add to Current | Boolean | Adds **Angular Velocity** to the current spin instead of replacing it. |
+| Add to Current | Bool | Adds **Angular Velocity** to the current spin instead of replacing it. |
 
 ## Outputs
 

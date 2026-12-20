@@ -15,7 +15,7 @@ For example, an **Enemy** class declares **On Damaged** with a **Damage** input.
 | Name | The dispatcher's name, shown on its nodes. Renaming it updates every node that uses it, in any class. |
 | Category | Groups dispatchers into folders in the **Class** window. |
 | Copy Signature From | Copies the inputs of a function, a custom event or another Event Dispatcher. The copy is made once; later changes to the source do not follow. |
-| Inputs | The values each Call passes. Integer, Float and Vector inputs can have a **Unit**. |
+| Inputs | The values each Call passes. Int, Float and Vector inputs can have a **Unit**. |
 
 Changing the inputs updates every Call, Bind and Unbind node for the dispatcher in this class, and the custom events bound to them. Deleting the dispatcher removes those nodes; if any of its nodes exist, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 

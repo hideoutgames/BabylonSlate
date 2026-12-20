@@ -12,13 +12,13 @@ Returns where a piece of text first appears in a string.
 | --- | --- | --- |
 | Search in | String |  |
 | Substring | String |  |
-| Search From End | Boolean | Off by default. |
+| Search From End | Bool | Off by default. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Index | Integer |
+| Index | Int |
 
 ## Notes
 

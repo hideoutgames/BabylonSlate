@@ -14,7 +14,7 @@ Moves and turns the actor at once, without sweeping through what lies between.
 | Target | Actor Reference |  |
 | Dest Location | Vector3 |  |
 | Dest Rotation | Rotator |  |
-| Reset Velocity | Boolean | Stop a physics body's movement as it arrives. |
+| Reset Velocity | Bool | Stop a physics body's movement as it arrives. |
 
 ## Outputs
 

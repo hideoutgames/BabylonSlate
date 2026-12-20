@@ -11,9 +11,9 @@ Casts a ray from the active camera through a touch and returns what it hits.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Finger | Integer | The finger number of the touch to cast through. |
+| Finger | Int | The finger number of the touch to cast through. |
 | Channel | CollisionChannel | Limits the trace to this collision channel. |
-| Draw Debug | Boolean | Draws the ray and the hit point. |
+| Draw Debug | Bool | Draws the ray and the hit point. |
 | Duration | Float | How long the debug drawing stays visible, in seconds. |
 
 ## Outputs
@@ -22,7 +22,7 @@ Casts a ray from the active camera through a touch and returns what it hits.
 | --- | --- | --- |
 | Out | Exec |  |
 | Hit Result | HitResult | The hit as a single structure. Use the separate pins when you need only some of its values. |
-| Hit | Boolean |  |
+| Hit | Bool |  |
 | Location | Vector3 |  |
 | Normal | Vector3 |  |
 | Distance | Float | Distance from the start of the ray to the hit. |

@@ -11,7 +11,7 @@ Removes every item from the array variable connected to **Target Array**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
+| Target Array | Array of Any | The array variable to change. |
 
 ## Outputs
 

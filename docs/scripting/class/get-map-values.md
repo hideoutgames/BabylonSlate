@@ -10,13 +10,13 @@ Returns all values of a map as an array.
 
 | Pin | Type |
 | --- | --- |
-| Map | Map of Wildcard to Wildcard |
+| Map | Map of Any to Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Array of Wildcard |
+| Out | Array of Any |
 
 ## Notes
 

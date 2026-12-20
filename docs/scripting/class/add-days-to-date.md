@@ -11,7 +11,7 @@ Returns the calendar date a number of days after, or before, a date.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Date | Date | The date to start from. |
-| Days | Integer | Whole days to add; negative goes back. Defaults to 1. |
+| Days | Int | Whole days to add; negative goes back. Defaults to 1. |
 
 ## Outputs
 

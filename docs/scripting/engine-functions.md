@@ -162,10 +162,10 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`floatToInt`](class/float-to-int.md)`(value: Float)` | `Int` | Converts a Float to an Integer by dropping the fractional part. |
+| [`floatToInt`](class/float-to-int.md)`(value: Float)` | `Int` | Converts a Float to an Int by dropping the fractional part. |
 | [`castToObject`](class/cast-to.md)`(object: Object, classValue: Class<Object>)` | `Object` | Tests whether an object belongs to a class and returns it as that class if so. |
-| [`wildcardToBool`](class/wildcard-to-bool.md)`(value: any, fallback?: Bool)` | `{ success: Bool, value: Bool }` | Converts an Any value to a Boolean and reports whether it worked. |
-| [`wildcardToInt`](class/wildcard-to-int.md)`(value: any, fallback?: Int)` | `{ success: Bool, value: Int }` | Converts an Any value to an Integer and reports whether it worked. |
+| [`wildcardToBool`](class/wildcard-to-bool.md)`(value: any, fallback?: Bool)` | `{ success: Bool, value: Bool }` | Converts an Any value to a Bool and reports whether it worked. |
+| [`wildcardToInt`](class/wildcard-to-int.md)`(value: any, fallback?: Int)` | `{ success: Bool, value: Int }` | Converts an Any value to an Int and reports whether it worked. |
 | [`wildcardToFloat`](class/wildcard-to-float.md)`(value: any, fallback?: Float)` | `{ success: Bool, value: Float }` | Converts an Any value to a Float and reports whether it worked. |
 | [`wildcardToVector2`](class/wildcard-to-vector2.md)`(value: any, fallback?: Vector2)` | `{ success: Bool, value: Vector2 }` | Converts an Any value to a Vector2 and reports whether it worked. |
 | [`wildcardToVector3`](class/wildcard-to-vector3.md)`(value: any, fallback?: Vector3)` | `{ success: Bool, value: Vector3 }` | Converts an Any value to a Vector3 and reports whether it worked. |
@@ -370,8 +370,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`toStringBool`](class/to-string-bool.md)`(value: Bool)` | `String` | Converts a Boolean to the text true or false. |
-| [`toStringInt`](class/to-string-int.md)`(value: Int)` | `String` | Converts an Integer to its text form, such as 42. |
+| [`toStringBool`](class/to-string-bool.md)`(value: Bool)` | `String` | Converts a Bool to the text true or false. |
+| [`toStringInt`](class/to-string-int.md)`(value: Int)` | `String` | Converts an Int to its text form, such as 42. |
 | [`toStringFloat`](class/to-string-float.md)`(value: Float)` | `String` | Converts a Float to its text form, such as 1.5. |
 | [`toStringVector2`](class/to-string-vector2.md)`(value: Vector2)` | `String` | Converts a Vector2 to text that lists its x and y values. |
 | [`toStringVector3`](class/to-string-vector3.md)`(value: Vector3)` | `String` | Converts a Vector3 to text that lists its x, y and z values. |
@@ -465,8 +465,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`sign`](class/sign.md)`(value: Float)` | `Float` | Returns -1, 0 or 1 depending on the sign of the input. |
 | [`power`](class/power.md)`(base: Float, exp: Float)` | `Float` | Raises a base number to the power of an exponent. |
 | [`sqrt`](class/sqrt.md)`(value: Float)` | `Float` | Returns the square root of the input. |
-| [`equalBool`](class/equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Boolean values are the same. |
-| [`notEqualBool`](class/not-equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Boolean values differ. |
+| [`equalBool`](class/equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Bool values are the same. |
+| [`notEqualBool`](class/not-equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Bool values differ. |
 | [`exp`](class/exp.md)`(value: Float)` | `Float` | Returns e raised to a power. |
 | [`naturalLog`](class/natural-log.md)`(value: Float)` | `Float` | Returns the natural logarithm of a number. |
 | [`logarithm`](class/logarithm.md)`(value: Float, base?: Float)` | `Float` | Returns the logarithm of a number to a chosen base. |
@@ -789,7 +789,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`trim`](class/trim.md)`(value: String)` | `String` | Removes spaces and other whitespace from both ends of a string. |
 | [`toLower`](class/to-lower.md)`(value: String)` | `String` | Converts every letter in a string to lower case. |
 | [`toUpper`](class/to-upper.md)`(value: String)` | `String` | Converts every letter in a string to upper case. |
-| [`parseInt`](class/parse-int.md)`(value: String)` | `{ out: Int, success: Bool }` | Converts text such as 42 into an Integer and reports whether it worked. |
+| [`parseInt`](class/parse-int.md)`(value: String)` | `{ out: Int, success: Bool }` | Converts text such as 42 into an Int and reports whether it worked. |
 | [`parseFloat`](class/parse-float.md)`(value: String)` | `{ out: Float, success: Bool }` | Converts text such as 3.5 into a Float and reports whether it worked. |
 | [`findSubstring`](class/find-substring.md)`(searchIn: String, substring: String, searchFromEnd?: Bool)` | `Int` | Returns where a piece of text first appears in a string. |
 | [`reverseString`](class/reverse-string.md)`(string: String)` | `String` | Returns a string with its characters in reverse order. |

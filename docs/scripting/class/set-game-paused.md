@@ -11,7 +11,7 @@ Pauses or resumes the game.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Paused | Boolean | On to pause, off to resume. |
+| Paused | Bool | On to pause, off to resume. |
 
 ## Outputs
 

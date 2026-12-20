@@ -11,14 +11,14 @@ Returns the value that belongs to the case matching a Tag.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Tag | Tag |  |
-| Exact Match | Boolean |  |
-| Default | Wildcard | The value returned when no case matches. |
+| Exact Match | Bool |  |
+| Default | Any | The value returned when no case matches. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Wildcard |
+| Out | Any |
 
 ## Settings
 

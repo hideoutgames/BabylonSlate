@@ -326,7 +326,7 @@ describe("compiled Tags", () => {
     expect(stored).toEqual({ Tags: [3, 6] });
   });
 
-  it.each([false, true])("selects typed Tag and TagContainer values with a Boolean index of %s", (index) => {
+  it.each([false, true])("selects typed Tag and TagContainer values with a Bool index of %s", (index) => {
     const f = fixture();
     f.capture(f.add("tag", "select.tag", { "default:index": index, "default:false": 3, "default:true": 6 }));
     f.capture(f.add("container", "select.tagContainer", {

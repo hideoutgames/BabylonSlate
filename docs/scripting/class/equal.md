@@ -17,7 +17,7 @@ Returns true when two numbers are exactly equal.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

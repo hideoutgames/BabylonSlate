@@ -270,7 +270,7 @@ export function AccessibilitySettingsFields({
         <SwitchField
           id="setting-pin-type-letters"
           label="Pin Type Letters"
-          hint="Shows the type inside each data pin, such as B for Boolean, so types do not rely on colour."
+          hint="Shows the type inside each data pin, such as B for Bool, so types do not rely on colour."
           checked={settings.graphPinTypeLetters}
           onChange={(graphPinTypeLetters) => void onChange({ graphPinTypeLetters })}
         />

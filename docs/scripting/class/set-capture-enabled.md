@@ -12,7 +12,7 @@ Turns a Render Target Capture actor on or off.
 | --- | --- |
 | Exec | Exec |
 | Capture | RenderTargetCapture Reference |
-| Enabled | Boolean |
+| Enabled | Bool |
 
 ## Outputs
 

@@ -19,7 +19,7 @@ Runs when a chosen Input Action starts, stays held or is released.
 | Started | Exec | Runs once when the action becomes active. |
 | Held | Exec | Runs every tick while the action is active, including the tick it starts. |
 | Released | Exec | Runs once when the action stops being active. |
-| Value | Boolean | True while the action is active. Several bindings of one action combine. |
+| Value | Bool | True while the action is active. Several bindings of one action combine. |
 | Held Seconds | Float | Seconds the current hold has lasted. Zero on the first tick and while the action is inactive. |
 | Last Held Seconds | Float | Length in seconds of the most recent hold that ended. |
 

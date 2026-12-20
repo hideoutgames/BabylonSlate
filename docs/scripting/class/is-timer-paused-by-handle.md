@@ -16,7 +16,7 @@ True while the timer exists and is paused.
 
 | Pin | Type |
 | --- | --- |
-| Paused | Boolean |
+| Paused | Bool |
 
 ## Notes
 

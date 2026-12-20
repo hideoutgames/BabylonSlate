@@ -31,8 +31,8 @@ A second paragraph that is not the summary.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec | Runs the node. |
-| Condition | Boolean | Which way to go: \\| piped. |
-| Silent | Boolean |  |
+| Condition | Bool | Which way to go: \\| piped. |
+| Silent | Bool |  |
 
 ## Outputs
 

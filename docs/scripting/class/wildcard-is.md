@@ -17,7 +17,7 @@ Returns true when a value's type name matches the given tag.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

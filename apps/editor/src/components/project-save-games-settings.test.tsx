@@ -77,7 +77,7 @@ describe("Preview Saves manager", () => {
   });
 
   it("says in the row why a save cannot be inspected", async () => {
-    // A save whose Score was stored as text: this definition holds an Integer.
+    // A save whose Score was stored as text: this definition holds an Int.
     const text = new SaveGameService({ projectId: "project", preview: true, storage: harness.storage!,
       definition: { ...DEFINITION, fields: [{ id: "score", name: "Score", type: "string", defaultValue: "" }] } });
     text.getSaveData().Score = "many";

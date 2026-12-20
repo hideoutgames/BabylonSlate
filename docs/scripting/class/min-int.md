@@ -10,14 +10,14 @@ Returns the smaller of two whole numbers.
 
 | Pin | Type |
 | --- | --- |
-| A | Integer |
-| B | Integer |
+| A | Int |
+| B | Int |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

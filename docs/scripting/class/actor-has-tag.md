@@ -12,13 +12,13 @@ True when one of the actor's Tags is Tag or, unless Exact Match is on, a child o
 | --- | --- |
 | Target | Actor Reference |
 | Tag | Tag |
-| Exact Match | Boolean |
+| Exact Match | Bool |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

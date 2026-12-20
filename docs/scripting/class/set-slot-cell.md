@@ -12,10 +12,10 @@ Sets the grid cell a Scene Layer actor or 2D component takes, and how many rows 
 | --- | --- | --- |
 | In | Exec |  |
 | Target | Object Reference | A Scene Layer actor or a 2D component. Left unconnected the pin shows **Self** and uses the object running the graph. |
-| Row | Integer | The cell's row, counted from 0. |
-| Column | Integer | The cell's column, counted from 0. |
-| Row Span | Integer | How many rows the element covers, from 1. |
-| Column Span | Integer | How many columns the element covers, from 1. |
+| Row | Int | The cell's row, counted from 0. |
+| Column | Int | The cell's column, counted from 0. |
+| Row Span | Int | How many rows the element covers, from 1. |
+| Column Span | Int | How many columns the element covers, from 1. |
 
 ## Outputs
 

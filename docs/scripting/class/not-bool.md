@@ -10,10 +10,10 @@ Returns the opposite of the input: true becomes false and false becomes true.
 
 | Pin | Type |
 | --- | --- |
-| In | Boolean |
+| In | Bool |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |

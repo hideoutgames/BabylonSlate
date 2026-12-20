@@ -10,7 +10,7 @@ Returns how many times the current clip has looped since the state started.
 
 | Pin | Type |
 | --- | --- |
-| Value | Integer |
+| Value | Int |
 
 ## Notes
 

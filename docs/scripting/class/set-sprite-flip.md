@@ -12,8 +12,8 @@ Mirrors a Sprite component's image left to right, top to bottom, or both.
 | --- | --- | --- |
 | In | Exec |  |
 | Target | SpriteComponent Reference | The Sprite component, or a Sprite actor. |
-| Flip X | Boolean | Mirrors left to right. Defaults to off. |
-| Flip Y | Boolean | Mirrors top to bottom. Defaults to off. |
+| Flip X | Bool | Mirrors left to right. Defaults to off. |
+| Flip Y | Bool | Mirrors top to bottom. Defaults to off. |
 
 ## Outputs
 

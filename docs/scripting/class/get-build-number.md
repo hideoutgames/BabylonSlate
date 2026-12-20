@@ -10,7 +10,7 @@ Returns the build number of the project as a whole number.
 
 | Pin | Type |
 | --- | --- |
-| Build Number | Integer |
+| Build Number | Int |
 
 ## Notes
 

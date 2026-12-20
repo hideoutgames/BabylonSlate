@@ -73,7 +73,7 @@ export function structFieldNodeEnumMembers(properties: Record<string, unknown>):
 }
 
 /**
- * Field types Sort Array by Field orders, as Sort Array orders items: numbers, text, Booleans (false first), Tags (by
+ * Field types Sort Array by Field orders, as Sort Array orders items: numbers, text, Bools (false first), Tags (by
  * id) and Enums, which go by member order.
  */
 const SORTABLE_FIELD_KINDS: ReadonlySet<PinType["kind"]> = new Set(["int", "float", "string", "bool", "enumRef", "tag"]);

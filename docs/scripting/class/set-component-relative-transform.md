@@ -11,7 +11,7 @@ Sets the component's transform relative to the component it is attached to, or t
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 | New Transform | Transform |
 
 ## Outputs

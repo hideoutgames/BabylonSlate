@@ -16,7 +16,7 @@ Returns whether a capture draws only the actors in its list.
 
 | Pin | Type |
 | --- | --- |
-| Only Actors | Boolean |
+| Only Actors | Bool |
 
 ## Notes
 

@@ -10,13 +10,13 @@ Returns the touch with a given finger number this tick.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Finger | Integer | The finger number from a touch event, such as [Event On Touch Began](event-on-touch-began.md). |
+| Finger | Int | The finger number from a touch event, such as [Event On Touch Began](event-on-touch-began.md). |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Found | Boolean | False when no touch has this finger number this tick. |
+| Found | Bool | False when no touch has this finger number this tick. |
 | Touch | Touch | The whole touch as a single structure. |
 | Position | Vector2 | Where the touch is now, in pixels from the top-left corner of the game view. |
 | Delta | Vector2 | How far the touch moved this tick, in pixels. |

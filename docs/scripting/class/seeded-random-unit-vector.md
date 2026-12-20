@@ -16,7 +16,7 @@ Returns a random direction of length 1.
 
 | Pin | Type |
 | --- | --- |
-| Out | Vector |
+| Out | Vector3 |
 
 ## Notes
 

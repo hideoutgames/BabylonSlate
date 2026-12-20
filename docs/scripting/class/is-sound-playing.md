@@ -16,7 +16,7 @@ Returns whether a sound is still playing.
 
 | Pin | Type |
 | --- | --- |
-| Playing | Boolean |
+| Playing | Bool |
 
 ## Notes
 

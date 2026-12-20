@@ -53,7 +53,7 @@ describe("Save Game authoring", () => {
     fireEvent.pointerDown(handle, { clientX: 0 });
     fireEvent.pointerMove(handle, { clientX: 1 });
     fireEvent.pointerUp(handle, { clientX: 1 });
-    // Integer rounding keeps 5; an unchanged edit must not become a failed write.
+    // Int rounding keeps 5; an unchanged edit must not become a failed write.
     expect(harness.apply).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.change(screen.getByTestId("property-name-score-id"), { target: { value: "Coins" } });

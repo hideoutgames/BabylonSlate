@@ -10,14 +10,14 @@ Returns the enum member that has a value, and whether one does.
 
 | Pin | Type |
 | --- | --- |
-| In | Integer |
+| In | Int |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Enum | The first member, in list order, whose **Value** in the Enum asset equals **In**. |
-| Found | Boolean | True when a member has that value. |
+| Found | Bool | True when a member has that value. |
 
 ## Settings
 

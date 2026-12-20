@@ -18,7 +18,7 @@ Returns a parameter of a [Global Parameter Collection](../../assets/global-param
 | Pin | Type |
 | --- | --- |
 | Value | Color |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

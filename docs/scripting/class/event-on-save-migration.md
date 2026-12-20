@@ -11,7 +11,7 @@ Updates a staged copy of an older save while Load Game runs.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| From Version | Integer | The save schema version this step upgrades from. |
+| From Version | Int | The save schema version this step upgrades from. |
 
 ## Notes
 

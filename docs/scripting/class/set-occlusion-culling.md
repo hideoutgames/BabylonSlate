@@ -11,7 +11,7 @@ Overrides the project's **Occlusion Culling** for the current session.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Enabled | Boolean | Whether objects hidden behind solid shapes are skipped. Default on. |
+| Enabled | Bool | Whether objects hidden behind solid shapes are skipped. Default on. |
 
 ## Outputs
 

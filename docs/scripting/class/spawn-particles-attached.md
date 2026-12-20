@@ -14,9 +14,9 @@ Plays a Particle System attached to an actor, or one of its bones, without an ac
 | System | Particle System | The Particle System to play. Required: with none chosen, **Compiler Results** shows an error. A wired Particle System that is None when the node runs spawns nothing, leaves **Effect** None and is reported once in the **Output Log**. |
 | Attach to | Actor Reference | The actor the effect follows. |
 | Bone | String | A bone or [socket](../../assets/skeleton.md#sockets) of that actor's model to follow, typed or picked with the list button. Leave it empty to follow the actor. |
-| Location Offset | Vector | The effect's position relative to the actor or bone. |
+| Location Offset | Vector3 | The effect's position relative to the actor or bone. |
 | Rotation Offset | Rotator | The effect's rotation relative to the actor or bone. |
-| Auto Destroy | Boolean | Removes the effect when it finishes or is stopped. Default on. |
+| Auto Destroy | Bool | Removes the effect when it finishes or is stopped. Default on. |
 
 ## Outputs
 

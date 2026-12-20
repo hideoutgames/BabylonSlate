@@ -18,7 +18,7 @@ Returns true when **Value** lies between **Min** and **Max**.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Boolean |  |
+| Out | Bool |  |
 
 ## Notes
 

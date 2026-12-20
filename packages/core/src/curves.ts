@@ -123,7 +123,7 @@ export function parseCurveExtrapolation(value: unknown): CurveExtrapolation {
 // ---------------------------------------------------------------------------------------------------------
 // Ranges
 
-/** A copy with Min at most Max on every axis; crossing axes are swapped. Integer ranges truncate. */
+/** A copy with Min at most Max on every axis; crossing axes are swapped. Int ranges truncate. */
 export function normalizeRange<K extends RangeKind>(kind: K, range: unknown): Range<RangeValueOf<K>> {
   const source = range && typeof range === "object" ? range as Record<string, unknown> : {};
   const min = compose(kind, (index) => Math.min(channel(source.Min, kind, index), channel(source.Max, kind, index)));
@@ -139,7 +139,7 @@ function rangeBounds(kind: RangeKind, min: unknown, max: unknown, index: number)
 }
 
 /**
- * A random value from Min to Max (crossing bounds swap). Integers include both ends, truncated, never wrapped
+ * A random value from Min to Max (crossing bounds swap). Ints include both ends, truncated, never wrapped
  * to 32 bits; other kinds draw each axis from Min up to, not including, Max, in axis order (X, Y, Z or Pitch,
  * Yaw, Roll). Draws come from `rng`, so a seeded session repeats them: one per axis, none for equal Int bounds.
  */

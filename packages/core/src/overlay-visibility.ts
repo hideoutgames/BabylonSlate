@@ -39,7 +39,7 @@ export const overlayVisibilityLaidOut = (state: OverlayVisibility): boolean => s
 export const overlayVisibilitySelfHitTestable = (state: OverlayVisibility): boolean => state === "visible";
 /** Whether what an element in this state holds may take pointer input and focus (Visible and Not Hit-Testable (Self Only)). */
 export const overlayVisibilityChildrenHitTestable = (state: OverlayVisibility): boolean => state === "visible" || state === "selfHitTestInvisible";
-/** The state the Boolean visibility nodes and Timeline Visible tracks write on a Scene Layer element: Visible or Collapsed. */
+/** The state the Bool visibility nodes and Timeline Visible tracks write on a Scene Layer element: Visible or Collapsed. */
 export const overlayVisibilityFromVisible = (visible: boolean): OverlayVisibility => visible ? "visible" : "collapsed";
 
 const COMPONENT_CLASSES: ReadonlySet<string> = new Set<string>(SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS);

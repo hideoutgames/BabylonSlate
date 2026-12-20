@@ -53,7 +53,7 @@ export function hydrateClassVariableValue(variable: VariableDef): unknown {
 
 /**
  * Stored values of Class variables keyed by member id (`variables`), by the variable names `defs` give them. Values
- * whose id names none of `defs`, or that a Float, Integer, Boolean or String variable does not take, are left out: the
+ * whose id names none of `defs`, or that a Float, Int, Bool or String variable does not take, are left out: the
  * document keeps them and the editor reports them.
  */
 export function classVariableValuesByName(

@@ -16,7 +16,7 @@ Returns true once all actors and render resources of a streamed Scene are ready.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

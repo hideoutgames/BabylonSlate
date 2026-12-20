@@ -19,7 +19,7 @@ Reads an entry's values from a Data Tree that is already loaded, as the Data Def
 | Pin | Type |
 | --- | --- |
 | Value | Structure |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

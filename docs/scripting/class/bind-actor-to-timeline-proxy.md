@@ -13,7 +13,7 @@ Adds an actor to an Actor proxy of a Timeline Clip asset instance, so the proxy'
 | In | Exec |  |
 | Target | Timeline Clip Reference | The instance, from [Create Timeline Clip](create-timeline-clip.md). |
 | Actor | Actor Reference | The actor to animate, of the proxy's Class. It must be connected. |
-| Absolute Transform | Boolean | Off: transform keys offset the actor from where it stands now. On: they set its world transform. Off by default. |
+| Absolute Transform | Bool | Off: transform keys offset the actor from where it stands now. On: they set its world transform. Off by default. |
 
 ## Outputs
 

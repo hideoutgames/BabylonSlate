@@ -11,8 +11,8 @@ Adds the items of a second array to the end of the array variable connected to *
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
-| Other | Array of Wildcard | The items to add, in order. **Other** is not changed. |
+| Target Array | Array of Any | The array variable to change. |
+| Other | Array of Any | The items to add, in order. **Other** is not changed. |
 
 ## Outputs
 

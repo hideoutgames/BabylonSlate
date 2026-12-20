@@ -10,14 +10,14 @@ Returns true when exactly one of two booleans is true.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| A | Boolean |  |
-| B | Boolean |  |
+| A | Bool |  |
+| B | Bool |  |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

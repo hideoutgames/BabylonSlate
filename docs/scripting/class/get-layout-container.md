@@ -17,7 +17,7 @@ Returns the padding a Scene Layer actor or 2D component keeps around its childre
 | Pin | Type |
 | --- | --- |
 | Padding | Vector4 |
-| Size to Content | Boolean |
+| Size to Content | Bool |
 | Clipping | String |
 
 ## Notes

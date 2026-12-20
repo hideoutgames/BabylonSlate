@@ -164,7 +164,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     services.teleportActor?.(target);
   };
   return {
-    // On a Scene Layer element the Boolean nodes read and write its Visibility: hidden is Collapsed, shown Visible.
+    // On a Scene Layer element the Bool nodes read and write its Visibility: hidden is Collapsed, shown Visible.
     setActorHidden: (actor, hidden) => {
       const target = asActor(actor);
       if (!target || target.destroyed) return;

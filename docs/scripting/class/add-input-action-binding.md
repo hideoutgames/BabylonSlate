@@ -20,7 +20,7 @@ Adds a key binding to an Input Action while the game runs.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

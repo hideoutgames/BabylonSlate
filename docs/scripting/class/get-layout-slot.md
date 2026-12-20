@@ -21,11 +21,11 @@ Returns the slot that places a Scene Layer actor or 2D component in its parent.
 | Padding | Vector4 |
 | Size | String |
 | Fill Weight | Float |
-| Fill Empty Space | Boolean |
-| Row | Integer |
-| Column | Integer |
-| Row Span | Integer |
-| Column Span | Integer |
+| Fill Empty Space | Bool |
+| Row | Int |
+| Column | Int |
+| Row Span | Int |
+| Column Span | Int |
 | Slot Name | String |
 
 ## Notes

@@ -50,7 +50,7 @@ test.describe("Global Events", () => {
     test.setTimeout(240_000);
     await openTestProject(page);
 
-    // New Asset > Scripting > Global Event, then one Integer field named Points.
+    // New Asset > Scripting > Global Event, then one Int field named Points.
     await createContentBrowserAsset(page, "GlobalEvent", "Score");
     await openAssetFromBrowser(page, EVENT_PATH);
     await expect(page.getByTestId("global-event-details-panel")).toBeVisible({ timeout: 15_000 });

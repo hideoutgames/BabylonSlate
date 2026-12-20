@@ -1398,7 +1398,7 @@ describe("Graph panel Make Array value from the Inspector", () => {
   });
 });
 
-describe("Graph panel Add Node from a dragged Integer input", () => {
+describe("Graph panel Add Node from a dragged Int input", () => {
   /** jsdom lays nothing out: nodes measure 180 × 80 at once, and nothing is under any point. */
   function stubLayout(): () => void {
     const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
@@ -1432,7 +1432,7 @@ describe("Graph panel Add Node from a dragged Integer input", () => {
       value: () => ({ x: left, y: top, left, top, right: left + width, bottom: top + height, width, height, toJSON: () => ({}) }),
     });
 
-  it("offers Add under Context Sensitive and adds an Integer Add wired into the pin", async () => {
+  it("offers Add under Context Sensitive and adds an Int Add wired into the pin", async () => {
     const restore = stubLayout();
     try {
       render(<DocumentProvider><MainClassGraph /></DocumentProvider>);
@@ -1452,7 +1452,7 @@ describe("Graph panel Add Node from a dragged Integer input", () => {
       for (const entry of document.querySelectorAll(".react-flow__handle")) rect(entry, 2000, 2000, 44, 44);
       rect(handle()!, 0, 0, 44, 44);
 
-      // Drag the Integer Index input out into empty canvas and release.
+      // Drag the Int Index input out into empty canvas and release.
       fireEvent.mouseDown(handle()!, { clientX: 22, clientY: 22, button: 0 });
       fireEvent.mouseMove(document, { clientX: 500, clientY: 22 });
       fireEvent.mouseUp(document, { clientX: 500, clientY: 22 });
@@ -1465,7 +1465,7 @@ describe("Graph panel Add Node from a dragged Integer input", () => {
       const add = graph.nodes.find((node) => node.type === "math.add")!;
       expect(graph.edges.map((edge) => `${edge.source === add.id ? "add" : edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`))
         .toEqual(["add.out->get.index"]);
-      // The canvas shows it on two Integers.
+      // The canvas shows it on two Ints.
       const pinType = (pinId: string) =>
         document.querySelector(`.react-flow__node[data-id="${add.id}"] .react-flow__handle[data-handleid="${pinId}"]`)?.getAttribute("data-pin-type");
       await waitFor(() => expect([pinType("a"), pinType("b"), pinType("out")]).toEqual(["int", "int", "int"]));

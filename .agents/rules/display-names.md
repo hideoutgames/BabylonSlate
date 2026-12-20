@@ -19,3 +19,4 @@ In a Title Case display name, these words are lowercase unless they are the FIRS
 
 - `Post-Processing` (the noun, a feature or settings section) and `Post-Process` (the adjective: the Material Domain, `Post-Process Material`, `Post-Process Volume`) are hyphenated everywhere a name says them. `humanizePropertyLabel` writes them so, and the Material Domain names come from `materialDomainLabel` in `@haptic/core`.
 - `TagContainer` is one word in every display name: the type, node titles (`Assign TagContainer`), pin type labels and docs.
+- Type names read as pins show them (`docs/scripting/pin-types.md`): `Int` (never `Integer`) and `Bool` (never `Boolean`), `Float`, `String`, `Vector3`; node reference pages write a wildcard as `Any`. Ordinary prose about whole numbers may still say "integer". `apps/docs/src/node-page-types.test.ts` fails when a node page's Type column names a type pins never show.

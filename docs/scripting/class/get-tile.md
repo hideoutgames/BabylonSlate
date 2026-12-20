@@ -12,16 +12,16 @@ Returns the tile on one cell of a Tilemap layer.
 | --- | --- | --- |
 | Target | TilemapComponent Reference | The Tilemap component, or a Tilemap actor. |
 | Layer | String | The layer's name, as the Tilemap asset's Layers list shows it. Empty is the first layer. |
-| X | Integer | The cell's column. |
-| Y | Integer | The cell's row, counting up. |
+| X | Int | The cell's column. |
+| Y | Int | The cell's row, counting up. |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Tileset | Tileset Asset | The Tileset the tile comes from; empty for an empty cell. |
-| Tile ID | Integer | The tile's number in its Tileset, counting from 1 at the image's top left, row by row; 0 for an empty cell. |
-| Has Tile | Boolean | True when the cell holds a tile. |
+| Tile ID | Int | The tile's number in its Tileset, counting from 1 at the image's top left, row by row; 0 for an empty cell. |
+| Has Tile | Bool | True when the cell holds a tile. |
 
 ## Notes
 

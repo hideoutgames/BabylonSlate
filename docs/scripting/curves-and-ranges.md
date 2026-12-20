@@ -138,7 +138,7 @@ Editor previews do not run scripts: the curve editor, curve previews and the Tim
 
 | Node | What it does |
 | --- | --- |
-| [Random Int in Range](class/random-int-in-range.md), [Random Float in Range](class/random-float-in-range.md), [Random Vector2 in Range](class/random-vector2-in-range.md), [Random Vector3 in Range](class/random-vector3-in-range.md), [Random Rotator in Range](class/random-rotator-in-range.md) | Pick a random value between **Min** and **Max**. Integers include both ends; other values go from **Min** up to, but not including, **Max**. |
+| [Random Int in Range](class/random-int-in-range.md), [Random Float in Range](class/random-float-in-range.md), [Random Vector2 in Range](class/random-vector2-in-range.md), [Random Vector3 in Range](class/random-vector3-in-range.md), [Random Rotator in Range](class/random-rotator-in-range.md) | Pick a random value between **Min** and **Max**. Ints include both ends; other values go from **Min** up to, but not including, **Max**. |
 | [Clamp Int to Range](class/clamp-int-to-range.md), [Clamp Vector3 to Range](class/clamp-vector3-to-range.md) | Limit a value to **Min** and **Max**. For a Float, use [Clamp](class/clamp.md). |
 | [Is Int in Range](class/is-int-in-range.md), [Is Float in Range](class/is-float-in-range.md) | Test whether a value is between **Min** and **Max**, both ends included. |
 | [Lerp Float Range](class/lerp-float-range.md), [Map Float Range](class/map-float-range.md) | Blend from **Min** to **Max**, or remap a value from one pair of bounds to another. |

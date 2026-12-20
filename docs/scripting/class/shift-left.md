@@ -10,14 +10,14 @@ Moves an integer's bits toward the high end.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Integer |  |
-| Shift | Integer | Defaults to 1. |
+| Value | Int |  |
+| Shift | Int | Defaults to 1. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

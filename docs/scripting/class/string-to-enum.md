@@ -17,7 +17,7 @@ Returns the enum member with a name, and whether one has it.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Enum | The member whose name is exactly **In**. |
-| Found | Boolean | True when a member has that name. |
+| Found | Bool | True when a member has that name. |
 
 ## Settings
 

@@ -14,9 +14,9 @@ Casts a ray from a start point to an end point and reports the first thing it hi
 | Start | Vector3 |  |
 | End | Vector3 |  |
 | Channel | CollisionChannel | Limits what the trace can hit: All, Static, Dynamic, Character, Solid (ignores triggers) or Triggers (only triggers). Defaults to All. |
-| Draw Debug | Boolean | On by default. Draws the trace for one frame, red for a miss and green for a hit. |
+| Draw Debug | Bool | On by default. Draws the trace for one frame, red for a miss and green for a hit. |
 | Actors to Ignore | Array of Actor Reference | Actors whose colliders are skipped, so they cannot block the trace. |
-| Ignore Self | Boolean | On by default. The trace passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
+| Ignore Self | Bool | On by default. The trace passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs
 
@@ -24,7 +24,7 @@ Casts a ray from a start point to an end point and reports the first thing it hi
 | --- | --- | --- |
 | Out | Exec |  |
 | Hit Result | HitResult | All results in one structure. Use **Break Hit Result** to read its fields. |
-| Hit | Boolean |  |
+| Hit | Bool |  |
 | Location | Vector3 |  |
 | Normal | Vector3 |  |
 | Distance | Float | Distance along the trace from **Start** to the hit point, in world units. |

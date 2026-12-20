@@ -18,7 +18,7 @@ Returns the current value of a named Color parameter on a Material Object.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Value | Color | Red, green, blue and alpha. The Material converts red, green and blue from display colour to linear. |
-| Found | Boolean |  |
+| Found | Bool |  |
 
 ## Notes
 

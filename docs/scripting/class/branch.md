@@ -11,7 +11,7 @@ Runs one of two paths depending on a condition.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Condition | Boolean | When true, **True** runs. Otherwise **False** runs. |
+| Condition | Bool | When true, **True** runs. Otherwise **False** runs. |
 
 ## Outputs
 

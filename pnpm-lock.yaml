@@ -137,6 +137,9 @@ importers:
       '@haptic/build-config':
         specifier: workspace:*
         version: link:../../packages/build-config
+      '@haptic/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@haptic/editor-kit':
         specifier: workspace:*
         version: link:../../packages/editor-kit
@@ -146,6 +149,9 @@ importers:
       '@haptic/particle-graph':
         specifier: workspace:*
         version: link:../../packages/particle-graph
+      '@haptic/scripting':
+        specifier: workspace:*
+        version: link:../../packages/scripting
       '@haptic/scripting-nodes':
         specifier: workspace:*
         version: link:../../packages/scripting-nodes

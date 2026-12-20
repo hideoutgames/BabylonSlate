@@ -22,7 +22,7 @@ Loads a Data Tree and the Data Definition picked on the node in the background, 
 | Completed | Exec |
 | Failed | Exec |
 | Value | Structure |
-| Found | Boolean |
+| Found | Bool |
 | Error | String |
 
 ## Notes
