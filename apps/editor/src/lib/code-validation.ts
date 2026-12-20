@@ -117,7 +117,7 @@ export function codeMemberDiagnostics(
       // A method named after another base's member already says it will never run.
       if (member.kind === "method" && foreignReported.has(member.name)) continue;
       const title = everyBase.get(member.name)?.[0]?.title ?? humanizePropertyLabel(member.name);
-      diagnostics.push({ code: CODE_OVERRIDE_MISSING, message: `${context.parentName} has no ${member.static ? `static ${title}` : title}.`, ...at });
+      diagnostics.push({ code: CODE_OVERRIDE_MISSING, message: `${context.parentName} has no ${member.static ? `static ${title}` : title}. Remove override, or rename the member.`, ...at });
     } else if (!member.override && overrides) {
       diagnostics.push({
         code: CODE_OVERRIDE_KEYWORD,
@@ -133,7 +133,7 @@ export function codeMemberDiagnostics(
     const title = everyBase.get(call.name)?.[0]?.title ?? humanizePropertyLabel(call.name);
     diagnostics.push({
       code: CODE_SUPER_MEMBER,
-      message: `${context.parentName} has no ${title}.`,
+      message: `${context.parentName} has no ${title}. Call a member it has, or remove the super call.`,
       line: call.line,
       column: call.column,
       length: call.name.length,

@@ -1161,10 +1161,11 @@ export class AudioService {
           }
         } catch (error) {
           if (!this.isCurrent(generation)) return;
+          const overBudget = /budget/i.test(String(error));
           this.onDiagnostic?.({
-            code: /budget/i.test(String(error)) ? "audio.budget_exceeded" : "audio.decode_failed",
+            code: overBudget ? "audio.budget_exceeded" : "audio.decode_failed",
             message: `${this.label("Audio", assetGuid, "An Audio asset")} could not be prepared${reasonSuffix(error)}. ${
-              /budget/i.test(String(error)) ? "Play fewer sounds at once, or set long sounds to Streamed." : "Reimport it."}`,
+              overBudget ? "Play fewer sounds at once, or set long sounds to Streamed." : "Reimport it."}`,
             assetGuid,
           });
           return;

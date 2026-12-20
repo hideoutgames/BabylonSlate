@@ -75,7 +75,7 @@ describe("2DTextComponent helpers", () => {
     expect(text2dMsdfStatus("font-1", { json: true, png: false })).toBe("json-only");
     expect(text2dMsdfStatus("font-1", { json: false, png: true })).toBe("png-only");
     expect(text2dMsdfStatus("font-1", { json: true, png: true })).toBe("ready");
-    expect(text2dMsdfDescription("no-font")).toContain("Pick a Font");
+    expect(text2dMsdfDescription("no-font")).toContain("Choose a Font");
     expect(text2dMsdfDescription("json-only")).toContain("no atlas PNG");
   });
 });

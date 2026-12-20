@@ -487,6 +487,7 @@ export function ParticlePreviewCanvas({
           return data ? Promise.resolve(cookComplexCollisionMesh(data, payload ? normalizeModelPayload(payload) : null)) : null;
         },
         statsScope: "local",
+        assetName: (guid) => textureByGuidRef.current?.(guid)?.header.name,
         onDiagnostic: (diagnostic) => {
           diagnosticsRef.current.push(diagnostic);
           // Async Material failures arrive after the assign returned.
@@ -686,7 +687,7 @@ function previewState(options: {
     return {
       status: "empty",
       title: "No Material",
-      description: "Pick a particle Material to preview this emitter.",
+      description: "Choose a particle Material to preview this emitter.",
       action: pickMaterial,
     };
   }

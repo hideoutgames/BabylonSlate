@@ -218,7 +218,7 @@ function placementFromKey(key: string): SkyboxCreatorSourcePlacement | null {
 }
 
 /** Why Create Skybox Textures is unavailable, shown beside it while it is. */
-const NO_SOURCE_REASON = "Pick a source Texture first.";
+const NO_SOURCE_REASON = "Choose a source Texture first.";
 
 function CreateSkyboxButton({
   onClick,
@@ -282,7 +282,7 @@ function useSkyboxCreatorCreate(
     const helper = normalizeSkyboxCreatorPayload(payload);
     setError(null);
     if (!helper.sourceTextureGuid) {
-      setError("Pick a Texture before creating skybox faces.");
+      setError("Choose a Texture before creating skybox faces.");
       return;
     }
     const assets = (assetRegistry?.list() ?? []) as IndexedAsset[];
@@ -580,7 +580,7 @@ export function SkyboxCreatorPreview({
                   </EmptyMedia>
                   <EmptyTitle>No Texture</EmptyTitle>
                   <EmptyDescription>
-                    Pick a cross-layout Texture, then line it up on the 4×3 net
+                    Choose a cross-layout Texture, then line it up on the 4×3 net
                     to create six skybox faces.
                   </EmptyDescription>
                 </EmptyHeader>
@@ -701,7 +701,7 @@ export function SkyboxCreatorCubemap({
             <EmptyTitle>No Cubemap</EmptyTitle>
             <EmptyDescription>
               {!helper.sourceTextureGuid
-                ? "Pick a Texture to look around the skybox here."
+                ? "Choose a Texture to look around the skybox here."
                 : (error ?? "Decoding the Texture…")}
             </EmptyDescription>
           </EmptyHeader>

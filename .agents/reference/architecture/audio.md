@@ -23,6 +23,8 @@ Imported Audio, mixer/channel routing, spatial attenuation, Play/player playback
 
 Unit tests use `FakeAudioPlaybackBackend` (NullEngine cannot decode). Overlay Play and the player use the real AudioV2 backend.
 
+Diagnostics name assets, never guids: `createEngine`'s `assetName(guid)` (Play: the asset catalog; player: the manifest) reaches `AudioService` and `ParticleService`, and `sanitizeAudioLibrary` takes it as `nameOf`; messages fall back to "An Audio asset" (`assetMessageLabel` in `render/src/asset-message-label.ts`). The Particle Graph preview passes the registry's names.
+
 ## Formats
 
 - **Audio**: `volume` 0..1 (1), `loop` (false), `playbackMode` (`"decoded"` | `"streamed"`, default `"decoded"`; imports default to `"streamed"` at ≥ `AUDIO_AUTO_STREAM_MIN_BYTES_UNCOMPRESSED` (WAV) or ≥ `AUDIO_AUTO_STREAM_MIN_BYTES_COMPRESSED` (MP3, Ogg), chosen by the sniffed MIME), `audioChannelGuid` / `soundAttenuationGuid` (null), `clips` (default one `source` clip, cap 8; extra files are `source:<id>` chunks, not other Audio guids; `source` cannot be removed), `pitch` 0.25..4, `pitchRandom`, `pitchMin` / `pitchMax`.

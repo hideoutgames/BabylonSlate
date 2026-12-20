@@ -171,7 +171,7 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
         <EmptyHeader>
           <EmptyMedia variant="icon"><TablerMovieIcon /></EmptyMedia>
           <EmptyTitle data-testid="scene-timeline-title">{clips.length ? "No Clip Selected" : "No Timeline Clips"}</EmptyTitle>
-          <EmptyDescription>{clips.length ? "Pick a clip in Clips to show its timeline." : "Create a clip in Clips."}</EmptyDescription>
+          <EmptyDescription>{clips.length ? "Choose a clip in Clips to show its timeline." : "Create a clip in Clips."}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     </PanelFrame>;
@@ -965,7 +965,7 @@ function TimelineCurves({ clip, rows, rowId, setRowId, snap, commitClip, touch }
           })}
           data-testid="timeline-curve"
         />
-      ) : tracks.length ? <p className="p-3 text-xs text-muted-foreground">Pick a track to edit its curves.</p> : null}
+      ) : tracks.length ? <p className="p-3 text-xs text-muted-foreground">Choose a track to edit its curves.</p> : null}
     </div>
   </div>;
 }

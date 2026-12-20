@@ -263,7 +263,7 @@ export function TilesetPreview({
         tool={previewTool}
         emptyLabel={preview.status === "failed" ? "" : preview.status === "missing" ? "Missing Texture" : preview.status === "empty" ? "No Texture" : "Loading Texture…"}
         emptyDescription={preview.status === "empty"
-          ? "Pick a Texture to slice it into tiles."
+          ? "Choose a Texture to slice it into tiles."
           : preview.status === "missing"
             ? "The assigned Texture is no longer in the project."
             : undefined}

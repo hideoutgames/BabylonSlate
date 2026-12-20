@@ -117,7 +117,7 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
           onActivate={(id) => { const entry = entries.find((e) => e.id === id); if (entry) frameActor(entry.actor.id); }}
         />
       </div> : <EnvironmentEmpty icon={<Icon />} title={landscape ? "No Landscapes" : "No Foliage"} testId={landscape ? "landscape-outliner-empty" : "foliage-outliner-empty"}>
-        {landscape ? "Create a landscape, then pick a sculpt tool in the viewport." : "Pick a Foliage Group, then paint in the viewport."}
+        {landscape ? "Create a landscape, then choose a sculpt tool in the viewport." : "Choose a Foliage Group, then paint in the viewport."}
       </EnvironmentEmpty>}
     </div>
   </PanelFrame>;
@@ -249,7 +249,7 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
         })}
       </ul> : <p className="px-2 py-3 text-xs text-muted-foreground" data-testid="foliage-group-models-empty">Add Models to scatter with this group. Each instance picks one Model by weight.</p>}
     </div> : <EnvironmentEmpty icon={<TreesIcon />} title={groups.length ? "No Group Selected" : "No Foliage Groups"} testId="foliage-groups-empty">
-      {groups.length ? "Pick a group to edit its Models." : "A group lists the Models a foliage stroke scatters."}
+      {groups.length ? "Choose a group to edit its Models." : "A group lists the Models a foliage stroke scatters."}
     </EnvironmentEmpty>}
     <AssetPicker open={picker !== null} onOpenChange={(open) => { if (!open) setPicker(null); }} title={picker === "model" ? "Add Foliage Model" : "Foliage Material"} assets={pickerAssets} allowedTypes={picker === "model" ? ["Model"] : ["Material", "MaterialInstance"]} allowNone={picker !== "model"} onPick={(guid) => {
       if (!group) return;
@@ -269,7 +269,7 @@ export function FoliageSettingsPanel(_props: IDockviewPanelProps) {
   return <PanelFrame className="scene-environment-panel"><div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="foliage-settings">
     {blocked && <Alert className="m-2 w-auto" data-testid="foliage-settings-blocked">
       <TreesIcon />
-      <AlertDescription>{group ? "Add Models to this Foliage Group to paint." : "Pick a Foliage Group with Models to paint."}</AlertDescription>
+      <AlertDescription>{group ? "Add Models to this Foliage Group to paint." : "Choose a Foliage Group with Models to paint."}</AlertDescription>
     </Alert>}
     <PropertySectionTitle aside={<ToolBadge label={FOLIAGE_TOOL_LABELS[foliageTool]} testId="foliage-settings-tool" />}>Brush</PropertySectionTitle>
     <PropertyGrid rows={foliageBrushRows(brush, setFoliageBrush)} />

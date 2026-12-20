@@ -1782,7 +1782,7 @@ describe("applyPrefabPropertyDefaults", () => {
     expect(partial.row).toMatchObject({ value: "bitmap", status: "The Default Font has MSDF JSON but no atlas PNG. Import the matching PNG." });
     expect(partial.msdf?.disabled).toBe(true);
     expect(renderer("plain").row.status).toBe("The Default Font has no MSDF atlas. Open it and use Import MSDF Atlas, or Import a JSON + PNG pair.");
-    expect(renderer(null).row.status).toBe("Pick a Font, or set a Default Font in Project Settings, that has an MSDF atlas (JSON + PNG).");
+    expect(renderer(null).row.status).toBe("Choose a Font, or set a Default Font in Project Settings, that has an MSDF atlas (JSON + PNG).");
     // A Font of its own decides alone, whatever the Default Font has.
     expect(renderer("atlas", { fontAssetGuid: "plain" }).row).toMatchObject({ value: "bitmap", status: "This Font has no MSDF atlas. Open it and use Import MSDF Atlas, or Import a JSON + PNG pair." });
     // Clearing the Font keeps MSDF when the Default Font can draw it.

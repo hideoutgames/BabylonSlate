@@ -31,7 +31,7 @@ export function useTexturePreview(textureGuid: string | null | undefined) {
       setLoaded({
         sourceKey,
         error:
-          "The texture image could not be decoded. Reimport the texture or pick a replacement in the Inspector.",
+          "The texture image could not be decoded. Reimport the texture or choose a replacement in the Inspector.",
       });
   }, [path, sourceKey]);
 
@@ -46,7 +46,7 @@ export function useTexturePreview(textureGuid: string | null | undefined) {
         if (cancelled) return;
         if (!bytes?.byteLength)
           throw new Error(
-            "Texture image data is missing. Reimport the texture or pick a replacement in the Inspector.",
+            "Texture image data is missing. Reimport the texture or choose a replacement in the Inspector.",
           );
         objectUrl = URL.createObjectURL(
           new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/png" }),
@@ -133,7 +133,7 @@ export function useTexturePreviews(guids: readonly string[]): (guid: string | nu
         try {
           const bytes = await readAssetChunk(path, "pixels");
           if (!bytes?.byteLength)
-            throw new Error("Texture image data is missing. Reimport the texture or pick a replacement in the Inspector.");
+            throw new Error("Texture image data is missing. Reimport the texture or choose a replacement in the Inspector.");
           const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/png" }));
           if (cache.get(key) !== entry) {
             URL.revokeObjectURL(url);
@@ -177,7 +177,7 @@ export function useTexturePreviews(guids: readonly string[]): (guid: string | nu
     const fail = () => {
       if (!entry) return;
       entry.url = undefined;
-      entry.error = "The texture image could not be decoded. Reimport the texture or pick a replacement in the Inspector.";
+      entry.error = "The texture image could not be decoded. Reimport the texture or choose a replacement in the Inspector.";
       bump();
     };
     const status = !guid
@@ -209,9 +209,9 @@ export function TexturePreviewStatus({
           : "Loading Texture…";
   const description =
     status === "empty"
-      ? "Pick a Texture in the Inspector to see the preview."
+      ? "Choose a Texture in the Inspector to see the preview."
       : status === "missing"
-        ? "The selected Texture could not be found. Pick a replacement in the Inspector."
+        ? "The selected Texture could not be found. Choose a replacement in the Inspector."
         : status === "failed"
           ? (error ??
             "Texture preview is unavailable. Reopen the document to try again.")

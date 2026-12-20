@@ -897,7 +897,7 @@ describe("a Debug Command's console command", () => {
       ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: only a Debug Command registers a console command.", 2, 10],
     ]);
     expect(await problems('export default class Cmd extends Actor {\n  static override debugCommand = { name: "x" };\n}', "Actor")).toEqual([
-      ["error", "code.override_missing", "Line 2: Actor has no static Debug Command.", 2, 19],
+      ["error", "code.override_missing", "Line 2: Actor has no static Debug Command. Remove override, or rename the member.", 2, 19],
       ["warning", "code.debug_command", "Line 2: debugCommand does nothing here: only a Debug Command registers a console command.", 2, 19],
     ]);
   });
@@ -1091,7 +1091,7 @@ describe("a Code asset whose .ts file is missing", () => {
     ], { parentOf: () => null, codeClassIds: new Set(["Door", "Lamp"]) });
     expect(result.bundles.map((bundle) => bundle.classId)).toEqual(["Lamp"]);
     expect(result.diagnostics).toEqual([{
-      severity: "error", code: "code.source_missing", message: "The source file Door.ts is missing.",
+      severity: "error", code: "code.source_missing", message: "The source file Door.ts is missing. Restore the .ts file, or delete the Code asset.",
       assetGuid: "assets/Doors/Door.code.hasset", graphId: "code:assets/Doors/Door.code.hasset", nodeId: "source",
     }]);
   });

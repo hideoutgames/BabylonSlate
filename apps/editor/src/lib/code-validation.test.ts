@@ -26,7 +26,7 @@ describe("Code members against the Parent", () => {
   override beginPlay() {
     super.jump();
   }
-}`, false, [["error", "code.super_member", 3, 11, 4, "Line 3: Actor has no Jump."]]],
+}`, false, [["error", "code.super_member", 3, 11, 4, "Line 3: Actor has no Jump. Call a member it has, or remove the super call."]]],
     ["a member of another engine base", "Actor", `export default class Made extends Actor {
   activate() {
     this.log("never");
@@ -77,16 +77,16 @@ describe("the override keyword against the Parent", () => {
   it.each([
     ["override on a member no parent has", "Actor", `export default class Made extends Actor {
   override fly() {}
-}`, false, [["error", "code.override_missing", 2, 12, 3, "Line 2: Actor has no Fly."]]],
+}`, false, [["error", "code.override_missing", 2, 12, 3, "Line 2: Actor has no Fly. Remove override, or rename the member."]]],
     ["override on another engine base's member, which never runs", "Actor", `export default class Made extends Actor {
   override activate() {}
 }`, false, [["error", "code.foreign_member", 2, 12, 8, "Line 2: Actor has no On Activate; it will never run."]]],
     ["override on a static member, which no parent declares", "Actor", `export default class Made extends Actor {
   static override beginPlay() {}
-}`, false, [["error", "code.override_missing", 2, 19, 9, "Line 2: Actor has no static Begin Play."]]],
+}`, false, [["error", "code.override_missing", 2, 19, 9, "Line 2: Actor has no static Begin Play. Remove override, or rename the member."]]],
     ["override on a field no parent has", "Actor", `export default class Made extends Actor {
   override speed = 2;
-}`, false, [["error", "code.override_missing", 2, 12, 5, "Line 2: Actor has no Speed."]]],
+}`, false, [["error", "code.override_missing", 2, 12, 5, "Line 2: Actor has no Speed. Remove override, or rename the member."]]],
     ["an override without the keyword", "Actor", `export default class Made extends Actor {
   beginPlay() {}
   async tick(deltaSeconds: number) {}
@@ -137,7 +137,7 @@ describe("the override keyword against the Parent", () => {
   override getComponentRelativeLocation() {}
 }`, "Actor")).diagnostics).toEqual([
       ["error", "code.override_keyword", 2, 3, 16, "Line 2: getActorLocation overrides Actor's getActorLocation; mark it override."],
-      ["error", "code.override_missing", 4, 12, 28, "Line 4: Actor has no Get Component Relative Location."],
+      ["error", "code.override_missing", 4, 12, 28, "Line 4: Actor has no Get Component Relative Location. Remove override, or rename the member."],
     ]);
     // A field of that name hides it, marked or not: a field cannot replace a parent's member.
     expect((await problems(`export default class Made extends Actor {
@@ -155,7 +155,7 @@ describe("the override keyword against the Parent", () => {
   override shut() {}
 }`, "Door", [door])).diagnostics).toEqual([
       ["error", "code.override_keyword", 2, 3, 4, "Line 2: open overrides Door's open; mark it override."],
-      ["error", "code.override_missing", 3, 12, 4, "Line 3: Door has no Shut."],
+      ["error", "code.override_missing", 3, 12, 4, "Line 3: Door has no Shut. Remove override, or rename the member."],
     ]);
   });
 });
@@ -194,9 +194,9 @@ describe("reparenting a Code asset", () => {
     const moved = actorSource.replace("extends Actor {", "extends GameInstance {");
     expect(await problems(moved, "GameInstance")).toEqual({ compiled: false, diagnostics: [
       ["error", "code.foreign_member", 7, 12, 9, "Line 7: Game Instance has no Begin Play; it will never run."],
-      ["error", "code.super_member", 8, 11, 9, "Line 8: Game Instance has no Begin Play."],
+      ["error", "code.super_member", 8, 11, 9, "Line 8: Game Instance has no Begin Play. Call a member it has, or remove the super call."],
       ["error", "code.foreign_member", 15, 12, 9, "Line 15: Game Instance has no Destroyed; it will never run."],
-      ["error", "code.super_member", 16, 11, 9, "Line 16: Game Instance has no Destroyed."],
+      ["error", "code.super_member", 16, 11, 9, "Line 16: Game Instance has no Destroyed. Call a member it has, or remove the super call."],
     ] });
     const back = moved.replace("extends GameInstance {", "extends Actor {");
     expect(back).toBe(actorSource);

@@ -595,7 +595,7 @@ function dataGraphDiagnostics(
       if (metadata.definitionPin && wired(DATA_DEFINITION_PIN_ID)) {
         report("data.wired_definition", "Pick the Data Definition on the node. A connected Data Definition cannot set the Value type", DATA_DEFINITION_PIN_ID);
       } else if (!guid && needsDefinition) {
-        report("data.missing_definition", metadata.definitionPin ? "Pick a Data Definition on the Data Definition pin" : "Select a Data Definition in the node Inspector",
+        report("data.missing_definition", metadata.definitionPin ? "Choose a Data Definition on the Data Definition pin" : "Select a Data Definition in the node Inspector",
           metadata.definitionPin ? DATA_DEFINITION_PIN_ID : undefined);
       } else if (!grouping && metadata.schema !== false && guid && options.dataDefinitions && !options.dataDefinitions[guid]) {
         report("data.unknown_definition", "The Data Definition chosen here is no longer in this project. Choose another Data Definition.", metadata.definitionPin ? DATA_DEFINITION_PIN_ID : undefined);

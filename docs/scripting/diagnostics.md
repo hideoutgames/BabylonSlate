@@ -122,7 +122,7 @@
 
 | Code | What it means and what to do |
 | --- | --- |
-| `data.missing_definition` | A data node needs a Data Definition and has none. Pick one on the node. |
+| `data.missing_definition` | A data node needs a Data Definition and has none. Choose one on the node. |
 | `data.unknown_definition` | The Data Definition chosen is no longer in the project. Choose another one. |
 | `data.wired_definition` | A wired Data Definition cannot set the node's Value type. Pick the Data Definition on the node. |
 | `data.definition_mismatch` | The parent entry does not use the chosen Data Definition. Choose its Definition, or use **Override**. |
@@ -181,7 +181,7 @@
 | Code | What it means and what to do |
 | --- | --- |
 | `code.syntax` | The source cannot be read. Fix it on the line shown. |
-| `code.source_missing` | The asset's source file is missing. Restore the `.ts` file, or delete the asset. |
+| `code.source_missing` | The asset's source file is missing. Restore the `.ts` file, or delete the Code asset. |
 | `code.no_class` | The source exports no class. Export one default class. |
 | `code.default_export` | The default export is not a class. Export a class. |
 | `code.named_export` | A declaration other than the default class is exported. Remove `export` from it. |
@@ -198,17 +198,17 @@
 | `code.variable_name` | Two fields are shown with one name. Rename one of them. |
 | `code.generator` | A generator method cannot be called from graphs. Make it an ordinary or `async` method. |
 | `code.override_keyword` | A method overrides the Parent's without `override`. Add `override`. |
-| `code.override_missing` | A method marked `override` overrides nothing. Remove `override`, or rename it. |
+| `code.override_missing` | A member marked `override` overrides nothing. Remove `override`, or rename the member. |
 | `code.override_constructor` | The constructor is marked `override`. Remove it. |
 | `code.override_params` | An override takes more required parameters than the engine passes. Make the others optional. |
-| `code.super_member` | `super` names a member the Parent does not have. Call one it has. |
+| `code.super_member` | `super` names a member the Parent does not have. Call a member it has, or remove the `super` call. |
 | `code.foreign_member` | A method has the name of an event another base runs, so it never runs here. Rename it, or change the Parent. |
 | `code.unreachable_member` | A field has the name of an engine member, so other objects cannot reach it. Rename it. |
 | `code.tick_setting` | The class sets a tick setting, but its base does not tick. Remove the setting. |
 | `code.class_instanceof` | `instanceof` is used with a class value, which always throws. Use `Engine.Casting.castToObject`. |
-| `code.library_function` | A Function Library has no function of that name. Call one it has. |
+| `code.library_function` | A Function Library has no function of that name. Call a function it has, or check its spelling. |
 | `code.editor_library` | An Editor Function Library is called outside editor utilities. Call it only from Editor Utility Objects and Editor Function Libraries. |
-| `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists. |
+| `code.engine_unknown` | `Engine.` names something that is not an engine function. Use one that exists, or check its spelling. |
 | `code.engine_await` | An engine function that waits is called without `await`. Await it inside an `async` method. |
 | `code.engine_for_await` | `for await` is used in Code that calls engine functions. Await each value in a loop instead. |
 | `code.engine_value` | `Engine` or `Math` is used as a value, which includes every function in the compiled code. Call the functions directly. |

@@ -486,7 +486,7 @@ export function applyCodeApi(
   for (const ref of refs.engine) {
     const fn = byKey.get(ref.key);
     if (!fn) {
-      diagnostics.push({ code: "code.engine_unknown", message: `Engine.${ref.key} is not an engine function.`, line: ref.line, column: ref.column });
+      diagnostics.push({ code: "code.engine_unknown", message: `Engine.${ref.key} is not an engine function. Use one that exists, or check its spelling.`, line: ref.line, column: ref.column });
     } else if (fn.async && !ref.inAsync) {
       diagnostics.push({
         code: "code.engine_await",
