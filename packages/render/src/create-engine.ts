@@ -1545,7 +1545,7 @@ function initializeEngine(
         // Layer units are design pixels: the screen is the output in design pixels.
         screen: sceneLayerOutput,
         onLayerView: (layerId, view) => options.onSceneLayerView?.(layerId, view),
-        // Post Processing Panels draw the meshes of their content actors' slots.
+        // Post-Processing Panels draw the meshes of their content actors' slots.
         slotRoot: (slotId) => binding.meshes.get(slotId),
         // Layer Components show from their component's node in the world, through the camera the world draws with.
         worldScene: scene,
@@ -1569,7 +1569,7 @@ function initializeEngine(
             camera: layer.camera,
             library: materialLibrary,
             stack: normalizePostProcessStack(stack),
-            // Scene Layers keep full quality: their passes never follow the Post Processing tier.
+            // Scene Layers keep full quality: their passes never follow the Post-Processing tier.
             resolutionScale: 1,
             documentFor: (guid) => materialDocuments.get(guid) ?? null,
             onDiagnostic: (diagnostic) =>
@@ -2037,7 +2037,7 @@ function initializeEngine(
     releaseInitialSourceOptions(options);
   };
 
-  /** A scene document's cel shading, shadow and Post Processing overrides, without project settings. */
+  /** A scene document's cel shading, shadow and Post-Processing overrides, without project settings. */
   const applySceneDocumentRenderSettings = (sceneData: SerializedScene) =>
     setSceneRenderSettings(scene, undefined, sceneData.settings.celShading ?? {}, sceneData.settings.shadowOverrides ?? {},
       sceneData.settings.effectsOverrides ?? {});
@@ -3955,7 +3955,7 @@ function initializeEngine(
         scheduler.invalidate("snapshot");
       }
       if (command.type === "setMaterialParameter") {
-        // A Post Processing Panel's Material Object writes to its pass; any other to the slot's surface.
+        // A Post-Processing Panel's Material Object writes to its pass; any other to the slot's surface.
         const panelWrite = sceneLayerCompositor?.setPostProcessPanelParameter(command.slotId, command.componentId ?? undefined, command.materialAssetGuid,
           command.parameterName, command.parameter, () => {
             const document = materialDocuments.get(command.materialAssetGuid);

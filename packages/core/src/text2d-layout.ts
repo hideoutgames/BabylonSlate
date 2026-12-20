@@ -807,7 +807,7 @@ export function layoutText2DComponent(properties: unknown, options: { rich: bool
 }
 
 /**
- * The part of a laid-out text a Size To Revealed reveal shows once its first `started` reveal characters have started,
+ * The part of a laid-out text a Size to Revealed reveal shows once its first `started` reveal characters have started,
  * by the rule the renderer moves its lines with (`typedLines`): a line is as wide as the pen after its last started letter
  * or image (its whole width once its last one has started), and present once one of its letters or images has started;
  * whitespace never counts. `complete` (a finished reveal) gives the whole layout.

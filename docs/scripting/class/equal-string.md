@@ -17,7 +17,7 @@ Returns true when two strings are exactly the same.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

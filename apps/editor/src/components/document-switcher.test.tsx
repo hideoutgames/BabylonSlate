@@ -240,12 +240,12 @@ describe("DocumentSwitcher", () => {
     expect(name.className).toContain("truncate");
     expect(name.nextElementSibling?.getAttribute("aria-label")).toBe("Unsaved Changes");
     expect(name.parentElement?.textContent).toBe("main*");
-    expect(title.querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked By You");
+    expect(title.querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked by You");
     const rock = screen.getByRole("menuitemradio", { name: /rock wall/ });
     expect(rock.querySelector('[data-testid="document-title-name"]')?.textContent).toBe("rock wall");
     const theirs = rock.querySelector('[data-testid="document-title-lock"]')!;
-    expect(theirs.getAttribute("aria-label")).toBe("Locked By Bob");
-    expect(theirs.getAttribute("title")).toBe("Locked By Bob");
+    expect(theirs.getAttribute("aria-label")).toBe("Locked by Bob");
+    expect(theirs.getAttribute("title")).toBe("Locked by Bob");
     expect(theirs.getAttribute("data-lock-state")).toBe("theirs");
     // Unlocked assets and chrome documents show no lock.
     expect(screen.getByRole("menuitemradio", { name: /Hero/ }).querySelector('[data-testid="document-title-lock"]')).toBeNull();
@@ -263,7 +263,7 @@ describe("DocumentSwitcher", () => {
     expect(button().textContent).toBe("main*");
     expect(button().querySelector('[data-testid="document-title-lock"]')).toBeNull();
     screen.rerender(view({ "assets/main.scene.hasset": { ours: false, ownerName: "Bob" } }));
-    expect(button().querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked By Bob");
+    expect(button().querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked by Bob");
     screen.rerender(view({ "assets/main.scene.hasset": { ours: true, ownerName: "Me" } }));
     expect(button().querySelector('[data-testid="document-title-lock"]')?.getAttribute("data-lock-state")).toBe("mine");
     screen.rerender(view({}));

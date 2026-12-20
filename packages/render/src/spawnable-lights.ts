@@ -132,7 +132,7 @@ export type SpawnableLightLoad = {
 
 /**
  * Whether the load may spawn a Class whose lights it cannot see, because none of its scripts is that Class's: an
- * asset it holds depends on a Class asset none of its scripts belongs to (a Load On Demand reference: a Spawn Actor's
+ * asset it holds depends on a Class asset none of its scripts belongs to (a Load on Demand reference: a Spawn Actor's
  * named Class, a Class variable's or a data asset's value), or a script spawns a Class it does not name or names one
  * none of its scripts is (an engine base Class included). Errs toward yes: a reference may never be spawned.
  */

@@ -302,7 +302,7 @@ describe("collectClassGraphsForPalette", () => {
     ];
     const header = classHeaderMeta({ members });
     expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(header))).members).toEqual(members);
-    // Required belongs to Expose On Spawn: a variable without it keeps neither in the header.
+    // Required belongs to Expose on Spawn: a variable without it keeps neither in the header.
     const hidden = classHeaderMeta({ members: [{ id: "var-1", kind: "variable", name: "Dialogue", typeId: "string", required: true }] });
     expect(classGraphFromHeaderPayload(JSON.parse(JSON.stringify(hidden))).members).toEqual([
       { id: "var-1", kind: "variable", name: "Dialogue", typeId: "string" },

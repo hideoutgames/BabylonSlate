@@ -4,17 +4,17 @@ node: boolean.notEquals
 
 # Not Equal Bool
 
-Returns true when two Boolean values differ.
+Returns true when two Bool values differ.
 
 ## Inputs
 
 | Pin | Type |
 | --- | --- |
-| A | Boolean |
-| B | Boolean |
+| A | Bool |
+| B | Bool |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |

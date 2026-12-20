@@ -2,7 +2,7 @@
 node: timers.isTimerActive
 ---
 
-# Is Timer Active By Handle
+# Is Timer Active by Handle
 
 True while the timer exists and is not paused.
 
@@ -16,8 +16,8 @@ True while the timer exists and is not paused.
 
 | Pin | Type |
 | --- | --- |
-| Active | Boolean |
+| Active | Bool |
 
 ## Notes
 
-- **Handle** comes from [Set Timer By Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
+- **Handle** comes from [Set Timer by Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.

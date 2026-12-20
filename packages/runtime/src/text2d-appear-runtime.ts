@@ -55,14 +55,14 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
   private readonly decorators = new RichTextDecorators({
     withTag: (self, values, run) => this.letters.withTag(self, values, run),
   });
-  /** Each Size To Revealed text's reveal timeline, kept while its variables and drawn text stay the same. */
+  /** Each Size to Revealed text's reveal timeline, kept while its variables and drawn text stay the same. */
   private readonly timelines = new WeakMap<ActorComponent, { revision: number; text: unknown; timeline: Text2DRevealTimeline }>();
   /** The revealed count layout last saw per text (`revealedUnits`), to move `layoutRevision` only when one changes. */
   private readonly revealedKeys = new WeakMap<ActorComponent, number | undefined>();
   private layoutRevisionValue = 0;
 
   /**
-   * Advances whenever what a text draws beyond its variables changes the size layout measures: a Size To Revealed
+   * Advances whenever what a text draws beyond its variables changes the size layout measures: a Size to Revealed
    * text's started characters (`revealedUnits`) or a Rich Text's drawn text. Never per frame for a steady reveal key.
    */
   get layoutRevision(): number {
@@ -70,8 +70,8 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
   }
 
   /**
-   * How many reveal characters of a Size To Revealed 2D Rich Text have started, while its reveal is not complete: what
-   * its layout measures (`text2DRevealedExtent`). Undefined when the text sizes to its whole text (Size To Revealed or
+   * How many reveal characters of a Size to Revealed 2D Rich Text have started, while its reveal is not complete: what
+   * its layout measures (`text2DRevealedExtent`). Undefined when the text sizes to its whole text (Size to Revealed or
    * Appear Modes off, or fully revealed).
    */
   revealedUnits(component: ActorComponent): number | undefined {
@@ -287,7 +287,7 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
         direction: properties.appearStart === "play" ? 1 : 0, duration, sound: null,
         shown: null, events: null };
       this.states.set(component, state);
-      // Play On Start is a forward play from hidden.
+      // Play on Start is a forward play from hidden.
       if (state.direction === 1) {
         this.startSound(component, state);
         this.startShown(component, state, properties);

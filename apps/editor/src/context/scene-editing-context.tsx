@@ -24,7 +24,7 @@ import { DocumentActionsContext } from "./document-context-hooks";
 export type ViewportDropApi = {
   containsClientPoint(clientX: number, clientY: number): boolean;
   /**
-   * Where a new actor dropped at a client point goes: with Place On Surfaces in
+   * Where a new actor dropped at a client point goes: with Place on Surfaces in
    * 3D, the surface a trace from the camera hits within the Placement Trace
    * Distance (or the trace's end); otherwise the view plane. Null without a
    * laid-out viewport.
@@ -117,7 +117,7 @@ export interface SceneEditingContextValue {
    */
   registerLiveEditorCamera: (camera: EditorCameraController) => () => void;
   /**
-   * The asset inputs (fonts, Texture pixel sizes, Pixels Per Unit) the viewport lays this Scene Layer or SceneLayerActor
+   * The asset inputs (fonts, Texture pixel sizes, Pixels per Unit) the viewport lays this Scene Layer or SceneLayerActor
    * Prefab out with (`editorOverlayLayoutOptions`), set once its fonts are registered; null until then. The Inspector
    * lays the current document out with them, so its laid-out sizes never wait for the viewport.
    */

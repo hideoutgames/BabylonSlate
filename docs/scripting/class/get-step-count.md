@@ -16,7 +16,7 @@ Returns how many values have been drawn from **Seed**.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Step Count | Integer | The Seed's **Step**. |
+| Step Count | Int | The Seed's **Step**. |
 
 ## Notes
 

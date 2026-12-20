@@ -2,7 +2,7 @@
 node: range.clampInt
 ---
 
-# Clamp Int To Range
+# Clamp Int to Range
 
 Returns **Value** limited to **Min** and **Max**.
 
@@ -10,15 +10,15 @@ Returns **Value** limited to **Min** and **Max**.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Integer |  |
-| Min | Integer | The lower end of the range. |
-| Max | Integer | The upper end of the range. |
+| Value | Int |  |
+| Min | Int | The lower end of the range. |
+| Max | Int | The upper end of the range. |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Integer |  |
+| Out | Int |  |
 
 ## Notes
 

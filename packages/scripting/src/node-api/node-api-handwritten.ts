@@ -165,7 +165,7 @@ const INTERFACE_CALL_SOURCE = `(() => {${INTERFACE_PRELUDE}
 
 /**
  * `Engine.Interfaces.implements(target, iface)`: whether `target`'s class implements the interface (its own or a parent's
- * Interfaces, or a Code class's `implements`); false for none and for a destroyed object, as Cast To fails on one.
+ * Interfaces, or a Code class's `implements`); false for none and for a destroyed object, as Cast to fails on one.
  */
 const INTERFACE_IMPLEMENTS_SOURCE = `(() => {${INTERFACE_PRELUDE}
   return function (ctx, target, iface) {
@@ -223,7 +223,7 @@ const SET_MIGRATION_FIELD_SOURCE = `(() => {${SAVE_FIELD_PRELUDE}
 })()`;
 
 /**
- * `Engine.Array.findArrayItemByField(array, field, value)`: Find Array Item By Field in code, the field named rather
+ * `Engine.Array.findArrayItemByField(array, field, value)`: Find Array Item by Field in code, the field named rather
  * than picked: the first item whose field `field` equals `value`, with its index; `{ item: null, index: -1, found:
  * false }` when none does. Values compare as the node compares them: Vectors, Rotators, Colors, Transforms and
  * Structures (plain objects, Arrays and Maps inside them included) by value, object references and the rest by `===`.
@@ -312,7 +312,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     "Inside saveMigration: sets the staged save's field with this name, or with this permanent ID."),
   {
     id: "handwritten:Engine.Array.findArrayItemByField",
-    title: "Find Array Item By Field",
+    title: "Find Array Item by Field",
     namespace: "Array",
     name: "findArrayItemByField",
     params: [
@@ -322,7 +322,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     ],
     returns: "{ item: any, index: Int, found: Bool }",
     fields: ["item", "index", "found"],
-    description: "The first item whose field with this name equals the value, with its index, as Find Array Item By Field finds it.",
+    description: "The first item whose field with this name equals the value, with its index, as Find Array Item by Field finds it.",
     async: false,
     source: FIND_ARRAY_ITEM_BY_FIELD_SOURCE,
     usesContext: false,

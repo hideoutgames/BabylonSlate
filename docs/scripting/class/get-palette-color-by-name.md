@@ -2,7 +2,7 @@
 node: colorPalettes.getColorByName
 ---
 
-# Get Palette Color By Name
+# Get Palette Color by Name
 
 Returns a project palette colour by its palette's name and its own name.
 
@@ -18,7 +18,7 @@ Returns a project palette colour by its palette's name and its own name.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Color | Color | The colour; opaque white when **Is Valid** is false. |
-| Is Valid | Boolean | False when there is no palette or colour with these names. |
+| Is Valid | Bool | False when there is no palette or colour with these names. |
 
 ## Notes
 

@@ -39,7 +39,7 @@ function after<T extends CommandMessage["type"]>(scenario: GraphScenario, from: 
 }
 
 /**
- * Player: plays music on Begin Play, then waits 0.05 s; prints each Tick. Menu (Tick On Pause): pauses the
+ * Player: plays music on Begin Play, then waits 0.05 s; prints each Tick. Menu (Tick on Pause): pauses the
  * game on Begin Play, plays a click, then waits 0.05 s; prints each Tick with game and real time.
  */
 async function play(): Promise<GraphScenario> {
@@ -75,7 +75,7 @@ async function play(): Promise<GraphScenario> {
   });
 }
 
-/** A Game Instance class that prints each Tick, with or without Tick On Pause in its class defaults. */
+/** A Game Instance class that prints each Tick, with or without Tick on Pause in its class defaults. */
 async function playWithGameInstance(tickOnPause: boolean | undefined): Promise<GraphScenario> {
   const gameInstance = graphOf(
     chain("i", "flow.event.init", [graphNode(registry, "pause", "system.setGamePaused")]),
@@ -89,7 +89,7 @@ async function playWithGameInstance(tickOnPause: boolean | undefined): Promise<G
 }
 
 describe("Set Game Paused", () => {
-  it("keeps ticking only actors with Tick On Pause, with their Delays, holding game time but not real time", async () => {
+  it("keeps ticking only actors with Tick on Pause, with their Delays, holding game time but not real time", async () => {
     const scenario = await play();
     expect(printed(scenario)).toEqual(["true"]);
     await scenario.tick(3);
@@ -129,7 +129,7 @@ describe("Set Game Paused", () => {
     expect(after(scenario, resumed, "setSimulationTimeScale")).toEqual([{ type: "setSimulationTimeScale", scale: 1 }]);
   });
 
-  it("keeps the Game Instance ticking only when its class defaults set Tick On Pause", async () => {
+  it("keeps the Game Instance ticking only when its class defaults set Tick on Pause", async () => {
     for (const [tickOnPause, ticks] of [[undefined, []], [false, []], [true, ["game instance tick", "game instance tick"]]] as const) {
       const scenario = await playWithGameInstance(tickOnPause);
       const before = printed(scenario).length;

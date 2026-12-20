@@ -16,9 +16,9 @@ Returns which world axes an actor's Rigid Body cannot move along.
 
 | Pin | Type |
 | --- | --- |
-| X | Boolean |
-| Y | Boolean |
-| Z | Boolean |
+| X | Bool |
+| Y | Bool |
+| Z | Bool |
 
 ## Notes
 

@@ -11,15 +11,15 @@ Adds an item to the end of the array variable connected to **Target Array**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
-| Item | Wildcard |  |
+| Target Array | Array of Any | The array variable to change. |
+| Item | Any |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| Index | Integer | Where the item went: the array's length before it was added. -1 when there was no variable to change. |
+| Index | Int | Where the item went: the array's length before it was added. -1 when there was no variable to change. |
 
 ## Notes
 

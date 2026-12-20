@@ -2,7 +2,7 @@
 node: vector.projectOnTo
 ---
 
-# Project Vector3 On To Vector3
+# Project Vector3 Onto Vector3
 
 Returns the part of a vector that points along another.
 

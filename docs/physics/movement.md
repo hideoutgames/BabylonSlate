@@ -37,7 +37,7 @@ A 1D axis works too: use its value as X and leave Y at zero.
 
 Combined input is limited to full strength, so diagonal movement is not faster.
 
-Read the current state from **Velocity**, **Speed** (horizontal, or in every direction without gravity), **Is Grounded**, **Is In Air** and **Is Moving**. React to changes with [Event On Movement Started](../scripting/class/event-on-movement-started.md), [Stopped](../scripting/class/event-on-movement-stopped.md), [Jumped](../scripting/class/event-on-movement-jumped.md), [Left Ground](../scripting/class/event-on-movement-left-ground.md) and [Landed](../scripting/class/event-on-movement-landed.md).
+Read the current state from **Velocity**, **Speed** (horizontal, or in every direction without gravity), **Is Grounded**, **Is in Air** and **Is Moving**. React to changes with [Event On Movement Started](../scripting/class/event-on-movement-started.md), [Stopped](../scripting/class/event-on-movement-stopped.md), [Jumped](../scripting/class/event-on-movement-jumped.md), [Left Ground](../scripting/class/event-on-movement-left-ground.md) and [Landed](../scripting/class/event-on-movement-landed.md).
 
 ## Settings
 
@@ -95,7 +95,7 @@ With a Dynamic Rigid Body:
 - **Jump** adds **Jump Speed** while the actor is grounded, with **Coyote Time** and **Jump Buffer Time**. **Max Fall Speed** limits the downward speed.
 - The actor keeps the shape of its [Colliders](../components/collider.md) or Mesh collision. With no solid shape, Movement adds its capsule from **Radius** and **Height**.
 - The body stays upright. Collisions and impulses never turn it, in 3D or 2D, so set its facing from a graph.
-- The actor counts as grounded when a short check below it finds a surface no steeper than **Max Slope Angle**, within **Ground Snap Distance**. Is Grounded, Is In Air, Landed, Left Ground and Jumped work as without a Rigid Body. Velocity, Speed and Is Moving read the body's velocity.
+- The actor counts as grounded when a short check below it finds a surface no steeper than **Max Slope Angle**, within **Ground Snap Distance**. Is Grounded, Is in Air, Landed, Left Ground and Jumped work as without a Rigid Body. Velocity, Speed and Is Moving read the body's velocity.
 - In 2D, horizontal means X and up means Y.
 - Add Impulse pushes the body. Movement then slows it at the **Braking** rate, or **Acceleration** while input is held.
 - Give the actor's Collider a Friction of 0 to keep it from sticking to walls. Without a Collider, the capsule has no friction.

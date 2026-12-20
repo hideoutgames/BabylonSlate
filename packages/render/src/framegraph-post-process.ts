@@ -183,7 +183,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     for (const block of this.material?.getTextureBlocks() ?? []) {
       if (block.texture?.loadingError) {
         this.fail(
-          "A Texture of a Post Process Material failed to load, so the pass is skipped. Reimport it, or choose another Texture.",
+          "A Texture of a Post-Process Material failed to load, so the pass is skipped. Reimport it, or choose another Texture.",
         );
         return true;
       }
@@ -298,7 +298,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     generation: number,
   ): Promise<void> {
     if (!document || document.domain !== "postProcess") {
-      if (document) this.fail("A post-process pass's Material is not a Post Process Material, so the pass is skipped. Choose a Material whose Domain is Post Process.");
+      if (document) this.fail("A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose a Material whose Domain is Post-Process.");
       else this.fail(postProcessMaterialMissingMessage(), { code: POST_PROCESS_MATERIAL_MISSING_CODE });
       return;
     }
@@ -332,7 +332,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
       for (const [name, value] of this.parameters) {
         if (!this.setParameter(name, value))
           this.options.onDiagnostic?.({ materialGuid: this.options.materialGuid, code: "material.parameter",
-            message: `Post Process Material parameter "${name}" does not exist or has another type, so it keeps its default. Choose another parameter, or change its value.` });
+            message: `Post-Process Material parameter "${name}" does not exist or has another type, so it keeps its default. Choose another parameter, or change its value.` });
       }
       this.createPostProcess(compiled.material);
       this.buildObserver = compiled.material.onBuildObservable.add(() => {

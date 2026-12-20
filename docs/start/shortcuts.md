@@ -39,7 +39,7 @@ With a keyboard attached, editor commands have shortcuts. You can change any of 
 | Play | <kbd>Alt</kbd>+<kbd>P</kbd> |
 | Compile | <kbd>F7</kbd> |
 | Toggle Breakpoint | <kbd>F9</kbd> |
-| Enable Or Disable Breakpoint | <kbd>Mod</kbd>+<kbd>F9</kbd> |
+| Enable or Disable Breakpoint | <kbd>Mod</kbd>+<kbd>F9</kbd> |
 | Edit Breakpoint | <kbd>Shift</kbd>+<kbd>F9</kbd> |
 
 The breakpoint shortcuts act on every selected node in a graph. **Edit Breakpoint** needs exactly one selected node with a breakpoint.
@@ -98,7 +98,7 @@ The mode shortcuts switch the active Scene between its Design, Landscape, Foliag
 | Refresh Node | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> |
 | Cut Links | <kbd>Alt</kbd>+<kbd>X</kbd> |
 | Add Super Node | <kbd>Alt</kbd>+<kbd>S</kbd> |
-| Disable Or Enable Node | <kbd>Alt</kbd>+<kbd>D</kbd> |
+| Disable or Enable Node | <kbd>Alt</kbd>+<kbd>D</kbd> |
 | Toggle Development Only | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> |
 | Format Graph | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
 | Reset Graph Zoom | <kbd>Shift</kbd>+<kbd>0</kbd> |
@@ -106,7 +106,7 @@ The mode shortcuts switch the active Scene between its Design, Landscape, Foliag
 | New Folder | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> |
 | Place Actors | <kbd>Alt</kbd>+<kbd>A</kbd> |
 
-Duplicate, Rename, Delete, Search Panel and New Folder act on the panel that has keyboard focus, the **Outliner** or the **Content Browser**. Copy, Paste, Duplicate and Delete also act on the selected actors when a Scene's viewport has focus, such as after you pick an actor in it ([Actors](../scenes/actors.md)). Place Actors needs the Outliner to have focus. Copy and Paste copy actors when the Outliner or the viewport has focus, and copy Class members when the **Class** window has focus; Delete there deletes the selected members, as the entry menu's **Delete** does ([Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members)). Duplicate also works in the **Class** window, the **Components** window of a Class or Prefab, a Data Tree's **Tree**, and the **Members** or **Methods** of an Enum, Structure or Script Interface. In a graph, Copy, Paste, Duplicate and Delete act on the selected nodes, and Format Graph lays out the whole graph whatever is selected ([Format](../scripting/index.md#format)). Add Super Node adds the [Call Parent Event](../scripting/class/call-parent-event.md) node of the one selected event in a Class's Event Graph, when the event can have one and does not have it yet; otherwise the key does nothing. Disable Or Enable Node and Toggle Development Only change the state of every selected node in a Class graph, including function graphs and Scene scripts ([Node states](../scripting/index.md#node-states)). Reset Graph Zoom returns the graph to 100%, also in a read-only graph ([Graph toolbar](../scripting/index.md#graph-toolbar)); see [When shortcuts work](#when-shortcuts-work).
+Duplicate, Rename, Delete, Search Panel and New Folder act on the panel that has keyboard focus, the **Outliner** or the **Content Browser**. Copy, Paste, Duplicate and Delete also act on the selected actors when a Scene's viewport has focus, such as after you pick an actor in it ([Actors](../scenes/actors.md)). Place Actors needs the Outliner to have focus. Copy and Paste copy actors when the Outliner or the viewport has focus, and copy Class members when the **Class** window has focus; Delete there deletes the selected members, as the entry menu's **Delete** does ([Select, copy and paste members](../scripting/classes.md#select-copy-and-paste-members)). Duplicate also works in the **Class** window, the **Components** window of a Class or Prefab, a Data Tree's **Tree**, and the **Members** or **Methods** of an Enum, Structure or Script Interface. In a graph, Copy, Paste, Duplicate and Delete act on the selected nodes, and Format Graph lays out the whole graph whatever is selected ([Format](../scripting/index.md#format)). Add Super Node adds the [Call Parent Event](../scripting/class/call-parent-event.md) node of the one selected event in a Class's Event Graph, when the event can have one and does not have it yet; otherwise the key does nothing. Disable or Enable Node and Toggle Development Only change the state of every selected node in a Class graph, including function graphs and Scene scripts ([Node states](../scripting/index.md#node-states)). Reset Graph Zoom returns the graph to 100%, also in a read-only graph ([Graph toolbar](../scripting/index.md#graph-toolbar)); see [When shortcuts work](#when-shortcuts-work).
 
 When a Tilemap's **Paint** window has focus, Select All and Paste switch to its **Select** tool, and Cut, Copy and Delete act on the tiles it selected ([Select and move tiles](../assets/tilemap.md#select-and-move-tiles)). There, the arrow keys also move the selected tiles, holding one down included, and <kbd>Enter</kbd> and <kbd>Esc</kbd> place or cancel a paste; these keys cannot be rebound.
 
@@ -167,9 +167,9 @@ These act in a code editor, such as an [Execute Script](../scripting/typescript.
 | Command | Shortcut |
 | --- | --- |
 | Open Documentation | <kbd>Alt</kbd>+click |
-| Open Documentation For Selection | <kbd>F1</kbd> |
+| Open Documentation for Selection | <kbd>F1</kbd> |
 
-Open Documentation is a click shortcut: hold the keys and click a node, component, asset, Inspector row, window tab or settings heading to open its page in a **Documentation** tab. Open Documentation For Selection opens the page of the first selected node in a graph, or of the row under the pointer or highlighted in **Add Node**. Adding <kbd>Shift</kbd> to either opens another tab. See [Documentation in the Editor](../editor/documentation.md).
+Open Documentation is a click shortcut: hold the keys and click a node, component, asset, Inspector row, window tab or settings heading to open its page in a **Documentation** tab. Open Documentation for Selection opens the page of the first selected node in a graph, or of the row under the pointer or highlighted in **Add Node**. Adding <kbd>Shift</kbd> to either opens another tab. See [Documentation in the Editor](../editor/documentation.md).
 
 ## When shortcuts work
 

@@ -52,7 +52,7 @@ export const ASSET_DEPENDENCY_METADATA_VERSION = 1;
 /**
  * Spawn Actor's **Preload Class** node setting: on (any value but `false`, so a node that stores none preloads), the
  * Class picked on its Class pin is a required dependency of the graph's owner, so it is prepared before the first
- * spawn and the spawn takes the warm path. Off, the picked Class is Soft (Load On Demand): shipped, loaded when it spawns.
+ * spawn and the spawn takes the warm path. Off, the picked Class is Soft (Load on Demand): shipped, loaded when it spawns.
  */
 export const SPAWN_ACTOR_PRELOAD_CLASS_PROPERTY = "preloadClass";
 
@@ -518,7 +518,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
         const schemaNeeded = nodeType !== "data.readEntryAsync";
         // An asset or Class picked on an input pin, at any depth of its literal, always loads with the owner (any
         // node type, wired or not). The one exception is Spawn Actor's Class with Preload Class off, the user's
-        // explicit Soft (Load On Demand) choice for that pin.
+        // explicit Soft (Load on Demand) choice for that pin.
         const literalNeeded = (pinId: string): boolean => needed
           || !(nodeType === "actor.spawn" && pinId === "classId" && !spawnActorPreloadsClass(properties));
         for (const pin of pins) {
@@ -623,7 +623,7 @@ export function collectAssetDependencyMetadata(assetType: string, payload: Row, 
     const settings = row(payload.settings);
     // A Texture kept while the scene lights from its Skybox (or nothing) ships nowhere.
     add(settings.environmentTextureGuid, settings.environmentSource !== "none" && settings.environmentSource !== "skybox");
-    // A Post Processing override's LUT ships unless the Scene turns Color Grading off.
+    // A Post-Processing override's LUT ships unless the Scene turns Color Grading off.
     const grading = row(row(settings.effectsOverrides).colorGrading);
     add(grading.lutTextureGuid, grading.enabled !== false);
     for (const pass of rows(settings.postProcessStack)) { add(pass.materialGuid, pass.enabled !== false); materialParameters(pass.parameters, pass.enabled !== false); }

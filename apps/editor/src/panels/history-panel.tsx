@@ -151,12 +151,12 @@ function CommitDetails({ commit, asset, lookup, now }: { commit: CommitInfo; ass
             onClick={() => requestRevert({ path: asset.id, name: asset.name, ref: { kind: "commit", id: commit.id } })}
           >
             <Undo2Icon data-icon="inline-start" />
-            Revert To This Version
+            Revert to This Version
           </Button>
         </div>
       ) : null}
-      <section className="flex flex-col rounded-md border bg-background py-1" aria-label="Assets In This Commit">
-        <h3 className="px-2 py-1 text-xs font-semibold text-muted-foreground">Assets In This Commit</h3>
+      <section className="flex flex-col rounded-md border bg-background py-1" aria-label="Assets in This Commit">
+        <h3 className="px-2 py-1 text-xs font-semibold text-muted-foreground">Assets in This Commit</h3>
         {!current ? <p className="px-2 py-1 text-sm text-muted-foreground">Reading Changes…</p> : null}
         {current?.error ? <p className="px-2 py-1 text-sm text-destructive">{current.error}</p> : null}
         {current && !current.error && current.files === null ? (
@@ -244,7 +244,7 @@ export function HistoryPanelContents() {
   if (!active) {
     return (
       <PanelFrame data-testid="history-panel">
-        <p className="p-2 text-sm text-muted-foreground">{snapshot.blocked ? "Source control is not running in this folder." : "Opening The Repository…"}</p>
+        <p className="p-2 text-sm text-muted-foreground">{snapshot.blocked ? "Source control is not running in this folder." : "Opening the Repository…"}</p>
       </PanelFrame>
     );
   }

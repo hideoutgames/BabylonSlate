@@ -7,12 +7,12 @@ export type Collision2DBlocks = "physicsAndLight" | "physics" | "light";
 export const COLLISION_2D_BLOCKS: readonly Collision2DBlocks[] = ["physicsAndLight", "physics", "light"];
 
 export const COLLISION_2D_BLOCKS_LABELS: Readonly<Record<Collision2DBlocks, string>> = {
-  physicsAndLight: "Physics And Light",
+  physicsAndLight: "Physics and Light",
   physics: "Physics Only",
   light: "Light Only",
 };
 
-/** A stored value as a Blocks setting; anything else is the default, Physics And Light. */
+/** A stored value as a Blocks setting; anything else is the default, Physics and Light. */
 export function parseCollision2DBlocks(value: unknown): Collision2DBlocks {
   return value === "physics" || value === "light" ? value : "physicsAndLight";
 }

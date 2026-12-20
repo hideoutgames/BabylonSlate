@@ -17,7 +17,7 @@ Returns true when a string begins with a given prefix.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

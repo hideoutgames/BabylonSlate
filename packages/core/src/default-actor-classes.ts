@@ -62,7 +62,7 @@ const TITLE_OVERRIDES: Readonly<Record<string, string>> = {
   NavMeshComponent: "NavMesh Actor",
   NavMeshBlockerComponent: "NavMesh Blocker Actor",
   RenderTargetCaptureComponent: "Render Target Capture",
-  "2DPostProcessingPanelComponent": "Post Processing Panel Actor",
+  "2DPostProcessingPanelComponent": "Post-Processing Panel Actor",
 };
 
 /** `2DRangeSliderComponent` → `2D Range Slider Actor`. */

@@ -188,7 +188,7 @@ export class GitLfsLockProvider implements LockProvider {
     kind: CredentialKind,
   ): LockResult<never> {
     if (NO_LOCKING_STATUSES.has(status) && HOSTS_WITH_LOCKING.has(kind)) {
-      return err({ kind: "http", message: "Repository Not Found Or No Access", status });
+      return err({ kind: "http", message: "Repository Not Found or No Access", status });
     }
     if (NO_LOCKING_STATUSES.has(status)) {
       return err({ kind: "unsupported", message: "This Host Does Not Support File Locking.", status });

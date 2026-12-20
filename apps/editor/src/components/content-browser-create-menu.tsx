@@ -74,7 +74,7 @@ export interface ContentBrowserCreateMenuDeps {
   classParentOf: (id: string) => string | null;
   /** Open tabs' unsaved content wins over saved documents (Tilesets, Structures) and Class graphs. */
   getOpenDocuments: () => OpenDocument[];
-  /** The project's Pixels Per Unit, which a new Sprite takes. */
+  /** The project's Pixels per Unit, which a new Sprite takes. */
   pixelsPerUnit?: number;
 }
 

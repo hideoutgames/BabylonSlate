@@ -15,7 +15,7 @@ export interface AssetFolderQuery {
   nameContains?: string;
 }
 
-/** One asset by its full storage path (Get Asset By Path). */
+/** One asset by its full storage path (Get Asset by Path). */
 export interface AssetPathQuery {
   path: string;
 }

@@ -20,7 +20,7 @@ export type MaterialBlendMode =
 
 /**
  * The Blend Modes a domain offers. Text and User Interface always blend (Translucent, Additive or Multiply); Particle and
- * Post Process have none (emitters own blending, a pass replaces the image, and a Post Process Material always stores
+ * Post-Process have none (emitters own blending, a pass replaces the image, and a Post-Process Material always stores
  * Opaque).
  */
 export function materialBlendModesFor(domain: MaterialDomain): readonly MaterialBlendMode[] {

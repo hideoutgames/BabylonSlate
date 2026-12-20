@@ -2,7 +2,7 @@
 node: render-target.setFieldOfView
 ---
 
-# Set Capture Field Of View
+# Set Capture Field of View
 
 Sets the field of view of a capture actor's camera, in degrees.
 
@@ -12,7 +12,7 @@ Sets the field of view of a capture actor's camera, in degrees.
 | --- | --- |
 | Exec | Exec |
 | Capture | RenderTargetCapture Reference |
-| Field Of View | Float |
+| Field of View | Float |
 
 ## Outputs
 

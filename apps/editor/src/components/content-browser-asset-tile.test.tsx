@@ -322,7 +322,7 @@ describe("ContentBrowserAssetTile", () => {
     expect(slot?.classList.contains("hidden")).toBe(false);
     expect(slot?.getAttribute("data-lock-state")).toBe("mine");
     expect(slot?.querySelector("svg")?.classList.contains("lucide-lock")).toBe(true);
-    expect(slot?.getAttribute("aria-label")).toBe("Locked By You");
+    expect(slot?.getAttribute("aria-label")).toBe("Locked by You");
   });
 
   it("marks someone else's lock with an outlined badge that names the holder", () => {
@@ -333,8 +333,8 @@ describe("ContentBrowserAssetTile", () => {
     });
     const slot = document.querySelector<HTMLElement>("[data-lock-slot]");
     expect(slot?.getAttribute("data-lock-state")).toBe("theirs");
-    expect(slot?.getAttribute("aria-label")).toBe("Locked By Bob");
-    expect(slot?.getAttribute("title")).toBe("Locked By Bob");
+    expect(slot?.getAttribute("aria-label")).toBe("Locked by Bob");
+    expect(slot?.getAttribute("title")).toBe("Locked by Bob");
     // A different glyph from our own lock, not only another colour.
     expect(slot?.querySelector("svg")?.classList.contains("lucide-user-lock")).toBe(true);
   });

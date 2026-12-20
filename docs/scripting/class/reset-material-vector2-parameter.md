@@ -11,7 +11,7 @@ Restores a Vector2 parameter on a Material Object to its original value.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Material | MaterialObject Reference |  |
+| Target | MaterialObject Reference |  |
 | Name | String | The parameter name, as authored in the Material. In a Class whose mesh components have Materials, pick it from their parameters of this type. |
 
 ## Outputs
@@ -19,7 +19,7 @@ Restores a Vector2 parameter on a Material Object to its original value.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

@@ -127,7 +127,7 @@ class Shelves {
 /** Whether the page can hold `internal`'s texels as they are, and has a cell size for them (see the module comment). */
 function copies(internal: InternalTexture): boolean {
   if (internal.isCube || internal.is3D || internal.is2DArray || internal.isMultiview || internal.samples > 1) return false;
-  // A render target's texels change as it is drawn (a Post Processing Panel's result): a copy would freeze them.
+  // A render target's texels change as it is drawn (a Post-Processing Panel's result): a copy would freeze them.
   if (internal.source === InternalTextureSource.RenderTarget || internal.source === InternalTextureSource.MultiRenderTarget) return false;
   if (internal.type !== Constants.TEXTURETYPE_UNSIGNED_BYTE || internal._compression || internal._useSRGBBuffer || internal._isRGBD) return false;
   if (internal.format !== Constants.TEXTUREFORMAT_RGBA && internal.format !== Constants.TEXTUREFORMAT_RGB) return false;

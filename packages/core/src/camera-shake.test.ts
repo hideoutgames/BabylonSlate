@@ -95,7 +95,7 @@ describe("Camera Shake sampling", () => {
     expect(cameraShakeFinished(endless, at(3, 3))).toBe(true);
   });
 
-  it("reads the Curves pattern's Location, Rotation and Field Of View curves at the shake's seconds", () => {
+  it("reads the Curves pattern's Location, Rotation and Field of View curves at the shake's seconds", () => {
     const zero = { x: 0, y: 0, z: 0 };
     const shake = quiet({ pattern: "curves" });
     const sample = sampleCameraShake(shake, at(0.5), 2, {

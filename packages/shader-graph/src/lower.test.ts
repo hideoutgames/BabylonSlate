@@ -512,7 +512,7 @@ describe("material lowering", () => {
     expect(unlitByEnvironment.programHash).not.toBe(plan({ environmentInfluence: [0.3] }).programHash);
   });
 
-  it("hoists no literal of a Particle or Post Process plan, whose programs have no record", () => {
+  it("hoists no literal of a Particle or Post-Process plan, whose programs have no record", () => {
     const doc = createDefaultMaterialDocument("Post", "postProcess");
     doc.nodes.push({ id: "gain", type: "const.float", position: { x: 0, y: 0 }, properties: { value: [0.5] } },
       { id: "mul", type: "math.multiply", position: { x: 0, y: 0 }, properties: {} });

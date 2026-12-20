@@ -162,7 +162,7 @@ export const mathNodes: NodeDefinition[] = [
   {
     id: "math.greaterEqual",
     searchAliases: [">=","≥","a >= b"],
-    title: "Greater Or Equal",
+    title: "Greater or Equal",
     category: "math",
     pure: true,
     pins: () => [
@@ -190,7 +190,7 @@ export const mathNodes: NodeDefinition[] = [
   {
     id: "math.lessEqual",
     searchAliases: ["<=","≤","a <= b"],
-    title: "Less Or Equal",
+    title: "Less or Equal",
     category: "math",
     pure: true,
     pins: () => [
@@ -314,7 +314,7 @@ export const mathNodes: NodeDefinition[] = [
   {
     id: "math.degrees",
     searchAliases: ["degrees(x)","rad2deg","x * 180 / pi"],
-    title: "Radians To Degrees",
+    title: "Radians to Degrees",
     category: "math",
     pure: true,
     pins: () => [
@@ -328,7 +328,7 @@ export const mathNodes: NodeDefinition[] = [
   {
     id: "math.radians",
     searchAliases: ["radians(x)","deg2rad","x * pi / 180"],
-    title: "Degrees To Radians",
+    title: "Degrees to Radians",
     category: "math",
     pure: true,
     pins: () => [

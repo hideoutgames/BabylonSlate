@@ -51,7 +51,7 @@
         },
         {
           "id": "actor",
-          "name": "Actor",
+          "name": "Target",
           "kind": "data",
           "direction": "in",
           "type": {
@@ -75,6 +75,6 @@
       "targetPinId": "execIn"
     }
   ],
-  "message": "\"Actor\" on Finish Deferred Spawn Actor is not connected, so the node does nothing. Wire an object into it.",
+  "message": "\"Target\" on Finish Deferred Spawn Actor is not connected, so the node does nothing. Wire an object into it.",
   "severity": "warning"
 }

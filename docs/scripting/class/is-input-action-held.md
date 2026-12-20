@@ -16,7 +16,7 @@ Returns whether an Input Action is held this tick.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Held | Boolean | True from the tick [Event Input Action](event-input-action.md) runs **Started** until the tick it runs **Released**. |
+| Held | Bool | True from the tick [Event Input Action](event-input-action.md) runs **Started** until the tick it runs **Released**. |
 
 ## Notes
 

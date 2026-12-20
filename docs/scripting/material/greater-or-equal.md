@@ -2,7 +2,7 @@
 node: logic.greaterOrEqual
 ---
 
-# Greater Or Equal
+# Greater or Equal
 
 Returns 1 where A is greater than or equal to B and 0 otherwise.
 

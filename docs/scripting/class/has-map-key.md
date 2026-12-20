@@ -10,11 +10,11 @@ Returns true when a map contains a key.
 
 | Pin | Type |
 | --- | --- |
-| Map | Map of Wildcard to Wildcard |
-| Key | Wildcard |
+| Map | Map of Any to Any |
+| Key | Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |

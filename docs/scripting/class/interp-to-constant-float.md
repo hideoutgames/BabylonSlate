@@ -2,7 +2,7 @@
 node: math.floatInterpToConstant
 ---
 
-# Interp To Constant Float
+# Interp to Constant Float
 
 Moves a number toward a target at a steady speed.
 

@@ -212,7 +212,7 @@ export function ColorPicker({
           <DialogTitle className="text-sm">Select Color</DialogTitle>
         </div>
         <FieldGroup className="min-h-0 flex-1 gap-3 overflow-y-auto px-3 pb-3">
-          <div ref={paletteRef} role="slider" tabIndex={0} aria-label="Saturation And Brightness"
+          <div ref={paletteRef} role="slider" tabIndex={0} aria-label="Saturation and Brightness"
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(current.hsv[1] * 100)}
             aria-valuetext={`Saturation ${Math.round(current.hsv[1] * 100)}%, Brightness ${Math.round(current.hsv[2] * 100)}%`}
             aria-describedby={`${id}-palette-help`}

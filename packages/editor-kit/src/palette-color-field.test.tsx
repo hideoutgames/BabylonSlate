@@ -76,7 +76,7 @@ describe("PaletteColorField", () => {
 
   it("says there are no palettes instead of offering controls when the project has none", () => {
     render(<PaletteColorField palettes={[]} value={{ paletteId: "brand", swatchId: "brand-primary" }} onChange={() => {}} />);
-    expect(screen.getByTestId("palette-color-field").textContent).toBe("No Palettes In Project Settings");
+    expect(screen.getByTestId("palette-color-field").textContent).toBe("No Palettes in Project Settings");
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 

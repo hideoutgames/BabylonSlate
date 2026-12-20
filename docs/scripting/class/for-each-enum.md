@@ -18,7 +18,7 @@ Runs Loop Body once for every member of an enum, in list order.
 | --- | --- | --- |
 | Loop Body | Exec |  |
 | Value | Enum | The member for the current pass. |
-| Index | Integer | Position of the member in the enum's list, starting at 0. |
+| Index | Int | Position of the member in the enum's list, starting at 0. |
 | Completed | Exec |  |
 
 ## Settings

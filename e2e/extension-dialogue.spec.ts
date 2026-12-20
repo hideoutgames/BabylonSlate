@@ -51,7 +51,7 @@ async function moveNode(page: Page, node: Locator, dx: number, dy: number): Prom
   await page.mouse.up();
 }
 
-/** Taps an output pin, then an input pin (Tap To Connect). A `sourcePin` ending in `.` takes the first pin with that prefix. */
+/** Taps an output pin, then an input pin (Tap to Connect). A `sourcePin` ending in `.` takes the first pin with that prefix. */
 async function connect(source: Locator, sourcePin: string, target: Locator, targetPin: string): Promise<void> {
   const match = sourcePin.endsWith(".") ? `^="${sourcePin}"` : `="${sourcePin}"`;
   await source.locator(`[data-handleid${match}][data-handlepos="right"]`).first().click({ force: true });
@@ -103,7 +103,7 @@ test("a Dialogue made with New Asset takes engine node roles, custom bodies and 
   await expect(trigger.locator("[data-node-role]")).toHaveAttribute("data-node-role", "function");
   await expect(editor.locator("[data-header-color]")).toHaveCount(0);
 
-  await editor.getByRole("button", { name: "Size Graph To Fit", exact: true }).click();
+  await editor.getByRole("button", { name: "Size Graph to Fit", exact: true }).click();
   await connect(start, "then", say, "execIn");
   await connect(say, "then", choice, "execIn");
   await connect(choice, "choices.", trigger, "execIn");
@@ -181,7 +181,7 @@ test("a Class with parent Dialogue Player offers its events, functions and Dialo
   // Its own graph binds the player's events, calls its functions and reads its Dialogue, all on Self.
   await editor.getByTestId("graph-add-node").click();
   const search = page.getByTestId("node-palette-search");
-  for (const title of ["Bind Event To On Line", "Bind Event To On Choice", "Start Dialogue", "Advance", "Get Current Options", "Get Dialogue", "Set Dialogue"]) {
+  for (const title of ["Bind Event to On Line", "Bind Event to On Choice", "Start Dialogue", "Advance", "Get Current Options", "Get Dialogue", "Set Dialogue"]) {
     await search.fill(title);
     await expect(paletteRow(page, title)).toHaveCount(1);
   }

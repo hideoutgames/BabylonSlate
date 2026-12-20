@@ -10,7 +10,7 @@ Returns how the phone or tablet is tilted, moving and turning.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Available | Boolean | False until the device sends its first reading, and on devices without motion sensors. |
+| Available | Bool | False until the device sends its first reading, and on devices without motion sensors. |
 | Tilt | Vector2 | From -1 to 1. X is positive when the right side tips down, Y when the top edge tips away. 30° from the calibrated pose is a full 1. |
 | Acceleration | Vector3 | How the device speeds up, in metres per second squared, without gravity. |
 | Rotation Rate | Vector3 | How fast the device turns around each axis, in degrees per second. |

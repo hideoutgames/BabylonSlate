@@ -15,8 +15,8 @@ Sweeps a sphere from a start point to an end point and reports the first hit.
 | End | Vector3 |  |
 | Radius | Float | Defaults to 50 (50 cm). |
 | Channel | CollisionChannel | Limits which colliders the sphere can hit, as on [**Line Trace**](line-trace.md). Defaults to All. |
-| Actors To Ignore | Array of Actor Reference | Actors the sphere passes through. |
-| Ignore Self | Boolean | On by default. The sphere passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
+| Actors to Ignore | Array of Actor Reference | Actors the sphere passes through. |
+| Ignore Self | Bool | On by default. The sphere passes through the actor running the graph (in a component's graph, the component's actor), so it can start inside that actor's own colliders. |
 
 ## Outputs
 
@@ -24,7 +24,7 @@ Sweeps a sphere from a start point to an end point and reports the first hit.
 | --- | --- | --- |
 | Out | Exec |  |
 | Hit Result | HitResult | All results in one structure. Use **Break Hit Result** to read its fields. |
-| Hit | Boolean |  |
+| Hit | Bool |  |
 | Location | Vector3 | The point on the surface that was hit. |
 | Normal | Vector3 |  |
 | Distance | Float | How far the centre of the sphere travelled before the hit, in world units. |

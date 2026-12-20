@@ -196,7 +196,7 @@ export function AnimationEventsEditor({
               verbatim: true,
               options: [
                 { value: "", label: "None" },
-                ...(action.bone && !names.includes(action.bone) ? [{ value: action.bone, label: `${action.bone} (Not On Skeleton)` }] : []),
+                ...(action.bone && !names.includes(action.bone) ? [{ value: action.bone, label: `${action.bone} (Not on Skeleton)` }] : []),
                 ...names.map((name) => ({ value: name, label: name })),
               ],
               description: "Spawns it at this bone or socket, following it. None spawns it at the actor.",

@@ -27,7 +27,7 @@ export interface SpritePayload {
 /** Quad size, in pixels, for a Sprite whose Texture size is not known yet. */
 export const DEFAULT_SPRITE_PIXEL_SIZE = 100;
 
-/** A new Sprite, drawn at the project's Pixels Per Unit (`twoD.pixelsPerUnit`). */
+/** A new Sprite, drawn at the project's Pixels per Unit (`twoD.pixelsPerUnit`). */
 export function createDefaultSpritePayload(pixelsPerUnit: number = DEFAULT_PIXELS_PER_UNIT): SpritePayload {
   return {
     textureGuid: null,
@@ -57,7 +57,7 @@ export function parseSpritePayload(value: unknown): SpritePayload {
   return sprite;
 }
 
-/** World size of a Sprite's quad: its Texture's pixels over Pixels Per Unit. */
+/** World size of a Sprite's quad: its Texture's pixels over Pixels per Unit. */
 export function spriteWorldSize(sprite: Pick<SpritePayload, "pixelsPerUnit" | "width" | "height">): { width: number; height: number } {
   const ppu = resolvePixelsPerUnit(sprite.pixelsPerUnit);
   return {

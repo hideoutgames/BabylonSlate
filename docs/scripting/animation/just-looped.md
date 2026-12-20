@@ -10,7 +10,7 @@ Returns true only in the update where a looping clip wraps back to the start.
 
 | Pin | Type |
 | --- | --- |
-| Value | Boolean |
+| Value | Bool |
 
 ## Notes
 

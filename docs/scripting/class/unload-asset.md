@@ -12,7 +12,7 @@ Releases the load handles that include an asset and belong to the calling object
 | --- | --- | --- |
 | Exec | Exec |  |
 | Asset | Asset |  |
-| Session Wide | Boolean | When on, releases the session's handles instead of the calling object's. |
+| Session Wide | Bool | When on, releases the session's handles instead of the calling object's. |
 
 ## Outputs
 

@@ -32,11 +32,11 @@ Right-click a swatch, or hold it on a touch screen, for more:
 | Action | What it does |
 | --- | --- |
 | **Rename** | Gives the color a name, such as `Accent`. Names are unique within a palette. |
-| **Update To Current Color** | Replaces the swatch's color with the picker's current color. |
+| **Update to Current Color** | Replaces the swatch's color with the picker's current color. |
 | **Duplicate** | Adds a copy of the color right after it, with a unique name such as `Accent 2`. |
 | **Remove** | Removes the color from the palette. Fields that already use it keep their color. |
 
-The **Palette Actions** button (**…**) beside the list holds **New Palette**, **Rename Palette**, **Duplicate Palette**, **Delete Palette**, **Export Palette**, **Load Palette** and **Edit Palettes In Project Settings**. **Duplicate Palette** adds a copy named `<Name> Copy` right after it and shows it. Deleting a palette that has colors asks you to confirm first.
+The **Palette Actions** button (**…**) beside the list holds **New Palette**, **Rename Palette**, **Duplicate Palette**, **Delete Palette**, **Export Palette**, **Load Palette** and **Edit Palettes in Project Settings**. **Duplicate Palette** adds a copy named `<Name> Copy` right after it and shows it. Deleting a palette that has colors asks you to confirm first.
 
 ## Edit palettes in Project Settings
 

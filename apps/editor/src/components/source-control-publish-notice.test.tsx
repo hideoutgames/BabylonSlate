@@ -25,7 +25,7 @@ describe("Source Control publish notice", () => {
     state.notice = { message: "github.com could not be reached." };
     render(<SourceControlPublishNotice />);
     const notice = screen.getByTestId("source-control-publish-notice");
-    expect(notice.textContent).toContain("Created As A Local Project");
+    expect(notice.textContent).toContain("Created as A Local Project");
     expect(notice.textContent).toContain("github.com could not be reached. To put it on a Git host, choose Publish Project in Project Settings > Source Control.");
     fireEvent.click(screen.getByTestId("source-control-publish-notice-dismiss"));
     expect(state.dismiss).toHaveBeenCalledTimes(1);

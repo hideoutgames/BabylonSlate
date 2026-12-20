@@ -11,7 +11,7 @@ Turns shadows on or off for the current session without losing their settings.
 | Pin | Type |
 | --- | --- |
 | Exec | Exec |
-| Enabled | Boolean |
+| Enabled | Bool |
 
 ## Outputs
 

@@ -13,7 +13,7 @@ function emitStack(host: ScenePostProcessHost, scene: Scene): void {
   host.emit({ type: "scenePostProcess", postProcessStack: scene.postProcessStack.map((entry) => ({ ...entry })) });
 }
 
-/** A pass a Register node added: its owner and Entry ID, for Get Post Process Entry's Material Object. */
+/** A pass a Register node added: its owner and Entry ID, for Get Post-Process Entry's Material Object. */
 export interface RegisteredPostProcess<Owner> {
   owner: Owner;
   entryId: string;
@@ -49,7 +49,7 @@ export function unregisterScenePostProcess(host: ScenePostProcessHost, materialG
     });
     return;
   }
-  // Removing the entry invalidates its Get Post Process Entry reference.
+  // Removing the entry invalidates its Get Post-Process Entry reference.
   scene.postProcessStack.splice(index, 1);
   emitStack(host, scene);
 }

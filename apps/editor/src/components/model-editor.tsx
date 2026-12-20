@@ -237,7 +237,7 @@ export function ModelEditor({
   return (
     <div data-testid="model-editor">
       <PropertyGrid rows={slotRows} />
-      <PropertyGrid title="Level Of Detail" rows={lodRows} />
+      <PropertyGrid title="Level of Detail" rows={lodRows} />
       <AssetPicker
         open={pickIndex !== null}
         onOpenChange={(open) => {

@@ -2,7 +2,7 @@
 node: math.floatInterpTo
 ---
 
-# Interp To Float
+# Interp to Float
 
 Moves a number smoothly toward a target, slowing as it arrives.
 

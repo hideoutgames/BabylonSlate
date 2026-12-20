@@ -15,7 +15,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Pai
 | Setting | Description |
 | --- | --- |
 | Width, Height | Size of the drawing area in layer units, centred on the component. Default 1000. |
-| Pixels Per Unit | Raster quality: canvas texels per layer unit (pixel). Default 1; raise it to paint sharper on a high-density screen. The surface is limited to 4096 pixels per side and four million pixels in total. |
+| Pixels per Unit | Raster quality: canvas texels per layer unit (pixel). Default 1; raise it to paint sharper on a high-density screen. The surface is limited to 4096 pixels per side and four million pixels in total. |
 | Clear Each Frame | Clears the drawing before each frame. Turn it off to keep drawing until you call Clear. Default on. |
 | Fill, Stroke | Whether shapes are filled, outlined or both. Default on. |
 | Fill Color, Stroke Color | Colours with alpha. Default white. |
@@ -30,7 +30,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Helpers > 2D Pai
 Draw from a graph with the component's functions. Each returns a Success pin that is false when the call is rejected.
 
 - Shapes: Draw Line, Draw Polyline, Draw Polygon, Draw Rectangle, Draw Circle, Draw Ellipse.
-- Paths: Begin Path, Move To, Line To, Quadratic Curve To, Bezier Curve To, Arc, Close Path, Fill Path, Stroke Path.
+- Paths: Begin Path, Move to, Line to, Quadratic Curve to, Bezier Curve to, Arc, Close Path, Fill Path, Stroke Path.
 - Masks and clearing: Push Mask, Pop Mask, Cut Out Path, Clear.
 
 Positions are in pixels with positive Y pointing up, centred on the drawing area: a 1000 × 1000 px area spans −500 to 500 on each axis. The current Fill, Stroke, colour, width, cap and join settings are applied when a shape or path is drawn.

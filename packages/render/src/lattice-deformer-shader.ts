@@ -37,7 +37,7 @@ export function latticeShaderFunctions(scene: Scene): string {
   const vec = "vec3", mat = "mat3", v4 = "vec4";
   const declare = (name: string, type: string, value: string) => `${type} ${name} = ${value};`;
   const adapter = checkedShader(body, "stock lattice");
-  // Fit To Mesh puts the mesh's outermost vertices exactly on the cage's faces, where the stock inside test is
+  // Fit to Mesh puts the mesh's outermost vertices exactly on the cage's faces, where the stock inside test is
   // decided by GPU rounding. A vertex a hair outside stays undeformed, and the side it landed on changed with the
   // camera, so faces tore away from the cage as the view moved. Accept LATTICE_FACE_TOLERANCE of a cell outside,
   // then clamp onto the cage: such a vertex deforms as one on the face, and its cell keeps two distinct samples per

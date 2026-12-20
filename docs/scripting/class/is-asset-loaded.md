@@ -16,7 +16,7 @@ Returns true when an asset is loaded and ready to use right now.
 
 | Pin | Type |
 | --- | --- |
-| Loaded | Boolean |
+| Loaded | Bool |
 
 ## Notes
 

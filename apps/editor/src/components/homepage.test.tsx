@@ -221,11 +221,11 @@ describe("Haptic project browser", () => {
     const banner = await screen.findByTestId("homepage-error");
     expect(banner.textContent).toContain("This project is open in another tab. Close it there and try again.");
 
-    const ask = () => fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    const ask = () => fireEvent.click(screen.getByRole("button", { name: "Ask That Tab to Close It" }));
     ask();
     expect(onAskToClose).toHaveBeenLastCalledWith(expect.objectContaining({ id: "opfs:Game" }), expect.any(Function));
     expect(screen.getByTestId("homepage-error").textContent).toContain("Asking the other tab to close the project…");
-    expect(screen.getByRole("button", { name: "Ask That Tab To Close It" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Ask That Tab to Close It" })).toHaveProperty("disabled", true);
     act(() => asked!());
     expect(screen.getByTestId("homepage-error").textContent).toContain("Waiting for the other tab to close the project…");
     await act(async () => answers.shift()!("kept"));
@@ -264,14 +264,14 @@ describe("Haptic project browser", () => {
     expect(openHere()).toBeNull();
 
     // Someone there chose to keep it: no Open Here.
-    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab to Close It" }));
     await screen.findByText("The other tab kept the project open.");
     expect(openHere()).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab to Close It" }));
     await screen.findByText("The other tab didn't close the project. Close it there and try again.");
     expect(openHere()).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab To Close It" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask That Tab to Close It" }));
     await screen.findByText("No tab answered. Close the project in the other tab or window.");
     expect(onOpenHere).not.toHaveBeenCalled();
     expect(opened).toEqual([]);
@@ -290,7 +290,7 @@ describe("Haptic project browser", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Open Project Game" }));
     expect((await screen.findByTestId("homepage-error")).textContent).toContain("Project unavailable");
-    expect(screen.queryByRole("button", { name: "Ask That Tab To Close It" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask That Tab to Close It" })).toBeNull();
     cleanup();
 
     renderHomepage({
@@ -299,7 +299,7 @@ describe("Haptic project browser", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Open Project Game" }));
     expect((await screen.findByTestId("homepage-error")).textContent).toContain("This project is open in another tab.");
-    expect(screen.queryByRole("button", { name: "Ask That Tab To Close It" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask That Tab to Close It" })).toBeNull();
   });
 
   it("locks actions while opening and exposes a recoverable failure", async () => {

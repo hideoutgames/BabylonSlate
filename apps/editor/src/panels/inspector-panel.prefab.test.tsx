@@ -335,7 +335,7 @@ describe("Inspector prefab component details", () => {
 
   it("shows a SceneLayerActor Class's Sprite its Size in pixels, and a world Actor's Sprite its Scale", () => {
     sceneEditing.viewportMode = "2d";
-    // The Sprite's 200 x 100 px frame, one layer unit (pixel) per texel whatever its Pixels Per Unit, drawn at its 1.5 x 1 scale.
+    // The Sprite's 200 x 100 px frame, one layer unit (pixel) per texel whatever its Pixels per Unit, drawn at its 1.5 x 1 scale.
     sceneEditing.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 200, height: 100 } : { width: 100, height: 100 } };
     classState.parentClass = "SceneLayerActor";
     const view = renderInspector({ selectedComponentId: "prefab-sprite" });
@@ -359,8 +359,8 @@ describe("Inspector prefab component details", () => {
     expect([...card.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual(["Transform", "Layout", "2D Panel", "Render Transform"]);
     const layout = screen.getByTestId("layout-grid-prefab-fill").textContent;
     for (const label of ["Horizontal Alignment", "Max Height", "Padding", "Content Padding", "Clipping"]) expect(layout).toContain(label);
-    // A placed panel is always its content: no Size To Content row.
-    expect(layout).not.toContain("Size To Content");
+    // A placed panel is always its content: no Size to Content row.
+    expect(layout).not.toContain("Size to Content");
     // Its slot Padding and its own container Padding, both in Layout.
     expect(screen.getByTestId("property-prefab-root-prefab-fill-slot-padding")).toBeTruthy();
     expect(screen.getByTestId("property-prefab-root-prefab-fill-padding")).toBeTruthy();
@@ -466,7 +466,7 @@ describe("Inspector prefab component details", () => {
     },
   );
 
-  it("shows Tick On Pause in Actor Defaults, off unless set, and writes it as an override", () => {
+  it("shows Tick on Pause in Actor Defaults, off unless set, and writes it as an override", () => {
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
     const tickOnPause = screen.getByTestId("property-tickOnPause");
     expect(tickOnPause.getAttribute("aria-checked")).toBe("false");
@@ -479,7 +479,7 @@ describe("Inspector prefab component details", () => {
     expect(screen.getByTestId("inspector-actor-defaults").contains(screen.getByTestId("property-actorTags"))).toBe(true);
   });
 
-  it("shows Game Instance Defaults with Tick On Pause beside a Game Instance class's Parent Class", () => {
+  it("shows Game Instance Defaults with Tick on Pause beside a Game Instance class's Parent Class", () => {
     classState.parentClass = "GameInstance";
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
     expect(screen.getByTestId("inspector-parent-class").textContent).toBe("Game Instance");

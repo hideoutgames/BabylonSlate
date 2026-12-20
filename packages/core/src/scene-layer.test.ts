@@ -153,7 +153,7 @@ describe("SceneLayer schema", () => {
     expect(normalizeScene(createDefaultScene()).settings).not.toHaveProperty("layerCanvas");
   });
 
-  it("keeps Tick On Pause off unless set, and round-trips it through the editor scene", () => {
+  it("keeps Tick on Pause off unless set, and round-trips it through the editor scene", () => {
     expect(normalizeSceneLayer({}).settings.tickOnPause).toBe(false);
     expect(normalizeSceneLayer({ settings: { tickOnPause: "yes" } }).settings.tickOnPause).toBe(false);
     const layer = normalizeSceneLayer({ name: "Pause Menu", settings: { tickOnPause: true } });
@@ -265,7 +265,7 @@ describe("2DPanel properties", () => {
   });
 });
 
-describe("Post Processing Panel properties", () => {
+describe("Post-Processing Panel properties", () => {
   it.each([
     { label: "nothing authored", value: undefined, expected: { enabled: true, materialGuid: null }, active: false },
     { label: "a Material", value: { materialGuid: " mat-1 " }, expected: { enabled: true, materialGuid: "mat-1" }, active: true },

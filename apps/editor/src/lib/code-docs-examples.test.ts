@@ -647,7 +647,7 @@ describe("the Classes in Code page's statements", () => {
    */
   const NOT_A_FUNCTION: ReadonlyArray<{ reason: RegExp; words: string | null }> = [
     { reason: /^Flow control and events:/, words: "Flow control and events" },
-    { reason: /^Flow control: /, words: "**Switch On Tag**" },
+    { reason: /^Flow control: /, words: "**Switch on Tag**" },
     { reason: /^Select: /, words: "the **Select** nodes" },
     { reason: /^An event: a Code class reacts to it with a method/, words: "the class's methods" },
     { reason: /^Variables: /, words: "Variables" },
@@ -657,7 +657,7 @@ describe("the Classes in Code page's statements", () => {
     { reason: /^Execute Script: /, words: "**Execute Script**" },
     { reason: /^Configured by node properties/, words: "set up in the node's details" },
     { reason: /^Its field is set up in the node: use Engine\.SaveGame\./, words: "The Save Game field nodes" },
-    { reason: /^Its field is set up in the node: use Engine\.Array\.findArrayItemByField/, words: "**Find Array Item By Field**" },
+    { reason: /^Its field is set up in the node: use Engine\.Array\.findArrayItemByField/, words: "**Find Array Item by Field**" },
     { reason: /^Writes a variable passed by reference/, words: "write a variable passed by reference" },
     { reason: /^Several exec outputs/, words: "**Play Slot Animation**" },
     { reason: /^Event Dispatchers: /, words: "Event Dispatcher nodes" },

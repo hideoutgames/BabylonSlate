@@ -265,7 +265,7 @@ export function animGraphSource(document: Plain): GraphSource | null {
   const transitions = list(machine.transitions);
   const entryStateId = machine.entryStateId;
   const nameOf = new Map([...states, ...aliases].map((row) => [String(row.id), text(row.name) ?? String(row.id)]));
-  const transitionTitle = (transition: Plain) => `${nameOf.get(String(transition.fromStateId)) ?? String(transition.fromStateId)} To ${nameOf.get(String(transition.toStateId)) ?? String(transition.toStateId)}`;
+  const transitionTitle = (transition: Plain) => `${nameOf.get(String(transition.fromStateId)) ?? String(transition.fromStateId)} to ${nameOf.get(String(transition.toStateId)) ?? String(transition.toStateId)}`;
 
   const machineNodes: ComparedNode[] = [
     ...states.map((state): ComparedNode => {

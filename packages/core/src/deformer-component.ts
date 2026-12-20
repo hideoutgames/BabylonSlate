@@ -4,7 +4,7 @@ import type { SerializedComponent } from "./scene";
 export const DEFORMER_COMPONENT_CLASS_ID = "DeformerComponent";
 /** Match dynamic geometry's finite world-coordinate envelope before Float32 upload. */
 export const DEFORMER_MAX_COORDINATE = 1e10;
-/** Half the default lattice box (unused while Fit To Mesh is on): a metre cube about the mesh origin, in centimetres. */
+/** Half the default lattice box (unused while Fit to Mesh is on): a metre cube about the mesh origin, in centimetres. */
 const DEFORMER_HALF_EXTENT = 0.5 * UNITS_PER_METRE;
 export const DEFORMER_PROPERTY_KEYS = ["targetMeshComponentId", "enabled", "strength", "resolution", "offsets", "fitToMesh", "boundsMin", "boundsMax"] as const;
 

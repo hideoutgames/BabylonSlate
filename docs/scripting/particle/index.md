@@ -27,7 +27,7 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 | [Align Angle](align-angle.md) | Rotates each particle so its up direction follows its direction of travel on screen. |
 | [Animate Sprite Sheet](animate-sprite-sheet.md) | Steps each particle through the cells of the Sprite Sheet as it ages. |
 | [Apply Velocity](apply-velocity.md) | Moves every particle along its direction each frame. |
-| [Fade To Dead Color](fade-to-dead-color.md) | Blends each particle from its colour to its dead colour over its lifetime. |
+| [Fade to Dead Color](fade-to-dead-color.md) | Blends each particle from its colour to its dead colour over its lifetime. |
 | [Spawn Emitter](spawn-emitter.md) | Plays another emitter at a particle's position when Condition is not 0, for example a spark burst where each particle dies. |
 | [Sprite Sheet](sprite-sheet.md) | Draws each particle as one cell of a sprite sheet: a texture divided into a grid of equal frames. |
 | [Update Angle (Degrees)](update-angle-degrees.md) | Sets the rotation of every particle each frame, in degrees. |
@@ -115,7 +115,7 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 | [Clamp](clamp.md) | Limits a value so that it stays between a minimum and a maximum. |
 | [Cosine (Degrees)](cosine-degrees.md) | Returns the cosine of an angle in degrees. |
 | [Cosine (Radians)](cosine.md) | Returns the cosine of an angle in radians. |
-| [Degrees To Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
+| [Degrees to Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
 | [Divide](divide.md) | Divides one value by another, component by component. |
 | [Exponential](exponential.md) | Returns e raised to the power of the input. |
 | [Exponential 2](exponential-2.md) | Returns 2 raised to the power of the input. |
@@ -131,7 +131,7 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 | [Normalized Lerp](normalized-lerp.md) | Blends from one direction to another by an amount between 0 and 1 and returns the result at length 1. |
 | [One Minus](one-minus.md) | Returns the result of subtracting the input from 1. |
 | [Power](power.md) | Raises a base to the power of an exponent. |
-| [Radians To Degrees](radians-to-degrees.md) | Converts the input from radians to degrees. |
+| [Radians to Degrees](radians-to-degrees.md) | Converts the input from radians to degrees. |
 | [Reciprocal](reciprocal.md) | Returns the result of dividing 1 by the input. |
 | [Round](round.md) | Rounds the input to the nearest whole number. |
 | [Sign](sign.md) | Returns -1, 0 or 1 depending on the sign of the input. |

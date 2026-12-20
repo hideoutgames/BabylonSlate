@@ -178,7 +178,7 @@ export class RuntimeInputMode {
     return inputSideOf(owner) === "layers" ? connections : this.sceneTick.gamepadConnections;
   }
 
-  /** The cursor and touches the Scene's side projects into the Scene from (Project Cursor / Touch To Scene). */
+  /** The cursor and touches the Scene's side projects into the Scene from (Project Cursor / Touch to Scene). */
   sceneCursor(): ResolvedInputTick["cursor"] {
     return this.sceneTick.cursor;
   }

@@ -6,7 +6,7 @@ import { layeredBlendBranchLists } from "../lib/layered-blend-branches";
 
 afterEach(cleanup);
 
-describe("Layered Blend Per Bone branch filters", () => {
+describe("Layered Blend per Bone branch filters", () => {
   it("adds a branch from the Skeleton's bones, offers only bones not yet listed, and removes one", () => {
     let saved: Record<string, unknown> = { count: 2, layers: [{ branches: [{ bone: "spine_01", blendDepth: 2 }] }] };
     function Editor() {

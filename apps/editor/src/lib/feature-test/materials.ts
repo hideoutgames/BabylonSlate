@@ -278,7 +278,7 @@ export async function buildFeatureTestGlobalParameterMaterial(ctx: FeatureTestCo
 }
 
 /**
- * `Meshes And Materials` zone: floor, one of every primitive kind in the
+ * `Meshes and Materials` zone: floor, one of every primitive kind in the
  * surface Material, a row of Material / Instance spheres and shapes (instance,
  * chained instance, scene-owned private overrides, emissive, translucent,
  * masked), a row of crates varying a Per Instance Tint of one Material, and Holiday Pack Models keeping their slot Materials beside one with
@@ -1221,7 +1221,7 @@ function textMultiplyMaterial(name: string): MaterialDocument {
   return doc;
 }
 
-/** Post Process for a Scene Layer: Scene Color × `Grade` (alpha 1), so the layer keeps its coverage. */
+/** Post-Process for a Scene Layer: Scene Color × `Grade` (alpha 1), so the layer keeps its coverage. */
 function layerGradeMaterial(name: string): MaterialDocument {
   const doc = blankMaterial(name, "postProcess");
   node(doc, "screenUv", "input.screenUv", 0, 0);

@@ -11,8 +11,8 @@ Cuts or extends the array variable connected to **Target Array** to a number of 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
-| Size | Integer | How many items the array holds afterwards. |
+| Target Array | Array of Any | The array variable to change. |
+| Size | Int | How many items the array holds afterwards. |
 
 ## Outputs
 

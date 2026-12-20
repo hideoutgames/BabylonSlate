@@ -11,7 +11,7 @@ Runs when a gamepad connects, with its index.
 | Pin | Type |
 | --- | --- |
 | Out | Exec |
-| Index | Integer |
+| Index | Int |
 
 ## Notes
 

@@ -47,7 +47,7 @@ describe("parseLayerComponentProperties", () => {
 describe("layer component geometry", () => {
   const props = parseLayerComponentProperties({ drawSize: [400, 200], pivot: [0.5, 0.5], pixelsPerUnit: 100 });
 
-  it("sizes the quad by Draw Size over Pixels Per Unit, moved by the pivot", () => {
+  it("sizes the quad by Draw Size over Pixels per Unit, moved by the pivot", () => {
     expect(layerComponentQuad(props)).toEqual({ width: 4, height: 2, offsetX: 0, offsetY: 0 });
     expect(layerComponentQuad({ ...props, pivot: [0, 0] })).toEqual({ width: 4, height: 2, offsetX: 2, offsetY: -1 });
   });

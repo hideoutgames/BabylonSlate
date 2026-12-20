@@ -57,7 +57,7 @@
         }
       ],
       "properties": {
-        "title": "Get All Actors Of Class"
+        "title": "Get All Actors of Class"
       }
     },
     {
@@ -107,7 +107,7 @@
       "targetPinId": "value"
     }
   ],
-  "message": "\"Class\" on Get All Actors Of Class has no Class chosen, so the node finds nothing. Choose a Class.",
+  "message": "\"Class\" on Get All Actors of Class has no Class chosen, so the node finds nothing. Choose a Class.",
   "severity": "warning",
   "pureTypeIds": [
     "actor.getAllOfClass"

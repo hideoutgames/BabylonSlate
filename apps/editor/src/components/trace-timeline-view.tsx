@@ -211,7 +211,7 @@ export function TraceTimelineView({
             onSelect={(selection) => onIndexChange(selection.index)}
             formatTime={frameLabel}
             trackHeight={TRACE_TRACK_PX}
-            aria-label="Script And Physics Tick Times"
+            aria-label="Script and Physics Tick Times"
             className="border-b-0"
           />
         </div>
@@ -235,11 +235,11 @@ export function TraceTimelineView({
         </span>
         <span className="flex items-center gap-1">
           <span className="h-2 w-0.5 bg-foreground" />
-          Logs, Prints And Input
+          Logs, Prints and Input
         </span>
         <span data-testid="trace-visible-range" className="ml-auto">
           <SelectableText>
-            {frame ? `Frames ${start}–${end} · Each Bar Is The Slowest Tick It Covers` : "No Frames"}
+            {frame ? `Frames ${start}–${end} · Each Bar Is the Slowest Tick It Covers` : "No Frames"}
           </SelectableText>
         </span>
       </div>

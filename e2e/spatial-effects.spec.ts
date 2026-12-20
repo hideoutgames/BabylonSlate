@@ -327,7 +327,7 @@ test("reflections draw on lit and opted-in CEL surfaces but never unlit ones", a
   expect(result.reflectionCaptures).toHaveLength(1);
   for (const { pbr, cel, unlit } of result.reflectionCaptures) {
     expect(reflected(pbr.off, pbr.on), "a PBR graph mirror reflects").toBeGreaterThan(20);
-    // The one Post Processing setting drives CEL too; there is no CEL-only switch.
+    // The one Post-Processing setting drives CEL too; there is no CEL-only switch.
     expect(reflected(cel.off, cel.on), "a CEL graph mirror reflects").toBeGreaterThan(20);
     expect(reflected(unlit.off, unlit.on), "an unlit surface never reflects").toBe(0);
     expect(pixelDifference(unlit.off, unlit.on), "unlit color is unchanged").toBeLessThan(0.5);

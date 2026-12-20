@@ -11,7 +11,7 @@ Holds a playing sound where it is, until Resume Sound plays it on.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound At Location**. |
+| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound at Location**. |
 
 ## Outputs
 

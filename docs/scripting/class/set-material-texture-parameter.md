@@ -11,7 +11,7 @@ Sets a named Texture parameter on a Material Object, loading the Texture first.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Material | MaterialObject Reference |  |
+| Target | MaterialObject Reference |  |
 | Name | String | The parameter name, as authored in the Material. In a Class whose mesh components have Materials, pick it from their parameters of this type. |
 | Value | Texture Asset |  |
 

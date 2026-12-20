@@ -423,7 +423,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         openRowMenu(highlightIndex >= 0 ? rows[highlightIndex]! : null);
         return;
       default: {
-        // Open Documentation For Selection (F1 by default): the page of the row under the mouse, else the highlighted row.
+        // Open Documentation for Selection (F1 by default): the page of the row under the mouse, else the highlighted row.
         const options = documented ? docs?.selectionKey(event.nativeEvent) : null;
         if (!options) return;
         event.preventDefault();

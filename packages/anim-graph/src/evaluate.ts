@@ -432,7 +432,7 @@ interface EvalContext {
   machine: AnimStateMachine;
   /** The tick's time step, which cached poses advance by whichever state first uses them. */
   dtSeconds: number;
-  /** The Layered Blend Per Bone nodes reached this tick, which layers' and bone changes' masks index. */
+  /** The Layered Blend per Bone nodes reached this tick, which layers' and bone changes' masks index. */
   layerBlends: AnimLayerBlend[];
   /** Each cached pose evaluated this tick by name; a null visit is one still being evaluated (a cycle reads nothing). */
   cachedPoses: Map<string, PoseVisit | null>;
@@ -703,7 +703,7 @@ function blendSpaceEventMode(node: GraphNode): "highestWeight" | "all" | "none" 
   return mode === "all" || mode === "none" ? mode : "highestWeight";
 }
 
-/** A mask list with one more Layered Blend Per Bone input inside it. */
+/** A mask list with one more Layered Blend per Bone input inside it. */
 function withMask(masks: readonly AnimLayerMaskRef[] | undefined, blend: number, input: number): AnimLayerMaskRef[] {
   return masks ? [...masks, { blend, input }] : [{ blend, input }];
 }
@@ -834,7 +834,7 @@ function lookAtConfigOf(node: GraphNode): StaticLookAtConfig {
 }
 
 /**
- * A Look At's target this tick: the one its Target pin gives, or, with an Interpolation Time, last tick's eased toward
+ * A Look at's target this tick: the one its Target pin gives, or, with an Interpolation Time, last tick's eased toward
  * it (a fresh visit starts at it). Kept in `ctx.lookAtTargets` for next tick.
  */
 function easedLookAtTarget(ctx: EvalContext, key: string, node: GraphNode, target: number[], dtSeconds: number, fresh: boolean): number[] {
@@ -854,7 +854,7 @@ function easedLookAtTarget(ctx: EvalContext, key: string, node: GraphNode, targe
   return eased;
 }
 
-/** A Look At's change at `alpha`: its bone aimed at Target. Null when it names no bone. */
+/** A Look at's change at `alpha`: its bone aimed at Target. Null when it names no bone. */
 function lookAtModifier(node: GraphNode, target: number[], alpha: number): AnimBoneModifier | null {
   const cfg = lookAtConfigOf(node);
   if (!cfg.bone || !(alpha > 0)) return null;
@@ -933,7 +933,7 @@ function footPlacementModifier(node: GraphNode, alpha: number): AnimBoneModifier
   return { kind: "footPlacement", bone: first, alpha: Math.min(1, alpha), ...settings };
 }
 
-/** Whether layers under `masks` play on a Layered Blend Per Bone's branch only, which root motion leaves out. */
+/** Whether layers under `masks` play on a Layered Blend per Bone's branch only, which root motion leaves out. */
 function maskedToBranch(masks: readonly AnimLayerMaskRef[] | undefined): boolean {
   return !!masks && masks.some((mask) => mask.input >= 0);
 }
@@ -1312,7 +1312,7 @@ function clampIndex(value: number, count: number): number {
 }
 
 /**
- * Weights of a Blend Poses By Bool / Int's inputs, easing toward `target` over its blend time (`trueBlendSeconds`
+ * Weights of a Blend Poses by Bool / Int's inputs, easing toward `target` over its blend time (`trueBlendSeconds`
  * and `falseBlendSeconds`, or `blendSeconds`). A fresh visit starts on the target.
  */
 function blendSelector(

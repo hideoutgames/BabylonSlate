@@ -19,7 +19,7 @@ Checks whether a walkable route exists between two points.
 | Pin | Type |
 | --- | --- |
 | Out | Exec |
-| Valid | Boolean |
+| Valid | Bool |
 
 ## Notes
 

@@ -2,7 +2,7 @@
 node: timers.setTimerByEvent
 ---
 
-# Set Timer By Event
+# Set Timer by Event
 
 Runs Event after Time seconds of game time, and again every Time seconds while Looping is on.
 
@@ -15,7 +15,7 @@ Setting the same Event again restarts its timer. Returns a Handle for the other 
 | In | Exec |  |
 | Event | Delegate |  |
 | Time | Float | Seconds between runs. |
-| Looping | Boolean | Run again every Time seconds until cleared. |
+| Looping | Bool | Run again every Time seconds until cleared. |
 | Initial Start Delay | Float | Extra seconds before the first run. |
 
 ## Outputs

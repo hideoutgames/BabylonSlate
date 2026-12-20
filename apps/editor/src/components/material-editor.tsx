@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { materialDomainLabel } from "@haptic/core";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
@@ -936,15 +937,10 @@ function MaterialDocumentDetails() {
       kind: "enum",
       label: "Domain",
       value: document.domain,
-      options: [
-        { value: "surface", label: "Surface" },
-        { value: "landscape", label: "Landscape" },
-        { value: "postProcess", label: "Post Process" },
-        { value: "particle", label: "Particle" },
-        { value: "text", label: "Text" },
-        { value: "decal", label: "Decal" },
-        { value: "ui", label: "User Interface" },
-      ],
+      options: (["surface", "landscape", "postProcess", "particle", "text", "decal", "ui"] as const).map((value) => ({
+        value,
+        label: materialDomainLabel(value),
+      })),
       onChange: (value) =>
         commit(setMaterialDomain(document, parseMaterialDomain(value))),
     },

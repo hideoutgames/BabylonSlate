@@ -82,7 +82,7 @@ export interface DocumentationHost {
    */
   gesture(event: DocumentationClick): OpenDocumentationOptions | null;
   /**
-   * Whether a key press is **Open Documentation For Selection** (F1 by default), and with which options: plus Shift
+   * Whether a key press is **Open Documentation for Selection** (F1 by default), and with which options: plus Shift
    * for a new tab. Null for any other key. Graphs open their first selected node's page; Add Node its highlighted row's.
    */
   selectionKey(event: KeybindEvent): OpenDocumentationOptions | null;

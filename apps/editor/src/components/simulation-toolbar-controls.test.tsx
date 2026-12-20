@@ -63,7 +63,7 @@ describe("SimulationToolbarControls", () => {
     expect(edit.setInputMode).toHaveBeenCalledWith("game");
   });
 
-  it("offers Return To Scene only away from the Simulation's Scene", () => {
+  it("offers Return to Scene only away from the Simulation's Scene", () => {
     renderControls();
     expect(screen.queryByTestId("simulation-return-to-scene")).toBeNull();
     cleanup();
@@ -90,7 +90,7 @@ describe("DebugStepToolbarControls", () => {
     renderDebug({ stop, onOpenStop });
     const button = screen.getByTestId("simulation-breakpoint-stop");
     expect(button.textContent).toBe("A Very Long Hero Class Name");
-    expect(button.getAttribute("aria-label")).toBe("Stopped At A Very Long Hero Class Name › Event Tick › Print String on First");
+    expect(button.getAttribute("aria-label")).toBe("Stopped at A Very Long Hero Class Name › Event Tick › Print String on First");
     fireEvent.click(button);
     expect(onOpenStop).toHaveBeenCalledOnce();
     cleanup();

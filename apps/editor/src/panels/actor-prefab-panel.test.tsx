@@ -528,6 +528,6 @@ describe("ActorPrefabPanel", () => {
     harness.selectedId = "mesh-1";
     harness.selectedIds = ["mesh-1"];
     render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
-    expect(screen.getByTestId("prefab-add-component").getAttribute("aria-label")).toBe("Add Component To Body");
+    expect(screen.getByTestId("prefab-add-component").getAttribute("aria-label")).toBe("Add Component to Body");
   });
 });

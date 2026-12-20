@@ -353,7 +353,7 @@ describe("SceneOutlinerPanel menus", () => {
     expect(screen.getAllByRole("treeitem")).toHaveLength(1);
 
     fireEvent.click(screen.getByTestId("outliner-add-actor"));
-    expect(screen.getByRole("dialog", { name: "Place In Menu" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Place in Menu" })).toBeTruthy();
     fireEvent.click(screen.getByTestId("place-actors-item-2d-text"));
     await waitFor(() => expect(applySceneChange).toHaveBeenCalledTimes(1));
     const written = applySceneChange.mock.calls[0]![1];
@@ -387,7 +387,7 @@ describe("SceneOutlinerPanel menus", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
     fireEvent.click(screen.getByTestId("outliner-add-actor"));
-    expect(screen.getByRole("dialog", { name: "Place In Play Button" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Place in Play Button" })).toBeTruthy();
     fireEvent.click(screen.getByTestId("place-actors-item-2d-text"));
     await waitFor(() => expect(applySceneChange).toHaveBeenCalledTimes(1));
     const placed = applySceneChange.mock.calls[0]![1].actors.at(-1)!;
@@ -420,7 +420,7 @@ describe("SceneOutlinerPanel menus", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
     fireEvent.click(screen.getByTestId("outliner-add-actor"));
-    expect(screen.getByRole("dialog", { name: "Place In Shop Button" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Place in Shop Button" })).toBeTruthy();
     fireEvent.click(screen.getByTestId("place-actors-item-2d-text"));
     await waitFor(() => expect(applySceneChange).toHaveBeenCalledTimes(1));
     const placed = applySceneChange.mock.calls[0]![1].actors.at(-1)!;

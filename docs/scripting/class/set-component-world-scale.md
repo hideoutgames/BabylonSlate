@@ -11,7 +11,7 @@ Sets the component's scale in the world; it stays attached and keeps that place 
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 | New Scale | Vector3 |
 
 ## Outputs

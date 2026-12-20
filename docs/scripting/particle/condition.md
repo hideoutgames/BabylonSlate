@@ -25,7 +25,7 @@ Returns one of two values depending on how two numbers compare.
 
 | Setting | Description |
 | --- | --- |
-| Test | How **A** is compared with **B**: Equal, Not Equal, Less Than, Greater Than, Less Or Equal, Greater Or Equal, And, Or or Xor. The default is Less Than. |
+| Test | How **A** is compared with **B**: Equal, Not Equal, Less Than, Greater Than, Less or Equal, Greater or Equal, And, Or or Xor. The default is Less Than. |
 | Epsilon | A tolerance for the comparison. Equal and Not Equal treat values within it as equal, and the ordered tests also pass when **A** is within it of **B**. |
 
 ## Notes

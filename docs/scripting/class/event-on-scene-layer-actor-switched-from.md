@@ -12,7 +12,7 @@ Runs on a Scene Layer Actor when a switcher replaces it with another.
 | --- | --- | --- |
 | Out | Exec |  |
 | Switcher | SceneLayerActorSwitcher Reference | The Scene Layer Actor Switcher that made the change. |
-| Index | Integer | Position this actor had in the switcher's list. |
+| Index | Int | Position this actor had in the switcher's list. |
 
 ## Notes
 

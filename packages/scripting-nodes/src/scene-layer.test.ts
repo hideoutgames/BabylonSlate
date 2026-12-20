@@ -104,10 +104,10 @@ describe("scene-layer nodes", () => {
   });
 
   it.each([
-    ["scene-layer.registerPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],
-    ["scene-layer.unregisterPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],
-    ["scene.registerPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],
-    ["scene.unregisterPostProcess", "material", "surface", "Needs a Post Process Material; this is a Surface Material."],
+    ["scene-layer.registerPostProcess", "material", "surface", "Needs a Post-Process Material; this is a Surface Material."],
+    ["scene-layer.unregisterPostProcess", "material", "surface", "Needs a Post-Process Material; this is a Surface Material."],
+    ["scene.registerPostProcess", "material", "surface", "Needs a Post-Process Material; this is a Surface Material."],
+    ["scene.unregisterPostProcess", "material", "surface", "Needs a Post-Process Material; this is a Surface Material."],
     ["decals.spawn", "material", "surface", "Needs a Decal Material; this is a Surface Material."],
     ["material.setMaterialInstance", "instance", "decal", "Needs a Surface Material; this is a Decal Material."],
     ["material.setMaterialInstance", "instance", "ui", "Needs a Surface Material; this is a User Interface Material."],

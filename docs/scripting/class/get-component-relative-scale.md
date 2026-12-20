@@ -10,7 +10,7 @@ Returns the component's scale relative to the component it is attached to, or to
 
 | Pin | Type |
 | --- | --- |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 
 ## Outputs
 

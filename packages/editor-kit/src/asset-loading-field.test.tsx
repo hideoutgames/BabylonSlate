@@ -13,15 +13,15 @@ describe("AssetLoadingField", () => {
     fireEvent.click(screen.getByTestId("loading"));
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
       "Hard (Load With Owner)",
-      "Soft (Load On Demand)",
+      "Soft (Load on Demand)",
     ]);
-    const soft = screen.getByRole("option", { name: "Soft (Load On Demand)" });
+    const soft = screen.getByRole("option", { name: "Soft (Load on Demand)" });
     fireEvent.pointerDown(soft);
     fireEvent.click(soft);
     expect(onChange).toHaveBeenCalledWith("soft");
 
     rerender(<AssetLoadingField value="soft" onChange={onChange} data-testid="loading" />);
-    expect(screen.getByTestId("loading").textContent).toContain("Soft (Load On Demand)");
+    expect(screen.getByTestId("loading").textContent).toContain("Soft (Load on Demand)");
     fireEvent.click(screen.getByTestId("loading"));
     const hard = screen.getByRole("option", { name: "Hard (Load With Owner)" });
     fireEvent.pointerDown(hard);

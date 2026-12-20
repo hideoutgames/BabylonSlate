@@ -96,7 +96,7 @@ export function ExternalChangeDialogs({
       <AlertDialog open onOpenChange={(open) => { if (!open) onDismiss(); }}>
         <AlertDialogContent data-testid="external-change-dirty-disk">
           <AlertDialogHeader>
-            <AlertDialogTitle>File Changed On Disk</AlertDialogTitle>
+            <AlertDialogTitle>File Changed on Disk</AlertDialogTitle>
             <AlertDialogDescription>
               Unsaved edits will be lost if you reload from disk:
             </AlertDialogDescription>

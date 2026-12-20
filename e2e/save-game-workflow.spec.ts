@@ -54,7 +54,7 @@ test("Save Game authoring preserves field identity and project defaults through 
   await expect(defaultValue).toHaveValue("25");
   await field.getByRole("textbox", { name: "Name", exact: true }).fill("Coins");
   await expect(workspace.getByTestId(`tree-row-${identity}`)).toContainText("Coins");
-  await workspace.getByRole("button", { name: "Use As Project Default" }).click();
+  await workspace.getByRole("button", { name: "Use as Project Default" }).click();
   await expect(workspace.getByRole("button", { name: "Project Default", exact: true })).toBeDisabled();
   await workspace.getByRole("button", { name: "Advanced", exact: true }).click();
   await expect(page.getByTestId("save-game-definition-panel")).toContainText('"Coins": number');
@@ -85,8 +85,8 @@ test("Save Game authoring preserves field identity and project defaults through 
   await settings.getByLabel("Default Profile", { exact: true }).fill("player-one");
   await expect(settings.getByLabel("Profile", { exact: true })).toHaveValue("player-one");
   await expect(settings.getByLabel("Import Slot", { exact: true })).toHaveValue("checkpoint");
-  await settings.getByRole("switch", { name: "Wipe Preview Saves On Play" }).click();
-  await expect(settings.getByRole("switch", { name: "Wipe Preview Saves On Play" })).toBeChecked();
+  await settings.getByRole("switch", { name: "Wipe Preview Saves on Play" }).click();
+  await expect(settings.getByRole("switch", { name: "Wipe Preview Saves on Play" })).toBeChecked();
   const reset = settings.getByRole("button", { name: "Reset Preview Saves", exact: true });
   await expect(reset).toBeEnabled();
   await reset.click();
@@ -108,5 +108,5 @@ test("Save Game authoring preserves field identity and project defaults through 
   const restoredSettings = await openSaveSettings(page);
   await expect(restoredSettings.getByLabel("Default Slot", { exact: true })).toHaveValue("checkpoint");
   await expect(restoredSettings.getByLabel("Default Profile", { exact: true })).toHaveValue("player-one");
-  await expect(restoredSettings.getByRole("switch", { name: "Wipe Preview Saves On Play" })).toBeChecked();
+  await expect(restoredSettings.getByRole("switch", { name: "Wipe Preview Saves on Play" })).toBeChecked();
 });

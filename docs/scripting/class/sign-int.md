@@ -10,13 +10,13 @@ Returns -1, 0 or 1 depending on the sign of a whole number.
 
 | Pin | Type |
 | --- | --- |
-| Value | Integer |
+| Value | Int |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

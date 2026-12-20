@@ -353,7 +353,7 @@ test.describe("Particle Graph", () => {
       .locator("[data-testid^='component-card-']")
       .filter({ has: page.getByRole("button", { name: /^Particle(?: \(|$)/ }) });
     await expect(particleCard).toBeVisible();
-    // Place On Surfaces rests the emitter on the surface at the view centre, the
+    // Place on Surfaces rests the emitter on the surface at the view centre, the
     // Mannequin's feet. The frame check expects it in clear view in front of the
     // Mannequin, where view-centre placement put it before.
     for (const [axis, value] of [["y", "100"], ["z", "-300"]] as const) {

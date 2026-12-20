@@ -135,7 +135,7 @@ describe("Two Bone IK", () => {
   });
 });
 
-describe("Look At", () => {
+describe("Look at", () => {
   it("turns the Aim Axis onto the target", () => {
     pose(lookAt({ target: [5, 4, 0] }));
     expect(actorAxis(nodes.hand, Vector3.Up())).toEqual([1, 0, 0]);
@@ -151,7 +151,7 @@ describe("Look At", () => {
   });
 
   it("rolls the Up Axis toward the actor's up", () => {
-    // Rolled half a turn about its aim (+Z), its +Y points down until Look At rolls it back.
+    // Rolled half a turn about its aim (+Z), its +Y points down until Look at rolls it back.
     nodes.hand.rotationQuaternion = Quaternion.RotationAxis(Vector3.Forward(), Math.PI);
     pose(lookAt({ target: [0, 4, 5], aimAxis: [0, 0, 1], upAxis: [0, 1, 0] }));
     expect(actorAxis(nodes.hand, Vector3.Forward())).toEqual([0, 0, 1]);

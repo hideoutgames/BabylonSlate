@@ -93,7 +93,7 @@ test.describe("Source Control in Integrated mode", () => {
     await page.getByTestId("settings-menu").click();
     await page.getByTestId("project-settings").click();
     await page.getByTestId("settings-modal-category-sourceControl").click();
-    // Lock On Edit Always, published with the project: the clone's edits below lock their Scene without asking,
+    // Lock on Edit Always, published with the project: the clone's edits below lock their Scene without asking,
     // and Release Locks After Push releases it, as this spec checks.
     await page.getByTestId("settings-source-control-lock-on-edit-always").click();
     await expect(page.getByTestId("settings-source-control-lock-on-edit-always")).toHaveAttribute("aria-pressed", "true");
@@ -107,7 +107,7 @@ test.describe("Source Control in Integrated mode", () => {
     const publish = page.getByTestId("publish-project-dialog");
     await publish.getByTestId("publish-account-sign-in").click();
     await page.getByTestId("source-control-link-accept").click();
-    await expect(publish.getByTestId("publish-account-signed-in")).toHaveText("Signed In As test-user", { timeout: 30_000 });
+    await expect(publish.getByTestId("publish-account-signed-in")).toHaveText("Signed In as test-user", { timeout: 30_000 });
     await expect(publish.getByTestId("publish-name")).toHaveValue("testproject");
     await expect(publish.getByTestId("publish-reason")).toHaveCount(0);
     await publish.getByTestId("publish-submit").click();
@@ -130,7 +130,7 @@ test.describe("Source Control in Integrated mode", () => {
     const settingsDiff = page.getByTestId("diff-panel").filter({ visible: true });
     const compileOnSave = settingsDiff.getByTestId("diff-row-compileOnSave");
     await expect(compileOnSave).toHaveAttribute("data-changed", "true", { timeout: 30_000 });
-    await expect(compileOnSave).toHaveText("Compile On SaveOnOff");
+    await expect(compileOnSave).toHaveText("Compile on SaveOnOff");
     await expect(settingsDiff.getByTestId("diff-group-asset")).toHaveCount(0);
     // Revert Project Settings puts HEAD's file back and reloads the project.
     await settingsDiff.getByTestId("diff-revert").click();
@@ -224,7 +224,7 @@ test.describe("Source Control in Integrated mode", () => {
     await page.getByTestId("status-source-control-menu").click();
     await page.getByTestId("status-source-control-switch-branch").click();
     await page.getByTestId("status-source-control-remote-art").click();
-    await expect(page.getByTestId("source-control-switch-confirm")).toContainText("Switch To art?");
+    await expect(page.getByTestId("source-control-switch-confirm")).toContainText("Switch to art?");
     await page.getByTestId("source-control-switch-confirm-action").click();
     await expect(page.getByTestId("source-control-switch-running")).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByTestId("status-source-control-menu")).toContainText("art");

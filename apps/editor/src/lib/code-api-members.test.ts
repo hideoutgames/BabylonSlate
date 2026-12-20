@@ -381,7 +381,7 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
   override beginPlay() { this.setActorHiddenInGame(true); Engine.System.openUrl("https://example.com"); }
 }` }]);
     const source = bundles[0]!.source;
-    // One constant for Set Actor Hidden In Game, which the member calls.
+    // One constant for Set Actor Hidden in Game, which the member calls.
     expect(source.match(/\/\* Engine\.Actor\.setActorHiddenInGame \*\//g)).toHaveLength(1);
     expect(source).toMatch(/install\(\[[^\]]*"Actor"[^\]]*\], "setActorHiddenInGame", \{ value: function \(a0\) \{ return __hapticFn\d+\(scope\.ctx\(\), this\.self, a0\); \}/);
     expect(trustGateFindings(bundles, () => "Linker").map((finding) => finding.kind)).toEqual(["code", "openUrl"]);

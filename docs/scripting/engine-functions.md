@@ -18,7 +18,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`isValid`](class/is-valid.md)`(object: Object)` | `Bool` | Returns true when an object reference points to an object that still exists. It returns false when the reference is empty or the object has been destroyed. |
 | [`spawnActor`](class/spawn-actor.md)`(classValue: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates a new actor from a Class, runs its **Event Begin Play** and returns a reference to it. Waits: use `await`. |
 | [`spawnActorDeferred`](class/spawn-actor-deferred.md)`(classValue: Class<Actor>, transform?: Transform)` | `Promise<Actor>` | Creates a new actor from a Class without starting it, so you can set it up before its **Event Begin Play** runs. Waits: use `await`. |
-| [`finishDeferredSpawnActor`](class/finish-deferred-spawn-actor.md)`(actor: Actor)` | `Actor` | Puts an actor created by **Spawn Actor Deferred** into the game, running its **Event Begin Play**. Also `this.finishDeferredSpawnActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`finishDeferredSpawnActor`](class/finish-deferred-spawn-actor.md)`(target: Actor)` | `Actor` | Puts an actor created by **Spawn Actor Deferred** into the game, running its **Event Begin Play**. Also `this.finishDeferredSpawnActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`getAllActorsOfClass`](class/get-all-actors-of-class.md)`(classValue: Class<Actor>)` | `Actor[]` | Returns every actor in the game that is an instance of a Class. |
 | [`getActorOfClass`](class/get-actor-of-class.md)`(classValue: Class<Actor>)` | `Actor` | Returns one actor of a Class, or an empty reference when none exists. |
 | [`attachActor`](class/attach-actor.md)`(target: Actor \| undefined, parent: Actor)` | `void` | Makes an actor a child of another actor so it follows its parent. Also `this.attachActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
@@ -64,7 +64,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`sliceArray`](class/slice-array.md)`(array: any[], start: Int, end: Int)` | `any[]` | Returns a new array holding the items from a start index up to an end index. |
 | [`getFirstArrayItem`](class/get-first-array-item.md)`(array: any[])` | `any` | Returns the first item of an array. |
 | [`getLastArrayItem`](class/get-last-array-item.md)`(array: any[])` | `any` | Returns the last item of an array. |
-| `findArrayItemByField(array: any[], field: String, value: any)` | `{ item: any, index: Int, found: Bool }` | The first item whose field with this name equals the value, with its index, as Find Array Item By Field finds it. In graphs: [Find Array Item By Field](class/find-array-item-by-field.md). |
+| `findArrayItemByField(array: any[], field: String, value: any)` | `{ item: any, index: Int, found: Bool }` | The first item whose field with this name equals the value, with its index, as Find Array Item by Field finds it. In graphs: [Find Array Item by Field](class/find-array-item-by-field.md). |
 
 ## AssetRegistry
 
@@ -162,10 +162,10 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`floatToInt`](class/float-to-int.md)`(value: Float)` | `Int` | Converts a Float to an Integer by dropping the fractional part. |
+| [`floatToInt`](class/float-to-int.md)`(value: Float)` | `Int` | Converts a Float to an Int by dropping the fractional part. |
 | [`castToObject`](class/cast-to.md)`(object: Object, classValue: Class<Object>)` | `Object` | Tests whether an object belongs to a class and returns it as that class if so. |
-| [`wildcardToBool`](class/wildcard-to-bool.md)`(value: any, fallback?: Bool)` | `{ success: Bool, value: Bool }` | Converts an Any value to a Boolean and reports whether it worked. |
-| [`wildcardToInt`](class/wildcard-to-int.md)`(value: any, fallback?: Int)` | `{ success: Bool, value: Int }` | Converts an Any value to an Integer and reports whether it worked. |
+| [`wildcardToBool`](class/wildcard-to-bool.md)`(value: any, fallback?: Bool)` | `{ success: Bool, value: Bool }` | Converts an Any value to a Bool and reports whether it worked. |
+| [`wildcardToInt`](class/wildcard-to-int.md)`(value: any, fallback?: Int)` | `{ success: Bool, value: Int }` | Converts an Any value to an Int and reports whether it worked. |
 | [`wildcardToFloat`](class/wildcard-to-float.md)`(value: any, fallback?: Float)` | `{ success: Bool, value: Float }` | Converts an Any value to a Float and reports whether it worked. |
 | [`wildcardToVector2`](class/wildcard-to-vector2.md)`(value: any, fallback?: Vector2)` | `{ success: Bool, value: Vector2 }` | Converts an Any value to a Vector2 and reports whether it worked. |
 | [`wildcardToVector3`](class/wildcard-to-vector3.md)`(value: any, fallback?: Vector3)` | `{ success: Bool, value: Vector3 }` | Converts an Any value to a Vector3 and reports whether it worked. |
@@ -207,11 +207,11 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | --- | --- | --- |
 | [`getFirstComponentOfType`](class/get-first-component-of-type.md)`(classValue: Class<ActorComponent>)` | `ActorComponent` | Returns the first component of a type found on any actor in the game. |
 | [`getAllComponentsOfType`](class/get-all-components-of-type.md)`(classValue: Class<ActorComponent>)` | `ActorComponent[]` | Returns every component of a type across all actors in the game. |
-| [`getComponent`](class/get-component.md)`(actor: Actor \| undefined, classValue: Class<ActorComponent>)` | `ActorComponent` | Returns the component of a given type on one actor. Also `this.getComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
-| [`hasComponent`](class/has-component.md)`(actor: Actor \| undefined, classValue: Class<ActorComponent>)` | `Bool` | Returns true when an actor has a component of a given type. Also `this.hasComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
-| [`addComponent`](class/add-component.md)`(actor: Actor \| undefined, classValue: Class<ActorComponent>, transform?: Transform)` | `ActorComponent` | Adds a new component of a chosen type to an actor and returns it. Also `this.addComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`getComponent`](class/get-component.md)`(target: Actor \| undefined, classValue: Class<ActorComponent>)` | `ActorComponent` | Returns the component of a given type on one actor. Also `this.getComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`hasComponent`](class/has-component.md)`(target: Actor \| undefined, classValue: Class<ActorComponent>)` | `Bool` | Returns true when an actor has a component of a given type. Also `this.hasComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`addComponent`](class/add-component.md)`(target: Actor \| undefined, classValue: Class<ActorComponent>, transform?: Transform)` | `ActorComponent` | Adds a new component of a chosen type to an actor and returns it. Also `this.addComponent()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`removeComponent`](class/remove-component.md)`(target: ActorComponent)` | `void` | Destroys a component and takes it off its actor. Also `this.removeComponent()` in Code classes of ActorComponent. |
-| [`setVisibility`](class/set-visibility.md)`(target: ActorComponent, newVisibility?: Bool, propagateToChildren?: Bool)` | `void` | Shows or hides what the component draws. It keeps its place, so attached components follow it; Propagate To Children applies the same to them. Also `this.setVisibility()` in Code classes of ActorComponent. |
+| [`setVisibility`](class/set-visibility.md)`(target: ActorComponent, newVisibility?: Bool, propagateToChildren?: Bool)` | `void` | Shows or hides what the component draws. It keeps its place, so attached components follow it; Propagate to Children applies the same to them. Also `this.setVisibility()` in Code classes of ActorComponent. |
 | [`isVisible`](class/is-visible.md)`(target: ActorComponent)` | `Bool` | True while the component draws, unless Set Visibility turned it off. Also `this.isVisible()` in Code classes of ActorComponent. |
 
 ## Curve
@@ -370,8 +370,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`toStringBool`](class/to-string-bool.md)`(value: Bool)` | `String` | Converts a Boolean to the text true or false. |
-| [`toStringInt`](class/to-string-int.md)`(value: Int)` | `String` | Converts an Integer to its text form, such as 42. |
+| [`toStringBool`](class/to-string-bool.md)`(value: Bool)` | `String` | Converts a Bool to the text true or false. |
+| [`toStringInt`](class/to-string-int.md)`(value: Int)` | `String` | Converts an Int to its text form, such as 42. |
 | [`toStringFloat`](class/to-string-float.md)`(value: Float)` | `String` | Converts a Float to its text form, such as 1.5. |
 | [`toStringVector2`](class/to-string-vector2.md)`(value: Vector2)` | `String` | Converts a Vector2 to text that lists its x and y values. |
 | [`toStringVector3`](class/to-string-vector3.md)`(value: Vector3)` | `String` | Converts a Vector3 to text that lists its x, y and z values. |
@@ -396,26 +396,26 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | Function | Returns | Description |
 | --- | --- | --- |
 | [`setMaterialInstance`](class/set-material-instance.md)`(target: ActorComponent, instance: Asset<MaterialInstance>)` | `Promise<MaterialObject>` | Assigns a Material Instance to a mesh component and returns its Material Object. Waits: use `await`. Also `this.setMaterialInstance()` in Code classes of ActorComponent. |
-| [`getMaterialAsset`](class/get-material-asset.md)`(material: MaterialObject)` | `Asset<Material>` | Returns the Material or Material Instance asset that a Material Object renders. |
+| [`getMaterialAsset`](class/get-material-asset.md)`(target: MaterialObject)` | `Asset<Material>` | Returns the Material or Material Instance asset that a Material Object renders. |
 | [`getPostProcessEntry`](class/get-post-process-entry.md)`(owner: Object, entryId?: String)` | `MaterialObject` | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. |
-| [`getMaterialFloatParameter`](class/get-material-float-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Float, found: Bool }` | Returns the current value of a named Float parameter on a Material Object. |
-| [`getMaterialVector2Parameter`](class/get-material-vector2-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector2, found: Bool }` | Returns the current value of a named Vector2 parameter on a Material Object. |
-| [`getMaterialVector3Parameter`](class/get-material-vector3-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector3, found: Bool }` | Returns the current value of a named Vector3 parameter on a Material Object. |
-| [`getMaterialVector4Parameter`](class/get-material-vector4-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Vector4, found: Bool }` | Returns the current value of a named Vector4 parameter on a Material Object. |
-| [`getMaterialColorParameter`](class/get-material-color-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Color, found: Bool }` | Returns the current value of a named Color parameter on a Material Object. |
-| [`getMaterialTextureParameter`](class/get-material-texture-parameter.md)`(material: MaterialObject, name?: String)` | `{ value: Asset<Texture>, found: Bool }` | Returns the Texture assigned to a named Texture parameter on a Material Object. |
-| [`resetMaterialFloatParameter`](class/reset-material-float-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Float parameter on a Material Object to its original value. |
-| [`resetMaterialVector2Parameter`](class/reset-material-vector2-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector2 parameter on a Material Object to its original value. |
-| [`resetMaterialVector3Parameter`](class/reset-material-vector3-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector3 parameter on a Material Object to its original value. |
-| [`resetMaterialVector4Parameter`](class/reset-material-vector4-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Vector4 parameter on a Material Object to its original value. |
-| [`resetMaterialColorParameter`](class/reset-material-color-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Color parameter on a Material Object to its original value. |
-| [`resetMaterialTextureParameter`](class/reset-material-texture-parameter.md)`(material: MaterialObject, name?: String)` | `Bool` | Restores a Texture parameter on a Material Object to its original Texture. |
-| [`setMaterialFloatParameter`](class/set-material-float-parameter.md)`(material: MaterialObject, name: String \| undefined, value: Float)` | `void` | Sets a named Float parameter on a Material Object. |
-| [`setMaterialVector2Parameter`](class/set-material-vector2-parameter.md)`(material: MaterialObject, name: String \| undefined, value: Vector2)` | `void` | Sets a named Vector2 parameter on a Material Object. |
-| [`setMaterialVector3Parameter`](class/set-material-vector3-parameter.md)`(material: MaterialObject, name: String \| undefined, value: Vector3)` | `void` | Sets a named Vector3 parameter on a Material Object. |
-| [`setMaterialVector4Parameter`](class/set-material-vector4-parameter.md)`(material: MaterialObject, name: String \| undefined, value: Vector4)` | `void` | Sets a named Vector4 parameter on a Material Object. |
-| [`setMaterialColorParameter`](class/set-material-color-parameter.md)`(material: MaterialObject, name: String \| undefined, value: Color)` | `void` | Sets a named Color parameter on a Material Object. |
-| [`setMaterialTextureParameter`](class/set-material-texture-parameter.md)`(material: MaterialObject, name: String \| undefined, value: Asset<Texture>)` | `Promise<void>` | Sets a named Texture parameter on a Material Object, loading the Texture first. Waits: use `await`. |
+| [`getMaterialFloatParameter`](class/get-material-float-parameter.md)`(target: MaterialObject, name?: String)` | `{ value: Float, found: Bool }` | Returns the current value of a named Float parameter on a Material Object. |
+| [`getMaterialVector2Parameter`](class/get-material-vector2-parameter.md)`(target: MaterialObject, name?: String)` | `{ value: Vector2, found: Bool }` | Returns the current value of a named Vector2 parameter on a Material Object. |
+| [`getMaterialVector3Parameter`](class/get-material-vector3-parameter.md)`(target: MaterialObject, name?: String)` | `{ value: Vector3, found: Bool }` | Returns the current value of a named Vector3 parameter on a Material Object. |
+| [`getMaterialVector4Parameter`](class/get-material-vector4-parameter.md)`(target: MaterialObject, name?: String)` | `{ value: Vector4, found: Bool }` | Returns the current value of a named Vector4 parameter on a Material Object. |
+| [`getMaterialColorParameter`](class/get-material-color-parameter.md)`(target: MaterialObject, name?: String)` | `{ value: Color, found: Bool }` | Returns the current value of a named Color parameter on a Material Object. |
+| [`getMaterialTextureParameter`](class/get-material-texture-parameter.md)`(target: MaterialObject, name?: String)` | `{ value: Asset<Texture>, found: Bool }` | Returns the Texture assigned to a named Texture parameter on a Material Object. |
+| [`resetMaterialFloatParameter`](class/reset-material-float-parameter.md)`(target: MaterialObject, name?: String)` | `Bool` | Restores a Float parameter on a Material Object to its original value. |
+| [`resetMaterialVector2Parameter`](class/reset-material-vector2-parameter.md)`(target: MaterialObject, name?: String)` | `Bool` | Restores a Vector2 parameter on a Material Object to its original value. |
+| [`resetMaterialVector3Parameter`](class/reset-material-vector3-parameter.md)`(target: MaterialObject, name?: String)` | `Bool` | Restores a Vector3 parameter on a Material Object to its original value. |
+| [`resetMaterialVector4Parameter`](class/reset-material-vector4-parameter.md)`(target: MaterialObject, name?: String)` | `Bool` | Restores a Vector4 parameter on a Material Object to its original value. |
+| [`resetMaterialColorParameter`](class/reset-material-color-parameter.md)`(target: MaterialObject, name?: String)` | `Bool` | Restores a Color parameter on a Material Object to its original value. |
+| [`resetMaterialTextureParameter`](class/reset-material-texture-parameter.md)`(target: MaterialObject, name?: String)` | `Bool` | Restores a Texture parameter on a Material Object to its original Texture. |
+| [`setMaterialFloatParameter`](class/set-material-float-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Float)` | `void` | Sets a named Float parameter on a Material Object. |
+| [`setMaterialVector2Parameter`](class/set-material-vector2-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Vector2)` | `void` | Sets a named Vector2 parameter on a Material Object. |
+| [`setMaterialVector3Parameter`](class/set-material-vector3-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Vector3)` | `void` | Sets a named Vector3 parameter on a Material Object. |
+| [`setMaterialVector4Parameter`](class/set-material-vector4-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Vector4)` | `void` | Sets a named Vector4 parameter on a Material Object. |
+| [`setMaterialColorParameter`](class/set-material-color-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Color)` | `void` | Sets a named Color parameter on a Material Object. |
+| [`setMaterialTextureParameter`](class/set-material-texture-parameter.md)`(target: MaterialObject, name: String \| undefined, value: Asset<Texture>)` | `Promise<void>` | Sets a named Texture parameter on a Material Object, loading the Texture first. Waits: use `await`. |
 
 ## Math
 
@@ -465,8 +465,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`sign`](class/sign.md)`(value: Float)` | `Float` | Returns -1, 0 or 1 depending on the sign of the input. |
 | [`power`](class/power.md)`(base: Float, exp: Float)` | `Float` | Raises a base number to the power of an exponent. |
 | [`sqrt`](class/sqrt.md)`(value: Float)` | `Float` | Returns the square root of the input. |
-| [`equalBool`](class/equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Boolean values are the same. |
-| [`notEqualBool`](class/not-equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Boolean values differ. |
+| [`equalBool`](class/equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Bool values are the same. |
+| [`notEqualBool`](class/not-equal-bool.md)`(a: Bool, b: Bool)` | `Bool` | Returns true when two Bool values differ. |
 | [`exp`](class/exp.md)`(value: Float)` | `Float` | Returns e raised to a power. |
 | [`naturalLog`](class/natural-log.md)`(value: Float)` | `Float` | Returns the natural logarithm of a number. |
 | [`logarithm`](class/logarithm.md)`(value: Float, base?: Float)` | `Float` | Returns the logarithm of a number to a chosen base. |
@@ -516,7 +516,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`collectGarbage`](class/collect-garbage.md)`()` | `void` | Collects the objects made by **Create Object** that nothing refers to any more, at the end of the current tick. |
 | [`getClass`](class/get-class.md)`(object: Object)` | `Class<Object>` | Returns the object's Class, or None for a missing object. |
 | [`classIsChildOf`](class/class-is-child-of.md)`(testClass: Class<Object>, parentClass: Class<Object>)` | `Bool` | True when Test Class is Parent Class or one of its child Classes. |
-| [`getDisplayName`](class/get-display-name.md)`(object: Object)` | `String` | Returns an actor's or component's name, or the Class of any other object. Also `this.getDisplayName()` in Code classes of Object, Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor, ActorComponent, GameInstance, GameSubsystem, SceneSubsystem, EditorUtilityObject, BTTask, BTDecorator, BTService, BTComposite, RichText2DAppearMode, RichText2DLetterEffect, RichText2DDecorator, CustomEasingCurve and the [default actors](../scenes/actors.md#default-actors). |
+| [`getDisplayName`](class/get-display-name.md)`(target: Object)` | `String` | Returns an actor's or component's name, or the Class of any other object. Also `this.getDisplayName()` in Code classes of Object, Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor, ActorComponent, GameInstance, GameSubsystem, SceneSubsystem, EditorUtilityObject, BTTask, BTDecorator, BTService, BTComposite, RichText2DAppearMode, RichText2DLetterEffect, RichText2DDecorator, CustomEasingCurve and the [default actors](../scenes/actors.md#default-actors). |
 
 ## Particles
 
@@ -679,7 +679,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`loadGame`](class/load-game.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String, save: SaveGameInfo }>` | Restores the game from a saved slot. Waits: use `await`. |
 | [`listSaves`](class/list-saves.md)`(profile?: String)` | `Promise<{ error: String, errorCode: String, saves: SaveGameInfo[] }>` | Lists the saved slots of a profile. Waits: use `await`. |
 | [`deleteSave`](class/delete-save.md)`(slot?: String, profile?: String)` | `Promise<{ error: String, errorCode: String }>` | Deletes a saved slot, including the older copies kept for migration. Waits: use `await`. |
-| [`registerSaveActor`](class/register-save-actor.md)`(actor: Actor, persistentId?: String)` | `void` | Registers a spawned actor so its state is saved and restored with the game. Also `this.registerSaveActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`registerSaveActor`](class/register-save-actor.md)`(target: Actor, persistentId?: String)` | `void` | Registers a spawned actor so its state is saved and restored with the game. Also `this.registerSaveActor()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
 | [`registerSaveMigration`](class/register-save-migration.md)`(fromVersion?: Int)` | `void` | Registers a step that upgrades saves from an older Save Game schema version. |
 | `getSaveField(field: String)` | `T` | The value of the default Save Game's field with this name, as its Get Save node reads it. In graphs: [Get Save Field](class/get-save-field.md). |
 | `setSaveField(field: String, value: any)` | `void` | Sets the default Save Game's field with this name, as its Set Save node does. In graphs: [Set Save Field](class/set-save-field.md). |
@@ -743,15 +743,15 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setRenderTransformShear`](class/set-render-transform-shear.md)`(target?: Object, newShear?: Vector2)` | `void` | Sets the render shear of a Scene Layer actor or component, keeping its other render transform values. Also `this.setRenderTransformShear()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setRenderTransformPivot`](class/set-render-transform-pivot.md)`(target?: Object, newPivot?: Vector2)` | `void` | Sets the render pivot of a Scene Layer actor or component, keeping its other render transform values. Also `this.setRenderTransformPivot()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`createSceneLayer`](class/create-scene-layer.md)`(asset: Asset<SceneLayer>, zOrder: Int)` | `Promise<SceneLayer>` | Creates a Scene Layer from an asset and waits until it is ready. Waits: use `await`. |
-| [`removeSceneLayer`](class/remove-scene-layer.md)`(layer: SceneLayer)` | `void` | Removes a Scene Layer and all of its actors. |
+| [`removeSceneLayer`](class/remove-scene-layer.md)`(target: SceneLayer)` | `void` | Removes a Scene Layer and all of its actors. |
 | [`clearSceneLayer`](class/clear-scene-layer.md)`()` | `void` | Removes every Scene Layer and all of their actors. |
 | [`registerSceneLayerPostProcessing`](class/register-scene-layer-post-processing.md)`(material: Asset<Material>)` | `MaterialObject` | Adds a post-process Material to the passes every Scene Layer shares and returns the new pass's Material Object. |
 | [`unregisterSceneLayerPostProcessing`](class/unregister-scene-layer-post-processing.md)`(material: Asset<Material>)` | `void` | Removes a post-process Material from the passes every Scene Layer shares. |
-| [`getOwningSceneLayer`](class/get-owning-scene-layer.md)`(actor?: Actor)` | `SceneLayer` | Returns the Scene Layer an actor belongs to. Also `this.getOwningSceneLayer()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
-| [`getActorZOrder`](class/get-actor-z-order.md)`(actor?: Actor)` | `Int` | Returns an actor's draw order in a 2D view: higher draws in front. Also `this.getActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
-| [`setActorZOrder`](class/set-actor-z-order.md)`(actor: Actor \| undefined, zOrder: Int)` | `void` | Sets an actor's draw order in a 2D view: higher draws in front. Also `this.setActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
-| [`getSceneLayerZOrder`](class/get-scene-layer-z-order.md)`(layer: SceneLayer)` | `Int` | Returns a Scene Layer's order among the layers on screen: higher draws on top. |
-| [`setSceneLayerZOrder`](class/set-scene-layer-z-order.md)`(layer: SceneLayer, zOrder: Int)` | `void` | Moves a Scene Layer above or below the other layers on screen. |
+| [`getOwningSceneLayer`](class/get-owning-scene-layer.md)`(target?: Actor)` | `SceneLayer` | Returns the Scene Layer an actor belongs to. Also `this.getOwningSceneLayer()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`getActorZOrder`](class/get-actor-z-order.md)`(target?: Actor)` | `Int` | Returns an actor's draw order in a 2D view: higher draws in front. Also `this.getActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`setActorZOrder`](class/set-actor-z-order.md)`(target: Actor \| undefined, zOrder: Int)` | `void` | Sets an actor's draw order in a 2D view: higher draws in front. Also `this.setActorZOrder()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
+| [`getSceneLayerZOrder`](class/get-scene-layer-z-order.md)`(target: SceneLayer)` | `Int` | Returns a Scene Layer's order among the layers on screen: higher draws on top. |
+| [`setSceneLayerZOrder`](class/set-scene-layer-z-order.md)`(target: SceneLayer, zOrder: Int)` | `void` | Moves a Scene Layer above or below the other layers on screen. |
 | [`getLayoutSlot`](class/get-layout-slot.md)`(target?: Object)` | `{ horizontalAlignment: String, verticalAlignment: String, padding: Vector4, size: String, fillWeight: Float, fillEmptySpace: Bool, row: Int, column: Int, rowSpan: Int, columnSpan: Int, slotName: String }` | Returns the slot that places a Scene Layer actor or 2D component in its parent. Also `this.getLayoutSlot()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotAlignment`](class/set-slot-alignment.md)`(target: Object \| undefined, horizontalAlignment: String, verticalAlignment: String)` | `void` | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. Also `this.setSlotAlignment()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setSlotPadding`](class/set-slot-padding.md)`(target: Object \| undefined, padding: Vector4)` | `void` | Sets the space a Scene Layer actor or 2D component keeps around itself inside its cell. Also `this.setSlotPadding()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
@@ -761,7 +761,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setSlotCell`](class/set-slot-cell.md)`(target: Object \| undefined, row: Int, column: Int, rowSpan: Int, columnSpan: Int)` | `void` | Sets the grid cell a Scene Layer actor or 2D component takes, and how many rows and columns it covers. Also `this.setSlotCell()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`getLayoutContainer`](class/get-layout-container.md)`(target?: Object)` | `{ padding: Vector4, sizeToContent: Bool, clipping: String }` | Returns the padding a Scene Layer actor or 2D component keeps around its children, whether it sizes itself to them and how it clips them. Also `this.getLayoutContainer()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setContainerPadding`](class/set-container-padding.md)`(target: Object \| undefined, padding: Vector4)` | `void` | Sets the space a Scene Layer actor or 2D component keeps between its edges and its children. Also `this.setContainerPadding()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
-| [`setSizeToContent`](class/set-size-to-content.md)`(target: Object \| undefined, sizeToContent: Bool)` | `void` | Turns Size To Content on or off for a Scene Layer panel, button, texture or material. Also `this.setSizeToContent()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
+| [`setSizeToContent`](class/set-size-to-content.md)`(target: Object \| undefined, sizeToContent: Bool)` | `void` | Turns Size to Content on or off for a Scene Layer panel, button, texture or material. Also `this.setSizeToContent()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setClipping`](class/set-clipping.md)`(target: Object \| undefined, clipping: String)` | `void` | Sets whether a Scene Layer container draws its children outside its rectangle. Also `this.setClipping()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`getElementVisibility`](class/get-element-visibility.md)`(target?: Object)` | `String` | Returns the Visibility of a Scene Layer actor or 2D component. Also `this.getElementVisibility()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
 | [`setElementVisibility`](class/set-element-visibility.md)`(target: Object \| undefined, visibility: String)` | `void` | Sets the Visibility of a Scene Layer actor or 2D component: whether it draws, keeps its place in the layout and takes input. Also `this.setElementVisibility()` in Code classes of SceneLayerActor, SceneLayerActorSwitcher and ActorComponent. |
@@ -789,7 +789,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`trim`](class/trim.md)`(value: String)` | `String` | Removes spaces and other whitespace from both ends of a string. |
 | [`toLower`](class/to-lower.md)`(value: String)` | `String` | Converts every letter in a string to lower case. |
 | [`toUpper`](class/to-upper.md)`(value: String)` | `String` | Converts every letter in a string to upper case. |
-| [`parseInt`](class/parse-int.md)`(value: String)` | `{ out: Int, success: Bool }` | Converts text such as 42 into an Integer and reports whether it worked. |
+| [`parseInt`](class/parse-int.md)`(value: String)` | `{ out: Int, success: Bool }` | Converts text such as 42 into an Int and reports whether it worked. |
 | [`parseFloat`](class/parse-float.md)`(value: String)` | `{ out: Float, success: Bool }` | Converts text such as 3.5 into a Float and reports whether it worked. |
 | [`findSubstring`](class/find-substring.md)`(searchIn: String, substring: String, searchFromEnd?: Bool)` | `Int` | Returns where a piece of text first appears in a string. |
 | [`reverseString`](class/reverse-string.md)`(string: String)` | `String` | Returns a string with its characters in reverse order. |
@@ -898,7 +898,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`delayOneTick`](class/delay-one-tick.md)`()` | `Promise<void>` | Waits until the next frame, then continues. Waits: use `await`. |
 | [`setTimerByEvent`](class/set-timer-by-event.md)`(event: Event, time?: Float, looping?: Bool, initialStartDelay?: Float)` | `TimerHandle` | Runs Event after Time seconds of game time, and again every Time seconds while Looping is on. |
 | [`clearTimerByHandle`](class/clear-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Stops the timer; it will not run its event again. |
-| [`pauseTimerByHandle`](class/pause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Holds the timer where it is until Unpause Timer By Handle. |
+| [`pauseTimerByHandle`](class/pause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Holds the timer where it is until Unpause Timer by Handle. |
 | [`unpauseTimerByHandle`](class/unpause-timer-by-handle.md)`(handle: TimerHandle)` | `void` | Lets a paused timer count on from where it stopped. |
 | [`isTimerActiveByHandle`](class/is-timer-active-by-handle.md)`(handle: TimerHandle)` | `Bool` | True while the timer exists and is not paused. |
 | [`isTimerPausedByHandle`](class/is-timer-paused-by-handle.md)`(handle: TimerHandle)` | `Bool` | True while the timer exists and is paused. |
@@ -1018,8 +1018,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`interpToConstantVector3`](class/interp-to-constant-vector3.md)`(current: Vector3, target: Vector3, deltaTime: Float, interpSpeed?: Float)` | `Vector3` | Moves a vector straight toward a target at a steady speed. |
 | [`getUnitDirection`](class/get-unit-direction.md)`(from: Vector3, to: Vector3)` | `Vector3` | Returns the one-unit direction from one point to another. |
 | [`angleBetweenVector3`](class/angle-between-vector3.md)`(a: Vector3, b: Vector3)` | `Float` | Returns the angle between two vectors in degrees. |
-| [`projectVector3OnToVector3`](class/project-vector3-on-to-vector3.md)`(vector: Vector3, target: Vector3)` | `Vector3` | Returns the part of a vector that points along another. |
-| [`projectVector3OnToPlane`](class/project-vector3-on-to-plane.md)`(vector: Vector3, planeNormal: Vector3)` | `Vector3` | Flattens a vector onto a plane. |
+| [`projectVector3OntoVector3`](class/project-vector3-onto-vector3.md)`(vector: Vector3, target: Vector3)` | `Vector3` | Returns the part of a vector that points along another. |
+| [`projectVector3OntoPlane`](class/project-vector3-onto-plane.md)`(vector: Vector3, planeNormal: Vector3)` | `Vector3` | Flattens a vector onto a plane. |
 | [`mirrorVector3ByNormal`](class/mirror-vector3-by-normal.md)`(vector: Vector3, normal: Vector3)` | `Vector3` | Bounces a vector off a surface. |
 | [`clampVector3Size`](class/clamp-vector3-size.md)`(vector: Vector3, min?: Float, max?: Float)` | `Vector3` | Keeps a vector's length between a minimum and a maximum. |
 | [`nearlyEqualVector3`](class/nearly-equal-vector3.md)`(a: Vector3, b: Vector3, tolerance?: Float)` | `Bool` | Returns true when two vectors are almost the same. |

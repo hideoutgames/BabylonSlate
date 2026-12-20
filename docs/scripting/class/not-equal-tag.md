@@ -17,7 +17,7 @@ Returns true when two Tags are different Tags.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

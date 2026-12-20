@@ -129,7 +129,7 @@ function LayoutControls({ layout, onLayout, changedOnly, onChangedOnly }: { layo
   return (
     <>
       <ToggleGroup variant="outline" size="sm" spacing={0} aria-label="Layout" value={[layout]} onValueChange={(value) => { if (value[0]) onLayout(value[0] as Layout); }}>
-        <ToggleGroupItem value="side-by-side" data-testid="diff-layout-side-by-side">Side By Side</ToggleGroupItem>
+        <ToggleGroupItem value="side-by-side" data-testid="diff-layout-side-by-side">Side by Side</ToggleGroupItem>
         <ToggleGroupItem value="inline" data-testid="diff-layout-inline">Inline</ToggleGroupItem>
       </ToggleGroup>
       <div className="flex items-center gap-1.5">
@@ -216,7 +216,7 @@ export function DiffContents({ api }: { api?: DockviewPanelApi } = {}) {
           {shown.groups ? (
             <PropertyDiffTable groups={shown.groups} layout={layout} changedOnly={changedOnly} baseLabel={baseLabel} compareLabel={compareLabel} />
           ) : (
-            <p className="p-2 text-sm text-muted-foreground" data-testid="diff-no-rows">No Changes To {shown.title}.</p>
+            <p className="p-2 text-sm text-muted-foreground" data-testid="diff-no-rows">No Changes to {shown.title}.</p>
           )}
         </ScrollArea>
       </div>

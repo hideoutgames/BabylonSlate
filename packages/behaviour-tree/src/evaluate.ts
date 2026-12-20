@@ -31,7 +31,7 @@ function isSet(value: unknown): boolean {
 }
 
 /**
- * Value equality for blackboard values: vectors, rotators, Tag Containers and
+ * Value equality for blackboard values: vectors, rotators, TagContainers and
  * arrays compare by their fields, so a key and the authored value are equal
  * whenever their contents match.
  */

@@ -40,7 +40,7 @@ export function mathTypePinType(type: MathType): PinType {
   return PIN_TYPES[type];
 }
 
-/** The formula type a wire of `type` gives an input: Integer widens to Float; other types give none. */
+/** The formula type a wire of `type` gives an input: Int widens to Float; other types give none. */
 export function mathTypeOfPinType(type: { kind: string } | undefined): MathType | undefined {
   if (!type) return undefined;
   if (type.kind === "int") return "float";
@@ -246,7 +246,7 @@ export function editMathExpressionFormula<N extends EditableNode, E extends Edit
 }
 
 /**
- * Inputs whose type follows their wire take the type wired into them (Integer as Float), as a
+ * Inputs whose type follows their wire take the type wired into them (Int as Float), as a
  * numeric operator's operands do: an input with no recorded type takes the wire's, and a recorded
  * one changes only to a type the wire's is not assignable to. An input whose type changes loses its
  * stored default. Inputs with an Inspector type ignore wires. Returns `properties` itself when

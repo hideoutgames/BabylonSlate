@@ -18,7 +18,7 @@ export type AuthoredBodyPose = { scale: { x: number; y: number }; angle: number 
 /**
  * The editor's 2D shadow casters of one actor, from its document, as Play builds them: `shapes`
  * (`SpriteTileColliders.lightOutlines`) are each solid Collider whose Blocks casts (only with `colliders2D`, a 2D
- * physics Scene), its Sprite image's Light Only shapes (and its Physics And Light ones while a non-trigger Sprite
+ * physics Scene), its Sprite image's Light Only shapes (and its Physics and Light ones while a non-trigger Sprite
  * Collision Collider makes them collide) and its Tilemap's Blocks Light layers, in the actor's frame before its world
  * scale, which `Occluder2DGroup` applies with its pose. `bodyShapes` (`PhysicsWorldSync.bodyLightOutlines`, 2D
  * physics only) are a Blocking Volume's box and a Movement capsule, in the body's frame and world size.

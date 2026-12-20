@@ -42,7 +42,7 @@ function memberId(classId: string, kind: "property" | "event" | "function", id: 
 
 /**
  * The members of a generated Class. A property is a variable named by its
- * display name (an Expose On Spawn input when required), an event a Bind-only
+ * display name (an Expose on Spawn input when required), an event a Bind-only
  * dispatcher, a function a member whose graph calls the game library.
  */
 function classMembers(extension: Extension, declared: ExtensionClassContribution): GraphClassMember[] {

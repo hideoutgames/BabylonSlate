@@ -122,7 +122,7 @@ describe("Execute Script coverage of script graph assets", () => {
 
 /**
  * Which nodes Workspace Trust gates is the user's decision: Execute Script with a body, Open URL and
- * every Extension node; Copy To Clipboard and Execute Console Command are not gated.
+ * every Extension node; Copy to Clipboard and Execute Console Command are not gated.
  */
 describe("Trust-gated nodes", () => {
   beforeAll(() => syncExtensionNodes(defaultNodeRegistry(), [{
@@ -145,7 +145,7 @@ describe("Trust-gated nodes", () => {
     ]);
   });
 
-  it("records each gated node a Class compiles, and neither Copy To Clipboard nor Execute Console Command", () => {
+  it("records each gated node a Class compiles, and neither Copy to Clipboard nor Execute Console Command", () => {
     const chain = ["js", "url", "ext", "copy", "console"];
     const graph: SerializedGraph = {
       nodes: [

@@ -10,7 +10,7 @@ Decides whether the transition may leave its source state.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Boolean | True lets the transition leave the source state. |
+| Value | Bool | True lets the transition leave the source state. |
 
 ## Notes
 

@@ -138,7 +138,7 @@ interface LayerRefs {
   uiMaterials: Record<"roundedPanel" | "roundedPanelInstance" | "healthBar" | "cooldown", string>;
   /** A solid colour Material Instance per 2D Button state. */
   buttonStates: Record<OverlayButtonState, string>;
-  /** The post-process grade, which the Texture Icon's Post Processing Panel names, switched off. */
+  /** The post-process grade, which the Texture Icon's Post-Processing Panel names, switched off. */
   postProcessMaterial: string;
   panelTexture: string;
   /** The optional one-shot Audio asset, which the rich text's reveal plays. */
@@ -330,7 +330,7 @@ function hudLayer(refs: LayerRefs): SerializedSceneLayer {
     { id: "ft-ui-folder-containers", name: "Containers", parentFolderId: null },
     { id: "ft-ui-folder-widgets", name: "Widget Row", parentFolderId: null },
     { id: "ft-ui-folder-classes", name: "Class Row", parentFolderId: null },
-    { id: "ft-ui-folder-input", name: "Joystick And Painter", parentFolderId: null },
+    { id: "ft-ui-folder-input", name: "Joystick and Painter", parentFolderId: null },
     { id: "ft-ui-folder-multiply", name: "Multiply", parentFolderId: null },
     { id: "ft-ui-folder-ui-materials", name: "User Interface Materials", parentFolderId: null },
     { id: "ft-ui-folder-button-states", name: "Button States", parentFolderId: null },
@@ -708,7 +708,7 @@ function letterVariableNode(id: string, propertyKey: string, x: number, y: numbe
 
 /**
  * The custom Appear Mode, Letter Effect and Decorator the HUD's rich text uses, and the rich text's own Class, whose
- * Event On Appear Finished sets Revealed once its reveal (Play On Start) ends.
+ * Event On Appear Finished sets Revealed once its reveal (Play on Start) ends.
  */
 async function saveRichTextClasses(ctx: FeatureTestContext, refs: ClassBase): Promise<LayerRefs["richText"]> {
   // Each letter fades in from red: Opacity and the Tint's green and blue follow its Alpha.
@@ -985,7 +985,7 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   add(layerActor(row, "Widget Row", [
     ui(`${row}-box`, "2DHorizontalBoxComponent", { width: 1380, height: 60, gap: 21, paddingLeft: 18, paddingRight: 18 }),
   ], { position: [0, -393], folderId: "ft-ui-folder-widgets" }));
-  // A Post Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
+  // A Post-Processing Panel round the icon, authored switched off like the Scene Layer pass: main is the performance
   // benchmark, and an enabled panel adds a target and a pass every frame. See the Feature Test reference's Known gaps.
   add(layerActor("ft-ui-texture", "Texture Icon", [
     ui("ft-ui-texture-image", "2DTextureComponent", { textureGuid: refs.icons.camera }, at(0, 0, 0, 0.6)),
@@ -1001,7 +1001,7 @@ function addWidgetRow(refs: LayerRefs, addActor: AddActor): void {
   add(layerActor("ft-ui-tint-swatch", "Tint Swatch", [
     ui("ft-ui-tint-swatch-quad", "2DTextureComponent", { tint: [0.3, 0.75, 0.45, 1] }, at(0, 0, 0, 0.48)),
   ], { parentId: row }));
-  // Visibility: the Faded Icon draws but takes no taps (Not Hit-Testable (Self And All Children)); after it a Hidden swatch
+  // Visibility: the Faded Icon draws but takes no taps (Not Hit-Testable (Self and All Children)); after it a Hidden swatch
   // keeps its place in the row as a gap, and a Collapsed one gives its place up.
   add({ ...layerActor("ft-ui-faded-icon", "Faded Icon", [
     ui("ft-ui-faded-icon-image", "2DTextureComponent", { textureGuid: refs.icons.navmesh, tint: [1, 0.7, 0.35, 1], opacity: 0.5 }, at(0, 0, 0, 0.6)),
@@ -1164,8 +1164,8 @@ function addButtonStates(refs: LayerRefs, add: AddActor): void {
 /**
  * Slotted children: a scaled 9-slice panel with Padding places its header Left / Top, a Fill-width caption and a
  * nested badge panel Right / Bottom with slot Padding, whose label is centred in it. None inherits a parent's scale.
- * Below it, a Size To Content panel holds a fixed-width row whose two Fill buttons share what is left 1 : 2, and a
- * third button sized to a Rich Text that types out with Size To Revealed, capped by a Max Width.
+ * Below it, a Size to Content panel holds a fixed-width row whose two Fill buttons share what is left 1 : 2, and a
+ * third button sized to a Rich Text that types out with Size to Revealed, capped by a Max Width.
  */
 function addSlots(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-slots";
@@ -1176,7 +1176,7 @@ function addSlots(refs: LayerRefs, add: AddActor): void {
   add({ ...layerActor("ft-ui-slots", "Slot Panel", [texturePanel("ft-ui-slots-panel", refs.panelTexture)],
     { position: [807, -216], scale: [2.82, 1.62], folderId }), layoutContainer: padding4(12) });
   const flex = "ft-ui-flex";
-  add({ ...layerActor(flex, "Size To Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture)], { position: [807, -339], folderId }),
+  add({ ...layerActor(flex, "Size to Content Panel", [texturePanel(`${flex}-panel`, refs.panelTexture)], { position: [807, -339], folderId }),
     layoutContainer: { ...padding4(6), sizeToContent: true } });
   // The row box's own Render Transform tilts the buttons it places about the box's centre; their slots stay put.
   add(layerActor(`${flex}-row`, "Flex Row", [
@@ -1336,7 +1336,7 @@ function addInheritedOpacity(refs: LayerRefs, add: AddActor): void {
 }
 
 /**
- * `FT_UISlotCard`: a Size To Content 9-slice panel holding a Vertical Box with a header and a 2D Named Slot "Content".
+ * `FT_UISlotCard`: a Size to Content 9-slice panel holding a Vertical Box with a header and a 2D Named Slot "Content".
  * Each instance's child actor asks for that slot (`layoutSlot.slotName`), so one card frames a label and the other a
  * swatch row, laid out in the slot below the header.
  */
@@ -1702,7 +1702,7 @@ async function saveCameraRig(ctx: FeatureTestContext): Promise<PlacedClass> {
         runtime: offset.runtime,
         "default:delta": { x: 0, y: 30 },
       }),
-      // The rig's own layer shakes once its camera has moved: Play Camera Shake On Scene Layer.
+      // The rig's own layer shakes once its camera has moved: Play Camera Shake on Scene Layer.
       gNode("own-layer", "scene-layer.getOwningSceneLayer", 1920, 200),
       gNode("layer-shake", "camera.playShakeOnSceneLayer", 1920, 0, { "default:shake": shakes.hit, "default:scale": 0.3 }),
       // Set Scene Layer Z-Order re-sorts the layers (draw, pointer and focus order); the pit keeps the order it was
@@ -1829,7 +1829,7 @@ async function saveGridItem(ctx: FeatureTestContext, refs: ClassBase): Promise<P
   return saveOverlayClass(ctx, NAMES.gridItem, "SceneLayerActor", components, itemLabelGraph("#{index}"));
 }
 
-/** Switcher card: On Scene Layer Actor Switched To writes its slot index into the label. */
+/** Switcher card: On Scene Layer Actor Switched to writes its slot index into the label. */
 /** A card Class's Emphasis variable's member id (member ids are unique across the project). */
 function cardEmphasisId(name: string): string {
   return `ft-ui-var-${name.toLowerCase()}-emphasis`;

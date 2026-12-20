@@ -2,7 +2,7 @@
 node: camera.deprojectScreenToWorld
 ---
 
-# Deproject Screen To World
+# Deproject Screen to World
 
 Returns the ray from the camera through a point on the game view.
 
@@ -23,5 +23,5 @@ Returns the ray from the camera through a point on the game view.
 ## Notes
 
 - Uses the view the Scene is drawn through: the possessed camera's, otherwise the Scene's 2D camera. Called from a Scene Layer, it still uses the Scene's view.
-- It is the ray [Project Cursor To Scene](project-cursor-to-scene.md) casts, without the trace. To find what is under the point, pass **World Origin** and a point along **World Direction** to [Line Trace](line-trace.md).
-- [Project World To Screen](project-world-to-screen.md) goes the other way: a point along the ray projects back to **Screen Position**.
+- It is the ray [Project Cursor to Scene](project-cursor-to-scene.md) casts, without the trace. To find what is under the point, pass **World Origin** and a point along **World Direction** to [Line Trace](line-trace.md).
+- [Project World to Screen](project-world-to-screen.md) goes the other way: a point along the ray projects back to **Screen Position**.

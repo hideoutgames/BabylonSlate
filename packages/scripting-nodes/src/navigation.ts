@@ -33,7 +33,7 @@ function emitNavPoint(
 export const navigationNodes: NodeDefinition[] = [
   {
     id: "navigation.findPathTo",
-    title: "Find Path To",
+    title: "Find Path to",
     searchAliases: ["pathfind"],
     category: "navigation",
     pins: () => [
@@ -51,7 +51,7 @@ export const navigationNodes: NodeDefinition[] = [
   },
   {
     id: "navigation.moveTo",
-    title: "Move To",
+    title: "Move to",
     category: "navigation",
     // Latent only while On Finished is wired: unwired, it compiles to the plain call and never waits.
     latent: true,
@@ -133,7 +133,7 @@ export const navigationNodes: NodeDefinition[] = [
   },
   {
     id: "navigation.getRandomPointInRadius",
-    title: "Get Random Point In Radius",
+    title: "Get Random Point in Radius",
     category: "navigation",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

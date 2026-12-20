@@ -41,7 +41,7 @@ describe("selectedPlaceContainer", () => {
     ["an image button: a 2D Material with a 2D Button", "material-button"],
     ["a 2D Background Blur", "blur"],
     ["a 2D Background Blur with a 2D Button", "blur-button"],
-    ["a Post Processing Panel", "post-processing"],
+    ["a Post-Processing Panel", "post-processing"],
   ])("is the one selected actor when it is %s", (_label, id) => {
     expect(selectedPlaceContainer(actors, [id])?.id).toBe(id);
   });
@@ -82,7 +82,7 @@ describe("placeIntoContainer", () => {
   it.each([
     ["an image button centres", [component("t", "2DTextureComponent"), component("b", "2DButtonComponent")], "center"],
     ["a 2D Background Blur fills", [component("blur", "2DBackgroundBlurComponent")], "fill"],
-    ["a Post Processing Panel fills", [component("pp", "2DPostProcessingPanelComponent")], "fill"],
+    ["a Post-Processing Panel fills", [component("pp", "2DPostProcessingPanelComponent")], "fill"],
   ] as const)("stores no slot for a child that %s", (_label, components, alignment) => {
     const parent = layerActor("parent", [...components]);
     const [child] = placeIntoContainer([parent], [spawn("2d-text", "actor-2")], parent);
@@ -198,7 +198,7 @@ describe("addedComponentPlacement", () => {
   it.each([
     ["an image button", [component("t", "2DTextureComponent"), component("b", "2DButtonComponent")]],
     ["a 2D Background Blur", [component("blur", "2DBackgroundBlurComponent")]],
-    ["a Post Processing Panel", [component("pp", "2DPostProcessingPanelComponent")]],
+    ["a Post-Processing Panel", [component("pp", "2DPostProcessingPanelComponent")]],
   ])("keeps a new 2D Text a root component on %s, which only Place Actors places into", (_label, components) => {
     expect(addedComponentPlacement(components, "2DTextComponent")).toBeNull();
   });

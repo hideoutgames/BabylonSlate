@@ -19,7 +19,7 @@ Finds the point on the navigation mesh nearest to a position.
 | --- | --- |
 | Out | Exec |
 | Closest | Vector3 |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

@@ -11,15 +11,15 @@ Removes a key and its value from the map variable connected to **Target Map**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Map | Map of Wildcard to Wildcard | The map variable to change. |
-| Key | Wildcard |  |
+| Target Map | Map of Any to Any | The map variable to change. |
+| Key | Any |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| Removed | Boolean | True when the map held **Key** and it was removed. |
+| Removed | Bool | True when the map held **Key** and it was removed. |
 
 ## Notes
 

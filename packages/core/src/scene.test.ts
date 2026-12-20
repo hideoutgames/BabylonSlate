@@ -464,7 +464,7 @@ describe("scene schema", () => {
       settings: { ...createDefaultSceneSettings(), cameraLocation2D: [1, 0] as [number, number], layerCanvas: normalizeSceneLayerCanvasDesign(layerCanvas) },
     });
     expect(sceneLayerCameraFrame(layer({}), { context })).toEqual({ width: 640, height: 360, center: [1, 0] });
-    // The project's Pixels Per Unit converts world units only: a layer's canvas stays its pixels.
+    // The project's Pixels per Unit converts world units only: a layer's canvas stays its pixels.
     expect(sceneLayerCameraFrame(layer({}), { context, pixelsPerUnit: 16, pixelMatched: true })).toEqual({ width: 640, height: 360, center: [1, 0] });
     expect(sceneLayerCameraFrame(layer({ sizeMode: "custom", customSizePx: { width: 200, height: 100 }, rootAnchor: "topLeft" }), { context }))
       .toEqual({ width: 200, height: 100, center: [101, -50] });

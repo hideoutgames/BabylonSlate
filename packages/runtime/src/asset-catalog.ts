@@ -64,7 +64,7 @@ export interface RuntimeAssetCatalogOptions {
   unpackaged?: readonly RuntimeAssetCatalogEntry[];
   /**
    * Editor Play only. Called with the folder a query asked for (the asset's folder for Get
-   * Asset By Path) when it would have matched an `unpackaged` asset (`"unpackaged"`), or
+   * Asset by Path) when it would have matched an `unpackaged` asset (`"unpackaged"`), or
    * when no packaged or unpackaged asset, nor a known folder, lies in it (`"missing"`).
    */
   onQueryMiss?: (folder: string, reason: AssetQueryMiss) => void;

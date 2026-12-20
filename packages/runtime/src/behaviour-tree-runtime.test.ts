@@ -217,7 +217,7 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
     } finally { runtime.stop(); }
   });
 
-  it("Rotate To Face turns a dynamic physics body so the next step keeps the new heading", async () => {
+  it("Rotate to Face turns a dynamic physics body so the next step keeps the new heading", async () => {
     const scene = guardScene();
     scene.actors[0]!.components.push(
       { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 0 } },

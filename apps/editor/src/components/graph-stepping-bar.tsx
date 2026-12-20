@@ -28,7 +28,7 @@ export function GraphSteppingBar({ stepping, controls }: {
       {position && !position.newest ? <Badge variant="secondary" data-testid="graph-step-past">Past</Badge> : null}
       {cutShort ? <span className="px-1 text-xs whitespace-nowrap text-muted-foreground">Later Steps Not Recorded</span> : null}
       <IconActionButton
-        label={forwardInRecord ? "Step Forward" : "Step Forward Into The Next Tick"}
+        label={forwardInRecord ? "Step Forward" : "Step Forward Into the Next Tick"}
         variant="ghost"
         className="chrome-icon-button"
         disabled={controls.stepPending}

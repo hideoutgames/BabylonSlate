@@ -11,7 +11,7 @@ Stops every playing camera shake.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Immediately | Boolean | Stops them at once instead of blending them out. Off by default. |
+| Immediately | Bool | Stops them at once instead of blending them out. Off by default. |
 
 ## Outputs
 

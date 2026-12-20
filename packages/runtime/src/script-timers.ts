@@ -21,7 +21,7 @@ type Timer = {
 export const TIMER_MAX_FIRES_PER_STEP = 64;
 
 /**
- * Set Timer By Event timers, counted in simulation time (so they follow time dilation) while their
+ * Set Timer by Event timers, counted in simulation time (so they follow time dilation) while their
  * owner may run; during a game pause only owners that tick on pause count. A timer fires its event
  * when its interval ends; a looping one then starts the next. An event has one timer: setting it again
  * restarts it (a Code function is one event: the same function again restarts its timer). Timers end with their owner or

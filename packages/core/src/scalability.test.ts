@@ -149,7 +149,7 @@ describe("runtime scalability session", () => {
     expect(settings.requested.render.cel?.shadowBands).toBe(7);
     expect(settings.requested.render.environmentLighting?.enabled).toBe(false);
   });
-  it("reports a Scene's Post Processing overrides, with session patches above them", () => {
+  it("reports a Scene's Post-Processing overrides, with session patches above them", () => {
     const { settings } = session();
     settings.setScene({ effectsOverrides: { bloom: { enabled: true, weight: 0.5 }, exposure: 2 } });
     expect(settings.requested.render.effects?.bloom).toMatchObject({ enabled: true, weight: 0.5, threshold: 0.9 });

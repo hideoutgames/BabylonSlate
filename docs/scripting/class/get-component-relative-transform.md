@@ -10,7 +10,7 @@ Returns the component's transform relative to the component it is attached to, o
 
 | Pin | Type |
 | --- | --- |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 
 ## Outputs
 

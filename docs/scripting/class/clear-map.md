@@ -11,7 +11,7 @@ Removes every key and value from the map variable connected to **Target Map**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Map | Map of Wildcard to Wildcard | The map variable to change. |
+| Target Map | Map of Any to Any | The map variable to change. |
 
 ## Outputs
 

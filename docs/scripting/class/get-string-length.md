@@ -16,7 +16,7 @@ Returns the number of characters in a string.
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

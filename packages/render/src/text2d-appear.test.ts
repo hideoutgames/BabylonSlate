@@ -172,7 +172,7 @@ it("holds the reveal through a pause: the letters after it stay hidden until it 
   expect(at(0.5)).toEqual([1, 0]);
 });
 
-it("lays out the letters that have started as if typed with Size To Revealed, and the whole text at full reveal", () => {
+it("lays out the letters that have started as if typed with Size to Revealed, and the whole text at full reveal", () => {
   const { scene } = host();
   const properties = {
     // A and B at 0 and 0.1 s, then a 1 s pause, C and D at 1.2 and 1.3 s, 0.1 s each: a 1.4 s timeline.
@@ -195,7 +195,7 @@ it("lays out the letters that have started as if typed with Size To Revealed, an
   expect(xs(plain, 0.15)).toEqual([-0.24, -0.08, 0.08, 0.24]);
 });
 
-it("keeps Size To Revealed letters inside the box layout sizes from them, for every alignment of an unwrapped text", () => {
+it("keeps Size to Revealed letters inside the box layout sizes from them, for every alignment of an unwrapped text", () => {
   const { scene } = host();
   // "AB\nCDE": A to E at 0, 0.1, … 0.4 s for 0.1 s each (a 0.5 s timeline); every letter 0.16 by 0.32. With A and B started the
   // revealed box is 0.32 × 0.32 centred on the text, so A and B fill it whatever the alignment.
@@ -218,7 +218,7 @@ it("keeps Size To Revealed letters inside the box layout sizes from them, for ev
   }
 });
 
-it("centres a Size To Revealed line on its visible letters, not on a revealed space after them", () => {
+it("centres a Size to Revealed line on its visible letters, not on a revealed space after them", () => {
   const { scene } = host();
   // Letters 0.1 s apart, each for 0.1 s: "Hello there" lasts 1.1 s, and the space (index 5) starts at 0.5 s.
   const root = createText2DMesh(scene, "spaced", {
@@ -237,7 +237,7 @@ it("centres a Size To Revealed line on its visible letters, not on a revealed sp
   expect(xs(1.05)).toEqual(xs(1.1));
 });
 
-it("grows a Size To Revealed block line by line and moves underlines with their line", () => {
+it("grows a Size to Revealed block line by line and moves underlines with their line", () => {
   const { scene } = host();
   const root = createText2DMesh(scene, "lines", {
     text: "[u]A[/u]\nBC", size: 32, alignment: "center", verticalAlignment: "center", appearModes: ["fade"],

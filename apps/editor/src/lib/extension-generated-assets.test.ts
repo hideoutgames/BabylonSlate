@@ -85,7 +85,7 @@ describe("Generated extension assets", () => {
     expect([classHeader.type, classHeader.name, classHeader.guid, classHeader.version, classHeader.parentClass]).toEqual(["Class", "Talker", TALKER, 7, "Object"]);
   });
 
-  it("declare the members closed Classes read from the header: a required Expose On Spawn variable, Bind-only dispatchers and waiting functions", async () => {
+  it("declare the members closed Classes read from the header: a required Expose on Spawn variable, Bind-only dispatchers and waiting functions", async () => {
     const { classHeader } = await generated();
     const meta = classHeader.payload as Record<string, unknown>;
     expect(meta.variables).toEqual([
@@ -162,7 +162,7 @@ describe("Generated extension assets", () => {
       ],
       events: [{ id: "onSaid", dispatcher: "On_Said", pins: ["text", "moods"] }],
     }]);
-    // A project Class extending Talker: Get Current Mood and Bind Event To On Said compile to the same keys.
+    // A project Class extending Talker: Get Current Mood and Bind Event to On Said compile to the same keys.
     const { graph } = await generated();
     const onSaid = graph.members!.find((member) => member.kind === "dispatcher")!;
     const child: SerializedGraph = {

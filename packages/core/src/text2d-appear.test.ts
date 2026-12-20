@@ -55,7 +55,7 @@ describe("rich text appear properties", () => {
       .toMatchObject({ appearInterval: 0, appearDuration: 0 });
     expect(parseText2DAppearProperties({ appearProgress: Infinity })).not.toHaveProperty("appearProgress");
     expect(parseText2DAppearProperties({ appearProgress: -0.5 }).appearProgress).toBe(0);
-    // Size To Revealed is on only when set to true.
+    // Size to Revealed is on only when set to true.
     expect(parseText2DAppearProperties({ appearSizeToRevealed: true }).appearSizeToRevealed).toBe(true);
     expect(parseText2DAppearProperties({ appearSizeToRevealed: "true" }).appearSizeToRevealed).toBe(false);
   });

@@ -102,7 +102,7 @@ During Play, a Particle component's **Set Float Parameter**, **Set Vector2 Param
 
 ## Play particles from scripts
 
-The Particle component's **Play On Start** (on by default) starts the effect when the actor spawns. Otherwise use:
+The Particle component's **Play on Start** (on by default) starts the effect when the actor spawns. Otherwise use:
 
 - The Particle component's **Play**, **Restart** and **Stop** functions to start, replay and stop it. Live particles finish their lifetime.
 - Its **Set Float Parameter** and other parameter functions to change the effect while it plays.

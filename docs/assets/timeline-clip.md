@@ -29,7 +29,7 @@ The **Viewport** window previews the clip: each proxy is drawn the way its **Edi
 - Drag the gizmo to move, turn or scale the selected proxies together, as in a Scene's Timeline mode:
   - A channel whose track has keys (**Location**, **Rotation** or **Scale**) takes a key at the playhead with **Auto Key** on. With it off, the change waits as an unkeyed value, shown amber on the track, until you key it.
   - **Location**, **Rotation** or **Scale** without a track, or whose track has no keys yet, overwrites the proxy's preview placement, with **Auto Key** on or off, the same as editing them in the **Inspector**. The placement stays when you change the **Representation**.
-- The camera, shading, grid and gizmo controls work as in a Scene. Turn on **Joystick** in the viewport's settings menu (the same setting as in every viewport and **Engine Settings > Viewport**) for an on-screen stick that moves the camera; a 2D Timeline Clip shows it only when **Disable Joystick In 2D Views** is off in **Engine Settings > Viewport**.
+- The camera, shading, grid and gizmo controls work as in a Scene. Turn on **Joystick** in the viewport's settings menu (the same setting as in every viewport and **Engine Settings > Viewport**) for an on-screen stick that moves the camera; a 2D Timeline Clip shows it only when **Disable Joystick in 2D Views** is off in **Engine Settings > Viewport**.
 
 ## Timeline
 
@@ -42,7 +42,7 @@ The **Timeline** window below the Viewport is the [Timeline](../scenes/timeline.
 ## Inspector
 
 - **Proxy**: the selected proxy's **Name**, what it represents and its Class.
-- **Editor Preview**: how the editor draws the proxy. **Color**; **Representation**: a **Shape**, a **Model** (3D), a **Material** or **Texture** (2D), or its **Class**'s own look, and the asset each of Model, Material and Texture draws (each keeps its own pick while another representation shows); the preview **Location**, **Rotation** and **Scale**; and **Preview As**, which records and shows transform keys as offsets from the preview placement (**Relative**) or as exact values (**Absolute**). In Play, each binding chooses ([Play a clip asset](#play-a-clip-asset)). The Editor Preview never leaves the editor: Play and exports leave it out, and the Models, Materials and Textures picked here never ship with the game.
+- **Editor Preview**: how the editor draws the proxy. **Color**; **Representation**: a **Shape**, a **Model** (3D), a **Material** or **Texture** (2D), or its **Class**'s own look, and the asset each of Model, Material and Texture draws (each keeps its own pick while another representation shows); the preview **Location**, **Rotation** and **Scale**; and **Preview as**, which records and shows transform keys as offsets from the preview placement (**Relative**) or as exact values (**Absolute**). In Play, each binding chooses ([Play a clip asset](#play-a-clip-asset)). The Editor Preview never leaves the editor: Play and exports leave it out, and the Models, Materials and Textures picked here never ship with the game.
 - **2D Timeline Clip** or **3D Timeline Clip**: the **Timeline Asset** (required: you can change it, not clear it), **Length**, **Frame Rate**, **Play Rate**, **Loop Mode** and **When Finished**.
 
 The Timeline asset lists the clip with its scene clips; **Open** there opens the clip asset.
@@ -67,8 +67,8 @@ Drag from an instance's **Timeline Clip** pin for each proxy's nodes, titled wit
 
 | Node | Does |
 | --- | --- |
-| [Bind Actor To Timeline Proxy](../scripting/class/bind-actor-to-timeline-proxy.md), such as **Bind Door Proxy** | Adds an actor to an Actor proxy. |
-| [Bind Component To Timeline Proxy](../scripting/class/bind-component-to-timeline-proxy.md), such as **Bind Handle Glow Proxy** | Adds a component to a Component proxy. |
+| [Bind Actor to Timeline Proxy](../scripting/class/bind-actor-to-timeline-proxy.md), such as **Bind Door Proxy** | Adds an actor to an Actor proxy. |
+| [Bind Component to Timeline Proxy](../scripting/class/bind-component-to-timeline-proxy.md), such as **Bind Handle Glow Proxy** | Adds a component to a Component proxy. |
 | [Unbind Timeline Proxy](../scripting/class/unbind-timeline-proxy.md) | Clears every object bound to the proxy: its tracks stop applying. |
 | [Get Timeline Proxy](../scripting/class/get-timeline-proxy.md) | Returns the objects bound to the proxy, as an array. |
 | [Unbind All Timeline Proxies](../scripting/class/unbind-all-timeline-proxies.md) | Clears every proxy of the instance. |

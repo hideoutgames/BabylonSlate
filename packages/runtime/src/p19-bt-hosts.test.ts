@@ -58,7 +58,7 @@ function hostScene(): SerializedScene {
 }
 
 describe("P19 behaviour tree task hosts", () => {
-  it("Rotate To Face yaws the actor toward the target", () => {
+  it("Rotate to Face yaws the actor toward the target", () => {
     const runtime = createInProcessRuntime({
       seed: 1,
       maxActors: 4,
@@ -87,7 +87,7 @@ describe("P19 behaviour tree task hosts", () => {
     runtime.stop();
   });
 
-  it("Rotate To Face aims a parented actor from its world position", () => {
+  it("Rotate to Face aims a parented actor from its world position", () => {
     const scene = hostScene();
     // The mount stands at x = 10 turned 90 degrees, so the guard's world heading differs from its local one.
     scene.actors = [
@@ -118,7 +118,7 @@ describe("P19 behaviour tree task hosts", () => {
     runtime.stop();
   });
 
-  it("Rotate To Face fails without a finite target", () => {
+  it("Rotate to Face fails without a finite target", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -565,7 +565,7 @@ describe("P19 behaviour tree task hosts", () => {
     runtime.stop();
   });
 
-  it("Rotate To Face yaws around Z in a 2D scene", () => {
+  it("Rotate to Face yaws around Z in a 2D scene", () => {
     const scene = hostScene();
     scene.viewportMode = "2d";
     scene.settings = createDefaultSceneSettings("2d");
@@ -784,7 +784,7 @@ describe("Play Sound voices", () => {
   });
 });
 
-describe("P19 Rotate To Face crowd yaw", () => {
+describe("P19 Rotate to Face crowd yaw", () => {
   beforeAll(async () => {
     await initNavigation();
   });

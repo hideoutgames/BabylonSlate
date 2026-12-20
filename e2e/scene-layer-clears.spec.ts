@@ -62,7 +62,7 @@ const layerWork = (page: Page) => page.evaluate(() => (globalThis as unknown as 
  * first layer's): `layerdebug skipclears on` and `off` must draw the same bytes. Three plain layers of 2D quads, two
  * layers of turned 3D boxes overlapping each other on screen (the back layer's boxes behind the front layer's in depth),
  * a layer of opaque boxes that overlap in pairs, the nearer one listed first in one pair and second in the other, a layer
- * with a Post Processing Panel, then the shared Scene Layer stack with a pass. The boxes' Opaque Materials draw with
+ * with a Post-Processing Panel, then the shared Scene Layer stack with a pass. The boxes' Opaque Materials draw with
  * depth writes, so the nearer box wins whatever the order, and the back layer's clear must run: its boxes, behind the
  * front layer's in depth, still draw over them. The 2D quads blend and write no depth.
  */
@@ -267,9 +267,9 @@ test("leaving out the Scene Layers' already-cleared depth-stencil clears changes
     await expect(page.getByTestId("print-overlay")).toContainText(text, { timeout: 30_000 });
     await page.getByTestId("play-console-open").click();
   };
-  // A Post Processing Panel with the Gain pass: its content draws into its own target, its result into the layer.
+  // A Post-Processing Panel with the Gain pass: its content draws into its own target, its result into the layer.
   await step("Material set");
-  const panelStage = await compare("Post Processing Panel");
+  const panelStage = await compare("Post-Processing Panel");
   expect(panelStage.skipped).not.toBe(plain.skipped);
   await step("Gain written");
   // The shared Scene Layer stack with the pass: every layer draws into its target, so nothing is left out.

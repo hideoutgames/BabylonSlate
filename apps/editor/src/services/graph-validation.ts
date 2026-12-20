@@ -236,7 +236,7 @@ const ASSET_REGISTRY_FOLDER_NODES: ReadonlySet<string> = new Set([
 
 /**
  * Literal folders and paths on Asset Registry nodes that name nothing in any mounted root: the query would find
- * nothing, silently. Get Asset By Path's Path, a folder pin, and Find Assets' Folders (its own literal, or a Make
+ * nothing, silently. Get Asset by Path's Path, a folder pin, and Find Assets' Folders (its own literal, or a Make
  * Structure's Folders typed there or on a wired Make Array's items). Wired values are built at runtime and Play
  * reports those. Warnings: the graph still runs.
  */
@@ -799,7 +799,7 @@ export function validateSerializedGraph(
     classId: options.classId,
     otherClassGraphs: options.otherClassGraphs,
     scriptInterfaces: options.scriptInterfaces,
-    // Spawn nodes check the inputs of the picked Class's Expose On Spawn variables, function graphs included.
+    // Spawn nodes check the inputs of the picked Class's Expose on Spawn variables, function graphs included.
     spawnVariables: spawnVariableLookup({
       classId: options.classId,
       members: content.members,

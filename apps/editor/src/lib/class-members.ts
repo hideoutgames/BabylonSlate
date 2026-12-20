@@ -416,10 +416,10 @@ export function customEventRenameError(
   name: string,
 ): string | null {
   if (!canRenameCustomEvent(graph, nodeId)) {
-    return "This Event Name Is Defined By Its Parent Or Component.";
+    return "This Event Name Is Defined by Its Parent or Component.";
   }
   const formatted = formatEventMemberName(name);
-  if (!formatted) return "Enter An Event Name.";
+  if (!formatted) return "Enter an Event Name.";
   if (graph.nodes.some((node) =>
     node.id !== nodeId &&
     node.type === "flow.event.custom" &&
@@ -599,7 +599,7 @@ export function patchClassMember(
     if ("pure" in patch && patch.pure !== true) delete next.pure;
     if ("defaultValue" in patch && patch.defaultValue === undefined) delete next.defaultValue;
     // Off is the absence of the property.
-    // Required belongs to Expose On Spawn, so it goes with it.
+    // Required belongs to Expose on Spawn, so it goes with it.
     if ("exposeOnSpawn" in patch && patch.exposeOnSpawn !== true) {
       delete next.exposeOnSpawn;
       delete next.required;
@@ -739,7 +739,7 @@ function delegateInputRows(
 /**
  * Give each custom event that takes nothing the signature of the delegate
  * input its Output Delegate was just wired to, as Unreal does: wiring an empty
- * event to Bind Event To On Damaged gives it On Damaged's inputs, names
+ * event to Bind Event to On Damaged gives it On Damaged's inputs, names
  * included, in the same change.
  */
 export function adoptBoundEventSignatures(

@@ -10,7 +10,7 @@ Returns the component's transform in the world.
 
 | Pin | Type |
 | --- | --- |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 
 ## Outputs
 

@@ -10,7 +10,7 @@ Returns the component's rotation in the world.
 
 | Pin | Type |
 | --- | --- |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 
 ## Outputs
 

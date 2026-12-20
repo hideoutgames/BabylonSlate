@@ -73,7 +73,7 @@ describe("Scene Layer Visibility in Play", () => {
     } finally { self.runtime.stop(); }
   });
 
-  it("keeps focus navigation off Not Hit-Testable buttons and what a Self And All Children one holds", () => {
+  it("keeps focus navigation off Not Hit-Testable buttons and what a Self and All Children one holds", () => {
     const focusable = (parent?: string) => {
       const { runtime } = layer({ parent });
       try {
@@ -89,7 +89,7 @@ describe("Scene Layer Visibility in Play", () => {
     expect(focusable("hitTestInvisible")).toEqual([]);
   });
 
-  it("reads and writes Visibility through the script nodes, the Boolean ones as Visible and Collapsed", () => {
+  it("reads and writes Visibility through the script nodes, the Bool ones as Visible and Collapsed", () => {
     const { runtime, actor } = layer({ middle: "hidden" });
     try {
       const warnings: string[] = [];

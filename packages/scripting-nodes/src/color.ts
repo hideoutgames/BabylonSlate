@@ -49,7 +49,7 @@ function colorMultiplyUnboxed(ctx: Ctx): UnboxedVector | undefined {
   return bindUnboxedComponents(ctx, "color", exprs, joinSetups([a.setup, b.setup]));
 }
 
-/** Color To HSV's helper: Hue in degrees 0 to 360 (0 for a grey), Saturation and Value as the channels give them. */
+/** Color to HSV's helper: Hue in degrees 0 to 360 (0 for a grey), Saturation and Value as the channels give them. */
 const RGB_TO_HSV_BODY =
   "{ const r = Number(c?.x) || 0, g = Number(c?.y) || 0, b = Number(c?.z) || 0; " +
   "const max = Math.max(r, g, b), d = max - Math.min(r, g, b); " +
@@ -57,7 +57,7 @@ const RGB_TO_HSV_BODY =
   "h *= 60; if (h < 0) h += 360; " +
   "return { h, s: max > 0 ? d / max : 0, v: max, a: c?.w ?? 1 }; }";
 
-/** HSV To Color's helper: Hue wraps to one turn, Saturation and Value are held to 0..1. */
+/** HSV to Color's helper: Hue wraps to one turn, Saturation and Value are held to 0..1. */
 const HSV_TO_RGB_BODY =
   "{ const hh = ((((Number(h) || 0) % 360) + 360) % 360) / 60; " +
   "const ss = Math.min(1, Math.max(0, Number(s) || 0)), vv = Math.min(1, Math.max(0, Number(v) || 0)); " +
@@ -68,7 +68,7 @@ const HSV_TO_RGB_BODY =
 export const colorNodes: NodeDefinition[] = [
   {
     id: "color.toHsv",
-    title: "Color To HSV",
+    title: "Color to HSV",
     category: "color",
     searchAliases: ["rgb to hsv", "hue", "saturation"],
     pure: true,
@@ -88,7 +88,7 @@ export const colorNodes: NodeDefinition[] = [
   },
   {
     id: "color.fromHsv",
-    title: "HSV To Color",
+    title: "HSV to Color",
     category: "color",
     searchAliases: ["hsv to rgb", "hue", "make color from hue"],
     pure: true,

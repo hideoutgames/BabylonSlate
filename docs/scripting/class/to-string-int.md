@@ -4,13 +4,13 @@ node: literal.toStringInt
 
 # To String (Int)
 
-Converts an Integer to its text form, such as 42.
+Converts an Int to its text form, such as 42.
 
 ## Inputs
 
 | Pin | Type |
 | --- | --- |
-| In | Integer |
+| In | Int |
 
 ## Outputs
 

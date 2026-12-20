@@ -739,7 +739,7 @@ const STRUCTURAL_INPUTS: Readonly<Record<string, readonly string[]>> = { "logic.
  * - it decides structure (`STRUCTURAL_INPUTS`: a Select's condition picks one conditional or one per component);
  * - a Material Output literal that a true `MaterialOutputFlags` flag leaves out of the code (an emissive of zeros, an
  *   Environment Influence of 1, the default Specular, a World Position Offset of zeros): nothing reads it;
- * - the plan is not a Material-mode program's (Particle, Post Process) or holds Custom GLSL, which never shares.
+ * - the plan is not a Material-mode program's (Particle, Post-Process) or holds Custom GLSL, which never shares.
  */
 function hoistMaterialLiterals(
   domain: MaterialDomain,

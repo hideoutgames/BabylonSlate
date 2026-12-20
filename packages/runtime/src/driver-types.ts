@@ -102,7 +102,7 @@ export interface RuntimeDriverOptions {
   seed: number;
   /** The fixed physics step in seconds, 1 / Physics Rate (Project Settings › Physics); default 1/60. */
   dt?: number;
-  /** Max Physics Steps Per Frame (Project Settings › Physics), 1..8; default 4. With `dt` it sets the frame clamp. */
+  /** Max Physics Steps per Frame (Project Settings › Physics), 1..8; default 4. With `dt` it sets the frame clamp. */
   maxPhysicsStepsPerFrame?: number;
   maxActors?: number;
   onCommand?: (command: CommandMessage) => void;
@@ -152,7 +152,7 @@ export interface RuntimeDriverOptions {
    */
   verifySnapshotPublishes?: boolean;
   /**
-   * False strips the debug lines of Line Trace and Project Cursor To Scene,
+   * False strips the debug lines of Line Trace and Project Cursor to Scene,
    * even for an explicit `drawDebug: true`; the release player sets it. True
    * or omitted (Play, Preview Build) keeps their Draw Debug rules.
    * `ctx.drawDebug` is unaffected.

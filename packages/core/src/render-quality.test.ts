@@ -188,7 +188,7 @@ describe("rendering quality sessions", () => {
     const low = normalizeRenderingQuality({ water: { profile: "low", meshDensity: 9, fftSize: 100, reflectionSteps: 3.6, contactResolution: 300.4 } });
     expect(low.water).toMatchObject({ meshDensity: 1.5, fftSize: 128, reflectionSteps: 4, contactResolution: 300, refractionScale: 0.5, preset: "custom" });
   });
-  it("allows screen-space effects by the saved Post Processing tier and keeps explicit allowances", () => {
+  it("allows screen-space effects by the saved Post-Processing tier and keeps explicit allowances", () => {
     // Saved before allowances existed: the saved tier fills them, Medium without one.
     const savedHigh = normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high", resolutionScale: 1 } });
     expect(savedHigh.postprocessing).toMatchObject({ ambientOcclusion: true, reflections: true, volumetricLighting: true, preset: "high" });

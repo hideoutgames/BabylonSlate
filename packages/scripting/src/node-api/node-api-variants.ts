@@ -2,8 +2,8 @@
  * Nodes whose operand types are node properties (Add, Subtract, Multiply, Divide, Modulo, Negate:
  * `aType`, `bType`, `inType`). A call cannot set a property, so each such node becomes one function
  * compiled once per operand-type combination, which picks the compiled form by its arguments: a
- * number is a Float, an object with `w` a Vector4, with `z` a Vector3, else a Vector2. Integers are
- * numbers in code, so two Integers take the Float form.
+ * number is a Float, an object with `w` a Vector4, with `z` a Vector3, else a Vector2. Ints are
+ * numbers in code, so two Ints take the Float form.
  */
 export interface NodeApiVariant {
   /** Node properties of each form, most common first. */

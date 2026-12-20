@@ -187,7 +187,7 @@ describe("Revert Asset that could not be reloaded", () => {
 });
 
 describe("Revert Project Settings", () => {
-  /** HEAD's Project Settings compile on save; the working copy's turned Compile On Save off. */
+  /** HEAD's Project Settings compile on save; the working copy's turned Compile on Save off. */
   async function editedSettings() {
     const committed = integratedProjectJson({ compileOnSave: true });
     const sync = await integratedSync({ files: { [PROJECT_FILE]: committed } });

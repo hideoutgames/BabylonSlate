@@ -58,7 +58,7 @@ export const cameraShakeNodes: NodeDefinition[] = [
   playNode("camera.playShake", "Play Camera Shake",
     () => [shakePin(), scalePin()],
     (ctx) => `ctx.playCameraShake(${ctx.input("shake")}, ${ctx.input("scale")})`),
-  playNode("camera.playShakeOnSceneLayer", "Play Camera Shake On Scene Layer",
+  playNode("camera.playShakeOnSceneLayer", "Play Camera Shake on Scene Layer",
     () => [pin("sceneLayer", "Scene Layer", "in", objectRef("SceneLayer")), shakePin(), scalePin()],
     (ctx) => `ctx.playCameraShakeOnSceneLayer(${ctx.input("sceneLayer")}, ${ctx.input("shake")}, ${ctx.input("scale")})`),
   playNode("camera.playWorldShake", "Play World Camera Shake",

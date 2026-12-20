@@ -11,7 +11,7 @@ Overrides the project's **Occlusion Culling** for the current session.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Enabled | Boolean | Whether objects hidden behind solid shapes are skipped. Default on. |
+| Enabled | Bool | Whether objects hidden behind solid shapes are skipped. Default on. |
 
 ## Outputs
 
@@ -24,4 +24,4 @@ Overrides the project's **Occlusion Culling** for the current session.
 
 - See [Occlusion culling](../../graphics/index.md#occlusion-culling) for what is skipped.
 - Quality levels never change it: [Set Scalability Preset](set-scalability-preset.md) leaves it as it is.
-- [Reset Scalability To Defaults](reset-scalability-to-defaults.md) returns to the project's setting.
+- [Reset Scalability to Defaults](reset-scalability-to-defaults.md) returns to the project's setting.

@@ -712,7 +712,7 @@ export function Homepage({
                   disabled={busy || openElsewhere.status === "asking" || openElsewhere.status === "waiting"}
                   onClick={() => void askToClose()}
                 >
-                  Ask That Tab To Close It
+                  Ask That Tab to Close It
                 </Button>
               ) : null}
               {openElsewhere && onOpenHere && (openElsewhere.status === "no-answer" || openElsewhere.status === "timeout") ? (

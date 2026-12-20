@@ -32,7 +32,7 @@ Reopen a closed window from the **Windows** menu.
 Choose **Asset** as a variable or pin type and pick **Float Curve**, **Vector Curve** or **Color Curve** as the **Asset Type**. Then:
 
 1. Add [Get Float Curve Object](../scripting/class/get-float-curve-object.md) (or the Vector or Color version) and give it the asset.
-2. Read the object with [Get Value At Time](../scripting/class/get-value-at-time-float-curve.md), **Get Time Range**, **Get Key Count** or **Get Float Curve**, which returns a copy you can change.
+2. Read the object with [Get Value at Time](../scripting/class/get-value-at-time-float-curve.md), **Get Time Range**, **Get Key Count** or **Get Float Curve**, which returns a copy you can change.
 
 A Curve Object is a read-only object reference. Pass it into functions or keep it in variables like any object. There is one object per curve asset for the whole session, and it is never collected.
 

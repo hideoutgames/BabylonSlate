@@ -1,6 +1,6 @@
 /**
  * The engine's length unit. One world unit is one centimetre in 3D, one pixel of 2D world content at the default
- * Pixels Per Unit, and one design pixel in Scene Layers. Defaults that describe real-world lengths, speeds or
+ * Pixels per Unit, and one design pixel in Scene Layers. Defaults that describe real-world lengths, speeds or
  * accelerations are written in metres and converted with `UNITS_PER_METRE`, so their physical meaning stays legible.
  */
 
@@ -19,12 +19,12 @@ export function defaultGravity(): [number, number, number] {
 }
 
 /**
- * The default 2D Pixels Per Unit: Sprite and Tilemap texels per world unit. At 1 a texel is one unit, as in Scene
+ * The default 2D Pixels per Unit: Sprite and Tilemap texels per world unit. At 1 a texel is one unit, as in Scene
  * Layers, so 2D world content and layers share a scale.
  */
 export const DEFAULT_PIXELS_PER_UNIT = 1;
 
-/** An authored Pixels Per Unit, or `DEFAULT_PIXELS_PER_UNIT` when it is missing, not finite or not positive. */
+/** An authored Pixels per Unit, or `DEFAULT_PIXELS_PER_UNIT` when it is missing, not finite or not positive. */
 export function resolvePixelsPerUnit(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : DEFAULT_PIXELS_PER_UNIT;
 }

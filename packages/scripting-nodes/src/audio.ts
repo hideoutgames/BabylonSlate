@@ -65,7 +65,7 @@ export const audioNodes: NodeDefinition[] = [
   },
   {
     id: "audio.playAtLocation",
-    title: "Play Sound At Location",
+    title: "Play Sound at Location",
     category: "audio",
     pins: () => [
       ...execPins(),

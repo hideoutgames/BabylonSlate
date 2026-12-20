@@ -11,16 +11,16 @@ Swaps two items of the array variable connected to **Target Array**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
-| First Index | Integer |  |
-| Second Index | Integer |  |
+| Target Array | Array of Any | The array variable to change. |
+| First Index | Int |  |
+| Second Index | Int |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| Success | Boolean | True when both indexes were inside the array and the items were swapped. |
+| Success | Bool | True when both indexes were inside the array and the items were swapped. |
 
 ## Notes
 

@@ -598,7 +598,7 @@ function outdatedReferenceDiagnostics(
   return out;
 }
 
-/** Item kinds Sort Array's `<` comparison orders: numbers, text, Booleans, Enum member names and Tag ids. */
+/** Item kinds Sort Array's `<` comparison orders: numbers, text, Bools, Enum member names and Tag ids. */
 const SORTABLE_ITEM_KINDS: ReadonlySet<string> = new Set(["int", "float", "string", "bool", "enumRef", "tag"]);
 const UNRESOLVED_ITEM_KINDS: ReadonlySet<string> = new Set(["resolvingWildcard", "wildcard", "boxedWildcard"]);
 
@@ -620,7 +620,7 @@ function sortArrayDiagnostics(
     out.push(diagnostic({
       severity: "warning",
       code: "array.sort_not_comparable",
-      message: `${nodeTitle(node, registry)} cannot order ${pinTypeDisplayName(item, typeNames(ctx))} items, so it leaves the array in its order. Sort numbers, strings, Booleans, Enums or Tags.`,
+      message: `${nodeTitle(node, registry)} cannot order ${pinTypeDisplayName(item, typeNames(ctx))} items, so it leaves the array in its order. Sort numbers, strings, Bools, Enums or Tags.`,
       assetGuid: ctx.assetGuid,
       graphId: graph.id,
       nodeId: node.id,
@@ -631,7 +631,7 @@ function sortArrayDiagnostics(
 }
 
 /**
- * Sort Array By Field and Find Array Item By Field need an Array of a Structure and one of its fields they can order
+ * Sort Array by Field and Find Array Item by Field need an Array of a Structure and one of its fields they can order
  * or compare. Each problem is an error: the node has no field to work on. An unwired Array is `pin.missing_input`'s,
  * and an unresolved wildcard says nothing yet.
  */

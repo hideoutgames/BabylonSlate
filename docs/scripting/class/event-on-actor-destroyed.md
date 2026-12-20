@@ -14,7 +14,7 @@ Runs when the actor this graph belongs to is destroyed.
 
 ## Notes
 
-- Use it for cleanup. The actor has left the scene when the event runs (Get All Actors Of Class no longer lists it), but it is still valid here: [Is Valid](is-valid.md) on Self returns true, and its name, location, variables and components read as usual. Its components' **Event Destroyed** runs first, each seeing the actor and itself valid.
+- Use it for cleanup. The actor has left the scene when the event runs (Get All Actors of Class no longer lists it), but it is still valid here: [Is Valid](is-valid.md) on Self returns true, and its name, location, variables and components read as usual. Its components' **Event Destroyed** runs first, each seeing the actor and itself valid.
 - Once the event returns, the actor counts as destroyed for everyone, including references other actors stored.
 - [Destroy Actor](destroy-actor.md) on Self here does nothing and does not run the event again. A **Delay** or other waiting node started here never continues, and nothing you start here can keep the actor alive. Actors you spawn here are new actors and play normally.
 - Runs when the actor is destroyed during play: by [Destroy Actor](destroy-actor.md), or when a scene change removes it (after the Game Instance's [Event On Scene Exit](event-on-scene-exit.md)). It does not run when Play stops or the game quits; use [Event On End](event-on-end.md) on the Game Instance for that.

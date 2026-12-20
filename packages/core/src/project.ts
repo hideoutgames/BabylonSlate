@@ -512,7 +512,7 @@ export interface GraphClassMember {
    */
   exposeOnSpawn?: true;
   /**
-   * Expose On Spawn variables only: the node that creates the object must set
+   * Expose on Spawn variables only: the node that creates the object must set
    * the input, so an empty, unwired one is an error. Missing is off; never
    * stored as false.
    */
@@ -602,7 +602,7 @@ export function normalizeActorTickInterval(value: unknown): number | undefined {
 }
 
 /**
- * The actor property holding an actor's Tags (a Tag Container): a Class sets it in Actor Defaults
+ * The actor property holding an actor's Tags (a TagContainer): a Class sets it in Actor Defaults
  * (`ActorDefaults.properties`), a placed actor overrides it in its own `properties`, and scripts read and
  * write it at runtime (Get Actor Tags, Add Actor Tag, Get All Actors With Tag).
  */
@@ -634,7 +634,7 @@ export type GameInstanceDefaults = {
 
 export type ResolvedGameInstanceDefaults = { tickOnPause: boolean };
 
-/** Resolve Game Instance defaults along a Class chain ordered nearest first; Tick On Pause is off unless set. */
+/** Resolve Game Instance defaults along a Class chain ordered nearest first; Tick on Pause is off unless set. */
 export function resolveGameInstanceDefaults(
   chain: Iterable<GameInstanceDefaults | undefined>,
 ): ResolvedGameInstanceDefaults {
@@ -647,7 +647,7 @@ export function resolveGameInstanceDefaults(
 /**
  * Resolve Actor Defaults along a Class chain ordered nearest first. The
  * nearest explicit value wins; engine base classes leave every flag enabled
- * except Tick On Pause, which is off, and tick every frame (Tick Interval 0).
+ * except Tick on Pause, which is off, and tick every frame (Tick Interval 0).
  */
 export function resolveActorDefaults(
   chain: Iterable<ActorDefaults | undefined>,
@@ -749,7 +749,7 @@ export interface PhysicsProjectSettings {
 
 /** Physics Rate bounds and default, in steps per second. */
 export const PHYSICS_RATE_HZ = { min: 30, max: 240, default: 60 } as const;
-/** Max Physics Steps Per Frame bounds and default. */
+/** Max Physics Steps per Frame bounds and default. */
 export const MAX_PHYSICS_STEPS_PER_FRAME = { min: 1, max: 8, default: 4 } as const;
 
 /** A whole Physics Rate within bounds; anything but a finite number is the default. Shared by loading, export and boot. */
@@ -758,7 +758,7 @@ export function normalizePhysicsRate(value: unknown): number {
   return Math.min(PHYSICS_RATE_HZ.max, Math.max(PHYSICS_RATE_HZ.min, Math.round(value)));
 }
 
-/** A whole Max Physics Steps Per Frame within bounds; anything but a finite number is the default. */
+/** A whole Max Physics Steps per Frame within bounds; anything but a finite number is the default. */
 export function normalizeMaxPhysicsStepsPerFrame(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return MAX_PHYSICS_STEPS_PER_FRAME.default;
   return Math.min(MAX_PHYSICS_STEPS_PER_FRAME.max, Math.max(MAX_PHYSICS_STEPS_PER_FRAME.min, Math.round(value)));

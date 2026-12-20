@@ -63,7 +63,7 @@ describe("timelineTrackDiagnostics", () => {
       objects: [
         { id: "o1", actorId: "door", tracks: [
           { id: "ok", target: { kind: "transform" as const, property: "location" }, valueType: "vec3" as const, keys: [] },
-          // Tracks name Class variables by member id: `speed` was renamed, `glow` was retyped to a Boolean, `gone` deleted.
+          // Tracks name Class variables by member id: `speed` was renamed, `glow` was retyped to a Bool, `gone` deleted.
           { id: "renamed", target: { kind: "variable" as const, property: "speed" }, valueType: "float" as const, keys: [] },
           { id: "retyped", target: { kind: "variable" as const, property: "glow" }, valueType: "float" as const, keys: [] },
           { id: "var", target: { kind: "variable" as const, property: "gone" }, valueType: "float" as const, keys: [] },

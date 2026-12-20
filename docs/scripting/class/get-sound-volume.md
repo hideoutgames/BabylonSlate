@@ -10,7 +10,7 @@ Returns the volume of a playing sound.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound At Location**. |
+| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound at Location**. |
 
 ## Outputs
 

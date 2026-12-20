@@ -338,7 +338,7 @@ describe("RuntimeCamera cursor projection through the Layer Camera", () => {
     const result = f.camera.projectCursorToScene();
     expect(f.traces).toEqual([{ start: { x: 2, y: 6.5, z: -1_000_000 }, end: { x: 2, y: 6.5, z: 1_000_000 } }]);
     expect(result.worldDirection).toEqual({ x: 0, y: 0, z: 1 });
-    // The view Project Cursor To Scene casts through spans the same depths.
+    // The view Project Cursor to Scene casts through spans the same depths.
     const ray = f.camera.viewRay({ x: 0, y: 0 });
     expect([ray.origin.z, ray.end.z]).toEqual([-1_000_000, 1_000_000]);
   });
@@ -417,7 +417,7 @@ describe("RuntimeCamera cursor projection through an orthographic camera in a 2D
 });
 
 describe("RuntimeCamera Layer Component projection", () => {
-  it("projects through the same view Project Cursor To Scene casts through, the Layer Camera included", () => {
+  it("projects through the same view Project Cursor to Scene casts through, the Layer Camera included", () => {
     const f = fixture({ canvas: { width: 200, height: 100 } });
     f.cursor.x = 150;
     f.cursor.y = 20;

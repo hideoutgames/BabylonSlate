@@ -22,5 +22,5 @@ Returns the colour of the rendered scene at a position on the screen.
 
 ## Notes
 
-- Connect it to [**Post Process Output**](post-process-output.md) to keep the original image.
-- Only in Post Process materials, in the fragment stage.
+- Connect it to [**Post-Process Output**](post-process-output.md) to keep the original image.
+- Only in Post-Process materials, in the fragment stage.

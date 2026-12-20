@@ -2,7 +2,7 @@
 node: assetRegistry.getAssetByPath
 ---
 
-# Get Asset By Path
+# Get Asset by Path
 
 Looks up an asset by its full storage path and returns its details.
 
@@ -17,7 +17,7 @@ Looks up an asset by its full storage path and returns its details.
 | Pin | Type |
 | --- | --- |
 | Asset Data | AssetData |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

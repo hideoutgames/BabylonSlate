@@ -54,7 +54,7 @@ function boundGraph(eventPins: GraphClassMember["pins"]): SerializedGraph {
         id: "bind",
         type: "flow.dispatcher.bind",
         position: { x: 300, y: 0 },
-        data: { title: "Bind Event To On Damaged", name: "On Damaged", implicitSelf: true, pins: ON_DAMAGED.pins },
+        data: { title: "Bind Event to On Damaged", name: "On Damaged", implicitSelf: true, pins: ON_DAMAGED.pins },
       },
     ],
     edges: [{ id: "e", source: "listener", sourceHandle: "OutputDelegate", target: "bind", targetHandle: "event" }],
@@ -80,7 +80,7 @@ describe("Event Dispatcher members", () => {
 
     const next = patchClassMember(graph, "on-damaged", { name: "On Hurt", pins: inputs }, "Enemy");
 
-    expect(nodeData(next, "bind")).toMatchObject({ name: "On Hurt", title: "Bind Event To On Hurt", pins: inputs });
+    expect(nodeData(next, "bind")).toMatchObject({ name: "On Hurt", title: "Bind Event to On Hurt", pins: inputs });
     expect(nodeData(next, "listener")?.pins).toEqual([{ name: "Amount", typeId: "int", direction: "out" }]);
     expect(next.members?.find((member) => member.id === "callback")).toMatchObject({
       typeClassId: "Enemy::On Hurt",
@@ -193,7 +193,7 @@ describe("Event Dispatcher Add Node rows", () => {
 
     expect(rows.filter((row) => !row.outOfContext).map((row) => [row.title, row.defaultData?.implicitSelf])).toEqual([
       ["Call On Damaged", false],
-      ["Bind Event To On Damaged", false],
+      ["Bind Event to On Damaged", false],
       ["Unbind Event From On Damaged", false],
       ["Unbind All Events From On Damaged", false],
       ["Assign On Damaged", false],
@@ -226,7 +226,7 @@ describe("Event Dispatcher Add Node rows", () => {
 
   it("leave out rows that add a custom event inside a function", () => {
     const titles = palette({ classId: "Enemy", graph: enemy(), activeFunctionId: "fn" }).map((row) => row.title);
-    expect(titles).toEqual(["Call On Damaged", "Bind Event To On Damaged", "Unbind Event From On Damaged", "Unbind All Events From On Damaged"]);
+    expect(titles).toEqual(["Call On Damaged", "Bind Event to On Damaged", "Unbind Event From On Damaged", "Unbind All Events From On Damaged"]);
   });
 });
 
@@ -242,7 +242,7 @@ describe("A default actor's forwarded events in Add Node", () => {
     expect(inContext.filter((row) => row.memberOfClassId && isDefaultActorClassId(row.memberOfClassId)).map((row) => row.id)).toEqual([]);
   });
 
-  it("leave Cast To a default actor out of a plain list, and list it from a related dragged pin", () => {
+  it("leave Cast to a default actor out of a plain list, and list it from a related dragged pin", () => {
     const nodes = rows("Bar");
     expect(nodes.find((row) => row.id === "casting.cast:2DTextActor")?.outOfContext).toBe(true);
     expect(nodes.find((row) => row.id === "casting.cast:Actor")?.outOfContext).toBeUndefined();
@@ -256,7 +256,7 @@ describe("A default actor's forwarded events in Add Node", () => {
     expect(bind?.outOfContext).toBeUndefined();
     expect(bind?.defaultData).toMatchObject({ classId: "2DTextActor", implicitSelf: true });
     expect(dispatcherPaletteNodes(defaultNodeRegistry(), { classId: "Label", graph: { nodes: [], edges: [] }, parentOf })
-      .map((row) => row.title)).toEqual(expect.arrayContaining(["Bind Event To On Text Changed", "Assign On Text Changed"]));
+      .map((row) => row.title)).toEqual(expect.arrayContaining(["Bind Event to On Text Changed", "Assign On Text Changed"]));
   });
 
   it("are listed once each from a pin typed as the default actor, and not from another default actor's", () => {
@@ -269,7 +269,7 @@ describe("A default actor's forwarded events in Add Node", () => {
       "flow.dispatcher.unbindAll:2DTextActor:On Text Changed",
       "flow.dispatcher.bind:assign:2DTextActor:On Text Changed",
     ]);
-    expect(fromText.filter((row) => row.title === "Bind Event To On Text Changed")).toHaveLength(1);
+    expect(fromText.filter((row) => row.title === "Bind Event to On Text Changed")).toHaveLength(1);
     expect(textChanged(filterPaletteForPin(nodes, pin("2DButtonActor"), rule))).toEqual([]);
   });
 });

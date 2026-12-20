@@ -30,7 +30,7 @@ afterEach(async () => {
 });
 
 function document(resource?: "sceneDepth" | "sceneNormal") {
-  const doc = createDefaultMaterialDocument("Post Process", "postProcess");
+  const doc = createDefaultMaterialDocument("Post-Process", "postProcess");
   doc.nodes.push(
     {
       id: "gain",

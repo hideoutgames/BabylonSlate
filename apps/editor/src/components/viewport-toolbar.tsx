@@ -623,7 +623,7 @@ export function ViewportToolbar({
         ) : null}
         <div
           role="toolbar"
-          aria-label={brushMode ? "Brush Settings" : "Snapping And Selection"}
+          aria-label={brushMode ? "Brush Settings" : "Snapping and Selection"}
           className="pointer-events-auto toolbar-island"
           data-testid={`${testIdPrefix}viewport-toolbar-start`}
         >
@@ -640,8 +640,8 @@ export function ViewportToolbar({
                       onClick={toggleSpace}
                       aria-label={
                         gizmoSpace === "world"
-                          ? "World Space; Switch To Local Space"
-                          : "Local Space; Switch To World Space"
+                          ? "World Space; Switch to Local Space"
+                          : "Local Space; Switch to World Space"
                       }
                       data-testid={`${testIdPrefix}gizmo-space-toggle`}
                     />
@@ -651,7 +651,7 @@ export function ViewportToolbar({
                   {labels ? <span>{spaceLabel}</span> : null}
                 </TooltipTrigger>
                 <TooltipContent>
-                  {spaceLabel} Space. Click To Switch To {gizmoSpace === "world" ? "Local" : "World"} Space.
+                  {spaceLabel} Space. Click to Switch to {gizmoSpace === "world" ? "Local" : "World"} Space.
                 </TooltipContent>
               </Tooltip>
               <ToolbarSeparator />
@@ -679,7 +679,7 @@ export function ViewportToolbar({
                   }
                 />
                 <TooltipContent>
-                  Snap {snapToolLabel} To {snapIncrement}. Hold Or Right-Click For Grid Settings.
+                  Snap {snapToolLabel} To {snapIncrement}. Hold or Right-Click for Grid Settings.
                   <ShortcutKeys chord={snapChord} decorative />
                 </TooltipContent>
               </Tooltip>
@@ -850,7 +850,7 @@ export function ViewportToolbar({
                 }
               />
               <TooltipContent>
-                Look Through The Game Camera. Hold Or Right-Click For Camera Speed.
+                Look Through the Game Camera. Hold or Right-Click for Camera Speed.
                 <ShortcutKeys chord={gameCameraChord} decorative />
               </TooltipContent>
             </Tooltip>

@@ -4,19 +4,19 @@ node: literal.makeBool
 
 # Make Bool
 
-Returns a Boolean value that you set on the node.
+Returns a Bool value that you set on the node.
 
 ## Inputs
 
 | Pin | Type |
 | --- | --- |
-| In | Boolean |
+| In | Bool |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

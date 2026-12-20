@@ -297,9 +297,9 @@ function producedForRetype(
 }
 
 /**
- * Add Node's Cast To rule (dragged class, cast class): related when one is the
+ * Add Node's Cast to rule (dragged class, cast class): related when one is the
  * other or inherits from it (up or down the hierarchy, never a sibling). A
- * dragged `Object` reaches every class; graph-ui never lists Cast To Object.
+ * dragged `Object` reaches every class; graph-ui never lists Cast to Object.
  */
 export function scriptClassesRelated(hierarchy: ClassHierarchy): ClassRelationRule {
   return (dragged, cast) =>

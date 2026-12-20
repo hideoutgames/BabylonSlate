@@ -81,7 +81,7 @@ function owner(section: RenderingSettingsSection): ReactNode {
 }
 
 it("lets a Scene override the Project Settings sections that carry scene overrides", () => {
-  expect(overridable.map(([title]) => title)).toEqual(["Shadows", "Environment Lighting", "Post Processing", "CEL Shading"]);
+  expect(overridable.map(([title]) => title)).toEqual(["Shadows", "Environment Lighting", "Post-Processing", "CEL Shading"]);
   expect(RENDERING_SETTINGS_SECTIONS.filter((section) => !section.project).map((section) => section.id)).toEqual([]);
 });
 
@@ -100,11 +100,11 @@ it("shows this device's Shadows and the project's shadow defaults behind a Scene
   render(<>{shadows.scene!.render({ ...sceneContext, settings: { ...createDefaultSceneSettings(), shadowOverrides: { cascades: 2, normalBias: 0.5 } } })}</>);
   expect(screen.getByText("Device Setting: 321.")).toBeTruthy();
   expect(screen.getByText(`Scene Override · Device: ${deviceShadows.cascades}.`)).toBeTruthy();
-  expect(screen.getAllByText("Reset To Device")).toHaveLength(1);
+  expect(screen.getAllByText("Reset to Device")).toHaveLength(1);
   // The project's fields inherit the project's defaults, not the device's.
   expect(screen.getByText("Project Setting: Contact Hardening (PCSS).")).toBeTruthy();
   expect(screen.getByText("Scene Override · Project: 0.02.")).toBeTruthy();
-  expect(screen.getAllByText("Reset To Project")).toHaveLength(1);
+  expect(screen.getAllByText("Reset to Project")).toHaveLength(1);
 });
 
 it.each(overridable)("shows every %s field of its owner as a Scene override, in the same order", (_title, section) => {

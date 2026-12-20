@@ -214,7 +214,7 @@ describe("ScenePostProcessPanels", () => {
   });
 });
 
-describe("Post Processing Panels under a render transform", () => {
+describe("Post-Processing Panels under a render transform", () => {
   /** The same points, to float error (32-bit world matrices at pixel scale). */
   const near = (actual: number[], expected: number[]) => {
     expect(actual).toHaveLength(expected.length);

@@ -284,7 +284,7 @@ export function NumericDragField({
           )}
           data-testid={testId ? `${testId}-scrub` : undefined}
           data-numeric-scrub=""
-          title="Drag To Adjust"
+          title="Drag to Adjust"
           aria-hidden="true"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

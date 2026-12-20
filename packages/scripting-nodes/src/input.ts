@@ -313,7 +313,7 @@ export const inputNodes: NodeDefinition[] = [
   },
   {
     id: "input.projectTouchToScene",
-    title: "Project Touch To Scene",
+    title: "Project Touch to Scene",
     category: "input",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
@@ -375,7 +375,7 @@ export const inputNodes: NodeDefinition[] = [
   },
   {
     id: "input.projectCursorToScene",
-    title: "Project Cursor To Scene",
+    title: "Project Cursor to Scene",
     category: "input",
     pins: () => [
       pin("execIn", "exec", "in", EXEC),

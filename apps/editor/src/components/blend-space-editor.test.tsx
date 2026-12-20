@@ -119,7 +119,7 @@ describe("Blend Space editor", () => {
     expect(lastWrite().samples).toEqual([{ animationGuid: "run", x: 0, y: 0, rateScale: 1 }]);
   });
 
-  it("opens an Animation on a double-click or double-tap of its row, but not from Add At Preview Point", () => {
+  it("opens an Animation on a double-click or double-tap of its row, but not from Add at Preview Point", () => {
     harness.content = payload({ samples: [] }) as unknown as Record<string, unknown>;
     renderPanels();
     const row = screen.getByTestId("blend-space-animation-walk");

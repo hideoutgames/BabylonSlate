@@ -97,7 +97,7 @@ test.describe("P4 Play overlay and session report", () => {
     page,
   }, testInfo) => {
     test.setTimeout(180_000);
-    // The editor keeps its Scene view under Play unless Drop Editor World During Simulation And Play is on.
+    // The editor keeps its Scene view under Play unless Drop Editor World During Simulation and Play is on.
     if (path === "released") await dropEditorWorldDuringPlay(page);
     await openTestProject(page);
     await openMainScene(page);

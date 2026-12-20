@@ -2,7 +2,7 @@
 node: math.degrees
 ---
 
-# Radians To Degrees
+# Radians to Degrees
 
 Converts the input from radians to degrees.
 

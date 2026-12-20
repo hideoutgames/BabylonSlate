@@ -1,4 +1,4 @@
-import { UNITS_PER_METRE } from "@haptic/core";
+import { lowercaseShortPrepositions, UNITS_PER_METRE } from "@haptic/core";
 import { builtinClassId } from "./builtins";
 import type { PinType } from "@haptic/scripting";
 import type { BtNodeKind } from "./types";
@@ -37,9 +37,9 @@ const BT_COMPARE_OPS: Array<{ value: string; label: string }> = [
   { value: "eq", label: "Equal" },
   { value: "neq", label: "Not Equal" },
   { value: "gt", label: "Greater" },
-  { value: "gte", label: "Greater Or Equal" },
+  { value: "gte", label: "Greater or Equal" },
   { value: "lt", label: "Less" },
-  { value: "lte", label: "Less Or Equal" },
+  { value: "lte", label: "Less or Equal" },
 ];
 
 const TITLES: Record<string, string> = {
@@ -50,9 +50,9 @@ const TITLES: Record<string, string> = {
   "bt.task.fail": "Fail",
   "bt.task.wait": "Wait",
   "bt.task.setBlackboard": "Set Blackboard",
-  "bt.task.moveTo": "Move To",
-  "bt.task.moveToBlackboardKey": "Move To Blackboard Key",
-  "bt.task.rotateToFace": "Rotate To Face",
+  "bt.task.moveTo": "Move to",
+  "bt.task.moveToBlackboardKey": "Move to Blackboard Key",
+  "bt.task.rotateToFace": "Rotate to Face",
   "bt.task.playAnimation": "Play Animation",
   "bt.task.playSound": "Play Sound",
   "bt.decorator.blackboardIsSet": "Blackboard Is Set",
@@ -68,7 +68,7 @@ function titleCaseSegment(raw: string): string {
     /^(BTTask_|BTDecorator_|BTService_|BTComposite_)/i,
     "",
   );
-  return stripped
+  return lowercaseShortPrepositions(stripped
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .split(/[\s._-]+/)
@@ -77,7 +77,7 @@ function titleCaseSegment(raw: string): string {
       if (word.toLowerCase() === "ms") return "MS";
       return word.charAt(0).toUpperCase() + word.slice(1);
     })
-    .join(" ");
+    .join(" "));
 }
 
 export function titleForBtClassId(classId: string): string {

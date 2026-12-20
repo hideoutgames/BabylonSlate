@@ -78,7 +78,7 @@ export type OverlayLayoutEntry = {
   drawn?: false;
   /**
    * False when this element takes no pointer input or focus: not interactive, Not Hit-Testable itself (either kind, or
-   * a component of an actor that is), or held by a Not Hit-Testable (Self And All Children) element. Absent when it does.
+   * a component of an actor that is), or held by a Not Hit-Testable (Self and All Children) element. Absent when it does.
    */
   hitTestable?: false;
   /** Virtual items outside the viewport and overscan are neither drawn nor picked. */
@@ -99,7 +99,7 @@ export type OverlayLayoutResult = {
   /**
    * What each element's own X and Y scale size: its rectangle at its own scale 1 in layer units, before the scale it
    * inherits and before rotation, by `overlayLayoutKey`. 0 on an axis its own scale does not size: a free box's Content
-   * axis, a Size To Content element, a slotted element layout resizes through its properties (text, controls, boxes).
+   * axis, a Size to Content element, a slotted element layout resizes through its properties (text, controls, boxes).
    * A free actor counts only its own components, never its child actors. Its drawn size there is this times its own
    * scale times `inheritedScales`.
    */
@@ -107,7 +107,7 @@ export type OverlayLayoutResult = {
   /** The absolute X and Y world scale each element's own scale multiplies: its spatial parent's; 1, 1 at the root and when slotted. */
   inheritedScales: Map<string, readonly [number, number]>;
   /**
-   * The elements Size To Content sizes, by `overlayLayoutKey`: those that ask for it and hold content. An element that
+   * The elements Size to Content sizes, by `overlayLayoutKey`: those that ask for it and hold content. An element that
    * asks with nothing to hold keeps its own size and is not here. An actor and its root visual are one element, keyed by the actor.
    */
   contentSized: ReadonlySet<string>;
@@ -139,7 +139,7 @@ export type OverlayLayoutOptions = {
   canvas?: OverlayLayoutCanvas;
 };
 /**
- * A Rich Text's revealed portion while a Size To Revealed reveal plays: the count of its started reveal characters. The
+ * A Rich Text's revealed portion while a Size to Revealed reveal plays: the count of its started reveal characters. The
  * runtime sets it on the component's layout properties; absent, the text is measured whole (the editor shows full reveals).
  */
 export const OVERLAY_LAYOUT_REVEALED_KEY = "layoutRevealedUnits";
@@ -187,7 +187,7 @@ type Node = {
   world?: Pose;
   /** Its rectangle in its own local units (its world scale gives the drawn size). */
   size: Size;
-  /** Whether arrange rewrote its local pose: `all` for slotted nodes, `scale` for free Size To Content ones. */
+  /** Whether arrange rewrote its local pose: `all` for slotted nodes, `scale` for free Size to Content ones. */
   managed?: "all" | "scale";
   /** A top-level node its Canvas slot placed away from its stored position: the layout writes its position. */
   moved?: boolean;
@@ -258,7 +258,7 @@ function overlayTextLinesSize(properties: Record<string, unknown>, classId: stri
   const wrap = width !== undefined ? width : slotted ? slottedTextWrap(properties, classId, options) : parsed.wrapWidth;
   const layout = cachedTextLayout(properties, rich, options.text, width !== undefined || slotted ? wrap : undefined);
   const started = properties[OVERLAY_LAYOUT_REVEALED_KEY];
-  // The runtime sets the key only while a Size To Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
+  // The runtime sets the key only while a Size to Revealed reveal plays (`Text2DAppearRuntime.revealedUnits`).
   const extent = rich && typeof started === "number" ? text2DRevealedExtent(layout, started) : layout;
   return [wrap > 0 ? wrap : extent.width, !slotted && parsed.wrapHeight > 0 ? parsed.wrapHeight : extent.height];
 }
@@ -416,7 +416,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
   /**
    * Whether a slotted node has no size of its own (Unreal's Border and Button): a content-sized visual
    * (`isOverlayContentSizedClass`), or an actor whose root visual is one (`overlayActorContentSized`). Its desired size
-   * is its content plus its Padding (`hugged`); its scale and Size To Content are not read.
+   * is its content plus its Padding (`hugged`); its scale and Size to Content are not read.
    */
   const hugs = (n: Node) => n.slotted && (n.component ? !isRootVisual(n) && isOverlayContentSizedClass(n.classId) : visuals.has(n) && overlayActorContentSized(n.actor));
   /** Whether a node asks to size itself to its content: a scale-sized visual's own, an actor's on it or on its root visual. */
@@ -756,14 +756,14 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     byWidth.set(width, value);
     return value;
   }
-  /** What a cell parent's (or a Size To Content visual's) children ask for, with its container padding. */
+  /** What a cell parent's (or a Size to Content visual's) children ask for, with its container padding. */
   function contentSize(n: Node, width: number | undefined): Size {
     const pad = containerPadding(n);
     const inner = width !== undefined ? Math.max(0, width - pad.left - pad.right) : undefined;
     const { content } = place(n, [inner, undefined]);
     return [content[0] + pad.left + pad.right, content[1] + pad.top + pad.bottom];
   }
-  /** What a Size To Content element's content asks for: the largest of its content sources that hold any (`contentSources`). */
+  /** What a Size to Content element's content asks for: the largest of its content sources that hold any (`contentSources`). */
   function elementContent(n: Node, width: number | undefined): Size {
     let w = 0, h = 0;
     for (const source of contentSources(n)) {
@@ -774,7 +774,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     return [w, h];
   }
   /**
-   * A content-sized element's desired size (`hugs`): its content as Size To Content measures it (`elementContent`), or,
+   * A content-sized element's desired size (`hugs`): its content as Size to Content measures it (`elementContent`), or,
    * holding nothing, its Padding alone (the larger of an actor's and its root visual's), so an empty one is 0 × 0.
    */
   function hugged(n: Node, width: number | undefined): Size {
@@ -961,7 +961,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     n.size = localSize;
     const rect = rectAt(world, localSize[0], localSize[1]);
     const parentEntry = n.parent ? entries.get(n.parent.key) : undefined, state = stored(n);
-    // Hidden and Collapsed reach everything a node holds; Not Hit-Testable (Self And All Children) everything it holds
+    // Hidden and Collapsed reach everything a node holds; Not Hit-Testable (Self and All Children) everything it holds
     // too, Self Only its own visuals (an actor's: its components) alone. A disabled component still draws, but takes no input.
     const drawn = overlayVisibilityDrawn(state) && parentEntry?.drawn !== false;
     const interactive = realized && drawn && n.component?.properties.enabled !== false && parentEntry?.interactive !== false;
@@ -1063,7 +1063,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
     const absX = Math.abs(world.sx) || 1, absY = Math.abs(world.sy) || 1;
     let local: Size;
     if (stc(n) && hasLayout) {
-      // Size To Content: its drawn size is its children's, about its centre; its stored scale is not read.
+      // Size to Content: its drawn size is its children's, about its centre; its stored scale is not read.
       const size = measure(n);
       const nat = n.component ? surfaceNative(n) : actorNative(n);
       world = { ...world, sx: (Math.sign(world.sx) || 1) * size[0] / nat[0] * layoutScale[0], sy: (Math.sign(world.sy) || 1) * size[1] / nat[1] * layoutScale[1] };
@@ -1083,7 +1083,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       if (!placed) return;
       world = placed;
     }
-    // A Content axis of a box is its content whatever its scale; Size To Content ignores its scale.
+    // A Content axis of a box is its content whatever its scale; Size to Content ignores its scale.
     const box = n.classId === "actor" ? n.proxy : isBox(n) ? n : undefined;
     const natural: Size = n.managed === "scale" ? [0, 0]
       : box ? [box.props.widthMode === "fixed" ? local[0] : 0, box.props.heightMode === "fixed" ? local[1] : 0]

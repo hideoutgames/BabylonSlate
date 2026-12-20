@@ -157,7 +157,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(compositor.worldHostDrawCount).toBe(1);
     expect(mips).toHaveBeenCalledTimes(1);
     expect(quad().isEnabled()).toBe(true);
-    // Draw Size over Pixels Per Unit (1), at the node.
+    // Draw Size over Pixels per Unit (1), at the node.
     expect(quad().scaling.x).toBeCloseTo(200);
     expect(quad().scaling.y).toBeCloseTo(100);
     expect(quad().position.z).toBeCloseTo(500);

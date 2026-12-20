@@ -2,7 +2,7 @@
 node: anim.pose.layeredBlendPerBone
 ---
 
-# Layered Blend Per Bone
+# Layered Blend per Bone
 
 Blends each Blend Pose onto the Base Pose by its Blend Weight, on the bones of its branch filters only.
 

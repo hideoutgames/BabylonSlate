@@ -104,7 +104,7 @@ export function fogVolumePropertyRows(
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled",
       value: properties.enabled, defaultValue: defaults.enabled,
-      description: "Local fog works independently of Scene-Wide Fog. Shared quality is in Project Settings > Rendering > Post Processing.",
+      description: "Local fog works independently of Scene-Wide Fog. Shared quality is in Project Settings > Rendering > Post-Processing.",
       onChange: (next) => update("enabled", next) },
     { kind: "enum", id: rowId(actorId, component.id, "shape"), label: "Shape",
       value: properties.shape, defaultValue: defaults.shape,

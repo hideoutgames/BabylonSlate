@@ -156,7 +156,7 @@ describe("evaluateBehaviourTree", () => {
     expect(next.status).toBe("success");
   });
 
-  it("ticks Rotate To Face and Play Animation through the host when one is provided", () => {
+  it("ticks Rotate to Face and Play Animation through the host when one is provided", () => {
     const rotate = node("face", "task", "bt.task.rotateToFace");
     rotate.properties = { target: { x: 1, y: 0, z: 0 } };
     const anim = node("anim", "task", "bt.task.playAnimation");
@@ -177,7 +177,7 @@ describe("evaluateBehaviourTree", () => {
     expect(ticks).toEqual(["bt.task.rotateToFace", "bt.task.playAnimation"]);
   });
 
-  it("succeeds Rotate To Face and Play Animation without a host", () => {
+  it("succeeds Rotate to Face and Play Animation without a host", () => {
     expect(
       evaluateBehaviourTree(
         tree([node("face", "task", "bt.task.rotateToFace")], "face"),

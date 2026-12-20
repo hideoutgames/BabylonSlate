@@ -34,7 +34,7 @@ describe("AnimationEventsEditor", () => {
     );
     fireEvent.click(screen.getByRole("combobox", { name: "Bone" }));
     const labels = screen.getAllByRole("option").map((option) => option.textContent);
-    expect(labels).toEqual(["None", "foot_old (Not On Skeleton)", "Heel", "hips", "foot_l"]);
+    expect(labels).toEqual(["None", "foot_old (Not on Skeleton)", "Heel", "hips", "foot_l"]);
     const heel = screen.getByRole("option", { name: "Heel" });
     fireEvent.pointerDown(heel);
     fireEvent.click(heel);

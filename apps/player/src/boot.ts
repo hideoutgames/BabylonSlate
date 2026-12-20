@@ -200,7 +200,7 @@ function initializePlayer(
   const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));
   /**
    * The light parts a load's Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a
-   * Load On Demand one), as editor Play prepares them: `assets` are the load's catalog entries.
+   * Load on Demand one), as editor Play prepares them: `assets` are the load's catalog entries.
    */
   const spawnableLightsOf = (scripts: GameSourceContent["scripts"], assets: Iterable<{ guid: string; dependencies?: readonly string[] }>) =>
     spawnableLightsOfLoad({ scripts, assets, isClass: (guid) => classAssetGuids.has(guid) });

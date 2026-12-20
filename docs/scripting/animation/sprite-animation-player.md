@@ -11,7 +11,7 @@ Plays a Sprite Animation.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Play Rate | Float | How fast the frames play; 1 is normal speed, 0 holds the frame. Defaults to 1. |
-| Start Frame | Integer | The frame the clip starts on when the state is entered, counted from 0. Defaults to 0. |
+| Start Frame | Int | The frame the clip starts on when the state is entered, counted from 0. Defaults to 0. |
 
 ## Outputs
 

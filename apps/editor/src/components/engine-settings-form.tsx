@@ -209,11 +209,11 @@ const FOCUS_KEEP_SETTING_ROWS: Array<{
 /** Engine Settings → Focus sub-categories, by the Focus rows they hold. */
 const FOCUS_KEEP_SECTIONS: Array<{ id: string; title: string; keys: FocusKeepSettingKey[] }> = [
   { id: "scenes", title: "Scenes", keys: ["scene", "sceneLandscape", "sceneFoliage", "sceneScript", "sceneTimeline", "scene-layer", "sceneLayerScript", "sceneLayerTimeline"] },
-  { id: "scriptingData", title: "Scripting And Data", keys: ["graph", "prefab", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "plugin-settings", "global-parameter-collection", "extension-asset", "extension-graph"] },
-  { id: "curvesTimelines", title: "Curves And Timelines", keys: ["float-curve", "vector-curve", "color-curve", "timeline", "timeline-clip-2d", "timeline-clip-3d"] },
+  { id: "scriptingData", title: "Scripting and Data", keys: ["graph", "prefab", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "plugin-settings", "global-parameter-collection", "extension-asset", "extension-graph"] },
+  { id: "curvesTimelines", title: "Curves and Timelines", keys: ["float-curve", "vector-curve", "color-curve", "timeline", "timeline-clip-2d", "timeline-clip-3d"] },
   { id: "twoD", title: "2D", keys: ["sprite", "sprite-animation", "tileset", "tilemap"] },
-  { id: "materialsRendering", title: "Materials And Rendering", keys: ["material", "material-function", "material-instance", "water", "render-target", "render-target-texture", "skybox-creator", "texture"] },
-  { id: "animationAi", title: "Animation And AI", keys: ["anim-graph", "behaviour-tree", "model", "skeleton", "animation", "camera-shake"] },
+  { id: "materialsRendering", title: "Materials and Rendering", keys: ["material", "material-function", "material-instance", "water", "render-target", "render-target-texture", "skybox-creator", "texture"] },
+  { id: "animationAi", title: "Animation and AI", keys: ["anim-graph", "behaviour-tree", "model", "skeleton", "animation", "camera-shake"] },
   { id: "audio", title: "Audio", keys: ["audio", "audio-mixer", "audio-channel", "sound-attenuation"] },
   { id: "particles", title: "Particles", keys: ["particle-emitter", "particle-graph", "particle-system"] },
   { id: "diagnostics", title: "Diagnostics", keys: ["trace"] },
@@ -541,7 +541,7 @@ export function EngineSettingsForm({
           <Field orientation="horizontal" className="settings-field">
             <LabelHint hint="Frees the Scene viewports while Play or a Simulation runs, which uses less memory but rebuilds them when it stops.">
               <FieldLabel htmlFor="setting-drop-editor-world">
-                Drop Editor World During Simulation And Play
+                Drop Editor World During Simulation and Play
               </FieldLabel>
             </LabelHint>
             <Switch
@@ -554,7 +554,7 @@ export function EngineSettingsForm({
             />
           </Field>
         </SettingsSection>
-        <SettingsSection id="cameraPlacement" title="Camera And Placement">
+        <SettingsSection id="cameraPlacement" title="Camera and Placement">
           <Field className="settings-field">
             <LabelHint hint="World units per second.">
               <FieldLabel htmlFor="setting-fly-speed">Camera Speed</FieldLabel>
@@ -584,7 +584,7 @@ export function EngineSettingsForm({
           </Field>
           <Field orientation="horizontal" className="settings-field settings-field-dependent">
             <LabelHint hint="Hides the Joystick while a viewport shows 2D, including Scene Layers, and shows it again in 3D.">
-              <FieldLabel htmlFor="setting-disable-joystick-2d">Disable Joystick In 2D Views</FieldLabel>
+              <FieldLabel htmlFor="setting-disable-joystick-2d">Disable Joystick in 2D Views</FieldLabel>
             </LabelHint>
             <Switch
               id="setting-disable-joystick-2d"
@@ -610,7 +610,7 @@ export function EngineSettingsForm({
           </Field>
           <Field orientation="horizontal" className="settings-field">
             <LabelHint hint="New actors placed or dragged into a 3D viewport land on the surface in front of the camera.">
-              <FieldLabel htmlFor="setting-place-on-surfaces">Place On Surfaces</FieldLabel>
+              <FieldLabel htmlFor="setting-place-on-surfaces">Place on Surfaces</FieldLabel>
             </LabelHint>
             <Switch
               id="setting-place-on-surfaces"
@@ -691,7 +691,7 @@ export function EngineSettingsForm({
           </Field>
           <Field orientation="horizontal" className="settings-field">
             <LabelHint hint="New font imports get an MSDF atlas made with the default options, unless the import brings its own. Change it in the Font editor.">
-              <FieldLabel htmlFor="setting-font-import-msdf">Generate MSDF Atlas For Fonts</FieldLabel>
+              <FieldLabel htmlFor="setting-font-import-msdf">Generate MSDF Atlas for Fonts</FieldLabel>
             </LabelHint>
             <Switch
               id="setting-font-import-msdf"

@@ -73,10 +73,10 @@ describe("contentBrowserSourceControlMenu", () => {
     expect(state.lock).toHaveBeenCalledWith([FOREST.path]);
   });
 
-  it("starts with Locked By You over Release Lock for our lock", () => {
+  it("starts with Locked by You over Release Lock for our lock", () => {
     const { state } = menuState({ locks: [lock(FOREST.path, "Ada", true)] });
     const menu = contentBrowserSourceControlMenu([FOREST], state);
-    expect(entries(menu)).toEqual(["[Locked By You]", "---", "Release Lock"]);
+    expect(entries(menu)).toEqual(["[Locked by You]", "---", "Release Lock"]);
     select(menu, "source-control-release-lock");
     expect(state.release).toHaveBeenCalledWith([FOREST.path]);
   });
@@ -85,7 +85,7 @@ describe("contentBrowserSourceControlMenu", () => {
     const theirs = lock(FOREST.path, "Bob", false);
     const { state } = menuState({ locks: [theirs] });
     const menu = contentBrowserSourceControlMenu([FOREST], state);
-    expect(entries(menu)).toEqual(["[Locked By Bob]", "---", "Force Unlock…"]);
+    expect(entries(menu)).toEqual(["[Locked by Bob]", "---", "Force Unlock…"]);
     select(menu, "source-control-force-unlock");
     expect(state.forceUnlock).toHaveBeenCalledWith(theirs);
   });

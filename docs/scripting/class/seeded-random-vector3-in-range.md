@@ -2,7 +2,7 @@
 node: random.seededVectorInRange
 ---
 
-# Seeded Random Vector3 In Range
+# Seeded Random Vector3 in Range
 
 Returns a random vector between **Min** and **Max**, with each axis drawn on its own.
 
@@ -18,11 +18,11 @@ Returns a random vector between **Min** and **Max**, with each axis drawn on its
 
 | Pin | Type |
 | --- | --- |
-| Value | Vector |
+| Value | Vector3 |
 
 ## Notes
 
-- Draws from **Seed** instead of the global seed, so the same Seed and Step give the same result on every device. [Random Vector3 In Range](random-vector3-in-range.md) draws from the global seed.
+- Draws from **Seed** instead of the global seed, so the same Seed and Step give the same result on every device. [Random Vector3 in Range](random-vector3-in-range.md) draws from the global seed.
 - **Seed** is a [reference pin](../pin-types.md#reference-pins): connect a Seed variable, not a value.
 - Takes three steps, X, Y then Z. Each step adds 1 to the Seed variable's **Step**.
 - To use a Range value, break it and connect its **Min** and **Max**; see [Curves and ranges](../curves-and-ranges.md).

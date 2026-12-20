@@ -146,7 +146,7 @@ test("a breakpoint on a Behaviour Tree node stops a Simulation when the node sta
   // The first tick starts the task: the Simulation pauses and the tree opens, following the actor that stopped.
   await expect(page.getByTestId("simulation-step")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("behaviour-tree-editor")).toBeVisible();
-  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped At Patrol › Succeed (Started) on Empty");
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at Patrol › Succeed (Started) on Empty");
   await expect(select(page)).toContainText("Empty", { timeout: 15_000 });
   const tickIndex = () => page.evaluate(() => (globalThis as TestHost).__hapticPlayTest.tickIndex());
   const stoppedAt = await tickIndex();
@@ -183,6 +183,6 @@ test("a breakpoint on a State Machine state stops a Simulation when the graph en
   // The graph starts in its entry state on the first tick: the Simulation pauses and the State Machine opens.
   await expect(page.getByTestId("simulation-step")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("anim-graph-editor")).toBeVisible();
-  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped At Loco › Idle (Entered) on Empty");
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at Loco › Idle (Entered) on Empty");
   await expect(select(page)).toContainText("Empty", { timeout: 15_000 });
 });

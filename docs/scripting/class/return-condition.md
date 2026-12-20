@@ -11,7 +11,7 @@ Sets whether a decorator allows its branch to run.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Condition | Boolean | True lets the branch run; false blocks it. Left unconnected, it counts as false. |
+| Condition | Bool | True lets the branch run; false blocks it. Left unconnected, it counts as false. |
 
 ## Outputs
 

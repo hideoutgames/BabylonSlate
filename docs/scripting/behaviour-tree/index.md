@@ -15,11 +15,11 @@ Composites, tasks, decorators and services you can add to a Behaviour Tree.
 | Node | Description |
 | --- | --- |
 | [Fail](fail.md) | Finishes immediately and reports failure to its parent. |
-| [Move To](move-to.md) | Moves the actor to a world position along the navigation mesh. |
-| [Move To Blackboard Key](move-to-blackboard-key.md) | Moves the actor to the position stored in a Blackboard key. |
+| [Move to](move-to.md) | Moves the actor to a world position along the navigation mesh. |
+| [Move to Blackboard Key](move-to-blackboard-key.md) | Moves the actor to the position stored in a Blackboard key. |
 | [Play Animation](play-animation.md) | Plays an Animation or Sprite Animation asset once, then succeeds. |
 | [Play Sound](play-sound.md) | Plays an Audio asset from the actor and succeeds. |
-| [Rotate To Face](rotate-to-face.md) | Turns the actor to face a world position. |
+| [Rotate to Face](rotate-to-face.md) | Turns the actor to face a world position. |
 | [Set Blackboard](set-blackboard.md) | Writes a value to a Blackboard key and succeeds. |
 | [Succeed](succeed.md) | Finishes immediately and reports success to its parent. |
 | [Wait](wait.md) | Waits for a set time, then succeeds. |

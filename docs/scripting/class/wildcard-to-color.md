@@ -2,7 +2,7 @@
 node: wildcard.to_color
 ---
 
-# Wildcard To Color
+# Wildcard to Color
 
 Converts an Any value to a Color and reports whether it worked.
 
@@ -19,7 +19,7 @@ Converts an Any value to a Color and reports whether it worked.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Success | Boolean | True when the value has the requested type. |
+| Success | Bool | True when the value has the requested type. |
 | Value | Color | The converted value, or **Fallback** when the conversion fails. |
 
 ## Notes

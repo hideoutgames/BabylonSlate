@@ -17,7 +17,7 @@ Returns the colour a Palette Color picks from a project palette, and whether tha
 | Pin | Type | Description |
 | --- | --- | --- |
 | Color | Color | The colour as **Project Settings** defines it now; opaque white when **Is Valid** is false. |
-| Is Valid | Boolean | False when no colour is picked or its palette or colour was deleted. |
+| Is Valid | Bool | False when no colour is picked or its palette or colour was deleted. |
 
 ## Notes
 

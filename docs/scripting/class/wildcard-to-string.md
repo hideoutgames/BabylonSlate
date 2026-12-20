@@ -2,7 +2,7 @@
 node: wildcard.to_string
 ---
 
-# Wildcard To String
+# Wildcard to String
 
 Converts any value to text and never fails.
 

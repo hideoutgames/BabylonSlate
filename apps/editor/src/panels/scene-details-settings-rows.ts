@@ -130,7 +130,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       kind: "boolean",
       id: "scene-fog",
       label: "Fog",
-      description: "Distance fog. For light scattering, use Volumetric Fog in Project Settings > Rendering > Post Processing.",
+      description: "Distance fog. For light scattering, use Volumetric Fog in Project Settings > Rendering > Post-Processing.",
       value: scene.settings.fogEnabled,
       defaultValue: defaults.fogEnabled,
       onChange: (fogEnabled) =>
@@ -362,8 +362,8 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
   const layerTickOnPauseRow: PropertyRow = {
     kind: "boolean",
     id: "scene-layer-tick-on-pause",
-    label: "Tick On Pause",
-    description: "While the game is paused, every actor in this layer and its Scene Layer Script keep ticking, whatever their own Tick On Pause.",
+    label: "Tick on Pause",
+    description: "While the game is paused, every actor in this layer and its Scene Layer Script keep ticking, whatever their own Tick on Pause.",
     value: scene.settings.layerTickOnPause === true,
     defaultValue: false,
     onChange: (layerTickOnPause) =>

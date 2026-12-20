@@ -12,9 +12,9 @@ Locks or frees an actor's Rigid Body's rotation about the world X, Y and Z axes,
 | --- | --- | --- |
 | In | Exec |  |
 | Target | Actor Reference | Left unconnected the pin shows **Self** and uses the actor running the graph. |
-| X | Boolean | On locks the world X axis. Off by default. |
-| Y | Boolean | On locks the world Y axis. Off by default. |
-| Z | Boolean | On locks the world Z axis. Off by default. |
+| X | Bool | On locks the world X axis. Off by default. |
+| Y | Bool | On locks the world Y axis. Off by default. |
+| Z | Bool | On locks the world Z axis. Off by default. |
 
 ## Outputs
 

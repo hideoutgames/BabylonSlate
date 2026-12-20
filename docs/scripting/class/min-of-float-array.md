@@ -2,7 +2,7 @@
 node: array.minOfFloat
 ---
 
-# Min Of Float Array
+# Min of Float Array
 
 Returns the smallest number in an array and its index.
 
@@ -16,7 +16,7 @@ Returns the smallest number in an array and its index.
 
 | Pin | Type |
 | --- | --- |
-| Index | Integer |
+| Index | Int |
 | Value | Float |
 
 ## Notes

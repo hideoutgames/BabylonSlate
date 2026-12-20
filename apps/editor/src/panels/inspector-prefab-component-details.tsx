@@ -148,7 +148,7 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
     void registryEpoch;
     return layerComponentRowContext(assetRegistry?.list() ?? [], classGraphs);
   }, [assetRegistry, classGraphs, registryEpoch]);
-  // The stand-ins the Prefab preview lays out, for the sizes Fill and Size To Content decide.
+  // The stand-ins the Prefab preview lays out, for the sizes Fill and Size to Content decide.
   const { documentId } = useDocumentWorkspace();
   const layer = walkAncestry(actorClassId, parentOf).includes("SceneLayerActor");
   const laidOut = usePrefabOverlayLaidOut(components, { documentId, classId: actorClassId, layer });

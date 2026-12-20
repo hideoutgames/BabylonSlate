@@ -418,7 +418,7 @@ export const engineSettingsSchema = z.object({
   graphTapToConnect: z.boolean().default(false),
   /** Accessibility (Large Pins): multiplies graph pin glyphs, their hit areas and wires. */
   graphPinScale: steppedNumber(MIN_GRAPH_PIN_SCALE, MAX_GRAPH_PIN_SCALE, GRAPH_PIN_SCALE_STEP, MIN_GRAPH_PIN_SCALE),
-  /** Accessibility: a type letter (B for Boolean) inside every graph data pin. */
+  /** Accessibility: a type letter (B for Bool) inside every graph data pin. */
   graphPinTypeLetters: z.boolean().default(false),
   /** Accessibility: Zoom In and Zoom Out buttons in viewports and asset previews. */
   viewportZoomButtons: z.boolean().default(false),

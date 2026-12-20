@@ -10,14 +10,14 @@ Splits a map into an array of keys and an array of values.
 
 | Pin | Type |
 | --- | --- |
-| Map | Map of Wildcard to Wildcard |
+| Map | Map of Any to Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Keys | Array of Wildcard |
-| Values | Array of Wildcard |
+| Keys | Array of Any |
+| Values | Array of Any |
 
 ## Notes
 

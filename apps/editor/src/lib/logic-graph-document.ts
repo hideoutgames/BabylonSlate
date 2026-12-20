@@ -450,7 +450,7 @@ export function classGraphFromHeaderPayload(
         member.keyTypeClassId = keyTypeClassId.trim();
       }
       if (loading === "soft") member.loading = "soft";
-      // A closed Class's spawn nodes show its Expose On Spawn inputs, with their defaults.
+      // A closed Class's spawn nodes show its Expose on Spawn inputs, with their defaults.
       if (exposeOnSpawn === true) {
         member.exposeOnSpawn = true;
         if (required === true) member.required = true;
@@ -892,7 +892,7 @@ export function commitLogicGraph(
 ): LogicGraphCommit {
   // Make Array and Make Map store the type of the values they hold in the same change.
   // Event Input nodes store the title their binding gives them in the same change.
-  // Sort and Find Array Item By Field store only their picked field; what hydration derives from their wire is dropped.
+  // Sort and Find Array Item by Field store only their picked field; what hydration derives from their wire is dropped.
   next = withoutStructFieldNodeCopies(next);
   next = storeInputEventTitles(normalizeMakeContainerTypesInDocument(clearAutoDisabledOnWiredNodes(pruneEventMembersToNodes(next))));
   if ((kind === "scene" || kind === "scene-layer") && isRecord(content)) {

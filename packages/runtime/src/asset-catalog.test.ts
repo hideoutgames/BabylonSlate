@@ -336,7 +336,7 @@ describe("Asset Registry nodes at runtime", () => {
     expect(logs).toEqual(["[Rifle, Sniper, Weapon, Gem]", "[assets/Weapons/Rifles, assets/Weapons/Textures]", "true", "false", "true"]);
   });
 
-  it("answers Find Assets fed by the editor's Make Structure as Get Assets By Path answers the same folder", async () => {
+  it("answers Find Assets fed by the editor's Make Structure as Get Assets by Path answers the same folder", async () => {
     const schemas = mergeEngineTypeSchemas();
     const logs: string[] = [];
     const context = host(new RuntimeAssetCatalog(all), logs).createContext(null, 0, 0);

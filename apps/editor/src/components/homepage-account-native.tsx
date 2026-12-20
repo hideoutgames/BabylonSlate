@@ -514,7 +514,7 @@ export default function HomepageNativeAccount({
               setStatus(null);
             }}
           >
-            {mode === "sign-in" ? "Create Account" : "Back To Sign In"}
+            {mode === "sign-in" ? "Create Account" : "Back to Sign In"}
           </Button>
         </div>
       )}

@@ -10,8 +10,8 @@ function defaultDisplay(value: unknown): string {
 }
 
 /**
- * One Post Processing row. In Project Settings a switch sits beside its label;
- * in a Scene every row has Override / Reset To Project, stays disabled until
+ * One Post-Processing row. In Project Settings a switch sits beside its label;
+ * in a Scene every row has Override / Reset to Project, stays disabled until
  * overridden, and states the project value it follows, as the Shadows and
  * Environment Lighting overrides do.
  */
@@ -78,7 +78,7 @@ export function EffectRow({
           data-testid={`${id}-override`}
           onClick={() => scope.scene?.toggle(path)}
         >
-          {overridden ? "Reset To Project" : "Override"}
+          {overridden ? "Reset to Project" : "Override"}
         </Button>
       </div>
       {children({

@@ -2,7 +2,7 @@
 node: curveObject.valueAtTimeVector
 ---
 
-# Get Value At Time (Vector Curve)
+# Get Value at Time (Vector Curve)
 
 Returns the Vector Curve's value at **Time**.
 

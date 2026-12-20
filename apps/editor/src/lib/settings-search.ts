@@ -5,11 +5,15 @@ export type SettingSearchField = {
   /** The sub-category that holds the control; choosing the result opens it. */
   sectionId?: string;
   sectionTitle?: string;
+  /** The row's label, exactly as the settings row shows it. */
   label: string;
   targetId?: string;
+  /** Other words that find the row: its options, acronyms and older names. */
+  keywords?: string;
 };
 
-type SearchRow = readonly [label: string, targetId?: string];
+/** A row as its settings row names it, the id of its control, and other words that find it (option names, synonyms). */
+type SearchRow = readonly [label: string, targetId?: string, keywords?: string];
 type SearchSection = readonly [sectionId: string, sectionTitle: string, rows: readonly SearchRow[]];
 
 /** Keybinds sub-category id for an editor command category ("Content Browser" → "contentBrowser"). */
@@ -20,7 +24,7 @@ export function keybindSectionId(category: string): string {
 
 function category(categoryId: string, sections: readonly SearchSection[]): SettingSearchField[] {
   return sections.flatMap(([sectionId, sectionTitle, rows]) =>
-    rows.map(([label, targetId]) => ({ categoryId, sectionId, sectionTitle, label, targetId })),
+    rows.map(([label, targetId, keywords]) => ({ categoryId, sectionId, sectionTitle, label, targetId, ...(keywords ? { keywords } : {}) })),
   );
 }
 
@@ -29,9 +33,9 @@ function category(categoryId: string, sections: readonly SearchSection[]): Setti
 // Section ids and titles match the `SettingsSection`s that render the controls.
 export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ...category("general", [
-    ["storage", "Storage", [["Clean Unused Project Storage", "clean-unused-project-storage"]]],
+    ["storage", "Storage", [["Unused Storage", "clean-unused-project-storage", "Clean Unused Project Storage"]]],
     ["scripting", "Scripting", [
-      ["Compile On Save", "settings-compile-on-save"],
+      ["Compile on Save", "settings-compile-on-save"],
       ["Infinite Loop Detection", "settings-infinite-loop-detection"],
       ["Loop Count", "settings-loop-count"],
       ["Garbage Collection Interval", "settings-garbage-collection-interval"],
@@ -40,13 +44,13 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ]),
   ...category("sourceControl", [
     ["repository", "Repository", [
-      ["Mode Off Manual", "settings-source-control-mode"],
+      ["Mode", "settings-source-control-mode", "Off Manual"],
       ["Repository", "settings-source-control-url"],
       ["Branch", "settings-source-control-branch"],
       ["Account Sign In", "settings-source-control-account"],
     ]],
     ["locking", "Locking", [
-      ["Lock On Edit Ask Always Never", "settings-source-control-lock-on-edit"],
+      ["Lock on Edit", "settings-source-control-lock-on-edit", "Ask Always Never"],
     ]],
   ]),
   ...category("export", [
@@ -64,7 +68,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Auto Increment Build Number", "setting-app-build-number-auto"],
     ]],
     ["alwaysPackageFolders", "Always Package Folders", [["Always Package Folders"]]],
-    ["projectBackup", "Project Backup", [["Export Project Backup", "export-project"]]],
+    ["projectBackup", "Project Backup", [["Export Project", "export-project", "Backup"]]],
   ]),
   ...category("game", [
     ["startup", "Startup", [
@@ -72,14 +76,14 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Game Instance", "settings-game-instance"],
     ]],
     ["twoD", "2D", [
-      ["Pixels Per Unit", "pixels-per-unit"],
-      ["Pixel Perfect", "settings-pixel-perfect"],
+      ["Pixels per Unit", "pixels-per-unit"],
+      ["Pixel-Perfect Mode", "settings-pixel-perfect"],
       ["Nearest Texture Filtering", "settings-nearest-textures"],
     ]],
     ["sortingLayers", "Sorting Layers", [["Sorting Layers"]]],
   ]),
   ...category("colorPalettes", [
-    ["palettes", "Palettes", [["Palettes Add Palette Export Palette Load Palette", "settings-color-palettes"]]],
+    ["palettes", "Palettes", [["Palettes", "settings-color-palettes", "Add Palette Export Palette Load Palette"]]],
     ["colors", "Colors", [
       ["Palette Name", "settings-color-palette-name"],
       ["Colors Add Color", "settings-color-palette-colors"],
@@ -92,14 +96,14 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Default Profile", "settings-save-profile"],
     ]],
     ["previewSaves", "Preview Saves", [
-      ["Wipe Preview Saves On Play", "settings-save-wipe-on-play"],
+      ["Wipe Preview Saves on Play", "settings-save-wipe-on-play"],
       ["Preview Saves Import Export Reset"],
     ]],
   ]),
   ...category("physics", [
     ["simulation", "Simulation", [
       ["Physics Rate", "settings-physics-rate"],
-      ["Max Physics Steps Per Frame", "settings-max-physics-steps"],
+      ["Max Physics Steps per Frame", "settings-max-physics-steps"],
     ]],
     ["collisionLayers", "Collision Layers", [["Collision Layers"]]],
     ["collisionPresets", "Collision Presets", [["Collision Presets", "settings-collision-presets"]]],
@@ -110,7 +114,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Navigation Input", "property-settings-focus-navigationInputGuid"],
       ["Activate Input", "property-settings-focus-activateInputGuid"],
     ]],
-    ["repeat", "Repeat And Wrap", [
+    ["repeat", "Repeat and Wrap", [
       ["Repeat Delay", "property-settings-focus-repeat-delay"],
       ["Repeat Interval", "property-settings-focus-repeat-interval"],
       ["Wrap Navigation", "property-settings-focus-wrap"],
@@ -118,35 +122,35 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ]),
   ...category("rendering", [
     ["pipeline", "Pipeline", [
-      ["Render Mode PBR CEL", "setting-render-mode"],
-      ["Anti-Aliasing Method MSAA FXAA Off Antialiasing", "setting-anti-aliasing-method"],
+      ["Render Mode", "setting-render-mode", "PBR CEL"],
+      ["Anti-Aliasing Method", "setting-anti-aliasing-method", "MSAA FXAA Off Antialiasing"],
       ["Occlusion Culling", "setting-occlusion-culling"],
-      ["Large World Rendering Floating Origin", "setting-render-large-world"],
+      ["Large World Rendering", "setting-render-large-world", "Floating Origin"],
     ]],
     ["shadows", "Shadows", [
-      ["Shadow Filter PCF PCSS Contact Hardening", "project-shadow-filter"],
-      ["Contact Hardening Size Softness", "project-shadow-softness"],
+      ["Shadow Filter", "project-shadow-filter", "PCF PCSS Contact Hardening"],
+      ["Contact Hardening Size", "project-shadow-softness", "Softness"],
       ["Automatic Shadow Bias", "project-shadow-autoBias"],
       ["Shadow Depth Bias", "project-shadow-depthBias"],
       ["Shadow Normal Bias", "project-shadow-normalBias"],
       ["Shadow Distance Fade", "project-shadow-fadeFraction"],
     ]],
     ["environment", "Environment Lighting", [
-      ["Image-Based Lighting IBL Environment", "project-environment-enabled"],
+      ["Image-Based Lighting", "project-environment-enabled", "IBL Environment"],
       ["Environment Intensity", "project-environment-intensity"],
       ["Environment Rotation", "project-environment-rotationYDegrees"],
       ["CEL Environment Strength", "project-environment-celStrength"],
     ]],
-    ["postProcessing", "Post Processing", [
-      ["Color Pipeline Legacy Scene Linear", "project-effects-pipeline"],
+    ["postProcessing", "Post-Processing", [
+      ["Color Pipeline", "project-effects-pipeline", "Legacy Scene Linear"],
       ["Tone Mapping", "project-effects-tone-mapping"],
       ["Exposure", "project-effects-exposure"],
       ["Contrast", "project-effects-contrast"],
-      ["White Balance Temperature Tint Kelvin", "project-effects-white-balance"],
+      ["White Balance", "project-effects-white-balance", "Temperature Tint Kelvin"],
       ["Bloom", "project-effects-bloom"],
-      ["Ambient Occlusion SSAO AO", "project-effects-ambient-occlusion"],
-      ["Real-Time Reflections Screen Space SSR", "project-effects-reflections"],
-      ["Volumetric Fog Lighting Light Beams Density", "project-effects-volumetric"],
+      ["Ambient Occlusion", "project-effects-ambient-occlusion", "SSAO AO"],
+      ["Real-Time Reflections", "project-effects-reflections", "Screen Space SSR"],
+      ["Scene-Wide Fog", "project-effects-volumetric", "Volumetric Fog Lighting Light Beams Density"],
       ["Bloom Threshold", "project-effects-bloom-threshold"],
       ["Bloom Weight", "project-effects-bloom-weight"],
       ["Bloom Kernel", "project-effects-bloom-kernel"],
@@ -154,40 +158,38 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
       ["Vignette", "project-effects-vignette"],
       ["Vignette Weight", "project-effects-vignette-weight"],
       ["Vignette Color", "project-effects-vignette-color"],
-      ["Color Grading LUT Lookup Table", "project-effects-color-grading"],
-      ["FSR Upscaling Render Scale Sharpness Resolution", "project-effects-upscaling"],
+      ["Color Grading", "project-effects-color-grading", "LUT Lookup Table"],
+      ["FSR Upscaling", "project-effects-upscaling", "Render Scale Sharpness Resolution"],
     ]],
     ["sceneLayerPostProcessing", "Scene Layer Post-Processing", [
       ["Scene Layer Post-Process Passes HUD Material"],
     ]],
     ["cel", "CEL Shading", [
-      ["CEL Outlines", "project-cel-outlinesEnabled"],
-      ["CEL Outline Color", "project-cel-outlineColor"],
-      ["CEL Outline Width", "project-cel-outlineWidth"],
-      ["CEL Outline Distance Fade", "project-cel-outlineDistanceFadeEnabled"],
-      ["CEL Outline Fade Start Distance", "project-cel-outlineFadeStart"],
-      ["CEL Outline Fade End Distance", "project-cel-outlineFadeEnd"],
+      ["Outlines", "project-cel-outlinesEnabled", "CEL"],
+      ["Outline Color", "project-cel-outlineColor", "CEL"],
+      ["Outline Width", "project-cel-outlineWidth", "CEL"],
+      ["Outline Distance Fade", "project-cel-outlineDistanceFadeEnabled", "CEL"],
+      ["Outline Fade Start", "project-cel-outlineFadeStart", "CEL Distance"],
+      ["Outline Fade End", "project-cel-outlineFadeEnd", "CEL Distance"],
     ]],
     ["resolution", "Resolution", [
-      ["Custom Render Resolution", "setting-render-custom"],
-      ["Render Width", "setting-render-width"],
-      ["Render Height", "setting-render-height"],
+      ["Custom Resolution", "setting-render-custom", "Render"],
+      ["Render Size", "setting-render-width", "Render Width Height"],
       ["Black Bars", "setting-render-black-bars"],
       ["Upscaling", "setting-render-upscaling"],
-      ["Native Resolution Scene Layers Sharp UI Text", "setting-render-native-layers"],
+      ["Native Resolution Scene Layers", "setting-render-native-layers", "Sharp UI Text"],
     ]],
     ["water", "Water", [
-      ["Water Blend Distance River Lake Ocean Merge", "setting-water-blend-distance"],
+      ["Water Blend Distance", "setting-water-blend-distance", "River Lake Ocean Merge"],
     ]],
     ["playPreview", "Play Preview", [
-      ["Play Frame Cap Display Refresh Rate Frames Per Second", "setting-play-frame-cap"],
-      ["Follow System Aspect Ratio", "setting-play-follow-system"],
-      ["Play Aspect Width", "setting-play-aspect-width"],
-      ["Play Aspect Height", "setting-play-aspect-height"],
+      ["Play Frame Cap", "setting-play-frame-cap", "Display Refresh Rate Frames per Second FPS"],
+      ["Follow System", "setting-play-follow-system", "Aspect Ratio"],
+      ["Aspect Ratio", "setting-play-aspect-width", "Play Aspect Width Height"],
     ]],
   ]),
   ...category("textures", [
-    ["encoding", "Encoding", [["Retry Texture Encoding", "retry-texture-encoding"]]],
+    ["encoding", "Encoding", [["Failed Encodes", "retry-texture-encoding", "Retry Texture Encoding"]]],
   ]),
   ...category("fonts", [
     ["defaults", "Defaults", [
@@ -197,7 +199,7 @@ export const PROJECT_SETTING_FIELDS: SettingSearchField[] = [
   ]),
   ...category("audio", [
     ["mixer", "Mixer", [["Audio Mixer", "settings-audio-mixer"]]],
-    ["occlusion", "Occlusion", [["Audio Occlusion", "settings-audio-occlusion"]]],
+    ["occlusion", "Occlusion", [["Occlusion", "settings-audio-occlusion", "Audio"]]],
     ["reverb", "Reverb", [
       ["Reverb Wet Scale", "settings-audio-reverb-wet-scale"],
       ["Reverb Decay Scale", "settings-audio-reverb-decay-scale"],
@@ -225,15 +227,15 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ["accounts", "Accounts", [["GitHub GitLab Sign In Sign Out"]]],
     ["selfManagedGitLab", "Self-Managed GitLab", [
       ["Instance URL", "settings-source-control-gitlab-url"],
-      ["GitLab Token", "settings-source-control-gitlab-token"],
+      ["Token", "settings-source-control-gitlab-token", "GitLab"],
     ]],
     ["otherHosts", "Other Git Hosts", [
       ["Host URL", "settings-source-control-host-url"],
-      ["Host Token", "settings-source-control-host-token"],
+      ["Token", "settings-source-control-host-token", "Host"],
     ]],
   ]),
   ...category("about", [
-    ["build", "Build", [["Version And Build"]]],
+    ["build", "Build", [["Version and Build"]]],
     ["updates", "Updates", [["Automatic Updates", "setting-automatic-updates"]]],
   ]),
   ...category("packaging", [
@@ -269,8 +271,8 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
   ...category("debugger", [
     ["simulation", "Simulation", [["Keep Simulation Changes", "setting-keep-simulation-changes"]]],
     ["session", "Session", [
-      ["Pause On Errors", "setting-pause-simulation-on-errors"],
-      ["Pause On Play", "setting-pause-on-play"],
+      ["Pause on Errors", "setting-pause-simulation-on-errors"],
+      ["Pause on Play", "setting-pause-on-play"],
     ]],
     ["profiler", "Profiler", [
       ["Recording Duration (Seconds)", "setting-profile-duration"],
@@ -296,19 +298,19 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Occlusion Culling", "setting-viewport-occlusion-culling"],
     ]],
     ["frameRate", "Frame Rate", [
-      ["Viewport Frame Cap", "setting-frame-cap"],
+      ["Viewport Frame Cap (FPS)", "setting-frame-cap"],
       ["Half Rate When Idle", "setting-viewport-idle-half-rate"],
-      ["Camera Preview Frame Rate", "setting-camera-preview-frame-rate"],
+      ["Camera Preview Frame Rate (FPS)", "setting-camera-preview-frame-rate"],
     ]],
     ["editorWorld", "Editor World", [
-      ["Drop Editor World During Simulation And Play", "setting-drop-editor-world"],
+      ["Drop Editor World During Simulation and Play", "setting-drop-editor-world"],
     ]],
-    ["cameraPlacement", "Camera And Placement", [
+    ["cameraPlacement", "Camera and Placement", [
       ["Camera Speed", "setting-fly-speed"],
       ["Joystick", "setting-viewport-joystick"],
-      ["Disable Joystick In 2D Views", "setting-disable-joystick-2d"],
+      ["Disable Joystick in 2D Views", "setting-disable-joystick-2d"],
       ["Drop Distance", "setting-drop-distance"],
-      ["Place On Surfaces", "setting-place-on-surfaces"],
+      ["Place on Surfaces", "setting-place-on-surfaces"],
       ["Placement Trace Distance", "setting-placement-distance"],
       ["Stack New 2D Actors", "setting-stack-new-actors-2d"],
     ]],
@@ -321,33 +323,33 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Textures Quality", "quality-textures"],
       ["Geometry Quality", "quality-geometry"],
       ["Water Quality", "quality-water"],
-      ["Post Processing Quality", "quality-postprocessing"],
+      ["Post-Processing Quality", "quality-postprocessing"],
       ["Lighting Quality", "quality-lighting"],
       ["Resolution Scale", "quality-resolution-scale"],
       ["Texture LOD Bias", "quality-textures-lod"],
       ["Texture Anisotropy", "quality-textures-anisotropy"],
-      ["Texture Budget MiB", "quality-textures-budget"],
-      ["Auto LOD Level Of Detail", "quality-geometry-lod"],
+      ["Texture Budget (MiB)", "quality-textures-budget"],
+      ["Auto LOD", "quality-geometry-lod", "Level of Detail"],
       ["LOD Distance Scale", "quality-geometry-distance"],
       ["Mirror Reflections", "quality-geometry-mirrors"],
       ["Water Shading Detail", "quality-water-shading"],
-      ["Water Mesh Density Surface Resolution", "quality-water-mesh"],
-      ["Water Contact Resolution Foam", "quality-water-contact"],
+      ["Water Mesh Density", "quality-water-mesh", "Surface Resolution"],
+      ["Contact Resolution", "quality-water-contact", "Water Foam"],
       ["Water Refraction", "quality-water-refraction"],
-      ["Water Refraction Resolution Scene Copy", "quality-water-refraction-scale"],
-      ["Water Reflections Sky Only Screen Space Planar", "quality-water-reflections"],
-      ["Water Reflection Steps", "quality-water-reflection-steps"],
-      ["Water Planar Resolution Reflection", "quality-water-planar-scale"],
-      ["Water FFT Size", "quality-water-fft-size"],
-      ["Water FFT Cascades", "quality-water-fft-cascades"],
-      ["Post Processing Resolution Scale", "quality-postprocessing-scale"],
-      ["Allow Ambient Occlusion Quality", "quality-postprocessing-ambientOcclusion"],
-      ["Allow Reflections Quality", "quality-postprocessing-reflections"],
-      ["Anti-Aliasing Quality MSAA FXAA Antialiasing", "quality-postprocessing-antialiasing"],
-      ["Allow Volumetric Lighting Quality", "quality-postprocessing-volumetricLighting"],
-      ["Ambient Occlusion Detail Samples Blur Quality", "quality-postprocessing-ambient-occlusion-detail"],
-      ["Volumetric Detail Fog Steps Resolution Quality", "quality-postprocessing-volumetric-detail"],
-      ["Local Light Budget Auto Manual", "quality-lighting-mode"],
+      ["Refraction Resolution", "quality-water-refraction-scale", "Water Scene Copy"],
+      ["Water Reflections", "quality-water-reflections", "Sky Only Screen Space Planar"],
+      ["Reflection Steps", "quality-water-reflection-steps", "Water"],
+      ["Planar Resolution", "quality-water-planar-scale", "Water Reflection"],
+      ["FFT Size", "quality-water-fft-size", "Water"],
+      ["FFT Cascades", "quality-water-fft-cascades", "Water"],
+      ["Post-Processing Resolution Scale", "quality-postprocessing-scale"],
+      ["Allow Ambient Occlusion", "quality-postprocessing-ambientOcclusion", "Quality"],
+      ["Allow Reflections", "quality-postprocessing-reflections", "Quality"],
+      ["Anti-Aliasing Quality", "quality-postprocessing-antialiasing", "MSAA FXAA Antialiasing"],
+      ["Allow Volumetric Lighting", "quality-postprocessing-volumetricLighting", "Quality"],
+      ["Ambient Occlusion Detail", "quality-postprocessing-ambient-occlusion-detail", "Samples Blur Quality"],
+      ["Volumetric Detail", "quality-postprocessing-volumetric-detail", "Fog Steps Resolution Quality"],
+      ["Local Light Budget Mode", "quality-lighting-mode", "Auto Manual"],
       ["Local Light Budget", "quality-lighting-budget"],
     ]],
     ["shadows", "Shadows", [
@@ -359,7 +361,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Shadow Filter Quality", "device-shadow-filterQuality"],
       ["Screen-Space Shadows", "device-shadow-screenShadows"],
       ["Reflection Shadows", "device-shadow-reflections"],
-      ["Local Shadow Budget Mode Auto Manual", "device-shadow-localLightMode"],
+      ["Local Shadow Budget Mode", "device-shadow-localLightMode", "Auto Manual"],
       ["Local Shadow Light Budget", "device-shadow-maxLocalLights"],
       ["Local Shadow Map Size", "device-shadow-localMapSize"],
     ]],
@@ -380,7 +382,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Text Size", "setting-text-size"],
       ["Reduce Motion", "setting-reduce-motion"],
     ]],
-    ["touchInput", "Touch And Input", [
+    ["touchInput", "Touch and Input", [
       ["Touch Target Size", "setting-touch-target-size"],
       ["Hold Time", "setting-hold-time"],
       ["Double-Tap Time", "setting-double-tap-time"],
@@ -389,7 +391,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
       ["Auto-Correct", "setting-auto-correct"],
     ]],
     ["graphPins", "Graph Pins", [
-      ["Tap To Connect Pins", "setting-tap-to-connect"],
+      ["Tap to Connect Pins", "setting-tap-to-connect"],
       ["Large Pins", "setting-large-pins"],
       ["Pin Type Letters", "setting-pin-type-letters"],
     ]],
@@ -400,25 +402,25 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
     ["graphConnections", "Graph Connections", [
       ["Node Connection Assistant", "setting-graph-assistant"],
       ["Connection Distance (Pixels)", "setting-graph-distance"],
-      ["Shake Nodes To Disconnect", "setting-graph-shake"],
+      ["Shake Nodes to Disconnect", "setting-graph-shake"],
     ]],
   ]),
   ...category("assets", [
     ["import", "Import", [
       ["Model Import Default Scale", "setting-model-import-scale"],
-      ["Generate MSDF Atlas For Fonts", "setting-font-import-msdf"],
+      ["Generate MSDF Atlas for Fonts", "setting-font-import-msdf"],
       ["HDR Import Face Size", "setting-hdr-import-face-size"],
     ]],
     ["editorTextures", "Editor Textures", [
       ["Editor Texture LOD", "setting-editor-texture-lod"],
-      ["Editor Texture LOD Quality", "setting-editor-texture-lod-quality"],
-      ["Texture Budget", "setting-texture-budget"],
-      ["Texture Budget MB", "setting-texture-budget-mb"],
+      ["Editor Texture Quality", "setting-editor-texture-lod-quality", "LOD"],
+      ["Texture Memory Budget", "setting-texture-budget"],
+      ["Texture Budget (MB)", "setting-texture-budget-mb"],
     ]],
     ["audio", "Audio", [
-      ["Audio Budget", "setting-audio-budget"],
-      ["Audio Budget MB", "setting-audio-budget-mb"],
-      ["Audio Max Voices", "setting-audio-max-voices"],
+      ["Audio Memory Budget", "setting-audio-budget"],
+      ["Audio Budget (MB)", "setting-audio-budget-mb"],
+      ["Max Concurrent Voices", "setting-audio-max-voices", "Audio Max Voices"],
     ]],
   ]),
   ...category("thumbnails", [
@@ -427,7 +429,7 @@ export const ENGINE_SETTING_FIELDS: SettingSearchField[] = [
   ...category("extensions", [
     ["library", "Library", [["Engine Extensions"]]],
   ]),
-  { categoryId: "focus", label: "Keep Panels In Focus Mode" },
+  { categoryId: "focus", label: "Keep Panels in Focus Mode" },
   ...category("keybinds", EDITOR_COMMAND_CATEGORIES.map((group) => [
     keybindSectionId(group),
     group,

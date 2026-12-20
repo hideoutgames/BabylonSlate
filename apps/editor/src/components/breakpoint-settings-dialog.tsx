@@ -205,7 +205,7 @@ export function BreakpointSettingsDialog({ onOpenChange, nodeTitle, pins, settin
               data-testid="breakpoint-hit-enabled"
               onCheckedChange={(checked) => setOnlyOnHit(checked === true)}
             />
-            <FieldLabel htmlFor={`${id}-hit`} className="flex-1 font-normal">Stop Only On Hit</FieldLabel>
+            <FieldLabel htmlFor={`${id}-hit`} className="flex-1 font-normal">Stop Only on Hit</FieldLabel>
             <NumberField
               aria-label="Hit Count"
               className="h-7 w-20"

@@ -14,7 +14,7 @@ Moves an entry and its children under a new parent in a Data Tree.
 | Data Tree | DataTree Asset |  |
 | Entry Path | String | The exact name path of the entry to move. |
 | New Parent Path | String | The new parent's exact name path. Empty moves the entry to the top level. |
-| Index | Integer | The position among the new siblings. -1 adds the entry last. |
+| Index | Int | The position among the new siblings. -1 adds the entry last. |
 
 ## Outputs
 

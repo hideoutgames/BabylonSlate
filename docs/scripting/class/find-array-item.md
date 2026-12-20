@@ -10,14 +10,14 @@ Returns the index of the first item equal to the given item.
 
 | Pin | Type |
 | --- | --- |
-| Array | Array of Wildcard |
-| Item | Wildcard |
+| Array | Array of Any |
+| Item | Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

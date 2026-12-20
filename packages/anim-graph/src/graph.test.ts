@@ -297,7 +297,7 @@ describe("anim graph evaluator: pose graphs", () => {
     expect(graphKeys).toEqual(["move"]);
   });
 
-  it("eases Blend Poses By Bool to the other input over that input's blend time", () => {
+  it("eases Blend Poses by Bool to the other input over that input's blend time", () => {
     const doc = withStateGraph(poseGraph("3d", [node("pick", "anim.pose.blendByBool", { falseBlendSeconds: 0.4 }), player("armed"), player("relaxed")], [
       wire("armed", "pick", "truePose"),
       wire("relaxed", "pick", "falsePose"),
@@ -310,7 +310,7 @@ describe("anim graph evaluator: pose graphs", () => {
     expect(weightsByGuid(evaluateAnimGraph(doc, easing, 0.2, off))).toEqual({ relaxed: 1 });
   });
 
-  it("plays the input Blend Poses By Int picks: a Sequence Evaluator holds its time and Rest Pose adds no clip", () => {
+  it("plays the input Blend Poses by Int picks: a Sequence Evaluator holds its time and Rest Pose adds no clip", () => {
     const doc = withStateGraph(poseGraph("3d", [
       node("pick", "anim.pose.blendByInt", { count: 3, blendSeconds: 0, "default:activeIndex": 1 }),
       player("a"),
@@ -337,7 +337,7 @@ describe("anim graph evaluator: pose graphs", () => {
     expect(current.players["move#run"]?.normalised).toBeCloseTo(0.5);
   });
 
-  it("shows one 2D frame through Select Frame By Bool and mirrors it with Flip Frame", () => {
+  it("shows one 2D frame through Select Frame by Bool and mirrors it with Flip Frame", () => {
     const doc = machineDoc([{
       id: "jump",
       name: "Jump",

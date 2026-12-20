@@ -192,7 +192,7 @@ export function convertToMathExpression(
           const title = source ? nodeTitle(source, registry) : "value";
           name = variableName(outputs.length > 1 && sourcePin && !source?.data.variableName ? `${title} ${sourcePin.name}` : title, taken);
           inputBySource.set(key, name);
-          // The reading pin's type: an Integer source into a Float pin is a Float.
+          // The reading pin's type: an Int source into a Float pin is a Float.
           inputs.push({ name, source: edge, type: mathTypeOfPinType(pin.type) });
         }
         args.push(atom(name));

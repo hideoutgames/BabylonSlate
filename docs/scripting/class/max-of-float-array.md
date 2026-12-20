@@ -2,7 +2,7 @@
 node: array.maxOfFloat
 ---
 
-# Max Of Float Array
+# Max of Float Array
 
 Returns the largest number in an array and its index.
 
@@ -16,7 +16,7 @@ Returns the largest number in an array and its index.
 
 | Pin | Type |
 | --- | --- |
-| Index | Integer |
+| Index | Int |
 | Value | Float |
 
 ## Notes

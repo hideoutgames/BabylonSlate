@@ -3,12 +3,12 @@ import type { AnimSpringBonesChange } from "./anim-spring-bones";
 
 /**
  * Per-bone pose data an Animation Graph evaluation hands render (the `animState` command): the branch filters and
- * weights of each Layered Blend Per Bone it reached, and the bone changes its Transform Bone nodes made. Render
+ * weights of each Layered Blend per Bone it reached, and the bone changes its Transform Bone nodes made. Render
  * resolves bone names against the posed Model's nodes.
  */
 
 /**
- * One branch of a Layered Blend Per Bone input: the bone it starts at and how its weight ramps in down the branch.
+ * One branch of a Layered Blend per Bone input: the bone it starts at and how its weight ramps in down the branch.
  * Blend Depth 0 takes the bone and every bone below it fully; N > 0 ramps in over N bones (the bone at 1/N, the Nth
  * below it at full weight); below 0 leaves the branch out of an enclosing one.
  */
@@ -17,7 +17,7 @@ export interface AnimBranchFilter {
   blendDepth: number;
 }
 
-/** A Layered Blend Per Bone input's branch filters as stored on the node, cleaned: named bones, whole depths. */
+/** A Layered Blend per Bone input's branch filters as stored on the node, cleaned: named bones, whole depths. */
 export function normalizeAnimBranchFilters(value: unknown): AnimBranchFilter[] {
   if (!Array.isArray(value)) return [];
   const branches: AnimBranchFilter[] = [];
@@ -69,7 +69,7 @@ export function animBranchWeight(branches: ReadonlyMap<string, number>, chain: r
 }
 
 /**
- * A Layered Blend Per Bone an evaluation reached: each blend input's branch filters (`animBranchFilterKey`) and
+ * A Layered Blend per Bone an evaluation reached: each blend input's branch filters (`animBranchFilterKey`) and
  * Blend Weight. Per bone, input i takes weight × its branch weight; above a total of 1 the inputs share 1, and the
  * Base Pose takes what they leave.
  */
@@ -79,7 +79,7 @@ export interface AnimLayerBlend {
 }
 
 /**
- * Where a clip layer or bone change sits under a Layered Blend Per Bone: the blend (its index in the evaluation's
+ * Where a clip layer or bone change sits under a Layered Blend per Bone: the blend (its index in the evaluation's
  * `layerBlends`) and its input there, -1 for the Base Pose. A list holds the enclosing blends, outermost first.
  */
 export interface AnimLayerMaskRef {
@@ -102,7 +102,7 @@ export type AnimBoneModifyMode = (typeof ANIM_BONE_MODIFY_MODES)[number];
 export const ANIM_BONE_MODIFY_MODE_LABELS: Record<AnimBoneModifyMode, string> = {
   ignore: "Ignore",
   replace: "Replace Existing",
-  add: "Add To Existing",
+  add: "Add to Existing",
 };
 
 export function parseAnimBoneSpace(value: unknown): AnimBoneSpace {
@@ -143,7 +143,7 @@ export function parseAnimTargetSpace(value: unknown): AnimTargetSpace {
 }
 
 /**
- * A Look At's change: turn `bone` so its `aimAxis` (in its own axes) points at `target`, by no more than
+ * A Look at's change: turn `bone` so its `aimAxis` (in its own axes) points at `target`, by no more than
  * `limitDegrees` from where the pose aims it, then, with an `upAxis`, roll it about the aim so that axis leans toward
  * the actor's up. Blended with the pose by `alpha`.
  */
@@ -218,7 +218,7 @@ export type AnimBoneModifier =
   | AnimSpringBonesChange
   | AnimFootPlacementChange;
 
-/** Bone-local axes a Look At aims or keeps up, as stored on the node. */
+/** Bone-local axes a Look at aims or keeps up, as stored on the node. */
 export const ANIM_BONE_AXES = ["x", "-x", "y", "-y", "z", "-z"] as const;
 export type AnimBoneAxis = (typeof ANIM_BONE_AXES)[number];
 export const ANIM_BONE_AXIS_LABELS: Record<AnimBoneAxis, string> = {

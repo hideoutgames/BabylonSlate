@@ -24,5 +24,5 @@ Rotates UV coordinates around a centre point.
 
 - V grows downward, so a positive Angle turns the UV clockwise as you see it, which turns the texture counter-clockwise: at 90, UV (1, 0.5), the middle of the right edge, becomes (0.5, 1), the middle of the bottom edge.
 - Multiply [**Time**](time.md) into Angle to spin a texture: a factor of 360 turns it once a second.
-- To turn by an angle in radians, put [**Radians To Degrees**](radians-to-degrees.md) in front of Angle.
+- To turn by an angle in radians, put [**Radians to Degrees**](radians-to-degrees.md) in front of Angle.
 - [**Transform UV**](transform-uv.md) rotates around UV (0, 0) instead.

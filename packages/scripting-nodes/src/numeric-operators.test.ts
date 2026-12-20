@@ -236,7 +236,7 @@ describe("operand B default", () => {
 describe("invalid operand types", () => {
   it.each([
     ["math.add", { aType: "vec2", bType: "vec3" }, "Cannot combine Vector2 with Vector3. Use the same vector size, or a number with a vector."],
-    // By the pin type menu's names: Int, never Integer.
+    // By the pin type menu's names: Int, never Int.
     ["math.mod", { aType: "vec3", bType: "float" }, "Modulo takes Int or Float operands, not Vector3 and Float. Choose Int or Float for A Type and B Type."],
   ] as const)("%s with %o reports a diagnostic and refuses to compile", (typeId, properties, message) => {
     const graph: LogicGraph = {
@@ -273,7 +273,7 @@ describe("retypeNumericOperands", () => {
   it("sets a fresh node's operands from a wire, the unset, valueless other operand following", () => {
     expect(retypeNumericOperands("math.add", {}, links({ a: wire("vec3") }))).toEqual({ aType: "vec3", bType: "vec3" });
     expect(retypeNumericOperands("math.add", {}, links({ b: wire("int") }))).toEqual({ aType: "int", bType: "int" });
-    // A Float wire chooses Float too, so a later Integer wire does not make it Integer.
+    // A Float wire chooses Float too, so a later Int wire does not make it Int.
     expect(retypeNumericOperands("math.div", { "default:b": 2 }, links({ a: wire("float") }))).toEqual({ aType: "float", "default:b": 2 });
   });
 
@@ -286,7 +286,7 @@ describe("retypeNumericOperands", () => {
     expect(retypeNumericOperands("math.mul", { bType: "int" }, links({ a: wire("vec3") }))).toEqual({ aType: "vec3", bType: "int" });
   });
 
-  it("keeps a set Float operand Float with an Integer wire, and retypes a type that does not fit", () => {
+  it("keeps a set Float operand Float with an Int wire, and retypes a type that does not fit", () => {
     const floats = { aType: "float", bType: "float", "default:b": 2 };
     expect(retypeNumericOperands("math.div", floats, links({ a: wire("int"), b: wire("int") }))).toBe(floats);
     expect(retypeNumericOperands("math.div", { aType: "int", bType: "int" }, links({ a: wire("float") })))

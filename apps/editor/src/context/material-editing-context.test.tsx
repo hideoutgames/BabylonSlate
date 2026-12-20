@@ -642,7 +642,7 @@ describe("MaterialEditingProvider preview isolation", () => {
         expect(button.hasAttribute("disabled")).toBe(false);
         if (result === "error") {
           fireEvent.click(button);
-          expect(screen.getByRole("status").textContent).toBe("Render In Progress");
+          expect(screen.getByRole("status").textContent).toBe("Render in Progress");
         }
       } finally {
         vi.useRealTimers();

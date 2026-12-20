@@ -2,7 +2,7 @@
 node: math.greaterEqual
 ---
 
-# Greater Or Equal
+# Greater or Equal
 
 Returns true when **A** is greater than or equal to **B**.
 
@@ -17,4 +17,4 @@ Returns true when **A** is greater than or equal to **B**.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |

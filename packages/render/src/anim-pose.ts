@@ -33,7 +33,7 @@ import { applyFootPlacement, sceneOfNode } from "./anim-foot-placement";
  * Babylon's own interpolation (step, linear, spherical between quaternions, cubic-spline tangents). A slot's rig holds
  * each animated target property once: each pose blends the playing clips into it by weight, filling up to full weight
  * from the property's rest value, and writes each property at most once, skipping values it already holds.
- * Properties no clip plays return to rest. Layered Blend Per Bone weights a clip per bone (`PoseLayering.masks`), and
+ * Properties no clip plays return to rest. Layered Blend per Bone weights a clip per bone (`PoseLayering.masks`), and
  * Transform Bone changes apply after the blend (`PoseLayering.modifiers`).
  */
 
@@ -611,7 +611,7 @@ export function invalidatePoseRig(clips: readonly PoseClip[] | undefined): void 
 }
 
 /**
- * What a pose blends besides its clips: the Layered Blend Per Bone inputs each clip plays under (`masks[i]` for
+ * What a pose blends besides its clips: the Layered Blend per Bone inputs each clip plays under (`masks[i]` for
  * `clips[i]`, the blends they index in `blends`), and Transform Bone changes, applied in order after the blend.
  */
 export interface PoseLayering {
@@ -899,7 +899,7 @@ const sample = new Float64Array(STRIDE);
  * quaternions on one hemisphere, then normalised (the normalised lerp game engines blend bones with). A property's
  * total weight below 1 takes the rest value for the remainder, and a total above 1 normalises. A property no clip plays (total 0) returns to rest. A
  * property already holding its value is not written, and a pose whose layers equal the last pose's writes nothing.
- * Clips not on the rig are skipped. `layering` weights clips per bone under Layered Blend Per Bone inputs, and changes
+ * Clips not on the rig are skipped. `layering` weights clips per bone under Layered Blend per Bone inputs, and changes
  * bones after the blend (Transform Bone).
  */
 export function applyPose(
@@ -951,7 +951,7 @@ export function applyPose(
     for (let i = 0; i < indices.length; i++) {
       const index = indices[i]!;
       if (index < 0) continue;
-      // Under a Layered Blend Per Bone, the clip's weight on this bone.
+      // Under a Layered Blend per Bone, the clip's weight on this bone.
       const w = factors ? weight * factors[index]! : weight;
       if (!(w > 0)) continue;
       const at = index * STRIDE;
@@ -1445,7 +1445,7 @@ function changeAlpha(node: BoneNode, change: AnimBoneModifier, blends: readonly 
 }
 
 /**
- * Applies skeletal control changes (Transform Bone, Look At, Two Bone IK, Spring Bones, Foot Placement) in order on
+ * Applies skeletal control changes (Transform Bone, Look at, Two Bone IK, Spring Bones, Foot Placement) in order on
  * the posed nodes. Each starts
  * from the bones' pose: the blended value where a clip animates a channel, else its rest, so a channel a change set
  * last pose and no clip animates returns to rest first. A bone no change touches any more stays at rest.

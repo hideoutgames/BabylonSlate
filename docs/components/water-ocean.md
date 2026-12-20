@@ -27,7 +27,7 @@ Select an actor, then choose **Add Component > Water > Water Ocean**. You can al
 ## Notes
 
 - World scenes only.
-- Select the actor to show handles you drag to change Width, Length and Depth. If the actor has several shapes, choose **Edit In Viewport** on the component to pick the one to edit.
+- Select the actor to show handles you drag to change Width, Length and Depth. If the actor has several shapes, choose **Edit in Viewport** on the component to pick the one to edit.
 - Waves are measured in world units, so scaling the actor does not stretch them.
 - To float an object on it, add [Water Buoyancy](water-buoyancy.md). To cut a hole in it, use a [Water Removal Volume](water-removal-volume.md).
 - [Sample Water Surface](../scripting/class/sample-water-surface.md) reads the height and current at a position.

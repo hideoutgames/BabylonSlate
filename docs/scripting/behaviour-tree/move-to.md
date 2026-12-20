@@ -2,7 +2,7 @@
 node: bt.task.moveTo
 ---
 
-# Move To
+# Move to
 
 Moves the actor to a world position along the navigation mesh.
 

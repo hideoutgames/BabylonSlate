@@ -54,7 +54,7 @@ const COMMAND_LIST = [
   { id: "play.start", label: "Play", category: "Play", defaultChords: ["Alt+P"] },
   { id: "graph.compile", label: "Compile", category: "Play", defaultChords: ["F7"] },
   { id: "graph.toggleBreakpoint", label: "Toggle Breakpoint", category: "Play", defaultChords: ["F9"] },
-  { id: "graph.toggleBreakpointEnabled", label: "Enable Or Disable Breakpoint", category: "Play", defaultChords: ["Mod+F9"] },
+  { id: "graph.toggleBreakpointEnabled", label: "Enable or Disable Breakpoint", category: "Play", defaultChords: ["Mod+F9"] },
   { id: "graph.editBreakpoint", label: "Edit Breakpoint", category: "Play", defaultChords: ["Shift+F9"] },
   { id: "viewport.select", label: "Select Tool", category: "Viewport", defaultChords: ["Q"] },
   { id: "viewport.translate", label: "Move Tool", category: "Viewport", defaultChords: ["1"] },
@@ -91,7 +91,7 @@ const COMMAND_LIST = [
   // Matched by physical key, so Option+S on macOS adds the node instead of typing "ß".
   { id: "graph.addSuperNode", label: "Add Super Node", category: "Editing", defaultChords: ["Alt+S"] },
   // Matched by physical key, so Option+D and Option+Shift+D on macOS toggle instead of typing "∂" or "Î".
-  { id: "graph.toggleNodeDisabled", label: "Disable Or Enable Node", category: "Editing", defaultChords: ["Alt+D"] },
+  { id: "graph.toggleNodeDisabled", label: "Disable or Enable Node", category: "Editing", defaultChords: ["Alt+D"] },
   { id: "graph.toggleDevelopmentOnly", label: "Toggle Development Only", category: "Editing", defaultChords: ["Alt+Shift+D"] },
   // Matched by physical key, so Option+Shift+F on macOS formats instead of typing a character.
   { id: "graph.format", label: "Format Graph", category: "Editing", defaultChords: ["Alt+Shift+F"] },
@@ -123,7 +123,7 @@ const COMMAND_LIST = [
   // Shift with it opens another Documentation tab.
   { id: "help.openDocumentation", label: "Open Documentation", category: "Help", defaultChords: ["Alt+Click"], pointer: true },
   // A graph's first selected node, or the highlighted Add Node row; Shift with it opens another Documentation tab.
-  { id: "help.openDocumentationForSelection", label: "Open Documentation For Selection", category: "Help", defaultChords: ["F1"] },
+  { id: "help.openDocumentationForSelection", label: "Open Documentation for Selection", category: "Help", defaultChords: ["F1"] },
 ] as const;
 
 export type EditorCommandId = (typeof COMMAND_LIST)[number]["id"];

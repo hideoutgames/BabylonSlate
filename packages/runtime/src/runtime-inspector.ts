@@ -150,7 +150,7 @@ export class RuntimeInspector {
     if (target instanceof Actor) {
       // A Scene Layer actor shows its Visibility, the one visibility it stores, in place of Visible.
       const shown = target.sceneLayerId ? ["visibility", "Visibility", OVERLAY_VISIBILITY_TYPE_ID] : ["visible", "Visible", "bool"];
-      for (const [key, name, typeId] of [["name", "Name", "string"], shown, ["generateHitEvents", "Generate Hit Events", "bool"], ["generateOverlapEvents", "Generate Overlap Events", "bool"], ["tickOnPause", "Tick On Pause", "bool"]])
+      for (const [key, name, typeId] of [["name", "Name", "string"], shown, ["generateHitEvents", "Generate Hit Events", "bool"], ["generateOverlapEvents", "Generate Overlap Events", "bool"], ["tickOnPause", "Tick on Pause", "bool"]])
         values.set(key!, { key: key!, name: name!, typeId: typeId!, capability: "live" });
       // Seconds the tick hook reads every frame, so a live edit applies from the next frame.
       values.set("tickInterval", { key: "tickInterval", name: "Tick Interval", typeId: "float", capability: "live" });
@@ -258,7 +258,7 @@ export class RuntimeInspector {
       if (!descriptor || !["live", "rebuild"].includes(descriptor.capability) || descriptor.key.startsWith("material:")) throw new Error("This property is read-only or requires a new session.");
       const value = this.decode(action.value, descriptor);
       validateProperty(target, descriptor.key, value);
-      // A Post Processing Panel's Material is a post-process one; every other assignable Material is a surface.
+      // A Post-Processing Panel's Material is a post-process one; every other assignable Material is a surface.
       const domain = target instanceof ActorComponent && target.classId === POST_PROCESSING_PANEL_CLASS_ID ? "postProcess" : "surface";
       if (descriptor.typeId === "asset" && (value !== null && (typeof value !== "string" || !this.host.materials.acceptsAssignment(value, domain))))
         throw new Error(domain === "postProcess" ? "The material is unavailable or is not a post-process material." : "The material is unavailable or is not a surface material.");

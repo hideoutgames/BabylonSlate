@@ -30,7 +30,7 @@ const logged = (commands: CommandMessage[], category: string) =>
   commands.flatMap((command) => (command.type === "log" && command.category === category ? [command.message] : []));
 const assignments = (commands: CommandMessage[]) =>
   commands.filter((command): command is Extract<CommandMessage, { type: "assignParticle" }> => command.type === "assignParticle");
-/** The generation of the latest Play sent for the actor (Play On Start can wait for owner admission). */
+/** The generation of the latest Play sent for the actor (Play on Start can wait for owner admission). */
 const lastPlay = (commands: CommandMessage[], actorGuid: string) => commands.flatMap((command) =>
   (command.type === "assignParticle" && command.actorGuid === actorGuid && command.play) ||
   (command.type === "setParticlePlaying" && command.actorGuid === actorGuid && command.playing)
@@ -148,7 +148,7 @@ describe("Spawn Particles", () => {
       const request = commands.find((command): command is Extract<CommandMessage, { type: "assetPreload" }> => command.type === "assetPreload")!;
       expect(request).toMatchObject({ assetGuids: ["sparks"], ownerId: guid });
       expect(logged(commands, "Assets")).toEqual([
-        'Particle System "Sparks" is Soft (Load On Demand) and was not loaded with this Class; it applies to Particle System on Particle of actor "' + guid +
+        'Particle System "Sparks" is Soft (Load on Demand) and was not loaded with this Class; it applies to Particle System on Particle of actor "' + guid +
         '" when loaded. Set it to Hard (Load With Owner), or load it first with Load Asset (Async), to have it ready at once.',
       ]);
       runtime.setAssetLoadStates([{ guid: "sparks", state: "ready" }]);

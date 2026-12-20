@@ -57,7 +57,7 @@ describe("Changes window", () => {
     state.sync = desktop.service;
     state.setAdoption = desktop.setAdoption;
     renderPanel();
-    expect(screen.getByTestId("changes-blocked").textContent).toContain("Haptic Does Not Run Git In This Folder Yet");
+    expect(screen.getByTestId("changes-blocked").textContent).toContain("Haptic Does Not Run Git in This Folder Yet");
     expect(screen.queryByTestId("changes-commit")).toBeNull();
 
     // Cancel stores nothing; the blocker stays.
@@ -88,7 +88,7 @@ describe("Changes window", () => {
       fireEvent.click(await screen.findByTestId("source-control-adopt-confirm-action"));
     });
     expect((await screen.findByTestId("source-control-adopt-error")).textContent).toContain("The folder is read-only.");
-    expect(screen.getByTestId("changes-blocked").textContent).toContain("Haptic Does Not Run Git In This Folder Yet");
+    expect(screen.getByTestId("changes-blocked").textContent).toContain("Haptic Does Not Run Git in This Folder Yet");
     expect(desktop.adoption.adopted).toBe(false);
   });
 
@@ -165,9 +165,9 @@ describe("Changes window", () => {
     expect(row("assets/Cave.scene.hasset").getByRole("img", { name: "Added" }).querySelector(".lucide-plus")).not.toBeNull();
     expect(row("assets/Rock.texture.hasset").getByRole("img", { name: "Deleted" }).querySelector(".lucide-minus")).not.toBeNull();
     expect(row("assets/Forest.scene.hasset").getByRole("img", { name: "Modified" }).textContent).toBe("M");
-    expect(row("assets/Forest.scene.hasset").getByRole("img", { name: "Locked By You" })).toBeTruthy();
-    expect(row("assets/Rock.texture.hasset").getByRole("img", { name: "Locked By Bob" })).toBeTruthy();
-    expect(row("assets/Cave.scene.hasset").queryByRole("img", { name: /^Locked By/ })).toBeNull();
+    expect(row("assets/Forest.scene.hasset").getByRole("img", { name: "Locked by You" })).toBeTruthy();
+    expect(row("assets/Rock.texture.hasset").getByRole("img", { name: "Locked by Bob" })).toBeTruthy();
+    expect(row("assets/Cave.scene.hasset").queryByRole("img", { name: /^Locked by/ })).toBeNull();
   });
 
   it("keeps the commit local without Push After Commit, and counts it to push", async () => {
@@ -250,7 +250,7 @@ describe("Changes window", () => {
     await act(async () => {
       fireEvent.click(await screen.findByTestId("changes-remote-art"));
     });
-    expect((await screen.findByTestId("source-control-switch-confirm")).textContent).toContain("Switch To art?");
+    expect((await screen.findByTestId("source-control-switch-confirm")).textContent).toContain("Switch to art?");
     fireEvent.click(screen.getByTestId("source-control-switch-cancel"));
     await waitFor(() => expect(screen.queryByTestId("source-control-switch-confirm")).toBeNull());
     expect(service.getSnapshot().branch).toBe("main");

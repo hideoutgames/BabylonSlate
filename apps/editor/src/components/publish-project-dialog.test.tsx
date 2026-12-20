@@ -47,7 +47,7 @@ describe("Publish Project", () => {
   it("publishes the project to a new repository under the chosen owner", async () => {
     const onOpenChange = vi.fn();
     render(<PublishProjectDialog open onOpenChange={onOpenChange} />);
-    expect((await screen.findByTestId("publish-account-signed-in")).textContent).toBe("Signed In As ada");
+    expect((await screen.findByTestId("publish-account-signed-in")).textContent).toBe("Signed In as ada");
     expect((screen.getByTestId("publish-name") as HTMLInputElement).value).toBe("forest-run");
     await waitFor(() => expect(screen.getByTestId("publish-summary").textContent).toContain("Creates github.com/test-user/forest-run"));
     expect(screen.getByTestId("publish-summary-push").textContent).toBe("Pushes 312 assets, 840.0 MB (790.0 MB through Git LFS)");

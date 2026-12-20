@@ -467,7 +467,7 @@ export function compileMaterialPlan(
   const isPerInstance = (operation: MaterialOperation) =>
     operation.source.callPath.length === 0 && plan.domain !== "decal" && isPerInstanceParameter(operation.nodeType, operation.properties);
   // Every Material-mode program reads its parameters and hoisted literals from the Material's record
-  // (`material-record.ts`); Particle and Post Process programs, and a plan past the safe record slot limit, keep plain
+  // (`material-record.ts`); Particle and Post-Process programs, and a plan past the safe record slot limit, keep plain
   // uniforms.
   const recordPlan = material.mode === NodeMaterialModes.Material ? planMaterialRecord(plan, isPerInstance) : null;
   const record = recordPlan ? new MaterialRecord(scene.getEngine(), recordPlan.slots) : null;

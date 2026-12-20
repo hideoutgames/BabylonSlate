@@ -10,7 +10,7 @@ A typeface for 2D Text, 2D Rich Text and 3D Text, imported from a font file.
 
 Every project can use the [built-in Fonts](#built-in-fonts), Onest and Ark Pixel, without importing anything. Other Fonts are imported, not created from **New Asset**. In the **Content Browser**, choose **Import** and pick a TTF, OTF, WOFF or WOFF2 file. An MSDF atlas (a JSON glyph map with its PNG) also becomes a Font. See [Importing](../editor/importing.md).
 
-Haptic makes an [MSDF atlas](#msdf-atlas) for each imported font file unless you turn **Generate MSDF Atlas For Fonts** off in **Engine Settings > Assets**. To make or replace one later, use **Generate MSDF Atlas** in the Font's Inspector, or hold the Font in the **Content Browser** and choose **Generate MSDF Atlas…**. To attach an atlas made with another tool, choose **Import MSDF Atlas…** instead.
+Haptic makes an [MSDF atlas](#msdf-atlas) for each imported font file unless you turn **Generate MSDF Atlas for Fonts** off in **Engine Settings > Assets**. To make or replace one later, use **Generate MSDF Atlas** in the Font's Inspector, or hold the Font in the **Content Browser** and choose **Generate MSDF Atlas…**. To attach an atlas made with another tool, choose **Import MSDF Atlas…** instead.
 
 ## Editor
 
@@ -48,7 +48,7 @@ An MSDF (multi-channel signed distance field) atlas stores each glyph's outline 
 
 | Option | Description |
 | --- | --- |
-| Characters | **Basic Latin** (letters, digits and punctuation of English), **Latin Extended** (default: the letters of European languages written in Latin script, with common punctuation, currency and maths symbols), **All Glyphs In Font**, or **Custom** with the characters you type. Characters the font lacks are skipped and listed when the atlas is done. |
+| Characters | **Basic Latin** (letters, digits and punctuation of English), **Latin Extended** (default: the letters of European languages written in Latin script, with common punctuation, currency and maths symbols), **All Glyphs in Font**, or **Custom** with the characters you type. Characters the font lacks are skipped and listed when the atlas is done. |
 | Glyph Size | Pixels per em the glyphs are drawn at, 8 to 256. Default 42. Larger keeps finer detail and needs more atlas space. |
 | Distance Range | How far, in atlas pixels, the field reaches past each edge, 1 to 32. Default 8. An **Outline** on MSDF text can be at most half the range wide on screen, scaled from the Glyph Size to the text's Size (about 3 pixels for 32-pixel text at the defaults); a wider range allows wider outlines but makes each glyph's cell, and so the atlas, larger. |
 | Padding | Empty pixels between glyphs, 0 to 16. Default 2. |

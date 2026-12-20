@@ -31,7 +31,7 @@ export interface OverlaySizeItem {
   scale: readonly [number, number, number];
   /** A single 2D Text: an edit writes Wrap Width and Wrap Height instead of scale; with its unwrapped size at scale 1. */
   text?: { unwrapped: Pair };
-  /** What layout draws, layer units, shown on an axis layout sets (Fill, Size To Content). */
+  /** What layout draws, layer units, shown on an axis layout sets (Fill, Size to Content). */
   laid?: Pair;
 }
 

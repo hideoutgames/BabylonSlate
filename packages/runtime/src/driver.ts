@@ -291,7 +291,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   // Logs and diagnostics.
   readonly logs = new LogRingBuffer(512);
   readonly diagnostics = new SessionDiagnosticAggregator();
-  /** Simulation's Pause On Errors, and the error sources (as the session report groups them) that already paused it. */
+  /** Simulation's Pause on Errors, and the error sources (as the session report groups them) that already paused it. */
   readonly pauseOnErrors: boolean;
   readonly pausedErrorSources = new Set<string>();
   /** Node breakpoints (Simulation and editor Play), and whether one already stopped this tick: the first hit is the one shown. */
@@ -304,7 +304,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Voices `emit` started and has not stopped, for trace frames and restore; draws their clip and pitch. */
   readonly voices = new RuntimeVoices(() => this.seed);
   readonly particles = new RuntimeParticles();
-  /** Get Frames Per Second over the last second of real frames. */
+  /** Get Frames per Second over the last second of real frames. */
   readonly frameRate = new FrameRateMeter();
   /** Display blend of physics poses between fixed steps; every physics world reports to it. */
   readonly physicsInterpolation = new PhysicsInterpolation();
@@ -433,7 +433,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   /** Whole-World checks of this session's snapshot publishes; null unless verification is on. */
   get snapshotVerification() { return this.snapshots.verification; }
 
-  /** The game's Texture pixel sizes, which size texture-backed Sprites (Convert To Sprite) for Sprite Collision. */
+  /** The game's Texture pixel sizes, which size texture-backed Sprites (Convert to Sprite) for Sprite Collision. */
   private readonly texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
 
   /**

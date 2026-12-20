@@ -11,7 +11,7 @@ Returns every actor with Tag or, unless Exact Match is on, a child of it, in spa
 | Pin | Type |
 | --- | --- |
 | Tag | Tag |
-| Exact Match | Boolean |
+| Exact Match | Bool |
 
 ## Outputs
 

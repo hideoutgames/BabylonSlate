@@ -11,7 +11,7 @@ Sets the component's location in the world; it stays attached and keeps that pla
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 | New Location | Vector3 |
 
 ## Outputs

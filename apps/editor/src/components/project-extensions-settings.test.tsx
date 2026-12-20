@@ -190,7 +190,7 @@ describe("ProjectExtensionsSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit Tools" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Edit Extension" }));
     expect(dialog.queryByRole("textbox", { name: "Library Name" })).toBeNull();
-    expect(dialog.queryByRole("switch", { name: "Appear In Content Browser" })).toBeNull();
+    expect(dialog.queryByRole("switch", { name: "Appear in Content Browser" })).toBeNull();
 
     fireEvent.click(dialog.getByRole("switch", { name: "Editor Only" }));
     expect((dialog.getByRole("textbox", { name: "Library Name" }) as HTMLInputElement).value).toBe("tools");
@@ -198,7 +198,7 @@ describe("ProjectExtensionsSettings", () => {
     expect(dialog.getByText("Use letters, digits, _ or $, not starting with a digit.")).toBeTruthy();
     expect((dialog.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(dialog.getByRole("textbox", { name: "Library Name" }), { target: { value: "myTools" } });
-    fireEvent.click(dialog.getByRole("switch", { name: "Appear In Content Browser" }));
+    fireEvent.click(dialog.getByRole("switch", { name: "Appear in Content Browser" }));
 
     fireEvent.click(dialog.getByRole("button", { name: "New Code File" }));
     const prompt = within(await screen.findByRole("alertdialog", { name: "New Code File" }));

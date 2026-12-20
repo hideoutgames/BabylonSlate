@@ -15,7 +15,7 @@ export function SourceControlPublishNotice() {
   return (
     <Alert role="status" className="shrink-0 rounded-none border-x-0 border-t-0" data-testid="source-control-publish-notice">
       <CircleAlertIcon />
-      <AlertTitle>Created As A Local Project</AlertTitle>
+      <AlertTitle>Created as A Local Project</AlertTitle>
       <AlertDescription>
         {publishNotice.message} To put it on a Git host, choose Publish Project in Project Settings &gt; Source Control.
       </AlertDescription>

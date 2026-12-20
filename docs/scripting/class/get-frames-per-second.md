@@ -2,7 +2,7 @@
 node: time.getFramesPerSecond
 ---
 
-# Get Frames Per Second
+# Get Frames per Second
 
 Returns how many frames the game showed per second, over the last second.
 
@@ -10,7 +10,7 @@ Returns how many frames the game showed per second, over the last second.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Frames Per Second | Float | The frames of the last second of real time, divided by that time. 0 before the first frame. |
+| Frames per Second | Float | The frames of the last second of real time, divided by that time. 0 before the first frame. |
 
 ## Notes
 

@@ -11,7 +11,7 @@ Lets a node run only while a Blackboard key compares true against a value.
 | Setting | Default | Description |
 | --- | --- | --- |
 | Key |  | The Blackboard key to compare. |
-| Op | eq | How the key is compared with **Value**: Equal, Not Equal, Greater, Greater Or Equal, Less, Less Or Equal. |
+| Op | eq | How the key is compared with **Value**: Equal, Not Equal, Greater, Greater or Equal, Less, Less or Equal. |
 | Value |  | The value to compare against. It appears once you pick a key, and its editor matches the key's type. |
 | Abort Mode |  | Controls whether a change in the result interrupts running nodes: None, Self, Lower Priority or Both. |
 

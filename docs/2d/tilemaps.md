@@ -90,7 +90,7 @@ Your edits show in the Scene viewport as you make them, without saving first.
 | Map Width, Map Height | Map size in tiles. Default 64 × 64. Shrinking the map removes tiles outside it. Bounded maps only. |
 | Pivot | The point of the map, in tiles, that sits at the actor's position. Moves in half-tile steps. Default 0, 0. **Center Pivot** moves it to the middle of the painted tiles. Unbounded maps only. |
 | Painted Area | How many columns and rows the painted tiles cover. Unbounded maps only. |
-| Tile Width, Tile Height | Cell size in pixels (default 16). World size is this divided by **Pixels Per Unit**. Usually the same as the Tileset's tile size. |
+| Tile Width, Tile Height | Cell size in pixels (default 16). World size is this divided by **Pixels per Unit**. Usually the same as the Tileset's tile size. |
 | Chunk Size | Tiles per side of each internal block. Default 32. Changing it keeps every tile in its cell. |
 
 **Layers** lists the map's layers. Tap **Add Layer** to add one, **Duplicate Layer** to copy the selected layer with its tiles, tap a layer to edit it, and use its eye button to hide or show it. Under **Selected Layer**:
@@ -101,7 +101,7 @@ Your edits show in the Scene viewport as you make them, without saving first.
 | Visible | Hidden layers keep their tiles but do not draw, in the editor or the game. |
 | Collision | Makes this layer's tile shapes that block physics collide. On for new layers. |
 | Blocks Light | Makes this layer's tile shapes that block light cast 2D light shadows. On for new layers. |
-| Sorting Layer, Order In Layer | Draw order of this layer within the map. |
+| Sorting Layer, Order in Layer | Draw order of this layer within the map. |
 | Parallax | How far the layer moves with the camera in Play. 1 stays fixed to the world, 0 follows the camera, values between scroll more slowly. Default 1, 1. |
 
 ## Unbounded tilemaps
@@ -120,7 +120,7 @@ Moving the pivot moves the tiles around the actor; it never changes which cell a
 
 In **Place Actors**, choose **Rendering > Tilemap** and set **Asset** on its Tilemap component, or pick your Tilemap under **Content > Project**. Cell 0, 0 sits at the actor's position, and the map extends right and up; an unbounded map puts its **Pivot** there instead. Tilemaps work in scenes and in Scene Layers.
 
-The [Tilemap](../components/tilemap.md) component's **Sorting Layer** and **Order In Layer** place the whole map among other sprites; the map's own layers sort inside it.
+The [Tilemap](../components/tilemap.md) component's **Sorting Layer** and **Order in Layer** place the whole map among other sprites; the map's own layers sort inside it.
 
 ## Collision
 

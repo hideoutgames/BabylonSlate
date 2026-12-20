@@ -17,7 +17,7 @@ Returns true when a string includes the search text anywhere.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

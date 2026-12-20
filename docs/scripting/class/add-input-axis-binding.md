@@ -20,7 +20,7 @@ Adds a key binding to an Input Axis while the game runs.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

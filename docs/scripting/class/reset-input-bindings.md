@@ -18,7 +18,7 @@ Restores one Input Action or Input Axis to its authored bindings.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

@@ -95,7 +95,7 @@ const changedPixels = (page: Page, frame: string, reference: string, region: { w
 // green quad beside it, under no panel, covers x 200..600 (SIDE). Everything right of RIGHT is outside the panel and its child.
 const INSIDE = 0.45, PAST_EDGE = 0.52, SIDE = 0.62, RIGHT = 0.545, MIDDLE = 0.5;
 
-test("A Post Processing Panel without a Material draws as a plain parent; with one it grades only its clipped rectangle, under the shared stack", async ({ page }, testInfo) => {
+test("A Post-Processing Panel without a Material draws as a plain parent; with one it grades only its clipped rectangle, under the shared stack", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -133,7 +133,7 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
     ({ id, classId: "2DMaterialComponent", properties: { materialGuid }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } });
   const placed = (position: [number, number], scale: [number, number]) =>
     ({ position: [position[0], position[1], 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [scale[0], scale[1], 1] as [number, number, number] });
-  // The panel actor's Class: a Post Processing Panel without a Material, which its graph reaches, and the steps graph.
+  // The panel actor's Class: a Post-Processing Panel without a Material, which its graph reaches, and the steps graph.
   // Play draws a layer document's actors with the components the document holds (the editor copies a Class's
   // components into its instances), so the instance carries the same panel.
   const postProcessingPanel: SerializedComponent =
@@ -212,7 +212,7 @@ test("A Post Processing Panel without a Material draws as a plain parent; with o
   await command("scenelayers on");
   expect(await settledFrame(page, "plain-again", world)).toBe(plain);
 
-  // (a) The same layer with the frame a Post Processing Panel without a Material: byte for byte the plain parent's.
+  // (a) The same layer with the frame a Post-Processing Panel without a Material: byte for byte the plain parent's.
   await command(`changescene ${PANEL_SCENE_GUID}`);
   await page.getByTestId("debug-console").getByRole("button", { name: "Close", exact: true }).click();
   // The panel layer's actor began play: the new Scene and its layer are up.
@@ -276,7 +276,7 @@ const TURNED_LAYER_GUID = "00000000-0000-4000-8000-000000000068";
 const UPRIGHT_LAYER_GUID = "00000000-0000-4000-8000-000000000069";
 const UPRIGHT_SCENE_GUID = "00000000-0000-4000-8000-00000000006a";
 
-test.describe("a Post Processing Panel under a Render Transform", () => {
+test.describe("a Post-Processing Panel under a Render Transform", () => {
   test.use({ deviceScaleFactor: 2 });
 
   test("tints the turned rectangle as one picture with its content, not the upright one", async ({ page }, testInfo) => {
@@ -341,7 +341,7 @@ test.describe("a Post Processing Panel under a Render Transform", () => {
     await openMainScene(page);
     await clickPlayAndWaitForOverlay(page);
     const canvas = page.getByTestId("play-canvas");
-    /** The mean RGB around a point in layer pixels (Fit To Screen: the 3200 × 1800 canvas widened to the frame's aspect). */
+    /** The mean RGB around a point in layer pixels (Fit to Screen: the 3200 × 1800 canvas widened to the frame's aspect). */
     const at = async (name: string, [x, y]: readonly [number, number]) => {
       const size = await page.evaluate((key) => {
         const image = (globalThis as unknown as FrameHost).__panelFrames[key]!;

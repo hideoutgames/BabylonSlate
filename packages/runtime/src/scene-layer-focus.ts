@@ -78,7 +78,7 @@ function directionOf(value: InputValueState["value"] | undefined): FocusDirectio
 function available(object: Actor | ActorComponent): boolean {
   return !object.destroyed && object.getVariable("visible") !== false && object.getVariable("enabled") !== false && overlayVisibilityDrawn(layerVisibilityOf(object));
 }
-/** Whether what a Scene Layer element holds may take focus: not Not Hit-Testable (Self And All Children) (`visible` already says it draws). */
+/** Whether what a Scene Layer element holds may take focus: not Not Hit-Testable (Self and All Children) (`visible` already says it draws). */
 const holdsFocus = (object: Actor | ActorComponent) => overlayVisibilityChildrenHitTestable(layerVisibilityOf(object));
 /** Whether a Scene Layer element's own visuals may take focus: Visible. */
 const takesFocus = (object: Actor | ActorComponent) => overlayVisibilitySelfHitTestable(layerVisibilityOf(object));
@@ -203,7 +203,7 @@ export class SceneLayerFocusNavigation {
    * appends those with usable bounds as candidates.
    */
   private collect({ actor, components }: FocusEntry, result: Candidate[] | null): void {
-    // A Not Hit-Testable actor's own components take no focus; nor does anything a Self And All Children one holds.
+    // A Not Hit-Testable actor's own components take no focus; nor does anything a Self and All Children one holds.
     if (!available(actor) || !takesFocus(actor) || !this.host.canRun(actor)) return;
     const byGuid = this.actors;
     const visited = new Set<string>([actor.guid]);

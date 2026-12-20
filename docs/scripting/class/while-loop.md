@@ -11,7 +11,7 @@ Repeats Loop Body for as long as Condition is true.
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Condition | Boolean |
+| Condition | Bool |
 
 ## Outputs
 

@@ -77,7 +77,7 @@ describe("Preview Saves manager", () => {
   });
 
   it("says in the row why a save cannot be inspected", async () => {
-    // A save whose Score was stored as text: this definition holds an Integer.
+    // A save whose Score was stored as text: this definition holds an Int.
     const text = new SaveGameService({ projectId: "project", preview: true, storage: harness.storage!,
       definition: { ...DEFINITION, fields: [{ id: "score", name: "Score", type: "string", defaultValue: "" }] } });
     text.getSaveData().Score = "many";
@@ -195,7 +195,7 @@ describe("Preview Saves manager", () => {
 
   it("enables Play reset without losing the selected definition or slot", async () => {
     render(<ProjectSaveGamesSettings />);
-    fireEvent.click(screen.getByRole("switch", { name: "Wipe Preview Saves On Play" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Wipe Preview Saves on Play" }));
     expect(harness.settings).toHaveBeenCalledWith({ saveGame: { definitionGuid: "progress", defaultProfile: "default", defaultSlot: "default", wipeOnPlay: true } });
     await screen.findByRole("button", { name: "Inspect default" });
   });

@@ -10,7 +10,7 @@ Returns an actor's or component's name, or the Class of any other object.
 
 | Pin | Type |
 | --- | --- |
-| Object | Object Reference |
+| Target | Object Reference |
 
 ## Outputs
 

@@ -142,7 +142,7 @@ describe("SceneLayerCompositor", () => {
     compositor.dispose();
   });
 
-  it("frames a Fit To Screen canvas widened to the output aspect, never stretched", () => {
+  it("frames a Fit to Screen canvas widened to the output aspect, never stretched", () => {
     const { engine, compositor } = world();
     vi.spyOn(engine, "getRenderWidth").mockReturnValue(1920);
     vi.spyOn(engine, "getRenderHeight").mockReturnValue(1080);

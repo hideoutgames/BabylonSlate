@@ -10,7 +10,7 @@ Returns true when the device has a touch screen.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Touch Device | Boolean |  |
+| Touch Device | Bool |  |
 
 ## Notes
 

@@ -291,7 +291,7 @@ describe("FeatureTest starter", () => {
     expect(readers.filter((classId) => placed.has(classId))).toEqual(["FT_RenderFrustumWatcher"]);
   });
 
-  it("overrides the project's Post Processing in a Scene", async () => {
+  it("overrides the project's Post-Processing in a Scene", async () => {
     const overridden = (await sceneDocuments()).filter((scene) =>
       "viewportMode" in scene && Object.keys(scene.settings.effectsOverrides ?? {}).length > 0);
     expect(overridden.map((scene) => scene.name)).toContain("FT_Lights");
@@ -478,7 +478,7 @@ describe("FeatureTest starter", () => {
     }
   });
 
-  it("lays slotted children out by every slot kind: alignments, Fill, weighted stack Fill, Size To Content and size limits", async () => {
+  it("lays slotted children out by every slot kind: alignments, Fill, weighted stack Fill, Size to Content and size limits", async () => {
     const layers = (await sceneDocuments()).filter((document): document is SerializedSceneLayer => !("viewportMode" in document));
     const shown = { padded: false, fill: false, aligned: false, nested: false, weighted: false, sizedToContent: false, revealed: false, limited: false };
     for (const layer of layers) {
@@ -1102,7 +1102,7 @@ describe("FeatureTest starter", () => {
       "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
       // The overlay camera rig sets and reads back its layer's Z-Order.
       "FT_UICameraRig set its layer's Z-Order and read it back",
-      // AI: Set and Get Blackboard Value, Is Path Valid, Find Path To and Get Closest Navigable Point on the baked navmesh.
+      // AI: Set and Get Blackboard Value, Is Path Valid, Find Path to and Get Closest Navigable Point on the baked navmesh.
       "FT_AISentryBrain read Reaction Time back and found a path across the arena",
       // Particles: both spawn nodes' handles, and a Particle component's parameter set and read back.
       "FT_FxSpawner spawned FT_FxFlash at its location and attached", "FT_FxGlowPulse read Glow Rate 240 back",
@@ -1116,10 +1116,10 @@ describe("FeatureTest starter", () => {
       "Describe Fast Spinner (override) | Spinner - Game Instance booted true, object class FT_ScriptDataObject",
       // Save Game, then Load Game restoring the Save Game Component's variable; the Game Instance hears On Game Loaded.
       "Saved visits 1", "Save Probe loaded Visits 1 back from its save", "Save Game restored the Save Probe",
-      "Objects: kept Made By Create Object", "Camera Shake: hit, world sway, path, stopped",
+      "Objects: kept Made by Create Object", "Camera Shake: hit, world sway, path, stopped",
       // Color Palettes from Project Settings, read in Play.
       "Palette: Tint {w: 1, x: 0.95, y: 0.4, z: 0.1}, palettes [FT_Palette, FT_ScriptPalette]",
-      // An Event Dispatcher's bound event, a deferred spawn's Expose On Spawn value, a console command's output, streaming.
+      // An Event Dispatcher's bound event, a deferred spawn's Expose on Spawn value, a console command's output, streaming.
       "On Pulsed reached its bound event", "FT_ScriptSpawned entered play (spawned by FT_GameInstance in Scripting)",
       "FeatureTest score 0, spinners 19, spawned 1", "Streamed scene loaded by Stream Loader",
     ],
@@ -1148,8 +1148,8 @@ describe("FeatureTest starter", () => {
       "FT_2DRobotGraph heard Jump Started",
       // A 2D graph's Frame Slot plays a Sprite Animation from a script.
       "FT_2D script played Jump on Robot Mascot's Action slot",
-      // Convert To Sprite and Set Sprite, read back by Get Sprite and Get Sprite Flip.
-      "FT_2D Texture Sprite shows the robot walk3 Texture through Convert To Sprite",
+      // Convert to Sprite and Set Sprite, read back by Get Sprite and Get Sprite Flip.
+      "FT_2D Texture Sprite shows the robot walk3 Texture through Convert to Sprite",
     ],
   };
   /** Lines only a filled one-shot audio slot prints (the mix probe's sound handle checks). */

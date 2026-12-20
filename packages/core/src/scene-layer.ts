@@ -87,7 +87,7 @@ export type SceneLayerHitTest = (typeof SCENE_LAYER_HIT_TESTS)[number];
 
 export interface SceneLayerSettings {
   gravity: [number, number, number];
-  /** The design canvas (`sceneLayerCanvasRect`) and how Play scales it (`sceneLayerView`). Default Fullscreen, Root Center, Fit To Screen. */
+  /** The design canvas (`sceneLayerCanvasRect`) and how Play scales it (`sceneLayerView`). Default Fullscreen, Root Center, Fit to Screen. */
   canvas: SceneLayerCanvasDesign;
   /** Where each instance's Layer Camera starts: its offset from the view the canvas sets. Default (0, 0). */
   cameraLocation: [number, number];
@@ -99,7 +99,7 @@ export interface SceneLayerSettings {
   physicsEnabled: boolean;
   /**
    * While a script has paused the game, every actor in each instance keeps ticking, whatever its
-   * own Tick On Pause, and so does the SceneLayerScript. Off by default.
+   * own Tick on Pause, and so does the SceneLayerScript. Off by default.
    */
   tickOnPause: boolean;
 }
@@ -269,7 +269,7 @@ export function parseOverlayPanelProperties(
   };
 }
 
-/** The Post Processing Panel: its content draws through a post-process Material into a target the size of its rectangle. */
+/** The Post-Processing Panel: its content draws through a post-process Material into a target the size of its rectangle. */
 export const POST_PROCESSING_PANEL_CLASS_ID = "2DPostProcessingPanelComponent";
 
 export type PostProcessingPanelProperties = {
@@ -288,7 +288,7 @@ export function parsePostProcessingPanelProperties(value: unknown): PostProcessi
 }
 
 /**
- * Whether a Post Processing Panel's content goes through its Material: enabled with a Material set. Otherwise the
+ * Whether a Post-Processing Panel's content goes through its Material: enabled with a Material set. Otherwise the
  * panel costs nothing and draws its content as any parent actor does.
  */
 export function postProcessingPanelActive(properties: PostProcessingPanelProperties): boolean {

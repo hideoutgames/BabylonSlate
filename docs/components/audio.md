@@ -14,8 +14,8 @@ Select an actor, then choose **Add Component > Audio > Audio**. You can also pla
 
 | Setting | Description |
 | --- | --- |
-| Audio | The [Audio](../assets/audio.md) asset to play. Play On Start needs one. |
-| Play On Start | Starts the sound when Play begins. Default on. |
+| Audio | The [Audio](../assets/audio.md) asset to play. Play on Start needs one. |
+| Play on Start | Starts the sound when Play begins. Default on. |
 | Loop | Repeats the sound until it is stopped. Default off. |
 | Volume | Level from 0 to 1, multiplied with the Audio asset's own volume. Default 1. |
 

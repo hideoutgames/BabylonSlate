@@ -134,7 +134,7 @@ const fields: {
 ];
 
 export const SHADOW_SETTINGS_SEARCH_TEXT = [
-  "Shadows Post Processing Auto Manual",
+  "Shadows Post-Processing Auto Manual",
   ...fields.map(({ label, hint }) => (hint ? `${label} ${hint}` : label)),
 ].join(" ");
 
@@ -238,7 +238,7 @@ export function ShadowSettingsFields({
                       onChange(next);
                     }}
                   >
-                    {overridden ? `Reset To ${owner}` : "Override"}
+                    {overridden ? `Reset to ${owner}` : "Override"}
                   </Button>
                 ) : null}
               </div>

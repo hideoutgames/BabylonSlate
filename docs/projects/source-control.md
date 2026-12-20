@@ -36,7 +36,7 @@ Every time you link a host, by signing in or by saving a token, Haptic first ask
 
 ### Signing in to GitHub or GitLab
 
-After you accept, **Sign In To GitHub** (or **Sign In To GitLab**) shows a code.
+After you accept, **Sign In to GitHub** (or **Sign In to GitLab**) shows a code.
 
 1. Choose **Copy** to copy the code.
 2. Choose **Open GitHub** (or **Open GitLab**). The sign-in page opens in your browser.
@@ -67,7 +67,7 @@ To start a new project with its own repository, choose **New Project** in the Pr
 
 | Field | Description |
 | --- | --- |
-| Host | An account on this device that can create repositories: GitHub, GitLab or a self-managed GitLab. A host added under **Other Git Hosts** can't. With no such account, choose **Sign In To GitHub** or **Sign In To GitLab** here; the link warning comes first. |
+| Host | An account on this device that can create repositories: GitHub, GitLab or a self-managed GitLab. A host added under **Other Git Hosts** can't. With no such account, choose **Sign In to GitHub** or **Sign In to GitLab** here; the link warning comes first. |
 | Owner | Your account, or an organization (on GitLab, a group) you can create repositories in. |
 | Repository Name | Follows the project's name until you change it. |
 | Visibility | **Private** or **Public**. |
@@ -119,7 +119,7 @@ In the iPad, iPhone, Android and desktop apps, large asset data travels straight
 
 A commit takes each asset with the large data it uses. If a save or Texture encode is still running when you commit, Haptic waits for it first. Saving while the commit reads your changes waits until it is done, then saves; a Texture that starts encoding then waits too and encodes right after. Large data that no asset in the commit uses, such as what an edit you reverted had added, stays on your device and out of the commit until you remove it ([Remove unused files](#remove-unused-files)).
 
-**Push** sends your commits. Before it does, Haptic checks the locks on what it sends, on the branch it pushes, and refuses if someone else has locked one of those assets, naming who. With **Release Locks After Push** on, a push then releases your locks on the assets it sent, except any you have changed again or have unsaved edits in. Haptic then checks the host for new commits; if that check fails (**Could Not Check For Changes**), the push still went through.
+**Push** sends your commits. Before it does, Haptic checks the locks on what it sends, on the branch it pushes, and refuses if someone else has locked one of those assets, naming who. With **Release Locks After Push** on, a push then releases your locks on the assets it sent, except any you have changed again or have unsaved edits in. Haptic then checks the host for new commits; if that check fails (**Could Not Check for Changes**), the push still went through.
 
 If the host has moved on since your last pull, the push is refused: pull first.
 
@@ -142,13 +142,13 @@ Haptic keeps every file an asset uses, every file that is part of a commit (data
 1. If documents have unsaved changes, choose **Save All** or **Discard** first.
 2. Confirm. A pull replaces files and cannot be undone.
 3. **Pulling** covers the editor until the pull is done. Documents are read-only meanwhile, and Play, Simulate and Preview Build wait: the Output Log says why they didn't start.
-4. If an asset changed both on your device and on the branch, **Pull Conflicts** lists each one. Choose **Keep Mine** or **Take Theirs** for every asset; **Apply And Finish Pull** stays unavailable until each has a choice. **Cancel Pull** changes nothing. **Compare** shows that asset's diff in the Source Control tab, from the branch's version to yours: Pull Conflicts waits in the corner meanwhile, with your choices kept, until you choose **Back To Pull Conflicts**.
+4. If an asset changed both on your device and on the branch, **Pull Conflicts** lists each one. Choose **Keep Mine** or **Take Theirs** for every asset; **Apply and Finish Pull** stays unavailable until each has a choice. **Cancel Pull** changes nothing. **Compare** shows that asset's diff in the Source Control tab, from the branch's version to yours: Pull Conflicts waits in the corner meanwhile, with your choices kept, until you choose **Back to Pull Conflicts**.
 
 If a pull fails or you cancel it partway, Haptic puts back the files it had replaced and leaves your branch where it was; pull again when the problem is solved. If the app closes partway, the files the pull had already written show as changes, and the next pull finishes the job.
 
 Open documents whose files the pull changed reload before you can edit again, as after any change on disk (the whole project reloads when project settings or many assets changed; if anything is still unsaved, Haptic asks first instead of replacing it). An asset you kept stays as an uncommitted change, ready to commit and push.
 
-If Haptic can't load some of the changed files, **Files Not Reloaded** says what happened (for example "Pulled from main, but 2 files could not be reloaded") and lists each file with why it was not loaded: it **could not be read** (with the error, such as a damaged file), or it **was not loaded because the reload stopped** (with the error that stopped it). A file with unsaved changes is never on this list: **File Changed On Disk** asks about it instead. A file deleted by the change closes its tab, as any file deleted outside the editor does. The files on disk are the new ones, but open documents may still show the old content, so documents stay read-only and nothing is saved until the files load: saving then would write the old content over them. Choose **Retry** to load them again, or **Close Project** and open it again. The same applies after **Switch Branch** and **Revert**.
+If Haptic can't load some of the changed files, **Files Not Reloaded** says what happened (for example "Pulled from main, but 2 files could not be reloaded") and lists each file with why it was not loaded: it **could not be read** (with the error, such as a damaged file), or it **was not loaded because the reload stopped** (with the error that stopped it). A file with unsaved changes is never on this list: **File Changed on Disk** asks about it instead. A file deleted by the change closes its tab, as any file deleted outside the editor does. The files on disk are the new ones, but open documents may still show the old content, so documents stay read-only and nothing is saved until the files load: saving then would write the old content over them. Choose **Retry** to load them again, or **Close Project** and open it again. The same applies after **Switch Branch** and **Revert**.
 
 While a pull, branch switch or revert is open, including while Pull Conflicts waits in the corner, another **Pull**, **Switch Branch** or **Revert** doesn't start.
 
@@ -160,7 +160,7 @@ The branch you are on belongs to your copy of the project on this device: switch
 
 1. If documents have unsaved changes, choose **Save All** or **Discard** first.
 2. Confirm. Files that differ on the other branch are replaced with its versions, and this cannot be undone. Uncommitted changes to other files stay as they are.
-3. **Switching To** covers the editor until the other branch's files are loaded; documents are read-only meanwhile, as during a pull.
+3. **Switching to** covers the editor until the other branch's files are loaded; documents are read-only meanwhile, as during a pull.
 
 If an asset the other branch has a different version of has uncommitted changes, Haptic doesn't switch and names the assets: commit or revert them first. A branch you haven't used on this device yet is downloaded first, without its older history.
 
@@ -174,9 +174,9 @@ Choosing a change opens its asset in **Actors** and **Diff**, comparing the last
 
 - **Actors** lists the asset itself first (choose it to see its name, type, stored data and settings), then its items: a Scene's folders and actors, a graph asset's changed graphs and nodes with its changed **Variables**, **Parameters**, **Inputs**, **Outputs** and **Functions**, or another asset's groups of properties. Added items are green with **+**, changed ones amber with **M**, removed ones red with **−**; items that didn't change are dimmed. The counts at the top say how many were added, removed and changed, and **Search Actors** finds an item by name. Choose one to see it in **Diff**.
 - **Diff** shows the chosen item in the view for the asset's kind:
-  - Scenes and most assets show **Property**, **Base** and **Working Copy** columns grouped by component, with changed values tinted. **Side By Side** or **Inline** (the old value struck through beside the new) sets the layout; **Changed Only** hides the rest. With no actor chosen, a Scene shows the asset itself and its settings.
+  - Scenes and most assets show **Property**, **Base** and **Working Copy** columns grouped by component, with changed values tinted. **Side by Side** or **Inline** (the old value struck through beside the new) sets the layout; **Changed Only** hides the rest. With no actor chosen, a Scene shows the asset itself and its settings.
   - Graphs show on a read-only canvas drawn as their own editor draws them: Classes, Scene scripts, Materials and Material Functions, Particle Graphs, Behaviour Trees, and an Animation Graph's State Machine, state graphs, transition rules and Animation Object. Choose **Overlay** for both versions, or only **Base** or **Working Copy**; when several graphs changed, choose one above the canvas. Changed nodes are outlined amber, added ones green and removed ones red and dashed, each tagged; a changed node lists its changed values, the old value struck through beside the new. Choose the asset itself in **Actors** to see a graph asset's settings, such as a Material's blend mode or an Animation Graph's transition settings.
-  - Textures show both images over a checkerboard, **Side By Side**, as a **Swipe** or as their **Difference**, in **RGB** or **Alpha**, beside their size, file size, source image, usage and compression, and how many Materials use the Texture.
+  - Textures show both images over a checkerboard, **Side by Side**, as a **Swipe** or as their **Difference**, in **RGB** or **Alpha**, beside their size, file size, source image, usage and compression, and how many Materials use the Texture.
 - **Open Scene**, **Open Class** and the like open the asset for editing.
 
 **Project Settings** compare the same way, grouped as the **Project Settings** window groups them (**General**, **Source Control**, **Export**, **Game**, **Physics**, **Rendering** and so on, plus the project's name, version and appearance), with each setting under the name the window gives it:
@@ -196,14 +196,14 @@ Haptic reads the base version from the project's history, so a diff needs no net
 - **This Asset** shows the commits that changed the asset or **Project Settings** you last compared, or the asset you were editing when you chose **Open History**. Folders have no history, so comparing one leaves it as it was. **All Assets** shows every commit on your branch.
 - **Uncommitted Changes** comes first while there are any; choose it to list them, and an asset to see its diff.
 - Choose a commit to see its full message, author, time and short id (**Copy Commit Id** copies the full one), and the assets it changed, marked **+**, **M** or **−** as in **Changes**: choose one to see what that commit did to it.
-- With **This Asset**, **Compare With Working Copy** opens the asset's diff from that commit to your working copy, and **Revert To This Version** puts the asset back as that commit has it, as [Revert Asset](#revert-an-asset) does.
+- With **This Asset**, **Compare With Working Copy** opens the asset's diff from that commit to your working copy, and **Revert to This Version** puts the asset back as that commit has it, as [Revert Asset](#revert-an-asset) does.
 - **Load Older History** reads more commits. A cloned project starts with only its latest commit, so older history is downloaded from the host the first time you ask for it.
 
 ### Revert an asset
 
 **Revert Asset** in **Diff** puts the base version of the asset back in your working copy, with the large files it uses (and a Code asset's `.ts` source) (an asset the base didn't have is removed). If the asset has unsaved edits, choose **Save All** or **Discard** first. Reverting replaces the file and cannot be undone; when the base version doesn't have the asset, the confirmation says **Delete** instead. Documents are read-only while it runs, and the reverted asset reloads as after a pull. **Revert Asset** is unavailable when **Base** is the working copy.
 
-**Revert Project Settings** works the same way for **Project Settings**, and **Revert To This Version** in **History** does too. Since the whole project reloads afterwards, choose **Save All** or **Discard** for every unsaved document first; the confirmation says the project reloads. Haptic doesn't revert to a version without Project Settings, one it can't open, or one whose settings turn Source Control **Off** or **Manual** or name another repository, since that would stop Haptic syncing your copy; it says why.
+**Revert Project Settings** works the same way for **Project Settings**, and **Revert to This Version** in **History** does too. Since the whole project reloads afterwards, choose **Save All** or **Discard** for every unsaved document first; the confirmation says the project reloads. Haptic doesn't revert to a version without Project Settings, one it can't open, or one whose settings turn Source Control **Off** or **Manual** or name another repository, since that would stop Haptic syncing your copy; it says why.
 
 ### Repositories Haptic didn't publish
 
@@ -221,7 +221,7 @@ If Haptic can't open the repository, for example because another Git app left it
 
 On desktop, a project folder that is already a Git working copy can switch to **Integrated** in **Project Settings > Source Control**. Haptic first warns that no other Git app may use the folder at the same time, then takes the repository and branch from the folder's Git settings. On iPad, iPhone and Android, a folder another app syncs stays in Manual mode; a project Haptic cloned or published into its own storage can always switch back to **Integrated**, with no warning, since no other Git app uses it.
 
-The mode is part of the project, so it reaches your teammates when you commit it. On desktop, Haptic doesn't start running Git in a folder just because the project says Integrated: until you agree, **Project Settings > Source Control** and the **Changes** window say **Haptic Does Not Run Git In This Folder Yet**. Choose **Use Haptic's Git Here** to see the same warning, then accept to let Haptic sync this folder. **Cancel** changes nothing, and Haptic doesn't ask again by itself. Your answer belongs to this folder on this device: Haptic keeps it in the folder's own Git settings, never in the project, so it isn't committed and stays when you reinstall Haptic. Folders Haptic cloned or published on this device don't ask.
+The mode is part of the project, so it reaches your teammates when you commit it. On desktop, Haptic doesn't start running Git in a folder just because the project says Integrated: until you agree, **Project Settings > Source Control** and the **Changes** window say **Haptic Does Not Run Git in This Folder Yet**. Choose **Use Haptic's Git Here** to see the same warning, then accept to let Haptic sync this folder. **Cancel** changes nothing, and Haptic doesn't ask again by itself. Your answer belongs to this folder on this device: Haptic keeps it in the folder's own Git settings, never in the project, so it isn't committed and stays when you reinstall Haptic. Folders Haptic cloned or published on this device don't ask.
 
 To give the folder back to another Git app, choose **Stop Using Haptic's Git Here** in **Project Settings > Source Control**. Haptic stops syncing the folder on this device; the project stays Integrated for your teammates.
 
@@ -242,7 +242,7 @@ Keep the project in a folder that is a Git working copy whose top folder is the 
 | Repository | The repository's HTTPS or SSH address. Signed in to GitHub or GitLab, choose it from your repositories; **Use Typed URL** in the list takes an address on another host. Haptic always talks to the host over HTTPS; for an SSH address it uses the same host on the standard HTTPS port. Sign-in details typed into the address (a user name or token in an HTTPS address, a password in an SSH one) are removed before the project stores it, and the field says where they go instead. In Integrated mode it shows the repository the project was cloned from or published to, and can't be changed here. |
 | Branch | The branch the locks belong to. Default `main`. Signed in to the repository's host, choose it from the host's branches. In Integrated mode it is the **Default Branch**, the team's branch, and can't be changed here; the branch you are on is your own, switched from the Source Control tab ([Branches](#branches)), and locks belong to the branch you are on. |
 | Account | Who you are signed in as on the repository's host, or **Not Signed In** with **Sign In**. |
-| Lock On Edit | What your first edit of a file does: **Ask** whether to lock it (the default), **Always** lock it, or **Never** lock it. |
+| Lock on Edit | What your first edit of a file does: **Ask** whether to lock it (the default), **Always** lock it, or **Never** lock it. |
 | Release Locks After Push | Integrated mode: release your locks on the assets a push sent. On by default. |
 
 Setting **Mode** back to **Off** asks first. Your locks stay until you release them.
@@ -251,12 +251,12 @@ If you open a project in Integrated or Manual mode on a device that has no accou
 
 ## Working with locks
 
-- **Your edits:** with **Lock On Edit** set to **Ask**, your first change to a file asks **Lock** and the file's name, with **Don't Lock** and **Lock**. Changes that touch several files at once ask once, listing them. The question waits until you let go of the mouse or finger, and pressing Enter or Space while it appears doesn't answer it. Haptic asks about each file once, and again after its lock is released or a pull, branch switch, revert or another app changes the file. With **Always**, the first change locks the file without asking; with **Never**, Haptic doesn't lock it. If locking fails, the edit still applies and an **Unlocked** banner warns you. In Integrated mode locks belong to the branch you are on, so until Haptic has opened the repository and knows that branch, locking waits: edits made meanwhile are locked, or asked about, once it does, and **Release** says why it waits.
+- **Your edits:** with **Lock on Edit** set to **Ask**, your first change to a file asks **Lock** and the file's name, with **Don't Lock** and **Lock**. Changes that touch several files at once ask once, listing them. The question waits until you let go of the mouse or finger, and pressing Enter or Space while it appears doesn't answer it. Haptic asks about each file once, and again after its lock is released or a pull, branch switch, revert or another app changes the file. With **Always**, the first change locks the file without asking; with **Never**, Haptic doesn't lock it. If locking fails, the edit still applies and an **Unlocked** banner warns you. In Integrated mode locks belong to the branch you are on, so until Haptic has opened the repository and knows that branch, locking waits: edits made meanwhile are locked, or asked about, once it does, and **Release** says why it waits.
 - **Switching branches:** on a host that keeps locks per branch, your locks on the branch you switched away from stay in **Locks**, marked **On** and the branch's name. **Release** releases them there, and **Release Locks After Push** releases them too when the push sent their assets.
 - **Someone else's lock:** the document opens read-only with a **Locked by** banner showing the owner and how long ago they locked it. **Edit Anyway** lets you change it, but you can't save it until they release the lock.
 - **Saving a file someone else has locked:** **Save All** saves everything else and shows **Save Failed**, naming each such file and who holds its lock. **Discard Changes** drops your changes to all of them and reloads them from disk; **Ignore** keeps your changes in the editor, still unsaved, and saving them keeps failing while the lock is theirs. Auto-save skips these files without asking. Play doesn't start while they are unsaved: discard the changes, wait until the lock is released, or choose **Play Without Saving**; Preview Build plays saved files only, so it waits for one of the first two. When you close the project or its tabs, the unsaved-documents prompt stays open for them until you discard them. Haptic also doesn't re-encode a Texture, bake a Scene, add or remove an Audio asset's clips, or remove a deleted asset's references from a file while someone else has locked it; deleting a Class that such a file uses is refused, naming the file.
 - **Document tabs:** an open document's tab, its row in **Open Documents** and the phone layout's document button show a lock after its name: a lock for yours, a red lock with a person for someone else's, named in its tooltip. See [Documents and tabs](../editor/index.md#documents-and-tabs).
-- **Content Browser:** a locked asset shows a lock badge in its tile's corner: a filled lock for yours (**Locked By You**), an outlined red badge with a person for someone else's, named in its tooltip (**Locked By** and their name). Its menu's **Source Control** submenu says who holds it and offers **Lock**, **Release Lock** or **Force Unlock…**, and in Integrated mode **Show Changes**, **Show History** and **Revert…**. See [Source Control in the Content Browser](../editor/content-browser.md#source-control-in-the-content-browser).
+- **Content Browser:** a locked asset shows a lock badge in its tile's corner: a filled lock for yours (**Locked by You**), an outlined red badge with a person for someone else's, named in its tooltip (**Locked by** and their name). Its menu's **Source Control** submenu says who holds it and offers **Lock**, **Release Lock** or **Force Unlock…**, and in Integrated mode **Show Changes**, **Show History** and **Revert…**. See [Source Control in the Content Browser](../editor/content-browser.md#source-control-in-the-content-browser).
 - **Renaming and moving:** your locks move with the file. Haptic refuses to rename, move or delete a file someone else has locked.
 
 Haptic checks locks every minute while it is in the foreground.
@@ -283,7 +283,7 @@ In Manual mode on GitHub and GitLab, each of your locks shows **Pushed** when th
 
 ### When a check fails
 
-If a check fails, the window keeps showing the last known locks and says the status is unavailable. On GitHub or GitLab, **Repository Not Found Or No Access** means your account can't see the repository: check the repository address and that you are signed in with an account that has access. On another host that has no file locking at all, the window says **This Host Does Not Support File Locking.** and Haptic stops trying to lock files on it; Integrated mode still syncs.
+If a check fails, the window keeps showing the last known locks and says the status is unavailable. On GitHub or GitLab, **Repository Not Found or No Access** means your account can't see the repository: check the repository address and that you are signed in with an account that has access. On another host that has no file locking at all, the window says **This Host Does Not Support File Locking.** and Haptic stops trying to lock files on it; Integrated mode still syncs.
 
 ## After a pull or branch switch in another app
 

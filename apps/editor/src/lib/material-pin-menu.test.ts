@@ -3,7 +3,7 @@ import type { NestedMenuItem } from "@haptic/editor-kit";
 import { createDefaultMaterialDocument, newCustomGlslProperties, type MaterialDocument } from "@haptic/shader-graph";
 import { materialPinMenuItems } from "./material-pin-menu";
 
-/** A Material with Multiply (A wired from Base Color, B unwired), a Custom GLSL node and Degrees To Radians. */
+/** A Material with Multiply (A wired from Base Color, B unwired), a Custom GLSL node and Degrees to Radians. */
 function material(multiply: Record<string, unknown> = {}): MaterialDocument {
   const doc = createDefaultMaterialDocument();
   doc.nodes.push(

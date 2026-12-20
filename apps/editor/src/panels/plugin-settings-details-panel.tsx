@@ -121,7 +121,7 @@ export function PluginSettingsDetailsPanel(_props: IDockviewPanelProps) {
     {
       id: "enabledByDefault",
       kind: "boolean",
-      label: "Enabled By Default",
+      label: "Enabled by Default",
       value: settings.enabledByDefault,
       disabled: readOnly,
       onChange: (value) => commit({ enabledByDefault: value }),

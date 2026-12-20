@@ -41,7 +41,7 @@ const RADIUS_NODES = new Set([
 
 const execPins = () => [pin("execIn", "exec", "in", EXEC), pin("execOut", "then", "out", EXEC)];
 const channelPin = () => pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true);
-const ignorePin = () => pin("actorsToIgnore", "Actors To Ignore", "in", ACTOR_ARRAY, "data", true, []);
+const ignorePin = () => pin("actorsToIgnore", "Actors to Ignore", "in", ACTOR_ARRAY, "data", true, []);
 /** On by default: a trace or sweep never hits the actor whose graph runs it (the component's actor in a component graph). */
 const ignoreSelfPin = () => pin("ignoreSelf", "Ignore Self", "in", BOOL, "data", true, true);
 const orientationPin = () => pin("orientation", "Orientation", "in", ROTATOR, "data", true);
@@ -151,7 +151,7 @@ function shapeOverlapNode(id: string, title: string, shapePins: () => GraphPin[]
   };
 }
 
-/** Get Physics Linear Velocity and Get Physics Angular Velocity In Degrees. */
+/** Get Physics Linear Velocity and Get Physics Angular Velocity in Degrees. */
 function velocityRead(id: string, title: string, outName: string, angular: boolean): NodeDefinition {
   return {
     id, title, category: "physics", pure: true,
@@ -160,7 +160,7 @@ function velocityRead(id: string, title: string, outName: string, angular: boole
   };
 }
 
-/** Set Physics Linear Velocity and Set Physics Angular Velocity In Degrees. */
+/** Set Physics Linear Velocity and Set Physics Angular Velocity in Degrees. */
 function velocityWrite(id: string, title: string, inName: string, angular: boolean): NodeDefinition {
   return {
     id, title, category: "physics",
@@ -168,7 +168,7 @@ function velocityWrite(id: string, title: string, inName: string, angular: boole
       ...execPins(),
       selfActorPin("target", "Target"),
       pin("velocity", inName, "in", VEC3),
-      pin("addToCurrent", "Add To Current", "in", BOOL, "data", true, false),
+      pin("addToCurrent", "Add to Current", "in", BOOL, "data", true, false),
     ],
     codegen: (ctx) => {
       ctx.emit(`ctx.setPhysicsVelocity(${ctx.input("target")}, ${angular}, ${ctx.input("velocity")}, ${ctx.input("addToCurrent")});`);
@@ -348,7 +348,7 @@ export const physicsNodes: NodeDefinition[] = [
       pin("end", "End", "in", VEC3),
       pin("channel", "Channel", "in", COLLISION_CHANNEL, "data", true),
       pin("drawDebug", "Draw Debug", "in", BOOL, "data", true, true),
-      pin("actorsToIgnore", "Actors To Ignore", "in", ACTOR_ARRAY, "data", true, []),
+      pin("actorsToIgnore", "Actors to Ignore", "in", ACTOR_ARRAY, "data", true, []),
       ignoreSelfPin(),
       pin("hitResult", "Hit Result", "out", HIT_RESULT),
       pin("hit", "Hit", "out", BOOL),
@@ -432,8 +432,8 @@ export const physicsNodes: NodeDefinition[] = [
   },
   velocityRead("physics.getLinearVelocity", "Get Physics Linear Velocity", "Velocity", false),
   velocityWrite("physics.setLinearVelocity", "Set Physics Linear Velocity", "Velocity", false),
-  velocityRead("physics.getAngularVelocity", "Get Physics Angular Velocity In Degrees", "Angular Velocity", true),
-  velocityWrite("physics.setAngularVelocity", "Set Physics Angular Velocity In Degrees", "Angular Velocity", true),
+  velocityRead("physics.getAngularVelocity", "Get Physics Angular Velocity in Degrees", "Angular Velocity", true),
+  velocityWrite("physics.setAngularVelocity", "Set Physics Angular Velocity in Degrees", "Angular Velocity", true),
   {
     id: "physics.addForce",
     title: "Add Force",

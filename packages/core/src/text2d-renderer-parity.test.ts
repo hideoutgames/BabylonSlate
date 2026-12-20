@@ -76,7 +76,7 @@ function penOf(item: Text2DLayoutItem): number {
   return item.x - item.width / 2;
 }
 
-/** Tolerance, in layer units at 100 Pixels Per Unit: a thousandth of a pixel (the same arithmetic in another order). */
+/** Tolerance, in layer units at 100 Pixels per Unit: a thousandth of a pixel (the same arithmetic in another order). */
 const EXACT = 1e-5;
 
 const TEXTS = [

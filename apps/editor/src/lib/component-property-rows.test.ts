@@ -71,16 +71,16 @@ function rowsFor(
   return { rows, update, onPickAsset };
 }
 
-it("authors a Post Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
+it("authors a Post-Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {
   const { rows, update, onPickAsset } = rowsFor({ id: "panel", classId: "2DPostProcessingPanelComponent",
     properties: { ...defaultPropertiesFor("2DPostProcessingPanelComponent"), materialGuid: "blur" } });
-  // A Post Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
+  // A Post-Processing Panel draws a rectangle, so its children get its Container rows (its Layout section, first); it is
   // scale-sized, so it may size to them.
   // Like every 2D component it ends with its Visibility.
-  expect(rows.map((row) => row.label)).toEqual(["Content Padding", "Size To Content", "Clipping", "Enabled", "Material", "Opacity", "Visibility"]);
+  expect(rows.map((row) => row.label)).toEqual(["Content Padding", "Size to Content", "Clipping", "Enabled", "Material", "Opacity", "Visibility"]);
   const enabled = rows.find((row) => row.label === "Enabled");
   const material = rows.find((row) => row.label === "Material");
-  if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post Processing Panel rows");
+  if (enabled?.kind !== "boolean" || material?.kind !== "asset") throw new Error("Missing Post-Processing Panel rows");
   expect([enabled.value, material.value]).toEqual([true, "blur"]);
   // Tooltips only: what switching it off does, and what the Material runs over.
   expect(enabled.description).toBeTruthy();
@@ -828,7 +828,7 @@ describe("componentPropertyRows", () => {
     expect(emptyAsset).toMatchObject({
       kind: "asset",
       value: null,
-      placeholder: "Pick Audio — Play On Start needs an asset",
+      placeholder: "Pick Audio — Play on Start needs an asset",
     });
 
     const navMesh = rowsFor({
@@ -854,7 +854,7 @@ describe("componentPropertyRows", () => {
     ).toMatchObject({ kind: "boolean", value: false });
     expect(
       navMesh.rows.find((row) => row.id.endsWith("-autoBakeOnSave")),
-    ).toMatchObject({ kind: "boolean", label: "Auto Bake On Save", value: false });
+    ).toMatchObject({ kind: "boolean", label: "Auto Bake on Save", value: false });
     expect(
       navMesh.rows.find((row) => row.id.endsWith("-bakeBoundsEnabled")),
     ).toMatchObject({ kind: "boolean", label: "Bake Bounds", value: false });
@@ -1014,7 +1014,7 @@ describe("componentPropertyRows", () => {
     const blocks = box.rows.find((row) => row.id.endsWith("-blocks"));
     if (blocks?.kind !== "enum") throw new Error("Missing Blocks row");
     expect(blocks.value).toBe("physicsAndLight");
-    expect(blocks.options.map((option) => option.label)).toEqual(["Physics And Light", "Physics Only", "Light Only"]);
+    expect(blocks.options.map((option) => option.label)).toEqual(["Physics and Light", "Physics Only", "Light Only"]);
     blocks.onChange("light");
     expect(box.update).toHaveBeenLastCalledWith("blocks", "light");
     kind.onChange("sprite");
@@ -1268,7 +1268,7 @@ describe("componentPropertyRows", () => {
     });
     expect(rows.find((row) => row.id.endsWith("-renderInGame"))).toMatchObject({
       kind: "boolean",
-      label: "Render In Game",
+      label: "Render in Game",
       value: false,
     });
   });
@@ -1976,7 +1976,7 @@ describe("2D visual Tint and Opacity rows", () => {
   it("leads a 2D Background Blur with a Blur Strength slider, then its style, Corner Radius and Hit Test, ignoring by default", () => {
     const { rows: all, update } = rowsFor({ id: "c", classId: "2DBackgroundBlurComponent", properties: defaultPropertiesFor("2DBackgroundBlurComponent") });
     // After its Layout section: a blur holds children, so it has a slot parent's Container rows.
-    expect(all.slice(0, 3).map((row) => row.label)).toEqual(["Content Padding", "Size To Content", "Clipping"]);
+    expect(all.slice(0, 3).map((row) => row.label)).toEqual(["Content Padding", "Size to Content", "Clipping"]);
     const rows = all.slice(3);
     expect(rows.slice(0, 5).map((row) => row.label)).toEqual(["Blur Strength", "Tint", "Opacity", "Corner Radius", "Hit Test"]);
     expect(rows[0]).toMatchObject({ kind: "slider", value: 10, defaultValue: 10, min: 0, max: 100 });
@@ -2033,15 +2033,15 @@ describe("componentPropertySections", () => {
     expect(rows.map((row) => row.label)).toEqual([...layout, ...own]);
   });
 
-  it("puts a slotted Panel's Container rows in Layout, after its slot rows and Size Limits, with no Size To Content", () => {
+  it("puts a slotted Panel's Container rows in Layout, after its slot rows and Size Limits, with no Size to Content", () => {
     const grid = component("grid", "2DGridPanelComponent");
     const panel = component("panel", "2DPanelComponent", "grid");
     const { layout, own } = sections(panel, [grid, panel]);
-    // A placed panel is always its content: it has no Size To Content row. A placed Texture keeps its own size and the row.
+    // A placed panel is always its content: it has no Size to Content row. A placed Texture keeps its own size and the row.
     expect(layout).toEqual(["Row", "Column", "Row Span", "Column Span", "Horizontal Alignment", "Vertical Alignment", "Padding",
       "Min Width", "Max Width", "Min Height", "Max Height", "Content Padding", "Clipping"]);
     const texture = component("texture", "2DTextureComponent", "grid");
-    expect(sections(texture, [grid, texture]).layout).toContain("Size To Content");
+    expect(sections(texture, [grid, texture]).layout).toContain("Size to Content");
     expect(own[0]).toBe("Source");
     expect(own).toContain("Nine Slice Margin");
     expect(own).not.toContain("Clipping");
@@ -2049,11 +2049,11 @@ describe("componentPropertySections", () => {
 
   it("leaves a free element no Layout section but a slot parent's Container rows, and keeps a layout box's Clipping its own", () => {
     // A new 2D Panel sizes itself to its content, so it has Size Limits too.
-    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Min Width", "Max Width", "Min Height", "Max Height", "Content Padding", "Size To Content", "Clipping"]);
+    expect(sections(component("panel", "2DPanelComponent"), []).layout).toEqual(["Min Width", "Max Width", "Min Height", "Max Height", "Content Padding", "Size to Content", "Clipping"]);
     expect(sections(component("label", "2DTextComponent"), []).layout).toEqual([]);
     // A 2D Background Blur is a slot parent like a Panel: its Container rows are Layout, its own rows lead with Blur Strength.
     const blur = sections(component("blur", "2DBackgroundBlurComponent"), []);
-    expect(blur.layout).toEqual(["Content Padding", "Size To Content", "Clipping"]);
+    expect(blur.layout).toEqual(["Content Padding", "Size to Content", "Clipping"]);
     expect(blur.own[0]).toBe("Blur Strength");
     const box = sections(component("box", "2DHorizontalBoxComponent"), []);
     expect(box.layout).toEqual([]);
@@ -2066,7 +2066,7 @@ describe("componentPropertySections", () => {
     const row = rows.at(-1)!;
     expect(row).toMatchObject({ kind: "enum", id: "actor-label-visibility", label: "Visibility", value: "hidden", defaultValue: "visible" });
     if (row.kind !== "enum") throw new Error("expected an enum row");
-    expect(row.options.map((option) => option.label)).toEqual(["Visible", "Collapsed", "Hidden", "Not Hit-Testable (Self And All Children)", "Not Hit-Testable (Self Only)"]);
+    expect(row.options.map((option) => option.label)).toEqual(["Visible", "Collapsed", "Hidden", "Not Hit-Testable (Self and All Children)", "Not Hit-Testable (Self Only)"]);
     row.onChange("selfHitTestInvisible");
     row.onChange("visible");
     expect(writes).toEqual([["visibility", "selfHitTestInvisible"], ["visibility", undefined]]);
@@ -2096,10 +2096,10 @@ describe("component row Reset defaults", () => {
         }
       }
     }
-    // A new 2D Button or 2D Panel starts sized to its content; Reset returns Size To Content to the engine's Off.
+    // A new 2D Button or 2D Panel starts sized to its content; Reset returns Size to Content to the engine's Off.
     expect([...differs]).toEqual([
-      "2DButtonComponent Size To Content: true vs false",
-      "2DPanelComponent Size To Content: true vs false",
+      "2DButtonComponent Size to Content: true vs false",
+      "2DPanelComponent Size to Content: true vs false",
     ]);
     // No single default: a path's points and their count, and a Landscape's Size, whose Reset would stretch its sculpted terrain.
     expect([...missing]).toEqual([

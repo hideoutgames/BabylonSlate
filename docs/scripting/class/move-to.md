@@ -2,7 +2,7 @@
 node: navigation.moveTo
 ---
 
-# Move To
+# Move to
 
 Sends an actor toward a destination along the navigation mesh.
 
@@ -20,7 +20,7 @@ Sends an actor toward a destination along the navigation mesh.
 | --- | --- | --- |
 | Out | Exec | Runs at once, while the actor starts walking. **Result** is still **None** here. |
 | On Finished | Exec | Runs once, when this move ends, never in the same frame as **Out**. |
-| Result | Move To Result | How the move ended. **None** until **On Finished** runs. |
+| Result | Move to Result | How the move ended. **None** until **On Finished** runs. |
 
 ## Result
 
@@ -29,7 +29,7 @@ Sends an actor toward a destination along the navigation mesh.
 | **None** | The move has not finished yet. **Out** always sees this. |
 | **Success** | The actor arrived within 75 units (0.75 m) of the destination. |
 | **Failed** | The move could not happen (see below), or no route leads to the destination and the actor stopped as close as it could get. |
-| **Aborted** | Another Move To (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move. |
+| **Aborted** | Another Move to (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move. |
 
 ## Notes
 
@@ -42,6 +42,6 @@ Sends an actor toward a destination along the navigation mesh.
   - The actor is not standing on the mesh.
 - When no route on the mesh leads to the destination, for example because it is on a separate island, the actor walks as close as it can get, Play warns the same way, and **On Finished** runs with **Failed** once the actor stops.
 - If the actor is destroyed while it walks, **On Finished** does not run.
-- A Pure Function cannot use Move To. In a Function, a connected **On Finished** makes the Function wait until it has run.
+- A Pure Function cannot use Move to. In a Function, a connected **On Finished** makes the Function wait until it has run.
 - If **Target** is connected to a reference that is empty when the node runs, nothing happens and an error is logged.
 - In [Code](../code.md), `moveTo` starts the move only, as **Out** does.

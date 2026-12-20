@@ -17,9 +17,9 @@ A Spline is a path of 2 to 128 points in the component's local space.
 
 - **Curvature** 0 joins points with straight segments; 1 bends the path smoothly through every point.
 - **Closed Loop** joins the last point to the first. It needs at least three points.
-- To edit in a scene, choose **Edit In Viewport** on the component. Drag a point to move it, drag a midpoint to add a point, and double-click a point to remove it. A selected point can also be moved with the Move gizmo.
+- To edit in a scene, choose **Edit in Viewport** on the component. Drag a point to move it, drag a midpoint to add a point, and double-click a point to remove it. A selected point can also be moved with the Move gizmo.
 - Type exact positions in the point rows in the **Inspector**.
-- In Play, scripts can follow a Spline with **Get Spline Length** and **Get Location At Distance Along Spline** ([Spline](../components/spline.md#use-it-in-scripts)).
+- In Play, scripts can follow a Spline with **Get Spline Length** and **Get Location at Distance Along Spline** ([Spline](../components/spline.md#use-it-in-scripts)).
 
 Water Rivers use the same point editing; see [Water](water.md).
 
@@ -48,7 +48,7 @@ A Deformer bends one Mesh component on the same actor with a lattice cage, after
 2. Set **Resolution**: 2 to 4 control points per axis. Changing it resets the offsets.
 3. Select the actor and drag the cage's control points in the viewport, or type the **Control** offsets. The mesh deforms as you edit. **Strength** blends the effect from 0 to 1.
 
-**Fit To Mesh** fits the cage to the mesh. Turn it off to set **Bounds Min** and **Bounds Max** yourself. Deforming is visual only: collision and picking keep the original shape. Scripts can change the cage with the component's **Set Control Point Offset** and **Reset Control Points** functions.
+**Fit to Mesh** fits the cage to the mesh. Turn it off to set **Bounds Min** and **Bounds Max** yourself. Deforming is visual only: collision and picking keep the original shape. Scripts can change the cage with the component's **Set Control Point Offset** and **Reset Control Points** functions.
 
 ## Dynamic Runtime Mesh
 

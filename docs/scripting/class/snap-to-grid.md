@@ -2,7 +2,7 @@
 node: math.snapToGrid
 ---
 
-# Snap To Grid
+# Snap to Grid
 
 Rounds a number to the nearest multiple of a grid size.
 

@@ -49,7 +49,7 @@ From the tightest to the loosest:
 
 ### Types
 
-- Values are **Float**, **Vector2**, **Vector3** or **Vector4**. Numbers you type are Floats. An Integer wire gives a Float input.
+- Values are **Float**, **Vector2**, **Vector3** or **Vector4**. Numbers you type are Floats. An Int wire gives a Float input.
 - Operators work as their nodes do: two vectors of the same size work per component, and a number with a vector works on every component. `%` and `^` take Floats only.
 - A formula that mixes types the wrong way, such as a Vector2 plus a Vector3, is an error.
 

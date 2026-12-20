@@ -70,7 +70,7 @@ function PostProcessEntryId({ idPrefix, id, index }: { idPrefix: string; id: str
         <DialogHeader>
           <DialogTitle>Pass {index + 1} Entry ID</DialogTitle>
           <DialogDescription>
-            Copy this ID to target this pass with Get Post Process Entry.
+            Copy this ID to target this pass with Get Post-Process Entry.
           </DialogDescription>
         </DialogHeader>
         <PropertyGrid density="compact" rows={[{

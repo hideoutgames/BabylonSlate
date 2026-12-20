@@ -238,7 +238,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
         }
         if (field.type === "tag" && (typeof value !== "number" || value < 0 || value > 0xffffffff)) fail("value", path, "The reflected Tag ID is invalid.");
         if (["float", "int", "tag"].includes(field.type) && (typeof value !== "number" || (field.type !== "float" && !Number.isInteger(value)))) fail("value", path, "A reflected numeric variable has an invalid value.");
-        if (field.type === "bool" && typeof value !== "boolean") fail("value", path, "A reflected Boolean variable has an invalid value.");
+        if (field.type === "bool" && typeof value !== "boolean") fail("value", path, "A reflected Bool variable has an invalid value.");
         if (["string", "class", "asset"].includes(field.type) && typeof value !== "string") fail("value", path, "A reflected identity or text variable has an invalid value.");
         if (field.type === "asset" && typeof value === "string" && value && !input.assetExists(value)) fail("resource", path, `Asset ${value} is not available to the authored scene.`);
         if (field.type === "class" && typeof value === "string" && value && !input.world.classRegistry.has(value)) fail("resource", path, `Class ${value} has no authored schema.`);
@@ -404,7 +404,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
       const runtimeName = actor.getVariable("name");
       if (!before && runtimeName !== undefined && typeof runtimeName !== "string") fail("value", `${id}.name`, "Actor name is not a string.");
       const visible = actor.getVariable("visible");
-      if (visible !== undefined && typeof visible !== "boolean") fail("value", `${id}.visible`, "Actor visibility is not a Boolean.");
+      if (visible !== undefined && typeof visible !== "boolean") fail("value", `${id}.visible`, "Actor visibility is not a Bool.");
       actors.push({
         id, classId: actor.classId, name: (runtimeName as string | undefined) ?? before?.name ?? actor.classId,
         parentId: parentActorId(actor), transform: transform(actor.transform, `${id}.transform`),

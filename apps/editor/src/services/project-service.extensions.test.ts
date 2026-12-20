@@ -388,7 +388,7 @@ describe("Extension classes and enums", () => {
     });
     const titles = child.filter((row) => !row.outOfContext).map((row) => row.title);
     expect(titles).toEqual(expect.arrayContaining([
-      "Bind Event To On Said", "Unbind Event From On Said", "Unbind All Events From On Said", "Assign On Said", "Get Current Mood", "Set Current Mood",
+      "Bind Event to On Said", "Unbind Event From On Said", "Unbind All Events From On Said", "Assign On Said", "Get Current Mood", "Set Current Mood",
     ]));
     expect(titles).not.toContain("Call On Said");
     // The class functions' internal nodes never appear in Add Node.
@@ -401,14 +401,14 @@ describe("Extension classes and enums", () => {
     });
     const say = holder.find((row) => row.title === "Say" && row.defaultData?.classId === "Talker");
     expect(say?.pins?.some((pin) => pin.id === "target")).toBe(true);
-    const bind = holder.find((row) => row.title === "Bind Event To On Said");
+    const bind = holder.find((row) => row.title === "Bind Event to On Said");
     expect(bind?.defaultData).toMatchObject({ classId: "Talker", implicitSelf: false });
     expect(holder.some((row) => row.title === "Call On Said")).toBe(false);
 
     const types = collectGraphTypeAssets({ assets, openDocuments: [] });
     expect(types.enums.find((entry) => entry.guid === MOOD)).toMatchObject({ name: "Mood", members: [{ name: "Calm" }, { name: "Angry" }] });
     const enumRows = scriptPaletteNodes(defaultNodeRegistry(), { classId: "Stage", graph: { nodes: [], edges: [] }, enums: types.enums });
-    expect(enumRows.find((row) => row.title === "Switch On Mood")?.defaultData).toMatchObject({ enumGuid: MOOD });
+    expect(enumRows.find((row) => row.title === "Switch on Mood")?.defaultData).toMatchObject({ enumGuid: MOOD });
     await service.closeProject();
   });
 

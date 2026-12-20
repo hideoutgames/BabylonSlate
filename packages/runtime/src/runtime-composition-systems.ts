@@ -578,7 +578,7 @@ function actorSourceAsset(rt: RuntimeComposition, actor: Actor): string | undefi
   return rt.scriptRuntime.classAssetGuid(actor.classId);
 }
 
-/** A Session Report warning about `actor` (Move To's `nav.*`, `physics.static_body`, `physics.kinematic_body`), grouped under the asset that holds it. */
+/** A Session Report warning about `actor` (Move to's `nav.*`, `physics.static_body`, `physics.kinematic_body`), grouped under the asset that holds it. */
 export function warnActor(rt: RuntimeComposition, actor: Actor, code: string, message: string): void {
   const frameId = rt.frameId;
   const assetGuid = actorSourceAsset(rt, actor);

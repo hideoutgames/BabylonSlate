@@ -28,7 +28,7 @@ Select an actor, then choose **Add Component > Water > Water River**. You can al
 
 ## Edit in the viewport
 
-Select the actor to show the river's handles. If the actor has several shapes, choose **Edit In Viewport** on the component to pick the one to edit.
+Select the actor to show the river's handles. If the actor has several shapes, choose **Edit in Viewport** on the component to pick the one to edit.
 
 - Drag a point to move it. Drag an orange handle to change the width at that point.
 - Drag the handle at the middle of a reach to add a point.

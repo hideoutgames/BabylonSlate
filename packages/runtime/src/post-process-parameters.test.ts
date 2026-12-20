@@ -170,7 +170,7 @@ it("compiles Scene entry lookup, typed reads, shared setters and authored reset 
   }
 });
 
-describe("Post Process owner reads and resets", () => {
+describe("Post-Process owner reads and resets", () => {
   it("rejects wrong domains/types/assets and preserves copied per-entry defaults", async () => {
     const { scene } = documents();
     const commands: CommandMessage[] = [];

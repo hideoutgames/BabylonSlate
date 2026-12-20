@@ -11,9 +11,9 @@ Sets a key of the map variable connected to **Target Map** to a value, adding th
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Map | Map of Wildcard to Wildcard | The map variable to change. |
-| Key | Wildcard |  |
-| Value | Wildcard |  |
+| Target Map | Map of Any to Any | The map variable to change. |
+| Key | Any |  |
+| Value | Any |  |
 
 ## Outputs
 

@@ -88,7 +88,7 @@ export function reportRuntimeError(
 }
 
 /**
- * Every session diagnostic. With Pause On Errors, the first error from a source pauses the session
+ * Every session diagnostic. With Pause on Errors, the first error from a source pauses the session
  * (at the end of the tick when one is running) and tells the editor what it paused on. A runaway
  * loop ends the session instead.
  */

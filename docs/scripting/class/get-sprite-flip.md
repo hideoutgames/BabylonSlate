@@ -16,8 +16,8 @@ Returns whether a Sprite component's image is mirrored left to right and top to 
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Flip X | Boolean |  |
-| Flip Y | Boolean |  |
+| Flip X | Bool |  |
+| Flip Y | Bool |  |
 
 ## Notes
 

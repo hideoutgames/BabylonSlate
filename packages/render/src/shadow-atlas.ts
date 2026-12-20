@@ -137,7 +137,7 @@ function depthTarget(name: string, edge: number, page: number, scene: Scene): Re
 
 /**
  * How long an atlas a disposed or paused Scene left (`parkSceneAtlas`, `parkEmptyShadowAtlas`) waits for the next
- * Scene of its Engine. Overlay Play pauses (or, with Drop Editor World During Simulation And Play, disposes) the editor's
+ * Scene of its Engine. Overlay Play pauses (or, with Drop Editor World During Simulation and Play, disposes) the editor's
  * Scene as it starts and the editor draws (or loads) its Scene again as Play stops: the next Scene's first shadow sync
  * comes about one to four seconds later on a desktop and later on a phone.
  */

@@ -117,7 +117,7 @@ export function EnvironmentLightingFields({
                       onChange(next);
                     }}
                   >
-                    {overridden ? "Reset To Project" : "Override"}
+                    {overridden ? "Reset to Project" : "Override"}
                   </Button>
                 ) : null}
               </div>

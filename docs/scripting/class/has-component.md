@@ -10,17 +10,17 @@ Returns true when an actor has a component of a given type.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Actor | Actor Reference | The actor to check. Left unconnected the pin shows **Self** and checks the actor running the graph. |
+| Target | Actor Reference | The actor to check. Left unconnected the pin shows **Self** and checks the actor running the graph. |
 | Class | ActorComponent Class |  |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 
 - A component of a derived type counts too, as in [**Get Component**](get-component.md).
-- Returns false, and logs an error, when **Actor** is connected to a reference that is empty.
+- Returns false, and logs an error, when **Target** is connected to a reference that is empty.
 - When **Class** is connected and the Class it reads is None as the node runs, the node returns false and reports it as an [empty reference](../pin-types.md#empty-references).

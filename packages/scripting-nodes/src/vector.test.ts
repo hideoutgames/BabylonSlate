@@ -37,7 +37,7 @@ const edge = (id: string, source: string, sourcePin: string, target: string, tar
 });
 
 describe("vector nodes", () => {
-  it("Vector2 To Vector3 adds Z (0 when unwired) and Vector3 To Vector2 drops it", () => {
+  it("Vector2 to Vector3 adds Z (0 when unwired) and Vector3 to Vector2 drops it", () => {
     const registry = createDefaultNodeRegistry();
     const log = (id: string) => node(registry, id, "debug.log");
     const graph: LogicGraph = {

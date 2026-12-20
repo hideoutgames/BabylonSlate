@@ -4,13 +4,13 @@ node: select.tagContainer
 
 # Select TagContainer
 
-Returns one of two TagContainer values, chosen by a Boolean condition.
+Returns one of two TagContainer values, chosen by a Bool condition.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Index | Boolean | When true, **Out** is the **True** value; otherwise it is the **False** value. |
+| Index | Bool | When true, **Out** is the **True** value; otherwise it is the **False** value. |
 | False | TagContainer |  |
 | True | TagContainer |  |
 

@@ -47,7 +47,7 @@ describe("sprite quad", () => {
       // Bottom-center: texture v grows downward, so the quad sits above the origin.
       pivot: { x: 0.5, y: 1 }, width: 100, height: 200,
     };
-    // The default Pixels Per Unit, 1: a texel is a unit.
+    // The default Pixels per Unit, 1: a texel is a unit.
     const quad = createSpriteQuad(scene, "feet", frame);
     quad.refreshBoundingInfo();
     const box = quad.getBoundingInfo().boundingBox;

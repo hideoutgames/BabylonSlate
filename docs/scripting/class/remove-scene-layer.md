@@ -11,7 +11,7 @@ Removes a Scene Layer and all of its actors.
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Layer | SceneLayer Reference |
+| Target | SceneLayer Reference |
 
 ## Outputs
 
@@ -21,5 +21,5 @@ Removes a Scene Layer and all of its actors.
 
 ## Notes
 
-- Does nothing to a layer that is already gone, but a **Layer** that was removed logs an error, as any node given a destroyed object does.
+- Does nothing to a layer that is already gone, but a **Target** that was removed logs an error, as any node given a destroyed object does.
 - When a graph removes the layer it runs on, the nodes wired after this one still run in the same frame, but nodes that act on that layer's own actors do nothing. The graph ends at its next waiting node, such as [**Delay**](delay.md).

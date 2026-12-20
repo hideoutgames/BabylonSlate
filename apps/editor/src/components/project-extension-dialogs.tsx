@@ -168,7 +168,7 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
         <Field><FieldLabel>Icon</FieldLabel><SearchDropdown modal title="Extension Icon" items={PLUGIN_ICON_OPTIONS.map(({ key, label, icon: Icon }) => ({ id: key, label, leading: <Icon className="size-4" /> }))} onSelect={(iconKey) => patch({ iconKey })}>
           <Button variant="outline" size="sm" className="w-fit" disabled={busy}>{PLUGIN_ICON_OPTIONS.find((value) => value.key === settings.iconKey)?.label ?? "Choose Icon"}</Button>
         </SearchDropdown></Field>
-        {([['experimental', 'Experimental'], ['beta', 'Beta'], ['enabledByDefault', 'Enabled By Default']] as const).map(([key, label]) => <Field key={key} orientation="horizontal">
+        {([['experimental', 'Experimental'], ['beta', 'Beta'], ['enabledByDefault', 'Enabled by Default']] as const).map(([key, label]) => <Field key={key} orientation="horizontal">
           <FieldContent><FieldLabel htmlFor={`extension-edit-${key}`}>{label}</FieldLabel></FieldContent><Switch id={`extension-edit-${key}`} checked={settings[key]} disabled={busy} onCheckedChange={(checked) => patch({ [key]: checked === true })} />
         </Field>)}
         <Field orientation="horizontal">
@@ -182,7 +182,7 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
             {libraryError ? <FieldError>{libraryError}</FieldError> : null}
           </Field>
           <Field orientation="horizontal">
-            <FieldContent><LabelHint hint="Shows the extension's assets folder in the Content Browser tree."><FieldLabel htmlFor="extension-edit-appearInContentBrowser">Appear In Content Browser</FieldLabel></LabelHint></FieldContent>
+            <FieldContent><LabelHint hint="Shows the extension's assets folder in the Content Browser tree."><FieldLabel htmlFor="extension-edit-appearInContentBrowser">Appear in Content Browser</FieldLabel></LabelHint></FieldContent>
             <Switch id="extension-edit-appearInContentBrowser" checked={settings.appearInContentBrowser} disabled={busy} onCheckedChange={(checked) => patch({ appearInContentBrowser: checked === true })} />
           </Field>
         </> : null}
@@ -247,8 +247,8 @@ export function ExtensionExportDialog({ entry, service, onClose }: { entry: Exte
       <DialogHeader><DialogTitle>Export Extension</DialogTitle><DialogDescription>Save {entry.settings.displayName} as a file or add it to Engine Extensions for new projects.</DialogDescription></DialogHeader>
       <ActionError message={error} />
       <DialogFooter>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { if ((await saveExtensionArchive(await service.export(entry.extensionGuid), entry.settings.displayName)) !== "cancelled") onClose(); })}>Export To File</Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => install(await service.export(entry.extensionGuid)))}>Export To Engine Extensions</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { if ((await saveExtensionArchive(await service.export(entry.extensionGuid), entry.settings.displayName)) !== "cancelled") onClose(); })}>Export to File</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => install(await service.export(entry.extensionGuid)))}>Export to Engine Extensions</Button>
       </DialogFooter>
     </DialogContent></Dialog>
     <AlertDialog open={Boolean(conflict)} onOpenChange={(open) => { if (!open && !busy) setConflict(null); }}><AlertDialogContent>

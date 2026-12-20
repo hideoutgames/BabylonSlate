@@ -2,7 +2,7 @@
 node: anim.frame.selectByBool
 ---
 
-# Select Frame By Bool
+# Select Frame by Bool
 
 Shows True Frame or False Frame as Active changes.
 
@@ -12,7 +12,7 @@ Shows True Frame or False Frame as Active changes.
 | --- | --- | --- |
 | True Frame | Frame | The frame while Active is true. |
 | False Frame | Frame | The frame while Active is false. |
-| Active | Boolean | Which frame to show. Defaults to true. |
+| Active | Bool | Which frame to show. Defaults to true. |
 
 ## Outputs
 

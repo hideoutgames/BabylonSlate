@@ -58,7 +58,7 @@ The text's box is the rectangle its parent gives it, or, for a text that nothing
 
 Both renderers draw the same text the same way, so you can switch between them without moving anything:
 
-- **Layout**: line breaks, letter spacing, line height, the text box, alignment, wrapping, underlines, Size To Content and Size To Revealed. MSDF takes each letter's advance and line height from its atlas and lays it out exactly as Bitmap lays out the same letter.
+- **Layout**: line breaks, letter spacing, line height, the text box, alignment, wrapping, underlines, Size to Content and Size to Revealed. MSDF takes each letter's advance and line height from its atlas and lays it out exactly as Bitmap lays out the same letter.
 - **Colour, Outline width, Opacity, Tint**, Rich Text tags, reveal and letter effects, and Text Materials.
 - **Missing letters**: a letter the MSDF atlas lacks is drawn as Bitmap in the Font's own face, then its fallbacks, as Bitmap draws it.
 - **Font**: an empty Font uses the Default Font in both.

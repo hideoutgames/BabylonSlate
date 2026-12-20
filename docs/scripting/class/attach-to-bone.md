@@ -2,7 +2,7 @@
 node: actor.attachToBone
 ---
 
-# Attach To Bone
+# Attach to Bone
 
 Attaches an actor to a named bone or socket of another actor's model so it follows it.
 

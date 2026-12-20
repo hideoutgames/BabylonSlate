@@ -220,7 +220,7 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
       },
       {
         id: "wrap",
-        label: "Wrap In Sequence",
+        label: "Wrap in Sequence",
         testId: "bt-menu-wrap",
         onSelect: () => {
           const { doc, commit } = latest.current;

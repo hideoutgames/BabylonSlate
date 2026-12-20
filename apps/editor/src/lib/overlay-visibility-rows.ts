@@ -5,7 +5,7 @@ const VISIBILITY_LABELS: Record<OverlayVisibility, string> = {
   visible: "Visible",
   collapsed: "Collapsed",
   hidden: "Hidden",
-  hitTestInvisible: "Not Hit-Testable (Self And All Children)",
+  hitTestInvisible: "Not Hit-Testable (Self and All Children)",
   selfHitTestInvisible: "Not Hit-Testable (Self Only)",
 };
 /** The Visibility states as the Inspector offers them (`overlay-visibility.ts`). */

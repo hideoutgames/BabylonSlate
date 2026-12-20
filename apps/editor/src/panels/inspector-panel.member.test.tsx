@@ -392,7 +392,7 @@ describe("Inspector class member details", () => {
     expect(next?.members?.find((member) => member.id === "fn-1")?.pure).toBe(true);
   });
 
-  it("turns Expose On Spawn on for a Class variable, never offering it for a local", () => {
+  it("turns Expose on Spawn on for a Class variable, never offering it for a local", () => {
     renderMemberInspector("var-1");
     fireEvent.click(screen.getByTestId("property-exposeOnSpawn"));
     const exposed = applyGraphChange.mock.calls.at(-1)?.[1];
@@ -840,7 +840,7 @@ describe("Inspector class member details", () => {
       );
       cleanup();
       renderMemberInspector("var-asset-soft");
-      expect(screen.getByTestId("inspector-member-loading").textContent).toContain("Soft (Load On Demand)");
+      expect(screen.getByTestId("inspector-member-loading").textContent).toContain("Soft (Load on Demand)");
       cleanup();
       renderMemberInspector("var-asset-map");
       expect(screen.getByTestId("inspector-member-loading")).toBeTruthy();
@@ -853,7 +853,7 @@ describe("Inspector class member details", () => {
 
     it("commits Soft as loading and removes the property again for Hard", () => {
       renderMemberInspector("var-asset");
-      choose("Soft (Load On Demand)");
+      choose("Soft (Load on Demand)");
       expect(lastMember("var-asset")).toMatchObject({ typeId: "asset", typeClassId: "Audio", loading: "soft", defaultValue: "audio-1" });
       cleanup();
       applyGraphChange.mockClear();

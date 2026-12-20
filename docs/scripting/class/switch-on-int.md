@@ -2,7 +2,7 @@
 node: flow.switchInt
 ---
 
-# Switch On Int
+# Switch on Int
 
 Runs the output whose number matches an integer value, or Default if none match.
 
@@ -11,7 +11,7 @@ Runs the output whose number matches an integer value, or Default if none match.
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Value | Integer |
+| Value | Int |
 
 ## Outputs
 

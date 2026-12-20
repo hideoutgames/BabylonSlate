@@ -245,7 +245,7 @@ describe("SceneAssetsPanel", () => {
     const scene = renderPanel("scene-layer", [box, taken]);
     fireEvent.click(screen.getByTestId("scene-assets-card-2d-text"));
     fireEvent.contextMenu(screen.getByTestId("scene-assets-card-2d-text"), { clientX: 5, clientY: 5 });
-    expect(screen.getByTestId("scene-assets-menu-place").textContent).toContain("Place In Menu");
+    expect(screen.getByTestId("scene-assets-menu-place").textContent).toContain("Place in Menu");
     fireEvent.click(screen.getByTestId("scene-assets-place"));
     const [child] = (applySceneChange.mock.calls[0]![1] as SerializedScene).actors.slice(scene.actors.length);
     expect(child).toMatchObject({ name: "2D Text", parentId: "box", layoutSlot: { column: 1 } });

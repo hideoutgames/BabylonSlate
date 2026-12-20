@@ -210,7 +210,7 @@ describe("EditorStatusBar", () => {
         fireEvent.click(art);
       });
       // A switch rewrites files, so it is confirmed first; nothing has changed yet.
-      expect((await screen.findByTestId("source-control-switch-confirm")).textContent).toContain("Switch To art?");
+      expect((await screen.findByTestId("source-control-switch-confirm")).textContent).toContain("Switch to art?");
       expect(service.getSnapshot().branch).toBe("main");
     });
 

@@ -24,14 +24,14 @@ export function DebuggerSettingsFields({ settings, onChange }: {
     <SettingsSection id="session" title="Session">
       <Field orientation="horizontal" className="settings-field">
         <LabelHint hint="The first time a node throws, logs an Error or fails an Assert, the game pauses and the editor opens the graph at that node. Applies to the next Play or Simulation session.">
-          <FieldLabel htmlFor="setting-pause-simulation-on-errors">Pause On Errors</FieldLabel>
+          <FieldLabel htmlFor="setting-pause-simulation-on-errors">Pause on Errors</FieldLabel>
         </LabelHint>
         <Switch id="setting-pause-simulation-on-errors" checked={defaults.pauseSimulationOnErrors}
           onCheckedChange={(pauseSimulationOnErrors) => update({ pauseSimulationOnErrors })} />
       </Field>
       <Field orientation="horizontal" className="settings-field">
         <LabelHint hint="Starts Play and Simulation paused; the Debug menu shares this preference.">
-          <FieldLabel htmlFor="setting-pause-on-play">Pause On Play</FieldLabel>
+          <FieldLabel htmlFor="setting-pause-on-play">Pause on Play</FieldLabel>
         </LabelHint>
         <Switch id="setting-pause-on-play" checked={defaults.pauseOnPlay} onCheckedChange={(pauseOnPlay) => update({ pauseOnPlay })} />
       </Field>

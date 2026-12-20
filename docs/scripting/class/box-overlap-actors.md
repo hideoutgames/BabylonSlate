@@ -22,7 +22,7 @@ Returns the actors whose colliders overlap a box at a given point.
 | --- | --- |
 | Out | Exec |
 | Actors | Array of Actor Reference |
-| Count | Integer |
+| Count | Int |
 
 ## Notes
 

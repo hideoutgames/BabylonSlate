@@ -13,17 +13,17 @@ Places one tile on a cell of an actor's Tilemap while the game runs.
 | In | Exec |  |
 | Target | TilemapComponent Reference | The Tilemap component, or a Tilemap actor. |
 | Layer | String | The layer's name, as the Tilemap asset's Layers list shows it. Empty is the first layer. |
-| X | Integer | The cell's column. |
-| Y | Integer | The cell's row, counting up. |
+| X | Int | The cell's column. |
+| Y | Int | The cell's row, counting up. |
 | Tileset | Tileset Asset | One of the Tilesets the Tilemap uses. With none chosen, **Compiler Results** shows a warning. A Tileset that is None when the node runs changes nothing, leaves **Success** false and is reported once in the **Output Log**. To empty a cell, use [Clear Tile](clear-tile.md). |
-| Tile ID | Integer | The tile's number in that Tileset, counting from 1. 0 empties the cell. Defaults to 1. |
+| Tile ID | Int | The tile's number in that Tileset, counting from 1. 0 empties the cell. Defaults to 1. |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Success | Boolean | False when nothing was written: a cell outside a bounded map, a Tile ID the Tileset does not have, or the problems below. |
+| Success | Bool | False when nothing was written: a cell outside a bounded map, a Tile ID the Tileset does not have, or the problems below. |
 
 ## Notes
 

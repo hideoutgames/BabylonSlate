@@ -2,7 +2,7 @@
 node: color.hslToRgb
 ---
 
-# HSL To RGB
+# HSL to RGB
 
 Converts hue, saturation and lightness to a colour.
 
@@ -21,4 +21,4 @@ Converts hue, saturation and lightness to a colour.
 ## Notes
 
 - Hue, saturation and lightness each run from 0 to 1.
-- The opposite of [**RGB To HSL**](rgb-to-hsl.md).
+- The opposite of [**RGB to HSL**](rgb-to-hsl.md).

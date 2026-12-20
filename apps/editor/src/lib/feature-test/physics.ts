@@ -29,7 +29,7 @@ import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from ".
  * Physics area: rigid bodies (dynamic, kinematic, static, damping, negative
  * gravity), every 3D collider shape, collision layers, a trigger, constraints
  * of every kind, ragdolls, a blocking volume and scripted Movement walkers in
- * the Physics and Constraints And Movement zones, plus the `FT_Stress` body
+ * the Physics and Constraints and Movement zones, plus the `FT_Stress` body
  * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysLaunchPad`,
  * `FT_PhysSweeper`, `FT_PhysSpring` (Event Physics Tick) and `FT_PhysTickMeter`
  * (a Material parameter driven by Event Tick's Delta Seconds).
@@ -151,7 +151,7 @@ export const FEATURE_TEST_PHYSICS_RATE = 60;
 export const FEATURE_TEST_MAX_PHYSICS_STEPS_PER_FRAME = 4;
 
 /**
- * Place the Physics and Constraints And Movement zones, the `FT_Stress`
+ * Place the Physics and Constraints and Movement zones, the `FT_Stress`
  * physics region, and name the project collision layers.
  */
 export async function placeFeatureTestPhysics(ctx: FeatureTestContext): Promise<void> {
@@ -1035,7 +1035,7 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
   }
 
   // Gravity scale and damping: a balloon floats up to a ceiling, a damped drop sinks slowly.
-  label("gravity", 0, 0, "Gravity And Damping");
+  label("gravity", 0, 0, "Gravity and Damping");
   add(staticBlock("ft-phys-ceiling", "Balloon Ceiling", at(-1.5, 5.5, 0), [2.5, 0.3, 2.5], { materialGuid: palette.surface }));
   add(ball("ft-phys-balloon", "Negative Gravity Balloon", at(-1.5, 1.2, 0), 0.6, {
     materialGuid: palette.translucent,
@@ -1067,7 +1067,7 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
 
   // Frame and physics ticks: a pillar whose glow Event Tick drives from Delta Seconds, a ball an Event Physics Tick
   // spring bobs, and a plain stack with a box dropped onto it, side by side for judging smoothness on a device.
-  label("ticks", -3, 7.5, "Frame And Physics Ticks");
+  label("ticks", -3, 7.5, "Frame and Physics Ticks");
   add(classActor(refs.tickMeter, "ft-phys-tick-meter", "Delta Seconds Meter", tf(at(-4.5, 0, 7.5))));
   // Logic only: its queries look at the Ramp Bumper and the Dynamic Stack.
   add(classActor(refs.queryProbe, "ft-phys-query-probe", "Physics Query Probe", tf(at(-2.4, 0, -4))));
@@ -1118,7 +1118,7 @@ function placeBodiesZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Pa
 }
 
 // ---------------------------------------------------------------------------
-// Main scene: Constraints And Movement zone
+// Main scene: Constraints and Movement zone
 
 function placeMovementZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: Palette): void {
   const zone = ctx.zone("movement");

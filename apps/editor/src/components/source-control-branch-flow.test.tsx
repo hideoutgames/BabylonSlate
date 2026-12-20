@@ -104,7 +104,7 @@ describe("Switch Branch", () => {
     });
     expect(state.saveAll).toHaveBeenCalledTimes(1);
     const confirm = await screen.findByTestId("source-control-switch-confirm");
-    expect(confirm.textContent).toContain("Switch To art?");
+    expect(confirm.textContent).toContain("Switch to art?");
     expect(confirm.textContent).toContain("It cannot be undone.");
     // Nothing is written before the confirmation.
     expect(await storage.readText("assets/Rock.texture.hasset")).toBe("R");
@@ -129,7 +129,7 @@ describe("Switch Branch", () => {
       fireEvent.click(await screen.findByTestId("source-control-switch-confirm-action"));
     });
     const refused = await screen.findByTestId("source-control-switch-refused");
-    expect(refused.textContent).toContain("Cannot Switch To art");
+    expect(refused.textContent).toContain("Cannot Switch to art");
     expect(refused.querySelector("li")?.textContent).toBe("Rock");
     expect(state.applyPulledChanges).not.toHaveBeenCalled();
     expect(await storage.readText("assets/Rock.texture.hasset")).toBe("R-mine");
@@ -146,7 +146,7 @@ describe("Switch Branch", () => {
       fireEvent.click(await screen.findByTestId("source-control-switch-confirm-action"));
     });
     const failed = await screen.findByTestId("source-control-switch-blocked");
-    expect(failed.textContent).toContain("Could Not Switch To art");
+    expect(failed.textContent).toContain("Could Not Switch to art");
     expect(failed.textContent).toContain("art's Project Settings set Source Control to Manual");
     expect(state.applyPulledChanges).not.toHaveBeenCalled();
     expect(await storage.readText("assets/Rock.texture.hasset")).toBe("R");
@@ -233,7 +233,7 @@ describe("New Branch", () => {
     expect(await service.localBranches()).toEqual(["feature/bridge", "main"]);
   });
 
-  it("is refused while a pull holds the documents, saying why, so Apply And Finish Pull never pulls a new branch", async () => {
+  it("is refused while a pull holds the documents, saying why, so Apply and Finish Pull never pulls a new branch", async () => {
     const { service } = await integratedSync();
     state.sync = service;
     state.lock = { readOnly: true, reason: "Read-only while pulling", revision: 1 };

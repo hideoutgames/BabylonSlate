@@ -34,7 +34,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 | --- | --- |
 | Name | The field's name. Renaming keeps the value already saved, and the field's **Get Save** and **Set Save** nodes take the new name. It cannot be empty or the same as another field's name (capitals count); a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
 | Type | **Bool**, **Int**, **Float**, **String**, **Tag**, **TagContainer**, **Enum**, **Vector2**, **Vector3**, **Vector4**, **Rotator**, **Quaternion**, **Color**, **Palette Color**, **Transform**, **Actor Reference**, **Class Reference**, **Asset Reference** or **Structure**. |
-| Structure | For a **Structure** field, the Structure it holds, such as **Int Range** or **Float Curve**. Only Structures without object references can be saved, nested Structures included. The save remembers each of the Structure's fields itself, not its name, so a save made before you rename a field still loads its value; a field you deleted since is left out, a field whose new type cannot hold the saved value (such as text after you change it to an Integer) takes its default, and the Session Report says so for both; a field you added takes its default. |
+| Structure | For a **Structure** field, the Structure it holds, such as **Int Range** or **Float Curve**. Only Structures without object references can be saved, nested Structures included. The save remembers each of the Structure's fields itself, not its name, so a save made before you rename a field still loads its value; a field you deleted since is left out, a field whose new type cannot hold the saved value (such as text after you change it to an Int) takes its default, and the Session Report says so for both; a field you added takes its default. |
 | Enum | For an **Enum** field, the Enum it holds. The save names the member itself, not its name, so a save made before you rename the member still loads it; a save naming a member you deleted loads the field's default, and the Session Report says so. |
 | Container | **Single**, **Array** or **Map**. |
 | Key Type | For a **Map**, the type of its keys: **Int**, **Float**, **String**, **Tag**, **Enum**, **Class Reference** or **Asset Reference**. Each key appears once. |
@@ -46,7 +46,7 @@ To manage a Save Game's fields in one place, choose a **Data Definition** under 
 
 | Setting | Description |
 | --- | --- |
-| Use As Project Default | Makes this the project's active Save Game and adds its fields to NodeGraphs. The button then reads **Project Default**. |
+| Use as Project Default | Makes this the project's active Save Game and adds its fields to NodeGraphs. The button then reads **Project Default**. |
 | Default Slot | The slot used when a node names none. Shown once this is the project default. |
 | Default Profile | Keeps each player's saves together. Shown once this is the project default. |
 

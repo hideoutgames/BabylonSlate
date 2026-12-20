@@ -2,7 +2,7 @@
 node: anim.pose.blendByInt
 ---
 
-# Blend Poses By Int
+# Blend Poses by Int
 
 Blends to the pose Active Index picks.
 
@@ -12,7 +12,7 @@ Blends to the pose Active Index picks.
 | --- | --- | --- |
 | Pose0 | Pose | The pose at index 0. |
 | Pose1 | Pose | The pose at index 1. |
-| Active Index | Integer | The pose to blend to. Defaults to 0. |
+| Active Index | Int | The pose to blend to. Defaults to 0. |
 
 ## Outputs
 

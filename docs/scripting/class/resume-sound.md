@@ -11,7 +11,7 @@ Plays on a sound that Pause Sound holds, from where it stopped.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound At Location**. |
+| Handle | SoundHandle | The sound's handle from **Play Sound** or **Play Sound at Location**. |
 
 ## Outputs
 

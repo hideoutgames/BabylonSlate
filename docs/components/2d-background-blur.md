@@ -33,7 +33,7 @@ Everything drawn after it draws sharp over it: its own children, later actors an
 ## Notes
 
 - Scene Layers only.
-- There is no size setting. At the top of the layer the rectangle is 100 pixels across until you resize it with the box around the actor in the viewport. It is a container like a [2D Panel](2d-panel.md): placed inside another element it has no size of its own and is its children plus its **Content Padding**, and **Size Limits**, a Fill alignment or a [2D Size Box](2d-size-box.md) give it a fixed size; free, **Size To Content** in the **Layout** section of its card fits it around its children.
+- There is no size setting. At the top of the layer the rectangle is 100 pixels across until you resize it with the box around the actor in the viewport. It is a container like a [2D Panel](2d-panel.md): placed inside another element it has no size of its own and is its children plus its **Content Padding**, and **Size Limits**, a Fill alignment or a [2D Size Box](2d-size-box.md) give it a fixed size; free, **Size to Content** in the **Layout** section of its card fits it around its children.
 - The blurred area follows rotation, [Render Transform](../scenes/scene-layers.md#render-transform), the layer's camera and its scaling, and is clipped like any other element ([Clipping](../scenes/scene-layers.md#clipping)).
 - Overlapping blurs stack: a later blur blurs an earlier one along with everything else behind it.
 - **Blur Strength**, **Opacity** and **Tint** are variables for graphs, and a change shows on the next frame in Play. Animate Opacity and Tint with [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) and [Tween 2D Tint](../scripting/class/tween-2d-tint.md).
@@ -50,11 +50,11 @@ In these cases the rectangle draws tinted but not blurred:
 Two cases blur less than the whole picture behind:
 
 - When the Scene Layers have [post-processing](../scenes/scene-layers.md#scene-layer-post-processing) switched on, all layers draw together before they are placed over the world. A blur then sees the layers below it but not the world.
-- Inside a [Post Processing Panel](post-processing-panel.md), a blur sees only what the panel holds.
+- Inside a [Post-Processing Panel](post-processing-panel.md), a blur sees only what the panel holds.
 
 ## Related
 
 - [Scene Layers](../scenes/scene-layers.md)
 - [2D Panel](2d-panel.md)
 - [2D Material](2d-material.md)
-- [Post Processing Panel](post-processing-panel.md)
+- [Post-Processing Panel](post-processing-panel.md)

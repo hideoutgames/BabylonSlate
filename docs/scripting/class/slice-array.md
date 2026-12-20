@@ -10,15 +10,15 @@ Returns a new array holding the items from a start index up to an end index.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Array | Array of Wildcard |  |
-| Start | Integer | Index of the first item to copy, counting from 0. |
-| End | Integer | Index after the last item to copy. |
+| Array | Array of Any |  |
+| Start | Int | Index of the first item to copy, counting from 0. |
+| End | Int | Index after the last item to copy. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Array of Wildcard |
+| Out | Array of Any |
 
 ## Notes
 

@@ -316,7 +316,7 @@ describe("animation nodes", () => {
     );
   });
 
-  it("takes an AnimationGraphComponent target on Get Current State and Jump To State", () => {
+  it("takes an AnimationGraphComponent target on Get Current State and Jump to State", () => {
     const getPins = animationNodes.find(
       (entry) => entry.id === "anim.actor.getCurrentState",
     )!.pins({});

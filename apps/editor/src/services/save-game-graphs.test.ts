@@ -39,7 +39,7 @@ describe("Save Game field nodes", () => {
     expect(hydrated.nodes.map((node) => [node.data.fieldId, node.data.fieldName, node.data.typeId])).toEqual(
       Array.from({ length: 4 }, () => ["coins", "Gold", "float"]),
     );
-    // A field made into a Map of Strings to Integers: the pin becomes that Map.
+    // A field made into a Map of Strings to Ints: the pin becomes that Map.
     const map: SaveGameDefinition = { ...COINS, fields: [{ id: "coins", name: "Purse", type: "int", container: "map", keyType: "string", defaultValue: [] }] };
     const purse = hydrateSerializedGraphForEditor(saved, registry, { saveGameDefinition: map }).nodes[0]!;
     expect([purse.data.title, (purse.data.__pins as Array<{ type: unknown }>)[0]!.type]).toEqual(

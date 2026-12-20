@@ -52,7 +52,7 @@ function layered(branches: AnimBranchFilter[][], weights: number[]): (masks: Arr
   return (masks) => ({ masks, blends: [{ filters: branches.map(animBranchFilterKey), weights }], modifiers: [] });
 }
 
-describe("Layered Blend Per Bone masks", () => {
+describe("Layered Blend per Bone masks", () => {
   const body = () => [nodes.hips, nodes.spine, nodes.arm, nodes.hand, nodes.leg];
 
   it("plays the blend input on its branch and the base elsewhere", () => {

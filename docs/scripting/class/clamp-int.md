@@ -10,15 +10,15 @@ Limits a whole number so that it stays between a minimum and a maximum.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Integer |  |
-| Min | Integer | Defaults to 0. |
-| Max | Integer | Defaults to 1. |
+| Value | Int |  |
+| Min | Int | Defaults to 0. |
+| Max | Int | Defaults to 1. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Integer |
+| Out | Int |
 
 ## Notes
 

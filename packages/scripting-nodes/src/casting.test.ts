@@ -37,7 +37,7 @@ function loadBeginPlay(source: string): (ctx: unknown) => void {
 }
 
 describe("casting nodes", () => {
-  it("declares In, Success, Failed, Object, Class and Result pins, with no Boolean output", () => {
+  it("declares In, Success, Failed, Object, Class and Result pins, with no Bool output", () => {
     const def = castingNodes.find((entry) => entry.id === "casting.cast");
     const pins = def?.pins({}) ?? [];
     expect(pins.map((pin) => [pin.id, pin.name, pin.direction, pin.type])).toEqual([
@@ -142,7 +142,7 @@ describe("wildcard conversions", () => {
   };
 
   /**
-   * Wire `source.out` into a converter, Wildcard Type Of and Wildcard Is,
+   * Wire `source.out` into a converter, Wildcard Type of and Wildcard Is,
    * compile the graph, run Begin Play, and return what Set Blackboard saw.
    */
   function convert(source: GraphNode, converter: string, probe: Probe = {}) {
@@ -268,7 +268,7 @@ describe("wildcard conversions", () => {
   });
 });
 
-describe("Float To Int", () => {
+describe("Float to Int", () => {
   it.each([
     [-2.7, "-2"],
     [3e9, "3000000000"],

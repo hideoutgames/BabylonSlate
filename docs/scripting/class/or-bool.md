@@ -10,11 +10,11 @@ Returns true when at least one input is true.
 
 | Pin | Type |
 | --- | --- |
-| A | Boolean |
-| B | Boolean |
+| A | Bool |
+| B | Bool |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |

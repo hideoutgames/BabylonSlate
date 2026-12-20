@@ -35,7 +35,7 @@ function refusal(name: string, local: readonly string[], remote: readonly string
  * next push creates it on the remote. Names this copy or the remote already
  * has are refused as they are typed (the remote's list only when it could be
  * read). Refused, saying why, while documents are held read-only: a branch
- * checked out under a pull's conflicts would make **Apply And Finish Pull**
+ * checked out under a pull's conflicts would make **Apply and Finish Pull**
  * pull the new branch instead.
  */
 export default function NewBranchDialog({ onDone }: { onDone: () => void }) {
@@ -117,7 +117,7 @@ export default function NewBranchDialog({ onDone }: { onDone: () => void }) {
             </Field>
             {error ? (
               <Alert variant="destructive" data-testid="source-control-new-branch-error">
-                <AlertTitle>Could Not Create The Branch</AlertTitle>
+                <AlertTitle>Could Not Create the Branch</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}

@@ -285,7 +285,7 @@ test.describe("P10 tilemaps", () => {
     await page.getByTestId("tileset-preview-cell-1").click();
     await page.getByTestId("tileset-collision-full").click();
     // Full is one solid box in the tile's shape list.
-    await expect(page.getByTestId("tileset-collision-shapes-row-0-blocks")).toHaveText("Physics And Light");
+    await expect(page.getByTestId("tileset-collision-shapes-row-0-blocks")).toHaveText("Physics and Light");
     await expect(page.getByTestId("tileset-collision-shapes-row-1")).toHaveCount(0);
     await saveAllIfEnabled(page);
     await page

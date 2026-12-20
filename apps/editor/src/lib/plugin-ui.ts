@@ -50,7 +50,7 @@ export function contentBrowserRoots(options: {
   }>;
   /**
    * Gameplay extensions whose roots are mounted. They are not plugins: each
-   * shows when its Appear In Content Browser is on, whatever Show Plugin Content says.
+   * shows when its Appear in Content Browser is on, whatever Show Plugin Content says.
    */
   extensions?: ReadonlyArray<{
     extensionGuid: string;

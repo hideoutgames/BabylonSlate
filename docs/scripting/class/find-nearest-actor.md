@@ -25,4 +25,4 @@ Returns the actor of a list that is nearest a location, and its distance.
 - Measures to each actor's world location, so attached actors count where they really are.
 - Empty references and destroyed actors in **Actors** are skipped.
 - When two actors are equally near, the first in **Actors** is returned.
-- Use [Get All Actors Of Class](get-all-actors-of-class.md) or [Get All Actors With Tag](get-all-actors-with-tag.md) to make the list.
+- Use [Get All Actors of Class](get-all-actors-of-class.md) or [Get All Actors With Tag](get-all-actors-with-tag.md) to make the list.

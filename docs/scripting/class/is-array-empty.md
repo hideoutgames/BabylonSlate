@@ -10,13 +10,13 @@ Returns true when an array has no items.
 
 | Pin | Type |
 | --- | --- |
-| Array | Array of Wildcard |
+| Array | Array of Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

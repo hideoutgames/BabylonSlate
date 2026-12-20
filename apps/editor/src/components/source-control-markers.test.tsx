@@ -37,8 +37,8 @@ describe("StatusMarker", () => {
 describe("LockBadge", () => {
   it("names this device's lock and draws it filled with a plain lock", () => {
     render(<LockBadge state="mine" ownerName="ada" />);
-    const badge = screen.getByRole("img", { name: "Locked By You" });
-    expect(badge.getAttribute("title")).toBe("Locked By You");
+    const badge = screen.getByRole("img", { name: "Locked by You" });
+    expect(badge.getAttribute("title")).toBe("Locked by You");
     expect(badge.dataset.lockState).toBe("mine");
     expect(glyph(badge)).toBe("lucide-lock");
     expect(badge.className).toContain("bg-primary");
@@ -46,8 +46,8 @@ describe("LockBadge", () => {
 
   it("names someone else's lock by its holder and draws it outlined with a person", () => {
     render(<LockBadge state="theirs" ownerName="Bob" />);
-    const badge = screen.getByRole("img", { name: "Locked By Bob" });
-    expect(badge.getAttribute("title")).toBe("Locked By Bob");
+    const badge = screen.getByRole("img", { name: "Locked by Bob" });
+    expect(badge.getAttribute("title")).toBe("Locked by Bob");
     expect(badge.dataset.lockState).toBe("theirs");
     expect(glyph(badge)).toBe("lucide-user-lock");
     expect(badge.className).toContain("bg-popover");
@@ -56,20 +56,20 @@ describe("LockBadge", () => {
 
   it("names a holder the host did not name", () => {
     render(<LockBadge state="theirs" />);
-    expect(screen.getByRole("img", { name: "Locked By Another User" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Locked by Another User" })).toBeTruthy();
   });
 });
 
 describe("LockGlyph", () => {
   it("draws this device's lock bare in the text colour and someone else's with a person in the destructive colour", () => {
     render(<><LockGlyph state="mine" /><LockGlyph state="theirs" ownerName="Bob" /></>);
-    const mine = screen.getByRole("img", { name: "Locked By You" });
-    expect(mine.getAttribute("title")).toBe("Locked By You");
+    const mine = screen.getByRole("img", { name: "Locked by You" });
+    expect(mine.getAttribute("title")).toBe("Locked by You");
     expect(glyph(mine)).toBe("lucide-lock");
     expect(mine.className).not.toContain("text-destructive");
     expect(mine.className).not.toContain("bg-");
-    const theirs = screen.getByRole("img", { name: "Locked By Bob" });
-    expect(theirs.getAttribute("title")).toBe("Locked By Bob");
+    const theirs = screen.getByRole("img", { name: "Locked by Bob" });
+    expect(theirs.getAttribute("title")).toBe("Locked by Bob");
     expect(glyph(theirs)).toBe("lucide-user-lock");
     expect(theirs.className).toContain("text-destructive");
     expect(theirs.className).not.toContain("bg-");

@@ -142,7 +142,7 @@ export function AssetPicker({
       title={title}
       items={items}
       placeholder="Search Assets"
-      emptyLabel="No Assets Of This Type"
+      emptyLabel="No Assets of This Type"
       busy={creatingId !== null}
       status={
         error ? (

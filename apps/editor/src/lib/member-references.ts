@@ -25,7 +25,7 @@ export type MemberReferenceTarget =
   | { kind: "interface"; classId: string; interfaceGuid: string }
   | { kind: "component"; classId: string; componentId: string }
   /**
-   * Get Component Ref, Get Component and Get First Component Of Type on Self
+   * Get Component Ref, Get Component and Get First Component of Type on Self
    * that look a component up by class: broken when the delete removes the
    * Class's last component of the class they ask for.
    */
@@ -275,7 +275,7 @@ function nodeMatches(target: MemberReferenceTarget, node: GraphNode, ctx: MatchC
     }
     case "structField": {
       if (holdsTypedDefault(node, ctx.pinsOf(node), target, ctx.fieldsOf)) return true;
-      // Sort Array By Field and Find Array Item By Field store only the field they work on, by its id (unique to its
+      // Sort Array by Field and Find Array Item by Field store only the field they work on, by its id (unique to its
       // Structure): the Structure is their wire's, which documents do not store.
       if (STRUCT_FIELD_NODE_IDS.has(node.type)) return node.data.fieldId === target.fieldId;
       if (node.data.structGuid !== target.structGuid) return false;

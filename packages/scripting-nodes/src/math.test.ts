@@ -63,7 +63,7 @@ describe("math nodes", () => {
     ["math.mod", -5, 3, -2],
     ["math.mod", 5, 0, 0],
   ] as const)(
-    "Integer %s of %s and %s is %s (truncating, 0 for a zero divisor)", (typeId, a, b, expected) => {
+    "Int %s of %s and %s is %s (truncating, 0 for a zero divisor)", (typeId, a, b, expected) => {
       const registry = createDefaultNodeRegistry();
       const graph: LogicGraph = {
         id: "division", kind: "event",

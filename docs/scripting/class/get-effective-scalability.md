@@ -11,7 +11,7 @@ Returns the quality settings you requested and the ones the renderer is using.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Settings | ScalabilitySnapshot | The requested and effective settings, plus the result of the latest request. |
-| Ready | Boolean | True once the renderer has confirmed settings at least once. |
+| Ready | Bool | True once the renderer has confirmed settings at least once. |
 | Vignette Color | Color | The vignette colour currently in effect. |
 | Cel Outline Color | Color | The CEL outline colour currently in effect. |
 

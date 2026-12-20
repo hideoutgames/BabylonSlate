@@ -324,7 +324,7 @@ it("hides unrelated settings when search has no matching section", () => {
   fireEvent.change(screen.getByTestId("settings-modal-search"), {
     target: { value: "compile" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Compile On Save/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Compile on Save/ }));
   expect(screen.getByTestId("settings-compile-on-save")).toBeTruthy();
 });
 
@@ -370,15 +370,15 @@ describe("Auto-Save in Engine Settings", () => {
     expect(screen.getByText("No Matching Settings")).toBeTruthy();
   });
 
-  it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows under Undo And Saving › Saving by %s", (query) => {
+  it.each(["Auto-Save", "autosave", "auto save"])("finds both Auto-Save rows under Undo and Saving › Saving by %s", (query) => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value: query } });
     const toggle = screen.getByRole("button", { name: /^Auto-Save\b(?! Interval)/ });
-    expect(toggle.textContent).toContain("Undo And Saving › Saving");
+    expect(toggle.textContent).toContain("Undo and Saving › Saving");
     expect(screen.getByRole("button", { name: /Auto-Save Interval/ })).toBeTruthy();
   });
 
-  it("opens Engine Settings on the Undo And Saving page with both rows under Saving, explained only in their labels' tooltips", async () => {
+  it("opens Engine Settings on the Undo and Saving page with both rows under Saving, explained only in their labels' tooltips", async () => {
     await withAutoSave({ autoSave: true, autoSaveIntervalMinutes: 2 }, async () => {
       render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
       const saving = screen.getByTestId("settings-section-saving");
@@ -437,7 +437,7 @@ it("finds the Garbage Collection Interval and saves seconds within its range", (
   expect(updateProjectSettings).not.toHaveBeenCalled();
 });
 
-it("finds Physics Rate and Max Physics Steps Per Frame under Physics › Simulation and saves whole values in range", () => {
+it("finds Physics Rate and Max Physics Steps per Frame under Physics › Simulation and saves whole values in range", () => {
   render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
   fireEvent.change(screen.getByTestId("settings-modal-search"), { target: { value: "physics rate" } });
   fireEvent.click(screen.getByRole("button", { name: /Physics Rate/ }));
@@ -470,7 +470,7 @@ it("follows the display by default and stages a Play Frame Cap in frames per sec
   expect(mode.textContent).toContain("Display Refresh Rate");
   expect(screen.queryByTestId("setting-play-frame-cap-fps")).toBeNull();
   fireEvent.click(mode);
-  const option = await screen.findByRole("option", { name: "Frames Per Second" });
+  const option = await screen.findByRole("option", { name: "Frames per Second" });
   fireEvent.pointerDown(option);
   fireEvent.click(option);
   const fps = await screen.findByTestId("setting-play-frame-cap-fps") as HTMLInputElement;
@@ -578,6 +578,13 @@ describe("SettingsModal sub-categories", () => {
     );
   }, 30_000);
 
+  it("finds a row by its other words, and lists it under the label its row shows", () => {
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "ssao" } });
+    expect(screen.getByRole("button", { name: /Ambient Occlusion/ }).textContent).toContain("Ambient Occlusion");
+    expect(screen.queryByText(/SSAO/)).toBeNull();
+  });
+
   it("names the sub-category beside each search result", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "water blend" } });
@@ -606,6 +613,31 @@ describe("SettingsModal sub-categories", () => {
       view.unmount();
     }
   }, 60_000);
+
+
+  it.each([
+    ["project", PROJECT_CATEGORIES.map((category) => category.id), PROJECT_SETTING_FIELDS],
+    ["engine", ENGINE_CATEGORIES.map((category) => category.id), ENGINE_SETTING_FIELDS],
+  ] as const)("names every %s search result as its row names its control", async (scope, categoryIds, fields) => {
+    lastProjectRender.current = { ...createEmptyProject("Demo").settings.render, mode: "cel" };
+    const mismatches: string[] = [];
+    for (const categoryId of categoryIds) {
+      const view = render(<SettingsModal open onOpenChange={() => {}} scope={scope} initialCategoryId={categoryId} />);
+      if (fields.some((entry) => entry.categoryId === categoryId && entry.sectionId)) {
+        await screen.findAllByTestId(/^settings-section-/).catch(() => null);
+      }
+      // Keybinds rows are the editor's commands, named by the same list.
+      for (const field of fields.filter((entry) => entry.categoryId === categoryId && entry.targetId && entry.categoryId !== "keybinds")) {
+        const control = document.getElementById(field.targetId!);
+        // Controls that show only in some states (Bloom Weight needs Bloom) are absent here.
+        if (!control) continue;
+        const shown = settingsRowLabel(control);
+        if (shown !== field.label) mismatches.push(`${categoryId} › ${field.targetId}: search "${field.label}", row "${shown}"`);
+      }
+      view.unmount();
+    }
+    expect(mismatches).toEqual([]);
+  }, 60_000);
 });
 
 describe("SettingsModal Engine Settings Scalability", () => {
@@ -616,7 +648,7 @@ describe("SettingsModal Engine Settings Scalability", () => {
   it.each([
     ["shadow distance", /^Shadow Distance(?! Fade)/, "Shadows", "device-shadow-distance"],
     ["texture anisotropy", /Texture Anisotropy/, "Quality", "quality-textures-anisotropy"],
-    ["fft size", /Water FFT Size/, "Quality", "quality-water-fft-size"],
+    ["fft size", /FFT Size/, "Quality", "quality-water-fft-size"],
     ["allow reflections", /Allow Reflections/, "Quality", "quality-postprocessing-reflections"],
     ["msaa", /Anti-Aliasing Quality/, "Quality", "quality-postprocessing-antialiasing"],
     ["overall quality", /Overall Quality/, "Quality", "quality-all"],
@@ -704,10 +736,10 @@ describe("SettingsModal project authoring", () => {
     const field = await screen.findByTestId("settings-audio-reverb-decay-scale");
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
-  it("finds Generate MSDF Atlas For Fonts in Engine Settings and reveals its switch", async () => {
+  it("finds Generate MSDF Atlas for Fonts in Engine Settings and reveals its switch", async () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="engine" />);
     fireEvent.change(screen.getByPlaceholderText("Search settings"), { target: { value: "msdf" } });
-    fireEvent.click(screen.getByRole("button", { name: /Generate MSDF Atlas For Fonts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate MSDF Atlas for Fonts/ }));
     const field = await screen.findByTestId("setting-font-import-msdf");
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
@@ -726,15 +758,15 @@ describe("SettingsModal project authoring", () => {
     expect(screen.getByRole("button", { name: "Environment Lighting" }).getAttribute("aria-expanded")).toBe("true");
   });
   it.each([
-    ["render width", /Render Width/, "Resolution", "setting-render-width"],
+    ["render width", /Render Size/, "Resolution", "setting-render-width"],
     ["play frame cap", /Play Frame Cap/, "Play Preview", "setting-play-frame-cap"],
     ["water blend", /Water Blend Distance/, "Water", "setting-water-blend-distance"],
-    ["reflections", /Real-Time Reflections/, "Post Processing", "project-effects-reflections"],
-    ["ssao", /Ambient Occlusion/, "Post Processing", "project-effects-ambient-occlusion"],
-    ["lut", /Color Grading/, "Post Processing", "project-effects-color-grading"],
-    ["upscaling", /FSR Upscaling/, "Post Processing", "project-effects-upscaling"],
-    ["volumetric lighting", /Volumetric Fog/, "Post Processing", "project-effects-volumetric"],
-    ["fog density", /Volumetric Fog/, "Post Processing", "project-effects-volumetric"],
+    ["reflections", /Real-Time Reflections/, "Post-Processing", "project-effects-reflections"],
+    ["ssao", /Ambient Occlusion/, "Post-Processing", "project-effects-ambient-occlusion"],
+    ["lut", /Color Grading/, "Post-Processing", "project-effects-color-grading"],
+    ["upscaling", /FSR Upscaling/, "Post-Processing", "project-effects-upscaling"],
+    ["volumetric lighting", /Scene-Wide Fog/, "Post-Processing", "project-effects-volumetric"],
+    ["fog density", /Scene-Wide Fog/, "Post-Processing", "project-effects-volumetric"],
   ])("opens the Rendering sub-category holding %s from search", async (query, result, section, targetId) => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     showRenderingSections();
@@ -1289,10 +1321,10 @@ describe("SettingsModal project authoring", () => {
     expect(screen.queryByText("Release Locks After Push")).toBeNull();
   });
 
-  it("chooses Lock On Edit from Ask, Always and Never, Ask by default", () => {
+  it("chooses Lock on Edit from Ask, Always and Never, Ask by default", () => {
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-sourceControl"));
-    const lockOnEdit = screen.getByRole("group", { name: "Lock On Edit" });
+    const lockOnEdit = screen.getByRole("group", { name: "Lock on Edit" });
     expect(within(lockOnEdit).getAllByRole("button").map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
       ["Ask", "true"],
       ["Always", "false"],
@@ -1363,7 +1395,7 @@ describe("SettingsModal project authoring", () => {
     sourceControl.setAdoption.mockImplementation(desktop.setAdoption);
     render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
     fireEvent.click(screen.getByTestId("settings-modal-category-sourceControl"));
-    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git In This Folder Yet");
+    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git in This Folder Yet");
     expect(screen.queryByTestId("settings-source-control-stop-using")).toBeNull();
 
     // Cancel stores nothing; the blocker stays, and nothing asks again by itself.
@@ -1385,7 +1417,7 @@ describe("SettingsModal project authoring", () => {
     await act(async () => {
       fireEvent.click(await screen.findByTestId("settings-source-control-stop-using"));
     });
-    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git In This Folder Yet");
+    expect((await screen.findByTestId("settings-source-control-blocked")).textContent).toBe("Haptic Does Not Run Git in This Folder Yet");
     expect(desktop.adoption.adopted).toBe(false);
     expect(desktop.service.getSnapshot().active).toBe(false);
     expect(updateProjectSettings).not.toHaveBeenCalled();
@@ -1573,3 +1605,17 @@ describe("SettingsModal project authoring", () => {
     expect(await accounts.current!.list()).toEqual([]);
   });
 });
+
+/** The name a settings row shows for its control: the label tied to it, else its row's label, else its own name or text. */
+function settingsRowLabel(control: HTMLElement): string {
+  const byFor = control.id ? [...document.querySelectorAll("label")].find((label) => label.htmlFor === control.id) : undefined;
+  const labelledBy = control.getAttribute("aria-labelledby");
+  const row = control.closest('[data-slot="field"]')?.querySelector('[data-slot="field-label"]');
+  const text = byFor?.textContent
+    ?? (labelledBy ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ") : null)
+    ?? row?.textContent
+    ?? control.getAttribute("aria-label")
+    ?? control.textContent
+    ?? "";
+  return text.replace(/\s+/g, " ").trim();
+}

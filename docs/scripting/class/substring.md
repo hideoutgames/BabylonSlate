@@ -11,8 +11,8 @@ Returns part of a string, from a start position up to an end position.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | String |  |
-| Start | Integer | Position of the first character to keep, counting from 0. |
-| End | Integer | Position after the last character to keep. |
+| Start | Int | Position of the first character to keep, counting from 0. |
+| End | Int | Position after the last character to keep. |
 
 ## Outputs
 

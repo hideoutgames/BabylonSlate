@@ -15,7 +15,7 @@ Maps **Value** from **In Min** – **In Max** to **Out Min** – **Out Max**.
 | In Max | Float | Where the range **Value** is measured in ends. |
 | Out Min | Float | Where the range to map into starts: the result for a value at **In Min**. |
 | Out Max | Float | Where the range to map into ends: the result for a value at **In Max**. |
-| Clamp | Boolean | When on, the result stays between **Out Min** and **Out Max**. |
+| Clamp | Bool | When on, the result stays between **Out Min** and **Out Max**. |
 
 ## Outputs
 

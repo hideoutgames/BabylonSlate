@@ -31,7 +31,7 @@ export function GraphViewportControls({ onFitGraph, inactive = false }: { onFitG
       <IslandIconButton label="Zoom Out" side="right" disabled={inactive || atMinZoom} onClick={() => { void zoomOut(); }}>
         <MinusIcon />
       </IslandIconButton>
-      <IslandIconButton label="Size Graph To Fit" side="right" disabled={inactive} onClick={() => { void onFitGraph(); }}>
+      <IslandIconButton label="Size Graph to Fit" side="right" disabled={inactive} onClick={() => { void onFitGraph(); }}>
         <MaximizeIcon />
       </IslandIconButton>
     </div>

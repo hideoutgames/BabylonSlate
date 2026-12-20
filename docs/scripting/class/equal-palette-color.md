@@ -17,7 +17,7 @@ Returns true when two Palette Colors pick the same colour of the same palette.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Boolean | True when both pick the same colour. |
+| Out | Bool | True when both pick the same colour. |
 
 ## Notes
 

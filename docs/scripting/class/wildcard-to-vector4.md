@@ -2,7 +2,7 @@
 node: wildcard.to_vec4
 ---
 
-# Wildcard To Vector4
+# Wildcard to Vector4
 
 Converts an Any value to a Vector4 and reports whether it worked.
 
@@ -19,7 +19,7 @@ Converts an Any value to a Vector4 and reports whether it worked.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Out | Exec |  |
-| Success | Boolean | True when the value has the requested type. |
+| Success | Bool | True when the value has the requested type. |
 | Value | Vector4 | The converted value, or **Fallback** when the conversion fails. |
 
 ## Notes

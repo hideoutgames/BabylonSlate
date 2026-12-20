@@ -19,7 +19,7 @@ Removes every binding of a key from an Input Axis.
 | Pin | Type |
 | --- | --- |
 | Then | Exec |
-| Success | Boolean |
+| Success | Bool |
 
 ## Notes
 

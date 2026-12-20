@@ -99,7 +99,7 @@ describe("panel box rows", () => {
     const stretch = rows.find(row => row.id === "actor-box-stretch");
     if (stretch?.kind !== "enum") throw new Error("Missing Stretch row");
     expect(stretch.value).toBe("scaleToFit");
-    expect(stretch.options.map(option => option.label)).toEqual(["None", "Fill", "Scale To Fit", "Scale To Fit X", "Scale To Fit Y", "Scale To Fill", "User Specified"]);
+    expect(stretch.options.map(option => option.label)).toEqual(["None", "Fill", "Scale to Fit", "Scale to Fit X", "Scale to Fit Y", "Scale to Fill", "User Specified"]);
     expect(rows.find(row => row.id === "actor-box-userSpecifiedScale")).toMatchObject({ disabled: true, status: "Used when Stretch is User Specified" });
     const user = rowsOf("2DScaleBoxComponent", { stretch: "userSpecified" }).rows.find(row => row.id === "actor-box-userSpecifiedScale");
     expect(user).toMatchObject({ disabled: false });

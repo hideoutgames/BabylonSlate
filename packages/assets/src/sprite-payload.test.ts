@@ -34,14 +34,14 @@ describe("Sprite size from its Texture", () => {
     expect(applyTexturePixelSizeToSprite(createDefaultSpritePayload(), () => ({ width: 8, height: 8 })).width).toBeUndefined();
   });
 
-  it("sizes the quad from pixels over Pixels Per Unit, with 100 px for an unknown size", () => {
+  it("sizes the quad from pixels over Pixels per Unit, with 100 px for an unknown size", () => {
     expect(spriteWorldSize({ pixelsPerUnit: 32, width: 64, height: 16 })).toEqual({ width: 2, height: 0.5 });
     expect(spriteWorldSize({ pixelsPerUnit: 50 })).toEqual({ width: 2, height: 2 });
   });
 });
 
 describe("sprite collision", () => {
-  it("defaults an absent list to one full-image Physics And Light box and keeps an empty list as no collision", () => {
+  it("defaults an absent list to one full-image Physics and Light box and keeps an empty list as no collision", () => {
     const full = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
     expect(createDefaultSpritePayload().collision).toEqual(full);
     expect(parseSpriteCollision2D(undefined)).toEqual(full);

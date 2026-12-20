@@ -252,12 +252,12 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
               <FieldContent>
                 {/* The label names the switch (it overrides aria-label), so keep it unique per row. */}
                 <FieldLabel htmlFor={`engine-${id}-default-${guid}`}>
-                  Enable {entry.settings.displayName} By Default
+                  Enable {entry.settings.displayName} by Default
                 </FieldLabel>
               </FieldContent>
               <Switch
                 id={`engine-${id}-default-${guid}`}
-                aria-label={`Enable ${entry.settings.displayName} By Default`}
+                aria-label={`Enable ${entry.settings.displayName} by Default`}
                 checked={!entry.invalid && entry.enabledByDefault}
                 disabled={busy || loading || Boolean(entry.invalid)}
                 onCheckedChange={(enabled) => setDefault(entry, enabled === true)}

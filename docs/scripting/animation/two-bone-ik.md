@@ -37,4 +37,4 @@ Moves a hand or foot to Effector by turning its parent and grandparent, bending 
 - The change applies after the pose's Animations blend, and Alpha blends each of the limb's bones from its pose.
 - In the **Preview**, turn on **Bones** to see Effector as an orange marker and Joint Target as a violet one.
 - For a target in the scene, set a Vector3 variable from that actor's [Get Actor Location](../class/get-actor-location.md) with [Set Anim Graph Variable](../class/set-anim-graph-variable.md), wire its Get Variable node to Effector, and use World Space.
-- Under a [Layered Blend Per Bone](layered-blend-per-bone.md) Blend Pose, each bone's change follows that input's weight on it.
+- Under a [Layered Blend per Bone](layered-blend-per-bone.md) Blend Pose, each bone's change follows that input's weight on it.

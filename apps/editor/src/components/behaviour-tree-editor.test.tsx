@@ -458,7 +458,7 @@ describe("BehaviourTreeEditor", () => {
     });
   });
 
-  it("adds Move To Blackboard Key and offers only spatial linked keys", async () => {
+  it("adds Move to Blackboard Key and offers only spatial linked keys", async () => {
     const doc = treeWithWait();
     renderTree(doc);
     await act(() => store.applyAssetDocumentChange(BB_ID, {
@@ -472,7 +472,7 @@ describe("BehaviourTreeEditor", () => {
       ],
     }));
     fireEvent.click(screen.getByTestId("graph-add-node"));
-    fireEvent.change(screen.getByTestId("node-palette-search"), { target: { value: "Move To" } });
+    fireEvent.change(screen.getByTestId("node-palette-search"), { target: { value: "Move to" } });
     fireEvent.click(await screen.findByTestId("node-palette-item-bt.task.moveToBlackboardKey"));
     await waitFor(() => expect(screen.queryByTestId("node-palette")).toBeNull());
     const added = lastCommit().nodes.find((node) => node.classId === "bt.task.moveToBlackboardKey")!;
@@ -495,7 +495,7 @@ describe("BehaviourTreeEditor", () => {
     });
   });
 
-  it("keeps Move To Blackboard Key as a None-only selector when no compatible keys exist", () => {
+  it("keeps Move to Blackboard Key as a None-only selector when no compatible keys exist", () => {
     const doc = treeWithWait();
     const task = doc.nodes.find((node) => node.id === "task")!;
     task.classId = "bt.task.moveToBlackboardKey";
@@ -619,7 +619,7 @@ describe("BehaviourTreeEditor", () => {
     expect(task?.properties.durationMs).toBe(250);
   });
 
-  it("shows the Accept Radius a Move To and a Move To Blackboard Key share and adds typed math to each in one change", async () => {
+  it("shows the Accept Radius a Move to and a Move to Blackboard Key share and adds typed math to each in one change", async () => {
     const doc = createDefaultBehaviourTree();
     doc.nodes.find((node) => node.id === "sequence")!.children = ["task", "follow"];
     const task = doc.nodes.find((node) => node.id === "task")!;

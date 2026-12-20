@@ -2,7 +2,7 @@
 node: curveObject.valueAtTimeFloat
 ---
 
-# Get Value At Time (Float Curve)
+# Get Value at Time (Float Curve)
 
 Returns the Float Curve's value at **Time**.
 

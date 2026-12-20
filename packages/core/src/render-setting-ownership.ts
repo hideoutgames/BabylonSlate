@@ -100,7 +100,7 @@ export const PROJECT_RENDER_SETTING_OWNERS = {
   nativeResolutionSceneLayers: "independent",
   // An Engine construction option: no quality tier or session command may change it.
   largeWorldRendering: "independent",
-  // The method; the device's Anti-Aliasing Quality (Post Processing) decides what it may cost.
+  // The method; the device's Anti-Aliasing Quality (Post-Processing) decides what it may cost.
   antiAliasing: "independent",
   // The project's shadow defaults (`PROJECT_SHADOW_FIELD_OWNERS`); the device's Shadows hold the rest.
   shadows: "independent",

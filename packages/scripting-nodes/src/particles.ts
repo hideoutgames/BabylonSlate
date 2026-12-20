@@ -19,7 +19,7 @@ import { withPick } from "./picked-input";
 export const particleNodes: NodeDefinition[] = [
   {
     id: "particles.spawnAtLocation",
-    title: "Spawn Particles At Location",
+    title: "Spawn Particles at Location",
     category: "particles",
     searchAliases: ["spawn emitter", "play effect", "spawn effect", "fx"],
     pins: () => [
@@ -49,7 +49,7 @@ export const particleNodes: NodeDefinition[] = [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
       { ...pin("system", "System", "in", assetRef("ParticleSystem")), requiredToRun: "spawn an effect" },
-      pin("attachTo", "Attach To", "in", objectRef("Actor")),
+      pin("attachTo", "Attach to", "in", objectRef("Actor")),
       pin("bone", "Bone", "in", STRING, "data", true, ""),
       pin("locationOffset", "Location Offset", "in", VEC3),
       pin("rotationOffset", "Rotation Offset", "in", ROTATOR),

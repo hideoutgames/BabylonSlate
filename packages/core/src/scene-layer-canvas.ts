@@ -66,7 +66,7 @@ export const SCENE_LAYER_SCALINGS = ["fitToScreen", "truePixelSize"] as const;
 export type SceneLayerScaling = (typeof SCENE_LAYER_SCALINGS)[number];
 
 export const SCENE_LAYER_SCALING_LABELS: Record<SceneLayerScaling, string> = {
-  fitToScreen: "Fit To Screen",
+  fitToScreen: "Fit to Screen",
   truePixelSize: "True Pixel Size",
 };
 
@@ -153,7 +153,7 @@ export function sceneLayerDesignResolution(
 
 /**
  * Scene Layer units are pixels of the design resolution: one layer unit is one design pixel, whatever the project's
- * Pixels Per Unit, which converts only world (Scene) units. Every layer position, size and offset is in these units.
+ * Pixels per Unit, which converts only world (Scene) units. Every layer position, size and offset is in these units.
  */
 export const SCENE_LAYER_PIXELS_PER_UNIT = 1;
 
@@ -253,7 +253,7 @@ export function sceneLayerOutputDesignSize(
  * What a layer's camera frames at zoom 1 and its Camera Location (0, 0), in
  * layer units (design pixels). `screen` is the output in design pixels.
  * Fullscreen, and every mode with True Pixel Size, frame the screen at one
- * design pixel per pixel; Custom and Desired with Fit To Screen frame their
+ * design pixel per pixel; Custom and Desired with Fit to Screen frame their
  * canvas widened to the screen's aspect. The canvas's Root lines up with the
  * same point of the screen (Center: centred; Top Left: in the top left corner).
  */

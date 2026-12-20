@@ -33,7 +33,7 @@ describe("Scale Box factors", () => {
     expect(factor("fill", [4, 2], [2, 2])).toEqual([2, 1]);
     expect(factor("none", [4, 2], [2, 2])).toEqual([1, 1]);
     expect(factor("userSpecified", [4, 2], [2, 2], { userSpecifiedScale: 0.5 })).toEqual([0.5, 0.5]);
-    // An unknown rule is the default, Scale To Fit.
+    // An unknown rule is the default, Scale to Fit.
     expect(factor("stretchy", [1, 4], [2, 2])).toEqual([0.5, 0.5]);
   });
 

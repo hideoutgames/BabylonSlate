@@ -359,7 +359,7 @@ describe("Dialogue Player", () => {
     expect(take()).toEqual([ev("Ada", "onStateChanged", { state: "Line" }), ev("Ada", "onLine", { speaker: "", text: "That was loud." })]);
   }, 30_000);
 
-  it("keeps flags with the player across Starts, and Set Flag from a Class graph reaches Branch On Flag", async () => {
+  it("keeps flags with the player across Starts, and Set Flag from a Class graph reaches Branch on Flag", async () => {
     const { library, player, take, setDialogue } = await loadLibrary();
     const ada = player("Ada");
     library.startDialogue(ada);

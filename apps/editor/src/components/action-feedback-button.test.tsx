@@ -45,7 +45,7 @@ describe("ActionFeedbackButton", () => {
     fireEvent.click(button);
     expect(action).toHaveBeenCalledTimes(1);
     expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(screen.getByRole("status").textContent).toBe("Save All In Progress");
+    expect(screen.getByRole("status").textContent).toBe("Save All in Progress");
     await act(async () => complete(true));
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("status").textContent).toBe("Save All Complete");

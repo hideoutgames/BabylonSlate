@@ -23,9 +23,9 @@ describe("slotted 2D box drags", () => {
     expect(overlaySlotGestures(undefined, lookup, none)).toBe("edit");
   });
 
-  it("moves without resizing only a free actor its content sizes, keeping every gesture for an empty Size To Content one", () => {
+  it("moves without resizing only a free actor its content sizes, keeping every gesture for an empty Size to Content one", () => {
     const actors = layer(), lookup = (id: string) => actors.find((actor) => actor.id === id);
-    // Size To Content on the button's panel, as a new 2D Panel is placed.
+    // Size to Content on the button's panel, as a new 2D Panel is placed.
     const sized = { ...lookup("button")!, components: [{ id: "panel", classId: "2DPanelComponent", properties: { layoutContainer: { sizeToContent: true } } }] };
     expect(overlaySlotGestures(sized, lookup, (id) => id === "button")).toBe("move");
     expect(overlaySlotGestures(sized, lookup, () => false)).toBe("edit");

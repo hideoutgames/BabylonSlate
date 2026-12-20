@@ -943,7 +943,7 @@ describe("EditorSceneSync", () => {
     );
     expect(sync.meshForActor("a")).toBe(mesh);
     expect(unlitBinding(icon!).color).toEqual([1, 1, 1]);
-    expect(icon!.metadata.editorBillboardStatus).toBe("Active: This Light Is Operating As Configured.");
+    expect(icon!.metadata.editorBillboardStatus).toBe("Active: This Light Is Operating as Configured.");
   });
 
   it("rebuilds a box proxy into a sprite quad when SpriteComponent is added", () => {

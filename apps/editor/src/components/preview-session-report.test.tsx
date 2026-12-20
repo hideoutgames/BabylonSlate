@@ -172,7 +172,7 @@ it("names open assets from their working content instead of the saved document",
   renderReport([entry({ assetGuid: ENEMY_AI.guid, btNodeId: "move" })], sources());
   await screen.findByText("Enemy AI");
   const [row] = within(expand("Enemy AI")).getAllByTestId("session-report-row");
-  await waitFor(() => expect(row!.textContent).toContain("Enemy AI › Move To"));
+  await waitFor(() => expect(row!.textContent).toContain("Enemy AI › Move to"));
   expect(row!.textContent).not.toContain("Wait");
 });
 

@@ -601,7 +601,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
       return [
         ...(touch ? [{ id: "select-key", label: "Select", icon: <TablerClickIcon />, testId: "timeline-key-menu-select",
           onSelect: () => selectKeys([ref], "add") } satisfies ContextMenuItem] : []),
-        { id: "go-to-key", label: "Go To Key", icon: <CrosshairIcon />, disabled: keyTime === undefined, testId: "timeline-key-menu-go",
+        { id: "go-to-key", label: "Go to Key", icon: <CrosshairIcon />, disabled: keyTime === undefined, testId: "timeline-key-menu-go",
           onSelect: () => { if (keyTime !== undefined) playhead.set(keyTime); } },
         ...editItems,
         { type: "separator", id: "delete-separator" },
@@ -612,7 +612,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
     return [
       ...(touch ? [{ id: "select-key", label: "Select", icon: <TablerClickIcon />, testId: "timeline-key-menu-select",
         onSelect: () => selectKeys([ref], "add") } satisfies ContextMenuItem] : []),
-      { id: "go-to-key", label: "Go To Key", icon: <CrosshairIcon />, disabled: keyTime === undefined, testId: "timeline-key-menu-go",
+      { id: "go-to-key", label: "Go to Key", icon: <CrosshairIcon />, disabled: keyTime === undefined, testId: "timeline-key-menu-go",
         onSelect: () => { if (keyTime !== undefined) playhead.set(keyTime); } },
       { type: "submenu", id: "interpolation", label: "Interpolation", icon: <SplineIcon />, testId: "timeline-key-menu-interpolation", items: [
         ...(["constant", "linear", "auto"] as const).map((value) => ({ id: `interp-${value}`, label: timelineInterpolationLabel(value),
@@ -822,7 +822,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false }: {
         <Toggle size="sm" aria-label="Auto Key" pressed={autoKey} onPressedChange={setAutoKey} data-testid="timeline-auto-key">
           <CircleDotIcon className={autoKey ? "text-destructive" : undefined} />Auto Key
         </Toggle>
-        <TransportButton label="Zoom To Fit" onClick={() => setFitToken((token) => token + 1)} testId="timeline-zoom-fit"><UnfoldHorizontalIcon /></TransportButton>
+        <TransportButton label="Zoom to Fit" onClick={() => setFitToken((token) => token + 1)} testId="timeline-zoom-fit"><UnfoldHorizontalIcon /></TransportButton>
         <ToggleGroup variant="outline" size="sm" spacing={0} value={[view]} aria-label="Timeline View"
           onValueChange={(values) => { if (values[0] === "keys" || values[0] === "curves") setView(values[0]); }}>
           <ToggleGroupItem value="keys" data-testid="timeline-view-keys">Keys</ToggleGroupItem>

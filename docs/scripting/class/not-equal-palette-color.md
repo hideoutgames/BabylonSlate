@@ -17,7 +17,7 @@ Returns true when two Palette Colors pick different colours.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Boolean | True when they pick different colours. |
+| Out | Bool | True when they pick different colours. |
 
 ## Notes
 

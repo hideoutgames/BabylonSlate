@@ -26,5 +26,5 @@ Runs once before every physics step, giving the length of the step.
 - Available in Actor, component, Scene Script and Scene Layer Script classes. It is not in a new graph; add it from **Events +** or **Add Node**. A [Code](../code.md) asset whose Parent is an Actor or component writes it as a `physicsTick(deltaSeconds: number)` method. Classes without it cost nothing per step.
 - Runs for an actor only while its **Event Tick** is enabled; components keep running. On each step it runs for actors in the order they spawned, each followed by its components, then for the Scene Script, then for the Scene Layer Scripts, the same way in every run.
 - **Tick Interval** does not apply: the event runs on every step.
-- It does not run while the game is paused by [**Set Game Paused**](set-game-paused.md), even for actors and Scene Layers with **Tick On Pause**, because physics does not step then.
+- It does not run while the game is paused by [**Set Game Paused**](set-game-paused.md), even for actors and Scene Layers with **Tick on Pause**, because physics does not step then.
 - **Step** in the editor runs exactly one physics step, so this event runs exactly once.

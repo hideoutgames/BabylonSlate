@@ -11,7 +11,7 @@ Vibrates a gamepad for a set time.
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Index | Integer | Zero-based gamepad number, where 0 is Gamepad 1. |
+| Index | Int | Zero-based gamepad number, where 0 is Gamepad 1. |
 | Intensity | Float | Strength from 0 (off) to 1 (full). Other values are clamped. |
 | Duration | Float | How long to vibrate, in milliseconds. |
 

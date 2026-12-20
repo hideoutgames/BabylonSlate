@@ -15,7 +15,7 @@ A new Scene starts in 3D and empty, on a black background. The **Basic 3D** star
 
 - **3D**: drag with one finger or the mouse to look around, pinch or scroll to zoom, and use three fingers or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to fly. Turn on **Pivot Around Center** to orbit instead of looking.
 - **2D**: drag to pan, pinch or scroll to zoom. Hold, then drag, to box-select actors.
-- The on-screen **Joystick** moves the editor camera too. It is one editor setting for every viewport: turn it on or off in **Viewport Settings** or in **Engine Settings > Viewport**. While **Disable Joystick In 2D Views** is on there (the default), it shows only in 3D.
+- The on-screen **Joystick** moves the editor camera too. It is one editor setting for every viewport: turn it on or off in **Viewport Settings** or in **Engine Settings > Viewport**. While **Disable Joystick in 2D Views** is on there (the default), it shows only in 3D.
 - To zoom without pinching, turn on **Viewport Zoom Buttons** in [Engine Settings > Accessibility](../editor/settings.md#accessibility): tap or hold **Zoom In** and **Zoom Out** in the viewport's bottom-right corner. They also appear in other viewports and in asset previews.
 - Press <kbd>F</kbd> to frame the selection, or double-tap an actor's icon or the blank space beside its name in the **Outliner**. Double-tapping the name, or **Rename** in the row's **⋯** menu, renames it.
 - **View > Reset Editor Camera** returns the view to where a new scene opens: in 3D, looking at the origin from the default angle and distance; in 2D, centred on 0, 0 at the default zoom. It has no key until you assign one in **Engine Settings > Keybinds**.
@@ -59,7 +59,7 @@ As you zoom out, the grid fades its finest lines and adds coarser ones every 10,
 
 **Camera Speed** sets how fast the editor camera flies, in world units per second. From **Viewport Settings** it opens beside the menu; from a hold or right-click on **Game Camera**, it opens as a small popup under the button. Like **Grid Settings**, a change applies when you press Enter or close it by tapping outside, and an invalid value is never saved.
 
-**Camera Speed** (default 800 units, 8 m, per second), **Joystick** (default on), **Disable Joystick In 2D Views** (default on), **Drop Distance** (default 1,000,000 units, 10 km), **Place On Surfaces** (default on), **Placement Trace Distance** (default 2500 units, 25 m) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
+**Camera Speed** (default 800 units, 8 m, per second), **Joystick** (default on), **Disable Joystick in 2D Views** (default on), **Drop Distance** (default 1,000,000 units, 10 km), **Place on Surfaces** (default on), **Placement Trace Distance** (default 2500 units, 25 m) and **Stack New 2D Actors** (default **Disabled**) are in **Engine Settings > Viewport**. See [Place an actor](actors.md#place-an-actor) and [Draw order](../2d/index.md#draw-order).
 
 ## Scene Settings
 
@@ -78,7 +78,7 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 | Grid Snap, Grid Size, Grid Subdivisions | The snap distance for moving actors, the distance between major grid lines, and how many minor cells each grid cell is split into. The same as the viewport toolbar's grid settings. |
 | Layer Camera Location, Layer Camera Width, Layer Camera Height | Where the scene's [Layer Camera](../graphics/cameras.md#layer-camera) starts and the area it frames, shown as the orange outline in 2D. Default 0, 0 and 1600 × 900. |
 
-Below the settings are the scene's **Post-Process Passes**, its overrides of **Project Settings > Rendering** (**Shadows**, **Environment Lighting**, **Post Processing** and, in the CEL render mode, **CEL Shading**, with the same fields in the same order as there), and the **Scene Layers** that appear with it. See [Post-Processing](../graphics/post-processing.md), [Shadows](../graphics/shadows.md) and [Scene Layers](scene-layers.md).
+Below the settings are the scene's **Post-Process Passes**, its overrides of **Project Settings > Rendering** (**Shadows**, **Environment Lighting**, **Post-Processing** and, in the CEL render mode, **CEL Shading**, with the same fields in the same order as there), and the **Scene Layers** that appear with it. See [Post-Processing](../graphics/post-processing.md), [Shadows](../graphics/shadows.md) and [Scene Layers](scene-layers.md).
 
 ::: tip
 Changing **Viewport** to 2D does not change **Physics World**. Set both for a 2D game.
@@ -90,7 +90,7 @@ The **Scene Mode** picker in the toolbar switches the open scene between **Desig
 
 ## Play a scene
 
-When **Debug > Start In Open Scene** is on (the default), Play and Preview Build start from the open scene. Otherwise they start from the **Startup Scene** in **Project Settings > Game**, which is also where exported games start. To move to another scene during the game, use [Change Scene](../scripting/class/change-scene.md); changing to the scene you are in reloads it as a fresh copy.
+When **Debug > Start in Open Scene** is on (the default), Play and Preview Build start from the open scene. Otherwise they start from the **Startup Scene** in **Project Settings > Game**, which is also where exported games start. To move to another scene during the game, use [Change Scene](../scripting/class/change-scene.md); changing to the scene you are in reloads it as a fresh copy.
 
 ## In this section
 

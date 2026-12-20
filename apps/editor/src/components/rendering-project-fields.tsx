@@ -56,18 +56,18 @@ export function PlayFrameCapField({ projectDocument, updateProjectSettings }: Pi
             else if (mode === "cap" && !capped) updateProjectSettings({ playFrameCap: DEFAULT_CUSTOM_FRAME_CAP });
           }}>
           <SelectTrigger id="setting-play-frame-cap" data-testid="setting-play-frame-cap" aria-describedby="setting-play-frame-cap-description">
-            <SelectValue>{capped ? "Frames Per Second" : "Display Refresh Rate"}</SelectValue>
+            <SelectValue>{capped ? "Frames per Second" : "Display Refresh Rate"}</SelectValue>
           </SelectTrigger>
           <SelectContent><SelectGroup>
             <SelectItem value="display">Display Refresh Rate</SelectItem>
-            <SelectItem value="cap">Frames Per Second</SelectItem>
+            <SelectItem value="cap">Frames per Second</SelectItem>
           </SelectGroup></SelectContent>
         </Select>
         <FieldDescription id="setting-play-frame-cap-description" className="sr-only">{PLAY_FRAME_CAP_HINT}</FieldDescription>
       </Field>
       {capped ? (
         <Field className="settings-field settings-field-dependent">
-          <FieldLabel htmlFor="setting-play-frame-cap-fps">Frames Per Second</FieldLabel>
+          <FieldLabel htmlFor="setting-play-frame-cap-fps">Frames per Second</FieldLabel>
           <NumberField
             id="setting-play-frame-cap-fps"
             min={1}

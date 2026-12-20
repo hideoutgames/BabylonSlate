@@ -18,7 +18,7 @@ Returns true when two colours are equal within a small tolerance.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

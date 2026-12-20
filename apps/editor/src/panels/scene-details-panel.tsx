@@ -392,7 +392,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     for (const entry of sceneActors ?? []) if (!byId.has(entry.id)) byId.set(entry.id, entry);
     return byId;
   }, [sceneActors]);
-  // What Scene Layer layout makes of the current document, for the sizes Fill and Size To Content decide. Only a
+  // What Scene Layer layout makes of the current document, for the sizes Fill and Size to Content decide. Only a
   // Scene Layer's component rows read the actors for it, so a world Scene's stay memoized across actor edits. The
   // nested content the viewport previews is laid out with them, so a Switcher sized to its entry shows that size.
   const nestedPreview = useSceneLayerNestedPreview(overlay ? sceneActors : null, { documentId, layoutOptions: overlayLayoutOptions });
@@ -1132,7 +1132,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const shownComponentDetails = componentNeedle
     ? componentDetails.filter(({ title }) => title.toLowerCase().includes(componentNeedle))
     : componentDetails;
-  const addComponentLabel = `Add Component To ${multiSelection ? `${selectedActors.length} Actors` : actor.name}`;
+  const addComponentLabel = `Add Component to ${multiSelection ? `${selectedActors.length} Actors` : actor.name}`;
   // Model Materials is offered when every Mesh the pick changes shows a Model.
   const pickedComponents = assetPick ? pickTargets(assetPick.componentId) : [];
   const pickedMeshesHaveModels = assetPick?.property === "materialGuid" && pickedComponents.length > 0 &&

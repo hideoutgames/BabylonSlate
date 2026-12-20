@@ -36,7 +36,7 @@ export function engineComponentPropertyCapability(
   if (!LIVE_SCALAR_TYPE_IDS.has(variable.typeId) || variable.container === "map") return undefined;
   if (classId === "ColliderComponent") return "rebuild";
   if (classId === "AudioComponent" && variable.propertyKey === "volume") return "live";
-  // The runtime sends a Post Processing Panel's list again whenever Enabled or its Material changes.
+  // The runtime sends a Post-Processing Panel's list again whenever Enabled or its Material changes.
   if (classId === POST_PROCESSING_PANEL_CLASS_ID) return variable.propertyKey === "enabled" || variable.propertyKey === "materialGuid" ? "live" : undefined;
   // The runtime re-creates or updates a Layer Component's hosted content for any change.
   if (classId === LAYER_COMPONENT_CLASS_ID) return "live";

@@ -167,7 +167,7 @@ describe("desired sizes", () => {
   });
 
   it.each(["2DPanelComponent", "2DButtonComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"])(
-    "reports a slotted %s as its Padding alone when empty, whatever its scale or Size To Content", (classId) => {
+    "reports a slotted %s as its Padding alone when empty, whatever its scale or Size to Content", (classId) => {
       for (const sizeToContent of [false, true]) {
         const container = { paddingLeft: 20, paddingTop: 5, paddingRight: 20, paddingBottom: 5, ...(sizeToContent ? { sizeToContent } : {}) };
         const holder = actor("holder", [component("box", "2DOverlayBoxComponent", { widthMode: "content", heightMode: "content" }),
@@ -389,7 +389,7 @@ describe("size limits", () => {
     expect(rect(result, "c/conflict")).toEqual({ x: -200, y: 50, width: 600, height: 100 });
   });
 
-  it("limits a Size To Content visual's size and an actor's", () => {
+  it("limits a Size to Content visual's size and an actor's", () => {
     const panel = actor("panel", [component("surface", "2DPanelComponent")]);
     panel.layoutContainer = { sizeToContent: true };
     panel.layoutSize = { maxWidth: 100 };
@@ -586,8 +586,8 @@ describe("slotted children", () => {
   });
 });
 
-describe("Size To Content", () => {
-  /** A Size To Content panel padded by `padding` pixels all round. */
+describe("Size to Content", () => {
+  /** A Size to Content panel padded by `padding` pixels all round. */
   const sizedPanel = (id: string, parentId: string | null, padding = 25) => {
     const entry = actor(id, [component("surface", "2DPanelComponent")], parentId);
     entry.layoutContainer = { sizeToContent: true, paddingLeft: padding, paddingTop: padding, paddingRight: padding, paddingBottom: padding };
@@ -625,7 +625,7 @@ describe("Size To Content", () => {
     expect(result.entries.get("button/surface")!.rect.x).toBeCloseTo(0);
   });
 
-  it("follows a Size To Revealed text as it reveals, the whole text at full reveal", () => {
+  it("follows a Size to Revealed text as it reveals, the whole text at full reveal", () => {
     const button = sizedPanel("button", null, 10);
     const rich = { ...label("ab cd\nef"), appearModes: ["fade"], appearSizeToRevealed: true };
     const caption = actor("caption", [component("text", "2DRichTextComponent", rich)], "button");
@@ -743,7 +743,7 @@ describe("Clipping", () => {
     expect(clipOf(result, "label")!.width).toBe(400);
   });
 
-  it("changes no desired size, arrangement or Size To Content", () => {
+  it("changes no desired size, arrangement or Size to Content", () => {
     const layout = (clipping?: "overflow" | "clip") => {
       const holder = panel("panel", clipping, 0.1);
       holder.layoutContainer = { ...holder.layoutContainer, sizeToContent: true };
@@ -896,7 +896,7 @@ describe("panel boxes", () => {
       expect([column.properties.layoutResolvedWidth, column.properties.layoutResolvedHeight]).toEqual([100, 200]);
     });
 
-    it("clips Scale To Fill overflow only with Clipping on", () => {
+    it("clips Scale to Fill overflow only with Clipping on", () => {
       const child = () => visual("c", "box", [1, 1]);
       const overflow = resolveOverlayLayout(scaleBox({ width: 200, height: 100, stretch: "scaleToFill" }, child()));
       expect(rect(overflow, "s/c")).toEqual({ x: 0, y: 0, width: 200, height: 200 });
@@ -998,8 +998,8 @@ describe("panel boxes", () => {
   });
 });
 
-describe("Unreal-style text, cells and Size To Content", () => {
-  /** A 2D Button actor of `scale` at the origin, padded by `padding` pixels; Size To Content on its button component (as a new one is placed) when `sized`. */
+describe("Unreal-style text, cells and Size to Content", () => {
+  /** A 2D Button actor of `scale` at the origin, padded by `padding` pixels; Size to Content on its button component (as a new one is placed) when `sized`. */
   const button = (id: string, scale: [number, number], options: { sized?: boolean; padding?: number; parentId?: string | null } = {}) => {
     const entry = actor(id, [component("hit", "2DButtonComponent", options.sized ? { layoutContainer: { sizeToContent: true } } : {})], options.parentId ?? null);
     entry.transform.scale = [scale[0], scale[1], 1];
@@ -1011,14 +1011,14 @@ describe("Unreal-style text, cells and Size To Content", () => {
     actor(id, [component("text", "2DTextComponent", { ...createText2DComponent("text").properties, size: 32, text, ...extra })], parentId);
   const textOf = (result: ReturnType<typeof resolveOverlayLayout>, id: string) => laid(result, id).components[0]!.properties;
 
-  it("sizes a placed button in an Overlay Box to its text's letters and its padding, at the box's top-left, Size To Content or not", () => {
+  it("sizes a placed button in an Overlay Box to its text's letters and its padding, at the box's top-left, Size to Content or not", () => {
     const box = actor("box", [component("overlay", "2DOverlayBoxComponent", { width: 1000, height: 1000 })]);
     for (const sized of [false, true]) {
       const result = resolveOverlayLayout([box, button("button", [3, 2], { sized, padding: 10, parentId: "box" }), caption("label", "button", "abcde")], measured);
       // "abcde": 100 × 33 px, padded by 10 all round.
       expect(rect(result, "button/hit")).toEqual({ x: -500 + 60, y: 500 - 26.5, width: 120, height: 53 });
       expect(rect(result, "label/text")).toEqual({ x: -440, y: 473.5, width: 100, height: 33 });
-      // It has no size of its own to replace: Size To Content does not size it.
+      // It has no size of its own to replace: Size to Content does not size it.
       expect(result.contentSized.has("button")).toBe(false);
       expect(result.naturalSizes.get("button")).toEqual([0, 0]);
       // Its laid-out scale is its size: the stored 3 × 2 is not read.
@@ -1184,7 +1184,7 @@ describe("Unreal-style text, cells and Size To Content", () => {
     expect(rect(resolveOverlayLayout([pressable, dot]), "dot/visual")).toEqual({ x: 0, y: 0, width: 100, height: 100 });
   });
 
-  it("keeps an empty Size To Content element at its own size", () => {
+  it("keeps an empty Size to Content element at its own size", () => {
     const empty = button("button", [3, 1], { sized: true, padding: 20 });
     const hidden = caption("label", "button", "abc");
     hidden.visibility = "collapsed";
@@ -1195,7 +1195,7 @@ describe("Unreal-style text, cells and Size To Content", () => {
     expect(result.naturalSizes.get("button")).toEqual([100, 100]);
   });
 
-  it("sizes an actor whose own Size To Content holds its visual's child components", () => {
+  it("sizes an actor whose own Size to Content holds its visual's child components", () => {
     const owner = actor("owner", [component("quad", "2DPanelComponent"), component("label", "2DTextComponent", label("abcde"), "quad")]);
     owner.layoutContainer = { sizeToContent: true };
     owner.components[0]!.properties.layoutContainer = { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 };
@@ -1205,14 +1205,14 @@ describe("Unreal-style text, cells and Size To Content", () => {
     expect(result.contentSized.has("owner")).toBe(true);
   });
 
-  it("sizes a root visual's own Size To Content to the actor's child actors", () => {
+  it("sizes a root visual's own Size to Content to the actor's child actors", () => {
     const owner = actor("owner", [component("quad", "2DPanelComponent", { layoutContainer: { sizeToContent: true } })]);
     owner.transform.scale = [5, 5, 1];
     const result = resolveOverlayLayout([owner, caption("label", "owner", "abcde")], measured);
     expect(rect(result, "owner/quad")).toEqual({ x: 0, y: 0, width: 100, height: 33 });
   });
 
-  it("lets a Fill slot stretch a Size To Content element past its content", () => {
+  it("lets a Fill slot stretch a Size to Content element past its content", () => {
     const column = actor("column", [component("box", "2DVerticalBoxComponent", { width: 400, height: 400 })]);
     const sized = button("button", [1, 1], { sized: true, parentId: "column" });
     sized.layoutSlot = { horizontalAlignment: "fill" };
@@ -1258,7 +1258,7 @@ describe("Visibility", () => {
     }
   });
 
-  it("applies a parent's Hidden, Collapsed and Not Hit-Testable (Self And All Children) to all it holds, Self Only to its own visuals", () => {
+  it("applies a parent's Hidden, Collapsed and Not Hit-Testable (Self and All Children) to all it holds, Self Only to its own visuals", () => {
     const tree = (state: string) => {
       const parent = { ...actor("parent", [component("quad", "2DPanelComponent"), component("inner", "2DMaterialComponent", {}, "quad")]), visibility: state as SerializedActor["visibility"] };
       return [parent, actor("child", [component("visual", "2DMaterialComponent")], "parent"), actor("grandchild", [component("visual", "2DMaterialComponent")], "child")];

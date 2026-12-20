@@ -100,7 +100,7 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual([]);
   });
 
-  it("requires a Scene's Post Processing LUT unless the Scene turns Color Grading off", () => {
+  it("requires a Scene's Post-Processing LUT unless the Scene turns Color Grading off", () => {
     const lut = (colorGrading: Record<string, unknown>) =>
       collectAssetDependencyMetadata("Scene", { settings: { effectsOverrides: { colorGrading } }, actors: [] });
     expect(lut({ lutTextureGuid: "warm" }).requiredDependencies).toEqual(["warm"]);
@@ -131,7 +131,7 @@ describe("typed asset dependencies", () => {
     expect(header.requiredDependencies).toEqual(["private-texture", "replacement", "surface"]);
   });
 
-  it("ships a Post Processing Panel's Material and its instance textures with the Scene Layer, switched off or not", () => {
+  it("ships a Post-Processing Panel's Material and its instance textures with the Scene Layer, switched off or not", () => {
     const metadata = collectAssetDependencyMetadata("SceneLayer", {
       actors: [{ classId: "engine:Actor", components: [
         { classId: "2DPostProcessingPanelComponent", properties: { enabled: true, materialGuid: "blur-pass" }, materialInstance: {
@@ -359,7 +359,7 @@ describe("typed asset dependencies", () => {
     expect(variable.requiredVariableNames).toEqual(["screen"]);
   });
 
-  it("loads the Texture a Convert To Sprite literal names with its owner, and leaves a wired Texture to its variable", () => {
+  it("loads the Texture a Convert to Sprite literal names with its owner, and leaves a wired Texture to its variable", () => {
     const literal = collectAssetDependencyMetadata("Class", {
       nodes: [{ id: "convert", type: "render.convertToSprite", data: { "default:texture": "hero-art" } }],
       edges: [],

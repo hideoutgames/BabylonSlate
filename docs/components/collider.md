@@ -22,14 +22,14 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 | Half Height | Capsule. Half the length of the straight section between the rounded ends. |
 | Height | Cylinder. Full height. |
 | Affects Navigation | Whether the Collider carves the [NavMesh](nav-mesh.md) bake. **Auto** (default): in 2D, the Collider walls the bake and takes editor Drop only while it stays in place, so not on a dynamic or kinematic Rigid Body, a Movement actor, a Nav Agent, or a static actor a moving parent carries (a Collider with none of these stays in place); in 3D it adds nothing, as the bake uses Mesh geometry (see the [Mesh](mesh.md)'s **Affects Navigation**). **Always**: whenever it blocks physics, even on a moving actor; a 3D Collider adds its shape as a solid (a sphere or capsule as its upright bounding cylinder, a convex hull as its bounding box). **Never**: not at all. Triggers and Light Only Colliders never do. |
-| Blocks | 2D only, not on Sprite Collision. **Physics And Light** (default), **Physics Only** (casts no 2D light shadow) or **Light Only** (casts 2D light shadows but never collides, and no trace or overlap finds it). |
+| Blocks | 2D only, not on Sprite Collision. **Physics and Light** (default), **Physics Only** (casts no 2D light shadow) or **Light Only** (casts 2D light shadows but never collides, and no trace or overlap finds it). |
 | Friction | Grip on contact, 0 to 1. Default 0.5. Two touching colliders use the smaller Friction of the two. |
 | Restitution | Bounciness, 0 to 1. Default 0. Two touching colliders use the larger Restitution of the two. |
 | Layer | The collision layer the collider is on. |
 | Collision Preset | A project Collision Preset (default **Default**) or **Custom**. |
 | Collision Responses | Ignore, Overlap or Block for every layer. Default Block. |
 | Is Trigger | Detects overlaps without blocking. Default off. |
-| Render In Game | Draws the shape in Play and exports. Default off. |
+| Render in Game | Draws the shape in Play and exports. Default off. |
 | Transform | Position, rotation and scale of the shape relative to the actor. |
 
 ## Notes
@@ -40,8 +40,8 @@ A Collider is simulated only on an actor that has a body: a Rigid Body, or a [Me
 - A blocking Collider runs [Event On Hit](../scripting/class/event-on-hit.md). A trigger runs [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md) and [Event On End Overlap](../scripting/class/event-on-end-overlap.md).
 - Name layers in **Project Settings > Physics > Collision Layers** and define presets in **Collision Presets**. Layer and Collision Responses are read only unless the Collision Preset is Custom. Two colliders block each other only when both Block the other's Layer; Overlap on either side makes them overlap instead. See [Collision](../physics/collision.md#collision-presets).
 - An actor can have several Colliders.
-- **Sprite Collision** collides with every shape of the actor's [Sprite](../assets/sprite.md) that blocks physics, one collider per shape with this Collider's settings, and follows each frame of a playing Sprite Animation. Each shape's own **Blocks** applies: its Physics And Light shapes cast 2D light shadows only through this Collider (not while it is a trigger), and its Light Only shapes cast with or without it. The actor needs a Sprite component with a Sprite. See [Sprites](../2d/sprites.md#collision).
-- A Collider's 2D light shadow needs no body: a Light Only Collider casts on any actor. Physics And Light shapes stop casting while [Set Actor Enable Collision](../scripting/class/set-actor-enable-collision.md) has the actor's collision off; Light Only shapes keep casting. A [Movement](movement.md) capsule and a [Blocking Volume](blocking-volume.md) also cast, as solid 2D colliders.
+- **Sprite Collision** collides with every shape of the actor's [Sprite](../assets/sprite.md) that blocks physics, one collider per shape with this Collider's settings, and follows each frame of a playing Sprite Animation. Each shape's own **Blocks** applies: its Physics and Light shapes cast 2D light shadows only through this Collider (not while it is a trigger), and its Light Only shapes cast with or without it. The actor needs a Sprite component with a Sprite. See [Sprites](../2d/sprites.md#collision).
+- A Collider's 2D light shadow needs no body: a Light Only Collider casts on any actor. Physics and Light shapes stop casting while [Set Actor Enable Collision](../scripting/class/set-actor-enable-collision.md) has the actor's collision off; Light Only shapes keep casting. A [Movement](movement.md) capsule and a [Blocking Volume](blocking-volume.md) also cast, as solid 2D colliders.
 
 ## Related
 

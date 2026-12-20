@@ -80,9 +80,9 @@ describe("an empty required input in Play", () => {
   it("skips a node whose Target is empty where Self does not apply, reports it once, and Play continues: a warning", async () => {
     const result = await playEmpty("actor.finishDeferredSpawn");
     expect(result.missing).toEqual([[
-      "warning", "\"Actor\" on Finish Deferred Spawn Actor is not connected, so the node does nothing. Wire an object into it.",
+      "warning", "\"Target\" on Finish Deferred Spawn Actor is not connected, so the node does nothing. Wire an object into it.",
     ]]);
-    const report = "Hero: \"Actor\" on Finish Deferred Spawn Actor is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.";
+    const report = "Hero: \"Target\" on Finish Deferred Spawn Actor is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.";
     // One Output Log line; each frame reaches the Session Report, which counts them in one entry.
     expect(result.errors).toEqual([report]);
     expect(result.reported).toEqual([report, report, report]);
@@ -134,10 +134,10 @@ describe("an empty required input in Play", () => {
     expect(result.errors).toEqual([spawnedNothing]);
   });
 
-  it("finds nothing with Get All Actors Of Class and no Class: a warning, never every Actor", async () => {
+  it("finds nothing with Get All Actors of Class and no Class: a warning, never every Actor", async () => {
     const result = await playEmpty("actor.getAllOfClass", undefined, {}, { show: { pin: "out", via: "array.length" } });
     expect(result.missing).toEqual([[
-      "warning", "\"Class\" on Get All Actors Of Class has no Class chosen, so the node finds nothing. Choose a Class.",
+      "warning", "\"Class\" on Get All Actors of Class has no Class chosen, so the node finds nothing. Choose a Class.",
     ]]);
     // The running Hero is an Actor, so a fallback to the base Class would find it.
     expect(result.prints).toEqual(["0", "0", "0"]);
@@ -148,15 +148,15 @@ describe("an empty required input in Play", () => {
     `Hero: "${pin}" on ${title} has no Class, so the node ${did}. Check the Class wired into it.`;
 
   it.each([
-    ["Get All Actors Of Class", "actor.getAllOfClass", "classId", "Class", { pin: "out", via: "array.length" }, "0", "found nothing and its Out is an empty Array"],
-    ["Get Actor Of Class", "actor.getOfClass", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
-    ["Get First Component Of Type", "component.getFirstOfType", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
-    ["Get All Components Of Type", "component.getAllOfType", "classId", "Class", { pin: "out", via: "array.length" }, "0", "found nothing and its Out is an empty Array"],
+    ["Get All Actors of Class", "actor.getAllOfClass", "classId", "Class", { pin: "out", via: "array.length" }, "0", "found nothing and its Out is an empty Array"],
+    ["Get Actor of Class", "actor.getOfClass", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
+    ["Get First Component of Type", "component.getFirstOfType", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
+    ["Get All Components of Type", "component.getAllOfType", "classId", "Class", { pin: "out", via: "array.length" }, "0", "found nothing and its Out is an empty Array"],
     ["Get Component", "component.get", "classId", "Class", { pin: "out", via: "actor.isValid" }, "false", "found nothing and its Out is None"],
     ["Has Component", "component.has", "classId", "Class", { pin: "out" }, "false", "found nothing and its Out is false"],
-    ["Class Is Child Of (Test Class)", "object.classIsChildOf", "testClass", "Test Class", { pin: "out" }, "false", "answered false"],
-    ["Class Is Child Of (Parent Class)", "object.classIsChildOf", "parentClass", "Parent Class", { pin: "out" }, "false", "answered false"],
-    ["Get Assets By Class", "assetRegistry.getAssetsByClass", "class", "Class", { pin: "assets", via: "array.length" }, "0", "found nothing and its Assets and Classes are empty"],
+    ["Class Is Child of (Test Class)", "object.classIsChildOf", "testClass", "Test Class", { pin: "out" }, "false", "answered false"],
+    ["Class Is Child of (Parent Class)", "object.classIsChildOf", "parentClass", "Parent Class", { pin: "out" }, "false", "answered false"],
+    ["Get Assets by Class", "assetRegistry.getAssetsByClass", "class", "Class", { pin: "assets", via: "array.length" }, "0", "found nothing and its Assets and Classes are empty"],
   ] as const)("%s with a wired Class that is None finds what it finds with none, and reports it once", async (name, typeId, pinId, pin, show, printed, did) => {
     const properties = typeId === "object.classIsChildOf" ? { [`default:${pinId === "testClass" ? "parentClass" : "testClass"}`]: "Actor" } : {};
     const result = await playEmpty(typeId, undefined, properties, { show, wire: { pin: pinId, typeId: "select.class" } });
@@ -166,9 +166,9 @@ describe("an empty required input in Play", () => {
     expect(result.reported).toEqual([message, message, message]);
   });
 
-  it("runs Cast To's Failed for a wired Class that is None, and reports it once", async () => {
+  it("runs Cast to's Failed for a wired Class that is None, and reports it once", async () => {
     const result = await playEmpty("casting.cast", "failed", {}, { wire: { pin: "class", typeId: "select.class" } });
-    const message = classReport("Class", "Cast To Object", "cast nothing and ran Failed");
+    const message = classReport("Class", "Cast to Object", "cast nothing and ran Failed");
     expect(result.prints).toEqual(["after", "after", "after"]);
     expect(result.errors).toEqual([message]);
     expect(result.reported).toEqual([message, message, message]);
@@ -186,7 +186,7 @@ describe("an empty required input in Play", () => {
     expect(result.warnings).toEqual([]);
   });
 
-  const particlesNothing = "Hero: \"System\" on Spawn Particles At Location has no asset, so the node spawned nothing and its Effect is None. Choose an asset, or check the asset wired into it.";
+  const particlesNothing = "Hero: \"System\" on Spawn Particles at Location has no asset, so the node spawned nothing and its Effect is None. Choose an asset, or check the asset wired into it.";
 
   it.each([
     ["never chosen", {}],
@@ -194,7 +194,7 @@ describe("an empty required input in Play", () => {
   ])("refuses Spawn Particles with a Particle System %s: an error, and in Play it spawns nothing, outputs None and reports it once", async (_name, properties) => {
     const result = await playEmpty("particles.spawnAtLocation", "execOut", properties, { show: { pin: "effect", via: "actor.isValid" } });
     expect(result.missing).toEqual([[
-      "error", "\"System\" on Spawn Particles At Location has no asset chosen, so the node cannot spawn an effect. Choose one or wire one in.",
+      "error", "\"System\" on Spawn Particles at Location has no asset chosen, so the node cannot spawn an effect. Choose one or wire one in.",
     ]]);
     expect(result.prints).toEqual(["false", "false", "false"]);
     expect(result.errors).toEqual([particlesNothing]);

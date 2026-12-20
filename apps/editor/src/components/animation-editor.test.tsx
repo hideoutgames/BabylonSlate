@@ -246,7 +246,7 @@ describe("AnimationEditor additive", () => {
   it("makes an Animation additive relative to its first frame, and turns it off again", () => {
     const onChange = vi.fn();
     const { rerender } = render(<AnimationEditor payload={walk} onChange={onChange} />);
-    choose("Relative To First Frame");
+    choose("Relative to First Frame");
     expect(written(onChange).additive).toEqual({ base: "firstFrame" });
     // Its base needs no more rows.
     expect(screen.queryByTestId("property-additiveAnimation")).toBeNull();

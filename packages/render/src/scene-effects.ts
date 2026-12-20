@@ -32,12 +32,12 @@ export interface SceneEffectsInputs {
   /** The project's LUT, once loaded; null leaves color grading off. */
   colorGradingTexture?: BaseTexture | null;
   /**
-   * Screen-space effects the quality tier can afford (Post Processing quality).
+   * Screen-space effects the quality tier can afford (Post-Processing quality).
    * Omitted allows every effect the project enables.
    */
   allowed?: Pick<PostProcessingQuality, PostProcessingEffectField>;
   /**
-   * How much of Ambient Occlusion's and Volumetric Lighting's work the tier runs (Post Processing quality); omitted,
+   * How much of Ambient Occlusion's and Volumetric Lighting's work the tier runs (Post-Processing quality); omitted,
    * all of it. `reducedOcclusion` and `reducedVolumetrics` apply it to the plan.
    */
   detail?: Pick<PostProcessingQuality, PostProcessingDetailField>;
@@ -88,7 +88,7 @@ export function upscaledRenderSize(
  * tone mapping, exposure and contrast) only applies to PBR projects; vignette,
  * bloom and the tier's FXAA remain available in every mode. Ambient occlusion is
  * PBR-only so CEL keeps its hard-stepped shading. Real-Time Reflections
- * follow the one Post Processing setting in both modes.
+ * follow the one Post-Processing setting in both modes.
  */
 export function planSceneEffects(
   effects: RenderEffectsSettings,

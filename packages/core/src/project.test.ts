@@ -243,7 +243,7 @@ describe("project schema", () => {
     expect(new Set(settings.physics.collisionLayers).size).toBe(32);
   });
 
-  it("resolves Tick On Pause off by default and from the nearest Class that sets it", () => {
+  it("resolves Tick on Pause off by default and from the nearest Class that sets it", () => {
     expect(resolveActorDefaults([]).tickOnPause).toBe(false);
     expect(resolveActorDefaults([{ generateHitEvents: false }, { tickOnPause: true }]).tickOnPause).toBe(true);
     expect(resolveActorDefaults([{ tickOnPause: false }, { tickOnPause: true }]).tickOnPause).toBe(false);
@@ -278,7 +278,7 @@ describe("project schema", () => {
     expect(normalizeProjectSettings({ playFrameCap: 30 }).playFrameCap).toBe(30);
   });
 
-  it("defaults Physics Rate to 60 Hz and Max Physics Steps Per Frame to 4, keeping whole values in range", () => {
+  it("defaults Physics Rate to 60 Hz and Max Physics Steps per Frame to 4, keeping whole values in range", () => {
     const physics = (value: Record<string, unknown>) =>
       normalizeProjectSettings({ physics: value as never }).physics;
     expect(physics({})).toMatchObject({ physicsRate: 60, maxPhysicsStepsPerFrame: 4 });
@@ -485,7 +485,7 @@ describe("project schema", () => {
     ["sometimes", "ask"],
     [true, "ask"],
     [undefined, "ask"],
-  ])("reads Lock On Edit %j as %s", (stored, expected) => {
+  ])("reads Lock on Edit %j as %s", (stored, expected) => {
     expect(
       normalizeProjectSettings({
         sourceControl: { mode: "manual", lockOnEdit: stored },

@@ -50,7 +50,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Scene Finish Loading](event-on-scene-finish-loading.md) | Runs each time a scene has finished loading. |
 | [Event On Scene Layer Actor Switched](event-on-scene-layer-actor-switched.md) | Runs on a Scene Layer Actor Switcher after it has changed the actor on display. |
 | [Event On Scene Layer Actor Switched From](event-on-scene-layer-actor-switched-from.md) | Runs on a Scene Layer Actor when a switcher replaces it with another. |
-| [Event On Scene Layer Actor Switched To](event-on-scene-layer-actor-switched-to.md) | Runs on a Scene Layer Actor when a switcher makes it the actor on display. |
+| [Event On Scene Layer Actor Switched to](event-on-scene-layer-actor-switched-to.md) | Runs on a Scene Layer Actor when a switcher makes it the actor on display. |
 | [Event On Scene Layer Actor Switching](event-on-scene-layer-actor-switching.md) | Runs on a Scene Layer Actor Switcher immediately before it changes the actor on display. |
 | [Event On Scene Layer Added](event-on-scene-layer-added.md) | Runs on a Scene Subsystem when a Scene Layer is created while the subsystem exists. |
 | [Event On Scene Layer Removed](event-on-scene-layer-removed.md) | Runs on a Scene Subsystem when a Scene Layer it saw added is removed. |
@@ -87,8 +87,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Output](output.md) | Returns values to the caller and ends the function. |
 | [Reroute](reroute.md) | Passes one wire through a point you can move, to tidy the graph. |
 | [Sequence](sequence.md) | Runs its outputs one after another, from the first to the last. |
-| [Switch On Int](switch-on-int.md) | Runs the output whose number matches an integer value, or Default if none match. |
-| [Switch On String](switch-on-string.md) | Runs the output whose text matches a string value, or Default if none match. |
+| [Switch on Int](switch-on-int.md) | Runs the output whose number matches an integer value, or Default if none match. |
+| [Switch on String](switch-on-string.md) | Runs the output whose text matches a string value, or Default if none match. |
 | [While Loop](while-loop.md) | Repeats Loop Body for as long as Condition is true. |
 
 ## Variables
@@ -111,7 +111,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Bind Event To Event Dispatcher](bind-event-to-event-dispatcher.md) | Adds an event to an Event Dispatcher, so each Call runs it. |
+| [Bind Event to Event Dispatcher](bind-event-to-event-dispatcher.md) | Adds an event to an Event Dispatcher, so each Call runs it. |
 | [Call Event Dispatcher](call-event-dispatcher.md) | Runs every event bound to an Event Dispatcher, in the order they were bound, then continues. |
 | [Create Event](create-event.md) | A delegate that runs a chosen custom event or function on an object. |
 | [Unbind All Events From Event Dispatcher](unbind-all-events-from-event-dispatcher.md) | Removes every event bound to an Event Dispatcher. |
@@ -134,39 +134,39 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Cast To Object](cast-to.md) | Tests whether an object belongs to a class and returns it as that class if so. |
-| [Float To Int](float-to-int.md) | Converts a Float to an Integer by dropping the fractional part. |
-| [Int To Float](int-to-float.md) | Converts an Integer to a Float with the same value. |
+| [Cast to Object](cast-to.md) | Tests whether an object belongs to a class and returns it as that class if so. |
+| [Float to Int](float-to-int.md) | Converts a Float to an Int by dropping the fractional part. |
+| [Int to Float](int-to-float.md) | Converts an Int to a Float with the same value. |
 | [Wildcard Is](wildcard-is.md) | Returns true when a value's type name matches the given tag. |
-| [Wildcard To Bool](wildcard-to-bool.md) | Converts an Any value to a Boolean and reports whether it worked. |
-| [Wildcard To Color](wildcard-to-color.md) | Converts an Any value to a Color and reports whether it worked. |
-| [Wildcard To Float](wildcard-to-float.md) | Converts an Any value to a Float and reports whether it worked. |
-| [Wildcard To Int](wildcard-to-int.md) | Converts an Any value to an Integer and reports whether it worked. |
-| [Wildcard To Object](wildcard-to-object.md) | Converts an Any value to an Object Reference and reports whether it worked. |
-| [Wildcard To Quaternion](wildcard-to-quaternion.md) | Converts an Any value to a Quaternion and reports whether it worked. |
-| [Wildcard To Rotator](wildcard-to-rotator.md) | Converts an Any value to a Rotator and reports whether it worked. |
-| [Wildcard To String](wildcard-to-string.md) | Converts any value to text and never fails. |
-| [Wildcard To Transform](wildcard-to-transform.md) | Converts an Any value to a Transform and reports whether it worked. |
-| [Wildcard To Vector2](wildcard-to-vector2.md) | Converts an Any value to a Vector2 and reports whether it worked. |
-| [Wildcard To Vector3](wildcard-to-vector3.md) | Converts an Any value to a Vector3 and reports whether it worked. |
-| [Wildcard To Vector4](wildcard-to-vector4.md) | Converts an Any value to a Vector4 and reports whether it worked. |
-| [Wildcard Type Of](wildcard-type-of.md) | Returns the name of the type a value holds, such as int or vec3. |
+| [Wildcard to Bool](wildcard-to-bool.md) | Converts an Any value to a Bool and reports whether it worked. |
+| [Wildcard to Color](wildcard-to-color.md) | Converts an Any value to a Color and reports whether it worked. |
+| [Wildcard to Float](wildcard-to-float.md) | Converts an Any value to a Float and reports whether it worked. |
+| [Wildcard to Int](wildcard-to-int.md) | Converts an Any value to an Int and reports whether it worked. |
+| [Wildcard to Object](wildcard-to-object.md) | Converts an Any value to an Object Reference and reports whether it worked. |
+| [Wildcard to Quaternion](wildcard-to-quaternion.md) | Converts an Any value to a Quaternion and reports whether it worked. |
+| [Wildcard to Rotator](wildcard-to-rotator.md) | Converts an Any value to a Rotator and reports whether it worked. |
+| [Wildcard to String](wildcard-to-string.md) | Converts any value to text and never fails. |
+| [Wildcard to Transform](wildcard-to-transform.md) | Converts an Any value to a Transform and reports whether it worked. |
+| [Wildcard to Vector2](wildcard-to-vector2.md) | Converts an Any value to a Vector2 and reports whether it worked. |
+| [Wildcard to Vector3](wildcard-to-vector3.md) | Converts an Any value to a Vector3 and reports whether it worked. |
+| [Wildcard to Vector4](wildcard-to-vector4.md) | Converts an Any value to a Vector4 and reports whether it worked. |
+| [Wildcard Type of](wildcard-type-of.md) | Returns the name of the type a value holds, such as int or vec3. |
 
 ## Literal
 
 | Node | Description |
 | --- | --- |
 | [Make Asset](make-asset.md) | Returns a reference to an asset that you pick on the node. |
-| [Make Bool](make-bool.md) | Returns a Boolean value that you set on the node. |
+| [Make Bool](make-bool.md) | Returns a Bool value that you set on the node. |
 | [Make Class](make-class.md) | Returns a class that you pick on the node. |
 | [Make Float](make-float.md) | Returns a Float value that you set on the node. |
-| [Make Int](make-int.md) | Returns an Integer value that you set on the node. |
+| [Make Int](make-int.md) | Returns an Int value that you set on the node. |
 | [Make Quaternion (Literal)](make-quaternion-literal.md) | Returns a Quaternion value that you enter on the node. |
 | [Make String](make-string.md) | Returns a String value that you set on the node. |
-| [To String (Bool)](to-string-bool.md) | Converts a Boolean to the text true or false. |
+| [To String (Bool)](to-string-bool.md) | Converts a Bool to the text true or false. |
 | [To String (Color)](to-string-color.md) | Converts a Color to text that lists its four components. |
 | [To String (Float)](to-string-float.md) | Converts a Float to its text form, such as 1.5. |
-| [To String (Int)](to-string-int.md) | Converts an Integer to its text form, such as 42. |
+| [To String (Int)](to-string-int.md) | Converts an Int to its text form, such as 42. |
 | [To String (Rotator)](to-string-rotator.md) | Converts a Rotator to text that lists its pitch, roll and yaw. |
 | [To String (Vector2)](to-string-vector2.md) | Converts a Vector2 to text that lists its x and y values. |
 | [To String (Vector3)](to-string-vector3.md) | Converts a Vector3 to text that lists its x, y and z values. |
@@ -192,10 +192,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Bitwise Or](bitwise-or.md) | Returns the bits set in either of two integers. |
 | [Bitwise Xor](bitwise-xor.md) | Returns the bits set in exactly one of two integers. |
 | [And Bool](and-bool.md) | Returns true only when both inputs are true. |
-| [Equal Bool](equal-bool.md) | Returns true when two Boolean values are the same. |
+| [Equal Bool](equal-bool.md) | Returns true when two Bool values are the same. |
 | [Get PI](get-pi.md) | Returns the number PI, about 3.14159. |
 | [Not Bool](not-bool.md) | Returns the opposite of the input: true becomes false and false becomes true. |
-| [Not Equal Bool](not-equal-bool.md) | Returns true when two Boolean values differ. |
+| [Not Equal Bool](not-equal-bool.md) | Returns true when two Bool values differ. |
 | [Or Bool](or-bool.md) | Returns true when at least one input is true. |
 | [Xor Bool](xor-bool.md) | Returns true when exactly one of two booleans is true. |
 | [Ceil](ceil.md) | Rounds the input up to the nearest whole number. |
@@ -204,19 +204,19 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Clamp Angle](clamp-angle.md) | Limits an angle in degrees to an arc. |
 | [Cos (Degrees)](cos-degrees.md) | Returns the cosine of an angle in degrees. |
 | [Cos (Radians)](cos.md) | Returns the cosine of an angle in radians. |
-| [Degrees To Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
+| [Degrees to Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
 | [Divide](divide.md) | Returns the first number or vector divided by the second. |
 | [Ease](ease.md) | Blends between two numbers along an easing curve. |
 | [Equal](equal.md) | Returns true when two numbers are exactly equal. |
 | [Exp](exp.md) | Returns e raised to a power. |
-| [Interp To Float](interp-to-float.md) | Moves a number smoothly toward a target, slowing as it arrives. |
-| [Interp To Constant Float](interp-to-constant-float.md) | Moves a number toward a target at a steady speed. |
+| [Interp to Float](interp-to-float.md) | Moves a number smoothly toward a target, slowing as it arrives. |
+| [Interp to Constant Float](interp-to-constant-float.md) | Moves a number toward a target at a steady speed. |
 | [Floor](floor.md) | Rounds the input down to the nearest whole number. |
 | [Fraction](fraction.md) | Returns the part of a number after its whole number. |
-| [Greater Or Equal](greater-or-equal.md) | Returns true when **A** is greater than or equal to **B**. |
+| [Greater or Equal](greater-or-equal.md) | Returns true when **A** is greater than or equal to **B**. |
 | [Greater Than](greater-than.md) | Returns true when **A** is greater than **B**. |
 | [Lerp](lerp.md) | Blends from one value to another by an amount between 0 and 1. |
-| [Less Or Equal](less-or-equal.md) | Returns true when **A** is less than or equal to **B**. |
+| [Less or Equal](less-or-equal.md) | Returns true when **A** is less than or equal to **B**. |
 | [Less Than](less-than.md) | Returns true when **A** is less than **B**. |
 | [Logarithm](logarithm.md) | Returns the logarithm of a number to a chosen base. |
 | [Math Expression](math-expression.md) | Computes a formula of numbers and vectors that you type on the node. |
@@ -232,7 +232,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Normalize Axis](normalize-axis.md) | Wraps an angle in degrees to between -180 and 180. |
 | [Not Equal](not-equal.md) | Returns true when two numbers are not exactly equal. |
 | [Power](power.md) | Raises a base number to the power of an exponent. |
-| [Radians To Degrees](radians-to-degrees.md) | Converts the input from radians to degrees. |
+| [Radians to Degrees](radians-to-degrees.md) | Converts the input from radians to degrees. |
 | [Round](round.md) | Rounds the input to the nearest whole number. |
 | [Shift Left](shift-left.md) | Moves an integer's bits toward the high end. |
 | [Shift Right](shift-right.md) | Moves an integer's bits toward the low end. |
@@ -240,7 +240,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Sign Int](sign-int.md) | Returns -1, 0 or 1 depending on the sign of a whole number. |
 | [Sin (Degrees)](sin-degrees.md) | Returns the sine of an angle in degrees. |
 | [Sin (Radians)](sin.md) | Returns the sine of an angle in radians. |
-| [Snap To Grid](snap-to-grid.md) | Rounds a number to the nearest multiple of a grid size. |
+| [Snap to Grid](snap-to-grid.md) | Rounds a number to the nearest multiple of a grid size. |
 | [Sqrt](sqrt.md) | Returns the square root of the input. |
 | [Square](square.md) | Multiplies a number by itself. |
 | [Subtract](subtract.md) | Returns the first number or vector minus the second. |
@@ -275,21 +275,21 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Not Equal Vector2](not-equal-vector2.md) | Returns true when two Vector2 values are not exactly the same. |
 | [Not Equal Vector3](not-equal-vector3.md) | Returns true when two Vector3 values are not exactly the same. |
 | [Not Equal Vector4](not-equal-vector4.md) | Returns true when two Vector4 values are not exactly the same. |
-| [Vector2 To Vector3](vector2-to-vector3.md) | Turns a Vector2 into a Vector3 with the same X and Y and the Z you give it. |
-| [Vector3 To Vector2](vector3-to-vector2.md) | Turns a Vector3 into a Vector2 with the same X and Y, dropping Z. |
+| [Vector2 to Vector3](vector2-to-vector3.md) | Turns a Vector2 into a Vector3 with the same X and Y and the Z you give it. |
+| [Vector3 to Vector2](vector3-to-vector2.md) | Turns a Vector3 into a Vector2 with the same X and Y, dropping Z. |
 | [Make Vector2](make-vector2.md) | Builds a Vector2 from X and Y numbers. |
 | [Make Vector3](make-vector3.md) | Builds a Vector3 from X, Y and Z numbers. |
 | [Make Vector4](make-vector4.md) | Builds a Vector4 from X, Y, Z and W numbers. |
-| [Mirror Vector3 By Normal](mirror-vector3-by-normal.md) | Bounces a vector off a surface. |
+| [Mirror Vector3 by Normal](mirror-vector3-by-normal.md) | Bounces a vector off a surface. |
 | [Normalize Vector2](normalize-vector2.md) | Returns the vector scaled to a length of 1, keeping its direction. |
 | [Normalize Vector3](normalize-vector3.md) | Returns the vector scaled to a length of 1, keeping its direction. |
 | [Normalize Vector4](normalize-vector4.md) | Returns the vector scaled to a length of 1, keeping its direction. |
-| [Project Vector3 On To Plane](project-vector3-on-to-plane.md) | Flattens a vector onto a plane. |
-| [Project Vector3 On To Vector3](project-vector3-on-to-vector3.md) | Returns the part of a vector that points along another. |
-| [Interp To Vector3](interp-to-vector3.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
-| [Interp To Vector2](interp-to-vector2.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
-| [Interp To Vector4](interp-to-vector4.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
-| [Interp To Constant Vector3](interp-to-constant-vector3.md) | Moves a vector straight toward a target at a steady speed. |
+| [Project Vector3 Onto Plane](project-vector3-onto-plane.md) | Flattens a vector onto a plane. |
+| [Project Vector3 Onto Vector3](project-vector3-onto-vector3.md) | Returns the part of a vector that points along another. |
+| [Interp to Vector3](interp-to-vector3.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
+| [Interp to Vector2](interp-to-vector2.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
+| [Interp to Vector4](interp-to-vector4.md) | Moves a vector smoothly toward a target, slowing as it arrives. |
+| [Interp to Constant Vector3](interp-to-constant-vector3.md) | Moves a vector straight toward a target at a steady speed. |
 | [Length Vector2](length-vector2.md) | Returns the length of a vector. |
 | [Length Squared Vector2](length-squared-vector2.md) | Returns the length of a vector multiplied by itself. |
 | [Length Vector3](length-vector3.md) | Returns the length of a vector. |
@@ -308,14 +308,14 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Combine Rotators](combine-rotators.md) | Combines two rotators into a single rotation. |
 | [Delta Rotator](delta-rotator.md) | Returns the rotation that turns one rotator into another. |
 | [Equal Rotator](equal-rotator.md) | Returns true when two rotators turn to exactly the same angles. |
-| [Find Look At Rotation](find-look-at-rotation.md) | Returns the rotation that makes forward point from one location toward another. |
+| [Find Look at Rotation](find-look-at-rotation.md) | Returns the rotation that makes forward point from one location toward another. |
 | [Get Forward Vector](get-forward-vector.md) | Returns the forward direction of a rotator as a unit vector. |
 | [Get Right Vector](get-right-vector.md) | Returns the right direction of a rotator as a unit vector. |
 | [Get Up Vector](get-up-vector.md) | Returns the up direction of a rotator as a unit vector. |
 | [Inverse Rotator](inverse-rotator.md) | Returns the rotation that undoes a given rotator. |
 | [Lerp Rotator](lerp-rotator.md) | Blends between two rotators along the shortest turn, using Alpha as the amount. |
 | [Make Rotator](make-rotator.md) | Builds a rotator from pitch, yaw and roll angles in degrees. |
-| [Interp To Rotator](interp-to-rotator.md) | Turns a rotator smoothly toward a target, slowing as it arrives. |
+| [Interp to Rotator](interp-to-rotator.md) | Turns a rotator smoothly toward a target, slowing as it arrives. |
 | [Nearly Equal Rotator](nearly-equal-rotator.md) | Returns true when two rotators are equal within a small tolerance. |
 | [Not Equal Rotator](not-equal-rotator.md) | Returns true when two rotators do not turn to exactly the same angles. |
 
@@ -328,9 +328,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Make Quaternion](make-quaternion.md) | Builds a quaternion from X, Y, Z and W components. |
 | [Multiply Quaternion](multiply-quaternion.md) | Combines two quaternion rotations into one. |
 | [Normalize Quaternion](normalize-quaternion.md) | Scales a quaternion to a length of 1 so it is a valid rotation. |
-| [Quaternion To Rotator](quaternion-to-rotator.md) | Converts a quaternion into a rotator in degrees. |
+| [Quaternion to Rotator](quaternion-to-rotator.md) | Converts a quaternion into a rotator in degrees. |
 | [Rotate Vector](rotate-vector.md) | Rotates a vector by a quaternion and returns the result. |
-| [Rotator To Quaternion](rotator-to-quaternion.md) | Converts a rotator in degrees into a quaternion. |
+| [Rotator to Quaternion](rotator-to-quaternion.md) | Converts a rotator in degrees into a quaternion. |
 | [Slerp Quaternion](slerp-quaternion.md) | Blends between two quaternions along the shortest path, using Alpha as the amount. |
 
 ## Transform
@@ -386,8 +386,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Break Color](break-color.md) | Splits a colour into its red, green, blue and alpha values. |
-| [Color To HSV](color-to-hsv.md) | Splits a colour into hue, saturation and value. |
-| [HSV To Color](hsv-to-color.md) | Builds a colour from hue, saturation and value. |
+| [Color to HSV](color-to-hsv.md) | Splits a colour into hue, saturation and value. |
+| [HSV to Color](hsv-to-color.md) | Builds a colour from hue, saturation and value. |
 | [Nearly Equal Color](nearly-equal-color.md) | Returns true when two colours are equal within a small tolerance. |
 | [Lerp Color](lerp-color.md) | Returns a colour blended between two colours, using Alpha as the mix amount. |
 | [Make Color](make-color.md) | Builds a colour from red, green, blue and alpha values. |
@@ -399,7 +399,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Equal Palette Color](equal-palette-color.md) | Returns true when two Palette Colors pick the same colour of the same palette. |
 | [Get Palette Color](get-palette-color.md) | Returns the colour a Palette Color picks from a project palette, and whether that colour still exists. |
-| [Get Palette Color By Name](get-palette-color-by-name.md) | Returns a project palette colour by its palette's name and its own name. |
+| [Get Palette Color by Name](get-palette-color-by-name.md) | Returns a project palette colour by its palette's name and its own name. |
 | [Get Palette Color Names](get-palette-color-names.md) | Returns the names of the colours in a project palette, in palette order. |
 | [Get Palette Names](get-palette-names.md) | Returns the names of the project's color palettes, in Project Settings order. |
 | [Make Palette Color](make-palette-color.md) | Returns the Palette Color that names a palette and one of its colours. |
@@ -421,7 +421,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Pad Left](pad-left.md) | Adds characters before a string until it reaches a length. |
 | [Pad Right](pad-right.md) | Adds characters after a string until it reaches a length. |
 | [Parse Float](parse-float.md) | Converts text such as 3.5 into a Float and reports whether it worked. |
-| [Parse Int](parse-int.md) | Converts text such as 42 into an Integer and reports whether it worked. |
+| [Parse Int](parse-int.md) | Converts text such as 42 into an Int and reports whether it worked. |
 | [Replace](replace.md) | Replaces every occurrence of the search text in a string with new text. |
 | [Reverse String](reverse-string.md) | Returns a string with its characters in reverse order. |
 | [Split](split.md) | Splits a string into an array of pieces at each separator. |
@@ -449,21 +449,21 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Reverse Array](reverse-array.md) | Puts the items of the array variable connected to **Target Array** in reverse order. |
 | [Slice Array](slice-array.md) | Returns a new array holding the items from a start index up to an end index. |
 | [Find Array Item](find-array-item.md) | Returns the index of the first item equal to the given item. |
-| [Find Array Item By Field](find-array-item-by-field.md) | Returns the first Structure in an array whose field, picked on the node, equals a value. |
+| [Find Array Item by Field](find-array-item-by-field.md) | Returns the first Structure in an array whose field, picked on the node, equals a value. |
 | [Is Array Empty](is-array-empty.md) | Returns true when an array has no items. |
 | [Is Valid Array Index](is-valid-array-index.md) | Returns true when an index points at an item in an array. |
 | [Get Last Array Index](get-last-array-index.md) | Returns the index of the last item in an array. |
 | [Make Array](make-array.md) | Builds an array from its item inputs. |
-| [Max Of Float Array](max-of-float-array.md) | Returns the largest number in an array and its index. |
-| [Max Of Int Array](max-of-int-array.md) | Returns the largest integer in an array and its index. |
-| [Min Of Float Array](min-of-float-array.md) | Returns the smallest number in an array and its index. |
-| [Min Of Int Array](min-of-int-array.md) | Returns the smallest integer in an array and its index. |
-| [Remove Array Item At](remove-array-item-at.md) | Removes the item at an index of the array variable connected to **Target Array**. |
+| [Max of Float Array](max-of-float-array.md) | Returns the largest number in an array and its index. |
+| [Max of Int Array](max-of-int-array.md) | Returns the largest integer in an array and its index. |
+| [Min of Float Array](min-of-float-array.md) | Returns the smallest number in an array and its index. |
+| [Min of Int Array](min-of-int-array.md) | Returns the smallest integer in an array and its index. |
+| [Remove Array Item at](remove-array-item-at.md) | Removes the item at an index of the array variable connected to **Target Array**. |
 | [Remove Array Item](remove-array-item.md) | Removes the first item equal to **Item** from the array variable connected to **Target Array**. |
 | [Resize Array](resize-array.md) | Cuts or extends the array variable connected to **Target Array** to a number of items. |
 | [Set Array Item](set-array-item.md) | Replaces the item at an index of the array variable connected to **Target Array**. |
 | [Sort Array](sort-array.md) | Puts the items of the array variable connected to **Target Array** in ascending or descending order. |
-| [Sort Array By Field](sort-array-by-field.md) | Puts the Structures in the array variable connected to **Target Array** in order of one field, picked on the node. |
+| [Sort Array by Field](sort-array-by-field.md) | Puts the Structures in the array variable connected to **Target Array** in order of one field, picked on the node. |
 | [Swap Array Items](swap-array-items.md) | Swaps two items of the array variable connected to **Target Array**. |
 
 ## Map
@@ -486,22 +486,22 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Select Asset](select-asset.md) | Returns one of two Asset values, chosen by a Boolean condition. |
-| [Select Bool](select-bool.md) | Returns one of two Boolean values, chosen by a Boolean condition. |
-| [Select Class](select-class.md) | Returns one of two Object Class values, chosen by a Boolean condition. |
-| [Select Color](select-color.md) | Returns one of two Color values, chosen by a Boolean condition. |
-| [Select Float](select-float.md) | Returns one of two Float values, chosen by a Boolean condition. |
-| [Select Int](select-int.md) | Returns one of two Integer values, chosen by a Boolean condition. |
-| [Select Object](select-object.md) | Returns one of two Object Reference values, chosen by a Boolean condition. |
-| [Select Quaternion](select-quaternion.md) | Returns one of two Quaternion values, chosen by a Boolean condition. |
-| [Select Rotator](select-rotator.md) | Returns one of two Rotator values, chosen by a Boolean condition. |
-| [Select String](select-string.md) | Returns one of two String values, chosen by a Boolean condition. |
-| [Select Tag](select-tag.md) | Returns one of two Tag values, chosen by a Boolean condition. |
-| [Select TagContainer](select-tagcontainer.md) | Returns one of two TagContainer values, chosen by a Boolean condition. |
-| [Select Transform](select-transform.md) | Returns one of two Transform values, chosen by a Boolean condition. |
-| [Select Vector2](select-vector2.md) | Returns one of two Vector2 values, chosen by a Boolean condition. |
-| [Select Vector3](select-vector3.md) | Returns one of two Vector3 values, chosen by a Boolean condition. |
-| [Select Vector4](select-vector4.md) | Returns one of two Vector4 values, chosen by a Boolean condition. |
+| [Select Asset](select-asset.md) | Returns one of two Asset values, chosen by a Bool condition. |
+| [Select Bool](select-bool.md) | Returns one of two Bool values, chosen by a Bool condition. |
+| [Select Class](select-class.md) | Returns one of two Object Class values, chosen by a Bool condition. |
+| [Select Color](select-color.md) | Returns one of two Color values, chosen by a Bool condition. |
+| [Select Float](select-float.md) | Returns one of two Float values, chosen by a Bool condition. |
+| [Select Int](select-int.md) | Returns one of two Int values, chosen by a Bool condition. |
+| [Select Object](select-object.md) | Returns one of two Object Reference values, chosen by a Bool condition. |
+| [Select Quaternion](select-quaternion.md) | Returns one of two Quaternion values, chosen by a Bool condition. |
+| [Select Rotator](select-rotator.md) | Returns one of two Rotator values, chosen by a Bool condition. |
+| [Select String](select-string.md) | Returns one of two String values, chosen by a Bool condition. |
+| [Select Tag](select-tag.md) | Returns one of two Tag values, chosen by a Bool condition. |
+| [Select TagContainer](select-tagcontainer.md) | Returns one of two TagContainer values, chosen by a Bool condition. |
+| [Select Transform](select-transform.md) | Returns one of two Transform values, chosen by a Bool condition. |
+| [Select Vector2](select-vector2.md) | Returns one of two Vector2 values, chosen by a Bool condition. |
+| [Select Vector3](select-vector3.md) | Returns one of two Vector3 values, chosen by a Bool condition. |
+| [Select Vector4](select-vector4.md) | Returns one of two Vector4 values, chosen by a Bool condition. |
 
 ## Enum
 
@@ -512,10 +512,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Make Enum](make-enum.md) | Returns a member of an enum that you choose on the node. |
 | [Not Equal Enum](not-equal-enum.md) | Returns true when two enum values are different members. |
 | [Select](select.md) | Returns the value wired to the option that matches an enum member. |
-| [Switch On Enum](switch-on-enum.md) | Runs one execution path depending on which enum member a value holds. |
-| [Enum To Int](enum-to-int.md) | Returns the value an enum member has in its Enum asset. |
-| [Int To Enum](int-to-enum.md) | Returns the enum member that has a value, and whether one does. |
-| [String To Enum](string-to-enum.md) | Returns the enum member with a name, and whether one has it. |
+| [Switch on Enum](switch-on-enum.md) | Runs one execution path depending on which enum member a value holds. |
+| [Enum to Int](enum-to-int.md) | Returns the value an enum member has in its Enum asset. |
+| [Int to Enum](int-to-enum.md) | Returns the enum member that has a value, and whether one does. |
+| [String to Enum](string-to-enum.md) | Returns the enum member with a name, and whether one has it. |
 | [Get Enum Count](get-enum-count.md) | Returns how many members an enum has. |
 | [For Each Enum](for-each-enum.md) | Runs Loop Body once for every member of an enum, in list order. |
 
@@ -531,10 +531,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Clamp Int To Range](clamp-int-to-range.md) | Returns **Value** limited to **Min** and **Max**. |
-| [Clamp Vector3 To Range](clamp-vector3-to-range.md) | Returns **Value** limited to **Min** and **Max**, axis by axis. |
-| [Is Float In Range](is-float-in-range.md) | Returns true when **Value** lies between **Min** and **Max**. |
-| [Is Int In Range](is-int-in-range.md) | Returns true when **Value** lies between **Min** and **Max**. |
+| [Clamp Int to Range](clamp-int-to-range.md) | Returns **Value** limited to **Min** and **Max**. |
+| [Clamp Vector3 to Range](clamp-vector3-to-range.md) | Returns **Value** limited to **Min** and **Max**, axis by axis. |
+| [Is Float in Range](is-float-in-range.md) | Returns true when **Value** lies between **Min** and **Max**. |
+| [Is Int in Range](is-int-in-range.md) | Returns true when **Value** lies between **Min** and **Max**. |
 | [Lerp Float Range](lerp-float-range.md) | Returns the value at **Alpha** between **Min** and **Max**. |
 | [Map Float Range](map-float-range.md) | Maps **Value** from **In Min** – **In Max** to **Out Min** – **Out Max**. |
 
@@ -548,22 +548,22 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Random Bool](random-bool.md) | Returns true or false with equal chance. |
 | [Random Bool With Weight](random-bool-with-weight.md) | Returns true with the chance **Weight**. |
 | [Random Float](random-float.md) | Returns a random number from 0 up to, but not including, 1. |
-| [Random Float In Range](random-float-in-range.md) | Returns a random number from **Min** up to, but not including, **Max**. |
-| [Random Int In Range](random-int-in-range.md) | Returns a random whole number from **Min** to **Max**. |
-| [Random Rotator In Range](random-rotator-in-range.md) | Returns a random rotator between **Min** and **Max**, with each axis drawn on its own. |
+| [Random Float in Range](random-float-in-range.md) | Returns a random number from **Min** up to, but not including, **Max**. |
+| [Random Int in Range](random-int-in-range.md) | Returns a random whole number from **Min** to **Max**. |
+| [Random Rotator in Range](random-rotator-in-range.md) | Returns a random rotator between **Min** and **Max**, with each axis drawn on its own. |
 | [Random Unit Vector](random-unit-vector.md) | Returns a random direction of length 1. |
-| [Random Vector2 In Range](random-vector2-in-range.md) | Returns a random Vector2 between **Min** and **Max**, with each axis drawn on its own. |
-| [Random Vector3 In Range](random-vector3-in-range.md) | Returns a random vector between **Min** and **Max**, with each axis drawn on its own. |
+| [Random Vector2 in Range](random-vector2-in-range.md) | Returns a random Vector2 between **Min** and **Max**, with each axis drawn on its own. |
+| [Random Vector3 in Range](random-vector3-in-range.md) | Returns a random vector between **Min** and **Max**, with each axis drawn on its own. |
 | [Seeded Random Array Item](seeded-random-array-item.md) | Returns a random item of the Array and its index, drawn from **Seed**. |
 | [Seeded Random Bool](seeded-random-bool.md) | Returns true or false with equal chance, drawn from **Seed**. |
 | [Seeded Random Bool With Weight](seeded-random-bool-with-weight.md) | Returns true with the chance **Weight**, drawn from **Seed**. |
 | [Seeded Random Float](seeded-random-float.md) | Returns a random number from 0 up to, but not including, 1, drawn from **Seed**. |
-| [Seeded Random Float In Range](seeded-random-float-in-range.md) | Returns a random number from **Min** up to, but not including, **Max**, drawn from **Seed**. |
-| [Seeded Random Int In Range](seeded-random-int-in-range.md) | Returns a random whole number from **Min** to **Max**, drawn from **Seed**. |
-| [Seeded Random Rotator In Range](seeded-random-rotator-in-range.md) | Returns a random rotator between **Min** and **Max**, drawn from **Seed**. |
+| [Seeded Random Float in Range](seeded-random-float-in-range.md) | Returns a random number from **Min** up to, but not including, **Max**, drawn from **Seed**. |
+| [Seeded Random Int in Range](seeded-random-int-in-range.md) | Returns a random whole number from **Min** to **Max**, drawn from **Seed**. |
+| [Seeded Random Rotator in Range](seeded-random-rotator-in-range.md) | Returns a random rotator between **Min** and **Max**, drawn from **Seed**. |
 | [Seeded Random Unit Vector](seeded-random-unit-vector.md) | Returns a random direction of length 1, drawn from **Seed**. |
-| [Seeded Random Vector2 In Range](seeded-random-vector2-in-range.md) | Returns a random Vector2 between **Min** and **Max**, drawn from **Seed**. |
-| [Seeded Random Vector3 In Range](seeded-random-vector3-in-range.md) | Returns a random vector between **Min** and **Max**, drawn from **Seed**. |
+| [Seeded Random Vector2 in Range](seeded-random-vector2-in-range.md) | Returns a random Vector2 between **Min** and **Max**, drawn from **Seed**. |
+| [Seeded Random Vector3 in Range](seeded-random-vector3-in-range.md) | Returns a random vector between **Min** and **Max**, drawn from **Seed**. |
 | [Seeded Shuffle Array](seeded-shuffle-array.md) | Puts the items of the array variable connected to **Target Array** in a random order drawn from **Seed**. |
 | [Set Global Randomization Seed](set-global-randomization-seed.md) | Makes the normal Random nodes continue from **Seed**. |
 | [Shuffle Array](shuffle-array.md) | Puts the items of the array variable connected to **Target Array** in a random order. |
@@ -609,9 +609,9 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Time Range (Color Curve)](get-time-range-color-curve.md) | Returns the times of the Color Curve's first and last keys. |
 | [Get Time Range (Float Curve)](get-time-range-float-curve.md) | Returns the times of the Float Curve's first and last keys. |
 | [Get Time Range (Vector Curve)](get-time-range-vector-curve.md) | Returns the times of the Vector Curve's first and last keys. |
-| [Get Value At Time (Color Curve)](get-value-at-time-color-curve.md) | Returns the Color Curve's value at **Time**. |
-| [Get Value At Time (Float Curve)](get-value-at-time-float-curve.md) | Returns the Float Curve's value at **Time**. |
-| [Get Value At Time (Vector Curve)](get-value-at-time-vector-curve.md) | Returns the Vector Curve's value at **Time**. |
+| [Get Value at Time (Color Curve)](get-value-at-time-color-curve.md) | Returns the Color Curve's value at **Time**. |
+| [Get Value at Time (Float Curve)](get-value-at-time-float-curve.md) | Returns the Float Curve's value at **Time**. |
+| [Get Value at Time (Vector Curve)](get-value-at-time-vector-curve.md) | Returns the Vector Curve's value at **Time**. |
 | [Get Value Range (Float Curve)](get-value-range-float-curve.md) | Returns the lowest and highest key values of the Float Curve. |
 | [Get Vector Curve](get-vector-curve.md) | Returns a copy of the asset's curve as a **Vector Curve** value. |
 | [Get Vector Curve Object](get-vector-curve-object.md) | Returns the read-only object for a Vector Curve asset. |
@@ -645,8 +645,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Not Equal Tag](not-equal-tag.md) | Returns true when two Tags are different Tags. |
 | [Remove Actor Tag](remove-actor-tag.md) | Takes Tag off the actor; its child Tags stay. |
 | [Remove Tag](remove-tag.md) | Removes a Tag from the TagContainer variable connected to **Target Tags**. |
-| [Select By Tag](select-by-tag.md) | Returns the value that belongs to the case matching a Tag. |
-| [Switch On Tag](switch-on-tag.md) | Runs the output for the case that matches a Tag. |
+| [Select by Tag](select-by-tag.md) | Returns the value that belongs to the case matching a Tag. |
+| [Switch on Tag](switch-on-tag.md) | Runs the output for the case that matches a Tag. |
 | [Get Tag Count](get-tag-count.md) | Returns how many Tags a TagContainer holds. |
 | [To String (Tag)](to-string-tag.md) | Returns the full dotted path of a Tag as text. |
 | [Union Tags](union-tags.md) | Returns a TagContainer with every Tag from either of two TagContainers. |
@@ -667,22 +667,22 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Attach Actor](attach-actor.md) | Makes an actor a child of another actor so it follows its parent. |
-| [Attach To Bone](attach-to-bone.md) | Attaches an actor to a named bone of another actor's model so it follows that bone. |
+| [Attach to Bone](attach-to-bone.md) | Attaches an actor to a named bone of another actor's model so it follows that bone. |
 | [Destroy Actor](destroy-actor.md) | Removes an actor, and all of its components, from the game. |
 | [Detach Actor](detach-actor.md) | Removes an actor's parent so it no longer follows another actor. |
 | [Find Nearest Actor](find-nearest-actor.md) | Returns the actor of a list that is nearest a location, and its distance. |
 | [Finish Deferred Spawn Actor](finish-deferred-spawn-actor.md) | Puts an actor created by **Spawn Actor Deferred** into the game, running its **Event Begin Play**. |
 | [Get Actor Name](get-actor-name.md) | Returns the name of an actor as text. |
-| [Get Actor Of Class](get-actor-of-class.md) | Returns one actor of a Class, or an empty reference when none exists. |
-| [Get All Actors Of Class](get-all-actors-of-class.md) | Returns every actor in the game that is an instance of a Class. |
-| [Get Direction To Actor](get-direction-to-actor.md) | Returns the one-unit direction from one actor's world location toward another's. |
-| [Get Distance To](get-distance-to.md) | Returns the distance between the two actors' world locations, or 0 when either is missing. |
+| [Get Actor of Class](get-actor-of-class.md) | Returns one actor of a Class, or an empty reference when none exists. |
+| [Get All Actors of Class](get-all-actors-of-class.md) | Returns every actor in the game that is an instance of a Class. |
+| [Get Direction to Actor](get-direction-to-actor.md) | Returns the one-unit direction from one actor's world location toward another's. |
+| [Get Distance to](get-distance-to.md) | Returns the distance between the two actors' world locations, or 0 when either is missing. |
 | [Get Owner](get-owner.md) | Returns the actor that owns another actor. |
 | [Get Parent](get-parent.md) | Returns the actor that another actor is attached to. |
 | [Get Self](get-self.md) | Returns a reference to the actor that is running this graph. |
-| [Is Actor Hidden In Game](is-actor-hidden-in-game.md) | True while the actor is hidden. |
+| [Is Actor Hidden in Game](is-actor-hidden-in-game.md) | True while the actor is hidden. |
 | [Is Valid](is-valid.md) | Returns true when an object reference points to an object, and false when it is empty. |
-| [Set Actor Hidden In Game](set-actor-hidden-in-game.md) | Hides or shows the actor and all its components. |
+| [Set Actor Hidden in Game](set-actor-hidden-in-game.md) | Hides or shows the actor and all its components. |
 | [Set Owner](set-owner.md) | Records an actor as the owner of another actor, without attaching or moving it. |
 | [Spawn Actor](spawn-actor.md) | Creates a new actor from a Class, runs its **Event Begin Play** and returns a reference to it. |
 | [Spawn Actor Deferred](spawn-actor-deferred.md) | Creates a new actor from a Class without starting it, so you can set it up before its **Event Begin Play** runs. |
@@ -691,7 +691,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Class Is Child Of](class-is-child-of.md) | True when Test Class is Parent Class or one of its child Classes. |
+| [Class Is Child of](class-is-child-of.md) | True when Test Class is Parent Class or one of its child Classes. |
 | [Collect Garbage](collect-garbage.md) | Collects the objects made by **Create Object** that nothing refers to any more, at the end of the current tick. |
 | [Create Object](create-object.md) | Creates an object of a Class whose parent is Object, runs its **Event On Init**, and returns it. |
 | [Equal Object](equal-object.md) | Returns true when two references point to the same object. |
@@ -704,10 +704,10 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Add Component](add-component.md) | Adds a new component of a chosen type to an actor and returns it. |
-| [Get All Components Of Type](get-all-components-of-type.md) | Returns every component of a type across all actors in the game. |
+| [Get All Components of Type](get-all-components-of-type.md) | Returns every component of a type across all actors in the game. |
 | [Get Component](get-component.md) | Returns the component of a given type on one actor. |
 | [Get Component Ref](get-component-ref.md) | Returns a component of an actor as a typed reference. |
-| [Get First Component Of Type](get-first-component-of-type.md) | Returns the first component of a type found on any actor in the game. |
+| [Get First Component of Type](get-first-component-of-type.md) | Returns the first component of a type found on any actor in the game. |
 | [Has Component](has-component.md) | Returns true when an actor has a component of a given type. |
 | [Is Visible](is-visible.md) | True while the component draws, unless Set Visibility turned it off. |
 | [Remove Component](remove-component.md) | Destroys a component and takes it off its actor. |
@@ -717,22 +717,22 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Deproject Screen To World](deproject-screen-to-world.md) | Returns the ray from the camera through a point on the game view. |
-| [Get Field Of View](get-field-of-view.md) | Returns a camera's field of view in degrees. |
+| [Deproject Screen to World](deproject-screen-to-world.md) | Returns the ray from the camera through a point on the game view. |
+| [Get Field of View](get-field-of-view.md) | Returns a camera's field of view in degrees. |
 | [Get Orthographic Size](get-orthographic-size.md) | Returns half the height of an orthographic camera's view, in world units. |
 | [Get Scene Camera Manager](get-scene-camera-manager.md) | Returns the Scene Camera Manager, which reports what the Scene's view looks through. |
 | [Is Camera Shake Paused](is-camera-shake-paused.md) | Returns whether a camera shake is paused. |
 | [Is Camera Shake Playing](is-camera-shake-playing.md) | Returns whether a camera shake is still playing. |
 | [Pause Camera Shake](pause-camera-shake.md) | Holds a camera shake where it is. |
 | [Play Camera Shake](play-camera-shake.md) | Shakes the player's view with a Camera Shake asset. |
-| [Play Camera Shake On Scene Layer](play-camera-shake-on-scene-layer.md) | Shakes a Scene Layer's own view with a Camera Shake asset. |
+| [Play Camera Shake on Scene Layer](play-camera-shake-on-scene-layer.md) | Shakes a Scene Layer's own view with a Camera Shake asset. |
 | [Play World Camera Shake](play-world-camera-shake.md) | Shakes the view more the closer it is to a point, as an explosion would. |
 | [Possess Camera](possess-camera.md) | Makes the camera on an actor the view the player sees. |
 | [Possess Camera With Blend](possess-camera-with-blend.md) | Makes the camera on an actor the view the player sees, moving the view there smoothly. |
-| [Project World To Screen](project-world-to-screen.md) | Returns where a point in the world shows on the game view. |
+| [Project World to Screen](project-world-to-screen.md) | Returns where a point in the world shows on the game view. |
 | [Resume Camera Shake](resume-camera-shake.md) | Lets a paused camera shake play on. |
 | [Set Camera Shake Scale](set-camera-shake-scale.md) | Changes how strongly a playing camera shake moves the view. |
-| [Set Field Of View](set-field-of-view.md) | Sets a camera's field of view in degrees. |
+| [Set Field of View](set-field-of-view.md) | Sets a camera's field of view in degrees. |
 | [Set Orthographic Size](set-orthographic-size.md) | Sets half the height of an orthographic camera's view, in world units. |
 | [Stop All Camera Shakes](stop-all-camera-shakes.md) | Stops every playing camera shake. |
 | [Stop Camera Shake](stop-camera-shake.md) | Stops a playing camera shake. |
@@ -760,7 +760,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Capsule Overlap Actors](capsule-overlap-actors.md) | Returns the actors whose colliders overlap a capsule at a given point. |
 | [Capsule Trace](capsule-trace.md) | Sweeps a capsule from a start point to an end point and reports the first hit. |
 | [Get Actor Enable Collision](get-actor-enable-collision.md) | Returns whether an actor's collision is on. |
-| [Get Physics Angular Velocity In Degrees](get-physics-angular-velocity-in-degrees.md) | Returns how fast an actor's Rigid Body is spinning. |
+| [Get Physics Angular Velocity in Degrees](get-physics-angular-velocity-in-degrees.md) | Returns how fast an actor's Rigid Body is spinning. |
 | [Get Physics Linear Velocity](get-physics-linear-velocity.md) | Returns how fast an actor's Rigid Body is moving. |
 | [Line Trace](line-trace.md) | Casts a ray from a start point to an end point and reports the first thing it hits. |
 | [Move Character](move-character.md) | Moves an actor by a distance, sliding along solid colliders instead of passing through them. |
@@ -777,7 +777,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Lock Position](set-lock-position.md) | Locks or frees an actor's Rigid Body along the world X, Y and Z axes, so it cannot move along a locked axis. |
 | [Get Lock Rotation](get-lock-rotation.md) | Returns which world axes an actor's Rigid Body cannot turn about. |
 | [Set Lock Rotation](set-lock-rotation.md) | Locks or frees an actor's Rigid Body's rotation about the world X, Y and Z axes, so it cannot turn about a locked axis. |
-| [Set Physics Angular Velocity In Degrees](set-physics-angular-velocity-in-degrees.md) | Sets how fast an actor's Rigid Body spins. |
+| [Set Physics Angular Velocity in Degrees](set-physics-angular-velocity-in-degrees.md) | Sets how fast an actor's Rigid Body spins. |
 | [Set Physics Linear Velocity](set-physics-linear-velocity.md) | Sets how fast an actor's Rigid Body moves. |
 | [Sphere Overlap Actors](sphere-overlap-actors.md) | Returns the actors whose colliders overlap a sphere at a given point. |
 | [Sphere Shape Sweep](sphere-shape-sweep.md) | Sweeps a sphere from a start point to an end point and reports the first hit. |
@@ -810,8 +810,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Touch Began](event-on-touch-began.md) | Runs when a finger, a pen or the left mouse button touches the game view. |
 | [Event On Touch Ended](event-on-touch-ended.md) | Runs when a touch lifts from the game view or is cancelled. |
 | [Event On Touch Moved](event-on-touch-moved.md) | Runs when a touch moves across the game view. |
-| [Project Cursor To Scene](project-cursor-to-scene.md) | Casts a ray from the active camera through the cursor and returns what it hits. |
-| [Project Touch To Scene](project-touch-to-scene.md) | Casts a ray from the active camera through a touch and returns what it hits. |
+| [Project Cursor to Scene](project-cursor-to-scene.md) | Casts a ray from the active camera through the cursor and returns what it hits. |
+| [Project Touch to Scene](project-touch-to-scene.md) | Casts a ray from the active camera through a touch and returns what it hits. |
 | [Remove Input Action Binding](remove-input-action-binding.md) | Removes every binding of a key from an Input Action. |
 | [Remove Input Axis Binding](remove-input-axis-binding.md) | Removes every binding of a key from an Input Axis. |
 | [Reset All Input Bindings](reset-all-input-bindings.md) | Removes all player binding changes and restores every authored binding. |
@@ -837,7 +837,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Is Sound Playing](is-sound-playing.md) | Returns whether a sound is still playing. |
 | [Pause Sound](pause-sound.md) | Holds a playing sound where it is, until Resume Sound plays it on. |
 | [Play Sound](play-sound.md) | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
-| [Play Sound At Location](play-sound-at-location.md) | Plays an Audio asset at a fixed point in the world. |
+| [Play Sound at Location](play-sound-at-location.md) | Plays an Audio asset at a fixed point in the world. |
 | [Resume Sound](resume-sound.md) | Plays on a sound that Pause Sound holds, from where it stopped. |
 | [Set Channel Volume](set-channel-volume.md) | Sets the volume of an Audio Channel for the current session. |
 | [Set Global Volume](set-global-volume.md) | Sets the master volume of the selected Audio Mixer for the current session. |
@@ -849,7 +849,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Spawn Particles At Location](spawn-particles-at-location.md) | Plays a Particle System once at a place in the world, without an actor class of its own. |
+| [Spawn Particles at Location](spawn-particles-at-location.md) | Plays a Particle System once at a place in the world, without an actor class of its own. |
 | [Spawn Particles Attached](spawn-particles-attached.md) | Plays a Particle System attached to an actor, or one of its bones, without an actor class of its own. |
 
 ## Animation
@@ -860,7 +860,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Animation Tick Mode](get-animation-tick-mode.md) | Returns when an Animation Graph runs: Always, When Visible or Never. |
 | [Get Current State](get-current-state.md) | Returns the name and ID of the state an Animation Graph is in. |
 | [Is Slot Active](is-slot-active.md) | Whether a slot is playing an Animation, blending out included. |
-| [Jump To State](jump-to-state.md) | Switches an Animation Graph to a named state, skipping its transitions. |
+| [Jump to State](jump-to-state.md) | Switches an Animation Graph to a named state, skipping its transitions. |
 | [Play Slot Animation](play-slot-animation.md) | Plays an Animation or Sprite Animation once on a slot of the graph, over what the slot shows. |
 | [Set Anim Graph Variable](set-anim-graph-variable.md) | Sets a variable on an Animation Graph component. |
 | [Set Animation Tick Mode](set-animation-tick-mode.md) | Changes when an Animation Graph runs, for example to stop animating characters nobody can see. |
@@ -886,11 +886,11 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | Node | Description |
 | --- | --- |
 | [Add Obstacle](add-obstacle.md) | Blocks part of the navigation mesh with an unwalkable box or cylinder. |
-| [Find Path To](find-path-to.md) | Finds a walkable route between two points on the navigation mesh. |
+| [Find Path to](find-path-to.md) | Finds a walkable route between two points on the navigation mesh. |
 | [Get Closest Navigable Point](get-closest-navigable-point.md) | Finds the point on the navigation mesh nearest to a position. |
-| [Get Random Point In Radius](get-random-point-in-radius.md) | Picks a random walkable point within a radius of a position. |
+| [Get Random Point in Radius](get-random-point-in-radius.md) | Picks a random walkable point within a radius of a position. |
 | [Is Path Valid](is-path-valid.md) | Checks whether a walkable route exists between two points. |
-| [Move To](move-to.md) | Sends an actor toward a destination along the navigation mesh. |
+| [Move to](move-to.md) | Sends an actor toward a destination along the navigation mesh. |
 | [Remove Obstacle](remove-obstacle.md) | Removes an obstacle that Add Obstacle placed, making the area walkable again. |
 | [Stop Movement](stop-movement.md) | Stops an actor that is walking along a navigation path. |
 
@@ -945,7 +945,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Render Transform Translation](set-render-transform-translation.md) | Sets the render translation of a Scene Layer actor or component, keeping its other render transform values. |
 | [Set Scene Layer Z-Order](set-scene-layer-z-order.md) | Moves a Scene Layer above or below the other layers on screen. |
 | [Set Size Limits](set-size-limits.md) | Sets the smallest and largest size a Scene Layer actor or 2D component may take. |
-| [Set Size To Content](set-size-to-content.md) | Turns Size To Content on or off for a Scene Layer panel, button, texture or material. |
+| [Set Size to Content](set-size-to-content.md) | Turns Size to Content on or off for a Scene Layer panel, button, texture or material. |
 | [Set Slot Alignment](set-slot-alignment.md) | Sets where a Scene Layer actor or 2D component sits in the cell its parent gives it. |
 | [Set Slot Cell](set-slot-cell.md) | Sets the grid cell a Scene Layer actor or 2D component takes, and how many rows and columns it covers. |
 | [Set Slot Fill Empty Space](set-slot-fill-empty-space.md) | Sets whether a Scene Layer actor or 2D component in a Wrap Box takes a share of the space left on its line. |
@@ -970,12 +970,12 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Sprite Tint](get-sprite-tint.md) | Returns the Tint a Sprite component's image is multiplied by. |
 | [Get Tile](get-tile.md) | Returns the tile on one cell of a Tilemap layer. |
 | [Recapture Reflection Probes](recapture-reflection-probes.md) | Recaptures every Reflection Probe in the play world. |
-| [Convert To Sprite](convert-to-sprite.md) | Turns a Texture into a Sprite value, so Set Sprite can show the whole image without a Sprite asset. |
+| [Convert to Sprite](convert-to-sprite.md) | Turns a Texture into a Sprite value, so Set Sprite can show the whole image without a Sprite asset. |
 | [Get Capture Actors](get-capture-actors.md) | Returns the list of actors that a capture is limited to. |
 | [Get Capture Enabled](get-capture-enabled.md) | Returns whether a Render Target Capture actor is allowed to capture. |
 | [Get Capture Every Frame](get-capture-every-frame.md) | Returns whether a Render Target Capture actor updates every frame. |
 | [Get Capture Far Clip](get-capture-far-clip.md) | Returns the far clip distance of a capture actor's camera. |
-| [Get Capture Field Of View](get-capture-field-of-view.md) | Returns the field of view of a capture actor's camera, in degrees. |
+| [Get Capture Field of View](get-capture-field-of-view.md) | Returns the field of view of a capture actor's camera, in degrees. |
 | [Get Capture Near Clip](get-capture-near-clip.md) | Returns the near clip distance of a capture actor's camera. |
 | [Get Capture Only Actors](get-capture-only-actors.md) | Returns whether a capture draws only the actors in its list. |
 | [Get Capture Render Target](get-capture-render-target.md) | Returns the Render Target that a Render Target Capture actor draws into. |
@@ -985,7 +985,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Capture Enabled](set-capture-enabled.md) | Turns a Render Target Capture actor on or off. |
 | [Set Capture Every Frame](set-capture-every-frame.md) | Sets whether a Render Target Capture actor updates every frame. |
 | [Set Capture Far Clip](set-capture-far-clip.md) | Sets the far clip distance of a capture actor's camera. |
-| [Set Capture Field Of View](set-capture-field-of-view.md) | Sets the field of view of a capture actor's camera, in degrees. |
+| [Set Capture Field of View](set-capture-field-of-view.md) | Sets the field of view of a capture actor's camera, in degrees. |
 | [Set Capture Near Clip](set-capture-near-clip.md) | Sets the near clip distance of a capture actor's camera. |
 | [Set Capture Only Actors](set-capture-only-actors.md) | Sets whether a capture draws only the actors in its list. |
 | [Set Capture Render Target](set-capture-render-target.md) | Changes the Render Target that a Render Target Capture actor draws into. |
@@ -993,15 +993,15 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Sprite Tint](set-sprite-tint.md) | Sets the colour a Sprite component's image is multiplied by, its Tint. |
 | [Set Tile](set-tile.md) | Places one tile on a cell of an actor's Tilemap while the game runs. |
 | [Spawn Decal](spawn-decal.md) | Projects a pooled runtime decal onto opaque world surfaces at a location and orientation. |
-| [Tile To World](tile-to-world.md) | Returns the world location of a Tilemap cell's centre. |
-| [World To Tile](world-to-tile.md) | Returns the Tilemap cell under a world location. |
+| [Tile to World](tile-to-world.md) | Returns the world location of a Tilemap cell's centre. |
+| [World to Tile](world-to-tile.md) | Returns the Tilemap cell under a world location. |
 
 ## Scalability
 
 | Node | Description |
 | --- | --- |
 | [Get Effective Scalability](get-effective-scalability.md) | Returns the quality settings you requested and the ones the renderer is using. |
-| [Reset Scalability To Defaults](reset-scalability-to-defaults.md) | Clears all temporary quality and rendering changes made during this session. |
+| [Reset Scalability to Defaults](reset-scalability-to-defaults.md) | Clears all temporary quality and rendering changes made during this session. |
 | [Set Anti-Aliasing Method](set-anti-aliasing-method.md) | Overrides the project's Anti-Aliasing Method for the current session. |
 | [Set Anti-Aliasing Quality](set-anti-aliasing-quality.md) | Sets how much the project's anti-aliasing may cost: Low, Medium or High. |
 | [Set CEL Outlines](set-cel-outlines.md) | Turns global CEL outlines on or off and sets their colour and width. |
@@ -1011,7 +1011,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Geometry Quality](set-geometry-quality.md) | Turns automatic Model level of detail on or off and scales when simpler levels take over. |
 | [Set Lighting Quality](set-lighting-quality.md) | Chooses automatic or manual limits on how many local lights are drawn. |
 | [Set Occlusion Culling](set-occlusion-culling.md) | Overrides the project's Occlusion Culling for the current session. |
-| [Set Post Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
+| [Set Post-Processing Quality](set-post-processing-quality.md) | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
 | [Set Render Mode](set-render-mode.md) | Switches between PBR and CEL rendering for the current session. |
 | [Set Render Resolution](set-render-resolution.md) | Locks the rendered output to a fixed width and height, with black bars if needed. |
 | [Set Render Scale](set-render-scale.md) | Sets the render scale of the 3D world. |
@@ -1036,7 +1036,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Material Vector2 Parameter](get-material-vector2-parameter.md) | Returns the current value of a named Vector2 parameter on a Material Object. |
 | [Get Material Vector3 Parameter](get-material-vector3-parameter.md) | Returns the current value of a named Vector3 parameter on a Material Object. |
 | [Get Material Vector4 Parameter](get-material-vector4-parameter.md) | Returns the current value of a named Vector4 parameter on a Material Object. |
-| [Get Post Process Entry](get-post-process-entry.md) | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. |
+| [Get Post-Process Entry](get-post-process-entry.md) | Returns the Material Object of one post-process pass of a Scene, or of the passes every Scene Layer shares. |
 | [Reset Material Color Parameter](reset-material-color-parameter.md) | Restores a Color parameter on a Material Object to its original value. |
 | [Reset Material Float Parameter](reset-material-float-parameter.md) | Restores a Float parameter on a Material Object to its original value. |
 | [Reset Material Texture Parameter](reset-material-texture-parameter.md) | Restores a Texture parameter on a Material Object to its original Texture. |
@@ -1055,8 +1055,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Bind Actor To Timeline Proxy](bind-actor-to-timeline-proxy.md) | Adds an actor to an Actor proxy of a Timeline Clip asset instance, so the proxy's tracks animate it. |
-| [Bind Component To Timeline Proxy](bind-component-to-timeline-proxy.md) | Adds a component to a Component proxy of a Timeline Clip asset instance, so the proxy's tracks animate it. |
+| [Bind Actor to Timeline Proxy](bind-actor-to-timeline-proxy.md) | Adds an actor to an Actor proxy of a Timeline Clip asset instance, so the proxy's tracks animate it. |
+| [Bind Component to Timeline Proxy](bind-component-to-timeline-proxy.md) | Adds a component to a Component proxy of a Timeline Clip asset instance, so the proxy's tracks animate it. |
 | [Create Timeline Clip](create-timeline-clip.md) | Creates an instance of a 2D or 3D Timeline Clip asset, with its own playhead and proxy bindings, and binds the objects connected to its proxy inputs. |
 | [Get Loaded Timeline Clips](get-loaded-timeline-clips.md) | Returns every loaded clip of a Timeline asset. |
 | [Get Timeline Asset Clip](get-timeline-asset-clip.md) | Returns one of a Timeline asset's clips through its Timeline, to play and control from any script. |
@@ -1082,19 +1082,19 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Add Days To Date](add-days-to-date.md) | Returns the calendar date a number of days after, or before, a date. |
+| [Add Days to Date](add-days-to-date.md) | Returns the calendar date a number of days after, or before, a date. |
 | [Days Between Dates](days-between-dates.md) | Returns how many calendar days lie from one date to another. |
 | [Format Time](format-time.md) | Shows a number of seconds as clock text, such as 1:05 or 1:02:03. |
 | [Get Current Frame Count](get-current-frame-count.md) | Returns how many logic frames the game has finished since Play started. |
 | [Get Date Now](get-date-now.md) | Returns today's date in UTC. |
 | [Get Delta Seconds](get-delta-seconds.md) | Returns the length of the current frame in seconds, scaled by time dilation. |
-| [Get Frames Per Second](get-frames-per-second.md) | Returns how many frames the game showed per second, over the last second. |
-| [Get Game Time In Seconds](get-game-time-in-seconds.md) | Returns the game time since Play started, scaled by time dilation. |
+| [Get Frames per Second](get-frames-per-second.md) | Returns how many frames the game showed per second, over the last second. |
+| [Get Game Time in Seconds](get-game-time-in-seconds.md) | Returns the game time since Play started, scaled by time dilation. |
 | [Get Local Date Now](get-local-date-now.md) | Returns today's date in the device's time zone. |
 | [Get Local Time Now](get-local-time-now.md) | Returns the current time of day in the device's time zone. |
-| [Get Real Time In Seconds](get-real-time-in-seconds.md) | Returns the time since Play started, ignoring time dilation. |
+| [Get Real Time in Seconds](get-real-time-in-seconds.md) | Returns the time since Play started, ignoring time dilation. |
 | [Get Time Dilation](get-time-dilation.md) | Returns how fast game time runs. |
-| [Get Time In Milliseconds](get-time-in-milliseconds.md) | Returns the current Unix time in milliseconds. |
+| [Get Time in Milliseconds](get-time-in-milliseconds.md) | Returns the current Unix time in milliseconds. |
 | [Get Time Now](get-time-now.md) | Returns the current time of day in UTC. |
 | [Set Time Dilation](set-time-dilation.md) | Sets how fast game time runs, for slow motion or a freeze. |
 
@@ -1102,19 +1102,19 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Clear And Invalidate Timer By Handle](clear-and-invalidate-timer-by-handle.md) | Stops the timer and empties the Handle variable connected to it, so the handle names no timer. |
-| [Clear Timer By Handle](clear-timer-by-handle.md) | Stops the timer; it will not run its event again. |
+| [Clear and Invalidate Timer by Handle](clear-and-invalidate-timer-by-handle.md) | Stops the timer and empties the Handle variable connected to it, so the handle names no timer. |
+| [Clear Timer by Handle](clear-timer-by-handle.md) | Stops the timer; it will not run its event again. |
 | [Delay](delay.md) | Waits for a number of seconds, then continues. |
 | [Delay One Tick](delay-one-tick.md) | Waits until the next frame, then continues. |
-| [Does Timer Exist By Handle](does-timer-exist-by-handle.md) | True until the timer is cleared, its owner is destroyed or, when not looping, it has run. |
-| [Get Timer Elapsed Time By Handle](get-timer-elapsed-time-by-handle.md) | Seconds since the timer last ran or started, or -1 when there is no timer. |
-| [Get Timer Remaining Time By Handle](get-timer-remaining-time-by-handle.md) | Seconds until the timer runs its event, or -1 when there is no timer. |
-| [Is Timer Active By Handle](is-timer-active-by-handle.md) | True while the timer exists and is not paused. |
-| [Is Timer Paused By Handle](is-timer-paused-by-handle.md) | True while the timer exists and is paused. |
-| [Pause Timer By Handle](pause-timer-by-handle.md) | Holds the timer where it is until Unpause Timer By Handle. |
+| [Does Timer Exist by Handle](does-timer-exist-by-handle.md) | True until the timer is cleared, its owner is destroyed or, when not looping, it has run. |
+| [Get Timer Elapsed Time by Handle](get-timer-elapsed-time-by-handle.md) | Seconds since the timer last ran or started, or -1 when there is no timer. |
+| [Get Timer Remaining Time by Handle](get-timer-remaining-time-by-handle.md) | Seconds until the timer runs its event, or -1 when there is no timer. |
+| [Is Timer Active by Handle](is-timer-active-by-handle.md) | True while the timer exists and is not paused. |
+| [Is Timer Paused by Handle](is-timer-paused-by-handle.md) | True while the timer exists and is paused. |
+| [Pause Timer by Handle](pause-timer-by-handle.md) | Holds the timer where it is until Unpause Timer by Handle. |
 | [Retriggerable Delay](retriggerable-delay.md) | Waits for a number of seconds after its latest call, then continues once. |
-| [Set Timer By Event](set-timer-by-event.md) | Runs Event after Time seconds of game time, and again every Time seconds while Looping is on. |
-| [Unpause Timer By Handle](unpause-timer-by-handle.md) | Lets a paused timer count on from where it stopped. |
+| [Set Timer by Event](set-timer-by-event.md) | Runs Event after Time seconds of game time, and again every Time seconds while Looping is on. |
+| [Unpause Timer by Handle](unpause-timer-by-handle.md) | Lets a paused timer count on from where it stopped. |
 
 ## Tween
 
@@ -1132,7 +1132,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Tween Component Scale](tween-component-scale.md) | Scales a component from scale A to scale B over Duration seconds. |
 | [Tween Component Transform](tween-component-transform.md) | Moves, rotates and scales a component from Transform A to Transform B together. |
 | [Tween Float](tween-float.md) | Animates a Float variable from A to B over Duration seconds. |
-| [Tween Int](tween-int.md) | Animates an Integer variable from A to B in whole-number steps. |
+| [Tween Int](tween-int.md) | Animates an Int variable from A to B in whole-number steps. |
 | [Tween Layer Camera Location](tween-layer-camera-location.md) | Pans a Layer Camera from location A to location B over Duration seconds. |
 | [Tween Layer Camera Rotation](tween-layer-camera-rotation.md) | Turns a Layer Camera from angle A to angle B over Duration seconds. |
 | [Tween Layer Camera Zoom](tween-layer-camera-zoom.md) | Zooms a Layer Camera from A to B over Duration seconds. |
@@ -1171,7 +1171,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Release Load Handle](release-load-handle.md) | Cancels a load that is still pending and releases the handle's hold on its assets. |
 | [Request Load (Async)](request-load-async.md) | Starts loading assets in the background and returns a handle at once, without waiting. |
 | [Unload Asset](unload-asset.md) | Releases the load handles that include an asset and belong to the calling object. |
-| [Wait For Load Handle](wait-for-load-handle.md) | Waits for a load handle to finish loading while gameplay continues. |
+| [Wait for Load Handle](wait-for-load-handle.md) | Waits for a load handle to finish loading while gameplay continues. |
 
 ## Asset Registry
 
@@ -1179,13 +1179,13 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | --- | --- |
 | [Find Assets](find-assets.md) | Lists the assets that match every part of a filter, sorted by path. |
 | [Folder Has Assets](folder-has-assets.md) | Returns true when a folder holds at least one packaged asset. |
-| [Get Asset By Path](get-asset-by-path.md) | Looks up an asset by its full storage path and returns its details. |
+| [Get Asset by Path](get-asset-by-path.md) | Looks up an asset by its full storage path and returns its details. |
 | [Get Asset Data](get-asset-data.md) | Looks up an asset in the packaged asset catalog and returns its details. |
 | [Get Asset Dependencies](get-asset-dependencies.md) | Lists the catalog assets that an asset references, sorted by path. |
 | [Get Asset Referencers](get-asset-referencers.md) | Lists the catalog assets that reference an asset, sorted by path. |
-| [Get Assets By Class](get-assets-by-class.md) | Lists the Class assets of a chosen Class, and optionally of Classes that inherit from it. |
-| [Get Assets By Path](get-assets-by-path.md) | Lists the assets in a folder, sorted by path. |
-| [Get Assets By Type](get-assets-by-type.md) | Lists the assets of one type, sorted by path. |
+| [Get Assets by Class](get-assets-by-class.md) | Lists the Class assets of a chosen Class, and optionally of Classes that inherit from it. |
+| [Get Assets by Path](get-assets-by-path.md) | Lists the assets in a folder, sorted by path. |
+| [Get Assets by Type](get-assets-by-type.md) | Lists the assets of one type, sorted by path. |
 | [Get Sub Folders](get-sub-folders.md) | Lists the full paths of the folders below a folder. |
 
 ## Save Game
@@ -1232,13 +1232,13 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 
 | Node | Description |
 | --- | --- |
-| [Copy To Clipboard](copy-to-clipboard.md) | Copies text to the device's clipboard. |
+| [Copy to Clipboard](copy-to-clipboard.md) | Copies text to the device's clipboard. |
 | [Get Locale](get-locale.md) | Returns the player's language and region. |
 | [Get Platform](get-platform.md) | Returns the operating system of the device the game runs on. |
 | [Get Viewport Size](get-viewport-size.md) | Returns the size of the game view. |
 | [Is Development Build](is-development-build.md) | Returns true unless the game is a release export. |
 | [Is Game Paused](is-game-paused.md) | Returns true while the game is paused. |
-| [Is In Editor](is-in-editor.md) | Returns true while the game runs inside the editor. |
+| [Is in Editor](is-in-editor.md) | Returns true while the game runs inside the editor. |
 | [Is Touch Device](is-touch-device.md) | Returns true when the device has a touch screen. |
 | [New GUID](new-guid.md) | Returns a new random identifier. |
 | [Open URL](open-url.md) | Opens a web address in a new browser tab. |

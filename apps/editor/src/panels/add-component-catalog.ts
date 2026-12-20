@@ -168,7 +168,7 @@ export const ADDABLE_COMPONENT_CLASSES: readonly AddComponentItem[] = [
   ),
 ];
 
-/** 2D elements that start with Size To Content on when placed or added; Textures, Materials, blurs and Post Processing Panels do not. */
+/** 2D elements that start with Size to Content on when placed or added; Textures, Materials, blurs and Post-Processing Panels do not. */
 const SIZED_TO_CONTENT_WHEN_NEW: ReadonlySet<string> = new Set(["2DButtonComponent", "2DPanelComponent"]);
 
 export function defaultPropertiesFor(

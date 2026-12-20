@@ -18,7 +18,7 @@ Returns true when two vectors are almost the same.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

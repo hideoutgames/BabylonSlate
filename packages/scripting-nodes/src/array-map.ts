@@ -251,7 +251,7 @@ export const arrayMapNodes: NodeDefinition[] = [
   }),
   arrayMutator({
     id: "array.removeIndex",
-    title: "Remove Array Item At",
+    title: "Remove Array Item at",
     inputs: [pin("index", "Index", "in", INT)],
     outputs: [{ pin: pin("success", "Success", "out", BOOL), unchanged: "false" }],
     body: (ctx, input) => {

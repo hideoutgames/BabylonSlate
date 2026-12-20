@@ -15,7 +15,7 @@ For example, an **Enemy** class declares **On Damaged** with a **Damage** input.
 | Name | The dispatcher's name, shown on its nodes. Renaming it updates every node that uses it, in any class. |
 | Category | Groups dispatchers into folders in the **Class** window. |
 | Copy Signature From | Copies the inputs of a function, a custom event or another Event Dispatcher. The copy is made once; later changes to the source do not follow. |
-| Inputs | The values each Call passes. Integer, Float and Vector inputs can have a **Unit**. |
+| Inputs | The values each Call passes. Int, Float and Vector inputs can have a **Unit**. |
 
 Changing the inputs updates every Call, Bind and Unbind node for the dispatcher in this class, and the custom events bound to them. Deleting the dispatcher removes those nodes; if any of its nodes exist, here or in another asset, you are asked to confirm first ([Delete a member that is in use](classes.md#select-copy-and-paste-members)).
 
@@ -30,7 +30,7 @@ Drag a dispatcher from the **Class** window onto the graph and choose one of:
 | Choice | Adds |
 | --- | --- |
 | **Call** | [Call Event Dispatcher](class/call-event-dispatcher.md), which runs every bound event. |
-| **Bind** | [Bind Event To Event Dispatcher](class/bind-event-to-event-dispatcher.md), which adds an event. |
+| **Bind** | [Bind Event to Event Dispatcher](class/bind-event-to-event-dispatcher.md), which adds an event. |
 | **Unbind** | [Unbind Event From Event Dispatcher](class/unbind-event-from-event-dispatcher.md), which removes an event. |
 | **Unbind All** | [Unbind All Events From Event Dispatcher](class/unbind-all-events-from-event-dispatcher.md), which removes every event. |
 | **Event** | A custom event that takes the dispatcher's inputs, named after it: **Event On Damaged**, or **Event On Damaged_1** when the class already has an event of that name. |
@@ -66,7 +66,7 @@ A delegate pin is a square. While it is unconnected it is dark red inside a ligh
 - A bound event runs on every Call, even while an earlier run still waits on a latent node such as [Delay](class/delay.md). Each run waits on its own.
 - Events bound or unbound during a Call take effect from the next Call, except that an event unbound during a Call is not run later in that Call.
 - A dispatcher called again from its own bound events stops after 64 levels and reports an error in the **Output Log**.
-- An empty **Target** or **Event** does nothing and reports an error such as `Health Bar: "Target" on Bind Event To On Damaged is empty, so the node did nothing.`.
+- An empty **Target** or **Event** does nothing and reports an error such as `Health Bar: "Target" on Bind Event to On Damaged is empty, so the node did nothing.`.
 - Bindings last until the object is destroyed or Play stops. They are not saved in [Save Games](save-games.md). The Game Instance and subsystems keep theirs across scene changes.
 
 ## In Code

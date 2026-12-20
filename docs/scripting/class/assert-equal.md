@@ -11,8 +11,8 @@ Reports an error for this node when two values differ, naming both values. Use i
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Actual | Wildcard | The value to check. Connecting it sets the type of both value pins. |
-| Expected | Wildcard | The value it should equal. |
+| Actual | Any | The value to check. Connecting it sets the type of both value pins. |
+| Expected | Any | The value it should equal. |
 | Message | String | Added to the report. Leave empty to report only the values. |
 
 ## Outputs

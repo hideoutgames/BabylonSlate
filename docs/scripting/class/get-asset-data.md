@@ -17,7 +17,7 @@ Looks up an asset in the packaged asset catalog and returns its details.
 | Pin | Type |
 | --- | --- |
 | Asset Data | AssetData |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

@@ -28,7 +28,7 @@ Select an actor, then choose **Add Component > Water > Water Puddle**. You can a
 
 - World scenes only.
 - The edge of the water is an oval set by Width and Length.
-- Select the actor to show handles you drag to change Width, Length and Depth. If the actor has several shapes, choose **Edit In Viewport** on the component to pick the one to edit.
+- Select the actor to show handles you drag to change Width, Length and Depth. If the actor has several shapes, choose **Edit in Viewport** on the component to pick the one to edit.
 - A puddle is shallow, so its Depth limits how much it can buoy up an object.
 
 ## Related

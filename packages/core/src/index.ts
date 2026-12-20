@@ -76,6 +76,7 @@ export * from "./tween";
 export * from "./cursor-ray";
 export * from "./format-value";
 export * from "./humanize-property-label";
+export * from "./material-domain-label";
 export * from "./print-hud";
 export * from "./trace";
 export * from "./map-default";

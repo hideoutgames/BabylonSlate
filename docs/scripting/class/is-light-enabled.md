@@ -16,7 +16,7 @@ Returns whether a light is on.
 
 | Pin | Type |
 | --- | --- |
-| Enabled | Boolean |
+| Enabled | Bool |
 
 ## Notes
 

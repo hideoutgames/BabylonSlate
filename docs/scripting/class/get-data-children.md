@@ -18,7 +18,7 @@ Returns the paths of an entry's immediate children, in sibling order.
 | Pin | Type |
 | --- | --- |
 | Entry Paths | Array of String |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

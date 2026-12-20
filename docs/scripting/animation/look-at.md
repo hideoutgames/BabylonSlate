@@ -2,7 +2,7 @@
 node: anim.control.lookAt
 ---
 
-# Look At
+# Look at
 
 Turns one bone so its Aim Axis points at Target, within an angle limit, optionally keeping its Up Axis up, blended in by Alpha.
 
@@ -36,4 +36,4 @@ Turns one bone so its Aim Axis points at Target, within an angle limit, optional
 - The turn applies after the pose's Animations blend, about the bone's own origin, so the bone keeps its place.
 - A bone's axes depend on the rig. In the **Preview**, turn on **Bones** to see the target as an orange marker, and try each Aim Axis until the bone faces it.
 - For a target an actor in the scene gives, set a Vector3 variable from the actor's [Get Actor Location](../class/get-actor-location.md) with [Set Anim Graph Variable](../class/set-anim-graph-variable.md), wire its Get Variable node to Target, and use World Space.
-- Under a [Layered Blend Per Bone](layered-blend-per-bone.md) Blend Pose, the turn follows that input's weight on the bone.
+- Under a [Layered Blend per Bone](layered-blend-per-bone.md) Blend Pose, the turn follows that input's weight on the bone.

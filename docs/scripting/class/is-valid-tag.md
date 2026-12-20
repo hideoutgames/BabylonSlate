@@ -16,7 +16,7 @@ Returns true when a Tag exists in the project's Tags.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

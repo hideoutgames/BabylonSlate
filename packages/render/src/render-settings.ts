@@ -95,7 +95,7 @@ type SceneRendering = {
   shadowOverrides: ShadowOverrides;
   environmentLighting: EnvironmentLightingSettings;
   environmentOverrides: EnvironmentLightingOverrides;
-  /** The Scene document's Post Processing overrides of the project effects. */
+  /** The Scene document's Post-Processing overrides of the project effects. */
   effectsOverrides: RenderEffectsOverrides;
   effects: RenderEffectsSettings;
   /** Session post-processing toggle; off also restores per-material display. */
@@ -282,7 +282,7 @@ export function updateSceneRenderingSettings(
     ...normalizeCelShadingOverrides(state.overrides),
     ...normalizeCelShadingOverrides(state.runtimeOverrides.cel),
   });
-  // Project, then the Scene's Post Processing overrides, then the session's; a Scene drawn as a Play layer keeps the
+  // Project, then the Scene's Post-Processing overrides, then the session's; a Scene drawn as a Play layer keeps the
   // defaults Play's layer Scenes hold, which no project setting reaches.
   const effects = state.worldPostEffects
     ? resolveRenderEffectsSettings(
@@ -419,7 +419,7 @@ export function sceneEffectsQualityLimits(scene: Scene): string[] {
     effects.reflections.enabled && !allowed.reflections ? "reflections" : null,
     effects.volumetricLighting.enabled && !allowed.volumetricLighting ? "scene-wide volumetric lighting" : null,
   ].filter((name): name is string => name !== null);
-  return [...(skipped.length ? [`post processing quality skips ${skipped.join(", ")}`] : []), ...device];
+  return [...(skipped.length ? [`post-processing quality skips ${skipped.join(", ")}`] : []), ...device];
 }
 
 /** Texture bytes for project-level effect assets such as the grading LUT. */

@@ -12,7 +12,7 @@ const SWITCH_ARGS: readonly EngineScriptPin[] = [
   { name: "previousIndex", typeId: "int", direction: "out" },
   { name: "index", typeId: "int", direction: "out" },
 ];
-/** What Switched To and Switched From pass to the Scene Layer Actor. */
+/** What Switched to and Switched From pass to the Scene Layer Actor. */
 const SWITCHED_TO_FROM_ARGS: readonly EngineScriptPin[] = [
   { name: "switcher", typeId: "object", typeClassId: "SceneLayerActorSwitcher", direction: "out" },
   { name: "index", typeId: "int", direction: "out" },
@@ -41,7 +41,7 @@ export const SCENE_LAYER_ACTOR_SCRIPT_API: EngineClassScriptApi = {
   ],
   nativeEvents: [
     SCALABILITY_CHANGED_EVENT,
-    { name: "On Scene Layer Actor Switched To", eventType: "flow.event.sceneLayerActorSwitchedTo", exportName: "onSceneLayerActorSwitchedTo", params: SWITCHED_TO_FROM_ARGS },
+    { name: "On Scene Layer Actor Switched to", eventType: "flow.event.sceneLayerActorSwitchedTo", exportName: "onSceneLayerActorSwitchedTo", params: SWITCHED_TO_FROM_ARGS },
     { name: "On Scene Layer Actor Switched From", eventType: "flow.event.sceneLayerActorSwitchedFrom", exportName: "onSceneLayerActorSwitchedFrom", params: SWITCHED_TO_FROM_ARGS },
   ],
 };

@@ -2,7 +2,7 @@
 node: system.copyToClipboard
 ---
 
-# Copy To Clipboard
+# Copy to Clipboard
 
 Copies text to the device's clipboard.
 

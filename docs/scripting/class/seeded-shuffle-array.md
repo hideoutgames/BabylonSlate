@@ -11,7 +11,7 @@ Puts the items of the array variable connected to **Target Array** in a random o
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target Array | Array of Wildcard | The array variable to change. |
+| Target Array | Array of Any | The array variable to change. |
 | Seed | Seed | The Seed variable to draw from. |
 
 ## Outputs

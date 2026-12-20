@@ -142,8 +142,8 @@ describe("Class member references by id", () => {
     const docs = renamed(DAMAGED.id, "On Hurt");
     expect(docs[2]!.graph).toEqual(watcherDoc().graph);
     for (const doc of docs) expect(errors(validateDoc(doc, docs)), doc.name).toEqual([]);
-    expect(titles(docs[1]!, docs, ["c-bind"])).toEqual(["Bind Event To On Hurt"]);
-    expect(titles(docs[2]!, docs, ["w-bind"])).toEqual(["Bind Event To On Hurt"]);
+    expect(titles(docs[1]!, docs, ["c-bind"])).toEqual(["Bind Event to On Hurt"]);
+    expect(titles(docs[2]!, docs, ["w-bind"])).toEqual(["Bind Event to On Hurt"]);
     expect(await playAll(docs)).toEqual([...BEGIN_LOGS, "damaged=[4]", "heard=[4]"]);
   });
 

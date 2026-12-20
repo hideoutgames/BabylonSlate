@@ -4,7 +4,7 @@ node: string.parseInt
 
 # Parse Int
 
-Converts text such as 42 into an Integer and reports whether it worked.
+Converts text such as 42 into an Int and reports whether it worked.
 
 ## Inputs
 
@@ -16,8 +16,8 @@ Converts text such as 42 into an Integer and reports whether it worked.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Integer |  |
-| Success | Boolean | True when **In** is valid whole-number text. |
+| Out | Int |  |
+| Success | Bool | True when **In** is valid whole-number text. |
 
 ## Notes
 

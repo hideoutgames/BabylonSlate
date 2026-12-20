@@ -125,7 +125,7 @@ function tickWorld(rt: RuntimeComposition, simDt: number): void {
     rt.admission.flush();
     if (!gamePaused && rt.admission.canTickScene()) rt.streams.tickScenes(simDt, () => rt.admission.canTickScene());
     // The main Scene's SceneScript and each ready Scene Layer's SceneLayerScript; while the game is
-    // paused, only the scripts of Scene Layers with Tick On Pause.
+    // paused, only the scripts of Scene Layers with Tick on Pause.
     rt.scriptRuntime.tickEmbeddedScripts(simDt, gamePaused);
   } catch (error) {
     if (!isInfiniteLoopError(error)) throw error;
@@ -153,7 +153,7 @@ function tickSceneSystems(rt: RuntimeComposition, simDt: number): void {
     if (rt.navigation.active && rt.admission.canTickScene()) {
       rt.navigation.tickCrowd(rt.world.liveActorsByGuid(), simDt);
     }
-    // Move To's On Finished, with or without a navmesh (a move that could not start fails too).
+    // Move to's On Finished, with or without a navmesh (a move that could not start fails too).
     if (rt.admission.canTickScene()) rt.navigation.settleMoves();
   }
 }

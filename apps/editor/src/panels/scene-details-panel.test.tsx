@@ -254,7 +254,7 @@ describe("scene shape editing", () => {
     const riverHeader = screen.getByRole("button", { name: /^Water River$/ });
     fireEvent.click(riverHeader);
     expect(riverHeader.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getAllByRole("button", { name: /^Edit .* In Viewport$/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^Edit .* in Viewport$/ })).toHaveLength(2);
     expect(screen.getByTestId("component-shape-edit-river").getAttribute("aria-pressed")).toBe("true");
     const curveTarget = screen.getByTestId("component-shape-edit-curve");
     fireEvent.click(curveTarget);
@@ -740,7 +740,7 @@ describe("shared actor Details", () => {
     expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
     const removed = harness.applySceneChange.mock.calls[0]![1];
     expect(removed.actors.map((actor) => actor.components)).toEqual([[], [], scene().actors[2]!.components]);
-    fireEvent.click(screen.getByRole("button", { name: "Add Component To 2 Actors" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Component to 2 Actors" }));
     fireEvent.click(screen.getByTestId("add-component-catalog-item-asset-mesh-1"));
     expect(harness.applySceneChange).toHaveBeenCalledTimes(2);
     const added = harness.applySceneChange.mock.calls[1]![1];
@@ -947,7 +947,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(openNameRow()).toBe("/scenes/scene-layers#layer-settings");
   });
 
-  it("keeps Scale for an actor without measured 2D content and disables a free Size To Content actor's Size while it holds content", () => {
+  it("keeps Scale for an actor without measured 2D content and disables a free Size to Content actor's Size while it holds content", () => {
     scene().viewportMode = "2d";
     const fit = { ...createActor("fit", "Fit", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] }),
       layoutContainer: { sizeToContent: true, paddingLeft: 100, paddingTop: 50 } };
@@ -965,14 +965,14 @@ describe("SceneDetailsPanel authoring", () => {
     // Its 2 x 1 child and Padding: 300 x 150 px, set by its content.
     expect((screen.getByTestId("property-actor-size-w") as HTMLInputElement).value).toBe("300 px");
     expect((screen.getByTestId("property-actor-size-h") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText("Size To Content sets the size")).toBeTruthy();
+    expect(screen.getByText("Size to Content sets the size")).toBeTruthy();
     expect(screen.queryByTestId("property-actor-scale-x")).toBeNull();
     // Holding nothing, it keeps its own size, which its Size row edits.
     scene().actors = [scene().actors[0]!, fit];
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
     expect((screen.getByTestId("property-actor-size-w") as HTMLInputElement).value).toBe("100 px");
     expect((screen.getByTestId("property-actor-size-h") as HTMLInputElement).disabled).toBe(false);
-    expect(screen.queryByText("Size To Content sets the size")).toBeNull();
+    expect(screen.queryByText("Size to Content sets the size")).toBeNull();
   });
 
   it("sizes a lone 2D Text by its Wrap Width and Height, as the transform box does", () => {
@@ -1005,7 +1005,7 @@ describe("SceneDetailsPanel authoring", () => {
       createActor("map", "Map", { classId: "SceneLayerActor", components: [{ id: "tiles", classId: "TilemapComponent", properties: {} }] }),
     ];
     harness.documentKind = "scene-layer";
-    // A 200 x 100 px Sprite frame is 200 x 100 layer units whatever its Pixels Per Unit; without a Sprite, the 100 x 100 default quad.
+    // A 200 x 100 px Sprite frame is 200 x 100 layer units whatever its Pixels per Unit; without a Sprite, the 100 x 100 default quad.
     harness.overlayLayoutOptions = { spriteSize: (guid) => guid === "hero-sprite" ? { width: 200, height: 100 } : { width: 100, height: 100 } };
     harness.selectedActorIds = ["blank"];
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
@@ -1118,10 +1118,10 @@ describe("SceneDetailsPanel authoring", () => {
     expect(screen.getByText("Project Setting: PCF.")).toBeTruthy();
   });
 
-  it("overrides Post Processing fields for the Scene and resets them to the live project effects", () => {
+  it("overrides Post-Processing fields for the Scene and resets them to the live project effects", () => {
     harness.render.effects = normalizeRenderEffectsSettings({ bloom: { enabled: true, weight: 0.4 } });
     const view = render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    const section = () => screen.getByRole("button", { name: "Post Processing" });
+    const section = () => screen.getByRole("button", { name: "Post-Processing" });
     expect(section().getAttribute("aria-expanded")).toBe("false");
     fireEvent.change(screen.getByRole("textbox", { name: "Filter Properties" }), { target: { value: "bloom weight" } });
     expect(section().getAttribute("aria-expanded")).toBe("true");
@@ -1870,7 +1870,7 @@ describe("SceneDetailsPanel authoring", () => {
     expect(persistableDocumentContent("scene-layer", harness.applySceneChange.mock.calls.at(-1)![1])).toMatchObject({
       settings: { canvas: { rootAnchor: "bottomRight" } },
     });
-    expect(screen.getByTestId("property-scene-layer-canvas-scaling").textContent).toContain("Fit To Screen");
+    expect(screen.getByTestId("property-scene-layer-canvas-scaling").textContent).toContain("Fit to Screen");
     expect(screen.queryByTestId("property-row-scene-layer-canvas-custom-size")).toBeNull();
 
     const layer = createDefaultSceneLayer();
@@ -1958,7 +1958,7 @@ describe("SceneDetailsPanel authoring", () => {
 
     harness.selectedActorIds = ["menu", "side"];
     render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add Component To 2 Actors" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Component to 2 Actors" }));
     fireEvent.click(screen.getByTestId("add-component-catalog-item-2DTextComponent"));
     const several = harness.applySceneChange.mock.calls.at(-1)![1] as SerializedScene;
     expect(several.actors.map((actor) => actor.components.at(-1)!.parentId ?? null)).toEqual([null, null]);
@@ -2117,7 +2117,7 @@ it("hides scene CEL overrides in PBR and persists only explicitly overridden fie
   expect(next.settings.celShading).toEqual({ shadowBands: 4 });
   harness.scene = next;
   view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
-  fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Bands To Project Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Shadow Bands to Project Settings" }));
   expect(harness.applySceneChange.mock.calls.at(-1)![1].settings.celShading).toEqual({});
   harness.render.mode = "pbr";
   view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);

@@ -32,7 +32,7 @@ export function withPick(
 }
 
 /**
- * The value of Class input `pinId` of a node that filters or tests by it (Get All Actors Of Class, Cast To, Class Is
+ * The value of Class input `pinId` of a node that filters or tests by it (Get All Actors of Class, Cast to, Class Is
  * Child Of): a wired Class that is None as the node runs is reported at the node once (`runtime.nullAccess`), saying
  * the node `did` (`found nothing and its Out is None`), and the node then does what it does with none. An unwired
  * empty pick is a compile warning (`whenEmpty`) and reports nothing here.

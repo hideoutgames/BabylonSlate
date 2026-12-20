@@ -242,7 +242,7 @@ export default function CloneProjectDialog({
                   </Alert>
                 ) : visible.length === 0 ? (
                   <p className="p-2 text-sm text-muted-foreground">
-                    {!credential ? "Sign In To List Repositories." : repositories.loading ? "Loading Repositories…" : "No Repositories"}
+                    {!credential ? "Sign In to List Repositories." : repositories.loading ? "Loading Repositories…" : "No Repositories"}
                   </p>
                 ) : (
                   visible.map((repository) => {

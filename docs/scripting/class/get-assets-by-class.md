@@ -2,7 +2,7 @@
 node: assetRegistry.getAssetsByClass
 ---
 
-# Get Assets By Class
+# Get Assets by Class
 
 Lists the Class assets of a chosen Class, and optionally of Classes that inherit from it.
 
@@ -11,9 +11,9 @@ Lists the Class assets of a chosen Class, and optionally of Classes that inherit
 | Pin | Type |
 | --- | --- |
 | Class | Object Class |
-| Include Subclasses | Boolean |
+| Include Subclasses | Bool |
 | Folder | String |
-| Recursive | Boolean |
+| Recursive | Bool |
 
 ## Outputs
 

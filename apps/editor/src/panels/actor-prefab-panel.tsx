@@ -156,7 +156,7 @@ function ComponentRowMenu({
           type="button"
           variant="ghost"
           size={size}
-          aria-label={`Component Menu For ${label}`}
+          aria-label={`Component Menu for ${label}`}
           className={QUIET_ROW_ACTION}
           data-testid={`prefab-row-menu-${rowId}`}
         >
@@ -257,7 +257,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
   const addTarget = components.find(
     (component) => component.id === selectedId && selectedId !== PREFAB_ROOT_ID,
   );
-  const addTitle = `Add Component To ${
+  const addTitle = `Add Component to ${
     addTarget ? prefabComponentLabelParts(addTarget).name : "Prefab Root"
   }`;
 

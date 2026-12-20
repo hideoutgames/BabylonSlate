@@ -10,7 +10,7 @@ Returns how many members an enum has.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | Integer | The number of members in the Enum asset. |
+| Out | Int | The number of members in the Enum asset. |
 
 ## Settings
 

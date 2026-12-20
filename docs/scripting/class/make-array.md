@@ -10,13 +10,13 @@ Builds an array from its item inputs. A new Make Array has one item input.
 
 | Pin | Type |
 | --- | --- |
-| Item 0 | Wildcard |
+| Item 0 | Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Array of Wildcard |
+| Out | Array of Any |
 
 ## Settings
 

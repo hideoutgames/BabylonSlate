@@ -11,7 +11,7 @@ export interface GraphInteractionSettings {
   tapToConnectEnabled?: boolean;
   /** Multiplies pin glyphs, their hit areas and wires (Large Pins); unset is 1. */
   pinScale?: number;
-  /** Draws a type letter inside data pins (B for Boolean); unset is off. */
+  /** Draws a type letter inside data pins (B for Bool); unset is off. */
   pinTypeLetters?: boolean;
   /** Snapped Nodes: a released node drag rounds positions to this grid (flow units); unset or 0 is off. */
   nodeSnapGrid?: number;

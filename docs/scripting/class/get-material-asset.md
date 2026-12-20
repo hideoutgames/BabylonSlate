@@ -10,7 +10,7 @@ Returns the Material or Material Instance asset that a Material Object renders.
 
 | Pin | Type |
 | --- | --- |
-| Material | MaterialObject Reference |
+| Target | MaterialObject Reference |
 
 ## Outputs
 

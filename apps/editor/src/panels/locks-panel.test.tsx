@@ -64,8 +64,8 @@ describe("LocksPanelContents", () => {
     );
     expect(screen.getByTestId("locks-release-all").textContent).toContain("(1)");
     // Each row leads with the Content Browser's badge: ours filled, theirs outlined and named for the holder.
-    expect(within(screen.getByTestId("locks-row-assets/mine.hasset")).getByRole("img", { name: "Locked By You" }).dataset.lockState).toBe("mine");
-    expect(within(screen.getByTestId("locks-row-assets/theirs.hasset")).getByRole("img", { name: "Locked By Bob" }).dataset.lockState).toBe("theirs");
+    expect(within(screen.getByTestId("locks-row-assets/mine.hasset")).getByRole("img", { name: "Locked by You" }).dataset.lockState).toBe("mine");
+    expect(within(screen.getByTestId("locks-row-assets/theirs.hasset")).getByRole("img", { name: "Locked by Bob" }).dataset.lockState).toBe("theirs");
     fireEvent.click(screen.getByTestId("locks-release-all"));
     expect(screen.getByTestId("locks-release-all-confirm")).toBeTruthy();
     expect(screen.getByText("Unpushed work becomes editable by others.")).toBeTruthy();

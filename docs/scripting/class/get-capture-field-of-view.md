@@ -2,7 +2,7 @@
 node: render-target.getFieldOfView
 ---
 
-# Get Capture Field Of View
+# Get Capture Field of View
 
 Returns the field of view of a capture actor's camera, in degrees.
 
@@ -16,4 +16,4 @@ Returns the field of view of a capture actor's camera, in degrees.
 
 | Pin | Type |
 | --- | --- |
-| Field Of View | Float |
+| Field of View | Float |

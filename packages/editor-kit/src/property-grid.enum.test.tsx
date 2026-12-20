@@ -18,7 +18,7 @@ describe("PropertyGrid enum rows", () => {
             value: "postProcess",
             options: [
               { value: "surface", label: "Surface" },
-              { value: "postProcess", label: "Post Process" },
+              { value: "postProcess", label: "Post-Process" },
             ],
             onChange: () => {},
           },
@@ -26,7 +26,7 @@ describe("PropertyGrid enum rows", () => {
       />,
     );
     expect(screen.getByTestId("property-domain").textContent).toContain(
-      "Post Process",
+      "Post-Process",
     );
   });
 

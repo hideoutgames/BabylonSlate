@@ -433,7 +433,7 @@ export class SceneLayers implements RuntimeSubsystem {
       });
       return;
     }
-    // Removing the entry invalidates its Get Post Process Entry reference.
+    // Removing the entry invalidates its Get Post-Process Entry reference.
     stack.postProcessStack.splice(index, 1);
     this.emitPostProcess();
   }

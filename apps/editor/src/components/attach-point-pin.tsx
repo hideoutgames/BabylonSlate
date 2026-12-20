@@ -4,7 +4,7 @@ import { useRegistryState } from "../context/document-context";
 import { skeletonAttachPoints } from "../lib/skeleton-attach-points";
 import { AttachPointField } from "./attach-point-field";
 
-/** The Bone pins of Attach To Bone and Spawn Particles Attached: a name, typed or picked from any Skeleton. */
+/** The Bone pins of Attach to Bone and Spawn Particles Attached: a name, typed or picked from any Skeleton. */
 export function AttachPointPin({ request }: { request: PinDefaultEditorRequest }) {
   const { assetRegistry, registryEpoch } = useRegistryState();
   const groups = useMemo(() => {

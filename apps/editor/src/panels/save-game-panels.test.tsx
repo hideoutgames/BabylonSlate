@@ -53,7 +53,7 @@ describe("Save Game authoring", () => {
     fireEvent.pointerDown(handle, { clientX: 0 });
     fireEvent.pointerMove(handle, { clientX: 1 });
     fireEvent.pointerUp(handle, { clientX: 1 });
-    // Integer rounding keeps 5; an unchanged edit must not become a failed write.
+    // Int rounding keeps 5; an unchanged edit must not become a failed write.
     expect(harness.apply).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.change(screen.getByTestId("property-name-score-id"), { target: { value: "Coins" } });
@@ -261,7 +261,7 @@ describe("Save Game authoring", () => {
 
   it("sets up the project without replacing profile and slot preferences", () => {
     const view = render(editor());
-    fireEvent.click(screen.getByRole("button", { name: "Use As Project Default" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use as Project Default" }));
     expect(harness.settings).toHaveBeenCalledWith({ saveGame: { definitionGuid: "definition", defaultProfile: "player", defaultSlot: "checkpoint", wipeOnPlay: false } });
     harness.defaultGuid = "definition";
     view.rerender(editor());

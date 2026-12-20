@@ -67,7 +67,7 @@ describe("RangeField", () => {
     expect(onCommit).toHaveBeenLastCalledWith({ Min: 6, Max: 6 });
   });
 
-  it("keeps Integer ranges whole", () => {
+  it("keeps Int ranges whole", () => {
     const onCommit = vi.fn();
     render(<Stateful kind="int" initial={{ Min: 0, Max: 10 }} onCommit={onCommit} />);
     type("range-min", "3.7");

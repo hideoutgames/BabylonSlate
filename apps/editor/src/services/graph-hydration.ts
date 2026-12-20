@@ -12,6 +12,7 @@ import {
   isLogicGraphPayload,
   type ClassHierarchy,
   type LogicGraph,
+  type NodeDefinition,
   type NodeRegistry,
   type GraphPin,
   type PinType,
@@ -292,7 +293,7 @@ export function hydrateSerializedGraphForEditor(
         return {
           ...node,
           data: withVisualMeta(
-            rawData,
+            withCatalogPinNames(rawData, nodeRegistry.get(typeIdHint)),
             nodeRegistry.get(typeIdHint),
             typeIdHint,
             callIsLatent(rawData, typeIdHint),
@@ -326,7 +327,7 @@ export function hydrateSerializedGraphForEditor(
           data: withVisualMeta(
             {
               ...properties,
-              title: wiredClassId ? "Cast To Class" : `Cast To ${defaultClassId}`,
+              title: wiredClassId ? "Cast to Class" : `Cast to ${defaultClassId}`,
               __pins: pins,
             },
             def,
@@ -439,6 +440,32 @@ export function hydrateSerializedGraphForEditor(
   };
 }
 
+/**
+ * A node that keeps the pins it was saved with shows them as the catalog names them now, by pin id (Target, where it
+ * was saved as Actor). Its title is the one stored. Nothing is rewritten.
+ */
+function withCatalogPinNames(data: Record<string, unknown>, def: NodeDefinition | undefined): Record<string, unknown> {
+  if (!def) return data;
+  const properties = { ...data };
+  delete properties.__pins;
+  let catalogPins: GraphPin[];
+  try {
+    catalogPins = def.pins(properties);
+  } catch {
+    return data;
+  }
+  const names = new Map(catalogPins.map((pin) => [`${pin.direction}:${pin.id}`, pin.name] as const));
+  const stored = data.__pins as GraphPin[];
+  let changed = false;
+  const pins = stored.map((pin) => {
+    const name = names.get(`${pin.direction}:${pin.id}`);
+    if (name === undefined || name === pin.name) return pin;
+    changed = true;
+    return { ...pin, name };
+  });
+  return changed ? { ...data, __pins: pins } : data;
+}
+
 function withVisualMeta(
   data: Record<string, unknown>,
   def:
@@ -526,7 +553,7 @@ function pinDefaultsForRuntime(node: LogicGraph["nodes"][number], options: Hydra
     if (!slot) return;
     const key = pinDefaultPropertyKey(pin.id);
     if (properties[key] !== undefined) properties[key] = slotValueForRuntime(slot, properties[key], schemas);
-    // A function input's or Expose On Spawn row's declared default, copied onto the pin.
+    // A function input's or Expose on Spawn row's declared default, copied onto the pin.
     if (pin.defaultValue !== undefined) {
       const defaultValue = slotValueForRuntime(slot, pin.defaultValue, schemas);
       if (defaultValue !== pin.defaultValue) {
@@ -595,9 +622,11 @@ export function materializeLogicGraph(
     const regenerate = shouldRegeneratePins(typeId);
     const def = registry.get(typeId);
     if (data?.__pins && !regenerate) {
+      // Diagnostics and Play messages name the pins as the canvas does.
+      const named = withCatalogPinNames({ ...properties, __pins: data.__pins }, def);
       logic.nodes[i] = {
         ...logic.nodes[i]!,
-        pins: data.__pins,
+        pins: named.__pins as LogicGraph["nodes"][0]["pins"],
         typeId,
         properties,
       };

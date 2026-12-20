@@ -7,7 +7,7 @@
 /** Time of day (Get Time Now, Get Local Time Now): whole numbers, kept as Floats by the Time Structure. */
 export type TimeOfDay = { Hour: number; Minute: number; Second: number; Millisecond: number };
 
-/** Calendar date (Get Date Now, Get Local Date Now): Month and Day count from 1, Day Of Week from Sunday (0). */
+/** Calendar date (Get Date Now, Get Local Date Now): Month and Day count from 1, Day of Week from Sunday (0). */
 export type CalendarDate = { Year: number; Month: number; Day: number; DayOfWeek: number; DayOfYear: number };
 
 const MS_PER_DAY = 86_400_000;
@@ -82,16 +82,16 @@ function calendarDayMs(date: Partial<CalendarDate> | null | undefined): number {
 }
 
 /**
- * Add Days To Date: the calendar date `days` (whole days, may be negative) after `date`. Only Year, Month and Day are
+ * Add Days to Date: the calendar date `days` (whole days, may be negative) after `date`. Only Year, Month and Day are
  * read, overflow carries like a calendar (Month 13 is January of the next year, Day 0 the last day of the month
- * before), a field that is not a number reads as 1970-01-01's, and Day Of Week and Day Of Year are worked out again.
+ * before), a field that is not a number reads as 1970-01-01's, and Day of Week and Day of Year are worked out again.
  */
 export function addDaysToDate(date: Partial<CalendarDate> | null | undefined, days: number): CalendarDate {
   const whole = Number.isFinite(days) ? Math.trunc(days) : 0;
   return utcCalendarDate(calendarDayMs(date) + whole * MS_PER_DAY);
 }
 
-/** Days Between Dates: whole calendar days from `from` to `to`, negative when `to` is earlier; fields read as by Add Days To Date. */
+/** Days Between Dates: whole calendar days from `from` to `to`, negative when `to` is earlier; fields read as by Add Days to Date. */
 export function daysBetweenDates(from: Partial<CalendarDate> | null | undefined, to: Partial<CalendarDate> | null | undefined): number {
   return Math.round((calendarDayMs(to) - calendarDayMs(from)) / MS_PER_DAY);
 }

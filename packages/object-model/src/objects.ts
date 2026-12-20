@@ -647,7 +647,7 @@ export class ActorComponent extends EngineObject {
   /** Overlay visuals read a default Opacity and Tint while they hold none; containers of visuals a default Opacity. */
   private readonly overlayStyleDefaults = supportsOverlayVisualStyle(this.classId);
   private readonly overlayOpacityDefault = supportsOverlayOpacity(this.classId);
-  /** Mesh classes answer `materialObject` with their material instance; a Post Processing Panel with its pass's. */
+  /** Mesh classes answer `materialObject` with their material instance; a Post-Processing Panel with its pass's. */
   private readonly materialObjectClass =
     this.classId === "MeshComponent" || this.classId === "DynamicRuntimeMeshComponent" || this.classId === POST_PROCESSING_PANEL_CLASS_ID;
 
@@ -920,7 +920,7 @@ export class SceneLayer extends EngineObject {
   ownerSceneGuid: string | null;
   /** Its asset's canvas: how its design canvas is sized and how Play scales it. */
   canvas: SceneLayerCanvasDesign;
-  /** Its actors and SceneLayerScript keep ticking while the game is paused, whatever their own Tick On Pause. */
+  /** Its actors and SceneLayerScript keep ticking while the game is paused, whatever their own Tick on Pause. */
   tickOnPause: boolean;
   /** Its Play camera: every instance starts on the asset's Camera Location and scripts move it. */
   readonly camera: LayerCamera;

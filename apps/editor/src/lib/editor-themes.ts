@@ -144,7 +144,7 @@ export const THEME_COLOR_GROUPS: ThemeColorGroup[] = [
   },
   {
     id: "text",
-    label: "Text And Lines",
+    label: "Text and Lines",
     colors: [
       color("foreground", "Text"),
       color("muted-foreground", "Muted Text"),
@@ -211,8 +211,8 @@ export const THEME_COLOR_GROUPS: ThemeColorGroup[] = [
     label: "Pins",
     colors: [
       color("pin-exec", "Exec"),
-      color("pin-bool", "Boolean"),
-      color("pin-int", "Integer"),
+      color("pin-bool", "Bool"),
+      color("pin-int", "Int"),
       color("pin-float", "Float"),
       color("pin-string", "String"),
       color("pin-vector", "Vector"),

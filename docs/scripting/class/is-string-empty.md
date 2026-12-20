@@ -16,7 +16,7 @@ Returns true when a string has no characters.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

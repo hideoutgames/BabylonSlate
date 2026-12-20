@@ -316,7 +316,7 @@ describe("Shuffle Array and Seeded Shuffle Array", () => {
 });
 
 describe("a container node whose variable belongs to a Target that is None", () => {
-  /** Event Tick runs `typeId` on the Chest variable `variable` of Get Actor Of Class Chest, which finds none, for three frames. */
+  /** Event Tick runs `typeId` on the Chest variable `variable` of Get Actor of Class Chest, which finds none, for three frames. */
   async function onNone(typeId: string, variable: Record<string, unknown>, properties: Record<string, unknown> = {}) {
     const g = graph([
       n("tick", "flow.event.tick"),
@@ -350,7 +350,7 @@ describe("a container node whose variable belongs to a Target that is None", () 
 
   it.each([
     ["array.append", "Append Array Item", "Target Array", lootArray, { "default:item": "gem" }],
-    ["array.removeIndex", "Remove Array Item At", "Target Array", lootArray, { "default:index": 0 }],
+    ["array.removeIndex", "Remove Array Item at", "Target Array", lootArray, { "default:index": 0 }],
     ["array.clear", "Clear Array", "Target Array", lootArray, {}],
     ["random.shuffleArray", "Shuffle Array", "Target Array", lootArray, {}],
     ["map.set", "Set Map Value", "Target Map", lootMap, { "default:key": "gem", "default:value": 3 }],

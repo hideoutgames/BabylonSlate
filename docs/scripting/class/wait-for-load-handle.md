@@ -2,7 +2,7 @@
 node: assets.waitForHandle
 ---
 
-# Wait For Load Handle
+# Wait for Load Handle
 
 Waits for a load handle to finish loading while gameplay continues.
 

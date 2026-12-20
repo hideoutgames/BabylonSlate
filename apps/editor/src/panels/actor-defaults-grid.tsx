@@ -98,7 +98,7 @@ export function useInheritedActorTags(classIds: readonly string[]): (classId: st
   }, [ancestry, defaultsOf]);
 }
 
-/** Two Tag Containers hold the same Tags, in any order. */
+/** Two TagContainers hold the same Tags, in any order. */
 export function sameActorTags(a: TagContainer, b: TagContainer): boolean {
   const left = new Set(normalizeTagContainer(a).Tags);
   const right = normalizeTagContainer(b).Tags;
@@ -166,7 +166,7 @@ export function ActorDefaultsGrid({
         flagRow("generateHitEvents", "Generate Hit Events"),
         flagRow("generateOverlapEvents", "Generate Overlap Events"),
         {
-          ...flagRow("tickOnPause", "Tick On Pause"),
+          ...flagRow("tickOnPause", "Tick on Pause"),
           description: "Keep ticking, with this actor's components, Delays and tweens, while the game is paused.",
         },
         {
@@ -248,7 +248,7 @@ export function GameInstanceDefaultsGrid({
       rows={[{
         id: "tickOnPause",
         kind: "boolean",
-        label: "Tick On Pause",
+        label: "Tick on Pause",
         description: "Keep ticking, with the Game Instance's Delays and tweens, while the game is paused.",
         value: defaults.tickOnPause ?? inherited.tickOnPause,
         defaultValue: inherited.tickOnPause,

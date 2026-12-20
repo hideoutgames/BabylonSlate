@@ -28,7 +28,7 @@ Text fields keep the system's own selection, copy and paste menus.
 - Hold Ctrl, Command or Shift while tapping to add to the selection.
 - The viewport menu waits twice your **Hold Time**, so holding before a drag does not open it.
 - **Drag Select** in the viewport toolbar turns the next one-finger drag into a selection rectangle, in 2D and 3D.
-- Turn on **Joystick** in the viewport's settings menu or in **Engine Settings > Viewport** for an on-screen stick that moves the camera in every viewport. It shows in 2D viewports only when **Disable Joystick In 2D Views** is off in **Engine Settings > Viewport**.
+- Turn on **Joystick** in the viewport's settings menu or in **Engine Settings > Viewport** for an on-screen stick that moves the camera in every viewport. It shows in 2D viewports only when **Disable Joystick in 2D Views** is off in **Engine Settings > Viewport**.
 - If pinching is hard for you, turn on **Viewport Zoom Buttons** in **Engine Settings > Accessibility** for **Zoom In** and **Zoom Out** buttons in the corner of viewports and asset previews.
 - Double-tap an actor's icon, or the blank space beside its name, in the **Outliner** to frame it in the viewport. Double-tap the name to rename it.
 
@@ -46,7 +46,7 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Double-tap a node's title | Rename it in place, where the node can be renamed. |
 | Tap a wire, a pin or a Reroute knot with **Cut Links** | Remove the wire, every wire on the pin, or the knot and its wires. |
 | Hold empty space, then drag | Draw a selection box; with **Pan**, pan; with **Cut Links**, cut what the drag crosses. |
-| Tap a pin, then a pin on the other side | Connect them, when **Tap To Connect Pins** is on in **Engine Settings > Accessibility**. Either side can go first; tap the first pin again, or anything else, to cancel. Panning and zooming keep it. |
+| Tap a pin, then a pin on the other side | Connect them, when **Tap to Connect Pins** is on in **Engine Settings > Accessibility**. Either side can go first; tap the first pin again, or anything else, to cancel. Panning and zooming keep it. |
 | Drag from a pin | Draw a wire. Release over empty space to open Add Node and connect the new node, or close to the pin you started from to remove its wires instead; how close grows as you zoom in. With **Pan**, pan instead; with **Cut Links**, nothing. |
 | Hold **Format** in the graph toolbar, or right-click it | Open **Format Whole Graph**, which lays out the whole graph whatever is selected. A tap on **Format** lays out the selection. |
 | Tap empty space | Clear the selection. |
@@ -54,7 +54,7 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Hold a variable in the **Class** window, then drag it onto the graph | Release on empty space to choose **Get** or **Set**; release close to an input it connects to (the input lights up and a wire follows your finger) to add its Get wired to that input. |
 | Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete**, **Break Links** and **Refresh Node**, and every editable graph offers **Refresh Node**; holding an unselected node selects only that node. |
 
-Double-tapping does not zoom. Shaking a node back and forth in place while dragging breaks its links, and you can keep dragging it to connect it elsewhere; turn this off with **Shake Nodes To Disconnect** in **Engine Settings > Accessibility**. With the **Node Connection Assistant** on there, dragging a node near pins previews wires to them, even pins that already have wires, and dropping a node with execution pins on both sides onto an execution wire wires it in between. To make pins easier to hit, raise **Large Pins** there.
+Double-tapping does not zoom. Shaking a node back and forth in place while dragging breaks its links, and you can keep dragging it to connect it elsewhere; turn this off with **Shake Nodes to Disconnect** in **Engine Settings > Accessibility**. With the **Node Connection Assistant** on there, dragging a node near pins previews wires to them, even pins that already have wires, and dropping a node with execution pins on both sides onto an execution wire wires it in between. To make pins easier to hit, raise **Large Pins** there.
 
 ## Content Browser
 

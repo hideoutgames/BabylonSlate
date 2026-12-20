@@ -20,7 +20,7 @@ const pickedComponentClass = (properties: Record<string, unknown>) =>
 export const componentNodes: NodeDefinition[] = [
   {
     id: "component.getFirstOfType",
-    title: "Get First Component Of Type",
+    title: "Get First Component of Type",
     category: "component",
     pure: true,
     pins: (properties) => [
@@ -33,7 +33,7 @@ export const componentNodes: NodeDefinition[] = [
   },
   {
     id: "component.getAllOfType",
-    title: "Get All Components Of Type",
+    title: "Get All Components of Type",
     category: "component",
     pure: true,
     pins: (properties) => [
@@ -50,7 +50,7 @@ export const componentNodes: NodeDefinition[] = [
     category: "component",
     pure: true,
     pins: (properties) => [
-      selfActorPin("actor"),
+      selfActorPin("actor", "Target"),
       { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "finds nothing" },
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),
     ],
@@ -93,7 +93,7 @@ export const componentNodes: NodeDefinition[] = [
     category: "component",
     pure: true,
     pins: () => [
-      selfActorPin("actor"),
+      selfActorPin("actor", "Target"),
       { ...pin("classId", "Class", "in", classRef("ActorComponent")), whenEmpty: "reads false" },
       pin("out", "out", "out", BOOL),
     ],
@@ -108,7 +108,7 @@ export const componentNodes: NodeDefinition[] = [
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      selfActorPin("actor"),
+      selfActorPin("actor", "Target"),
       { ...pin("classId", "Class", "in", classRef("ActorComponent")), requiredToRun: "add a component" },
       pin("transform", "Transform", "in", TRANSFORM, "data", true),
       pin("out", "out", "out", objectRef(pickedComponentClass(properties))),

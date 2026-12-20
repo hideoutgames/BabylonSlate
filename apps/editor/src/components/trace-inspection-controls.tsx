@@ -46,10 +46,10 @@ export function TraceCopyButton({
           void navigator.clipboard?.writeText(text).then(
             () => setResult({ text, message: "Copied" }),
             () =>
-              setResult({ text, message: "Copy Failed — Select Text To Copy" }),
+              setResult({ text, message: "Copy Failed — Select Text to Copy" }),
           );
           if (!navigator.clipboard)
-            setResult({ text, message: "Select Text To Copy" });
+            setResult({ text, message: "Select Text to Copy" });
         }}
       >
         {label}

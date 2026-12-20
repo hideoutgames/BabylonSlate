@@ -88,13 +88,13 @@ describe("the node API", () => {
       param.optional && fn.params.slice(index + 1).some((next) => !next.optional)));
     expect(leading.map((fn) => fn.id)).toEqual([]);
     const passUndefined = api.functions.filter((fn) => fn.params.some((param) => param.undefinedForDefault));
-    // Get Direction To Actor's Target (Self when left out) precedes its Other Actor, as Get Distance To's does; Get Tile's,
+    // Get Direction to Actor's Target (Self when left out) precedes its Other Actor, as Get Distance to's does; Get Tile's,
     // Set Tile's and Clear Tile's Layer (empty: the first layer) precedes the cell.
     expect(passUndefined).toHaveLength(54);
     const shape = (id: string) => api.functions.find((fn) => fn.id === id)!.params
       .map((param) => `${param.name}${param.optional ? "?" : param.undefinedForDefault ? " | undefined" : ""}`);
     expect(shape("transform.setLocation")).toEqual(["target | undefined", "location"]);
-    expect(shape("material.setFloatParameter")).toEqual(["material", "name | undefined", "value"]);
+    expect(shape("material.setFloatParameter")).toEqual(["target", "name | undefined", "value"]);
     // Trailing parameters with defaults can still be left out.
     expect(shape("physics.addImpulse")).toEqual(["target | undefined", "impulse", "strength?"]);
   });
@@ -121,7 +121,7 @@ describe("the node API", () => {
     expect(api.latentDriver).toMatch(/^var __latent = /);
   });
 
-  it("returns Cast To's Result whichever exec output runs, and takes every operand of an operand-typed function", () => {
+  it("returns Cast to's Result whichever exec output runs, and takes every operand of an operand-typed function", () => {
     type Fn = (ctx: unknown, ...args: unknown[]) => unknown;
     const load = (id: string) => new Function("__latent", `"use strict"; return ${api.functions.find((fn) => fn.id === id)!.source};`)(
       new Function("__latent", "return 0;"),

@@ -11,8 +11,8 @@ Mirrors a frame, so one clip faces both ways.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Frame | Frame | The frame to mirror. |
-| Flip X | Boolean | Mirror left to right. Defaults to false. |
-| Flip Y | Boolean | Mirror top to bottom. Defaults to false. |
+| Flip X | Bool | Mirror left to right. Defaults to false. |
+| Flip Y | Bool | Mirror top to bottom. Defaults to false. |
 
 ## Outputs
 

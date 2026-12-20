@@ -25,7 +25,7 @@ Select an actor, then choose **Add Component > Rendering > Fog Volume**. You can
 - World scenes only.
 - Actor and component scale also change the size.
 - Overlapping volumes add their density. Up to eight nearby visible volumes contribute at once.
-- A Fog Volume works without Scene-Wide Fog. Shared quality settings are in **Project Settings > Rendering > Post Processing**.
+- A Fog Volume works without Scene-Wide Fog. Shared quality settings are in **Project Settings > Rendering > Post-Processing**.
 
 ## Related
 

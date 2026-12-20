@@ -41,7 +41,7 @@ async function play(clearOnFirst: boolean, ticks: number) {
 }
 
 describe("Timer nodes", () => {
-  it("run an event every interval of game time through Set Timer By Event", async () => {
+  it("run an event every interval of game time through Set Timer by Event", async () => {
     const result = await play(false, 8);
     expect(result.diagnostics).toEqual([]);
     expect(result.pings).toBe(4);
@@ -49,7 +49,7 @@ describe("Timer nodes", () => {
     expect((result.handle as { Id: number }).Id).toBeGreaterThan(0);
   });
 
-  it("log an error and set no timer when Set Timer By Event has no Event", async () => {
+  it("log an error and set no timer when Set Timer by Event has no Event", async () => {
     const graph: LogicGraph = {
       id: "event-graph", kind: "event",
       nodes: [
@@ -69,12 +69,12 @@ describe("Timer nodes", () => {
     const clock = scenario.runtime.getWorld().getActors()[0]!;
     scenario.stop();
 
-    expect(scenario.logs("Script")).toEqual(["Clock: \"Event\" on Set Timer By Event is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
+    expect(scenario.logs("Script")).toEqual(["Clock: \"Event\" on Set Timer by Event is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
     // The nodes after it still run, with a handle that names no timer.
     expect((clock.getVariable("Timer") as { Id?: number }).Id ?? 0).toBe(0);
   });
 
-  it("stop for good and empty the handle variable with Clear And Invalidate Timer By Handle", async () => {
+  it("stop for good and empty the handle variable with Clear and Invalidate Timer by Handle", async () => {
     const result = await play(true, 8);
     expect(result.diagnostics).toEqual([]);
     expect(result.pings).toBe(1);

@@ -3,7 +3,7 @@
  * Structure field or Data Definition field.
  *
  * - `hard` (Load With Owner, the default): part of the owner's required closure.
- * - `soft` (Load On Demand): packaged and rename-safe, recorded in the owner's
+ * - `soft` (Load on Demand): packaged and rename-safe, recorded in the owner's
  *   `dependencies`, but never loaded with the owner.
  *
  * Only `"soft"` is persisted, in the declaration's `loading` property; Hard is

@@ -71,7 +71,7 @@ const DRAWS: readonly DrawSpec[] = [
     inputs: [], outputs: [pin("out", "Out", "out", VEC3)], args: () => [],
   },
   ...RANDOM_RANGE_NODES.map((entry): DrawSpec => ({
-    id: `${entry.id}InRange`, title: `${entry.title} In Range`, draw: `range:${entry.spec.kind}`,
+    id: `${entry.id}InRange`, title: `${entry.title} in Range`, draw: `range:${entry.spec.kind}`,
     inputs: minMaxPins(entry.spec),
     outputs: [pin("value", "Value", "out", entry.spec.type)],
     args: (ctx) => [ctx.input("min"), ctx.input("max")],

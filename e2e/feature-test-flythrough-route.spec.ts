@@ -92,7 +92,7 @@ const PLAY_SCENES = sceneList(process.env.HAPTIC_FLY_PLAY ?? "");
 /**
  * Eye paths at about 4 to 13 m over the ground, each 25 to 30 s at 8 m/s.
  * Main: east through every zone of the first row (Effects, Meshes And
- * Materials, hub, Lights And Shadows, Render Targets), then north-west into
+ * Materials, hub, Lights and Shadows, Render Targets), then north-west into
  * Animation. World: south-west shore, hill, puddle, lake, up the river,
  * across the island to the moorings, the Ocean presents and the dry dock.
  * Lights: two loops around the 48-light grid.

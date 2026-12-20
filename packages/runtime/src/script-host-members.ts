@@ -849,7 +849,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     registerSceneLayerPostProcess: (materialGuid) => {
       const registered = services.registerSceneLayerPostProcess?.(String(materialGuid ?? ""));
-      // The same Material Object Get Post Process Entry returns for the new pass.
+      // The same Material Object Get Post-Process Entry returns for the new pass.
       return registered ? services.getPostProcessEntry?.(registered.owner, registered.entryId) ?? null : null;
     },
     unregisterSceneLayerPostProcess: (materialGuid) => {
@@ -927,7 +927,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     getCameraFieldOfView: (target) =>
       Number(cameraComponentOf(target)?.getVariable("fieldOfView") ?? 60),
-    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", Number(fov), "Set Field Of View"),
+    setCameraFieldOfView: (target, fov) => writeIllumination(target, cameraComponentOf(target), "fieldOfView", Number(fov), "Set Field of View"),
     // The view's half-height as drawn: with pixel-matched cameras, the whole ratio the authored size picks.
     getCameraOrthographicSize: (target) => {
       const size = Number(cameraComponentOf(target)?.getVariable("orthographicSize") ?? DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE);
@@ -972,7 +972,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       return { flipX: sprite?.getVariable("flipX") === true, flipY: sprite?.getVariable("flipY") === true };
     },
     worldToTile: (target, location) => {
-      const tiles = tilemapOf(target, "World To Tile");
+      const tiles = tilemapOf(target, "World to Tile");
       const point = finiteVector(location as never, 0);
       if (!tiles || !point) return { x: 0, y: 0, inBounds: false };
       const local = inverseTransformPoint(tiles.world, point);
@@ -981,7 +981,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       return { x, y, inBounds: tileInBounds(tiles.map, x, y) };
     },
     tileToWorld: (target, x, y) => {
-      const tiles = tilemapOf(target, "Tile To World");
+      const tiles = tilemapOf(target, "Tile to World");
       const gx = Math.trunc(Number(x)), gy = Math.trunc(Number(y));
       if (!tiles || !Number.isFinite(gx) || !Number.isFinite(gy)) return { location: { x: 0, y: 0, z: 0 }, inBounds: false };
       const centre = { x: (gx + 0.5 - tiles.pivot.x) * tiles.tileWidth, y: (gy + 0.5 - tiles.pivot.y) * tiles.tileHeight, z: 0 };

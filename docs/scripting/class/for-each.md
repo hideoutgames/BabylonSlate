@@ -11,15 +11,15 @@ Runs Loop Body once for every element of an array.
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Array | Array of Wildcard |
+| Array | Array of Any |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Loop Body | Exec |  |
-| Element | Wildcard | The array element for the current pass. Its type matches the array. |
-| Index | Integer | Position of the element in the array, starting at 0. |
+| Element | Any | The array element for the current pass. Its type matches the array. |
+| Index | Int | Position of the element in the array, starting at 0. |
 | Completed | Exec |  |
 
 ## Notes

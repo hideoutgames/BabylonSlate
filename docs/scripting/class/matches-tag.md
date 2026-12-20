@@ -12,13 +12,13 @@ Returns true when a Tag is the same as, or a child of, a query Tag.
 | --- | --- | --- |
 | Tag | Tag |  |
 | Query | Tag | The Tag or parent category to test against. |
-| Exact Match | Boolean | When on, only the identical Tag matches and parent categories do not. |
+| Exact Match | Bool | When on, only the identical Tag matches and parent categories do not. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

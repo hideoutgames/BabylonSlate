@@ -98,7 +98,7 @@ describe("Engine Settings → Source Control", () => {
     fireEvent.click(await screen.findByTestId("settings-source-control-sign-in-github"));
     fireEvent.click(await screen.findByTestId("source-control-link-accept"));
     const dialog = await screen.findByTestId("source-control-sign-in-dialog");
-    expect(within(dialog).getByRole("heading").textContent).toBe("Sign In To GitHub");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Sign In to GitHub");
     expect(((await within(dialog).findByTestId("source-control-device-code")) as HTMLInputElement).value).toBe("WDJB-MJHT");
     fireEvent.click(within(dialog).getByTestId("source-control-device-code-copy"));
     expect(writeText).toHaveBeenCalledWith("WDJB-MJHT");
@@ -211,7 +211,7 @@ describe("Engine Settings → Source Control", () => {
   });
 });
 
-describe("Sign In To GitHub", () => {
+describe("Sign In to GitHub", () => {
   it("says the code expired and gets a new one on Try Again", async () => {
     host.tokenReplies = ["expired_token"];
     renderPage();

@@ -23,10 +23,10 @@ Creates a new actor from a Class without starting it, so you can set it up befor
 
 ## Notes
 
-- The actor is not in the game yet: it is not drawn, does not tick, collide or appear in **Get All Actors Of Class**, and its Class's events and functions do not run.
-- Before it starts, you can set its variables, its location, rotation and scale, and the properties of its components, and add components to it. **Out** is typed as the picked Class, so you reach the variables of its Class without a [**Cast To**](cast-to.md).
+- The actor is not in the game yet: it is not drawn, does not tick, collide or appear in **Get All Actors of Class**, and its Class's events and functions do not run.
+- Before it starts, you can set its variables, its location, rotation and scale, and the properties of its components, and add components to it. **Out** is typed as the picked Class, so you reach the variables of its Class without a [**Cast to**](cast-to.md).
 - Connect **Out** to [**Finish Deferred Spawn Actor**](finish-deferred-spawn-actor.md) to put the actor in the game. Its **Event Begin Play** then sees everything you set.
-- **Expose On Spawn** variables of the picked Class show as inputs, as on [**Spawn Actor**](spawn-actor.md). Their values are set when the actor is created, so anything you set afterwards replaces them.
+- **Expose on Spawn** variables of the picked Class show as inputs, as on [**Spawn Actor**](spawn-actor.md). Their values are set when the actor is created, so anything you set afterwards replaces them.
 - An actor that never finishes stays out of the game. [**Destroy Actor**](destroy-actor.md) on it cancels the spawn.
 - A Class picked on **Class** loads with the Scene, Scene Layer or Class whose graph holds the node, as every pin's picked value does. When the Class is already loaded, the actor is created in the same frame. Otherwise (a Class connected to **Class** that has not loaded) the Class loads at High priority and game simulation pauses until it can be created, like [**Load Class (Blocking)**](load-class-blocking.md).
 - A Class that inherits from **Scene Layer Actor** is created in the Scene Layer the graph runs in, as with **Spawn Actor**.

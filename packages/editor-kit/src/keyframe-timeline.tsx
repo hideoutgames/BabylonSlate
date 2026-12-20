@@ -94,7 +94,7 @@ export interface KeyframeTimelineProps {
    * length is on a frame when `snap` is on; the caller clamps it.
    */
   onLengthChange?: (length: number, phase: GesturePhase) => void;
-  /** Changing this number fits 0 s to the clip's end in the lanes again (Zoom To Fit). */
+  /** Changing this number fits 0 s to the clip's end in the lanes again (Zoom to Fit). */
   fitToken?: number;
   /** Above the track list, beside the ruler (a filter field). */
   header?: ReactNode;
@@ -280,7 +280,7 @@ export function KeyframeTimeline({
     return () => observer.disconnect();
   }, []);
 
-  // A new clip length refits the lanes, except while its end is being dragged; so does Zoom To Fit.
+  // A new clip length refits the lanes, except while its end is being dragged; so does Zoom to Fit.
   useEffect(() => {
     if (ruler.current?.mode !== "length") setZoomed(null);
   }, [length]);

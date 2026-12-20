@@ -4,16 +4,16 @@ node: tween.integer
 
 # Tween Int
 
-Animates an Integer variable from A to B in whole-number steps.
+Animates an Int variable from A to B in whole-number steps.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target | Integer | Connect a [**Get Variable**](get-variable.md) node for a writable variable. Constants, computed values and read-only variables cannot be tweened. |
-| A | Integer |  |
-| B | Integer |  |
+| Target | Int | Connect a [**Get Variable**](get-variable.md) node for a writable variable. Constants, computed values and read-only variables cannot be tweened. |
+| A | Int |  |
+| B | Int |  |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 

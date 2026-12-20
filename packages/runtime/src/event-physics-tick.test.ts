@@ -296,7 +296,7 @@ describe("Event Physics Tick", () => {
     } finally { runtime.stop(); }
   });
 
-  it("does not run while the game is paused, even for Tick On Pause owners and Scene Layers, nor while Play is paused", async () => {
+  it("does not run while the game is paused, even for Tick on Pause owners and Scene Layers, nor while Play is paused", async () => {
     const log = record();
     const layerTick: CompiledScript = {
       assetGuid: "layer-asset", classId: sceneLayerAssetClassId("hud"), parentClassId: "SceneLayer", anchors: [],
@@ -318,7 +318,7 @@ describe("Event Physics Tick", () => {
       runtime.setGamePaused(true);
       runFrames(runtime, at(60, 3));
       runtime.tick();
-      // Tick On Pause keeps both Event Ticks; physics holds, and with it every Event Physics Tick.
+      // Tick on Pause keeps both Event Ticks; physics holds, and with it every Event Physics Tick.
       expect(log.events).toEqual(["tick", "layer tick", "tick", "layer tick", "tick", "layer tick", "tick", "layer tick"]);
       log.events.length = 0;
       runtime.setGamePaused(false);

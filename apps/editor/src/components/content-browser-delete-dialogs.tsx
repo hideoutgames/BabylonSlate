@@ -151,7 +151,7 @@ export function ContentBrowserDeleteDialogs({
             </div>
           </AlertDialogHeader>
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-y-contain px-4 py-3 touch-pan-y"
-            tabIndex={0} role="region" aria-label="Assets And References"
+            tabIndex={0} role="region" aria-label="Assets and References"
             data-testid="content-browser-delete-body">
             {deleteLastSceneClassLines.length > 0 && (
               <Alert variant="destructive" className="bg-destructive/5">
@@ -161,7 +161,7 @@ export function ContentBrowserDeleteDialogs({
                 ))}
               </Alert>
             )}
-            <section className="flex min-w-0 flex-col gap-1.5" aria-label="Selected For Deletion">
+            <section className="flex min-w-0 flex-col gap-1.5" aria-label="Selected for Deletion">
               <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 Deleting <Badge variant="secondary" className="tabular-nums">{deleteListNames.length}</Badge>
               </h3>
@@ -218,9 +218,9 @@ export function ContentBrowserDeleteDialogs({
               </section>
             )}
             {deleteInboundRefs.length > 0 && (
-              <section className="flex min-w-0 flex-col gap-1.5" aria-label="Referenced By">
+              <section className="flex min-w-0 flex-col gap-1.5" aria-label="Referenced by">
                 <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  Referenced By <Badge variant="secondary" className="tabular-nums">{deleteInboundRefs.length}</Badge>
+                  Referenced by <Badge variant="secondary" className="tabular-nums">{deleteInboundRefs.length}</Badge>
                 </h3>
                 <ul className="flex min-w-0 flex-col divide-y rounded-md border bg-muted/20">
                   {deleteInboundRefs.map((ref) => (
@@ -297,7 +297,7 @@ export function ContentBrowserDeleteDialogs({
             <AlertDialogCancel>Back</AlertDialogCancel>
             <AlertDialogAction variant="destructive" disabled={busy}
               data-testid="content-browser-delete-references-confirm" onClick={(event) => { event.preventDefault(); void confirmDelete(); }}>
-              Delete And Update References
+              Delete and Update References
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

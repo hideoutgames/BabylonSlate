@@ -19,7 +19,7 @@ On Blend Out runs as it starts blending out, On Completed once it has played thr
 | Blend In Time | Float | Seconds to blend in from what the slot shows. Defaults to 0.25. |
 | Blend Out Time | Float | Seconds to blend back out before it ends. Defaults to 0.25. |
 | Play Rate | Float | How fast it plays. Defaults to 1. |
-| Loop Count | Integer | How many times it plays; 0 loops until stopped. Defaults to 1. |
+| Loop Count | Int | How many times it plays; 0 loops until stopped. Defaults to 1. |
 | Start Time | Float | Seconds into the Animation to start at. Defaults to 0. |
 
 ## Outputs

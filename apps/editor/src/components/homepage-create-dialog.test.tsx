@@ -165,7 +165,7 @@ describe("Project Composer", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("offers Sign In To GitHub and GitLab, through the link warning, when no account can create a repository", async () => {
+  it("offers Sign In to GitHub and GitLab, through the link warning, when no account can create a repository", async () => {
     accountsState.accounts = await signedInHosts(host.http, null);
     // A build with both hosts' sign-in apps.
     vi.stubEnv("VITE_GITHUB_CLIENT_ID", "github-client");
@@ -174,7 +174,7 @@ describe("Project Composer", () => {
     render(<Composer initialHosting="remote" onSubmit={onSubmit} />);
     // The reason reads "Loading accounts…" until the accounts have loaded.
     await waitFor(() => expect(screen.getByTestId("create-project-remote-reason").textContent).toBe("Sign in to a Git host to create the repository."));
-    expect(screen.getByTestId("create-project-remote-sign-in-gitlab").textContent).toBe("Sign In To GitLab");
+    expect(screen.getByTestId("create-project-remote-sign-in-gitlab").textContent).toBe("Sign In to GitLab");
     fireEvent.click(screen.getByTestId("create-project-remote-sign-in-github"));
     expect((await screen.findByTestId("source-control-link-warning")).textContent).toContain("Link GitHub?");
     fireEvent.click(screen.getByTestId("source-control-link-decline"));

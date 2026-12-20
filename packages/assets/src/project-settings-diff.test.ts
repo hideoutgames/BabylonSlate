@@ -85,9 +85,9 @@ describe("diffProjectVersions", () => {
     );
     expect(result.status).toBe("changed");
     expect(changes(result)).toEqual([
-      ["general", "Compile On Save", "On", "Off"],
+      ["general", "Compile on Save", "On", "Off"],
       ["general", "Loop Count", "1000000", "5000"],
-      ["sourceControl", "Lock On Edit", "Ask", "Always"],
+      ["sourceControl", "Lock on Edit", "Ask", "Always"],
       ["rendering", "Render Mode", "PBR", "CEL"],
       ["rendering", "Scene-Wide Fog Density", "0.003", "0.0045"],
     ]);
@@ -300,7 +300,7 @@ describe("diffProjectVersions", () => {
   it("is added or removed when one version has no project.json", () => {
     const added = diff(null, manifest());
     expect(added.status).toBe("added");
-    expect(groupsOf(added).find((group) => group.id === "general")?.rows.find((row) => row.label === "Compile On Save")).toMatchObject({ base: null, compare: "On", changed: true });
+    expect(groupsOf(added).find((group) => group.id === "general")?.rows.find((row) => row.label === "Compile on Save")).toMatchObject({ base: null, compare: "On", changed: true });
     expect(diff(manifest(), null).status).toBe("removed");
   });
 

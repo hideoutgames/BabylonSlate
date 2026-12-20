@@ -23,7 +23,7 @@ import { readEffect, type EffectsChange, type EffectsPath, type EffectsScope } f
 type Limits = readonly [number, number];
 
 /**
- * One Post Processing row. Project Settings and a Scene's overrides render
+ * One Post-Processing row. Project Settings and a Scene's overrides render
  * the same table, and the Scene Inspector's filter reads its labels and
  * hints, so a row added here appears everywhere at once.
  */
@@ -52,13 +52,13 @@ type EffectRowSpec = {
 
 const PIPELINE_LABELS = { displaySpace: "Display Space", sceneLinear: "Scene Linear" } as const;
 const TONE_MAPPING_LABELS = { none: "None", standard: "Standard", aces: "ACES", neutral: "Neutral" } as const;
-const SPATIAL_SCALE_HINT = "Multiplies Post Processing Resolution Scale, with a quarter-resolution minimum.";
+const SPATIAL_SCALE_HINT = "Multiplies Post-Processing Resolution Scale, with a quarter-resolution minimum.";
 
 const QUALITY_NAMES = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" } as const;
-/** Where an effect runs: from the lowest quality level whose Post Processing allows it. */
+/** Where an effect runs: from the lowest quality level whose Post-Processing allows it. */
 function allowedByQuality(field: PostProcessingEffectField): string {
   const level = QUALITY_LEVELS.find((entry) => RENDER_QUALITY_PROFILES[entry].postprocessing[field]) ?? "ultra";
-  return `Runs where Post Processing quality allows it (${QUALITY_NAMES[level]} and above by default)`;
+  return `Runs where Post-Processing quality allows it (${QUALITY_NAMES[level]} and above by default)`;
 }
 
 const number = (limits: Limits, step: number) => ({ kind: "number" as const, limits, step });
@@ -167,7 +167,7 @@ type Props = {
   lutName?: (guid: string | null) => string;
 };
 
-/** The Post Processing group, in Project Settings or as a Scene's overrides. */
+/** The Post-Processing group, in Project Settings or as a Scene's overrides. */
 export function RenderEffectsFields({ scope, hideTitle = false, pixelated = false, lutControl, lutName = (guid) => guid ?? "None" }: Props) {
   const value = scope.value;
   const sceneLinear = value.colorPipeline.mode === "sceneLinear";
@@ -220,7 +220,7 @@ export function RenderEffectsFields({ scope, hideTitle = false, pixelated = fals
   };
   return (
     <FieldSet data-testid={scope.scene ? "scene-render-effects" : "project-render-effects"}>
-      <FieldLegend className={hideTitle ? "sr-only" : undefined}>Post Processing</FieldLegend>
+      <FieldLegend className={hideTitle ? "sr-only" : undefined}>Post-Processing</FieldLegend>
       <FieldGroup className="gap-2">
         {EFFECT_GROUPS.map((group, index) => group.legend ? (
           <FieldSet key={group.legend} className="gap-2">

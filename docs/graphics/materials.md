@@ -19,7 +19,7 @@ With no node selected, the **Inspector** shows the Material's settings.
 | --- | --- | --- |
 | **Surface** | Meshes and models | [Material Output](../scripting/material/material-output.md) |
 | **Landscape** | Landscapes, with paint-layer nodes | [Material Output](../scripting/material/material-output.md) |
-| **Post Process** | Full-screen scene passes | [Post Process Output](../scripting/material/post-process-output.md) |
+| **Post-Process** | Full-screen scene passes | [Post-Process Output](../scripting/material/post-process-output.md) |
 | **Particle** | The look of particle emitters | [Particle Output](../scripting/material/particle-output.md) |
 | **Text** | 2D text in Scene Layers | [Text Output](../scripting/material/text-output.md) |
 | **Decal** | [Decals](../components/decal.md) projected onto surfaces | [Decal Output](../scripting/material/decal-output.md) |

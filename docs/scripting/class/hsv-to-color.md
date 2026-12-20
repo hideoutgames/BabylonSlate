@@ -2,7 +2,7 @@
 node: color.fromHsv
 ---
 
-# HSV To Color
+# HSV to Color
 
 Builds a colour from hue, saturation and value.
 
@@ -24,4 +24,4 @@ Builds a colour from hue, saturation and value.
 ## Notes
 
 - Animate **Hue** to cycle through the colours of the rainbow at full brightness.
-- [Color To HSV](color-to-hsv.md) splits a colour back into these numbers.
+- [Color to HSV](color-to-hsv.md) splits a colour back into these numbers.

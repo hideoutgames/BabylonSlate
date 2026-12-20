@@ -19,7 +19,7 @@ Samples the rendered water surface at a world position, including wave motion.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Then | Exec |  |
-| Found | Boolean |  |
+| Found | Bool |  |
 | Surface Height | Float | Height of the water surface in world space. |
 | Immersion Depth | Float | How far the position is below the surface. Negative when it is above the surface. |
 | Surface Normal | Vector3 | The direction the surface faces at the sample point. |

@@ -3,7 +3,7 @@ import { SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS } from "./engine-components";
 /**
  * Scene Layer element Visibility, as Unreal's widget Visibility: one stored setting on Scene Layer actors
  * (`SerializedActor.visibility`) and 2D components (their `visibility` property), omitted at Visible. It is the only
- * visibility a Scene Layer element stores or reads: 3D actors keep `visible` and Hidden In Game.
+ * visibility a Scene Layer element stores or reads: 3D actors keep `visible` and Hidden in Game.
  *
  * - `visible`: drawn, laid out and hit-testable.
  * - `collapsed`: not drawn, takes no cell (its parent lays out as if it were not there), no input, no focus.
@@ -39,7 +39,7 @@ export const overlayVisibilityLaidOut = (state: OverlayVisibility): boolean => s
 export const overlayVisibilitySelfHitTestable = (state: OverlayVisibility): boolean => state === "visible";
 /** Whether what an element in this state holds may take pointer input and focus (Visible and Not Hit-Testable (Self Only)). */
 export const overlayVisibilityChildrenHitTestable = (state: OverlayVisibility): boolean => state === "visible" || state === "selfHitTestInvisible";
-/** The state the Boolean visibility nodes and Timeline Visible tracks write on a Scene Layer element: Visible or Collapsed. */
+/** The state the Bool visibility nodes and Timeline Visible tracks write on a Scene Layer element: Visible or Collapsed. */
 export const overlayVisibilityFromVisible = (visible: boolean): OverlayVisibility => visible ? "visible" : "collapsed";
 
 const COMPONENT_CLASSES: ReadonlySet<string> = new Set<string>(SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS);

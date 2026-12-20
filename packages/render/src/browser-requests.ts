@@ -1,5 +1,5 @@
 /**
- * Copy To Clipboard and Open URL reach the browser here, on the main thread. Like
+ * Copy to Clipboard and Open URL reach the browser here, on the main thread. Like
  * device vibration, a browser that refuses (no recent tap, a popup blocker, a denied
  * clipboard permission, an embedded view without the API) leaves the game running;
  * a refusal is never a game error.

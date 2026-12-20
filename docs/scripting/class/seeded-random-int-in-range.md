@@ -2,7 +2,7 @@
 node: random.seededIntInRange
 ---
 
-# Seeded Random Int In Range
+# Seeded Random Int in Range
 
 Returns a random whole number from **Min** to **Max**.
 
@@ -11,18 +11,18 @@ Returns a random whole number from **Min** to **Max**.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Seed | Seed | A Seed variable. Its Step moves on by the values drawn. |
-| Min | Integer | The lower end of the range. |
-| Max | Integer | The upper end of the range. |
+| Min | Int | The lower end of the range. |
+| Max | Int | The upper end of the range. |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Value | Integer |
+| Value | Int |
 
 ## Notes
 
-- Draws from **Seed** instead of the global seed, so the same Seed and Step give the same result on every device. [Random Int In Range](random-int-in-range.md) draws from the global seed.
+- Draws from **Seed** instead of the global seed, so the same Seed and Step give the same result on every device. [Random Int in Range](random-int-in-range.md) draws from the global seed.
 - **Seed** is a [reference pin](../pin-types.md#reference-pins): connect a Seed variable, not a value.
 - Takes one step, or none when **Min** equals **Max**. Each step adds 1 to the Seed variable's **Step**.
 - Both **Min** and **Max** can be returned.

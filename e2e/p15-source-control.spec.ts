@@ -116,7 +116,7 @@ test.describe("P15 source-control locking", () => {
     });
     expect(nudged).toBe(true);
 
-    // Lock On Edit is Ask by default: the first edit of the Scene asks before locking it.
+    // Lock on Edit is Ask by default: the first edit of the Scene asks before locking it.
     const lockPrompt = page.getByTestId("source-control-lock-prompt");
     await expect(lockPrompt).toBeVisible();
     await expect(lockPrompt.getByTestId("source-control-lock-prompt-dont-lock")).toBeVisible();
@@ -140,7 +140,7 @@ test.describe("P15 source-control locking", () => {
     ).toHaveAttribute("data-lock-state", "mine");
     // The Scene's tab shows our lock after its name.
     await expect(tabLock(page, "scene")).toHaveAttribute("data-lock-state", "mine");
-    await expect(tabLock(page, "scene")).toHaveAttribute("aria-label", "Locked By You");
+    await expect(tabLock(page, "scene")).toHaveAttribute("aria-label", "Locked by You");
 
     await page.evaluate(async () => {
       const host = globalThis as {
@@ -165,7 +165,7 @@ test.describe("P15 source-control locking", () => {
       "Locked by Teammate",
     );
     await expect(tabLock(page, "graph")).toHaveAttribute("data-lock-state", "theirs");
-    await expect(tabLock(page, "graph")).toHaveAttribute("aria-label", "Locked By Teammate");
+    await expect(tabLock(page, "graph")).toHaveAttribute("aria-label", "Locked by Teammate");
     // Edit Anyway keeps the owner banner but lifts the read-only guard.
     await expect.poll(() => classReadOnly(page)).toBe(true);
     await page.getByTestId("document-lock-edit-anyway").click();

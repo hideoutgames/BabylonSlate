@@ -11,12 +11,12 @@ import type { LogSeverity } from "./log-ring";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { asActor, finiteRotator, finiteVector } from "./script-host-helpers";
 
-/** Spawn Particles At Location / Spawn Particles Attached, as the script context passes them. */
+/** Spawn Particles at Location / Spawn Particles Attached, as the script context passes them. */
 export interface ParticleEffectRequest {
   systemGuid: string;
-  /** World location, or the offset from Attach To. */
+  /** World location, or the offset from Attach to. */
   location?: unknown;
-  /** World rotation (rotator, degrees), or the offset from Attach To. */
+  /** World rotation (rotator, degrees), or the offset from Attach to. */
   rotation?: unknown;
   scale?: unknown;
   /** Present for Spawn Particles Attached. */

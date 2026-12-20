@@ -11,15 +11,15 @@ Runs Loop Body once for each integer from First Index to Last Index.
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| First Index | Integer |
-| Last Index | Integer |
+| First Index | Int |
+| Last Index | Int |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Loop Body | Exec |  |
-| Index | Integer | The number for the current pass. |
+| Index | Int | The number for the current pass. |
 | Completed | Exec |  |
 
 ## Notes

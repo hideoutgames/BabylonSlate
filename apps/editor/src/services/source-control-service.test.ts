@@ -238,7 +238,7 @@ describe("SourceControlService", () => {
     const service = new SourceControlService();
     try {
       await service.configure({ settings: manual, projectKey: "proj", platform: "electron", testMode: false, hosts: await signedIn(http) });
-      await vi.waitFor(() => expect(service.refreshState.error).toBe("Repository Not Found Or No Access"));
+      await vi.waitFor(() => expect(service.refreshState.error).toBe("Repository Not Found or No Access"));
       expect(service.lockingUnsupported).toBe(false);
       await service.onEdit("assets/a.hasset");
       await vi.advanceTimersByTimeAsync(60_000);
@@ -797,7 +797,7 @@ describe("SourceControlService", () => {
     expect(service.lockForPath("assets/renamed.hasset")?.ours).toBe(true);
   });
 
-  it("keeps held locks when only Lock On Edit changes", async () => {
+  it("keeps held locks when only Lock on Edit changes", async () => {
     const service = new SourceControlService();
     const fake = new FakeLockProvider();
     const hosts = await signedIn();
@@ -891,7 +891,7 @@ describe("SourceControlService", () => {
     expect(fake.snapshot()).toHaveLength(0);
   });
 
-  it("locks paths on request even with Lock On Edit Never, and names the holder of one someone else locked", async () => {
+  it("locks paths on request even with Lock on Edit Never, and names the holder of one someone else locked", async () => {
     const service = new SourceControlService();
     const fake = new FakeLockProvider({ selfName: "Ada" });
     fake.addTheirs("assets/theirs.hasset", "Bob");
@@ -1279,7 +1279,7 @@ describe("SourceControlService around an Integrated push", () => {
   });
 });
 
-describe("SourceControlService Lock On Edit", () => {
+describe("SourceControlService Lock on Edit", () => {
   const ask = { ...manual, lockOnEdit: "ask" as const };
 
   async function configured(settings: SourceControlProjectSettings = ask, fake = new FakeLockProvider({ selfName: "Ada" }), hosts?: SourceControlHosts) {
@@ -1429,7 +1429,7 @@ describe("SourceControlService Lock On Edit", () => {
   it.each([
     ["always", ["mine"], []],
     ["never", [null], []],
-  ] as const)("Lock On Edit %s asks nothing: the edited file's lock is %j", async (choice, states, prompt) => {
+  ] as const)("Lock on Edit %s asks nothing: the edited file's lock is %j", async (choice, states, prompt) => {
     const { service } = await configured({ ...manual, lockOnEdit: choice });
     try {
       await service.onEdit("assets/a.hasset");
@@ -1438,7 +1438,7 @@ describe("SourceControlService Lock On Edit", () => {
     } finally { service.dispose(); }
   });
 
-  it("drops the waiting prompt when Lock On Edit changes, and the next edit follows the new choice", async () => {
+  it("drops the waiting prompt when Lock on Edit changes, and the next edit follows the new choice", async () => {
     const accounts = await signedIn();
     const fake = new FakeLockProvider();
     const { service } = await configured(ask, fake, accounts);

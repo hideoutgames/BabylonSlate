@@ -190,10 +190,10 @@ export function applyEditorBillboardFromActor(
       const limited = !off && is2DLightLimited(scene, record!);
       tint(off ? DISABLED_FILL : limited ? LIMITED_FILL : DEFAULT_FILL);
       const status = off
-        ? "Disabled: This Light Is Disabled Or Does Not Illuminate."
+        ? "Disabled: This Light Is Disabled or Does Not Illuminate."
         : limited
-          ? "Limited: Exceeds The 2D Light Limit; The Lights Nearest The Camera Draw."
-          : "Active: This Light Is Operating As Configured.";
+          ? "Limited: Exceeds the 2D Light Limit; The Lights Nearest the Camera Draw."
+          : "Active: This Light Is Operating as Configured.";
       if (mesh.metadata.editorBillboardStatus !== status) mesh.metadata.editorBillboardStatus = status;
       return;
     }
@@ -215,12 +215,12 @@ export function applyEditorBillboardFromActor(
     const fill = disabled ? DISABLED_FILL : illuminationLimited || shadowsMissing ? LIMITED_FILL : DEFAULT_FILL;
     tint(fill);
     const status = disabled
-      ? "Disabled: This Light Is Disabled Or Does Not Illuminate."
+      ? "Disabled: This Light Is Disabled or Does Not Illuminate."
       : illuminationLimited
-        ? "Limited: Exceeds This Device's Light Limit Or The Local Light Budget."
+        ? "Limited: Exceeds This Device's Light Limit or The Local Light Budget."
       : shadowsMissing
         ? "Limited: Requested Shadows Are Unavailable."
-        : "Active: This Light Is Operating As Configured.";
+        : "Active: This Light Is Operating as Configured.";
     if (mesh.metadata.editorBillboardStatus !== status) mesh.metadata.editorBillboardStatus = status;
   };
   const hasUpdater = billboardUpdaters.has(mesh);

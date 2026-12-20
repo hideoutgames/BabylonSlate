@@ -22,7 +22,7 @@ const THUMBNAIL_DECODE_LRU_ENTRIES = 64;
 export interface AssetThumbnailDeps {
   projectService: ProjectService;
   projectDocumentRef: RefObject<ProjectDocument | null>;
-  /** Its 2D Pixels Per Unit is part of each thumbnail's saved revision. */
+  /** Its 2D Pixels per Unit is part of each thumbnail's saved revision. */
   projectDocument: ProjectDocument | null;
   /** The provider's `registryEpoch`. */
   registryEpoch: number;
@@ -50,7 +50,7 @@ export function useAssetThumbnails({
   const requestedThumbnailRevisionsRef = useRef(new Map<string, string>());
   const thumbnailsEnabledRef = useRef(true);
   const [thumbnailVersions] = useState(createThumbnailVersionStore);
-  /** The revision index a write builds its cache key with, kept while the registry and Pixels Per Unit stay the same. */
+  /** The revision index a write builds its cache key with, kept while the registry and Pixels per Unit stay the same. */
   const writeIndexRef = useRef<{ registry: unknown; generation: number; pixelsPerUnit: number | undefined; index: ReturnType<typeof createAssetThumbnailRevisionIndex> } | null>(null);
   const previousThumbnailIndexRef = useRef<ReturnType<typeof createAssetThumbnailRevisionIndex> | null>(null);
   const thumbnailRevisionIndex = useMemo(

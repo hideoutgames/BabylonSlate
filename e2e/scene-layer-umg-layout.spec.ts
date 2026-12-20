@@ -155,7 +155,7 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await page.mouse.move(canvas.x + canvas.width * (at.x + 0.5) / 2, canvas.y + canvas.height * (at.y + 0.5) / 2);
   for (let step = 0; step < 10; step++) await page.mouse.wheel(0, -120);
   await page.mouse.move(canvas.x + 4, canvas.y + canvas.height - 4);
-  // A placed button has no size of its own, so no Size To Content row: its content sets its Size.
+  // A placed button has no size of its own, so no Size to Content row: its content sets its Size.
   await expect(inspector.getByText("Content sets the size", { exact: true })).toBeVisible();
   await expect(inspector.getByTestId("property-actor-size-to-content")).toHaveCount(0);
   await shots("1-sized-to-text", inspector.getByTestId("property-row-actor-slot-horizontalAlignment"));
@@ -260,7 +260,7 @@ test("a placed 2D Button holding a new 2D Text sizes to the text and its padding
   await shots("6-container-padding", inspector.getByTestId("property-row-actor-padding"), "center");
 });
 
-test("a 2D Panel placed in an Overlay Box hugs its text with no Size To Content, and a Min Width gives it a fixed width", async ({ page }) => {
+test("a 2D Panel placed in an Overlay Box hugs its text with no Size to Content, and a Min Width gives it a fixed width", async ({ page }) => {
   test.setTimeout(120_000);
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   const layer = createDefaultSceneLayer();
@@ -268,7 +268,7 @@ test("a 2D Panel placed in an Overlay Box hugs its text with no Size To Content,
   const text = createText2DComponent("caption-text");
   layer.actors = [
     createActor("box", "Box", { classId: "SceneLayerActor", components: [{ id: "overlay", classId: "2DOverlayBoxComponent", properties: { width: 360, height: 200 } }] }),
-    // Placed in the box, with a stored 3 x 2 scale and no Size To Content: neither is read.
+    // Placed in the box, with a stored 3 x 2 scale and no Size to Content: neither is read.
     { ...createActor("card", "Card", { classId: "SceneLayerActor", parentId: "box", transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [3, 2, 1] },
       components: [{ id: "card-panel", classId: "2DPanelComponent", properties: { source: "texture", textureGuid: TEXTURE_GUID } }] }),
     layoutContainer: { paddingLeft: 10, paddingTop: 10, paddingRight: 10, paddingBottom: 10 } },

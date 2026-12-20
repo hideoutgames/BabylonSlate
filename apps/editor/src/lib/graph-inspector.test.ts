@@ -85,7 +85,7 @@ describe("Tag property rows", () => {
   it.each<{ type: PinType; kind: "tag" | "tag-container"; value: unknown }>([
     { type: { kind: "tag" }, kind: "tag", value: 7 },
     { type: { kind: "structRef", guid: "engine:TagContainer" }, kind: "tag-container", value: { Tags: [7] } },
-  ])("resolves unconnected Select By Tag options as $kind from its connected result", ({ type, kind, value }) => {
+  ])("resolves unconnected Select by Tag options as $kind from its connected result", ({ type, kind, value }) => {
     const wildcard: PinType = { kind: "resolvingWildcard", group: "result" };
     const node = { id: "select", data: { __pins: [
       pin("option:7", "State.Alive", "in", wildcard),
@@ -287,7 +287,7 @@ describe("sequencePropertyRows", () => {
 });
 
 describe("flowSwitchCaseListValues", () => {
-  it("normalizes Switch On Int case rows for NamedListEditor", () => {
+  it("normalizes Switch on Int case rows for NamedListEditor", () => {
     expect(
       flowSwitchCaseListValues("flow.switchInt", { cases: [1, "", 1, "2"] }),
     ).toEqual(["1", "2"]);
@@ -296,7 +296,7 @@ describe("flowSwitchCaseListValues", () => {
     ).toEqual({ cases: [3, 4] });
   });
 
-  it("normalizes Switch On String case rows for NamedListEditor", () => {
+  it("normalizes Switch on String case rows for NamedListEditor", () => {
     expect(
       flowSwitchCaseListValues("flow.switchString", {
         cases: ["idle", "", "a/b", "idle"],

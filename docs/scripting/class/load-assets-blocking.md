@@ -12,7 +12,7 @@ Loads several assets together at High priority and pauses the game until loading
 | --- | --- | --- |
 | Exec | Exec |  |
 | Assets | Array of Asset |  |
-| Session Wide | Boolean | When on, the load belongs to the session instead of the calling object. |
+| Session Wide | Bool | When on, the load belongs to the session instead of the calling object. |
 
 ## Outputs
 

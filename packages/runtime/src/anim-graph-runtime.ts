@@ -746,7 +746,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   /**
    * What the followed component's State Machine did this tick, under its debug graph: every state it sampled (the
    * active one, and the one a blend is leaving, whether or not they play a clip) and, when the active state changed,
-   * the transition taken. A Jump To State replaces the previous evaluation, so it is no transition.
+   * the transition taken. A Jump to State replaces the previous evaluation, so it is no transition.
    */
   private reportStateMachine(
     recorder: ScriptGraphRecorder | null | undefined,

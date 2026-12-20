@@ -10,15 +10,15 @@ Returns the value stored for a key, and whether the key exists.
 
 | Pin | Type |
 | --- | --- |
-| Map | Map of Wildcard to Wildcard |
-| Key | Wildcard |
+| Map | Map of Any to Any |
+| Key | Any |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Wildcard | The stored value, or the type's default value when the key is missing. |
-| Found | Boolean | True when the map contains **Key**. |
+| Value | Any | The stored value, or the type's default value when the key is missing. |
+| Found | Bool | True when the map contains **Key**. |
 
 ## Notes
 

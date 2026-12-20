@@ -2,7 +2,7 @@
 node: timers.timerRemaining
 ---
 
-# Get Timer Remaining Time By Handle
+# Get Timer Remaining Time by Handle
 
 Seconds until the timer runs its event, or -1 when there is no timer.
 
@@ -20,5 +20,5 @@ Seconds until the timer runs its event, or -1 when there is no timer.
 
 ## Notes
 
-- **Handle** comes from [Set Timer By Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
+- **Handle** comes from [Set Timer by Event](set-timer-by-event.md); keep it in a Timer Handle variable to reach the timer later.
 - A paused timer reports the time it had left.

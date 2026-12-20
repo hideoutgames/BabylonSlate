@@ -12,9 +12,9 @@ Projects a pooled runtime decal of a Decal Material onto opaque world surfaces a
 | --- | --- | --- |
 | In | Exec |  |
 | Material | Material Asset | A Material or Material Instance of the **Decal** domain, which decides the decal's look. Required: with none chosen, **Compiler Results** shows an error. A wired Material that is None when the node runs spawns nothing and is reported once in the **Output Log**. |
-| Location | Vector | World position of the decal box centre. |
+| Location | Vector3 | World position of the decal box centre. |
 | Rotation | Rotator | Orientation of the decal volume. Projection runs along local -Y. |
-| Size | Vector | Local projection extents (X width, Y depth, Z height). Default (100, 100, 100), a metre on each side. |
+| Size | Vector3 | Local projection extents (X width, Y depth, Z height). Default (100, 100, 100), a metre on each side. |
 | Tint | Color | Multiplies the Material's Base Color and Emissive for this decal. Default white. |
 | Opacity | Float | Multiplies the Material's Opacity for this decal, 0 to 1. Default 1. |
 | Lifetime | Float | Seconds before the decal expires. 0 keeps it until recycled by the pool. Default 10. |

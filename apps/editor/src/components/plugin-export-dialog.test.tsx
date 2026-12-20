@@ -51,7 +51,7 @@ describe("PluginExportDialog", () => {
       />,
     );
     expect(exportPlugin).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Export To File" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export to File" }));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(bytes, "My Plugin"),
     );
@@ -70,9 +70,9 @@ describe("PluginExportDialog", () => {
         onClose={onClose}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Export To File" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export to File" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Export To File" })).toHaveProperty("disabled", false),
+      expect(screen.getByRole("button", { name: "Export to File" })).toHaveProperty("disabled", false),
     );
     expect(download).toHaveBeenCalledWith(bytes, "My Plugin");
     expect(onClose).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("PluginExportDialog", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Export To Engine Plugins" }),
+      screen.getByRole("button", { name: "Export to Engine Plugins" }),
     );
     await screen.findByRole("alertdialog");
     expect(install).toHaveBeenCalledOnce();
@@ -129,7 +129,7 @@ describe("PluginExportDialog", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Export To Engine Plugins" }),
+      screen.getByRole("button", { name: "Export to Engine Plugins" }),
     );
     await screen.findByRole("alertdialog");
     fireEvent.click(
@@ -153,7 +153,7 @@ describe("PluginExportDialog", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Export To Engine Plugins" }),
+      screen.getByRole("button", { name: "Export to Engine Plugins" }),
     );
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Bundled Engine Plugin names cannot be replaced.",
@@ -161,7 +161,7 @@ describe("PluginExportDialog", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("button", { name: "Export To File" }),
+      screen.getByRole("button", { name: "Export to File" }),
     ).toHaveProperty("disabled", false);
   });
 });

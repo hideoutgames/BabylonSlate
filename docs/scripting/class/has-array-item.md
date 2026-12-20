@@ -10,14 +10,14 @@ Returns true when an array holds an item equal to the given item.
 
 | Pin | Type |
 | --- | --- |
-| Array | Array of Wildcard |
-| Item | Wildcard |
+| Array | Array of Any |
+| Item | Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

@@ -181,7 +181,7 @@ function traceGraph(properties: Record<string, unknown> = {}, sweepIgnoresWall =
     wire("sweep", "actor", "sweepActor", "value"),
     wire("multi", "hits", "multiLength", "array"), wire("multiLength", "out", "multiCount", "value"),
     wire("multiSphere", "hits", "multiSphereLength", "array"), wire("multiSphereLength", "out", "multiSphereCount", "value"),
-    // The actor the Line Trace hit (the first wall) is the sweep's only Actors To Ignore.
+    // The actor the Line Trace hit (the first wall) is the sweep's only Actors to Ignore.
     ...(sweepIgnoresWall ? [wire("line", "actor", "ignore", "item0"), wire("ignore", "out", "sweep", "actorsToIgnore")] : []),
   ];
   return { id: "event-graph", kind: "event", nodes, edges };
@@ -205,7 +205,7 @@ async function shoot(graph: LogicGraph, kind: "2d" | "3d" = "3d") {
   return { game, hit, count: (name: string) => shooterActor.getVariable(name) };
 }
 
-describe("trace and sweep nodes: Ignore Self and Actors To Ignore", () => {
+describe("trace and sweep nodes: Ignore Self and Actors to Ignore", () => {
   it.each(["3d", "2d"] as const)("in %s, every trace and sweep started inside the caller's own collider passes through it by default", async (kind) => {
     const { game, hit, count } = await shoot(traceGraph(), kind);
     try {
@@ -224,7 +224,7 @@ describe("trace and sweep nodes: Ignore Self and Actors To Ignore", () => {
     } finally { game.runtime.stop(); }
   });
 
-  it("Sphere Shape Sweep passes through the actors in Actors To Ignore", async () => {
+  it("Sphere Shape Sweep passes through the actors in Actors to Ignore", async () => {
     const { game, hit } = await shoot(traceGraph({}, true));
     try {
       expect(hit("Sweep")).toBe("wall2");
@@ -233,7 +233,7 @@ describe("trace and sweep nodes: Ignore Self and Actors To Ignore", () => {
   });
 });
 
-/** Begin Play and every Tick: Set Physics Linear Velocity, Set Physics Angular Velocity In Degrees, Add Impulse, Add Force and Add Torque on Self. */
+/** Begin Play and every Tick: Set Physics Linear Velocity, Set Physics Angular Velocity in Degrees, Add Impulse, Add Force and Add Torque on Self. */
 function driveGraph(): LogicGraph {
   const drives = (prefix: string): GraphNode[] => [
     n(`${prefix}linear`, "physics.setLinearVelocity", { "default:velocity": vec(100, 0, 0) }),
@@ -261,7 +261,7 @@ describe("driving a body that cannot move", () => {
       expect(game.actor("crate").transform.position).toEqual({ x: 0, y: 0, z: 0 });
       const warnings = game.diagnostics().map(({ code, message, severity, assetGuid }) => ({ code, message, severity, assetGuid }));
       const expected = (name: string) => [
-        "Set Physics Linear Velocity", "Set Physics Angular Velocity In Degrees", "Add Impulse", "Add Force", "Add Torque",
+        "Set Physics Linear Velocity", "Set Physics Angular Velocity in Degrees", "Add Impulse", "Add Force", "Add Torque",
       ].map((node) => ({
         code: "physics.static_body",
         message: `${node} on "${name}" has no effect: its Rigid Body is Static.`,
@@ -280,7 +280,7 @@ describe("driving a body that cannot move", () => {
       game.tick(30);
       expect(game.actor("crate").transform.position).toEqual({ x: 0, y: 0, z: 0 });
       expect(game.diagnostics().map(({ code, message }) => [code, message])).toEqual([
-        "Set Physics Linear Velocity", "Set Physics Angular Velocity In Degrees", "Add Impulse", "Add Force", "Add Torque",
+        "Set Physics Linear Velocity", "Set Physics Angular Velocity in Degrees", "Add Impulse", "Add Force", "Add Torque",
       ].map((node) => ["physics.kinematic_body", `${node} on "Lift" has no effect: its Rigid Body is Kinematic, so it moves only where its location is set.`]));
     } finally { game.runtime.stop(); }
   });

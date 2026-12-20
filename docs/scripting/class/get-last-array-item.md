@@ -10,13 +10,13 @@ Returns the last item of an array.
 
 | Pin | Type |
 | --- | --- |
-| Array | Array of Wildcard |
+| Array | Array of Any |
 
 ## Outputs
 
 | Pin | Type |
 | --- | --- |
-| Out | Wildcard |
+| Out | Any |
 
 ## Notes
 

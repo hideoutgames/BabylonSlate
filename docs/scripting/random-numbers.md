@@ -4,7 +4,7 @@ The **Random** nodes return random values: numbers, true or false, directions, a
 
 ## The global seed
 
-The everyday Random nodes, such as [Random Float](class/random-float.md), [Random Int In Range](class/random-int-in-range.md) and [Random Array Item](class/random-array-item.md), draw from one global seed.
+The everyday Random nodes, such as [Random Float](class/random-float.md), [Random Int in Range](class/random-int-in-range.md) and [Random Array Item](class/random-array-item.md), draw from one global seed.
 
 - Each Play session, and each run of an exported game, starts the global seed afresh, so these nodes return different values every time.
 - [Set Global Randomization Seed](class/set-global-randomization-seed.md) makes them repeatable: after it runs, they return the same values for the same **Seed**.
@@ -28,7 +28,7 @@ Build one with **Make Seed** and read it with **Break Seed** or [Get Step Count]
 Every Random node has a **Seeded** version, such as [Seeded Random Float](class/seeded-random-float.md), that draws from a Seed of its own instead of the global one.
 
 - Its **Seed** input is a [reference pin](pin-types.md#reference-pins): connect a Seed variable. The node draws from that variable and moves its **Step** on, so the next draw continues the sequence. The variable's Get node shows the reference diamond too while it is connected.
-- Each value drawn is one step. [Seeded Random Unit Vector](class/seeded-random-unit-vector.md) takes two, a Vector In Range three, and a shuffle one for each item after the first. Picking from an empty Array, or between two equal numbers, takes none.
+- Each value drawn is one step. [Seeded Random Unit Vector](class/seeded-random-unit-vector.md) takes two, a Vector in Range three, and a shuffle one for each item after the first. Picking from an empty Array, or between two equal numbers, takes none.
 - Seeded draws never touch the global seed, and the global seed's draws never touch a Seed variable. Give each system its own Seed variable, such as one for loot and one for level generation, so they cannot change each other's values.
 
 To pass a Seed into your own function and have the function's draws move it on, make that function input [Pass-By-Reference](functions.md#pass-by-reference).
@@ -47,7 +47,7 @@ The next value drawn is the one that would have come next in the saved game, bec
 | [Random Float](class/random-float.md) | A number from 0 up to, but not including, 1. |
 | [Random Bool](class/random-bool.md), [Random Bool With Weight](class/random-bool-with-weight.md) | True or false, with equal chance or with the chance **Weight**. |
 | [Random Unit Vector](class/random-unit-vector.md) | A random direction of length 1. |
-| [Random Int In Range](class/random-int-in-range.md), [Random Float In Range](class/random-float-in-range.md), [Random Vector2 In Range](class/random-vector2-in-range.md), [Random Vector3 In Range](class/random-vector3-in-range.md), [Random Rotator In Range](class/random-rotator-in-range.md) | A value between **Min** and **Max**; whole numbers include both. To draw from a range variable, break it into **Min** and **Max**; see [Curves and ranges](curves-and-ranges.md#use-a-range-in-range-nodes). |
+| [Random Int in Range](class/random-int-in-range.md), [Random Float in Range](class/random-float-in-range.md), [Random Vector2 in Range](class/random-vector2-in-range.md), [Random Vector3 in Range](class/random-vector3-in-range.md), [Random Rotator in Range](class/random-rotator-in-range.md) | A value between **Min** and **Max**; whole numbers include both. To draw from a range variable, break it into **Min** and **Max**; see [Curves and ranges](curves-and-ranges.md#use-a-range-in-range-nodes). |
 | [Random Array Item](class/random-array-item.md) | A random item of an Array and its index. |
 | [Shuffle Array](class/shuffle-array.md) | Nothing: it puts the items of the Array variable wired to it in a random order. |
 | [Set Global Randomization Seed](class/set-global-randomization-seed.md), [Get Global Randomization Seed](class/get-global-randomization-seed.md) | Set or read the global seed. |

@@ -50,7 +50,7 @@ import { FEATURE_TEST_ZONES, m, metrePoint, zonePoint } from "./layout";
 /**
  * AI area: Blackboards, Behaviour Trees using every built-in composite, task,
  * decorator and service plus custom BTTask / BTDecorator / BTService /
- * BTComposite Classes, and the `AI And Navigation` arena (baked NavMesh with
+ * BTComposite Classes, and the `AI and Navigation` arena (baked NavMesh with
  * bake bounds, static / cost / dynamic NavMesh Blockers, crowd guards and a
  * Mannequin sentry on a tower).
  */
@@ -182,7 +182,7 @@ export async function buildFeatureTestAi(ctx: FeatureTestContext): Promise<void>
 }
 
 /**
- * `AI And Navigation` zone: floor, a barrier with a center gap, the NavMesh
+ * `AI and Navigation` zone: floor, a barrier with a center gap, the NavMesh
  * (bake bounds inside the zone, tile cache for dynamic obstacles), static /
  * cost / dynamic blockers with captions, four crowd guards and the sentry.
  */
@@ -394,7 +394,7 @@ function blackboardDocument(name: string, defaults: { alert: boolean; phase: str
     name,
     keys: [
       { name: KEY.homeSet, type: { kind: "bool" }, defaultValue: false },
-      // Unset until FT_AIRememberHomeTask writes them: Move To Blackboard Key fails cleanly before that.
+      // Unset until FT_AIRememberHomeTask writes them: Move to Blackboard Key fails cleanly before that.
       { name: KEY.homePoint, type: { kind: "vec3" } },
       { name: KEY.patrolPoint, type: { kind: "vec3" } },
       { name: KEY.lastSeen, type: { kind: "vec3" } },
@@ -484,9 +484,9 @@ function btService(id: string, classId: string, intervalMs: number, properties: 
 /**
  * Guard brain. Root selector (service: track position) → Setup once (custom
  * task records home and patrol points) → Alert (Blackboard Is Set, aborts
- * lower priority): clear, Move To the rally point, face the center, wait →
+ * lower priority): clear, Move to the rally point, face the center, wait →
  * Patrol (custom composite; custom + compare decorators; Set Blackboard
- * service): Move To Blackboard Key out, wait, custom report, raise the alert
+ * service): Move to Blackboard Key out, wait, custom report, raise the alert
  * on a cooldown (the abort fires during Settle), move home, a finite Loop, a
  * Parallel with Fail / Succeed → Idle wait. Every move has a Time Limit.
  */
@@ -624,7 +624,7 @@ function sentryTreeDocument(
 /**
  * The sentry's Actor Class: at Begin Play it sets its own tree's Reaction Time key with Set Blackboard Value
  * before the tree's first tick, then asserts that Get Blackboard Value finds the key and reads the new value. It then
- * queries the baked navmesh: Is Path Valid and Find Path To from the west guard lane to the east one (a path of at
+ * queries the baked navmesh: Is Path Valid and Find Path to from the west guard lane to the east one (a path of at
  * least two points), and Get Closest Navigable Point a metre above the arena floor.
  */
 async function saveSentryBrainClass(ctx: FeatureTestContext): Promise<string> {
@@ -637,7 +637,7 @@ async function saveSentryBrainClass(ctx: FeatureTestContext): Promise<string> {
       gNode("find-path", "navigation.findPathTo", 1660, 0, { "default:from": west, "default:to": east }),
       gNode("path-points", "array.length", 1660, 260),
       gNode("path-has-points", "math.greaterEqual", 1920, 260, { "default:b": 2 }),
-      gNode("check-path", "debug.assert", 1920, 0, { "default:message": "Find Path To returned fewer than two points across the arena" }),
+      gNode("check-path", "debug.assert", 1920, 0, { "default:message": "Find Path to returned fewer than two points across the arena" }),
       gNode("closest", "navigation.getClosestNavigablePoint", 2180, 0, { "default:point": navPoint(zonePoint(ZONE, [GUARD_HOME_X, 1, 0])) }),
       gNode("check-closest", "debug.assert", 2440, 0, { "default:message": "Get Closest Navigable Point found no navmesh under the west lane" }),
       printString("heard", 2700, 0, "FT_AISentryBrain read Reaction Time back and found a path across the arena"),

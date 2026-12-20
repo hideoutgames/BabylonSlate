@@ -131,7 +131,7 @@ export function navMeshPropertyRows(
     {
       kind: "number",
       id: rowId(actorId, component.id, "maxVertsPerPoly"),
-      label: "Max Verts Per Polygon",
+      label: "Max Verts per Polygon",
       value: asNumber(component.properties.maxVertsPerPoly, defaults.maxVertsPerPoly),
       min: 3,
       onChange: (next) => update("maxVertsPerPoly", next),
@@ -174,7 +174,7 @@ export function navMeshPropertyRows(
     {
       kind: "boolean",
       id: rowId(actorId, component.id, "autoBakeOnSave"),
-      label: "Auto Bake On Save",
+      label: "Auto Bake on Save",
       value: settings.autoBakeOnSave,
       onChange: (next) => update("autoBakeOnSave", next),
     },

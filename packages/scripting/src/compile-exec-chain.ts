@@ -313,7 +313,7 @@ export function emitExecChain(
   }
 }
 
-/** The member name a Switch On Enum case pin (by member id) compares against, from the node's `members`. */
+/** The member name a Switch on Enum case pin (by member id) compares against, from the node's `members`. */
 function enumCaseName(properties: Record<string, unknown>, memberId: string): string {
   const members = Array.isArray(properties.members) ? properties.members as Array<{ id?: string; name?: unknown }> : [];
   const member = members.find((entry) => typeof entry?.name === "string" && enumMemberId(entry as { id?: string; name: string }) === memberId);

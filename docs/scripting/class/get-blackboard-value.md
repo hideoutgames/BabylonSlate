@@ -17,8 +17,8 @@ Returns a key's value from a Behaviour Tree component's Blackboard, and whether 
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Value | Wildcard | The key's current value: its default until the tree or a graph sets it. Its type matches the pin you connect it to, which should be the key's type. |
-| Found | Boolean | True when the component's Blackboard has **Key**. |
+| Value | Any | The key's current value: its default until the tree or a graph sets it. Its type matches the pin you connect it to, which should be the key's type. |
+| Found | Bool | True when the component's Blackboard has **Key**. |
 
 ## Notes
 

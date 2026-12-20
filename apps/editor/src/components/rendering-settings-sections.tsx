@@ -125,7 +125,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
   },
   {
     id: "postProcessing",
-    title: "Post Processing",
+    title: "Post-Processing",
     project: (context) => (
       <RenderEffectsFields
         hideTitle

@@ -31,7 +31,7 @@ import {
 
 /**
  * Add, Subtract, Multiply, Divide, Modulo and Negate: one node per operation whose operand pins
- * each take Integer, Float or a Vector. Each operand's type is a node property (`aType`, `bType`,
+ * each take Int, Float or a Vector. Each operand's type is a node property (`aType`, `bType`,
  * `inType`; missing reads as Float), so an unwired operand keeps its inline value editor. The
  * editor retypes an operand to the type wired into it (`retypeNumericOperands`); `accepts` on each
  * operand pin lists the types such a wire may bring while the node stays valid.
@@ -102,7 +102,7 @@ export function numericOperandTypeOf(type: { kind: string } | undefined): Numeri
 const isVector = (type: NumericOperandType): type is "vec2" | "vec3" | "vec4" => type !== "int" && type !== "float";
 
 /**
- * The result of a binary operation: Integer for two Integers, Float for any other two numbers, the
+ * The result of a binary operation: Int for two Ints, Float for any other two numbers, the
  * vector for a vector with the same vector or with a number (either order). Two different vector
  * sizes have none.
  */
@@ -167,10 +167,10 @@ function outPin(typeId: string, properties: Record<string, unknown>, type: Numer
   return numericOperandsUntyped(typeId, properties) ? { ...out, produces: acceptsFor(allowedOperandTypes(typeId)) } : out;
 }
 
-/** Add, Subtract and Multiply: an Integer or Float B with no wire and no stored value is 1. */
+/** Add, Subtract and Multiply: an Int or Float B with no wire and no stored value is 1. */
 const UNIT_B_OPERATORS: ReadonlySet<string> = new Set(["math.add", "math.sub", "math.mul"]);
 
-/** The catalog default of operand B: 1 for an Integer or Float B of Add, Subtract and Multiply; else the type's. */
+/** The catalog default of operand B: 1 for an Int or Float B of Add, Subtract and Multiply; else the type's. */
 function operandBDefault(typeId: string, type: NumericOperandType): number | undefined {
   return UNIT_B_OPERATORS.has(typeId) && !isVector(type) ? 1 : undefined;
 }
@@ -178,7 +178,7 @@ function operandBDefault(typeId: string, type: NumericOperandType): number | und
 /**
  * What choosing `type` for an operand writes (the Inspector's type row and the pin menu's Convert
  * Pin): its type property, and no stored value, which was of the old type, so the operand reads
- * its catalog default for the new type (1 for an Integer or Float B of Add, Subtract and Multiply).
+ * its catalog default for the new type (1 for an Int or Float B of Add, Subtract and Multiply).
  */
 export function numericOperandTypePatch(operand: NumericOperand, type: NumericOperandType): Record<string, unknown> {
   return { [operand.property]: type, [pinDefaultPropertyKey(operand.pinId)]: undefined };
@@ -189,7 +189,7 @@ export function numericOperandTypePatch(operand: NumericOperand, type: NumericOp
  * wire, a follow or an Inspector pick chooses it; once set, it is what every later refresh reads.
  * - A wire the node accepts (anything else is left for validation to report) sets an unset
  *   operand to its type, and changes a set one only when its type is not assignable to the set
- *   type: an Integer into a Float operand stays Float.
+ *   type: an Int into a Float operand stays Float.
  * - When a wire sets or changes one operand, the other follows when its type is unset, it is
  *   unwired and it has no stored value, so a fresh node dropped on a Vector3 wire works on two
  *   Vector3s. A follow writes the property, so it happens once.
@@ -212,7 +212,7 @@ export function retypeNumericOperands(
     const type = link.type;
     if (!type || !allowed.includes(type)) return undefined;
     if (!chosen[index]) return type;
-    // Among these types only Integer widens to Float.
+    // Among these types only Int widens to Float.
     const assignable = type === before[index] || (type === "int" && before[index] === "float");
     return assignable ? undefined : type;
   });
@@ -254,7 +254,7 @@ export function numericOperandsUntyped(typeId: string, properties: Record<string
 /**
  * The operand types after the node's Out is wired into an input of type `target`, for a node whose
  * operands have no type, wire or stored value (`numericOperandsUntyped`): every operand takes
- * `target` when it is an Integer or a vector the operation gives, so Out has that type. A Float
+ * `target` when it is an Int or a vector the operation gives, so Out has that type. A Float
  * input needs nothing (Out is already a Float). Returns `properties` itself when nothing changes.
  */
 export function retypeNumericOperandsToOutput(
@@ -273,8 +273,8 @@ export function retypeNumericOperandsToOutput(
 }
 
 /**
- * Integer Divide truncates toward zero and Integer Modulo keeps the dividend's sign. A zero divisor
- * yields 0, so an Integer pin never carries Infinity or NaN.
+ * Int Divide truncates toward zero and Int Modulo keeps the dividend's sign. A zero divisor
+ * yields 0, so an Int pin never carries Infinity or NaN.
  */
 function intDivisionExpr(ctx: CodegenContext, a: string, b: string, op: "/" | "%"): string {
   const result = op === "/" ? "Math.trunc(a / b)" : "a % b";
@@ -282,7 +282,7 @@ function intDivisionExpr(ctx: CodegenContext, a: string, b: string, op: "/" | "%
 }
 
 /**
- * Float Divide and Modulo. A zero divisor yields 0, as on Integers: no math node hands NaN or
+ * Float Divide and Modulo. A zero divisor yields 0, as on Ints: no math node hands NaN or
  * Infinity to the nodes after it for an input outside its domain.
  */
 function floatDivisionExpr(ctx: CodegenContext, a: string, b: string, op: "/" | "%"): string {

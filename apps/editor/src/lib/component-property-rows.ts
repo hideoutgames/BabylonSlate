@@ -187,7 +187,7 @@ function builderFor(classId: string): ComponentRowBuilder {
 /**
  * A component's Details rows in the Inspector's two sections. **Layout** is how its parent places it: its slot rows
  * (only those its parent's schema has), its Size Limits, and on a slot parent that is not a layout box its Container
- * rows (Padding, Size To Content, Clipping). The **own** section is the class's rows in their order; a layout box's own
+ * rows (Padding, Size to Content, Clipping). The **own** section is the class's rows in their order; a layout box's own
  * rows end with its Clipping, as its box-size rows are its own.
  */
 export interface ComponentPropertySections {

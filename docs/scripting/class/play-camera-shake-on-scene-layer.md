@@ -2,7 +2,7 @@
 node: camera.playShakeOnSceneLayer
 ---
 
-# Play Camera Shake On Scene Layer
+# Play Camera Shake on Scene Layer
 
 Shakes a Scene Layer's own view with a Camera Shake asset.
 

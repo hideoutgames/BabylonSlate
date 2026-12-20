@@ -274,7 +274,7 @@ export const vectorNodes: NodeDefinition[] = [
   },
   {
     id: "vector.vec2ToVec3",
-    title: "Vector2 To Vector3",
+    title: "Vector2 to Vector3",
     category: "vector",
     pure: true,
     pins: () => [
@@ -289,7 +289,7 @@ export const vectorNodes: NodeDefinition[] = [
   },
   {
     id: "vector.vec3ToVec2",
-    title: "Vector3 To Vector2",
+    title: "Vector3 to Vector2",
     category: "vector",
     pure: true,
     pins: () => [

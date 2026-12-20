@@ -13,7 +13,7 @@ import {
 /**
  * System: global nodes with no Target about where the game runs and what it may ask
  * of the device. The host reports the platform, touch, editor and development flags
- * on Play load; Copy To Clipboard and Open URL are requests the browser may refuse.
+ * on Play load; Copy to Clipboard and Open URL are requests the browser may refuse.
  */
 export const systemNodes: NodeDefinition[] = [
   {
@@ -36,7 +36,7 @@ export const systemNodes: NodeDefinition[] = [
   },
   {
     id: "system.isInEditor",
-    title: "Is In Editor",
+    title: "Is in Editor",
     category: "system",
     searchAliases: ["editor", "play in editor", "pie"],
     pure: true,
@@ -97,7 +97,7 @@ export const systemNodes: NodeDefinition[] = [
   },
   {
     id: "system.copyToClipboard",
-    title: "Copy To Clipboard",
+    title: "Copy to Clipboard",
     category: "system",
     searchAliases: ["clipboard", "copy", "share"],
     pins: () => [

@@ -58,7 +58,7 @@ const printed = (scenario: GraphScenario) => scenario.commands.flatMap((command)
 const self = () => graphNode(registry, "self", "actor.getSelf");
 const targets = (...ids: string[]) => ids.map((id) => wire("self", "out", id, "target"));
 
-describe("World To Tile and Tile To World", () => {
+describe("World to Tile and Tile to World", () => {
   it("convert between world locations and cells through the actor's transform, out of bounds included", async () => {
     const scenario = await play(beginPlay([["inside", "x"], ["inside", "y"], ["inside", "inBounds"], ["outside", "x"], ["outside", "inBounds"], ["centre", "location"], ["centre", "inBounds"]], [
       self(),

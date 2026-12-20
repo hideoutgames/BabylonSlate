@@ -2,7 +2,7 @@
 node: scalability.setPostProcessingQuality
 ---
 
-# Set Post Processing Quality
+# Set Post-Processing Quality
 
 Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality.
 

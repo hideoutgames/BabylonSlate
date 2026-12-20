@@ -41,7 +41,7 @@ function promote(content: SerializedGraph, nodeId: string, pinId: string, extra:
 const wires = (graph: SerializedGraph | undefined) =>
   graph?.edges.map((edge) => `${edge.source}.${edge.sourceHandle} -> ${edge.target}.${edge.targetHandle}`);
 
-// Spawn Particles At Location: exec in and out, an Actor `Effect` output and literal inputs.
+// Spawn Particles at Location: exec in and out, an Actor `Effect` output and literal inputs.
 const spawn = () => node("spawn", "particles.spawnAtLocation");
 
 describe("promotePinToVariable: output pins", () => {

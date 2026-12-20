@@ -2,7 +2,7 @@
 node: range.clampVector
 ---
 
-# Clamp Vector3 To Range
+# Clamp Vector3 to Range
 
 Returns **Value** limited to **Min** and **Max**, axis by axis.
 

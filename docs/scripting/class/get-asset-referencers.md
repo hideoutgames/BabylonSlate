@@ -11,7 +11,7 @@ Lists the catalog assets that reference an asset, sorted by path.
 | Pin | Type |
 | --- | --- |
 | Asset | Asset |
-| Hard Only | Boolean |
+| Hard Only | Bool |
 
 ## Outputs
 

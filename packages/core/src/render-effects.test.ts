@@ -150,7 +150,7 @@ it("bounds spatial GPU work and preserves authored settings while disabled", () 
   expect(value.volumetricLighting).toEqual({ ...DEFAULT_RENDER_EFFECTS.volumetricLighting, maxLights: 4, steps: 16, density: 0.001, anisotropy: 0.9, maxDistance: 10 });
 });
 
-describe("Scene Post Processing overrides", () => {
+describe("Scene Post-Processing overrides", () => {
   it("keeps only the leaves the project block accepts, clamped as there", () => {
     expect(normalizeRenderEffectsOverrides({
       colorPipeline: { mode: "sceneLinear" },

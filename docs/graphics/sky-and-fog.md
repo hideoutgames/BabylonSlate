@@ -52,7 +52,7 @@ Scene Layers (2D overlays) are never fogged.
 
 ## Volumetric fog
 
-Volumetric fog is lit by directional, point and spot lights, so light shafts show through it. Its controls are in **Project Settings > Rendering > Post Processing > Volumetric Fog** and apply to both scene-wide fog and Fog Volumes.
+Volumetric fog is lit by directional, point and spot lights, so light shafts show through it. Its controls are in **Project Settings > Rendering > Post-Processing > Volumetric Fog** and apply to both scene-wide fog and Fog Volumes.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ Volumetric fog is lit by directional, point and spot lights, so light shafts sho
 | **Volumetric Light Limit** | 4 | Lights that contribute, 1 to 4. Fill and area lights never contribute. |
 
 - Light colours tint the fog. Turn on **Cast Shadows** on a light for beams that are blocked by objects.
-- Scene-wide fog runs only where the Post Processing quality allows it: **Allow Volumetric Lighting** is on at High and Ultra. Fog Volumes always render.
+- Scene-wide fog runs only where the Post-Processing quality allows it: **Allow Volumetric Lighting** is on at High and Ultra. Fog Volumes always render.
 - Distance fog and volumetric fog can be on together.
 
 ## Fog Volumes
@@ -86,4 +86,4 @@ Up to eight nearby visible Fog Volumes contribute at once.
 
 ## From scripts
 
-[Set Post Processing Quality](../scripting/class/set-post-processing-quality.md) changes whether scene-wide volumetric fog may run in the current session.
+[Set Post-Processing Quality](../scripting/class/set-post-processing-quality.md) changes whether scene-wide volumetric fog may run in the current session.

@@ -61,7 +61,7 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
         next = add(isAngular ? current.angular : current.linear, next);
       }
       services.setPhysicsVelocity?.(target, isAngular ? { angular: next } : { linear: next },
-        isAngular ? "Set Physics Angular Velocity In Degrees" : "Set Physics Linear Velocity");
+        isAngular ? "Set Physics Angular Velocity in Degrees" : "Set Physics Linear Velocity");
     },
     addForce: (actor, force, deltaSeconds) => {
       const target = liveActor(actor);

@@ -37,14 +37,14 @@ function setter(
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
       pin("execOut", "Then", "out", EXEC),
-      subject(pin("material", "Material", "in", objectRef("MaterialObject"))),
+      subject(pin("material", "Target", "in", objectRef("MaterialObject"))),
       { ...pin("name", "Name", "in", STRING), defaultValue: "" },
       // An empty Texture is a value to set: it clears the parameter.
       { ...pin("value", "Value", "in", valueType), ...(kind === "Texture" ? { emptyIsValue: true } : {}) },
     ],
     codegen: (ctx) => {
       ctx.emit(
-        `${kind === "Texture" ? "yield " : ""}ctx.setMaterial${kind}Parameter${kind === "Texture" ? "Async" : ""}(${ctx.input("Material")}, ${ctx.input("Name")}, ${ctx.input("Value")});`,
+        `${kind === "Texture" ? "yield " : ""}ctx.setMaterial${kind}Parameter${kind === "Texture" ? "Async" : ""}(${ctx.input("material")}, ${ctx.input("Name")}, ${ctx.input("Value")});`,
       );
     },
   };
@@ -60,13 +60,13 @@ function getter(
     category: "material",
     pure: true,
     pins: () => [
-      subject(pin("material", "Material", "in", objectRef("MaterialObject"))),
+      subject(pin("material", "Target", "in", objectRef("MaterialObject"))),
       { ...pin("name", "Name", "in", STRING), defaultValue: "" },
       pin("value", "Value", "out", valueType),
       pin("found", "Found", "out", BOOL),
     ],
     codegen: (ctx) => {
-      const read = `ctx.getMaterial${kind}Parameter(${ctx.input("Material")}, ${ctx.input("Name")})`;
+      const read = `ctx.getMaterial${kind}Parameter(${ctx.input("material")}, ${ctx.input("Name")})`;
       return { Value: `${read}.value`, Found: `${read}.found` };
     },
   };
@@ -79,13 +79,13 @@ function resetter(kind: MaterialParameterKind): NodeDefinition {
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
       pin("execOut", "Then", "out", EXEC),
-      subject(pin("material", "Material", "in", objectRef("MaterialObject"))),
+      subject(pin("material", "Target", "in", objectRef("MaterialObject"))),
       { ...pin("name", "Name", "in", STRING), defaultValue: "" },
       pin("success", "Success", "out", BOOL),
     ],
     codegen: (ctx) =>
       ctx.emit(
-        `${ctx.output("Success")} = ctx.resetMaterial${kind}Parameter(${ctx.input("Material")}, ${ctx.input("Name")});`,
+        `${ctx.output("Success")} = ctx.resetMaterial${kind}Parameter(${ctx.input("material")}, ${ctx.input("Name")});`,
       ),
   };
 }
@@ -115,16 +115,16 @@ export const materialNodes: NodeDefinition[] = [
     category: "material",
     pure: true,
     pins: () => [
-      subject(pin("material", "Material", "in", objectRef("MaterialObject"))),
+      subject(pin("material", "Target", "in", objectRef("MaterialObject"))),
       pin("asset", "Asset", "out", assetRef("Material")),
     ],
     codegen: (ctx) => ({
-      Asset: `ctx.getMaterialAsset(${ctx.input("Material")})`,
+      Asset: `ctx.getMaterialAsset(${ctx.input("material")})`,
     }),
   },
   {
     id: "material.getPostProcessEntry",
-    title: "Get Post Process Entry",
+    title: "Get Post-Process Entry",
     category: "material",
     pure: true,
     // Its Owner is a Scene or a Scene Layer (a reference to one), which no Code class is: a member of no class.

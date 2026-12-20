@@ -94,7 +94,7 @@ export function createWildcardNodes(): NodeDefinition[] {
 
   for (const target of CONCRETE_WILDCARD_TARGETS) {
     const id = wildcardConverterNodeId(target);
-    const title = `Wildcard To ${WILDCARD_TARGET_TITLES[pinTypeTag(target)] ?? pinTypeTag(target)}`;
+    const title = `Wildcard to ${WILDCARD_TARGET_TITLES[pinTypeTag(target)] ?? pinTypeTag(target)}`;
     nodes.push({
       id,
       title,
@@ -115,7 +115,7 @@ export function createWildcardNodes(): NodeDefinition[] {
   // WildcardToString never fails — uses formatValue via ctx.formatValue.
   nodes.push({
     id: "wildcard.to_string",
-    title: "Wildcard To String",
+    title: "Wildcard to String",
     category: "casting",
     pure: true,
     pins: () => [
@@ -129,7 +129,7 @@ export function createWildcardNodes(): NodeDefinition[] {
 
   nodes.push({
     id: "wildcard.typeOf",
-    title: "Wildcard Type Of",
+    title: "Wildcard Type of",
     category: "casting",
     pure: true,
     pins: () => [

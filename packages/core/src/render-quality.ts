@@ -169,7 +169,7 @@ export const DEFAULT_ANTI_ALIASING_METHOD: AntiAliasingMethod = "msaa";
 export function isAntiAliasingMethod(value: unknown): value is AntiAliasingMethod {
   return (ANTI_ALIASING_METHODS as readonly unknown[]).includes(value);
 }
-/** A device's Anti-Aliasing Quality (Scalability → Post Processing): how much the project's method may cost. */
+/** A device's Anti-Aliasing Quality (Scalability → Post-Processing): how much the project's method may cost. */
 export const ANTI_ALIASING_QUALITIES = ["low", "medium", "high"] as const;
 export type AntiAliasingQuality = (typeof ANTI_ALIASING_QUALITIES)[number];
 export function isAntiAliasingQuality(value: unknown): value is AntiAliasingQuality {

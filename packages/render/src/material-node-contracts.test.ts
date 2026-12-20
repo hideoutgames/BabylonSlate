@@ -78,7 +78,7 @@ describe("material node contracts", () => {
     expect(chain.operations).toEqual(expected);
     expect(chain.source).toBeInstanceOf(InputBlock);
   });
-  it("compiles Arctangent 2 (Degrees) per component as Atan2 then Radians To Degrees", async () => {
+  it("compiles Arctangent 2 (Degrees) per component as Atan2 then Radians to Degrees", async () => {
     const doc = createDefaultMaterialDocument();
     node(doc, "direction", "input.worldNormal");
     node(doc, "angle", "math.atan2Degrees");
@@ -547,7 +547,7 @@ describe("material node contracts", () => {
     expect(live.material.mode).toBe(2);
     expect(preview.material.compiledShaders).not.toContain("particle_color");
   });
-  it("compiles Camera Position for Post Processing", async () => {
+  it("compiles Camera Position for Post-Processing", async () => {
     const doc = createDefaultMaterialDocument("PP", "postProcess");
     node(doc, "camera", "input.cameraPosition");
     node(doc, "split", "vector.split");

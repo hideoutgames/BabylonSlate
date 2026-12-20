@@ -54,7 +54,7 @@ const PULLING_REASON = "Read-only while pulling";
 function sideLabel(row: ConflictRow): string {
   if (row.theirs === "deleted") return "Deleted There, Changed Here";
   if (row.mine === "deleted") return "Changed There, Deleted Here";
-  return "Changed Here And There";
+  return "Changed Here and There";
 }
 
 /**
@@ -179,7 +179,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
             <AlertDialogTitle>Pulling From {branch}</AlertDialogTitle>
             <AlertDialogDescription>Documents are read-only until the pulled files are loaded.</AlertDialogDescription>
           </AlertDialogHeader>
-          <RewriteProgress after="Loading The Pulled Files…" label="Pulling" />
+          <RewriteProgress after="Loading the Pulled Files…" label="Pulling" />
         </AlertDialogContent>
       </AlertDialog>
 
@@ -209,7 +209,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
                   variant="outline"
                   size="sm"
                   spacing={0}
-                  aria-label={`Version For ${row.name}`}
+                  aria-label={`Version for ${row.name}`}
                   value={choices.has(row.id) ? [choices.get(row.id)!] : []}
                   disabled={busy}
                   onValueChange={(value) => {
@@ -239,7 +239,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
               Cancel Pull
             </Button>
             <Button data-testid="source-control-pull-conflicts-apply" disabled={busy || missing !== undefined} onClick={() => void pull(choices)}>
-              Apply And Finish Pull
+              Apply and Finish Pull
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -262,7 +262,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
           </DialogHeader>
           <DialogFooter>
             <Button data-testid="source-control-pull-comparing-back" onClick={() => { if (conflicts) setStep({ kind: "conflicts", conflicts }); }}>
-              Back To Pull Conflicts
+              Back to Pull Conflicts
             </Button>
           </DialogFooter>
         </DialogContent>

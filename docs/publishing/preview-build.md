@@ -18,7 +18,7 @@ Choose **Play** under **Play Mode** to return to normal Play.
 
 If packaging fails, **Preview Build Failed** names the step and the reason, with **Retry** and **Close**. Warnings, such as a high file count, go to the **Output Log**.
 
-The game starts from the open scene while **Start In Open Scene** is on, and from the **Startup Scene** otherwise. Without a usable scene, Haptic asks you to set a Startup Scene.
+The game starts from the open scene while **Start in Open Scene** is on, and from the **Startup Scene** otherwise. Without a usable scene, Haptic asks you to set a Startup Scene.
 
 ## While it runs
 

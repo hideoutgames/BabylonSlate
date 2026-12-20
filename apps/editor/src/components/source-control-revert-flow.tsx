@@ -34,7 +34,7 @@ const REVERTING_REASON = "Read-only while reverting";
 type Version = { present: boolean; refusal: string | null };
 
 /**
- * Revert Asset, Revert Project Settings and History's Revert To This Version:
+ * Revert Asset, Revert Project Settings and History's Revert to This Version:
  * unsaved edits are saved or discarded first, as before a pull (the asset's
  * own; for Project Settings every document's, since the project reloads); a
  * warning confirmation (it cannot be undone), which says Delete when the

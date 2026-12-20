@@ -87,7 +87,7 @@ describe("Scene Layer render transforms", () => {
     } finally { runtime.stop(); }
   });
 
-  it("sends a Post Processing Panel's own transform as its whole actor's, which its child actors follow", () => {
+  it("sends a Post-Processing Panel's own transform as its whole actor's, which its child actors follow", () => {
     const transform = renderTransformOf({ rotation: 30 });
     const layer = createDefaultSceneLayer();
     layer.actors = [

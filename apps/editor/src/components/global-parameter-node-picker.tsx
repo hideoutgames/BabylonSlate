@@ -64,7 +64,7 @@ export function GlobalParameterNodePicker({
           value: parameter.id,
           label: `${parameter.name} (${GLOBAL_PARAMETER_TYPE_LABELS[parameter.type]})`,
         })),
-        ...(parameterId && !known ? [{ value: NOT_IN_COLLECTION, label: "(Not In Collection)", disabled: true }] : []),
+        ...(parameterId && !known ? [{ value: NOT_IN_COLLECTION, label: "(Not in Collection)", disabled: true }] : []),
       ],
       onChange: (id) => onChange(collectionGuid, parameters.find((parameter) => parameter.id === id) ?? null),
     },

@@ -61,7 +61,7 @@ describe("Deformer cage handles", () => {
     } finally { dispose(); }
   });
 
-  it("uses authored bounds without Fit To Mesh and resets a point on double-click", () => {
+  it("uses authored bounds without Fit to Mesh and resets a point on double-click", () => {
     const { attach, pick, commits, layer, dispose } = setup();
     try {
       const offsets = Array.from({ length: 24 }, () => 0);

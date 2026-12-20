@@ -4,7 +4,7 @@ Post-processing changes the rendered image after the scene is drawn: colour, glo
 
 ## Project effects
 
-Open **Project Settings > Rendering > Post Processing**. Every effect is off in new projects.
+Open **Project Settings > Rendering > Post-Processing**. Every effect is off in new projects.
 
 | Effect | Settings | Description |
 | --- | --- | --- |
@@ -27,8 +27,8 @@ For **Color Grading**, use a horizontal strip of square slices, such as 256×16 
 A scene can change any project effect for itself, such as turning off Volumetric Fog indoors or raising Exposure at night.
 
 1. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
-2. Expand **Post Processing**. Each field shows the project value it follows.
-3. Choose **Override** on a field to change it for this scene only. **Reset To Project** follows the project again.
+2. Expand **Post-Processing**. Each field shows the project value it follows.
+3. Choose **Override** on a field to change it for this scene only. **Reset to Project** follows the project again.
 
 Fields you do not override keep following Project Settings, so later project changes still reach the scene. A scene that turns an effect on or off hides or shows that effect's settings, whatever the project says. Scripts that change effects for the session apply on top of the scene's overrides.
 
@@ -46,16 +46,16 @@ Vignette and Color Grading apply in both pipelines.
 
 ## Quality
 
-Post-processing cost follows the **Post Processing** group in **Engine Settings > Scalability**, which belongs to this device.
+Post-processing cost follows the **Post-Processing** group in **Engine Settings > Scalability**, which belongs to this device.
 
-| Level | Post Processing Resolution Scale | Anti-Aliasing Quality | Allow Ambient Occlusion | Allow Reflections | Allow Volumetric Lighting | Ambient Occlusion Detail | Volumetric Detail |
+| Level | Post-Processing Resolution Scale | Anti-Aliasing Quality | Allow Ambient Occlusion | Allow Reflections | Allow Volumetric Lighting | Ambient Occlusion Detail | Volumetric Detail |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Low | 0.75 | Low | Off | Off | Off | Reduced | Reduced |
 | Medium | 1 | Medium | On | On | Off | Reduced | Reduced |
 | High | 1 | Medium | On | On | On | Reduced | Reduced |
 | Ultra | 1 | High | On | On | On | Full | Full |
 
-An **Allow** switch never turns an effect on; the effect also has to be on in **Post Processing**. **Post Processing Resolution Scale** applies to passes marked **Scalable**.
+An **Allow** switch never turns an effect on; the effect also has to be on in **Post-Processing**. **Post-Processing Resolution Scale** applies to passes marked **Scalable**.
 
 The two **Detail** settings choose how much of an effect's work the level runs. **Full** runs what the project asks for. **Reduced** keeps the effect's look while doing less:
 
@@ -71,7 +71,7 @@ The project's own values keep their meaning: a level scales them, so raising **O
 Anti-aliasing smooths the jagged edges of geometry in the Scene Viewport, Play, Preview Build and exported games. Two settings decide it:
 
 - **Anti-Aliasing Method**, in **Project Settings > Rendering > Pipeline**, is the technique your project uses: **MSAA** (the default), **FXAA** or **Off**.
-- **Anti-Aliasing Quality**, in the **Post Processing** group of **Engine Settings > Scalability**, is how much this device spends on it: **Low**, **Medium** or **High**.
+- **Anti-Aliasing Quality**, in the **Post-Processing** group of **Engine Settings > Scalability**, is how much this device spends on it: **Low**, **Medium** or **High**.
 
 | Method | Low | Medium | High |
 | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ Anti-aliasing smooths the jagged edges of geometry in the Scene Viewport, Play, 
 
 Add your own full-screen effects to a scene with post-process Materials.
 
-1. Create a [Material](../assets/material.md) and set its **Domain** to **Post Process**. Read the rendered image with [Scene Color](../scripting/material/scene-color.md), [Scene Depth](../scripting/material/scene-depth.md) or [Scene Normal](../scripting/material/scene-normal.md), and finish at [Post Process Output](../scripting/material/post-process-output.md).
+1. Create a [Material](../assets/material.md) and set its **Domain** to **Post-Process**. Read the rendered image with [Scene Color](../scripting/material/scene-color.md), [Scene Depth](../scripting/material/scene-depth.md) or [Scene Normal](../scripting/material/scene-normal.md), and finish at [Post-Process Output](../scripting/material/post-process-output.md).
 2. Open the scene and clear the selection so the **Inspector** shows the scene's settings.
 3. Under **Post-Process Passes**, choose **Add Pass** and pick the Material or a Material Instance of it.
 4. Use **Enabled** to switch a pass off, and **Scalable** to let quality settings lower its resolution.
@@ -106,14 +106,14 @@ Passes run from top to bottom. If a pass needs a buffer the device cannot provid
 
 Scene Layers draw after the world and its post-processing, so a scene's passes never touch them (a [Layer Component](../components/layer-component.md) in World space draws on a panel in the world, which they do). To post-process the HUD, open **Project Settings > Rendering > Scene Layer Post-Processing** (or the **Inspector** of any Scene Layer, which shows the same list) and add passes there. Every layer draws into one image, the passes run over it once, and the result is blended over the world. These passes always run at full resolution. See [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing).
 
-To post-process only part of a layer, add a [Post Processing Panel](../components/post-processing-panel.md) and give it a post-process Material. The Material runs over the actors under the panel, cut to its rectangle, and the Scene Layer passes still run over the whole result afterwards.
+To post-process only part of a layer, add a [Post-Processing Panel](../components/post-processing-panel.md) and give it a post-process Material. The Material runs over the actors under the panel, cut to its rectangle, and the Scene Layer passes still run over the whole result afterwards.
 
 ## From scripts
 
 - [Set Rendering Effects](../scripting/class/set-rendering-effects.md) changes the colour pipeline, tone mapping, exposure, bloom and vignette for the session. [Set Anti-Aliasing Method](../scripting/class/set-anti-aliasing-method.md), [Set Anti-Aliasing Quality](../scripting/class/set-anti-aliasing-quality.md) and [Set Vignette Color](../scripting/class/set-vignette-color.md) change one setting.
-- [Set Post Processing Quality](../scripting/class/set-post-processing-quality.md) changes the Post Processing quality group.
-- To animate a Post Processing Panel's Material, call **Get Material** on the panel and use the same Set Material Parameter nodes.
-- To animate a scene pass, copy its **Entry ID** (the **#** button beside the pass's Material), get its Material with [Get Post Process Entry](../scripting/class/get-post-process-entry.md), then use [Set Material Float Parameter](../scripting/class/set-material-float-parameter.md), [Set Material Vector2 Parameter](../scripting/class/set-material-vector2-parameter.md), [Set Material Vector3 Parameter](../scripting/class/set-material-vector3-parameter.md), [Set Material Vector4 Parameter](../scripting/class/set-material-vector4-parameter.md) or [Set Material Color Parameter](../scripting/class/set-material-color-parameter.md).
+- [Set Post-Processing Quality](../scripting/class/set-post-processing-quality.md) changes the Post-Processing quality group.
+- To animate a Post-Processing Panel's Material, call **Get Material** on the panel and use the same Set Material Parameter nodes.
+- To animate a scene pass, copy its **Entry ID** (the **#** button beside the pass's Material), get its Material with [Get Post-Process Entry](../scripting/class/get-post-process-entry.md), then use [Set Material Float Parameter](../scripting/class/set-material-float-parameter.md), [Set Material Vector2 Parameter](../scripting/class/set-material-vector2-parameter.md), [Set Material Vector3 Parameter](../scripting/class/set-material-vector3-parameter.md), [Set Material Vector4 Parameter](../scripting/class/set-material-vector4-parameter.md) or [Set Material Color Parameter](../scripting/class/set-material-color-parameter.md).
 - [Register Scene Post-Processing](../scripting/class/register-scene-post-processing.md) adds a post-process Material to the current scene while the game runs, and [Unregister Scene Post-Processing](../scripting/class/unregister-scene-post-processing.md) removes one. [Register Scene Layer Post-Processing](../scripting/class/register-scene-layer-post-processing.md) and [Unregister Scene Layer Post-Processing](../scripting/class/unregister-scene-layer-post-processing.md) do the same for the passes every Scene Layer shares. Both Register nodes return the new pass's Material Object as **Pass**, so you can set its parameters without an Entry ID.
 
 ## Editor preview

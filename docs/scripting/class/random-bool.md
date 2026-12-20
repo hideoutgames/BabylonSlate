@@ -10,7 +10,7 @@ Returns true or false with equal chance.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

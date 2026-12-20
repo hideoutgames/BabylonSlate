@@ -13,7 +13,7 @@ interface AudioParticleEmitterHost {
 }
 
 /**
- * Sends Audio and Particle component playback commands: Play On Start voices
+ * Sends Audio and Particle component playback commands: Play on Start voices
  * and particle systems when an actor is realized or a component refreshes,
  * and the stops the driver sends before an actor's `despawn`. It holds no
  * state; the driver decides when each runs.

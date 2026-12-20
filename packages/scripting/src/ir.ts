@@ -74,7 +74,7 @@ export type GraphPin = {
    */
   produces?: PinType[];
   /**
-   * The value comes from a Soft (Load On Demand) asset or Class declaration (a variable or a Structure or Data
+   * The value comes from a Soft (Load on Demand) asset or Class declaration (a variable or a Structure or Data
    * field). Display only: the editor draws the pin dashed; types, wiring and compile ignore it.
    */
   soft?: boolean;

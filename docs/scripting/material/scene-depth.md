@@ -22,4 +22,4 @@ Returns the linear depth of the rendered scene at a position on the screen.
 
 - Depth is linear, not the raw depth-buffer value.
 - Needs the scene's depth buffer. If it is unavailable, the pass is skipped and an error appears on this node.
-- Only in Post Process materials, in the fragment stage.
+- Only in Post-Process materials, in the fragment stage.

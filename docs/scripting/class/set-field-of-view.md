@@ -2,7 +2,7 @@
 node: camera.setFieldOfView
 ---
 
-# Set Field Of View
+# Set Field of View
 
 Sets a camera's field of view in degrees.
 

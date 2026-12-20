@@ -1,3 +1,4 @@
+import { lowercaseShortPrepositions } from "@haptic/core";
 import {
   pin,
   clampEnumValue,
@@ -75,7 +76,7 @@ function memberTables(ctx: CodegenContext): { names: string; values: string } {
 }
 
 /**
- * Int To Enum and String To Enum: the member found by `key` in `table` (its values or its names),
+ * Int to Enum and String to Enum: the member found by `key` in `table` (its values or its names),
  * else the first member (an empty value when there are none); Found says whether it matched.
  */
 function enumLookupCodegen(ctx: CodegenContext, table: "names" | "values") {
@@ -103,14 +104,14 @@ export function titleCaseEnumMember(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return name;
   if (BRAND_SPELLINGS.has(trimmed)) return trimmed;
-  return trimmed
+  return lowercaseShortPrepositions(trimmed
     .replace(/[._-]+/g, " ")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .split(/\s+/)
     .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+    .join(" "));
 }
 
 /** A member's pin name on Switch and Select: `<Class> (Custom)` for a custom easing curve, else `titleCaseEnumMember`. */
@@ -182,7 +183,7 @@ export const enumNodes: NodeDefinition[] = [
   },
   {
     id: "enum.toInt",
-    title: "Enum To Int",
+    title: "Enum to Int",
     category: "enum",
     pure: true,
     pins: (properties) => [
@@ -197,7 +198,7 @@ export const enumNodes: NodeDefinition[] = [
   },
   {
     id: "enum.fromInt",
-    title: "Int To Enum",
+    title: "Int to Enum",
     category: "enum",
     pure: true,
     pins: (properties) => [
@@ -209,7 +210,7 @@ export const enumNodes: NodeDefinition[] = [
   },
   {
     id: "enum.fromString",
-    title: "String To Enum",
+    title: "String to Enum",
     category: "enum",
     pure: true,
     pins: (properties) => [
@@ -252,7 +253,7 @@ export const enumNodes: NodeDefinition[] = [
   },
   {
     id: "enum.switch",
-    title: "Switch On Enum",
+    title: "Switch on Enum",
     category: "enum",
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),

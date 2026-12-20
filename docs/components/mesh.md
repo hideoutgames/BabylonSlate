@@ -41,7 +41,7 @@ Select an actor, then choose **Add Component > Rendering > Mesh**. You can also 
 
 ## Inside Frustum
 
-**Inside Frustum** is a read-only Boolean variable: true while the mesh's bounds meet the view of the camera the game draws the world through. Read it with **Get Inside Frustum** on a Mesh component.
+**Inside Frustum** is a read-only Bool variable: true while the mesh's bounds meet the view of the camera the game draws the world through. Read it with **Get Inside Frustum** on a Mesh component.
 
 - It tests bounds, not pixels. It can be true when the mesh is near an edge of the view without showing there, or when something in front hides it. It never says whether the mesh is hidden behind other objects.
 - The bounds are the ones the renderer culls the mesh with, so a skeletal pose, a Material's World Position Offset and a Deformer count as far as the renderer allows for them.

@@ -71,7 +71,7 @@ export interface ExternalChangeDeps {
   closeDocumentsForPathsRef: RefObject<(paths: Iterable<string>) => void>;
   /** A remount here only re-read the files: the foreground refresh or the pull reads the Integrated status itself. */
   noteRegistryReread: () => void;
-  /** Lock On Edit asks or locks again on the next edit of a file changed outside the editor. */
+  /** Lock on Edit asks or locks again on the next edit of a file changed outside the editor. */
   sourceControlRef: RefObject<SourceControlService>;
   /** A reloaded document's earlier edits leave crash recovery. */
   journalBuffer: JournalBuffer;

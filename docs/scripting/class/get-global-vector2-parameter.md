@@ -18,7 +18,7 @@ Returns a Vector2 parameter of a [Global Parameter Collection](../../assets/glob
 | Pin | Type |
 | --- | --- |
 | Value | Vector2 |
-| Found | Boolean |
+| Found | Bool |
 
 ## Notes
 

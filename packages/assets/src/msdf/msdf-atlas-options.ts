@@ -40,7 +40,7 @@ export const MSDF_DISTANCE_RANGE_RANGE = { min: 1, max: 32 } as const;
 export const MSDF_PADDING_RANGE = { min: 0, max: 16 } as const;
 /** Atlas sizes offered; 4096 is the largest texture the engine creates on its baseline device. */
 export const MSDF_ATLAS_SIZES = [512, 1024, 2048, 4096] as const;
-/** All Glyphs In Font warns above this many glyphs: the atlas and its generation time grow with each. */
+/** All Glyphs in Font warns above this many glyphs: the atlas and its generation time grow with each. */
 export const MSDF_LARGE_GLYPH_COUNT = 1000;
 
 /**
@@ -83,7 +83,7 @@ function isDrawable(codePoint: number): boolean {
 /**
  * The code points an atlas asks for, sorted: `requested` are the ones it names (reported missing when the font lacks
  * them), the rest it takes only where the font has them. Basic Latin and Custom name each of theirs; Latin Extended
- * and All Glyphs In Font take what the font maps in their ranges.
+ * and All Glyphs in Font take what the font maps in their ranges.
  */
 export function msdfCharsetCodePoints(
   options: Pick<MsdfAtlasOptions, "charset" | "customCharacters">,

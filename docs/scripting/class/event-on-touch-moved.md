@@ -12,7 +12,7 @@ Runs when a touch moves across the game view.
 | --- | --- | --- |
 | Then | Exec |  |
 | Touch | Touch | The whole touch as a single structure. |
-| Finger | Integer | The touch's finger number. |
+| Finger | Int | The touch's finger number. |
 | Position | Vector2 | Where the touch is now, in pixels from the top-left corner of the game view. |
 | Delta | Vector2 | How far the touch moved this tick, in pixels. |
 

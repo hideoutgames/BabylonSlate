@@ -21,7 +21,7 @@ import {
  * batches), the retained draw list (a pivot write makes the node unsynchronized, so its per-frame compute notes
  * `Transform`), frustum culling (world bounds hold the transformed geometry) and Babylon children, which carry their
  * parent's render transform as Unreal's do. The TRS fields stay the laid-out pose: what picks, the transform box,
- * Desired measurement and Post Processing Panel rectangles use is `renderLayoutWorldMatrix`, the world matrix without
+ * Desired measurement and Post-Processing Panel rectangles use is `renderLayoutWorldMatrix`, the world matrix without
  * any render transform.
  *
  * A node's pivot is `component · base · actor`, each in Babylon's row-vector order:
@@ -42,7 +42,7 @@ export interface NodeRenderTransformSpec {
   componentRect?: RenderTransformRect;
   actor?: RenderTransform2D | null;
   /**
-   * A component whose render transform turns its whole actor (a Post Processing Panel's: it transforms the panel's
+   * A component whose render transform turns its whole actor (a Post-Processing Panel's: it transforms the panel's
    * picture), about its own rectangle in its own laid-out frame; applied first in the actor part, as a component's
    * transform comes before its actor's.
    */
@@ -130,7 +130,7 @@ export function hasRenderTransform(node: Node | null): boolean {
 
 /**
  * The node's world matrix without any render transform: the laid-out pose that picks, the transform box, Desired
- * measurement and Post Processing Panel rectangles use. A node with none in its chain returns its world matrix.
+ * measurement and Post-Processing Panel rectangles use. A node with none in its chain returns its world matrix.
  */
 export function renderLayoutWorldMatrix(node: TransformNode, out: Matrix = new Matrix()): Matrix {
   if (!hasRenderTransform(node)) {

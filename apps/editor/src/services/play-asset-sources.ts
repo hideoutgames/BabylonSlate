@@ -1030,7 +1030,7 @@ async function acquirePlayAssetSourcesAttempt(
       materialDocuments: content.materialDocuments, materialFunctions: content.materialFunctions,
       particleLibrary: content.particleLibrary, audioLibrary: content.audioLibrary,
       fonts,
-      // What its Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a Load On Demand one).
+      // What its Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a Load on Demand one).
       spawnableLights: spawnableLightsOfLoad({
         scripts: game.scripts, assets: [...required].map((guid) => ({ guid, dependencies: host.registry.dependenciesFor(guid) })),
         isClass: (guid) => isClassAssetType(host.registry.getByGuid(guid)?.header.type),

@@ -168,7 +168,7 @@ export function shouldRegeneratePins(typeId: string): boolean {
     typeId === TIMELINE_CREATE_CLIP_NODE_ID ||
     isTimelineProxyPickerNode(typeId) ||
     STRUCT_TYPED_NODE_IDS.has(typeId) ||
-    // Find Array Item By Field's Value follows the picked field of the Structure its Array holds.
+    // Find Array Item by Field's Value follows the picked field of the Structure its Array holds.
     STRUCT_FIELD_NODE_IDS.has(typeId) ||
     ENUM_TYPED_NODE_IDS.has(typeId) ||
     typeId === "string.format" ||
@@ -309,7 +309,7 @@ function wiredPinType(
 }
 
 /**
- * Sort Array By Field and Find Array Item By Field follow the Structure the Array wired into them holds: its guid,
+ * Sort Array by Field and Find Array Item by Field follow the Structure the Array wired into them holds: its guid,
  * its current fields (the picked field's name and type come from them, by id) and, for an Enum field, the Enum's
  * member names in order. With no Structure wired in they keep only the picked field's id.
  */
@@ -422,8 +422,8 @@ type RetypeEdge = SerializedGraph["edges"][number];
  * connect and the retype are one edit. The wire is read through Reroute knots, and a wildcard
  * source counts once the graph resolves it. A retyped node's Out can retype the operator it feeds,
  * so passes repeat until nothing changes. An operator none of whose operands has a type, wire or
- * value takes the type of the Integer or vector input its Out feeds (`retypeNumericOperandsToOutput`),
- * so Add Node from an Integer input adds an Integer Add. `data.__pins` holds each node's current
+ * value takes the type of the Int or vector input its Out feeds (`retypeNumericOperandsToOutput`),
+ * so Add Node from an Int input adds an Int Add. `data.__pins` holds each node's current
  * pins; a changed node gets new data with fresh pins. Returns `nodes` itself when nothing changes.
  *
  * Cost: one scan when no operator has a wired operand or Out; else O(nodes + edges) per pass, plus a
@@ -857,7 +857,7 @@ export type HydrateGraphOptions = {
   /** The project's default Save Game, resolved: Get and Set Save field nodes follow its fields by id. */
   saveGameDefinition?: SaveGameDefinition;
   /**
-   * Expose On Spawn variables by Class, for the inputs of Spawn Actor, Spawn Actor Deferred and Create Object. Without
+   * Expose on Spawn variables by Class, for the inputs of Spawn Actor, Spawn Actor Deferred and Create Object. Without
    * it they come from `classId`'s own members and `otherClassGraphs` (a function slice has no members, so its compile
    * passes it).
    */

@@ -16,7 +16,7 @@ Returns whether a Render Target Capture actor updates every frame.
 
 | Pin | Type |
 | --- | --- |
-| Every Frame | Boolean |
+| Every Frame | Bool |
 
 ## Notes
 

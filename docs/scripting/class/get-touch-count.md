@@ -10,7 +10,7 @@ Returns how many touches the game view has this tick.
 
 | Pin | Type |
 | --- | --- |
-| Count | Integer |
+| Count | Int |
 
 ## Notes
 

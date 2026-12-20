@@ -148,7 +148,7 @@ type LiveVoice = {
   pitch: number;
   /** The Audio asset's pitch draw alone. */
   assetPitch: number;
-  /** Play Sound At Location: the fixed spatial position used instead of the emitter's pose. */
+  /** Play Sound at Location: the fixed spatial position used instead of the emitter's pose. */
   fixedPose: AudioPose | null;
   reverbSend: boolean;
   muffleThroughWalls: boolean;
@@ -244,7 +244,7 @@ function isAudioCommand(command: CommandMessage): command is QueuedCommand {
 type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 
 /** A play call's pitch multiplier: 0.25 to 4, as an Audio asset's own pitch; 1 when not a finite number. */
-/** Play Sound At Location's position, or null when absent or not finite. */
+/** Play Sound at Location's position, or null when absent or not finite. */
 function finitePose(location: PlaySoundCommand["location"]): AudioPose | null {
   if (!location || ![location.x, location.y, location.z].every(Number.isFinite)) return null;
   return { x: location.x, y: location.y, z: location.z };
@@ -1188,7 +1188,7 @@ export class AudioService {
       spatial = null;
       this.onDiagnostic?.({
         code: "audio.missing_emitter",
-        message: `${this.label("Audio", assetGuid, "An Audio asset")} has a Sound Attenuation but no actor or location to play from, so it plays at full volume everywhere. Play it with Play Sound At Location, or from an actor.`,
+        message: `${this.label("Audio", assetGuid, "An Audio asset")} has a Sound Attenuation but no actor or location to play from, so it plays at full volume everywhere. Play it with Play Sound at Location, or from an actor.`,
         assetGuid,
       });
     }

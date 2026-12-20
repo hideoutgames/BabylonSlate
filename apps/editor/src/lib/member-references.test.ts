@@ -274,7 +274,7 @@ describe("countMemberReferences for other kinds", () => {
     ["an unwired field of that Structure", { kind: "structField", structGuid: "s1", fieldId: "Speed" }, [structUser], 0],
     ["a typed Set Members field", { kind: "structField", structGuid: "s1", fieldId: "Mana" }, [structUser], 1],
     ["a wired Set Members field", { kind: "structField", structGuid: "s1", fieldId: "Stamina" }, [structUser], 1],
-    ["the field a Sort Array By Field node picked", { kind: "structField", structGuid: "s1", fieldId: "Rank" }, [structUser], 1],
+    ["the field a Sort Array by Field node picked", { kind: "structField", structGuid: "s1", fieldId: "Rank" }, [structUser], 1],
     ["an Enum value on Make Enum", { kind: "enumMember", enumGuid: "e1", memberId: "Red" }, [enumUser], 1],
     ["a wired Switch case", { kind: "enumMember", enumGuid: "e1", memberId: "Green" }, [enumUser], 1],
     ["a pin default and a variable default", { kind: "enumMember", enumGuid: "e1", memberId: "Blue" }, [enumUser], 2],

@@ -45,7 +45,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
   },
   {
     id: "assetRegistry.getAssetByPath",
-    title: "Get Asset By Path",
+    title: "Get Asset by Path",
     category: "assetRegistry",
     pure: true,
     pins: () => [
@@ -60,7 +60,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
   },
   {
     id: "assetRegistry.getAssetsByPath",
-    title: "Get Assets By Path",
+    title: "Get Assets by Path",
     category: "assetRegistry",
     pure: true,
     pins: () => [folderPin(), recursivePin(false), assetsPin()],
@@ -70,7 +70,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
   },
   {
     id: "assetRegistry.getAssetsByType",
-    title: "Get Assets By Type",
+    title: "Get Assets by Type",
     category: "assetRegistry",
     pure: true,
     pins: () => [
@@ -85,7 +85,7 @@ export const assetRegistryNodes: NodeDefinition[] = [
   },
   {
     id: ASSET_REGISTRY_BY_CLASS_NODE_ID,
-    title: "Get Assets By Class",
+    title: "Get Assets by Class",
     category: "assetRegistry",
     pure: true,
     pins: (properties) => [

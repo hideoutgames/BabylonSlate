@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 const CHARSET_ITEMS: ReadonlyArray<{ value: MsdfCharsetPreset; label: string }> = [
   { value: "basicLatin", label: "Basic Latin" },
   { value: "latinExtended", label: "Latin Extended" },
-  { value: "allGlyphs", label: "All Glyphs In Font" },
+  { value: "allGlyphs", label: "All Glyphs in Font" },
   { value: "custom", label: "Custom" },
 ];
 

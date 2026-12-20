@@ -16,8 +16,8 @@ import { applySpawnVariables, spawnVariableLookup } from "./spawn-variables";
 
 /*
  * The bundled Dialogue extension end to end, as a user builds it: a Dialogue asset, and a project Class whose graph is
- * made of the rows Add Node offers (Create Object picking Dialogue Player, Bind Event To its events, Call its
- * functions, Switch On Dialogue State), played headlessly through the editor's own Play compile and the linked game
+ * made of the rows Add Node offers (Create Object picking Dialogue Player, Bind Event to its events, Call its
+ * functions, Switch on Dialogue State), played headlessly through the editor's own Play compile and the linked game
  * library. Nothing here stands in for the generated Class, the compiler, the script host or the Dialogue game code.
  */
 
@@ -114,7 +114,7 @@ function graphBuilder(service: ProjectService, classId: string, parentClass: str
     }
     graph.edges.push({ id: `${source}.${sourceHandle}->${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
   };
-  /** Picks a Class on Create Object, which adds its Expose On Spawn inputs; returns the Dialogue input's pin id. */
+  /** Picks a Class on Create Object, which adds its Expose on Spawn inputs; returns the Dialogue input's pin id. */
   const pickClass = (id: string, pickedClass: string) => {
     const node = graph.nodes.find((entry) => entry.id === id)!;
     node.data["default:class"] = pickedClass;
@@ -151,13 +151,13 @@ function narratorGraph(service: ProjectService, dialogue: string | null) {
   wire("create", "execOut", "keep", "execIn");
   wire("create", "object", "keep", "value");
 
-  // Bind Event To each event of the new player, each to a custom event with that event's inputs.
+  // Bind Event to each event of the new player, each to a custom event with that event's inputs.
   let previous = "keep";
   for (const [event, name] of [
     ["On Line", "Heard Line"], ["On Choice", "Heard Choice"], ["On Event", "Heard Event"],
     ["On Dialogue Finished", "Heard Finished"], ["On State Changed", "Heard State"],
   ] as const) {
-    const bind = add(`bind ${event}`, `Bind Event To ${event}`, {}, "DialoguePlayer");
+    const bind = add(`bind ${event}`, `Bind Event to ${event}`, {}, "DialoguePlayer");
     wire(previous, "execOut", bind, "execIn");
     wire(player(`player for ${bind}`), "value", bind, "target");
     wire(handler(name, event, name), "OutputDelegate", bind, "event");
@@ -239,10 +239,10 @@ function narratorGraph(service: ProjectService, dialogue: string | null) {
   wire("completed", "true", "log completed", "execIn");
   wire("completed", "false", "log stopped", "execIn");
 
-  // On State Changed: Get Dialogue State, compared against each Dialogue State member by Switch On Dialogue State.
+  // On State Changed: Get Dialogue State, compared against each Dialogue State member by Switch on Dialogue State.
   call("state", "Get Dialogue State");
   wire(player("player for state"), "value", "state", "target");
-  add("switch", "Switch On Dialogue State");
+  add("switch", "Switch on Dialogue State");
   wire("Heard State", "execOut", "switch", "execIn");
   wire("state", "State", "switch", "value");
   for (const member of ["Idle", "Line", "Choice", "Event", "Finished"]) {
@@ -327,8 +327,8 @@ describe("Dialogue Player in Play", () => {
       const { add, handler, wire } = innkeeper;
       add("init", "Event On Init");
       add("choose", "Set Dialogue", { "default:value": welcome });
-      add("bind line", "Bind Event To On Line", {}, "DialoguePlayer");
-      add("bind finished", "Bind Event To On Dialogue Finished", {}, "DialoguePlayer");
+      add("bind line", "Bind Event to On Line", {}, "DialoguePlayer");
+      add("bind finished", "Bind Event to On Dialogue Finished", {}, "DialoguePlayer");
       add("start", "Start Dialogue", {}, "DialoguePlayer");
       wire("init", "execOut", "choose", "execIn");
       wire("choose", "execOut", "bind line", "execIn");

@@ -2352,7 +2352,7 @@ const execCard = (id: string, x: number, y: number, rows: Row[]) =>
 
 describe("formatGraphNodes on an Event Tick chain with values", () => {
   // Event Tick → Branch → Do Once → Branch → Delay → Set Visibility → Call IsDone → Destroy Actor.
-  // 2D Rich Text → Appear Progress → Greater Or Equal.A → Branch.Condition; Delete On Finish →
+  // 2D Rich Text → Appear Progress → Greater or Equal.A → Branch.Condition; Delete on Finish →
   // the second Branch's Condition; another 2D Rich Text → Set Visibility.Target. Scattered as a
   // user leaves them.
   const exec = ["tick", "branch1", "once", "branch2", "delay", "vis", "done", "destroy"];
@@ -2396,7 +2396,7 @@ describe("formatGraphNodes on an Event Tick chain with values", () => {
       const value = box(source);
       expect(value.x + value.width + FORMAT_GAP_X, source).toBe(box(target).x);
     }
-    // Under the exec nodes before their consumers: Delete On Finish under Do Once, the second
+    // Under the exec nodes before their consumers: Delete on Finish under Do Once, the second
     // 2D Rich Text under Delay.
     for (const [value, above] of [["deleteOnFinish", "once"], ["rich2", "delay"], ["goe", "tick"]] as const) {
       expect(box(value).x + box(value).width).toBe(box(above).x + box(above).width);
@@ -2511,7 +2511,7 @@ describe("formatGraphNodes with a call whose result a later node reads", () => {
 });
 
 // A delegate wire runs from a custom event's Output Delegate (a `delegate` data pin in its title bar)
-// into a delegate input: Bind Event To <Dispatcher>'s Event, as `flow.dispatcher.bind` declares it.
+// into a delegate input: Bind Event to <Dispatcher>'s Event, as `flow.dispatcher.bind` declares it.
 const beginPlay = (id: string, x: number, y: number) => editorCard(id, x, y, [[null, "execOut"]], { exec: ["execOut"] });
 function bindEvent(id: string, x: number, y: number): FormatNode {
   const card = editorCard(id, x, y, [["execIn", "execOut"], ["target", null], ["event", null]], { exec: ["execIn", "execOut"] });
@@ -2530,7 +2530,7 @@ const eventAt = (id: string, x: number, y: number): FormatNode => ({ ...customEv
 const bind = (event: string, binder: string) => link(event, "OutputDelegate", binder, "event");
 
 describe("formatGraphNodes on an event bound through a delegate", () => {
-  // Event Begin Play → Bind Event To On Damaged (Event ← On Hit's Output Delegate). On Hit → Print
+  // Event Begin Play → Bind Event to On Damaged (Event ← On Hit's Output Delegate). On Hit → Print
   // String → Print String. Every node starts scattered.
   const nodes: FormatNode[] = [
     beginPlay("begin", 0, 0),

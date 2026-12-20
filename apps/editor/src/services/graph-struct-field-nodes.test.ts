@@ -20,7 +20,7 @@ const CARDS_VARIABLE = {
   typeId: "struct", typeClassId: "struct-card", container: "array",
 };
 
-/** Begin Play prints the Index Find Array Item By Field finds in the Cards variable, read through `through` (a node between them). */
+/** Begin Play prints the Index Find Array Item by Field finds in the Cards variable, read through `through` (a node between them). */
 function findGraph(fieldId: string, options: { through?: "slice"; valueWire?: boolean } = {}): SerializedGraph {
   const via = options.through === "slice";
   return {
@@ -57,7 +57,7 @@ const fieldDiagnostics = (graph: SerializedGraph, structs: ReturnType<typeof car
     .filter((entry) => entry.code.startsWith("array.field_"))
     .map((entry) => ({ code: entry.code, severity: entry.severity, nodeId: entry.nodeId, message: entry.message }));
 
-describe("Find Array Item By Field in a graph", () => {
+describe("Find Array Item by Field in a graph", () => {
   it("takes the Structure and its fields from the Array wired in, and types Value as the picked field", () => {
     const hydrated = hydrate(findGraph("f-score"), cards(TITLE, SCORE));
     expect(findNode(hydrated).data).toMatchObject({ fieldId: "f-score", structGuid: "struct-card", fields: [TITLE, SCORE] });
@@ -92,7 +92,7 @@ describe("Find Array Item By Field in a graph", () => {
     expect(findNode(hydrated).data.fieldId).toBe("f-score");
     expect(fieldDiagnostics(findGraph("f-score"), cards(TITLE))).toEqual([{
       code: "array.field_missing", severity: "error", nodeId: "find",
-      message: "Find Array Item By Field's field is no longer in Card. Pick another field on the node.",
+      message: "Find Array Item by Field's field is no longer in Card. Pick another field on the node.",
     }]);
   });
 
@@ -106,7 +106,7 @@ describe("Find Array Item By Field in a graph", () => {
     expect(mismatches.map((entry) => [entry.nodeId, entry.pinId])).toEqual([["find", "value"]]);
   });
 
-  it("re-checks a retyped field: one Sort Array By Field cannot order is an error", () => {
+  it("re-checks a retyped field: one Sort Array by Field cannot order is an error", () => {
     const graph: SerializedGraph = {
       nodes: [
         { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} },
@@ -122,7 +122,7 @@ describe("Find Array Item By Field in a graph", () => {
     expect(fieldDiagnostics(graph, cards(SCORE))).toEqual([]);
     expect(fieldDiagnostics(graph, cards({ ...SCORE, typeId: "vec3" }))).toEqual([{
       code: "array.field_not_sortable", severity: "error", nodeId: "sort",
-      message: "Sort Array By Field cannot order Card items by Score (Vector3). Pick an Int, Float, String, Bool, Enum or Tag field.",
+      message: "Sort Array by Field cannot order Card items by Score (Vector3). Pick an Int, Float, String, Bool, Enum or Tag field.",
     }]);
   });
 

@@ -29,7 +29,7 @@ function node(
   };
 }
 
-describe("Switch On Int / Switch On String catalog", () => {
+describe("Switch on Int / Switch on String catalog", () => {
   it("builds exec in, typed selector, encoded case outs, and Default from cases", () => {
     const registry = createDefaultNodeRegistry();
     const intPins = registry.get("flow.switchInt")!.pins({ cases: [0, 2, 1] });
@@ -89,8 +89,8 @@ describe("Switch On Int / Switch On String catalog", () => {
   });
 });
 
-describe("Switch On Int / Switch On String compile", () => {
-  it("compiles Switch On Int to if/else if/else on integer literals", () => {
+describe("Switch on Int / Switch on String compile", () => {
+  it("compiles Switch on Int to if/else if/else on integer literals", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
@@ -185,7 +185,7 @@ describe("Switch On Int / Switch On String compile", () => {
     expect({ reads, logs }).toEqual({ reads: 1, logs: [casePin] });
   });
 
-  it("compiles Switch On String against encoded case pin values", () => {
+  it("compiles Switch on String against encoded case pin values", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
@@ -231,10 +231,10 @@ describe("Switch On Int / Switch On String compile", () => {
   });
 
   it.each([
-    ["Switch On Int", "flow.switchInt", { cases: [1, 2] }, flowSwitchCasePinId("1"), 1, 2, 9],
-    ["Switch On String", "flow.switchString", { cases: ["Fire", "Ice"] }, flowSwitchCasePinId("Fire"), "Fire", "Ice", "fire"],
+    ["Switch on Int", "flow.switchInt", { cases: [1, 2] }, flowSwitchCasePinId("1"), 1, 2, 9],
+    ["Switch on String", "flow.switchString", { cases: ["Fire", "Ice"] }, flowSwitchCasePinId("Fire"), "Fire", "Ice", "fire"],
     // An Enum value names no member when its member was deleted after the value was stored.
-    ["Switch On Enum", "enum.switch", { enumGuid: "enum-element", members: [{ name: "Fire", value: 0 }, { name: "Ice", value: 1 }] },
+    ["Switch on Enum", "enum.switch", { enumGuid: "enum-element", members: [{ name: "Fire", value: 0 }, { name: "Ice", value: 1 }] },
       enumSwitchCasePinId("Fire"), "Fire", "Ice", "Wind"],
   ] as const)("%s runs a wired case, does nothing for a listed case whose output is unwired, and runs Default for any other value",
     (_title, typeId, properties, wiredCase, wiredValue, unwiredValue, otherValue) => {

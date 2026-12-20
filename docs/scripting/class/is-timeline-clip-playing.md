@@ -16,7 +16,7 @@ Returns true while a Timeline Clip plays, forwards or in reverse.
 
 | Pin | Type |
 | --- | --- |
-| Playing | Boolean |
+| Playing | Bool |
 
 ## Notes
 

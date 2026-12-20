@@ -17,4 +17,4 @@ Returns true when **A** is greater than **B**.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |

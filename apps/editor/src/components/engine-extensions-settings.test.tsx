@@ -100,7 +100,7 @@ describe("EngineExtensionsSettings", () => {
     render(<EngineExtensionsSettings />);
     const bundledRow = within(await screen.findByTestId("engine-extension-row-bundled"));
     expect(bundledRow.queryByRole("button", { name: "Delete" })).toBeNull();
-    fireEvent.click(bundledRow.getByRole("switch", { name: "Enable Bundled Tool By Default" }));
+    fireEvent.click(bundledRow.getByRole("switch", { name: "Enable Bundled Tool by Default" }));
     await waitFor(() => expect(bundledRow.getByRole("switch").getAttribute("aria-checked")).toBe("true"));
     const reloaded = new EngineExtensionLibrary(bundled, saved);
     expect((await reloaded.list()).map((entry) => [entry.extensionGuid, entry.enabledByDefault])).toEqual([
@@ -141,7 +141,7 @@ describe("EngineExtensionsSettings", () => {
     await waitFor(() => expect(bundledSwitch.getAttribute("aria-checked")).toBe("false"));
     expect(harness.overrides).toEqual({ bundled: { enabled: true } });
 
-    fireEvent.click(screen.getByRole("switch", { name: "Enable Custom Tool By Default" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Custom Tool by Default" }));
     const text = await choose("Enable Custom Tool", "Project & Engine");
     expect(text).toContain("It is not in Demo yet, so a project choice copies it in.");
     await waitFor(() => expect(harness.overrides).toEqual({ bundled: { enabled: true }, custom: { enabled: true } }));
@@ -159,8 +159,8 @@ describe("EngineExtensionsSettings", () => {
     expect((row.getByRole("button", { name: "Export" }) as HTMLButtonElement).disabled).toBe(true);
     expect((row.getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(false);
 
-    fireEvent.click(screen.getByRole("switch", { name: "Enable Custom Tool By Default" }));
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Enable Custom Tool By Default" }).getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Custom Tool by Default" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Enable Custom Tool by Default" }).getAttribute("aria-checked")).toBe("true"));
     fireEvent.click(row.getByRole("button", { name: "Delete" }));
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Delete Engine Extension" })).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByTestId(`engine-extension-row-${broken.extensionGuid}`)).toBeNull());

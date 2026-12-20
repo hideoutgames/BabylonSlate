@@ -102,8 +102,8 @@ export const PARTICLE_CONDITION_TESTS: readonly {
   { id: "notEqual", label: "Not Equal" },
   { id: "lessThan", label: "Less Than" },
   { id: "greaterThan", label: "Greater Than" },
-  { id: "lessOrEqual", label: "Less Or Equal" },
-  { id: "greaterOrEqual", label: "Greater Or Equal" },
+  { id: "lessOrEqual", label: "Less or Equal" },
+  { id: "greaterOrEqual", label: "Greater or Equal" },
   { id: "and", label: "And" },
   { id: "or", label: "Or" },
   { id: "xor", label: "Xor" },
@@ -160,7 +160,7 @@ export const PARTICLE_UNSUPPORTED_V1_TYPES: Readonly<Record<string, string>> = {
   "shape.custom": "Custom Shape",
   "update.flowMap": "Flow Map",
   "update.age": "Update Age",
-  "math.floatToInt": "Float To Int",
+  "math.floatToInt": "Float to Int",
 };
 
 const FLOAT: ParticlePinType = { kind: "float" };
@@ -504,7 +504,7 @@ const UPDATE_NODES: ParticleNodeDefinition[] = [
   updateNode("update.angle", "Update Angle (Radians)", "Update", [{ id: "angle", name: "Angle", type: FLOAT, required: true, unit: "rad" }]),
   updateNode("update.angleDegrees", "Update Angle (Degrees)", "Update", [{ id: "angle", name: "Angle", type: FLOAT, required: true, unit: "°" }]),
   updateNode("update.basicPosition", "Apply Velocity", "Update", []),
-  updateNode("update.basicColor", "Fade To Dead Color", "Update", []),
+  updateNode("update.basicColor", "Fade to Dead Color", "Update", []),
   updateNode("update.alignAngle", "Align Angle", "Update", []),
   updateNode(
     "force.gravity",
@@ -750,8 +750,8 @@ const MATH_NODES: ParticleNodeDefinition[] = [
   unaryMath("math.negate", "Negate"),
   unaryMath("math.oneMinus", "One Minus"),
   unaryMath("math.reciprocal", "Reciprocal", 1),
-  unaryMath("math.degrees", "Radians To Degrees"),
-  unaryMath("math.radians", "Degrees To Radians"),
+  unaryMath("math.degrees", "Radians to Degrees"),
+  unaryMath("math.radians", "Degrees to Radians"),
   unaryMath("math.fract", "Fraction"),
 ];
 

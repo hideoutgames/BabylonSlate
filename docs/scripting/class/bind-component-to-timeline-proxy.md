@@ -2,7 +2,7 @@
 node: timelineProxy.bindComponent
 ---
 
-# Bind Component To Timeline Proxy
+# Bind Component to Timeline Proxy
 
 Adds a component to a Component proxy of a Timeline Clip asset instance, so the proxy's tracks animate it.
 
@@ -13,7 +13,7 @@ Adds a component to a Component proxy of a Timeline Clip asset instance, so the 
 | In | Exec |  |
 | Target | Timeline Clip Reference | The instance, from [Create Timeline Clip](create-timeline-clip.md). |
 | Component | ActorComponent Reference | The component to animate, of the proxy's Class. It must be connected. |
-| Absolute Transform | Boolean | Off: transform keys offset the component from its transform now. On: they set its transform relative to its parent. Off by default. |
+| Absolute Transform | Bool | Off: transform keys offset the component from its transform now. On: they set its transform relative to its parent. Off by default. |
 
 ## Outputs
 

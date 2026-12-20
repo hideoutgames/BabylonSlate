@@ -8,7 +8,7 @@ import { useKeybindings } from "./keybind-context";
 /**
  * Gives the editor its documentation: node and pin descriptions from the node pages, and Open Documentation, which
  * shows a page in a Documentation tab, from context menus and the **Open Documentation** click (Alt+Click by default,
- * rebindable in Keybinds), and **Open Documentation For Selection** (F1 by default) for a graph's selected node or the
+ * rebindable in Keybinds), and **Open Documentation for Selection** (F1 by default) for a graph's selected node or the
  * highlighted Add Node row. The index loads after the editor mounts; until then nodes show no descriptions
  * and nothing offers a page.
  */

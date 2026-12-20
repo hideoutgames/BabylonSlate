@@ -48,14 +48,14 @@ interface RuntimeNavigationHost {
   warnActor(actor: Actor, code: MoveFailure, message: string): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
-  /** The session's random seed; Get Random Point In Radius draws from its own stream of it. */
+  /** The session's random seed; Get Random Point in Radius draws from its own stream of it. */
   seed(): number;
 }
 
-/** Salt of the seeded stream Get Random Point In Radius draws from, apart from the Random nodes' stream. */
+/** Salt of the seeded stream Get Random Point in Radius draws from, apart from the Random nodes' stream. */
 const RANDOM_POINT_STREAM_SALT = 0x4e415650;
 
-/** A graph Move To whose On Finished waits (`beginMove`): how it ended, once known, and who waits for that. */
+/** A graph Move to whose On Finished waits (`beginMove`): how it ended, once known, and who waits for that. */
 interface MoveRequest {
   readonly actorGuid: string;
   /** The tick that started it: its On Finished runs in a later one. */
@@ -70,7 +70,7 @@ interface MoveRequest {
   waits: Array<(result: MoveToResult) => void>;
 }
 
-/** Why a Move To request produces no path; each is a `nav.*` Session Report warning code. */
+/** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
 export type MoveFailure =
   | "nav.no_agent"
   | "nav.no_navmesh"
@@ -79,13 +79,13 @@ export type MoveFailure =
   | "nav.unreachable";
 
 const MOVE_FAILURE_MESSAGES: Record<MoveFailure, (name: string) => string> = {
-  "nav.no_agent": (name) => `Move To: "${name}" has no Nav Agent component, so it does not move.`,
-  "nav.no_navmesh": (name) => `Move To: "${name}" does not move because the scene has no baked NavMesh.`,
+  "nav.no_agent": (name) => `Move to: "${name}" has no Nav Agent component, so it does not move.`,
+  "nav.no_navmesh": (name) => `Move to: "${name}" does not move because the scene has no baked NavMesh.`,
   "nav.destination_off_navmesh": (name) =>
-    `Move To: "${name}" does not move because its destination is more than 400 units (4 m) from the NavMesh.`,
-  "nav.agent_off_navmesh": (name) => `Move To: "${name}" does not move because it is not standing on the NavMesh.`,
+    `Move to: "${name}" does not move because its destination is more than 400 units (4 m) from the NavMesh.`,
+  "nav.agent_off_navmesh": (name) => `Move to: "${name}" does not move because it is not standing on the NavMesh.`,
   "nav.unreachable": (name) =>
-    `Move To: "${name}" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.`,
+    `Move to: "${name}" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.`,
 };
 
 export function navPointFromUnknown(value: unknown): NavPoint | null {
@@ -115,7 +115,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly sceneNavmeshBytes = new Map<string, Uint8Array>();
   private navSceneGuid: string | null = null;
   private readonly navAgentByActor = new Map<string, string>();
-  /** A Rotate To Face heading the next crowd tick applies to an idle agent. */
+  /** A Rotate to Face heading the next crowd tick applies to an idle agent. */
   private readonly navFacingRequests = new Map<string, number>();
   /** Dynamic unwalkable blocker obstacles, removed when their blocker no longer applies. */
   private readonly navObstacleByActor = new Map<string, { actor: Actor; id: string }>();
@@ -124,13 +124,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** NavMeshBlocker settings, re-parsed only when one of the component's variables is written. */
   private readonly blockerSettings = new ParsedComponentProperties(parseNavMeshBlockerProperties);
   private readonly navTargetByActor = new Map<string, NavPoint>();
-  /** `actorGuid:code` of each failed Move To already reported this session. */
+  /** `actorGuid:code` of each failed Move to already reported this session. */
   private readonly warnedMoveBlocks = new Set<string>();
   /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision. */
   private readonly routeChecks = new Map<string, {
     nav: NavigationBackend; revision: number; x: number; y: number; z: number; reachable: boolean;
   }>();
-  /** Graph Move To requests by handle, until their On Finished has its result. */
+  /** Graph Move to requests by handle, until their On Finished has its result. */
   private readonly moveRequests = new Map<number, MoveRequest>();
   /** The request each actor is still carrying out. */
   private readonly activeMoves = new Map<string, MoveRequest>();
@@ -293,14 +293,14 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     );
   }
 
-  /** Move To without a Nav Agent or a loaded NavMesh is a no-op by design; this says why. */
+  /** Move to without a Nav Agent or a loaded NavMesh is a no-op by design; this says why. */
   private warnMoveBlocked(actor: Actor): void {
     if (!this.hasNavAgent(actor)) this.warnMove(actor, "nav.no_agent");
     if (!this.nav) this.warnMove(actor, "nav.no_navmesh");
   }
 
   /**
-   * A Move To that produces no path warns once per actor and reason per session, so a Move To
+   * A Move to that produces no path warns once per actor and reason per session, so a Move to
    * in a loop does not flood the Session Report.
    */
   private warnMove(actor: Actor, code: MoveFailure): void {
@@ -313,7 +313,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /**
    * Whether a route leads from the agent to `destination`; warns once when none does (another
    * island of the NavMesh), and the crowd still walks it as close as it can get. Asked once per
-   * destination, backend and navmesh revision, so a Move To repeated every tick pays for one path query.
+   * destination, backend and navmesh revision, so a Move to repeated every tick pays for one path query.
    */
   private checkRoute(nav: NavigationBackend, actor: Actor, agentId: string, destination: NavPoint): boolean {
     const revision = nav.navMeshRevision();
@@ -329,7 +329,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * A graph Move To: sends the actor as `setAgentTarget` does and, when `track`ed (its On Finished
+   * A graph Move to: sends the actor as `setAgentTarget` does and, when `track`ed (its On Finished
    * is wired), returns the handle `waitMove` finishes with the outcome; 0 otherwise. A move that
    * cannot start is Failed, reported in the next tick like every other outcome.
    */
@@ -505,8 +505,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Rotate To Face on a crowd agent: an idle agent takes this heading (radians,
-   * Rotate To Face's convention) on the next crowd tick; a moving one faces
+   * Rotate to Face on a crowd agent: an idle agent takes this heading (radians,
+   * Rotate to Face's convention) on the next crowd tick; a moving one faces
    * its velocity instead.
    */
   faceYaw(actorGuid: string, yawRad: number): void {
@@ -592,7 +592,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return cached.dynamic;
   }
 
-  /** The Nav Agent's height, parsed as `parseNavAgentParams` does; Behaviour Tree Move To asks each tick. */
+  /** The Nav Agent's height, parsed as `parseNavAgentParams` does; Behaviour Tree Move to asks each tick. */
   private navAgentHeight(component: ActorComponent | undefined): number {
     if (!component) return parseNavAgentParams({}).height;
     const height = component.getVariable("height");
@@ -923,7 +923,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const agentId = this.navAgentByActor.get(actor.guid)!;
       if (!nav.agentPositionInto(agentId, point)) continue;
       if (!nav.agentVelocityInto(agentId, velocity)) setNavPoint(velocity, 0, 0, 0);
-      // Agents face their movement; an idle agent keeps its facing unless Rotate To Face asked.
+      // Agents face their movement; an idle agent keeps its facing unless Rotate to Face asked.
       const heading = this.movementHeading(velocity) ?? this.navFacingRequests.get(actor.guid);
       this.navFacingRequests.delete(actor.guid);
       const parentId = actorParentGuid(actor);
@@ -952,7 +952,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Heading from crowd velocity, in Rotate To Face's convention: 3D turns
+   * Heading from crowd velocity, in Rotate to Face's convention: 3D turns
    * about +Y with +Z forward, 2D about +Z with +X forward. None when idle.
    */
   private movementHeading(velocity: NavPoint): number | undefined {
@@ -1093,7 +1093,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 }
 
-/** A behaviour tree Move To's acceptance radius when its node sets none (75 cm). */
+/** A behaviour tree Move to's acceptance radius when its node sets none (75 cm). */
 const DEFAULT_MOVE_TO_ACCEPT_RADIUS = 0.75 * UNITS_PER_METRE;
 /** Below this horizontal speed (world units per second) an agent on a partial path has stopped at its end. */
 const MOVE_STOPPED_SPEED = 0.05 * UNITS_PER_METRE;

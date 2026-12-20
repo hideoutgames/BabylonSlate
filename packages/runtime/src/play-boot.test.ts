@@ -170,7 +170,7 @@ describe("createPlayBootCoordinator", () => {
     await boot.play(runtime);
     expect(runtime.spawned).toEqual([]);
   });
-  it("starts Game Instance during cooperative realization and physics loading without undoing Pause On Play", async () => {
+  it("starts Game Instance during cooperative realization and physics loading without undoing Pause on Play", async () => {
     const chunk = deferred<void>();
     const physics = deferred<void>();
     const started = deferred<void>();

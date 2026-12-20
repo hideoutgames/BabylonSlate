@@ -31,16 +31,16 @@
 | `node.missing_extension` | The node comes from an extension that is turned off, Editor Only or gone. Turn the extension on, or delete the node. |
 | `flow.break_outside_loop` | **Break** is outside every loop body. Move it into a loop's **Loop Body**, or delete it. |
 | `flow.constant_loop` | A **While Loop** Condition is always true. Wire a Condition that can turn false, or add a **Break**. |
-| `flow.switch.duplicate_case` | A **Switch On String** case repeated another and was removed. Nothing to do. |
-| `flow.switch.empty_case` | An empty **Switch On String** case was removed. Nothing to do. |
-| `flow.switch.invalid_int` | A **Switch On Int** case that was not a whole number was removed. Nothing to do. |
-| `flow.switch.invalid_string` | A **Switch On String** case that was not text was removed. Nothing to do. |
-| `array.sort_not_comparable` | **Sort Array** cannot order items of this type and leaves the array as it is. Sort numbers, strings, Booleans, Enums or Tags. |
-| `array.field_not_structure` | **Sort Array By Field** or **Find Array Item By Field** is connected to an Array whose items are not a Structure. Connect an Array of a Structure, then pick a field on the node. |
-| `array.field_not_picked` | **Sort Array By Field** or **Find Array Item By Field** has no field picked. Pick one from the dropdown on the node. |
-| `array.field_missing` | The field picked on **Sort Array By Field** or **Find Array Item By Field** was deleted from its Structure. Pick another field on the node. |
-| `array.field_not_sortable` | **Sort Array By Field** cannot order by the picked field's type. Pick an Int, Float, String, Bool, Enum or Tag field. |
-| `array.field_not_comparable` | **Find Array Item By Field** cannot compare an Array or a Map field. Pick another field. |
+| `flow.switch.duplicate_case` | A **Switch on String** case repeated another and was removed. Nothing to do. |
+| `flow.switch.empty_case` | An empty **Switch on String** case was removed. Nothing to do. |
+| `flow.switch.invalid_int` | A **Switch on Int** case that was not a whole number was removed. Nothing to do. |
+| `flow.switch.invalid_string` | A **Switch on String** case that was not text was removed. Nothing to do. |
+| `array.sort_not_comparable` | **Sort Array** cannot order items of this type and leaves the array as it is. Sort numbers, strings, Bools, Enums or Tags. |
+| `array.field_not_structure` | **Sort Array by Field** or **Find Array Item by Field** is connected to an Array whose items are not a Structure. Connect an Array of a Structure, then pick a field on the node. |
+| `array.field_not_picked` | **Sort Array by Field** or **Find Array Item by Field** has no field picked. Pick one from the dropdown on the node. |
+| `array.field_missing` | The field picked on **Sort Array by Field** or **Find Array Item by Field** was deleted from its Structure. Pick another field on the node. |
+| `array.field_not_sortable` | **Sort Array by Field** cannot order by the picked field's type. Pick an Int, Float, String, Bool, Enum or Tag field. |
+| `array.field_not_comparable` | **Find Array Item by Field** cannot compare an Array or a Map field. Pick another field. |
 | `math.operandTypes` | An operator's **A Type** and **B Type** cannot be combined. Use the same vector size, or a number with a vector; Modulo takes Int or Float only. |
 | `mathExpression.parse` | A **Math Expression** formula cannot be read. Fix the formula at the position shown. |
 | `mathExpression.limit` | A **Math Expression** formula is too long or nested too deeply. Split it into smaller formulas. |
@@ -338,7 +338,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.function.unboundOutput` | A Material Function output has nothing wired into it. Wire a value into it. |
 | `material.function.duplicatePin` | A Material Function lists one pin twice. Delete one of them. |
 | `material.tooLarge` | The Material grows too large once its functions are inlined. Call nested functions fewer times. |
-| `material.postProcessCost` | A Post Process Material runs a full-screen pass and is off by default on iPad. Keep it cheap, or turn it on only where needed. |
+| `material.postProcessCost` | A Post-Process Material runs a full-screen pass and is off by default on iPad. Keep it cheap, or turn it on only where needed. |
 | `materialInstance.missingParent` | A Material Instance does not lead to a Material: a **Parent** is missing. Choose another **Parent**. |
 | `materialInstance.cycle` | Material Instance parents form a loop. Choose another parent. |
 | `materialInstance.tooDeep` | A Material Instance has too many parents above it. Choose a parent nearer a Material. |

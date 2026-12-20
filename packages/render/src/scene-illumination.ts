@@ -390,7 +390,7 @@ const authoredLenses = new WeakMap<Camera, { fieldOfView: number; orthographicSi
 const lensExtents = new WeakMap<Scene, number>();
 
 /**
- * A Scene whose orthographic cameras are pixel-matched (`pixel-matched-camera.ts`): the design resolution, Pixels Per
+ * A Scene whose orthographic cameras are pixel-matched (`pixel-matched-camera.ts`): the design resolution, Pixels per
  * Unit and, in Play, the output in design pixels (`sceneLayerOutputDesignSize`). Without an output (editor previews)
  * the design size widened to the lens's aspect stands for it.
  */

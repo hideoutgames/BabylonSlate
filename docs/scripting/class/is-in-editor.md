@@ -2,7 +2,7 @@
 node: system.isInEditor
 ---
 
-# Is In Editor
+# Is in Editor
 
 Returns true while the game runs inside the editor.
 
@@ -10,7 +10,7 @@ Returns true while the game runs inside the editor.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| In Editor | Boolean | True in Play, Simulate and Editor Utility Objects. False in Preview Build and exported games. |
+| In Editor | Bool | True in Play, Simulate and Editor Utility Objects. False in Preview Build and exported games. |
 
 ## Notes
 

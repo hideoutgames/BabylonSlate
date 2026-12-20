@@ -2,7 +2,7 @@
 node: audio.playAtLocation
 ---
 
-# Play Sound At Location
+# Play Sound at Location
 
 Plays an Audio asset at a fixed point in the world.
 

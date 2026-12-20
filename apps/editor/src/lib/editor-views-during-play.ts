@@ -13,7 +13,7 @@ export function watchEditorViewsContextLoss(engine: AbstractEngine): () => void 
 /**
  * Whether Play and Simulation on `engine` keep the editor's Scene views, paused, instead of releasing and rebuilding
  * them: the game starts without waiting for their native release, and Stop shows them again at once. On every
- * platform by default; not when Engine Settings' **Drop Editor World During Simulation And Play** is on
+ * platform by default; not when Engine Settings' **Drop Editor World During Simulation and Play** is on
  * (`dropEditorWorld`), nor without an Engine, nor on an Engine that lost its context, where holding both worlds is
  * what the lost context could not afford.
  */

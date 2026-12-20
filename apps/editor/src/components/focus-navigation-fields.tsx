@@ -36,7 +36,7 @@ export function FocusNavigationFields({ value, onChange, assets }: {
       <SettingsSection id="input" title="Input">
         <div className="settings-row"><PropertyGrid rows={inputRows} /></div>
       </SettingsSection>
-      <SettingsSection id="repeat" title="Repeat And Wrap">
+      <SettingsSection id="repeat" title="Repeat and Wrap">
         <div className="settings-row"><PropertyGrid rows={repeatRows} /></div>
       </SettingsSection>
     </FieldGroup>

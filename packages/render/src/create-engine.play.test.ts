@@ -4054,7 +4054,7 @@ describe("Play createEngine view", () => {
     expect(attach.mock.calls.some(([value]) => value.scene === layer)).toBe(false);
   });
 
-  it("runs the Scene Layer post effects at full resolution whatever the Post Processing tier", () => {
+  it("runs the Scene Layer post effects at full resolution whatever the Post-Processing tier", () => {
     const attach = vi.spyOn(SceneRenderCoordinator.prototype, "attachPostProcess");
     const stack = [{ id: "pass", materialGuid: "pp", enabled: true }];
     const engine = sharedEngine();
@@ -5511,7 +5511,7 @@ describe("Play createEngine view", () => {
         rect: { width: 640, height: 360, center: [0, 0] },
       } });
     const camera = () => handle.sceneLayerScenes().find((layer) => layer.layerId === "hud")!.scene.activeCamera!;
-    // 360 layer units (design pixels) over 360 framebuffer rows, whatever the world's Pixels Per Unit: a 12 px font is 12 rows tall.
+    // 360 layer units (design pixels) over 360 framebuffer rows, whatever the world's Pixels per Unit: a 12 px font is 12 rows tall.
     expect(camera().orthoTop).toBeCloseTo(180);
     expect(camera().orthoRight).toBeCloseTo(320);
     expect(sizes.at(-1)).toMatchObject({ outputWidth: 640, outputHeight: 360 });

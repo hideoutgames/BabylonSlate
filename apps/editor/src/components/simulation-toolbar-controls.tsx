@@ -72,7 +72,7 @@ export function DebugStepToolbarControls({
 
 /** The asset a breakpoint stopped in, by name and cut short with an ellipsis; choosing it opens the node. */
 function BreakpointStopButton({ stop, onOpenStop }: { stop: BreakpointStop; onOpenStop?: () => void }) {
-  const where = `Stopped At ${breakpointStopText(stop)}`;
+  const where = `Stopped at ${breakpointStopText(stop)}`;
   return (
     <ToolbarOverflowItem
       id="breakpoint-stop"
@@ -120,7 +120,7 @@ function SteppingItem({ store, controls, onFocus }: {
         { id: "graph-step-back", label: "Step Back", icon: <StepBackIcon />, disabled: !stepping.canStepBack, onSelect: stepping.stepBack },
         {
           id: "graph-step-forward",
-          label: stepping.forwardInRecord ? "Step Forward" : "Step Forward Into The Next Tick",
+          label: stepping.forwardInRecord ? "Step Forward" : "Step Forward Into the Next Tick",
           icon: <StepForwardIcon />,
           disabled: controls.stepPending,
           onSelect: stepping.stepForward,
@@ -165,7 +165,7 @@ export function PlayBreakToolbarControls({
           <PlayIcon data-icon="inline-start" fill="currentColor" />
           Resume
         </TooltipTrigger>
-        <TooltipContent>Return To The Game</TooltipContent>
+        <TooltipContent>Return to The Game</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger
@@ -192,7 +192,7 @@ export function PlayBreakToolbarControls({
 
 /**
  * The running Simulation in the global toolbar's Play island: Pause, a red Stop in
- * place of Simulate, a Game / Edit input toggle and, away from its Scene, Return To
+ * place of Simulate, a Game / Edit input toggle and, away from its Scene, Return to
  * Scene. Stepping while paused sits in its own island (`DebugStepToolbarControls`).
  */
 export function SimulationToolbarControls({
@@ -274,7 +274,7 @@ export function SimulationToolbarControls({
           {phone ? null : inputMode === "game" ? "Game" : "Edit"}
         </TooltipTrigger>
         <TooltipContent>
-          {inputMode === "game" ? "Switch To Edit" : "Switch To Game"}
+          {inputMode === "game" ? "Switch to Edit" : "Switch to Game"}
         </TooltipContent>
       </Tooltip>
       {onReturnToScene ? (
@@ -283,7 +283,7 @@ export function SimulationToolbarControls({
           priority={TOOLBAR_OVERFLOW_PRIORITY.returnToScene}
           items={[{
             id: "return-to-scene",
-            label: "Return To Scene",
+            label: "Return to Scene",
             icon: <LocateFixedIcon />,
             onSelect: onReturnToScene,
           }]}
@@ -295,7 +295,7 @@ export function SimulationToolbarControls({
                 size="icon-sm"
                 variant="ghost"
                 className="chrome-icon-button"
-                aria-label="Return To Scene"
+                aria-label="Return to Scene"
                 onClick={onReturnToScene}
                 data-testid="simulation-return-to-scene"
               />
@@ -303,7 +303,7 @@ export function SimulationToolbarControls({
           >
             <LocateFixedIcon />
           </TooltipTrigger>
-          <TooltipContent>Return To Scene</TooltipContent>
+          <TooltipContent>Return to Scene</TooltipContent>
         </Tooltip>
         </ToolbarOverflowItem>
       ) : null}

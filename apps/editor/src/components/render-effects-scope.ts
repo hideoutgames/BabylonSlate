@@ -5,7 +5,7 @@ export type EffectsPath = readonly [key: keyof RenderEffectsSettings, leaf?: str
 export type EffectsChange = readonly [path: EffectsPath, value: unknown];
 
 /**
- * Where the Post Processing rows write: the project's effects, or a Scene's
+ * Where the Post-Processing rows write: the project's effects, or a Scene's
  * sparse overrides of them. Rows read `value` either way.
  */
 export interface EffectsScope {
@@ -19,7 +19,7 @@ export interface EffectsScope {
   scene?: {
     project: RenderEffectsSettings;
     overridden(path: EffectsPath): boolean;
-    /** Override starts from the shown value; Reset To Project removes the override. */
+    /** Override starts from the shown value; Reset to Project removes the override. */
     toggle(path: EffectsPath): void;
   };
 }

@@ -288,13 +288,13 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             variant="outline"
             size="sm"
             className="pointer-coarse:min-h-11"
-            aria-label={`Edit ${title} In Viewport`}
+            aria-label={`Edit ${title} in Viewport`}
             aria-pressed={shapeEditing}
             disabled={actorLocked || multiSelection}
             onClick={() => setShapeEditTarget({ actorId, componentId: component.id })}
             data-testid={`component-shape-edit-${component.id}`}
           >
-            {shapeEditing ? "Editing In Viewport" : "Edit In Viewport"}
+            {shapeEditing ? "Editing in Viewport" : "Edit in Viewport"}
           </Button>
         </div>
       ) : null}

@@ -11,7 +11,7 @@ Sets the component's location relative to the component it is attached to, or to
 | Pin | Type |
 | --- | --- |
 | In | Exec |
-| Target | Component Reference |
+| Target | ActorComponent Reference |
 | New Location | Vector3 |
 
 ## Outputs

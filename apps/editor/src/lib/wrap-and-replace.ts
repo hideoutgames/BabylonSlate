@@ -147,7 +147,7 @@ function keptSlots(stored: readonly unknown[], schema: ReturnType<typeof overlay
 /** Why the actors cannot be wrapped together, or null when they can: they share one parent. */
 export function wrapActorsRefusal(scene: SerializedScene, actorIds: readonly string[]): Refusal | null {
   const actors = actorIds.map((id) => scene.actors.find((actor) => actor.id === id));
-  if (actors.length === 0 || actors.some((actor) => !actor)) return { reason: "Select The Actors To Wrap" };
+  if (actors.length === 0 || actors.some((actor) => !actor)) return { reason: "Select the Actors to Wrap" };
   if (new Set(actors.map((actor) => actor!.parentId)).size > 1) return { reason: "Select Actors That Share One Parent" };
   return null;
 }
@@ -251,7 +251,7 @@ type ComponentRow = SerializedComponent & { inheritedFrom?: string };
 /** Why the components cannot be wrapped together, or null: they are laid-out 2D elements, authored here, sharing one parent. */
 export function wrapComponentsRefusal(components: readonly ComponentRow[], componentIds: readonly string[]): Refusal | null {
   const selected = componentIds.map((id) => components.find((component) => component.id === id));
-  if (selected.length === 0 || selected.some((component) => !component)) return { reason: "Select The Components To Wrap" };
+  if (selected.length === 0 || selected.some((component) => !component)) return { reason: "Select the Components to Wrap" };
   if (selected.some((component) => component!.inheritedFrom)) return { reason: "Inherited Components Cannot Be Wrapped" };
   if (selected.some((component) => !isLaidOutComponentClass(component!.classId))) return { reason: "Only Laid-Out 2D Components Can Be Wrapped" };
   if (new Set(selected.map((component) => component!.parentId ?? null)).size > 1) return { reason: "Select Components That Share One Parent" };

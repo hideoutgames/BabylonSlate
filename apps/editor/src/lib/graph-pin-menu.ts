@@ -60,7 +60,7 @@ export function wireEndType(graph: SerializedGraph, end: WireEnd): PinType | und
 
 /**
  * **Convert Pin** on a math operand: the types the operand may take, the current one checked. A
- * wired operand offers only what its wire keeps (the wire's type, and Float for an Integer wire),
+ * wired operand offers only what its wire keeps (the wire's type, and Float for an Int wire),
  * so the pick is not retyped back; nothing to choose leaves the submenu out.
  */
 function convertPinItem(

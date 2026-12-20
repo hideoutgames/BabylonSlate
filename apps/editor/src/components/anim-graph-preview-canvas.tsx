@@ -76,7 +76,7 @@ function animStateCommand(state: AnimEvalState) {
 /**
  * The Animation Graph Preview's 3D view: the preview Model on a floor grid, playing the clip layers of each evaluation
  * the way Play seeks them, drawn on the project's shared Engine. Bones replace the mesh while `showBones` is on, with
- * a marker at each Look At target and Two Bone IK effector and Joint Target, and each Spring Bones collider.
+ * a marker at each Look at target and Two Bone IK effector and Joint Target, and each Spring Bones collider.
  */
 export function AnimGraphPreviewCanvas({
   modelBytes,

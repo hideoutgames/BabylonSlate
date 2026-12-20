@@ -16,7 +16,7 @@ Returns true in the update where the clip passes a given point in time.
 
 | Pin | Type |
 | --- | --- |
-| Value | Boolean |
+| Value | Bool |
 
 ## Notes
 

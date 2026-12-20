@@ -3,16 +3,16 @@ import { GAIN_GUID } from "./scene-layer-post-process-graph";
 
 export { GAIN_GUID };
 
-/** The Post Processing Panel component's id on the panel actor's Class. */
+/** The Post-Processing Panel component's id on the panel actor's Class. */
 export const PANEL_COMPONENT_ID = "pp";
 
 const node = (id: string, type: string, data: Record<string, unknown> = {}, x = 0, y = 0) => ({ id, type, data, position: { x, y } });
 const edge = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
   ({ id: `${source}.${sourceHandle}>${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
 const STEP = { variableName: "step", variableId: "var-step", scope: "member", implicitSelf: true, typeId: "int" };
-/** The actor's own Post Processing Panel component. */
+/** The actor's own Post-Processing Panel component. */
 const PANEL = {
-  variableName: "Post Processing Panel", scope: "member", implicitSelf: true, typeId: "object",
+  variableName: "Post-Processing Panel", scope: "member", implicitSelf: true, typeId: "object",
   typeClassId: "2DPostProcessingPanelComponent", componentId: PANEL_COMPONENT_ID,
 };
 /** A variable of that component, read or written through its Target pin, by its engine member id as the editor names it. */

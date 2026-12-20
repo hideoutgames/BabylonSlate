@@ -38,7 +38,7 @@ function remaining(expiresAt: number, now: number): string {
 }
 
 /**
- * Sign In To GitHub / GitLab: shows the device code, opens the host's device
+ * Sign In to GitHub / GitLab: shows the device code, opens the host's device
  * page in the system browser and waits for the approval, then saves the
  * credential on this device. Loaded only after the link warning is accepted.
  */
@@ -102,7 +102,7 @@ export default function SourceControlSignInDialog({
     <Dialog open onOpenChange={(open) => { if (!open) onDone(false); }}>
       <DialogContent className="sm:max-w-sm" data-testid="source-control-sign-in-dialog">
         <DialogHeader>
-          <DialogTitle>Sign In To {label}</DialogTitle>
+          <DialogTitle>Sign In to {label}</DialogTitle>
         </DialogHeader>
         {state.status === "waiting" ? (
           <>

@@ -23,7 +23,7 @@ const panel = (id: string, position: [number, number], scale: [number, number], 
 const anchors = (min: [number, number], max: [number, number] = min): OverlayCanvasSlot =>
   ({ anchorMinX: min[0], anchorMinY: min[1], anchorMaxX: max[0], anchorMaxY: max[1] });
 
-/** A Custom 400 × 300 px canvas, Root Center, Fit To Screen. */
+/** A Custom 400 × 300 px canvas, Root Center, Fit to Screen. */
 const design: SceneLayerRect = { width: 400, height: 300, center: [0, 0] };
 const viewAt = (aspect: number) => sceneLayerView(design, { sizeMode: "custom", rootAnchor: "center", scaling: "fitToScreen" }, { width: aspect * 900, height: 900 });
 const wide = viewAt(16 / 9), same = viewAt(4 / 3), tall = viewAt(9 / 16);
@@ -174,7 +174,7 @@ describe("Canvas slots in the layout", () => {
     expect(rect(result, "child")).toEqual({ x: -160, y: round(-120 - drop), width: 40, height: 20 });
   });
 
-  it("places a sized element by its Alignment point, which stays put as Size To Content grows it", () => {
+  it("places a sized element by its Alignment point, which stays put as Size to Content grows it", () => {
     const box = (childWidth: number) => [
       { ...actor("box", [component("panel", "2DPanelComponent", { layoutContainer: { sizeToContent: true } })], { canvasSlot: { alignmentX: 0, alignmentY: 0 } }) },
       actor("child", [component("spacer", "2DSpacerComponent", { width: childWidth * 100, height: 100 })], { parentId: "box" }),

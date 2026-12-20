@@ -13,7 +13,7 @@ Use it to state what must be true at a point in a graph, so a broken assumption 
 | Pin | Type | Description |
 | --- | --- | --- |
 | In | Exec |  |
-| Condition | Boolean | What must be true. When it is false, the node reports an error. |
+| Condition | Bool | What must be true. When it is false, the node reports an error. |
 | Message | String | Added to the report. Leave empty for a plain "Assertion failed". |
 
 ## Outputs

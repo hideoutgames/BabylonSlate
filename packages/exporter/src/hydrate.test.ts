@@ -78,10 +78,10 @@ describe("packedContentFromGame", () => {
     });
   });
 
-  it("resolves a texture-backed Sprite (Convert To Sprite) exactly as the Sprite Create Sprite makes from the same Texture", () => {
+  it("resolves a texture-backed Sprite (Convert to Sprite) exactly as the Sprite Create Sprite makes from the same Texture", () => {
     const game = sources([
       { guid: "hero-tex", type: "Texture", encoding: "bytes", width: 48, height: 96 },
-      // A Texture no Sprite names: only a script's Convert To Sprite shows it.
+      // A Texture no Sprite names: only a script's Convert to Sprite shows it.
       { guid: "lone-tex", type: "Texture", encoding: "bytes", width: 48, height: 96 },
       { guid: "hero", type: "Sprite", encoding: "json" },
     ], { hero: { ...createDefaultSpritePayload(100), textureGuid: "hero-tex" } });

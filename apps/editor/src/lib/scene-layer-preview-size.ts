@@ -27,7 +27,7 @@ export const SCENE_LAYER_PREVIEW_PRESETS: ReadonlyArray<{ id: SceneLayerPreviewP
 
 /**
  * The screen a Preview Size shows the layer on, in design pixels: an aspect preset widens or heightens the canvas's own
- * pixel size to its shape (so the canvas stays whole, as Fit To Screen shows it), Custom is its pixels; Canvas is none.
+ * pixel size to its shape (so the canvas stays whole, as Fit to Screen shows it), Custom is its pixels; Canvas is none.
  */
 export function sceneLayerPreviewScreenPx(size: SceneLayerPreviewSize, canvasPx: { width: number; height: number }): { width: number; height: number } | null {
   if (size.preset === "canvas") return null;

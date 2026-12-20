@@ -17,7 +17,7 @@ function engine() {
   return value as typeof value & AbstractEngine;
 }
 
-it("keeps the editor's views unless Drop Editor World During Simulation And Play is on", () => {
+it("keeps the editor's views unless Drop Editor World During Simulation and Play is on", () => {
   expect(keepEditorViewsForPlay(engine(), false)).toBe(true);
   expect(keepEditorViewsForPlay(engine(), true)).toBe(false);
 });

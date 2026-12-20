@@ -224,8 +224,8 @@ describe("array-map nodes", () => {
   );
 
   it.each([
-    [{ kind: "vec3" }, ["Sort Array cannot order Vector3 items, so it leaves the array in its order. Sort numbers, strings, Booleans, Enums or Tags."]],
-    [{ kind: "structRef", guid: "stats" }, ["Sort Array cannot order Weapon Stats items, so it leaves the array in its order. Sort numbers, strings, Booleans, Enums or Tags."]],
+    [{ kind: "vec3" }, ["Sort Array cannot order Vector3 items, so it leaves the array in its order. Sort numbers, strings, Bools, Enums or Tags."]],
+    [{ kind: "structRef", guid: "stats" }, ["Sort Array cannot order Weapon Stats items, so it leaves the array in its order. Sort numbers, strings, Bools, Enums or Tags."]],
     [INT, []], [STRING, []], [BOOL, []], [{ kind: "float" }, []], [{ kind: "enumRef", guid: "team" }, []],
   ] as const)("warns when Sort Array's items are %o, which it cannot order", (itemType, warnings) => {
     const registry = createDefaultNodeRegistry();

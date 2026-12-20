@@ -154,7 +154,7 @@ export interface PlayOverlayProps {
   frameCap?: number;
   /** Project Garbage Collection Interval, applied when the session starts. */
   garbageCollectionIntervalSeconds?: number;
-  /** Project Physics Rate and Max Physics Steps Per Frame, applied when the session starts. */
+  /** Project Physics Rate and Max Physics Steps per Frame, applied when the session starts. */
   physicsRate?: number;
   maxPhysicsStepsPerFrame?: number;
   infiniteLoopDetection?: boolean;

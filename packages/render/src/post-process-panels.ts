@@ -16,7 +16,7 @@ import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
 
 /**
- * The layer mask of a Post Processing Panel's content while its panel draws it: no layer camera sees it, so it draws
+ * The layer mask of a Post-Processing Panel's content while its panel draws it: no layer camera sees it, so it draws
  * only through the panel's own view (which lists it), then reaches the layer as the panel's result.
  */
 export const POST_PROCESS_PANEL_CONTENT_MASK = 0x10000000;
@@ -105,8 +105,8 @@ const scratchSkew = new Matrix();
 const scratchQuadTrs = new Matrix();
 const scratchQuadPivot = new Matrix();
 
-/** Whether `mesh` draws a Post Processing Panel's result rather than layer content. */
-/** The mesh name of a slot's Post Processing Panel result: it draws in the panel actor's place in the paint order. */
+/** Whether `mesh` draws a Post-Processing Panel's result rather than layer content. */
+/** The mesh name of a slot's Post-Processing Panel result: it draws in the panel actor's place in the paint order. */
 export function postProcessPanelResultName(slotId: number): string {
   return `postProcessPanelResult:${slotId}`;
 }
@@ -189,7 +189,7 @@ export function postProcessPanelTargetSize(rect: PostProcessPanelRect, outputWid
 }
 
 /**
- * A Scene Layer's Post Processing Panels. Each enabled panel with a Material draws its content (the meshes of its
+ * A Scene Layer's Post-Processing Panels. Each enabled panel with a Material draws its content (the meshes of its
  * content slots) through its own camera, which frames exactly the panel's on-screen rectangle of the layer camera's
  * view, into a target of that rectangle's size in pixels, runs its Material over it, and puts the result in the layer
  * as a quad covering the same pixels at the panel's depth, so it takes the panel's place in the layer's draw order.
@@ -361,7 +361,7 @@ export class ScenePostProcessPanels {
           view.failed = true;
           view.presented = false;
           view.quad.setEnabled(false);
-          console.warn(`[render] Post Processing Panel ${panel.spec.slotId} draws its content plainly: ${String(error)}`);
+          console.warn(`[render] Post-Processing Panel ${panel.spec.slotId} draws its content plainly: ${String(error)}`);
         }
       }
     } finally {
@@ -439,7 +439,7 @@ export class ScenePostProcessPanels {
       renderer = this.options.createView(camera, objectList, stack);
     } catch (error) {
       failed = true;
-      console.warn(`[render] Post Processing Panel ${panel.spec.slotId} draws its content plainly: ${String(error)}`);
+      console.warn(`[render] Post-Processing Panel ${panel.spec.slotId} draws its content plainly: ${String(error)}`);
       renderer = { render: () => false, setParameter: () => {}, retire: () => Promise.resolve() };
     }
     return { width, height, camera, output, quad, objectList, renderer, presented: false, failed, skewed: false };

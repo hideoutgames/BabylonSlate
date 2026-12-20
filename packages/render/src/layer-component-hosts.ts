@@ -108,7 +108,7 @@ export function nodeWorldPose(node: AbstractMesh): LayerComponentPose {
   };
 }
 
-/** A World component's quad: Draw Size over Pixels Per Unit under its node, drawing its target unlit. */
+/** A World component's quad: Draw Size over Pixels per Unit under its node, drawing its target unlit. */
 export class LayerComponentQuad {
   readonly mesh: Mesh;
   private material: NodeMaterial | null = null;
@@ -124,7 +124,7 @@ export class LayerComponentQuad {
   }
 
   /**
-   * Under `node`, sized and placed by the component's Draw Size, Pivot and Pixels Per Unit, drawing `texture`; hidden
+   * Under `node`, sized and placed by the component's Draw Size, Pivot and Pixels per Unit, drawing `texture`; hidden
    * until it has a drawn target (`shown`). Exact display colours: the canvas was drawn for display, so the Scene's
    * exposure and tone mapping leave it alone (`imageProcessing: "atlas"`); the world's post-process passes still apply.
    * Translucent blends premultiplied colour and has no fog (fog would tint its transparent texels); Masked and Opaque

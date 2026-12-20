@@ -13,7 +13,7 @@ export const objectNodes: NodeDefinition[] = [
     title: "Create Object",
     category: "object",
     // The Class picked on the node (`default:class`) types Object, or the Class wired in, as Cast does. A picked
-    // Class adds one input per Expose On Spawn variable (`spawnVariables`), set before its On Init runs.
+    // Class adds one input per Expose on Spawn variable (`spawnVariables`), set before its On Init runs.
     pins: (properties) => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),

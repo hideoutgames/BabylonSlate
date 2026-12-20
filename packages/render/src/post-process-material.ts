@@ -14,7 +14,7 @@ export const POST_PROCESS_MATERIAL_MISSING_CODE = "material.framegraph.missing";
  * reference nothing loaded.
  */
 export function postProcessMaterialMissingMessage(name?: string): string {
-  return `${name ? `Post Process Material "${name}"` : "A Post Process Material"} is missing: it was not loaded, or the game does not include it. ` +
+  return `${name ? `Post-Process Material "${name}"` : "A Post-Process Material"} is missing: it was not loaded, or the game does not include it. ` +
     "A Material a script sets from a Soft variable loads first; set the variable to Hard (Load With Owner), " +
     "or load it with Load Asset (Async), to have it ready at once.";
 }

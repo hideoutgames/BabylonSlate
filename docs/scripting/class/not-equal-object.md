@@ -17,7 +17,7 @@ Returns true when two references point to different objects.
 
 | Pin | Type |
 | --- | --- |
-| Out | Boolean |
+| Out | Bool |
 
 ## Notes
 

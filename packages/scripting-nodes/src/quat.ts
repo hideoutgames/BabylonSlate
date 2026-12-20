@@ -73,7 +73,7 @@ export const quatNodes: NodeDefinition[] = [
   },
   {
     id: "quat.fromRotator",
-    title: "Rotator To Quaternion",
+    title: "Rotator to Quaternion",
     category: "quaternion",
     pure: true,
     pins: () => [
@@ -99,7 +99,7 @@ export const quatNodes: NodeDefinition[] = [
   },
   {
     id: "quat.toRotator",
-    title: "Quaternion To Rotator",
+    title: "Quaternion to Rotator",
     category: "quaternion",
     pure: true,
     pins: () => [

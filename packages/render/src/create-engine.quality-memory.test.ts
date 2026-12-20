@@ -93,7 +93,7 @@ describe("Play quality changes", () => {
     return { textures: textures.length, bytes: textures.reduce((sum, texture) => sum + estimateTextureBytes(texture), 0) };
   };
 
-  /** An authored Post Process Material in the stack, as the Feature Test main scene has one. */
+  /** An authored Post-Process Material in the stack, as the Feature Test main scene has one. */
   const POST_STACK = [{ id: "grade", materialGuid: "grade", enabled: true }];
 
   /** A Play session at High: a lit crate under a shadowed sun, its view prepared and drawing. */

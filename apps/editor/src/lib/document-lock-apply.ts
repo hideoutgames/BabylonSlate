@@ -12,7 +12,7 @@ export function isMutatingApplyBlocked(
   return sourceControl.isDocumentReadOnly(path);
 }
 
-/** Lock On Edit after a successful apply (lock, ask or nothing). Never throws; never blocks. */
+/** Lock on Edit after a successful apply (lock, ask or nothing). Never throws; never blocks. */
 export function afterMutatingApply(
   sourceControl: SourceControlService,
   path: string,
@@ -23,7 +23,7 @@ export function afterMutatingApply(
 /**
  * Texture Details' re-encode (Retry Encoding, or a Details change) rewrites the
  * Texture file: refused while someone else has locked it (Edit Anyway
- * included), and an accepted requeue counts as an edit for Lock On Edit.
+ * included), and an accepted requeue counts as an edit for Lock on Edit.
  */
 export async function requeueWithEditLock(
   sourceControl: SourceControlService,

@@ -60,7 +60,7 @@ it("stacks runtime ticks by phase", () => {
 });
 it("shows a frame with the tick it presents, and a tick with the first frame presenting it", () => {
   render(<PerformanceTimeline profile={recording()} />);
-  expect(screen.getByRole("columnheader", { name: "Completed At MS" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "Completed at MS" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "Tick 0" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Runtime Ticks" }));
   expect(screen.getByRole("columnheader", { name: "Elapsed MS" })).toBeTruthy();

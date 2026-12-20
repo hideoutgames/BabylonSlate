@@ -672,20 +672,20 @@ describe("document tab titles", () => {
     const star = name.nextElementSibling!;
     expect(star.getAttribute("aria-label")).toBe("Unsaved Changes");
     const lock = scene.querySelector('[data-testid="document-title-lock"]')!;
-    expect(lock.getAttribute("aria-label")).toBe("Locked By You");
+    expect(lock.getAttribute("aria-label")).toBe("Locked by You");
     expect(name.contains(star) || name.contains(lock)).toBe(false);
     const order = [...scene.querySelectorAll('[data-testid="document-title-name"], [data-testid="document-title-unsaved"], [data-testid="document-title-lock"], [data-testid="document-tab-close"]')]
       .map((element) => element.getAttribute("data-testid"));
     expect(order).toEqual(["document-title-name", "document-title-unsaved", "document-title-lock", "document-tab-close"]);
     expect(scene.className).toContain("chrome-tab-document");
-    expect(scene.querySelector(".chrome-tab-label")?.getAttribute("title")).toBe("main (Scene)\nLocked By You");
+    expect(scene.querySelector(".chrome-tab-label")?.getAttribute("title")).toBe("main (Scene)\nLocked by You");
 
     // Someone else's lock, no unsaved star.
     const hero = tab("Hero");
     expect(hero.querySelector('[data-testid="document-title-unsaved"]')).toBeNull();
-    expect(hero.querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked By Bob");
+    expect(hero.querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked by Bob");
     expect(hero.querySelector('[data-testid="document-title-lock"]')?.getAttribute("data-lock-state")).toBe("theirs");
-    expect(hero.querySelector(".chrome-tab-label")?.getAttribute("title")).toBe("Hero (Class)\nLocked By Bob");
+    expect(hero.querySelector(".chrome-tab-label")?.getAttribute("title")).toBe("Hero (Class)\nLocked by Bob");
     expect(within(hero).getByRole("button", { name: "Close Hero" })).toBeTruthy();
 
     // Unlocked asset, transient and chrome documents: no lock; chrome tabs keep their natural width.
@@ -705,7 +705,7 @@ describe("document tab titles", () => {
     expect(tab("Hero").querySelector('[data-testid="document-title-lock"]')).toBeNull();
     state.locks = { "assets/Hero.class.hasset": { ours: true, ownerName: "Me" } };
     view.rerender(<Chrome />);
-    expect(tab("Hero").querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked By You");
+    expect(tab("Hero").querySelector('[data-testid="document-title-lock"]')?.getAttribute("aria-label")).toBe("Locked by You");
     state.locks = {};
     view.rerender(<Chrome />);
     expect(tab("Hero").querySelector('[data-testid="document-title-lock"]')).toBeNull();

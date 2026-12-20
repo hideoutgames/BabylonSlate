@@ -6,7 +6,7 @@ export const CAMERA_SHAKE_ASSET_TYPE = "CameraShake";
 
 /**
  * How a Camera Shake moves the view: Perlin Noise (an organic rumble), Sine Wave (a regular sway) or Curves
- * (Location, Rotation and Field Of View follow curve assets over time).
+ * (Location, Rotation and Field of View follow curve assets over time).
  */
 export const CAMERA_SHAKE_PATTERNS = ["noise", "sine", "curves"] as const;
 export type CameraShakePattern = (typeof CAMERA_SHAKE_PATTERNS)[number];
@@ -21,7 +21,7 @@ export interface CameraShakeRotator { pitch: number; yaw: number; roll: number }
 
 /**
  * A Camera Shake asset's payload. Location is in the view's own axes (X right, Y up, Z forward) in world units,
- * Rotation in degrees, Field Of View in degrees; frequencies are cycles per second. Curves are asset guids.
+ * Rotation in degrees, Field of View in degrees; frequencies are cycles per second. Curves are asset guids.
  */
 export interface CameraShakePayload {
   pattern: CameraShakePattern;
@@ -41,7 +41,7 @@ export interface CameraShakePayload {
   locationCurveGuid: string | null;
   /** Curves pattern: Vector Curve of the rotation in degrees (X pitch, Y yaw, Z roll). */
   rotationCurveGuid: string | null;
-  /** Curves pattern: Float Curve of the Field Of View change in degrees. */
+  /** Curves pattern: Float Curve of the Field of View change in degrees. */
   fovCurveGuid: string | null;
 }
 

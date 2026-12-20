@@ -150,7 +150,7 @@ export type MyClassMember = {
   category?: string;
   /** A read-only Scene Actors row of a Scene or Scene Layer Script: not a member, drops as Get <Actor>. */
   sceneActor?: OwnedActorGetTarget;
-  /** Variables: a Soft (Load On Demand) asset or Class reference, drawn with a dashed mark like its pins. */
+  /** Variables: a Soft (Load on Demand) asset or Class reference, drawn with a dashed mark like its pins. */
   soft?: boolean;
 };
 
