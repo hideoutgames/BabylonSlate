@@ -7,6 +7,7 @@
 import { createElement } from "react";
 import { walkAncestry, type PropertyRow } from "@haptic/editor-kit";
 import type { GraphClassMember, SerializedGraph } from "@haptic/core";
+import { pinTypeDisplayName, pinTypeForVariable, type TypeSchemas } from "@haptic/scripting";
 import { Button } from "@haptic/ui/components/button";
 import { variableDefaultPropertyRows } from "./graph-inspector";
 
@@ -61,18 +62,46 @@ export function valueFitsVariable(variable: Pick<LineageVariable, "typeId" | "co
   }
 }
 
-const TYPE_LABEL: Record<string, string> = {
-  float: "Float", int: "Integer", bool: "Boolean", string: "String", text: "Text", name: "Name", enum: "Enum",
-};
+/** Project Enums and Structures by guid, for their names. */
+type TypeNameSchemas = Pick<TypeSchemas, "enums" | "structs">;
+
+/** The variable's type as the rest of the editor names it (`Int`, `Bool`, `Float Array`); an Enum or Structure by its name. */
+function variableTypeLabel(variable: Pick<LineageVariable, "typeId" | "typeClassId" | "container">, schemas?: TypeNameSchemas): string {
+  const type = pinTypeForVariable({ typeId: variable.typeId ?? "float", typeClassId: variable.typeClassId, container: variable.container });
+  const names: Record<string, string> = {};
+  for (const [guid, schema] of [...Object.entries(schemas?.enums ?? {}), ...Object.entries(schemas?.structs ?? {})]) {
+    if (schema.name) names[guid] = schema.name;
+  }
+  const guid = type.kind === "structRef" || type.kind === "enumRef" ? type.guid : undefined;
+  // Never a raw guid: an unknown Enum or Structure reads as its kind.
+  if (guid !== undefined && !names[guid]) return type.kind === "enumRef" ? "Enum" : "Structure";
+  return pinTypeDisplayName(type, names);
+}
+
+/** "a Float", "an Int". */
+function withArticle(text: string): string {
+  return `${/^[AEIOU]/.test(text) ? "an" : "a"} ${text}`;
+}
 
 /** `member.value_type_mismatch`, worded as the Inspector and Compiler Results show it. */
-export function valueTypeMismatchMessage(ownerLabel: string, variable: Pick<LineageVariable, "name" | "typeId">, value: unknown): string {
-  return `${ownerLabel}'s ${variable.name} value ${JSON.stringify(value)} is not a ${TYPE_LABEL[variable.typeId ?? ""] ?? variable.typeId ?? "value"} any more; it uses the default`;
+export function valueTypeMismatchMessage(
+  ownerLabel: string,
+  variable: Pick<LineageVariable, "name" | "typeId" | "typeClassId" | "container">,
+  value: unknown,
+  schemas?: TypeNameSchemas,
+): string {
+  return `${ownerLabel}'s ${variable.name} value ${JSON.stringify(value)} is not ${withArticle(variableTypeLabel(variable, schemas))} any more, so the game uses the variable's default. Set the value again.`;
 }
 
 /** The message for a stored value whose variable is gone. */
 export function danglingValueMessage(className: string): string {
-  return `${className} no longer has the variable this value was for. Remove the value`;
+  return `${className} no longer has the variable this value was for. Remove the value.`;
+}
+
+/** A stored value as the Unknown Variable row shows it: text as it is, anything else as JSON. */
+function storedValueText(value: unknown): string {
+  if (typeof value === "string") return value;
+  return JSON.stringify(value) ?? String(value);
 }
 
 /**
@@ -88,6 +117,8 @@ export function classVariableValueRows(input: {
   stored: Readonly<Record<string, unknown>> | undefined;
   showAll: boolean;
   update: (memberId: string, value: unknown) => void;
+  /** Project Enums and Structures, so a mismatch names its Enum or Structure. */
+  schemas?: TypeNameSchemas;
 }): PropertyRow[] {
   const stored = input.stored ?? {};
   const rows: PropertyRow[] = [];
@@ -108,7 +139,7 @@ export function classVariableValueRows(input: {
       id: `${input.idPrefix}-var-${variable.id}${index ? `-${index}` : ""}`,
       testId: `class-variable-value-${variable.name}${index ? `-${index}` : ""}`,
       ...("value" in row ? { defaultValue: variable.defaultValue } : {}),
-      ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id]) }),
+      ...(fits ? {} : { error: valueTypeMismatchMessage(input.ownerLabel, variable, stored[variable.id], input.schemas) }),
     } as PropertyRow));
   }
   rows.push(...danglingVariableValueRows({ ...input, stored }));
@@ -137,12 +168,19 @@ export function danglingVariableValueRows(input: {
       label: "Unknown Variable",
       value,
       error: danglingValueMessage(input.className),
-      render: () => createElement(Button, {
-        type: "button", variant: "outline", size: "sm",
-        "data-testid": `class-variable-remove-${memberId}`,
-        onClick: () => input.update(memberId, undefined),
-        children: "Remove Value",
-      } as Parameters<typeof Button>[0]),
+      // The stored value, read-only, so the user sees what Remove Value discards.
+      render: () => createElement("div", { className: "flex min-w-0 items-center gap-1" },
+        createElement("span", {
+          className: "min-w-0 flex-1 truncate px-2 text-sm text-muted-foreground tabular-nums",
+          title: storedValueText(value),
+          "data-testid": `class-variable-dangling-value-${memberId}`,
+        }, storedValueText(value)),
+        createElement(Button, {
+          type: "button", variant: "outline", size: "sm",
+          "data-testid": `class-variable-remove-${memberId}`,
+          onClick: () => input.update(memberId, undefined),
+          children: "Remove Value",
+        } as Parameters<typeof Button>[0])),
     });
   }
   return rows;

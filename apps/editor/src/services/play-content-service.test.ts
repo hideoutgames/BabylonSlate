@@ -193,10 +193,10 @@ describe("createPlayContentService", () => {
     const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["base", "child", "arena"]));
     expect(diagnostics.filter((entry) => entry.code === "member.missing_variable" || entry.code === "member.value_type_mismatch")
       .map((entry) => [entry.severity, entry.assetGuid, entry.actorId ?? null, entry.message])).toEqual([
-      ["warning", "Arena.hasset", "a0", "Hero 1 holds a value for a variable Base no longer has. Remove it in the Inspector"],
-      ["warning", "Arena.hasset", "a0", "Hero 1's Health value true is not a Float any more; it uses the default"],
-      ["warning", "Child.hasset", null, "Child holds a value for a variable Base no longer has. Remove it in the Inspector"],
-      ["warning", "Child.hasset", null, 'Child\'s Health value "lots" is not a Float any more; it uses the default'],
+      ["warning", "Arena.hasset", "a0", "Hero 1 holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
+      ["warning", "Arena.hasset", "a0", "Hero 1's Health value true is not a Float any more, so the game uses the variable's default. Set the value again."],
+      ["warning", "Child.hasset", null, "Child holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
+      ["warning", "Child.hasset", null, 'Child\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
     ]);
   });
 

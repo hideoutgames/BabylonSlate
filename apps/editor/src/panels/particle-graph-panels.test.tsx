@@ -895,7 +895,10 @@ describe("Particle Graph document panels", () => {
   it("shows a diagnostic's node in Details when its row is tapped", () => {
     renderPanels(withUnwiredPosition(), "details");
     expect(screen.getByTestId("module-stage-emitter-output")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("particle-graph-diagnostic-particle.missingInput"));
+    const row = screen.getByTestId("particle-graph-diagnostic-particle.missingInput");
+    // The location names the graph, the node's title and the pin, never their ids.
+    expect(row.textContent).toMatch(/particle\.missingInput·\S.* › Update Position › \S.*$/);
+    fireEvent.click(row);
     expect(screen.getByTestId("module-stage-node").textContent).toContain("Update Position");
   });
 

@@ -1,4 +1,14 @@
-/** The row's full text when its host gives no `details`: severity and code, message, location. */
+/**
+ * Where a diagnostic points, as every results list shows and copies it: the asset, the node and, when one is
+ * involved, the pin, by display names (`Hero › Branch › Condition`). Parts a list does not know are left out, so a
+ * row never shows an internal id; with none known there is no location.
+ */
+export function diagnosticLocation(...parts: ReadonlyArray<string | null | undefined>): string | undefined {
+  const known = parts.filter((part): part is string => typeof part === "string" && part.trim() !== "");
+  return known.length > 0 ? known.join(" › ") : undefined;
+}
+
+/** A row's **Copy Details** and Diagnostic Details text: severity and code, message, then its location. */
 export function diagnosticRowDetails({
   severity,
   message,
@@ -13,14 +23,4 @@ export function diagnosticRowDetails({
   return [code ? `${severity}: ${code}` : severity, message, location]
     .filter(Boolean)
     .join("\n");
-}
-
-/** Diagnostic Details for a graph asset's own checks: severity and code, message, node. */
-export function nodeDiagnosticDetails(diagnostic: {
-  severity: string;
-  code: string;
-  message: string;
-  nodeId?: string;
-}): string {
-  return `${diagnostic.severity}: ${diagnostic.code}\n${diagnostic.message}${diagnostic.nodeId ? `\nNode: ${diagnostic.nodeId}` : ""}`;
 }

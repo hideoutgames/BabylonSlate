@@ -581,7 +581,8 @@ function pushPinDefaultRows(
           displayLabel: identity.displayLabel,
           displayType: identity.displayType,
           visual: identity.visual,
-          placeholder: classId,
+          // An unset Class is None (the compiler reports it); the base class only filters the picker.
+          placeholder: "None",
           onPick: () => mappingNames?.onPickClass?.(entry.pinId, classId),
           onChange: (value) => onPatch({ [key]: value }),
         });

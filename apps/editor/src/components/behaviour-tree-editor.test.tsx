@@ -590,6 +590,8 @@ describe("BehaviourTreeEditor", () => {
     expect(
       screen.getByTestId("behaviour-tree-diagnostic-bt.composite_empty").textContent,
     ).toContain("Error");
+    // The location names the tree and the node as the canvas titles it, never the node's id.
+    expect(screen.getByTestId("behaviour-tree-diagnostic-bt.composite_empty").textContent).toMatch(/bt\.composite_empty·\S.* › Sequence$/);
     await waitFor(() => {
       expect(screen.getByTestId("property-classId").textContent).toContain(
         "Sequence",

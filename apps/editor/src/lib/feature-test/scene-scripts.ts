@@ -64,11 +64,11 @@ function clipEventBindings(owner: string, probed: ProbedTimelineClip) {
       gNode(bind, "flow.dispatcher.bind", 1040 + index * 260, 0, {
         title: `Bind Event To ${track.name}`, name: track.name, classId, implicitSelf: false, pins: track.inputs.map((pin) => ({ ...pin })),
       }),
-      gNode(event.id, "flow.event.custom", 0, 600 + index * 300, { title: `Event ${event.name}`, name: event.name, pins: event.pins }),
-      ...(input ? [gNode(`${event.id}-check`, "debug.assertEqual", 260, 600 + index * 300, {
+      gNode(event.id, "flow.event.custom", 0, 640 + index * 300, { title: `Event ${event.name}`, name: event.name, pins: event.pins }),
+      ...(input ? [gNode(`${event.id}-check`, "debug.assertEqual", 260, 640 + index * 300, {
         "default:expected": expected, "default:message": `${owner} script's ${track.name} carried the wrong ${input.name}`,
       })] : []),
-      printString(`${event.id}-print`, 520, 600 + index * 300, `${owner} script heard ${track.name}`),
+      printString(`${event.id}-print`, 520, 640 + index * 300, `${owner} script heard ${track.name}`),
     );
     edges.push(
       gWire(event.id, "OutputDelegate", bind, "event"),
@@ -86,8 +86,8 @@ function clipEventBindings(owner: string, probed: ProbedTimelineClip) {
     gNode("bind-finished", "flow.dispatcher.bind", 1040 + probed.clip.eventTracks.length * 260, 0, {
       title: "Bind Event To On Finished", name: "On Finished", classId: "TimelineClip", implicitSelf: false, pins: [],
     }),
-    gNode(finished.id, "flow.event.custom", 0, 300, { title: `Event ${finished.name}`, name: finished.name, pins: [] }),
-    printString("finished-print", 260, 300, `${owner} script's ${probed.clip.name} Timeline Clip finished`),
+    gNode(finished.id, "flow.event.custom", 0, 420, { title: `Event ${finished.name}`, name: finished.name, pins: [] }),
+    printString("finished-print", 260, 420, `${owner} script's ${probed.clip.name} Timeline Clip finished`),
   );
   edges.push(
     gWire(finished.id, "OutputDelegate", "bind-finished", "event"),

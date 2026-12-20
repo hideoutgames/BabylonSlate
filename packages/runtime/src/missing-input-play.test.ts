@@ -112,7 +112,7 @@ describe("an empty required input in Play", () => {
     expect(result.prints).toHaveLength(3);
   });
 
-  const spawnedNothing = "Hero: \"Class ID\" on Spawn Actor has no Class, so the node spawned nothing and its Out is None. Choose a Class, or check the Class wired into it.";
+  const spawnedNothing = "Hero: \"Class\" on Spawn Actor has no Class, so the node spawned nothing and its Out is None. Choose a Class, or check the Class wired into it.";
 
   it.each([
     ["never chosen", {}],
@@ -120,7 +120,7 @@ describe("an empty required input in Play", () => {
   ])("refuses Spawn Actor with a Class %s: an error, and in Play it spawns nothing, outputs None and reports it once", async (_name, properties) => {
     const result = await playEmpty("actor.spawn", "execOut", properties, { show: { pin: "out", via: "actor.isValid" } });
     expect(result.missing).toEqual([[
-      "error", "\"Class ID\" on Spawn Actor has no Class chosen, so the node cannot spawn anything. Choose a Class.",
+      "error", "\"Class\" on Spawn Actor has no Class chosen, so the node cannot spawn anything. Choose a Class.",
     ]]);
     expect(result.prints).toEqual(["false", "false", "false"]);
     expect(result.errors).toEqual([spawnedNothing]);

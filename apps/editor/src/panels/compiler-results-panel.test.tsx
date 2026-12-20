@@ -120,8 +120,14 @@ vi.mock("../context/validation-context", async () => {
   };
 });
 
+// The Arena Class is not open: its document is read to name its nodes.
+const reportLocationSources = vi.hoisted(() => ({
+  findAsset: (ref: string) => ref === "assets/Arena.class.hasset" ? { guid: "arena", path: ref, name: "Arena", type: "Class" } : undefined,
+  openContent: () => undefined,
+  readContent: async () => ({ nodes: [{ id: "far", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} }], edges: [] }),
+}));
 vi.mock("../context/play-context", () => ({
-  usePlay: () => ({ clearFocusedNode, openSessionSource }),
+  usePlay: () => ({ clearFocusedNode, openSessionSource, reportLocationSources }),
 }));
 
 vi.mock("../context/scene-editing-context", () => ({
@@ -279,6 +285,33 @@ describe("CompilerResultsPanel", () => {
     expect(panel.getByText("Hero Class")).toBeTruthy();
     // An asset the project no longer has keeps its id.
     expect(panel.getByText("graph:assets/Gone.class.hasset")).toBeTruthy();
+  });
+
+  it("names a row's location by its document, node and pin display names, and copies it in that form", async () => {
+    diagnostics.current = [
+      { ...graphDiagnostic, code: "type.mismatch", pinId: "deltaSeconds" },
+      { ...graphDiagnostic, graphId: "jump", nodeId: "inner" },
+      { ...pairingWarning, actorId: undefined, componentId: undefined, code: "pin.missing_input", nodeId: "say" },
+      // A node its graph no longer has: the asset's name alone. A closed asset's node, once it is read.
+      { ...graphDiagnostic, nodeId: "deleted" },
+      { ...graphDiagnostic, graphId: "graph:assets/Arena.class.hasset", assetGuid: "assets/Arena.class.hasset", nodeId: "far" },
+    ];
+    render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
+    await waitFor(() => expect(screen.getAllByTestId("compiler-result-row")[4]!.textContent).toMatch(/Arena › Event Tick$/));
+    const locations = screen.getAllByTestId("compiler-result-row").map((row) => row.textContent);
+    // Rows are grouped by graph: the Event Graph's, the Jump function's, the Scene's script, then Arena's.
+    expect(locations).toEqual([
+      expect.stringMatching(/type\.mismatch·Hero › Event Tick › Delta Seconds$/),
+      expect.stringMatching(/graph\.missing_exec·Hero$/),
+      expect.stringMatching(/graph\.missing_exec·Hero › Log$/),
+      expect.stringMatching(/pin\.missing_input·Main › Log$/),
+      expect.stringMatching(/graph\.missing_exec·Arena › Event Tick$/),
+    ]);
+    expect(locations.join("\n")).not.toMatch(/tick|inner|deleted|far|undefined/);
+    fireEvent.click(screen.getAllByTestId("compiler-result-row")[0]!);
+    const details = within(screen.getByRole("region", { name: "Diagnostic Details" }));
+    expect(details.getByText(/Hero › Event Tick › Delta Seconds/)).toBeTruthy();
+    expect(details.queryByText(/Node: |Pin: /)).toBeNull();
   });
 
   it("keeps the rows Play reported for other assets and the Scene's script when its checks run again", () => {

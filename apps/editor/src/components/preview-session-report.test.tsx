@@ -189,11 +189,11 @@ it("falls back to raw ids when an asset or its document cannot be resolved", asy
       },
     }),
   );
-  // The indexed name survives a failed read; the node keeps its raw id.
+  // The indexed name survives a failed read; a node it cannot name leaves the asset alone, never its raw id.
   await screen.findByText("Hero");
-  expect(within(expand("Hero")).getByTestId("session-report-row").textContent).toContain(
-    "Hero › print",
-  );
+  const heroRow = within(expand("Hero")).getByTestId("session-report-row").textContent;
+  expect(heroRow).toContain("Hero");
+  expect(heroRow).not.toContain("print");
   // An entry with no asset to open says so instead of pointing at a raw id.
   expect(within(expand("missing-guid")).getByTestId("session-report-row").textContent).toContain(
     "No Source",

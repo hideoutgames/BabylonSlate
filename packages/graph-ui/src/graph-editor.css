@@ -91,6 +91,11 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* A host picker sized to its label (`data-pin-default-sized`) fills that width instead. */
+.graph-editor-canvas .react-flow__node [data-pin-default-sized] [data-slot="asset-picker-control"] {
+  width: 100%;
+}
+
 .graph-editor-canvas .react-flow__node [data-slot="asset-picker-control"] [data-slot="button"] {
   height: var(--graph-asset-picker-height, 2rem);
   min-height: var(--graph-asset-picker-height, 2rem);

@@ -11,13 +11,13 @@ Returns the component of a given type on one actor.
 | Pin | Type | Description |
 | --- | --- | --- |
 | Actor | Actor Reference | The actor to search. Left unconnected the pin shows **Self** and searches the actor running the graph. |
-| Class ID | ActorComponent Class |  |
+| Class | ActorComponent Class |  |
 
 ## Outputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Out | ActorComponent Reference | The component found, typed as the picked Class, or as the Class connected to **Class ID**. |
+| Out | ActorComponent Reference | The component found, typed as the picked Class, or as the Class connected to **Class**. |
 
 ## Notes
 

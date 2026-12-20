@@ -3,7 +3,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import type { ExtensionGraphDiagnostic, ExtensionGraphDocument, ExtensionGraphNode } from "@haptic/assets";
 import type { ExtensionJsonValue } from "@haptic/core";
 import {
-  LabelHint, PanelFrame, PropertySectionTitle, WindowedList, WINDOWED_LIST_TOUCH_ROW_HEIGHT, useEditorReadOnly,
+  LabelHint, PanelFrame, PropertySectionTitle, WindowedList, WINDOWED_LIST_TOUCH_ROW_HEIGHT, useEditorReadOnly, humanizePropertyLabel,
   type NestedMenuItem,
 } from "@haptic/editor-kit";
 import { GraphEditor, type GraphDiagnostic, type GraphDocument, type GraphChangeMeta } from "@haptic/graph-ui";
@@ -13,6 +13,8 @@ import {
   useExtensionGraphEditing, type ExtensionGraphEditingAsset,
 } from "../context/extension-graph-editing-context";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
+import { useOpenDocument } from "../context/document-context";
+import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { ExtensionAssetSections } from "../components/extension-asset-editor";
 import { ExtensionFieldList } from "../components/extension-fields";
 import { ExtensionComponentBoundary, useExtensionNodeBody } from "../components/extension-ui";
@@ -209,24 +211,29 @@ export function ExtensionGraphDetailsPanel(_props: IDockviewPanelProps) {
   );
 }
 
-function diagnosticDetails(row: ExtensionGraphDiagnostic, document: ExtensionGraphDocument, graphType: ExtensionGraphTypeDescriptor): string {
+/** Where an extension graph diagnostic points: the asset, the node as its header names it and the pin. */
+function extensionGraphDiagnosticLocation(
+  row: ExtensionGraphDiagnostic,
+  assetName: string | undefined,
+  document: ExtensionGraphDocument,
+  graphType: ExtensionGraphTypeDescriptor,
+): string | undefined {
   const node = row.nodeId ? document.nodes.find((entry) => entry.id === row.nodeId) : undefined;
   const type = node ? graphType.nodes.find((entry) => entry.id === node.type) : undefined;
-  const lines = [`${row.severity}: ${row.code}`, row.message];
-  if (node) lines.push(`Node: ${type ? extensionGraphNodeTitle(type, node.fields) : node.type} (${node.id})`);
-  if (row.pinId) {
-    const pin = [...(type?.inputs ?? []), ...(type?.outputs ?? []), ...(type?.execOutputs ?? [])].find((entry) => entry.id === row.pinId);
-    lines.push(`Pin: ${pin?.name || row.pinId}`);
-  }
-  return lines.join("\n");
+  if (!node || !type) return diagnosticLocation(assetName);
+  const pin = row.pinId
+    ? [...type.inputs ?? [], ...type.outputs ?? [], ...type.execOutputs ?? []].find((entry) => entry.id === row.pinId)?.name || humanizePropertyLabel(row.pinId)
+    : undefined;
+  return diagnosticLocation(assetName, extensionGraphNodeTitle(type, node.fields), pin);
 }
 
 const sameDiagnostic = (a: ExtensionGraphDiagnostic, b: ExtensionGraphDiagnostic) =>
   a.code === b.code && a.message === b.message && a.nodeId === b.nodeId && a.pinId === b.pinId;
 
 /** Validation and compile diagnostics. Tapping a row focuses its node; a double-tap or **Open** also brings the Graph forward. */
-function ExtensionGraphCompilerResults({ asset, onFocusNode, onReveal }: {
+function ExtensionGraphCompilerResults({ asset, assetName, onFocusNode, onReveal }: {
   asset: ExtensionGraphEditingAsset;
+  assetName: string | undefined;
   onFocusNode: (nodeId: string) => void;
   onReveal: (open: boolean) => void;
 }) {
@@ -238,7 +245,9 @@ function ExtensionGraphCompilerResults({ asset, onFocusNode, onReveal }: {
     if (row.nodeId) onFocusNode(row.nodeId);
     onReveal(open);
   };
-  const details = (row: ExtensionGraphDiagnostic) => diagnosticDetails(row, asset.document, asset.graphType);
+  const locationOf = (row: ExtensionGraphDiagnostic) => extensionGraphDiagnosticLocation(row, assetName, asset.document, asset.graphType);
+  const details = (row: ExtensionGraphDiagnostic) =>
+    diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   return (
     <>
       {rows.length === 0 ? (
@@ -259,6 +268,7 @@ function ExtensionGraphCompilerResults({ asset, onFocusNode, onReveal }: {
                   selected={selected !== null && sameDiagnostic(row, selected)}
                   onSelect={() => choose(row, false)}
                   onOpen={() => choose(row, true)}
+                  location={locationOf(row)}
                   details={details(row)}
                   testId={`extension-graph-diagnostic-${row.code}`}
                 />
@@ -275,11 +285,12 @@ function ExtensionGraphCompilerResults({ asset, onFocusNode, onReveal }: {
 }
 
 export function ExtensionGraphCompilerResultsPanel(props: IDockviewPanelProps) {
-  const { asset, focusNode } = useExtensionGraphEditing();
+  const { asset, focusNode, documentId } = useExtensionGraphEditing();
+  const assetName = useOpenDocument(documentId)?.ref.label;
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("extension-graph"));
   return (
     <PanelFrame className="flex-1" data-testid="extension-graph-compiler-results-panel">
-      {asset ? <ExtensionGraphCompilerResults asset={asset} onFocusNode={focusNode} onReveal={revealGraph} /> : <ExtensionGraphUnavailable />}
+      {asset ? <ExtensionGraphCompilerResults asset={asset} assetName={assetName} onFocusNode={focusNode} onReveal={revealGraph} /> : <ExtensionGraphUnavailable />}
     </PanelFrame>
   );
 }

@@ -1043,7 +1043,7 @@ function RowControl({ row, name, linkable = false }: { row: PropertyRow; name: s
                 visual={row.visual}
               />
             ) : (
-              <span className="truncate">{row.displayLabel ?? row.value ?? row.placeholder ?? "None"}</span>
+              <span className={cn("truncate", !selected && "text-muted-foreground")}>{row.displayLabel ?? row.value ?? row.placeholder ?? "None"}</span>
             )}
           </Button>
         </AssetPickerControl>

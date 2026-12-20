@@ -578,6 +578,20 @@ describe("pinDefaultPropertyRows", () => {
     expect(onPickClass).toHaveBeenCalledWith("classId", "Actor");
   });
 
+  it("shows an unset Class pin as None while its base class still filters the picker", () => {
+    const onPickClass = vi.fn();
+    const rows = pinDefaultPropertyRows(
+      [{ pinId: "classId", name: "Class", type: classRef("Actor"), value: "" }],
+      vi.fn(),
+      { classEntries: [{ id: "Actor", name: "Actor" }], onPickClass },
+    );
+    expect(rows[0]).toMatchObject({ kind: "asset", value: null, placeholder: "None" });
+    expect(rows[0]).toMatchObject({ displayLabel: undefined });
+    const row = rows[0];
+    if (row?.kind === "asset") row.onPick();
+    expect(onPickClass).toHaveBeenCalledWith("classId", "Actor");
+  });
+
   it("names an unset asset pin's type in words as its placeholder", () => {
     for (const [assetType, placeholder] of [
       ["SceneLayer", "Scene Layer"],

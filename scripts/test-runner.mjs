@@ -337,6 +337,8 @@ export async function runTests(mode, args, options = {}) {
               ? ["--workspace-concurrency=1"]
               : typecheckConcurrency(plan)),
             ...selectors,
+            // A selector that names no workspace (`@haptic/editor` for `editor`) would otherwise check nothing and pass.
+            ...(selectors.length ? ["--fail-if-no-match"] : []),
             "-r",
             mode === "build-all" ? "build" : "typecheck",
             ...forwarded,
