@@ -28,6 +28,45 @@ import {
 
 const registry = createDefaultNodeRegistry();
 
+describe("validateSerializedGraph with nodes whose pins come from their data", () => {
+  // A wire to a pin the node derives from its own data (an item, case, argument, script input or output) is real:
+  // only a pin the node does not have after its pins are derived is reported as missing.
+  it.each([
+    ["Make Array", "array.make", { count: 3 }],
+    ["Make Map", "map.make", { count: 2 }],
+    ["Format String", "string.format", { "default:format": "{name} has {points}" }],
+    ["Switch On Int", "flow.switchInt", { cases: [1, 2, 5] }],
+    ["Switch On String", "flow.switchString", { cases: ["red", "blue"] }],
+    ["Sequence", "flow.sequence", { count: 4 }],
+    ["Select Float", "select.float", {}],
+    ["Math Expression", "math.expression", { formula: "Out = A * B + C" }],
+    ["Execute Script", "debug.executeScript", { inputs: [{ name: "speed", type: { kind: "float" } }], outputs: [{ name: "doubled", type: { kind: "float" } }], body: "doubled = speed * 2;" }],
+    ["Do N", "flow.doN", {}],
+    ["Gate", "flow.gate", {}],
+  ] as const)("reports no missing pin for %s's derived pins", (_label, type, data) => {
+    const pins = registry.get(type)!.pins({ ...data });
+    const node = (id: string, nodeType: string, nodeData: Record<string, unknown> = {}) => ({ id, type: nodeType, position: { x: 0, y: 0 }, data: nodeData });
+    const edges = pins.map((pin, index) => {
+      const id = `w${index}`;
+      if (pin.kind === "exec") return pin.direction === "in"
+        ? { id, source: "begin", sourceHandle: "execOut", target: "node", targetHandle: pin.id }
+        : { id, source: "node", sourceHandle: pin.id, target: `log${index}`, targetHandle: "execIn" };
+      return pin.direction === "in"
+        ? { id, source: "value", sourceHandle: "out", target: "node", targetHandle: pin.id }
+        : { id, source: "node", sourceHandle: pin.id, target: `log${index}`, targetHandle: "message" };
+    });
+    expect(edges.length).toBeGreaterThan(1);
+    const graph: SerializedGraph = {
+      nodes: [node("begin", "flow.event.beginPlay"), node("value", "math.add"), node("node", type, { ...data }),
+        ...pins.map((_pin, index) => node(`log${index}`, "debug.log"))],
+      edges,
+    };
+    expect(validateSerializedGraph(graph, { assetGuid: "hero", graphId: "main", classId: "Hero" })
+      .filter((diagnostic) => diagnostic.code === "ref.missing_pin" || diagnostic.code === "node.unknown_type")
+      .map((diagnostic) => diagnostic.message)).toEqual([]);
+  });
+});
+
 describe("validateSerializedGraph with an Execute Script body", () => {
   const graph: SerializedGraph = {
     nodes: [
