@@ -161,8 +161,8 @@ export interface ScriptHostServices {
    * the input mode gives its side no input. Input polling reads nothing for an owner that would get none.
    */
   receivesInput?(owner: EngineObject | null): boolean;
-  /** What each object reads of the device's keys, cursor and touches under the input mode; absent: everything. */
-  deviceInput?: Pick<import("./runtime-input-mode").RuntimeInputMode, "receives" | "keyDown" | "pressedKeys" | "cursor" | "touches" | "touchEvents">;
+  /** What each object reads of the device's keys, cursor, touches, motion and pad connections under the input mode; absent: everything. */
+  deviceInput?: Pick<import("./runtime-input-mode").RuntimeInputMode, "receives" | "keyDown" | "pressedKeys" | "cursor" | "touches" | "touchEvents" | "motion" | "gamepadConnections">;
   /** Set Input Mode, from the next tick; Get Input Mode reads the request. Absent outside a simulation. */
   setInputMode?(mode: unknown): void;
   getInputMode?(): string;

@@ -544,7 +544,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     get data(): ScriptContext["data"] { return services.data ?? EMPTY_DATA; }
     get editorData(): ScriptContext["editorData"] { return services.editorData ?? UNAVAILABLE_EDITOR_DATA; }
     get inputBindings(): ScriptContext["inputBindings"] { return services.inputBindings; }
-    get gamepadConnections(): ScriptContext["gamepadConnections"] { return input?.gamepadConnections ?? NO_GAMEPAD_CONNECTIONS; }
+    get gamepadConnections(): ScriptContext["gamepadConnections"] {
+      const connections = input?.gamepadConnections ?? NO_GAMEPAD_CONNECTIONS;
+      return deviceInput ? deviceInput.gamepadConnections(this.#owner, connections) : connections;
+    }
     get animFacts(): ScriptContext["animFacts"] { return this.#extras?.animFacts; }
     get eventComponent(): ScriptContext["eventComponent"] { return this.#extras?.eventComponent ?? null; }
     get btFinish(): ScriptContext["btFinish"] { return this.#extras?.btFinish ?? NO_BT_HOOK; }
@@ -1225,7 +1228,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return deviceInput ? deviceInput.touchEvents(this.#owner, events) : events;
         },
         getDeviceMotion() {
-          return input?.getDeviceMotion?.() ?? idleDeviceMotion();
+          const motion = input?.getDeviceMotion?.() ?? idleDeviceMotion();
+          return deviceInput ? deviceInput.motion(this.#owner, motion) : motion;
         },
         calibrateTilt() {
           return input?.calibrateTilt?.();

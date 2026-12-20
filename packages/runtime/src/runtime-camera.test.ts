@@ -40,6 +40,8 @@ function fixture(options: { physicsKind?: PhysicsWorldKind; canvas?: { width: nu
     guidSlot: (guid) => slots.guidSlot(guid),
     cursor: () => cursor,
     touches: () => [],
+    sceneCursor: () => cursor,
+    sceneTouches: () => [],
     overlay: () => ({
       canvasSize: () => options.canvas ?? { width: 1, height: 1 },
       viewBounds: () => ({ width: 32, height: 18, center: [0, 0] }),

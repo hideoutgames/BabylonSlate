@@ -12,6 +12,7 @@ import { inputMappingKey } from "./input-assets";
 import type { PointerKind, RawInputEvent } from "./ring-buffer";
 import { GestureRecognizer, TOUCH_PULSE_GESTURES } from "./gestures";
 import { MOTION_CODES, MotionInput } from "./motion";
+import { PAD_REST, type HeldControls } from "./input-side-gate";
 
 /** Recognized controls that last one tick. */
 const PULSE_CODES: readonly string[] = [...TOUCH_PULSE_GESTURES, MOTION_CODES.shake];
@@ -238,6 +239,7 @@ function axisBindingValue(
 }
 
 const TOUCH_TYPE: Record<PointerKind, TouchType> = { mouse: "Mouse", touch: "Finger", pen: "Pen" };
+const POINTER_KIND: Record<TouchType, PointerKind> = { Mouse: "mouse", Finger: "touch", Pen: "pen" };
 
 /** A `touch` binding code: an on-screen control's axis, a gesture or device motion. */
 function touchControlValue(state: ResolverInternals, code: string): number {
@@ -330,12 +332,24 @@ export class InputResolver {
   private readonly heldByName = new Map<string, boolean>();
   private readonly axisValues: Axis2DValue[] = [];
   readonly bindings: InputBindingProfile;
+  /** The resolver whose mappings, tilt calibration and view size this one follows (`follower`). */
+  private source: InputResolver | null = null;
 
   constructor(mappings: InputMappings) {
     this.mappings = structuredClone(mappings);
     this.bindings = new InputBindingProfile(mappings, (current) => {
       this.mappings = current;
     });
+  }
+
+  /**
+   * A resolver for one side of an input boundary, fed its own events: it reads `source`'s bindings (rebinding
+   * included), tilt calibration and view size as of each tick it resolves, and keeps its own control state.
+   */
+  static follower(source: InputResolver): InputResolver {
+    const follower = new InputResolver(source.mappings);
+    follower.source = source;
+    return follower;
   }
 
   /** Clear physical/derived input without advancing time or changing binding overrides. */
@@ -385,6 +399,11 @@ export class InputResolver {
     deltaSeconds = 0,
     inputSeconds = deltaSeconds,
   ): ResolvedInputTick {
+    if (this.source) {
+      this.mappings = this.source.mappings;
+      this.motion.followCalibration(this.source.motion);
+      this.gestures.followViewSize(this.source.gestures);
+    }
     const inputs: Record<string, InputValueState> = {};
     const pressedKeys: InputKey[] = [];
     const pressed = (
@@ -863,6 +882,31 @@ export class InputResolver {
   isKeyDown(key: InputKey): boolean {
     const control = inputControlFromKey(key);
     return control !== null && actionBindingHeld({ device: control.device, code: control.code }, this.state);
+  }
+
+  /** What is held as of the last resolved tick: what an input boundary (`InputSideGate`) releases or blocks. */
+  heldControls(): HeldControls {
+    const state = this.state;
+    const pointers: Array<HeldControls["pointers"][number]> = [];
+    for (const [pointerId, buttons] of state.pointerButtons) {
+      if (buttons.size === 0) continue;
+      const touch = state.contacts.get(pointerId)?.touch;
+      const at = pointerId === state.primaryPointerId || !touch ? state.cursor : touch.Position;
+      pointers.push({ pointerId, buttons: [...buttons], pointerType: touch ? POINTER_KIND[touch.Type] : "mouse", x: at.x, y: at.y });
+    }
+    const padAxes: Array<readonly [string, number]> = [];
+    for (const [key, value] of state.gamepadAxes) if (Math.abs(value) > PAD_REST) padAxes.push([key, value]);
+    const touchAxes: string[] = [];
+    for (const [controlId, value] of state.touchAxes) if (value !== 0) touchAxes.push(controlId);
+    return {
+      keys: [...state.heldKeys],
+      pointers,
+      pads: [...state.connectedPads],
+      padButtons: [...state.heldGamepadButtons],
+      padAxes,
+      touchAxes,
+      motion: this.motion.hasReading,
+    };
   }
 
   getInputState(input: InputTypeValue): InputValueState | null {

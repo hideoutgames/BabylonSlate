@@ -86,6 +86,11 @@ export class GestureRecognizer {
     this.viewShortSide = Number.isFinite(side) && side > 0 ? side : 0;
   }
 
+  /** Measures two-finger drags against `other`'s view. */
+  followViewSize(other: GestureRecognizer): void {
+    this.viewShortSide = other.viewShortSide;
+  }
+
   reset(): void {
     this.time = 0;
     this.contacts.clear();

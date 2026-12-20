@@ -28,7 +28,7 @@ export function runTick(rt: RuntimeComposition): void {
   // A Set Game Paused made during the previous tick applies from this one.
   rt.gamePauseVoices.sync(rt);
   // A Set Input Mode made during the previous tick applies from this one; the host's Scene Layer input follows it.
-  const inputMode = rt.inputMode.sync(rt.resolvedInput, (key) => rt.resolver.isKeyDown(key));
+  const inputMode = rt.inputMode.sync();
   if (inputMode) rt.emit({ type: "setInputMode", mode: inputMode, frameId: rt.frameId });
   const gamePaused = rt.world.gamePaused;
   const timeDilation = rt.timeDilation;
@@ -73,6 +73,8 @@ function resolveTickInput(rt: RuntimeComposition, simDt: number, realDt: number)
   const pending = rt.input.drain();
   // Gestures and touch velocity follow real time: the undilated frame delta.
   rt.resolvedInput = rt.resolver.resolve(pending, simDt, realDt);
+  // The Scene's side hears the same events through the input mode's gate.
+  rt.inputMode.resolve(pending, simDt, realDt);
   rt.connectionBox.current = rt.resolvedInput.gamepadConnections;
   rt.ticks.clearPrints();
   for (const connection of rt.resolvedInput.gamepadConnections) {

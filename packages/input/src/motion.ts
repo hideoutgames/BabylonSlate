@@ -81,6 +81,16 @@ export class MotionInput {
     if (this.reading) this.zero = { beta: this.reading.beta, gamma: this.reading.gamma };
   }
 
+  /** Whether a reading is in: without one, tilt, acceleration and rotation read at rest. */
+  get hasReading(): boolean {
+    return this.reading !== null;
+  }
+
+  /** Takes `other`'s calibrated pose, so both read the same tilt from the same samples. */
+  followCalibration(other: MotionInput): void {
+    this.zero = other.zero;
+  }
+
   reset(): void {
     this.reading = null;
     this.jolts.length = 0;

@@ -1,8 +1,8 @@
 import {
-  DEFAULT_INPUT_MODE, HeldUntilReleased, INPUT_KEYS, INPUT_MODE_LABELS, inputModeReachesLayers, inputModeReachesScene, parseInputMode,
-  type InputKey, type InputMode, type InputValueState, type TouchInput,
+  DEFAULT_INPUT_MODE, INPUT_MODE_LABELS, inputModeReachesLayers, inputModeReachesScene, parseInputMode,
+  type DeviceMotionState, type InputKey, type InputMode, type InputTypeValue, type InputValueState, type TouchInput,
 } from "@haptic/core";
-import type { ResolvedInputTick } from "@haptic/input";
+import { InputResolver, InputSideGate, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
 import { Actor, ActorComponent, SceneLayer, type EngineObject } from "@haptic/object-model";
 
 /** Which side of the input mode an object is on: a Scene Layer's (the layer, its actors and their components) or the Scene's (everything else). */
@@ -15,21 +15,11 @@ export function inputSideOf(owner: EngineObject | null | undefined): InputSide {
   return "scene";
 }
 
-/** Released this tick, held no longer: what the Scene's side reads on the tick it loses an input it held. */
-function releasedState(state: InputValueState): InputValueState {
-  return {
-    input: state.input, valueType: state.valueType, started: false, held: false, released: true,
-    value: idleValue(state.valueType), heldSeconds: 0, lastHeldSeconds: state.held ? state.heldSeconds : state.lastHeldSeconds,
-  };
-}
-
-function idleValue(valueType: InputValueState["valueType"]): InputValueState["value"] {
-  return valueType === "button" ? false : valueType === "2d" ? { x: 0, y: 0 } : 0;
-}
-
-const live = (touch: TouchInput) => touch.Phase !== "Ended" && touch.Phase !== "Cancelled";
 const NO_TOUCHES: readonly TouchInput[] = Object.freeze([]);
 const NO_KEYS: readonly InputKey[] = Object.freeze([]);
+const NO_EVENTS: readonly RawInputEvent[] = Object.freeze([]);
+const IDLE_CURSOR = Object.freeze({ x: 0, y: 0, pressed: false });
+type GamepadConnections = ReadonlyArray<ResolvedInputTick["gamepadConnections"][number]>;
 
 /**
  * The session's input mode (Set Input Mode), the one owner of it in the runtime. A request applies at the start of the
@@ -38,27 +28,33 @@ const NO_KEYS: readonly InputKey[] = Object.freeze([]);
  *
  * - Scene & Layers: every object reads input.
  * - Layers Only: objects on the Scene's side read no device input: no input events, polling at rest. On the switch's
- *   tick each input asset they held reads as released once, and each live touch ends as Cancelled.
+ *   tick everything they held is released once (input assets read Released, touches end Cancelled).
  * - Scene Only: every script keeps its input; only Scene Layer controls are silenced (`layersTakeInput`: the overlay
  *   refuses pointer, scroll, control and focus input, and the host stops sending it).
  *
- * When the Scene's side regains input, what was held at the switch (input assets, keys, the mouse button, fingers)
- * stays hidden from it until released (`HeldUntilReleased`), so nothing starts without a fresh press.
+ * The Scene's side reads its own resolver (`scene`), which hears the device through `gate`: the one place its input is
+ * gated, for every input family (keys, pointers and touches with their gestures, pads, on-screen sticks, motion and pad
+ * connections). Whatever the device holds when the Scene regains input never reaches it until released, so it sees
+ * each control only from its next fresh press. Scene Layer objects read the session's resolver, which hears everything.
  */
 export class RuntimeInputMode {
   private requested: InputMode = DEFAULT_INPUT_MODE;
   private applied: InputMode = DEFAULT_INPUT_MODE;
-  /** Input assets the Scene's side held when it lost input: released once, on the switch's tick. */
-  private releasing: Set<string> | null = null;
-  /** The Scene's touches as Cancelled, on the tick it lost input. */
-  private cancelled: readonly TouchInput[] = NO_TOUCHES;
-  /** What the Scene's side held across a switch, hidden from it until released. */
-  private readonly heldAssets = new HeldUntilReleased<string>();
-  private readonly heldKeys = new HeldUntilReleased<InputKey>();
-  private readonly heldFingers = new HeldUntilReleased<number>();
-  private readonly heldCursor = new HeldUntilReleased<"cursor">();
-  /** Idle states by asset, built once: every idle read of an asset returns the same object. */
-  private readonly idle = new Map<string, InputValueState>();
+  private readonly gate = new InputSideGate();
+  /** The Scene's side's resolver: the session resolver's bindings, fed through `gate`. */
+  private readonly scene: InputResolver;
+  private sceneTick: ResolvedInputTick;
+  /** What a switch has the Scene's resolver take before this tick's events: releases, or the pads as they stand. */
+  private switchEvents: readonly RawInputEvent[] = NO_EVENTS;
+
+  /** The session's resolver, which hears every event. */
+  private readonly device: InputResolver;
+
+  constructor(device: InputResolver) {
+    this.device = device;
+    this.scene = InputResolver.follower(device);
+    this.sceneTick = this.scene.reset();
+  }
 
   /** Get Input Mode: the requested mode's enum value. */
   label(): string {
@@ -77,32 +73,32 @@ export class RuntimeInputMode {
   }
 
   /**
-   * Tick start: lets go of held controls that were released, then applies a requested change. `previous` is the last
-   * tick's resolved input and `isKeyDown` the resolver's keys: the state at the switch. Returns the newly applied
-   * mode, or null when nothing changed.
+   * Tick start, before the tick's input resolves: applies a requested change, against what the device and the Scene's
+   * side hold as of the last tick. Returns the newly applied mode, or null when nothing changed.
    */
-  sync(previous: ResolvedInputTick, isKeyDown: (key: InputKey) => boolean): InputMode | null {
-    this.releasing = null;
-    this.cancelled = NO_TOUCHES;
-    this.heldAssets.settle((asset) => heldAsset(previous, asset));
-    this.heldKeys.settle(isKeyDown);
-    this.heldFingers.settle((finger) => previous.touches.some((touch) => touch.Finger === finger && live(touch)));
-    this.heldCursor.settle(() => previous.cursor.pressed);
+  sync(): InputMode | null {
     if (this.requested === this.applied) return null;
     const before = inputModeReachesScene(this.applied);
     this.applied = this.requested;
     const after = inputModeReachesScene(this.applied);
-    const heldAssetIds = () => Object.values(previous.inputs).flatMap((state) => state.held && state.input.Asset ? [state.input.Asset] : []);
-    if (before && !after) {
-      this.releasing = new Set(heldAssetIds());
-      this.cancelled = previous.touches.filter(live).map((touch) => ({ ...touch, Phase: "Cancelled" as const }));
-    } else if (!before && after) {
-      this.heldAssets.blockHeld(heldAssetIds());
-      this.heldKeys.blockHeld(INPUT_KEYS.flatMap(({ key }) => isKeyDown(key) ? [key] : []));
-      this.heldFingers.blockHeld(previous.touches.filter(live).map((touch) => touch.Finger));
-      if (previous.cursor.pressed) this.heldCursor.add("cursor");
-    }
+    if (before && !after) this.switchEvents = this.gate.silence(this.scene.heldControls());
+    else if (!before && after) this.switchEvents = this.gate.restore(this.device.heldControls(), this.scene.heldControls());
     return this.applied;
+  }
+
+  /** Resolves the Scene's side's input for the tick from the events the session resolver took. */
+  resolve(events: readonly RawInputEvent[], deltaSeconds: number, inputSeconds: number): void {
+    const passed = this.gate.filter(events);
+    const switched = this.switchEvents;
+    this.switchEvents = NO_EVENTS;
+    this.sceneTick = this.scene.resolve(switched.length > 0 ? [...switched, ...passed] : passed, deltaSeconds, inputSeconds);
+  }
+
+  /** The session's input was reset: the Scene's side holds nothing either, and nothing stays blocked. */
+  reset(): void {
+    this.gate.reset();
+    this.switchEvents = NO_EVENTS;
+    this.sceneTick = this.scene.reset();
   }
 
   /** Whether Scene Layer controls (pointer, scroll, control keys, focus, buttons, sticks) take input now. */
@@ -115,58 +111,55 @@ export class RuntimeInputMode {
     return inputSideOf(owner) === "layers" || inputModeReachesScene(this.applied);
   }
 
-  /** The input state `owner` reads: the resolver's, idle without input or while held across a switch, released once on the switch's tick. */
-  stateFor(owner: EngineObject | null | undefined, state: InputValueState | null): InputValueState | null {
-    if (!state || inputSideOf(owner) === "layers") return state;
-    const asset = state.input.Asset;
-    if (inputModeReachesScene(this.applied) && !this.heldAssets.has(asset)) return state;
-    if (this.releasing?.has(asset)) return releasedState(state);
-    let idle = this.idle.get(asset);
-    if (!idle || idle.valueType !== state.valueType || idle.input.Name !== state.input.Name) {
-      idle = Object.freeze({
-        input: state.input, valueType: state.valueType, started: false, held: false, released: false,
-        value: idleValue(state.valueType), heldSeconds: 0, lastHeldSeconds: 0,
-      });
-      this.idle.set(asset, idle);
-    }
-    return idle;
+  /** The input state `owner` reads: its side's resolver's (the Scene's at rest without input, released once on the switch's tick). */
+  inputState(owner: EngineObject | null | undefined, input: InputTypeValue): InputValueState | null {
+    return (inputSideOf(owner) === "layers" ? this.device : this.scene).getInputState(input);
   }
 
-  /** Is Key Down for `owner`. */
+  /** Is Key Down for `owner`, given the device's answer. */
   keyDown(owner: EngineObject | null | undefined, key: InputKey, down: boolean): boolean {
-    return down && this.receives(owner) && (inputSideOf(owner) === "layers" || !this.heldKeys.has(key));
+    return inputSideOf(owner) === "layers" ? down : this.scene.isKeyDown(key);
   }
 
-  /** The keys newly pressed this tick, for `owner` (a key held across a switch is never newly pressed). */
+  /** The keys newly pressed this tick for `owner`, given the device's. */
   pressedKeys(owner: EngineObject | null | undefined, keys: readonly InputKey[]): readonly InputKey[] {
-    return this.receives(owner) ? keys : NO_KEYS;
+    if (inputSideOf(owner) === "layers") return keys;
+    return this.receives(owner) ? this.sceneTick.pressedKeys : NO_KEYS;
   }
 
-  /** The cursor for `owner`: at rest without input, not Pressed while the press began before the Scene regained it. */
+  /** The cursor for `owner`, given the device's: at rest without input. */
   cursor<C extends { x: number; y: number; pressed: boolean }>(owner: EngineObject | null | undefined, cursor: C): C | { x: number; y: number; pressed: boolean } {
-    if (!this.receives(owner)) return IDLE_CURSOR;
-    if (inputSideOf(owner) === "scene" && cursor.pressed && this.heldCursor.size > 0) return { ...cursor, pressed: false };
-    return cursor;
+    if (inputSideOf(owner) === "layers") return cursor;
+    return this.receives(owner) ? this.sceneTick.cursor : IDLE_CURSOR;
   }
 
-  /** This tick's touches for `owner`, without those held across a switch. */
+  /** This tick's touches for `owner`, given the device's: none without input. */
   touches(owner: EngineObject | null | undefined, touches: readonly TouchInput[]): readonly TouchInput[] {
-    if (!this.receives(owner)) return NO_TOUCHES;
-    if (inputSideOf(owner) === "layers" || this.heldFingers.size === 0) return touches;
-    return touches.filter((touch) => !this.heldFingers.has(touch.Finger));
+    if (inputSideOf(owner) === "layers") return touches;
+    return this.receives(owner) ? this.sceneTick.touches : NO_TOUCHES;
   }
 
-  /** This tick's touch events for `owner`: on the tick the Scene loses input, its touches as Cancelled. */
+  /** This tick's touch events for `owner`, given the device's: on the tick the Scene loses input, its touches as Cancelled. */
   touchEvents(owner: EngineObject | null | undefined, events: readonly TouchInput[]): readonly TouchInput[] {
-    if (!this.receives(owner)) return inputSideOf(owner) === "scene" ? this.cancelled : NO_TOUCHES;
-    return this.touches(owner, events);
+    return inputSideOf(owner) === "layers" ? events : this.sceneTick.touchEvents;
   }
-}
 
-const IDLE_CURSOR = Object.freeze({ x: 0, y: 0, pressed: false });
+  /** Device motion for `owner`, given the device's: at rest without input, though still reporting whether the device has it. */
+  motion(owner: EngineObject | null | undefined, motion: DeviceMotionState): DeviceMotionState {
+    return inputSideOf(owner) === "layers" ? motion : { ...this.sceneTick.deviceMotion, available: motion.available };
+  }
 
-/** Whether an input asset (by id) is held as of `tick`, read through any name it is listed under. */
-function heldAsset(tick: ResolvedInputTick, asset: string): boolean {
-  for (const state of Object.values(tick.inputs)) if (state.input.Asset === asset && state.held) return true;
-  return false;
+  /** The pads that came or went this tick for `owner`, given the device's: the Scene's side hears none without input. */
+  gamepadConnections(owner: EngineObject | null | undefined, connections: GamepadConnections): GamepadConnections {
+    return inputSideOf(owner) === "layers" ? connections : this.sceneTick.gamepadConnections;
+  }
+
+  /** The cursor and touches the Scene's side projects into the Scene from (Project Cursor / Touch To Scene). */
+  sceneCursor(): ResolvedInputTick["cursor"] {
+    return this.sceneTick.cursor;
+  }
+
+  sceneTouches(): ResolvedInputTick["touches"] {
+    return this.sceneTick.touches;
+  }
 }

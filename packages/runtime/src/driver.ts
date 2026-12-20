@@ -244,7 +244,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   timeDilation = 1;
   gamePaused = false;
   readonly gamePauseVoices = new GamePauseVoices();
-  readonly inputMode = new RuntimeInputMode();
+  readonly inputMode: RuntimeInputMode;
   gameTimeSeconds = 0;
   realTimeSeconds = 0;
   physicsStepSeconds = 0;
@@ -553,6 +553,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       options.inputAssets !== undefined ? inputMappingsFromAssets(options.inputAssets) : createDefaultInputMappings(),
     );
     this.resolver = new InputResolver(mappings);
+    this.inputMode = new RuntimeInputMode(this.resolver);
     this.bindingsUseDeviceMotion = mappingsUseDeviceMotion(mappings);
     if (options.tilemaps || options.tilesets) this.physics.bindAll();
     if (options.sprites || options.spriteAnimations) {
@@ -1373,6 +1374,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   resetInputState(): void {
     this.input.drain();
     this.resolvedInput = this.resolver.reset();
+    this.inputMode.reset();
     this.connectionBox.current = this.resolvedInput.gamepadConnections;
   }
 
