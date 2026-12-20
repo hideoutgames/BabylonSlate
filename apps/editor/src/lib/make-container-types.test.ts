@@ -273,14 +273,15 @@ describe("Make Array of assets into Get Array Item at a random index", () => {
           itemType: asset("Audio"),
           ...Object.fromEntries(guids.map((guid, index) => [`default:item${index}`, guid])),
         }),
-        node("random", "math.randomInt", { "default:min": 0, "default:max": 3 }),
+        // Random Int In Range picks the index.
+        node("random", "range.randomInt", { "default:min": 0, "default:max": 3 }),
         node("get", "array.get"),
         consumer === "play" ? node("use", "audio.playAtLocation") : node("use", "debug.print"),
       ],
       edges: [
         wire("begin", "execOut", "use", "execIn"),
         wire("make", "out", "get", "array"),
-        wire("random", "out", "get", "index"),
+        wire("random", "value", "get", "index"),
         wire("get", "out", "use", consumer === "play" ? "asset" : "value"),
       ],
     };
