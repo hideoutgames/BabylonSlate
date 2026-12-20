@@ -20,24 +20,34 @@ const UNUSED_BABYLON_MODULE = new RegExp(
   ].join("|")})`,
 );
 
+/**
+ * Babylon's texture loaders for `.basis`, `.exr`, `.hdr`, `.ies` and `.tga`, which a game never runs: Babylon picks a
+ * loader by the texture URL's extension, and a game loads every texture from an extensionless `blob:` URL (only KTX2
+ * and the ENV and DDS environment cubes force an extension) or from a `.png` engine file. The editor keeps them: an
+ * OBJ's MTL may name a texture with one of those extensions, which model import then fails to load as before.
+ */
+const UNUSED_GAME_BABYLON_MODULE = new RegExp(
+  String.raw`${BABYLON}core[\\/]Materials[\\/]Textures[\\/]Loaders[\\/](?:basis|exr|hdr|ies|tga)TextureLoader\.js`,
+);
+
 const EMPTY_MODULE = "\0haptic:unused-babylon-module";
 
-export function isUnusedBabylonModule(id: string): boolean {
-  return UNUSED_BABYLON_MODULE.test(id);
+export function isUnusedBabylonModule(id: string, options: { game?: boolean } = {}): boolean {
+  return UNUSED_BABYLON_MODULE.test(id) || (options.game === true && UNUSED_GAME_BABYLON_MODULE.test(id));
 }
 
 /**
  * Resolves Babylon's lazy imports of modules no Haptic Engine runs (`isUnusedBabylonModule`) to an empty module, so
- * neither the editor nor an exported game ships them. A module some other module imports statically is left alone: it
- * is part of the code that runs.
+ * neither the editor nor an exported game ships them; `game` (the player build) also leaves out the modules only the
+ * editor can run. A module some other module imports statically is left alone: it is part of the code that runs.
  */
-export function leaveOutUnusedBabylonModules(): Plugin {
+export function leaveOutUnusedBabylonModules(options: { game?: boolean } = {}): Plugin {
   return {
     name: "unused-babylon-modules",
     async resolveDynamicImport(source, importer) {
       if (typeof source !== "string") return null;
       const resolved = await this.resolve(source, importer);
-      return resolved && isUnusedBabylonModule(resolved.id) ? EMPTY_MODULE : null;
+      return resolved && isUnusedBabylonModule(resolved.id, options) ? EMPTY_MODULE : null;
     },
     resolveId(id) {
       return id === EMPTY_MODULE ? id : null;

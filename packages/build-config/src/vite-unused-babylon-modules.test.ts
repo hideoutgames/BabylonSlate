@@ -10,8 +10,8 @@ type Hooks = {
 };
 
 /** The id a lazy import of `id` resolves to, and the source that id loads as. */
-async function lazyImport(id: string | null) {
-  const plugin = leaveOutUnusedBabylonModules() as unknown as Hooks;
+async function lazyImport(id: string | null, options?: { game?: boolean }) {
+  const plugin = leaveOutUnusedBabylonModules(options) as unknown as Hooks;
   const resolved = await plugin.resolveDynamicImport.call({ resolve: async () => (id ? { id } : null) }, "./specifier", babylon("Materials/effect.js"));
   return { resolved, source: resolved === null ? null : plugin.load(resolved) };
 }
@@ -26,17 +26,30 @@ describe("leaveOutUnusedBabylonModules", () => {
     babylon("Materials/PBR/openpbrMaterial.pure.js"), loaders("glTF/2.0/openpbrMaterialLoadingAdapter.js"),
     loaders("glTF/2.0/pbrMaterialLoadingAdapter.js"),
   ])("loads a lazy import of %s as an empty module", async (id) => {
-    const { resolved, source } = await lazyImport(id);
+    for (const options of [undefined, { game: true }]) {
+      const { resolved, source } = await lazyImport(id, options);
+      expect(resolved).not.toBeNull();
+      expect(source).toBe("export {};");
+    }
+  });
+
+  const gameOnly = ["basis", "exr", "hdr", "ies", "tga"].map((name) => babylon(`Materials/Textures/Loaders/${name}TextureLoader.js`));
+
+  it.each(gameOnly)("loads a lazy import of %s as an empty module in a game build only", async (id) => {
+    const { resolved, source } = await lazyImport(id, { game: true });
     expect(resolved).not.toBeNull();
     expect(source).toBe("export {};");
+    expect(await lazyImport(id)).toEqual({ resolved: null, source: null });
   });
 
   it.each([
     babylon("Shaders/default.vertex.js"), babylon("Engines/engine.js"), babylon("Particles/gpuParticleSystem.js"),
-    babylon("Materials/PBR/pbrMaterial.pure.js"),
+    babylon("Materials/PBR/pbrMaterial.pure.js"), babylon("Materials/Textures/Loaders/ddsTextureLoader.js"),
+    babylon("Materials/Textures/Loaders/envTextureLoader.js"), babylon("Materials/Textures/Loaders/ktxTextureLoader.js"),
     loaders("glTF/2.0/glTFLoaderAnimation.pure.js"), "/repo/packages/render/src/create-engine.ts", null,
   ])("leaves a lazy import of %s to the other resolvers", async (id) => {
     expect(await lazyImport(id)).toEqual({ resolved: null, source: null });
+    expect(await lazyImport(id, { game: true })).toEqual({ resolved: null, source: null });
   });
 
   it("leaves every other module's source alone", () => {
