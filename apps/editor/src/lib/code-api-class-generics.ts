@@ -14,16 +14,16 @@ const INSTANCE = "(C extends abstract new (...args: any) => infer I ? I : any)";
 
 /** Each generic function's declaration, by `Namespace.name`. */
 export const CODE_API_CLASS_GENERICS: Readonly<Record<string, string>> = {
-  "Actor.spawnActor": `spawnActor<${CLASS}>(classId: C, transform?: any): Promise<${INSTANCE}>;`,
-  "Actor.spawnActorDeferred": `spawnActorDeferred<${CLASS}>(classId: C, transform?: any): Promise<${INSTANCE}>;`,
+  "Actor.spawnActor": `spawnActor<${CLASS}>(classValue: C, transform?: any): Promise<${INSTANCE}>;`,
+  "Actor.spawnActorDeferred": `spawnActorDeferred<${CLASS}>(classValue: C, transform?: any): Promise<${INSTANCE}>;`,
   "Actor.getAllActorsOfClass": `getAllActorsOfClass<${CLASS}>(classValue: C): Array<${INSTANCE}>;`,
   "Actor.getActorOfClass": `getActorOfClass<${CLASS}>(classValue: C): ${INSTANCE};`,
   "Casting.castToObject": `castToObject<${CLASS}>(object: any, classValue: C): ${INSTANCE};`,
   "Component.getFirstComponentOfType": `getFirstComponentOfType<${CLASS}>(classValue: C): ${INSTANCE};`,
   "Component.getAllComponentsOfType": `getAllComponentsOfType<${CLASS}>(classValue: C): Array<${INSTANCE}>;`,
   "Object.createObject": `createObject<${CLASS}>(classValue: C): ${INSTANCE};`,
-  "Component.getComponent": `getComponent<${CLASS}>(actor: any | undefined, classId: C): ${INSTANCE};`,
-  "Component.addComponent": `addComponent<${CLASS}>(actor: any | undefined, classId: C, transform?: any): ${INSTANCE};`,
+  "Component.getComponent": `getComponent<${CLASS}>(actor: any | undefined, classValue: C): ${INSTANCE};`,
+  "Component.addComponent": `addComponent<${CLASS}>(actor: any | undefined, classValue: C, transform?: any): ${INSTANCE};`,
   // The session has one Game Instance, of the project's class: name it to type the result (`getGameInstance<MyGame>()`).
   "GameInstance.getGameInstance": "getGameInstance<T = any>(): T;",
 };
@@ -33,8 +33,8 @@ export const CODE_API_CLASS_GENERICS: Readonly<Record<string, string>> = {
  * parameter, by `Namespace.name`: a hand-written declaration is text, so its Self parameter cannot be dropped.
  */
 export const CODE_API_CLASS_MEMBER_GENERICS: Readonly<Record<string, string>> = {
-  "Component.getComponent": `getComponent<${CLASS}>(classId: C): ${INSTANCE};`,
-  "Component.addComponent": `addComponent<${CLASS}>(classId: C, transform?: any): ${INSTANCE};`,
+  "Component.getComponent": `getComponent<${CLASS}>(classValue: C): ${INSTANCE};`,
+  "Component.addComponent": `addComponent<${CLASS}>(classValue: C, transform?: any): ${INSTANCE};`,
 };
 
 /** `api` with the class-taking functions declared generic (`CODE_API_CLASS_GENERICS`). */
