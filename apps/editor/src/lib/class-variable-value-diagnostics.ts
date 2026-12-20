@@ -41,7 +41,7 @@ function storedValueDiagnostics(
       out.push(diagnostic({
         severity: "warning",
         code: "member.value_type_mismatch",
-        message: valueTypeMismatchMessage(words.owner, variable, value),
+        message: valueTypeMismatchMessage(words.owner, variable, value, schemas),
         ...anchor,
       }));
     } else {

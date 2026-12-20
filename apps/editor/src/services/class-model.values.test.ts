@@ -8,7 +8,7 @@ import { createInProcessRuntime } from "@haptic/runtime";
 import { declaredClassMemberIds, remapClassMemberIds } from "@haptic/assets";
 import { patchClassMember } from "../lib/class-members";
 import { countMemberReferences } from "../lib/member-references";
-import { classVariableValueRows, lineageVariables } from "../lib/class-variable-value-rows";
+import { classVariableValueRows, lineageVariables, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
@@ -70,8 +70,20 @@ describe("Class variable values by member id", () => {
       stored: placed.variables, showAll: false, update: () => undefined,
     });
     expect(rows.map((row) => [row.label, row.error])).toEqual([
-      ["Health", 'Hero 1\'s Health value "lots" is not a Float any more; it uses the default'],
+      ["Health", 'Hero 1\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
     ]);
+  });
+
+  it.each([
+    [{ typeId: "int" }, 2.5, "Actor 2's Score value 2.5 is not an Int any more"],
+    [{ typeId: "bool" }, "yes", 'Actor 2\'s Score value "yes" is not a Bool any more'],
+    [{ typeId: "float", container: "array" }, 4, "Actor 2's Score value 4 is not a Float Array any more"],
+    [{ typeId: "enum", typeClassId: "mood" }, 1, "Actor 2's Score value 1 is not an Enum any more"],
+    [{ typeId: "enum", typeClassId: "mood", schemas: { enums: { mood: { name: "Mood", members: [] } }, structs: {} } }, 1, "Actor 2's Score value 1 is not a Mood any more"],
+  ] as const)("names a mismatched value's type as the editor does: %o", (type, value, start) => {
+    const { schemas, ...variable } = type as typeof type & { schemas?: Parameters<typeof valueTypeMismatchMessage>[3] };
+    expect(valueTypeMismatchMessage("Actor 2", { name: "Score", ...variable }, value, schemas))
+      .toBe(`${start}, so the game uses the variable's default. Set the value again.`);
   });
 
   it("a value for a variable that is gone is kept on save, shown with Remove Value, and ignored by the game", async () => {
@@ -87,7 +99,7 @@ describe("Class variable values by member id", () => {
     });
     expect(rows.map((row) => [row.label, row.error ?? null])).toEqual([
       ["Health", null],
-      ["Unknown Variable", "Base no longer has the variable this value was for. Remove the value"],
+      ["Unknown Variable", "Base no longer has the variable this value was for. Remove the value."],
     ]);
   });
 
@@ -231,18 +243,18 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
     const actors = [createActor("a0", "Hero 1", { classId: "Child", variables: { "var-gone": 3, [HEALTH.id]: true } })];
     expect(classVariableValueDiagnostics(actors, { graphs, parentOf }, anchor).map((d) => [d.severity, d.code, d.message, d.actorId])).toEqual([
       ["warning", "member.missing_variable", "Hero 1 holds a value for a variable Child no longer has. Remove it in the Inspector", "a0"],
-      ["warning", "member.value_type_mismatch", "Hero 1's Health value true is not a Float any more; it uses the default", "a0"],
+      ["warning", "member.value_type_mismatch", "Hero 1's Health value true is not a Float any more, so the game uses the variable's default. Set the value again.", "a0"],
     ]);
     // An Actor Switcher entry's values are checked as a placed actor's are.
     const switcher = createActor("s0", "Menu", { classId: "SceneLayerActorSwitcher", properties: {
       sceneLayerActors: ["Child", { classId: "Child", defaults: {}, variables: { "var-gone": 3, [HEALTH.id]: "lots" } }] } });
     expect(classVariableValueDiagnostics([switcher], { graphs, parentOf }, anchor).map((d) => [d.code, d.message, d.actorId])).toEqual([
       ["member.missing_variable", "Menu's Actor 2 holds a value for a variable Child no longer has. Remove it in the Inspector", "s0"],
-      ["member.value_type_mismatch", 'Menu\'s Actor 2\'s Health value "lots" is not a Float any more; it uses the default', "s0"],
+      ["member.value_type_mismatch", 'Menu\'s Actor 2\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.', "s0"],
     ]);
     expect(classDefaultsDiagnostics(graphs.Child, "Child", "Base", { graphs, parentOf }, anchor).map((d) => [d.code, d.message])).toEqual([
       ["member.missing_variable", "Child holds a value for a variable Base no longer has. Remove it in the Inspector"],
-      ["member.value_type_mismatch", 'Child\'s Health value "lots" is not a Float any more; it uses the default'],
+      ["member.value_type_mismatch", 'Child\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
     ]);
   });
 });
