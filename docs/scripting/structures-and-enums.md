@@ -17,9 +17,9 @@ Choose **Enum** as a variable or pin type, then pick the Enum under **Enum Type*
 | **Make** *Name* | Returns one member, chosen on the node. See [Make Enum](class/make-enum.md). |
 | **Equal** *Name*, **Not Equal** *Name* | Compares two values. See [Equal Enum](class/equal-enum.md) and [Not Equal Enum](class/not-equal-enum.md). |
 | *Name* **to String** | Returns the member's name as text. See [To String (Enum)](class/to-string-enum.md). |
-| **Switch On** *Name* | Runs one execution output per member, plus **Default**. See [Switch on Enum](class/switch-on-enum.md). |
+| **Switch on** *Name* | Runs one execution output per member, plus **Default**. See [Switch on Enum](class/switch-on-enum.md). |
 | **Select** *Name* | Returns the value wired to the matching member. See [Select](class/select.md). |
-| *Name* **To Int**, **Int to** *Name*, **String to** *Name* | Converts between a member and its **Value** or its name. See [Enum to Int](class/enum-to-int.md), [Int to Enum](class/int-to-enum.md) and [String to Enum](class/string-to-enum.md). |
+| *Name* **to Int**, **Int to** *Name*, **String to** *Name* | Converts between a member and its **Value** or its name. See [Enum to Int](class/enum-to-int.md), [Int to Enum](class/int-to-enum.md) and [String to Enum](class/string-to-enum.md). |
 | **Get** *Name* **Count**, **For Each** *Name* | Counts the members, or runs a loop over them in order. See [Get Enum Count](class/get-enum-count.md) and [For Each Enum](class/for-each-enum.md). |
 
 Drag from an Enum pin to see these nodes first. When you remove a member, Switch and Select nodes lose that member's pin and its wires. A member is in use when a Make node, a wired Switch or Select pin or a pin default holds it, or a stored value does: a variable, field or key default, a Class Default, a value set on a placed actor or component or on an Actor Switcher entry, a Timeline key or event-track value, a Behaviour Tree value or a Data Tree entry, including inside a Structure value at any depth (for example one entry of an Array of Structures whose field is the Enum). Every asset in the project that can hold a value of the Enum is checked, saved or open. If it is in use, a **Delete** dialog first lists the assets that use it, with how many times; choose **Delete** or **Cancel**. Nothing is asked when nothing uses it.

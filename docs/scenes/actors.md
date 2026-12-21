@@ -4,7 +4,7 @@ Actors are the objects in a scene. Each actor has a position, rotation and scale
 
 ## Place an actor
 
-1. Tap **Add actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time (on **All UI** in a [Scene Layer](scene-layers.md#create-and-edit-a-layer)).
+1. Tap **Add Actor** (**+**) in the **Outliner** toolbar, or press <kbd>Alt</kbd>+<kbd>A</kbd>. **Place Actors** pops up under the button, on **Featured** the first time (on **All UI** in a [Scene Layer](scene-layers.md#create-and-edit-a-layer)).
 2. Pick an entry:
    - **Content > Models** lists your project's Model assets.
    - **Content > Project** lists Classes, Prefabs, sounds, particle systems, water, sprites and tilemaps from your project.
