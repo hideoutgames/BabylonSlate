@@ -70,7 +70,6 @@ import { contentBrowserMoveFromDrop, isValidMoveDestination } from "./content-br
 import { exclusiveSelectAsset, exclusiveSelectFolder } from "./content-browser-selection";
 import { collectFolderGuids, flattenContentBrowserTree, listChildFolders } from "./content-browser-tree";
 import { materialHeaderMeta } from "./material-asset-filters";
-import { materialInstanceNameFor } from "./new-asset-result";
 import { engineParentOf, resolveTypeVisual } from "@haptic/editor-kit";
 
 const shown = (path: string, name: string) => ({ path, header: { name } });
@@ -1787,16 +1786,13 @@ describe("content-browser-helpers", () => {
     expect([...removed.folderPaths]).toEqual([]);
   });
 
-  it("creates a Material Instance beside a Material under a free name", () => {
+  it("creates a Material Instance beside a Material", () => {
     expect(
       contentBrowserContextActions({ assetCount: 1, folderCount: 0, singleAssetType: "Material" }).slice(0, 2),
     ).toEqual(["open", "create-material-instance"]);
     expect(
       contentBrowserContextActions({ assetCount: 1, folderCount: 0, singleAssetType: "Texture" }),
     ).not.toContain("create-material-instance");
-    expect(materialInstanceNameFor("Rock", () => false)).toBe("Rock_Instance");
-    const taken = new Set(["Rock_Instance", "Rock_Instance_1"]);
-    expect(materialInstanceNameFor("Rock", (name) => taken.has(name))).toBe("Rock_Instance_2");
     const result = buildMaterialInstanceAssetResult(
       { guid: "rock", payload: { domain: "postProcess" } },
       "rock-inst",

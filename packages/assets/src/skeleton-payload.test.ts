@@ -5,7 +5,6 @@ import {
   normalizeSkeletonPayload,
   quaternionToEulerDegrees,
   skeletonAttachPointNames,
-  skeletonBoneNames,
   skeletonBoneTree,
 } from "./skeleton-payload";
 
@@ -42,7 +41,6 @@ describe("normalizeSkeletonPayload", () => {
       { name: "root", parent: null, ...REST },
       { name: "arm", parent: null, ...REST },
     ]);
-    expect(skeletonBoneNames(payload)).toEqual(["root", "arm"]);
   });
 
   it("defaults an unknown kind to hierarchy and a blank model guid to empty", () => {

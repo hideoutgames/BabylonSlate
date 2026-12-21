@@ -32,7 +32,7 @@ import { codeDefaultValue, codeFieldValueType, codePinValueType, type CodeTypeNa
 
 /** The export that defines a Code asset's class (`CODE_DEFINE_EXPORT` in the runtime). */
 export const CODE_DEFINE_EXPORT = "__define";
-/** The output a graph's Call of a Code method reads its result from (`CODE_RETURN_VALUE` in the runtime). */
+/** The output a graph's Call of a Code method reads its result from. */
 export const CODE_RETURN_VALUE = "Return Value";
 /** Lines the module adds above the authored source. */
 export const CODE_MODULE_LINE_OFFSET = 1;

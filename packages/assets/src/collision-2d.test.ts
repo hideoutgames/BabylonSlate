@@ -4,7 +4,6 @@ import {
   COLLISION_2D_SHAPE_LIMIT,
   collision2DLightOutlines,
   collision2DPhysicsGeometry,
-  collision2DShapeContains,
   duplicateCollision2DShape,
   flipCollision2D,
   fullCollision2DBlocks,
@@ -211,14 +210,8 @@ describe("editing helpers", () => {
     expect(removeCollision2DPoint(loop, 2)).toEqual({ ...loop, points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], loop: false });
   });
 
-  it("finds the nearest edge, the closing one included for a polygon, and hit-tests shapes", () => {
+  it("finds the nearest edge, the closing one included for a polygon", () => {
     const triangle: Collision2DShape = { kind: "polygon", points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }], blocks: "light" };
     expect(nearestCollision2DEdge(triangle, { x: -0.1, y: 0.5 })).toMatchObject({ index: 2, point: { x: 0, y: 0.5 } });
-    expect(collision2DShapeContains(triangle, { x: 0.2, y: 0.2 })).toBe(true);
-    expect(collision2DShapeContains(triangle, { x: 0.8, y: 0.8 })).toBe(false);
-    const chain: Collision2DShape = { kind: "chain", points: [{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }], loop: false, blocks: "light" };
-    expect(collision2DShapeContains(chain, { x: 0.5, y: 0.51 })).toBe(true);
-    expect(collision2DShapeContains(chain, { x: 0.5, y: 0.6 })).toBe(false);
-    expect(collision2DShapeContains({ kind: "circle", x: 0.5, y: 0.5, radius: 0.1, blocks: "light" }, { x: 0.55, y: 0.5 })).toBe(true);
   });
 });

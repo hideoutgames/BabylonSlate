@@ -240,11 +240,6 @@ export function setNodeRenderTransform(node: TransformNode, spec: NodeRenderTran
   syncNodeRenderTransform(node, ++sceneState.stamp);
 }
 
-/** The spec a node draws with, if any. */
-export function nodeRenderTransformSpec(node: TransformNode): NodeRenderTransformSpec | null {
-  return states.get(node)?.spec ?? null;
-}
-
 /**
  * What the actor-level render transforms a node draws with (its own actor part, the boxes it follows, what it
  * inherits and what its Babylon ancestors draw with) do in world space: the affine `E` with drawn = laid-out · `E`

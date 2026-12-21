@@ -38,11 +38,6 @@ export interface TextEditorTab {
   commit: (value: string) => void;
 }
 
-/** A Text Editor tab's document id for a session. */
-export function textEditorDocumentId(sessionId: string): string {
-  return `text-editor:${sessionId}`;
-}
-
 const NO_NAMES: readonly string[] = [];
 
 /** Mounted fields per session: a field shown in two Inspectors, or remounting, keeps the session's field state. */
