@@ -32,6 +32,7 @@ Read these rules in full at the start of each task:
 | [multiplayer-plan.md](.agents/reference/multiplayer-plan.md) | Deferred multiplayer design: listen server, transports, Online Subsystem, replication, messaging, Play mode |
 | [cli-plan.md](.agents/reference/cli-plan.md) | Deferred design for HapticCLI, the shared authoring core, the MCP server and the editor's external MCP endpoint |
 | [agents-plan.md](.agents/reference/agents-plan.md) | Deferred design for coding agents in the editor, built on `cli-plan.md`: where agents run, providers, App Store constraints, permissions, UI |
+| [export-stripping-plan.md](.agents/reference/export-stripping-plan.md) | Deferred design for exports that ship only the engine features a project uses: feature files, detection, checks, measured costs |
 | [source-control-plan.md](.agents/reference/source-control-plan.md) | Built-in Git scope, host and UI decisions, and the iPad benchmark evidence |
 | [architecture.md](.agents/reference/architecture.md) | Package map, data flow, coding standards, gesture rules |
 | [architecture/](.agents/reference/architecture/) | Per-subsystem invariants and formats |
