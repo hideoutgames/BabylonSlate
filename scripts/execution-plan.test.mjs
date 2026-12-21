@@ -124,3 +124,41 @@ test("an alternate or missing configuration cannot relax an existing host policy
     assert.equal(plan.config.capacity.reserveGiB, 4.5);
   }
 });
+
+test("an alternate configuration cannot raise the job, browser or memory limits of a standard host", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "host-limits-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(join(directory, "Haptic"));
+  const host = join(directory, "Haptic/local-resources.json");
+  const alternative = join(directory, "worktree.json");
+  const standard = { version: 1, profile: "standard" };
+  const limits = async () => {
+    const { config } = await resolveExecutionPlan("unit", {
+      LOCALAPPDATA: directory,
+      HAPTIC_LOCAL_RESOURCE_CONFIG: alternative,
+    });
+    const { maxRoots, maxHeavy, capacity } = config;
+    return { maxRoots, maxHeavy, ...capacity };
+  };
+  await writeFile(
+    alternative,
+    JSON.stringify({ ...standard, maxJobs: 12, maxBrowsers: 4 }),
+  );
+  await writeFile(
+    host,
+    JSON.stringify({ ...standard, maxJobs: 5, maxBrowsers: 2 }),
+  );
+  const five = { maxRoots: 5, maxHeavy: 5, workers: 5, memoryGiB: 10 };
+  assert.deepEqual(await limits(), { ...five, browsers: 2, reserveGiB: 4 });
+  // A host file without the settings keeps its three jobs and one browser run.
+  await writeFile(host, JSON.stringify(standard));
+  const three = { maxRoots: 3, maxHeavy: 3, workers: 3, memoryGiB: 6 };
+  assert.deepEqual(await limits(), { ...three, browsers: 1, reserveGiB: 4 });
+  // The alternative may still ask for less than the host allows.
+  await writeFile(
+    host,
+    JSON.stringify({ ...standard, maxJobs: 12, maxBrowsers: 4 }),
+  );
+  await writeFile(alternative, JSON.stringify({ ...standard, maxJobs: 5 }));
+  assert.deepEqual(await limits(), { ...five, browsers: 1, reserveGiB: 4 });
+});

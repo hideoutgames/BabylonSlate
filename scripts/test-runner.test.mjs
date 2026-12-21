@@ -17,7 +17,8 @@ import { existsSync, writeFileSync } from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-test("a stricter host policy before launch rejects stale worker settings and releases the nested scope", async (t) => {
+/** The host file changes from `before` to `after` between resolving a plan and starting its command. */
+const rejectsStalePlan = (before, after) => async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "runner policy change "));
   const config = join(directory, "resources.json");
   const marker = join(directory, "child-started");
@@ -26,7 +27,7 @@ test("a stricter host policy before launch rejects stale worker settings and rel
     await lease?.release();
     await rm(directory, { recursive: true, force: true });
   });
-  await writeFile(config, JSON.stringify({ version: 1, profile: "standard" }));
+  await writeFile(config, JSON.stringify({ version: 1, ...before }));
   const env = {
     HAPTIC_EXECUTION_POLICY: "local",
     HAPTIC_TEST_PROFILE: "fast",
@@ -45,7 +46,7 @@ test("a stricter host policy before launch rejects stale worker settings and rel
         // Deterministically change the host after resolution, before admission.
         writeFileSync(
           config,
-          JSON.stringify({ version: 1, profile: "low-memory" }),
+          JSON.stringify({ version: 1, ...after }),
         );
         return [
           "-e",
@@ -70,7 +71,28 @@ test("a stricter host policy before launch rejects stale worker settings and rel
   // A leaked nested claim would prevent the parent from releasing.
   await lease.release();
   lease = null;
-});
+};
+
+test(
+  "a stricter host policy before launch rejects stale worker settings and releases the nested scope",
+  rejectsStalePlan({ profile: "standard" }, { profile: "low-memory" }),
+);
+
+test(
+  "fewer browser runs before launch reject the stale plan",
+  rejectsStalePlan(
+    { profile: "standard", maxJobs: 6, maxBrowsers: 2 },
+    { profile: "standard", maxJobs: 6 },
+  ),
+);
+
+test(
+  "fewer jobs before launch reject the stale plan",
+  rejectsStalePlan(
+    { profile: "standard", maxJobs: 6 },
+    { profile: "standard", maxJobs: 5 },
+  ),
+);
 
 test("explicit Node and docs tests use the lighter unit workload", () => {
   assert.equal(unitProfile(["--project", "node", "packages/core"]), "unit");
@@ -369,4 +391,77 @@ test("one resolved policy reaches child worker settings regardless of local CI f
     );
     assert.deepEqual(JSON.parse(result.output), expected);
   }
+});
+
+test("two builds or two browser runs of one checkout never overlap, however many jobs the host admits", async (t) => {
+  // Builds write the checkout's `dist` and typecheck cache; Playwright empties its `test-results`.
+  const scenario = async (profile) => {
+    const directory = await mkdtemp(join(tmpdir(), `checkout outputs ${profile} `));
+    const config = join(directory, "resources.json");
+    const finish = join(directory, "finish");
+    const runs = [];
+    t.after(async () => {
+      // Lets every process end, so a failed assertion leaves none behind.
+      writeFileSync(finish, "");
+      await Promise.all(runs.map((run) => run.exited));
+      await rm(directory, { recursive: true, force: true });
+    });
+    const memory = join(directory, "memory.mjs");
+    const owner = join(directory, "owner.mjs");
+    await writeFile(
+      config,
+      JSON.stringify({ version: 1, profile: "standard", maxJobs: 6, maxBrowsers: 2, reserveGiB: 2 }),
+    );
+    // Admission depends on the limits alone, not on this machine's memory.
+    await writeFile(memory, "process.availableMemory = () => 16 * 1024 ** 3;\n");
+    await writeFile(
+      owner,
+      `import { runStage } from ${JSON.stringify(new URL("./test-runner.mjs", import.meta.url).href)};
+await runStage(${JSON.stringify(profile)}, process.execPath, ["-e", ${JSON.stringify(
+        `console.log("running"); const wait = () => require("node:fs").existsSync(${JSON.stringify(finish)}) || setTimeout(wait, 10); wait();`,
+      )}]);
+`,
+    );
+    const start = () => {
+      const child = spawn(process.execPath, [`--import=${pathToFileURL(memory).href}`, owner], {
+        env: {
+          ...process.env,
+          HAPTIC_EXECUTION_POLICY: "local",
+          HAPTIC_TEST_PROFILE: "shared",
+          HAPTIC_TEST_LEASE: "",
+          HAPTIC_LOCAL_RESOURCE_CONFIG: config,
+          // The per-user queue directory follows these, so the fixture has its own.
+          LOCALAPPDATA: directory,
+          TMPDIR: directory,
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      const run = { output: "" };
+      run.exited = new Promise((resolve) => child.once("exit", resolve));
+      run.first = new Promise((resolve) => {
+        child.stdout.on("data", (chunk) => {
+          run.output += chunk;
+          if (run.output.includes('"event":"queued"')) resolve("queued");
+          if (run.output.includes("running")) resolve("running");
+        });
+        child.once("exit", () => resolve("exited"));
+      });
+      runs.push(run);
+      return run;
+    };
+    const first = start();
+    const outcomes = [await first.first];
+    const second = start();
+    outcomes.push(await second.first);
+    writeFileSync(finish, "");
+    outcomes.push(await first.exited, await second.exited);
+    assert.match(second.output, /running/);
+    return outcomes;
+  };
+  const [build, browser, unit] = await Promise.all(
+    ["build", "browser", "unit"].map(scenario),
+  );
+  assert.deepEqual(build, ["running", "queued", 0, 0]);
+  assert.deepEqual(browser, ["running", "queued", 0, 0]);
+  assert.deepEqual(unit, ["running", "running", 0, 0]);
 });
