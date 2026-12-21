@@ -45,7 +45,7 @@ Targets are guides, not guarantees. Profile on the devices you ship to.
 
 - **Resolution Scale** trades sharpness for frame rate: the world draws at that fraction of the output's width and height. It stays fixed while the game runs, so pick the scale your target device holds its frame rate at. It scales the world only, never [Scene Layers](../scenes/scene-layers.md).
 - Scalability never lowers Scene Layers: they keep the screen's full device resolution and full quality on every level.
-- **Texture LOD Bias**, **Texture Anisotropy** and **Texture Budget (MiB)** control texture detail and memory. Unused textures are released above the budget.
+- **Texture LOD Bias**, **Texture Anisotropy** and **Texture Budget (MiB)** control texture detail and memory. Unused textures are released above the budget. On phones and tablets the budget is never more than 768 MiB, whatever you set.
 - **Auto LOD** and **LOD Distance Scale** control simplified model levels. See [Models](models.md#automatic-lod).
 - **Mirror Reflections** caps what every [Mirror](../components/mirror.md#cheaper-reflections) draws live: **Everything** (no cap, the default at every level), **Moving Actors** or **Environment**. A Mirror whose own **Reflects** already draws less keeps its setting. In Play, `quality geometry mirrors everything`, `movingActors` or `environment` switches it for the session.
 - Water and post-processing groups are covered in [Water](water.md#water-quality) and [Post-Processing](post-processing.md#quality).

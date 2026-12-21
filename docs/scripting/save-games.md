@@ -78,6 +78,6 @@ A migration sees only the Save Game's fields. It cannot read or convert the vari
 Play and Preview Build share a set of preview saves, separate from the saves of your exported game. Manage them in **Project Settings > Save Games**:
 
 - **Wipe Preview Saves on Play** starts every Play session without saves.
-- **Preview Saves** lists the saves of a **Profile**, each with the time it was saved, its **Schema** (the Schema Version it was saved with) and its **Generation** (how many times that slot has been written). Use **Inspect** to show a save's fields in its row, **Export Save** and **Delete Save** on a save, or **Import Save** to test recovery. **Refresh Saves** shows saves written since the list was loaded, such as during Play.
+- **Preview Saves** lists the saves of a **Profile**, each with the time it was saved, its **Schema** (the Schema Version it was saved with) and its **Generation** (how many times that slot has been written). Use **Inspect** to show a save's fields in its row, **Export Save** and **Delete Save** on a save, or name a slot in **Import Slot** and choose **Import Save** to test recovery. **Refresh Saves** shows saves written since the list was loaded, such as during Play.
 - **Reset Preview Saves** removes all preview saves.
 - **Request Persistent Storage** asks the browser not to clear saves automatically. The browser can refuse.
