@@ -215,6 +215,8 @@ const VALUE_DROP_TARGET_ATTRIBUTE = "data-pin-drop-target";
 const VALUE_DROP_GAP = 120;
 /** Frames a placed value drop waits for its node to be measured before it is committed where it is. */
 const VALUE_DROP_MEASURE_FRAMES = 6;
+/** On a placed value drop's node until it is committed: laid out and measured but not drawn (`hidden` is not measured). */
+const UNSETTLED_NODE_STYLE = { visibility: "hidden" } as const;
 import {
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
@@ -837,6 +839,15 @@ function withDragHandle(node: CanvasNode, handle?: string): CanvasNode {
   }
   if (node.dragHandle === handle) return node;
   return { ...node, dragHandle: handle };
+}
+
+/** The node or wire as it is drawn: without the style or flag that keeps a value drop's hidden until it is settled. */
+function revealed<T extends CanvasNode | Edge>(item: T): T {
+  if (item.style === undefined && item.hidden === undefined) return item;
+  const rest = { ...item };
+  delete rest.style;
+  delete rest.hidden;
+  return rest;
 }
 
 function toCanvasNodes(
@@ -2559,7 +2570,8 @@ function GraphEditorCanvas({
     [clearValueDropPreview, pinFlowPoint, screenToFlowPosition, valueDropPreview, valueDropTargetAt],
   );
   // The placed node is committed once it has been measured, its output then level with the input it feeds and a
-  // gap left of it, nudged up or down clear of other nodes: one graph change with its wire.
+  // gap left of it, nudged up or down clear of other nodes: one graph change with its wire. Both are first drawn by
+  // that commit, so no frame shows them where the node was only estimated to go.
   const settleValueDrop = useCallback(() => {
     const pending = pendingValueDropRef.current;
     if (!pending) return;
@@ -2587,8 +2599,8 @@ function GraphEditorCanvas({
       current.filter((node) => node.id !== pending.nodeId),
     );
     commitGraph(
-      current.map((node) => (node.id === pending.nodeId ? { ...node, position } : node)),
-      currentEdges,
+      current.map((node) => (node.id === pending.nodeId ? { ...revealed(node), position } : node)),
+      currentEdges.map(revealed),
     );
   }, [commitGraph, pinFlowPoint, storeApi]);
   useEffect(() => () => {
@@ -2613,6 +2625,7 @@ function GraphEditorCanvas({
         ...canvasNode,
         position: { x: to.x - VALUE_DROP_GAP - size.width, y: to.y - size.height / 2 },
         selected: true,
+        style: UNSETTLED_NODE_STYLE,
       };
       const nextNodes = [
         ...current.map((node) => (node.selected ? { ...node, selected: false } : node)),
@@ -2625,6 +2638,7 @@ function GraphEditorCanvas({
         target: target.nodeId,
         targetHandle: target.pinId,
         ...(defaultEdgeOptions.type ? { type: defaultEdgeOptions.type } : {}),
+        hidden: true,
       });
       graphStateRef.current = { nodes: nextNodes, edges: nextEdges };
       setNodes(nextNodes);
@@ -3890,13 +3904,14 @@ function GraphEditorCanvas({
     if (selected.length === 0) return null;
     const ids = new Set(selected.map((node) => node.id));
     return {
+      // A value drop still being settled is copied as it will be drawn.
       nodes: selected.map((node) => ({
-        ...node,
+        ...revealed(node),
         data: { ...node.data },
       })),
-      edges: currentEdges.filter((edge) => {
-        return ids.has(edge.source) && ids.has(edge.target);
-      }),
+      edges: currentEdges
+        .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+        .map(revealed),
     };
   }, []);
 

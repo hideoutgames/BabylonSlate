@@ -49,6 +49,42 @@ async function expectSnapped(page: Page, editor: Locator) {
   await expect(editor.locator("[data-pin-drop-target]")).toHaveCount(1);
 }
 
+type DropWatch = typeof globalThis & {
+  __dropWatch?: { node: string[]; wire: string[]; sampled: (() => void) | null };
+};
+
+/** From here on, notes on every frame where the dropped Get and its wire are drawn. Started just before the release. */
+async function watchDrop(editor: Locator) {
+  await editor.evaluate((root) => {
+    const watch: NonNullable<DropWatch["__dropWatch"]> = { node: [], wire: [], sampled: null };
+    (globalThis as DropWatch).__dropWatch = watch;
+    const note = (places: string[], place: string) => {
+      if (places.at(-1) !== place) places.push(place);
+    };
+    const drawn = (element: Element) => getComputedStyle(element).visibility === "visible";
+    const sample = () => {
+      const node = root.querySelector<HTMLElement>('.react-flow__node:has([data-node-kind="variable-get"])');
+      if (node && drawn(node) && node.offsetWidth > 0 && node.offsetHeight > 0) note(watch.node, node.style.transform);
+      const wire = root.querySelector(".react-flow__edge-path");
+      if (wire && drawn(wire)) note(watch.wire, wire.getAttribute("d") ?? "");
+      if (watch.sampled) watch.sampled();
+      else requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+}
+
+/** Every place the Get and its wire were drawn at since `watchDrop`, in order, up to the next frame. */
+async function dropSightings(page: Page): Promise<{ node: string[]; wire: string[] }> {
+  return page.evaluate(async () => {
+    const watch = (globalThis as DropWatch).__dropWatch!;
+    await new Promise<void>((resolve) => {
+      watch.sampled = resolve;
+    });
+    return { node: watch.node, wire: watch.wire };
+  });
+}
+
 async function expectDropped(page: Page, editor: Locator) {
   await expect(page.getByTestId("member-access-chooser")).toHaveCount(0);
   await expect(editor.locator(".react-flow__node")).toHaveCount(2);
@@ -62,6 +98,11 @@ async function expectDropped(page: Page, editor: Locator) {
   const input = await center(editor.locator('.react-flow__node[data-id="abs"] [data-handleid="in"]'));
   expect(output.x).toBeLessThan(input.x);
   expect(Math.abs(output.y - input.y)).toBeLessThan(2);
+  // No frame showed either anywhere else on the way.
+  expect(await dropSightings(page)).toEqual({
+    node: [await getNode.evaluate((node) => (node as HTMLElement).style.transform)],
+    wire: [await edge.locator(".react-flow__edge-path").getAttribute("d")],
+  });
 }
 
 test("a Class variable dragged onto a compatible input previews the wire, then drops its Get wired there as one undo step", async ({ page }) => {
@@ -77,6 +118,7 @@ test("a Class variable dragged onto a compatible input previews the wire, then d
   await expect(editor.getByTestId("graph-value-drop-preview")).toHaveCount(0);
   await page.mouse.move(near.x, near.y, { steps: 16 });
   await expectSnapped(page, editor);
+  await watchDrop(editor);
   await page.mouse.up();
   await expect(editor.getByTestId("graph-value-drop-preview")).toHaveCount(0);
   await expectDropped(page, editor);
@@ -114,6 +156,7 @@ test("on touch, a held Class variable dragged onto a compatible input drops its 
     await touch("touchMove", { x: from.x + ((near.x - from.x) * step) / 20, y: from.y + ((near.y - from.y) * step) / 20 });
   }
   await expectSnapped(page, editor);
+  await watchDrop(editor);
   await touch("touchEnd");
   await expectDropped(page, editor);
 });
