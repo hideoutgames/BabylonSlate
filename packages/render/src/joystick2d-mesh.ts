@@ -1,7 +1,7 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createEnginePlane } from "./engine-primitives";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { parseJoystick2DProperties, type Joystick2DProperties } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
@@ -45,7 +45,7 @@ export function createJoystick2DMesh(
   const surface = (suffix: string, radius: number, guid: string | null, alpha: number) => {
     const mesh = guid
       ? createEnginePlane(suffix, { size: radius * 2 }, scene)
-      : MeshBuilder.CreateDisc(suffix, { radius, tessellation: 48 }, scene);
+      : CreateDisc(suffix, { radius, tessellation: 48 }, scene);
     bundle.ownRenderUser(mesh);
     const fallback = applyUserInterfaceFallback(mesh, [0.75, 0.75, 0.75], alpha);
     return { mesh, fallback };

@@ -2,7 +2,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { CreatePolygon } from "@babylonjs/core/Meshes/Builders/polygonBuilder";
@@ -248,7 +248,7 @@ function createFallbackPlane(
   parsed: Text3DProperties,
   binding: UnlitBinding,
 ): Mesh {
-  const mesh = MeshBuilder.CreatePlane(name, { size: parsed.size }, scene);
+  const mesh = CreatePlane(name, { size: parsed.size }, scene);
   return applyText3DVisual(mesh, binding);
 }
 

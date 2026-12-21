@@ -8,7 +8,7 @@ import type { Light } from "@babylonjs/core/Lights/light";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import type { SerializedActor } from "@haptic/core";
@@ -126,7 +126,7 @@ export function createEditorBillboard(
   name: string,
   icon: EditorBillboardIcon,
 ): Mesh {
-  const mesh = MeshBuilder.CreatePlane(
+  const mesh = CreatePlane(
     name,
     { size: BILLBOARD_SIZE, sideOrientation: Mesh.DOUBLESIDE },
     scene,

@@ -1,7 +1,7 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { spriteWorldSize, WHOLE_TEXTURE_UV, type SpritePayload, type TileUv } from "@haptic/assets";
 import { DEFAULT_PIXELS_PER_UNIT } from "@haptic/core";
@@ -55,7 +55,7 @@ export function createSpriteQuad(
   pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT,
 ): Mesh {
   const { width, height } = spriteWorldSize({ pixelsPerUnit, width: sprite.width, height: sprite.height });
-  const mesh = MeshBuilder.CreatePlane(name, { width, height, updatable: true }, scene);
+  const mesh = CreatePlane(name, { width, height, updatable: true }, scene);
   spriteQuads.add(mesh);
   // Resizes rewrite positions through notified updates only.
   markOwnerNotifiedGeometry(mesh);

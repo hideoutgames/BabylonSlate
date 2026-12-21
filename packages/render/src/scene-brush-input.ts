@@ -5,7 +5,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { appendFoliageInstance, chooseFoliageModel, createActor, FOLIAGE_FLOATS_PER_INSTANCE, identitySerializedTransform, LandscapeSculptSession, parseFoliageProperties, serializeFoliageProperties, type FoliageGroup, type FoliageProperties, type LandscapeBrush, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import type { EngineHandle } from "./create-engine";
 import { FoliageEraseSession } from "./foliage-erase";
@@ -129,7 +129,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     const inner = state.mode === "landscape" ? radius * (1 - state.landscapeBrush.falloff) : 0;
     const lines = [circle(radius), inner > radius * 0.05 ? circle(inner) : Array.from({ length: RING_SEGMENTS + 1 }, () => point.add(normal.scale(RING_LIFT)))];
     const colors = [lines[0]!.map(() => RING_COLOR), lines[1]!.map(() => RING_INNER_COLOR)];
-    ring = MeshBuilder.CreateLineSystem("sceneBrushPreview", { lines, colors, useVertexAlpha: true, instance: ring ?? undefined, updatable: true }, handle.scene);
+    ring = CreateLineSystem("sceneBrushPreview", { lines, colors, useVertexAlpha: true, instance: ring ?? undefined, updatable: true }, handle.scene);
     ring.isPickable = false;
     ring.renderingGroupId = RENDERING_GROUP.foreground;
     handle.scheduler.invalidate("manual");

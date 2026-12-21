@@ -7,7 +7,9 @@ import { createPooledPrimitiveVisual } from "./pooled-primitive-visual";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { createEngineBox, createEngineCylinder, createEngineGround, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import type { Scene } from "@babylonjs/core/scene";
 import {
@@ -99,7 +101,7 @@ function buildPrimitiveMesh(scene: Scene, name: string, meshKind: string | null 
     case "sprite":
       return createSpriteQuad(scene, name, { pivot: { x: 0.5, y: 0.5 } });
     case "tilemap":
-      return MeshBuilder.CreatePlane(name, { size: 1 }, scene);
+      return CreatePlane(name, { size: 1 }, scene);
     case "pivot":
       return createPivotMarkerMesh(scene, name);
     default:
@@ -111,7 +113,7 @@ const PIVOT_AXIS_LENGTH = 0.55 * UNITS_PER_METRE;
 const PIVOT_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: true, fog: false, role: "helper" };
 
 function createPivotMarkerMesh(scene: Scene, name: string): Mesh {
-  const root = MeshBuilder.CreateSphere(name, { diameter: 0.14 * UNITS_PER_METRE }, scene);
+  const root = CreateSphere(name, { diameter: 0.14 * UNITS_PER_METRE }, scene);
   root.isPickable = true;
   // A pale marker, front faces only; editor helpers draw without fog.
   setUnlitMaterial(root, PIVOT_MATERIAL, {
@@ -127,7 +129,7 @@ function createPivotMarkerMesh(scene: Scene, name: string): Mesh {
     { suffix: "axis-z", end: new Vector3(0, 0, PIVOT_AXIS_LENGTH), color: GIZMO_AXIS_COLORS.z },
   ];
   for (const axis of axes) {
-    const line = MeshBuilder.CreateLines(
+    const line = CreateLines(
       `${name}:${axis.suffix}`,
       { points: [Vector3.Zero(), axis.end] },
       scene,
@@ -260,7 +262,7 @@ function createComponentMesh(
 ): Mesh {
   if (isOverlayLayoutClass(component.classId)) {
     const props = parseOverlayLayoutProperties(component.properties, component.classId);
-    const mesh = MeshBuilder.CreatePlane(name, { width: Number(component.properties.layoutResolvedWidth ?? props.width) || 0.001, height: Number(component.properties.layoutResolvedHeight ?? props.height) || 0.001 }, scene);
+    const mesh = CreatePlane(name, { width: Number(component.properties.layoutResolvedWidth ?? props.width) || 0.001, height: Number(component.properties.layoutResolvedHeight ?? props.height) || 0.001 }, scene);
     mesh.visibility = 0;
     return mesh;
   }

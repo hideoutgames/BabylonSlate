@@ -7,7 +7,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import type { ViewportMode } from "@haptic/core";
 import { configureEditorRenderingGroups, RENDERING_GROUP } from "./sorting";
@@ -347,7 +347,7 @@ export function createEditorGrid(
   /** Show Outlines: the frame draws only while it is on, whatever Show Grid says. */
   let frameVisible = true;
 
-  const mesh = MeshBuilder.CreatePlane(
+  const mesh = CreatePlane(
     GRID_MESH_NAME,
     { size: 1, sideOrientation: Mesh.DOUBLESIDE },
     scene,
@@ -421,7 +421,7 @@ export function createEditorGrid(
     applyUniforms();
   };
 
-  const boundsMesh = MeshBuilder.CreatePlane(
+  const boundsMesh = CreatePlane(
     CAMERA_BOUNDS_MESH_NAME,
     { size: 1, sideOrientation: Mesh.DOUBLESIDE },
     scene,

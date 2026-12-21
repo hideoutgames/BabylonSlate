@@ -4,7 +4,9 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import {
   COLLIDER_COLOR,
@@ -40,8 +42,8 @@ export function createEditorVolumeMesh(
 ): Mesh {
   const fill =
     kind === "cylinder"
-      ? MeshBuilder.CreateCylinder(name, { height: VOLUME_UNIT_SIZE, diameter: VOLUME_UNIT_SIZE }, scene)
-      : MeshBuilder.CreateBox(name, { size: VOLUME_UNIT_SIZE }, scene);
+      ? CreateCylinder(name, { height: VOLUME_UNIT_SIZE, diameter: VOLUME_UNIT_SIZE }, scene)
+      : CreateBox(name, { size: VOLUME_UNIT_SIZE }, scene);
   fill.metadata = { ...(fill.metadata ?? {}), editorVolume: true };
   fill.isPickable = true;
   fill.visibility = 1;
@@ -79,8 +81,8 @@ const SHAPE_LIGHT = new Vector3(0.35, 0.85, -0.4).normalize();
  */
 export function createTimelineProxyShapeMesh(scene: Scene, name: string, options: { color: string; twoD: boolean }): Mesh {
   const shape = options.twoD
-    ? MeshBuilder.CreatePlane(name, { size: VOLUME_UNIT_SIZE }, scene)
-    : MeshBuilder.CreateBox(name, { size: VOLUME_UNIT_SIZE }, scene);
+    ? CreatePlane(name, { size: VOLUME_UNIT_SIZE }, scene)
+    : CreateBox(name, { size: VOLUME_UNIT_SIZE }, scene);
   shape.metadata = { ...(shape.metadata ?? {}), editorVolume: true };
   shape.isPickable = true;
   shape.renderingGroupId = RENDERING_GROUP.world;
