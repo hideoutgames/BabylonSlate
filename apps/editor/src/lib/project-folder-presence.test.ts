@@ -1,5 +1,10 @@
+import { mkdtemp, realpath, rename, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { StorageNotFoundError } from "@haptic/core";
+import { ElectronStorageAdapter, type ElectronProjectBridge } from "@haptic/vfs";
+import { NodeStorageAdapter } from "@haptic/vfs/node";
 import { isFolderUnreachableError, moveRecentProject, ProjectFolderPresence, STILL_MISSING_MESSAGE, type ProjectFolderPort } from "./project-folder-presence";
 
 /** A project folder that is there until `there` is set false; `pick` decides what Choose Folder… does. */
@@ -139,6 +144,57 @@ describe("project folder presence", () => {
     await pending;
     expect(presence.getSnapshot()).toEqual({ missing: false });
     expect(onBack).not.toHaveBeenCalled();
+  });
+});
+
+describe("project folder presence over the desktop bridge", () => {
+  /** Main's storage as the window reaches it: a rejected call keeps only Electron's message, not its type or code. */
+  function overIpc(main: Pick<NodeStorageAdapter, "mkdir" | "exists">): ElectronStorageAdapter {
+    const invoke = <T,>(channel: string, result: Promise<T>): Promise<T> => result.catch((error: unknown) => {
+      throw new Error(`Error invoking remote method '${channel}': ${String(error)}`);
+    });
+    return new ElectronStorageAdapter({
+      mkdir: (path, recursive) => invoke("project:mkdir", main.mkdir(path, recursive)),
+      exists: (path) => invoke("project:exists", main.exists(path)),
+    } satisfies Partial<ElectronProjectBridge> as unknown as ElectronProjectBridge);
+  }
+
+  function presenceOf(storage: ElectronStorageAdapter): ProjectFolderPresence {
+    return new ProjectFolderPresence({
+      probe: () => storage.exists("project.json"),
+      folderName: () => "Game",
+      canChooseFolder: () => true,
+      chooseFolder: async () => {},
+    }, () => {});
+  }
+
+  it("goes missing on the first call of a save (mkdir) once the folder was moved", async () => {
+    const home = await realpath(await mkdtemp(join(tmpdir(), "haptic-presence-")));
+    try {
+      const main = new NodeStorageAdapter(home);
+      await main.openDocumentsProject("Game");
+      await main.writeText("project.json", "{}");
+      const storage = overIpc(main);
+      const presence = presenceOf(storage);
+      expect(await presence.check()).toBe(true);
+
+      await rename(join(home, "Game"), join(home, "Moved"));
+      const error = await storage.mkdir("assets").catch((failure: unknown) => failure);
+      expect(await presence.noteFailure(error)).toBe(true);
+      expect(presence.getSnapshot()).toMatchObject({ missing: true, folderName: "Game" });
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("goes missing when the folder's permission was withdrawn: the save and the check are both refused", async () => {
+    const denied = (syscall: string) => async () => {
+      throw Object.assign(new Error(`EACCES: permission denied, ${syscall} '/p/Game/project.json'`), { code: "EACCES" });
+    };
+    const storage = overIpc({ mkdir: denied("mkdir"), exists: denied("stat") });
+    const presence = presenceOf(storage);
+    expect(await presence.noteFailure(await storage.mkdir("assets").catch((failure: unknown) => failure))).toBe(true);
+    expect(presence.missing).toBe(true);
   });
 });
 

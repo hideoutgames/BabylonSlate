@@ -21,20 +21,34 @@ import { ipcArrayBuffer } from "./ipc-bytes";
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
+/** All a rejected invoke says: Electron's prefix, then main's error as a string (`<name>: <message>`). */
+const REMOTE_FAILURE = /^Error invoking remote method '[^']*': (?:(\w*Error)(?: \[\w+\])?: )?([^]*)$/;
+/** A Node system error's message: `<code>: <description>, <syscall>`, then the paths it was called with. */
+const SYSTEM_ERROR = /^(E[A-Z0-9]+): [^,]+, \w+(?: '|$)/;
+
+/** Main's failure from its message alone, with the `code` a system error's message names (`EACCES`, `ENOENT`, `ENOSPC`). */
+function mainError(message: string, options?: ErrorOptions): Error {
+  const error = new Error(message, options);
+  const code = SYSTEM_ERROR.exec(message)?.[1];
+  return code ? Object.assign(error, { code }) : error;
+}
+
 /**
- * Electron rejects an invoke with only `Error invoking remote method '<channel>':
- * <name>: <message>`, so restore the main process's not-found and write-conflict types by their names.
+ * Every call to main goes through here. Electron passes on only the text of main's error, so this restores what
+ * callers test (the not-found and write-conflict types, a system error's `code`) and drops Electron's prefix, since
+ * people read the message. `path` is the project path the call was about, `""` for the project folder itself.
  */
 async function remote<T>(path: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    const missing = /\bStorageNotFoundError: ([^]*)$/.exec(message);
-    if (missing) throw new StorageNotFoundError(path, { cause: error, message: missing[1] });
-    const conflict = /\bStorageWriteConflictError: ([^]*)$/.exec(message);
-    if (conflict) throw Object.assign(new StorageWriteConflictError(path, conflict[1]), { cause: error });
-    throw error;
+    const failure = REMOTE_FAILURE.exec(error instanceof Error ? error.message : "");
+    // Raised in the window (a library refusing a project call), so it is whole.
+    if (!failure) throw error;
+    const [, name, message = ""] = failure;
+    if (name === "StorageNotFoundError") throw new StorageNotFoundError(path, { cause: error, message });
+    if (name === "StorageWriteConflictError") throw Object.assign(new StorageWriteConflictError(path, message), { cause: error });
+    throw mainError(message, { cause: error });
   }
 }
 
@@ -79,7 +93,8 @@ export class ElectronStorageAdapter implements ProjectStorage {
   }
 
   async pickProjectFolder(): Promise<ProjectFolderHandle> {
-    const handle = await this.requireBridge().pickProjectFolder();
+    const bridge = this.requireBridge();
+    const handle = await remote("", () => bridge.pickProjectFolder());
     this.folder = handle;
     return handle;
   }
@@ -91,37 +106,36 @@ export class ElectronStorageAdapter implements ProjectStorage {
    */
   async reconnectFolder(validate?: (candidate: ProjectStorage) => Promise<void>): Promise<ProjectFolderHandle> {
     const bridge = this.requireBridge();
-    const { manifest } = await bridge.pickRelocation();
+    const { manifest } = await remote("", () => bridge.pickRelocation());
     await validate?.(manifestOnlyStorage(manifest));
-    const handle = await bridge.commitRelocation();
+    const handle = await remote("", () => bridge.commitRelocation());
     this.folder = handle;
     return handle;
   }
 
   async openDocumentsProject(name: string): Promise<ProjectFolderHandle> {
-    const handle = await this.requireBridge().openDocumentsProject(name);
+    const bridge = this.requireBridge();
+    const handle = await remote("", () => bridge.openDocumentsProject(name));
     this.folder = handle;
     return handle;
   }
 
   async openKnownFolder(handle: ProjectFolderHandle): Promise<ProjectFolderHandle> {
-    const next = await this.requireBridge().openKnownFolder(handle);
+    const bridge = this.requireBridge();
+    const next = await remote("", () => bridge.openKnownFolder(handle));
     this.folder = next;
     return next;
   }
 
   async listProjects(): Promise<ProjectFolderHandle[]> {
-    return this.requireBridge().listProjects();
+    const bridge = this.requireBridge();
+    return remote("", () => bridge.listProjects());
   }
 
   /** Main's refusal (open in another window, a locked file) reaches the Homepage as its own message. */
   async deleteProject(handle: ProjectFolderHandle): Promise<void> {
-    try {
-      await this.requireBridge().deleteProject(handle);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(message.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, ""), { cause: error });
-    }
+    const bridge = this.requireBridge();
+    await remote("", () => bridge.deleteProject(handle));
     if (this.folder?.id === handle.id) this.folder = null;
   }
 
@@ -130,7 +144,8 @@ export class ElectronStorageAdapter implements ProjectStorage {
   }
 
   async releaseFolder(): Promise<void> {
-    await this.requireBridge().releaseFolder();
+    const bridge = this.requireBridge();
+    await remote("", () => bridge.releaseFolder());
     this.folder = null;
   }
 
@@ -143,14 +158,15 @@ export class ElectronStorageAdapter implements ProjectStorage {
 
   async readBinaryRange(path: string, offset: number, length: number, expectedRevision?: string) {
     validateStorageRange(offset, length);
-    const result = await this.reads.range(length, () => this.requireBridge().readBinaryRange(path, offset, length, expectedRevision));
+    const bridge = this.requireBridge();
+    const result = await this.reads.range(length, () => remote(path, () => bridge.readBinaryRange(path, offset, length, expectedRevision)));
     try {
       if (result.error !== undefined) {
         throw result.errorCode === "source-revision-changed"
           ? new SourceRevisionChangedError(result.error)
           : result.errorCode === "not-found"
             ? new StorageNotFoundError(path, { message: result.error })
-            : new Error(result.error);
+            : mainError(result.error);
       }
       return validateStorageRangeResult(path, offset, length, { ...result, bytes: new Uint8Array(result.bytes) }, expectedRevision);
     } catch (error) { rethrowStorageReadFailure(error, result.actualBytesRead); }
@@ -171,7 +187,8 @@ export class ElectronStorageAdapter implements ProjectStorage {
   }
 
   async exists(path: string): Promise<boolean> {
-    return this.requireBridge().exists(path);
+    const bridge = this.requireBridge();
+    return remote(path, () => bridge.exists(path));
   }
 
   async readdir(path: string): Promise<DirEntry[]> {
@@ -185,7 +202,8 @@ export class ElectronStorageAdapter implements ProjectStorage {
   }
 
   async mkdir(path: string, recursive = true): Promise<void> {
-    await this.requireBridge().mkdir(path, recursive);
+    const bridge = this.requireBridge();
+    await remote(path, () => bridge.mkdir(path, recursive));
   }
 
   async remove(path: string): Promise<void> {
