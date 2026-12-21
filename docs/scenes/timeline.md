@@ -68,13 +68,13 @@ The ruler above the tracks shows seconds, and frames when you zoom in. The playh
 - The row at the bottom of the **Timeline** pans and zooms the time scale too. **Zoom Out** and **Zoom In** zoom around the playhead, beside the zoom as a percentage of the whole clip. Under the tracks, drag the scroll bar's handle to move along the clip, drag either end of the handle to zoom, or tap beside the handle to move it there.
 - Drag the clip's end on the ruler, where the hatching starts, to change its **Length**.
 
-Keys are drawn by how the value moves to the next key: a circle eases smoothly (**Auto**), a diamond moves in a straight line (**Linear**), a square holds until the next key (**Constant**), and an hourglass follows an easing curve. True or false values, whole numbers, text, enums and assets always hold. Color tracks show their colours across the clip.
+Keys are drawn by how the value moves to the next key: a circle eases smoothly (**Auto**), a diamond moves in a straight line (**Linear**), a square holds until the next key (**Constant**), and an hourglass follows an easing curve. True or false values, whole numbers, text, enums and assets always hold. Color tracks show their colors across the clip.
 
 **Play** in the **Timeline** toolbar moves the playhead through the clip at its **Play Rate**; **Loop Preview** repeats it. The toolbar also sets the clip's **Length** and **Frame Rate**. Every edit is one step of the document's undo history, and dragging keys or the clip's end is a single step.
 
 ## Curves
 
-**Curves** in the **Timeline** toolbar switches from keys to curves: pick a Float, Vector, Rotator or Color track on the left to edit its curve (each axis or colour channel as its own line; a track's axes share their keys), and **Keys** switches back. The track selected in the keys view opens in the curves view.
+**Curves** in the **Timeline** toolbar switches from keys to curves: pick a Float, Vector, Rotator or Color track on the left to edit its curve (each axis or color channel as its own line; a track's axes share their keys), and **Keys** switches back. The track selected in the keys view opens in the curves view.
 
 Drag a key to change its time and value; times stay within the clip, and on whole frames while **Snap to Frames** is on. Double-click empty space, or hold a finger on it and choose **Add Key Here**, to add a key. Set a key's interpolation to **Custom** to drag its tangent handles and shape the curve on either side. A track holds its first and last values before and after its keys. Each change is one step of the undo history.
 

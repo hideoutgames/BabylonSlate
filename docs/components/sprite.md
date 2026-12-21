@@ -19,7 +19,7 @@ Select an actor, then choose **Add Component > Rendering > Sprite**. You can als
 | Order in Layer | Order within the layer. Higher values draw in front. Default 0. |
 | Shading Mode | **2D**: lit by the scene's [2D Lights](light-2d.md), and unlit while the scene has none. **3D**: lit by 3D lights and environment lighting, like a Material surface. **Unlit**: always drawn as it is. Default **2D**. |
 | Cast Shadows | Whether it casts a shadow in a lit world scene. Default off, because it is unlit. |
-| Tint | Multiplies the image's colour and alpha, in every Shading Mode. White, the default, leaves it as it is; an alpha below 1 makes it see-through. |
+| Tint | Multiplies the image's color and alpha, in every Shading Mode. White, the default, leaves it as it is; an alpha below 1 makes it see-through. |
 | Flip X | Mirrors the image left to right about its pivot. Default off. |
 | Flip Y | Mirrors the image top to bottom about its pivot. Default off. |
 

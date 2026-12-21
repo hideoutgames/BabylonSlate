@@ -22,7 +22,7 @@ Extracts chosen channels from a Vector4 and outputs them as a Float or a smaller
 
 | Setting | Description |
 | --- | --- |
-| X | Include the first component (red of a colour). |
+| X | Include the first component (red of a color). |
 | Y | Include the second component (green). |
 | Z | Include the third component (blue). |
 | W | Include the fourth component (alpha). |

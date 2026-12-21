@@ -22,6 +22,7 @@ Docs are part of done; never defer them.
 
 - Plain, calm and concise: second person, present tense, active voice, short paragraphs, bullets and small tables.
 - One `#` heading per page and `##` sections in sentence case. UI names exactly as the editor shows them, in **bold** on first use; the side panel for the selection is always the **Inspector**.
+- Write "color" ("colors", "colored"), as the editor's names do, never "colour". Only this word is fixed; other British spellings, such as "centre" and "behaviour", stay.
 - Say "Haptic" or "the editor"; never mention package names, source paths, internal ids, phase labels, PR numbers or unfinished work. Link relatively between pages, never to source code.
 - Prefer updating an existing page to adding one; new pages follow [docs-site.md](docs-site.md).
 

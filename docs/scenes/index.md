@@ -71,7 +71,7 @@ Tap empty space in the viewport, or clear the selection, to show **Scene Setting
 | Game Instance | Read-only. Set it in **Project Settings > Game**. |
 | Viewport | 3D or 2D. The same as the 2D / 3D switch in the viewport toolbar. |
 | Physics World | **3D (Havok)** or **2D (Rapier)**. A scene uses one or the other. |
-| Environment | Background colour. |
+| Environment | Background color. |
 | Fog | Distance fog, with **Fog Mode**, **Fog Color** and its distance or density settings. See [Sky and Fog](../graphics/sky-and-fog.md). |
 | Default Camera | The placed actor Play looks through when the scene starts; **None** starts on the Layer Camera. See [Cameras](../graphics/cameras.md#choose-the-camera-in-view). |
 | Gravity | In world units per second squared. Default 0, −981, 0 (9.81 m/s² down). |

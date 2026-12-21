@@ -53,7 +53,7 @@ Call the component's own functions on a reference to it: in a Class, its entry u
 The actor's scale scales the whole effect: an effect made at scale 1 and placed at scale 2 is the same effect, twice as large, with the same shape and timing.
 
 - **Scales:** particle size (Size, Scale and the size curve, and the sizes a Particle Graph sets), the emitter shape, Speed, Speed Limit and Gravity. Gravity scales with the rest so that particles follow the same paths, only larger: a fountain at scale 2 rises twice as high and lands twice as far.
-- **Does not scale:** lifetime, spawn rate and bursts, Drag and Speed Over Life (fractions), rotation and colour.
+- **Does not scale:** lifetime, spawn rate and bursts, Drag and Speed Over Life (fractions), rotation and color.
 - A non-uniform scale stretches the shape along each axis and sizes particles and scales Gravity by the average of the three axes, so the result is close to, but not exactly, a stretched copy. A negative scale counts as positive; a scale of 0 shows nothing.
 - When the scale changes while the effect plays, particles emitted from then on use the new size; particles already on screen keep their size, while Gravity and Speed Limit change for every particle at once.
 - In a Particle Graph, the Gravity node scales with the actor. Other values the graph computes itself, such as Update Direction or Update Position, are not rescaled in World Space.

@@ -22,7 +22,7 @@ Select one or more tiles, then edit them in the **Inspector**. Edits apply to ev
 | Animation Frames | Tile numbers to cycle through, separated by commas. Leave empty for a still tile. |
 | Frame Duration | Length of each animation frame. Default 100. |
 
-Turn on **Paint Collision** in the **Preview** toolbar to copy the current tile's collision shapes onto each tile you tap or select. The sheet draws every tile's shapes in their Blocks colour.
+Turn on **Paint Collision** in the **Preview** toolbar to copy the current tile's collision shapes onto each tile you tap or select. The sheet draws every tile's shapes in their Blocks color.
 
 ## Autotiles
 

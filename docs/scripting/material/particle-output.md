@@ -4,7 +4,7 @@ node: output.particle
 
 # Particle Output
 
-Sets the colour and alpha of each particle drawn with the material.
+Sets the color and alpha of each particle drawn with the material.
 
 ## Inputs
 
@@ -15,5 +15,5 @@ Sets the colour and alpha of each particle drawn with the material.
 ## Notes
 
 - Blending is controlled by the particle emitter, not by the material.
-- Unconnected, particles draw white. Connect [**Particle Color**](particle-color.md) to keep the emitter's colour.
+- Unconnected, particles draw white. Connect [**Particle Color**](particle-color.md) to keep the emitter's color.
 - Only in Particle materials.

@@ -22,5 +22,5 @@ Turns a light on or off.
 
 ## Notes
 
-- Only the enabled state changes; the light keeps its colour, intensity and other settings.
+- Only the enabled state changes; the light keeps its color, intensity and other settings.
 - On an actor without a Light component the node does nothing, and Play warns once per node and actor, naming both, in the **Output Log** and the **Preview Session Report**.

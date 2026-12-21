@@ -46,7 +46,7 @@ The **Inspector** shows the modules in stages. Modules with a switch keep their 
 | Forces | **Gravity** (default 0, −981, 0 cm/s²) |
 | Render | **Render**: Blend Mode and Billboard |
 
-Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradient** for colour). Rate and Lifetime curves run over the emitter's loop; other curves run over each particle's life. Particle curves and gradients use the same editors as [curve values](../scripting/curves-and-ranges.md#edit-curves-in-the-inspector), limited to 2 to 8 Linear keys between 0 and 1 with the first and last key fixed in time.
+Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradient** for color). Rate and Lifetime curves run over the emitter's loop; other curves run over each particle's life. Particle curves and gradients use the same editors as [curve values](../scripting/curves-and-ranges.md#edit-curves-in-the-inspector), limited to 2 to 8 Linear keys between 0 and 1 with the first and last key fixed in time.
 
 | Value | Modes | Curve runs over |
 | --- | --- | --- |

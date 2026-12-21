@@ -82,7 +82,7 @@ A curve without keys is zero everywhere, and a curve with one key holds that key
 A curve variable, Structure field, Data Definition field or unwired node pin shows one row with a preview and its key count:
 
 - A **Float Curve** shows a sparkline.
-- A **Vector Curve** shows one sparkline per axis, in the axis colours.
+- A **Vector Curve** shows one sparkline per axis, in the axis colors.
 - A **Color Curve** shows its gradient.
 
 Tap the row to expand the editor in place. A **Color Curve** opens as a gradient with stops; tap **Channels** to edit its red, green, blue and alpha curves instead.

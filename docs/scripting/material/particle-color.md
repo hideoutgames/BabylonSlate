@@ -4,7 +4,7 @@ node: input.particleColor
 
 # Particle Color
 
-Returns the colour and alpha the emitter gives to the particle being drawn.
+Returns the color and alpha the emitter gives to the particle being drawn.
 
 ## Outputs
 

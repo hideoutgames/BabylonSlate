@@ -4,7 +4,7 @@ node: color.multiply
 
 # Multiply Color
 
-Multiplies two colours channel by channel.
+Multiplies two colors channel by channel.
 
 ## Inputs
 
@@ -22,4 +22,4 @@ Multiplies two colours channel by channel.
 ## Notes
 
 - The alpha channel is multiplied too.
-- Use it to tint one colour with another.
+- Use it to tint one color with another.
