@@ -1,7 +1,7 @@
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import type { OverlayLayoutRect } from "@haptic/core";
 import { createJoystick2DMesh } from "./joystick2d-mesh";
@@ -74,7 +74,7 @@ export function buildSceneLayerHud(scene: Scene, options: SceneLayerHudOptions):
   const label = (root: Mesh, text: string, size: number, wrap: [number, number], extra: Record<string, unknown> = {}, y = 0) =>
     part(root, createText2DMesh(scene, `${root.name}|label`, { text, size, wrapWidth: wrap[0], wrapHeight: wrap[1], ...extra }, assets), 0, y, -0.05);
   const panel = (root: Mesh, tint: [number, number, number, number], width: number, height: number, z = 0.05) => {
-    const mesh = MeshBuilder.CreatePlane(`${root.name}|background`, { size: STEP }, scene);
+    const mesh = CreatePlane(`${root.name}|background`, { size: STEP }, scene);
     applyOverlayUnlitMaterial(mesh);
     if (options.panelMaterial) mesh.material = options.panelMaterial;
     if (options.authoredPanelMaterial && panels++ % 2 === 1) mesh.material = options.authoredPanelMaterial;

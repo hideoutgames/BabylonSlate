@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RUNTIME_PACKAGES = [
   "core", "assets", "bridge", "exporter", "physics", "navigation", "runtime", "render", "vfs",
-  "anim-graph", "behaviour-tree", "shader-graph", "particle-graph", "object-model",
+  "anim-graph", "behaviour-tree", "shader-graph", "particle-graph", "object-model", "input", "debugger", "scripting",
 ] as const;
 
 type Manifest = { name: string; exports?: Record<string, string>; sideEffects?: boolean | string[] };

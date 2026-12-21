@@ -3,7 +3,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { GreasedLineMeshMaterialType } from "@babylonjs/core/Materials/GreasedLine/greasedLineMaterialInterfaces";
@@ -167,10 +167,10 @@ export function createPlayDebugDraw(scene: Scene): PlayDebugDrawController {
       if (reused) {
         // Same line and vertex counts as a draw about to be dropped: rewrite its positions
         // instead of building a mesh, material and buffers for what the drop disposes.
-        mesh = MeshBuilder.CreateLineSystem(name, { lines: group.lines, instance: reused }, scene);
+        mesh = CreateLineSystem(name, { lines: group.lines, instance: reused }, scene);
         mesh.name = mesh.id = name;
       } else {
-        mesh = MeshBuilder.CreateLineSystem(name, { lines: group.lines, updatable: true }, scene);
+        mesh = CreateLineSystem(name, { lines: group.lines, updatable: true }, scene);
         lineLayouts.set(mesh, group.lines.map((line) => line.length));
       }
       mesh.color = group.color;

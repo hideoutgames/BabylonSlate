@@ -11,7 +11,7 @@ import { ThinTexture } from "@babylonjs/core/Materials/Textures/thinTexture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import { backgroundBlurSigma, OVERLAY_SURFACE_SIZE, parseBackgroundBlurProperties } from "@haptic/core";
 import { createEngineDrawingState, restoreEngineDrawingState, saveEngineDrawingState } from "./engine-drawing-state";
@@ -144,7 +144,7 @@ export function isBackgroundBlurMesh(mesh: AbstractMesh): boolean {
 
 /** A Background Blur's quad: the `OVERLAY_SURFACE_SIZE` square its actor's scale sizes, as a 2D Material's. */
 export function createBackgroundBlurMesh(scene: Scene, name: string, settings: BackgroundBlurSettings): Mesh {
-  const mesh = MeshBuilder.CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
+  const mesh = CreatePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
   mesh.isPickable = false;
   mesh.material = blurMaterial(scene);
   states.set(mesh, { settings: { ...settings }, mode: "multiply", texture: null, mapX: 0, mapY: 0, clamp: [0, 0, 0, 0] });

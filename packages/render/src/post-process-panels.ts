@@ -6,7 +6,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 import type { Scene } from "@babylonjs/core/scene";
 import type { DeepImmutable } from "@babylonjs/core/types";
@@ -420,7 +420,7 @@ export class ScenePostProcessPanels {
     // Only the view's graph writes it.
     output.renderList = [];
     camera.outputRenderTarget = output;
-    const quad = MeshBuilder.CreatePlane(postProcessPanelResultName(panel.spec.slotId), { size: 1 }, scene);
+    const quad = CreatePlane(postProcessPanelResultName(panel.spec.slotId), { size: 1 }, scene);
     quad.isPickable = false;
     quad.rotationQuaternion = Quaternion.Identity();
     quad.setEnabled(false);

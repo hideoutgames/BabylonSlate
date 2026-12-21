@@ -1,6 +1,10 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { Scene } from "@babylonjs/core/scene";
 
@@ -67,22 +71,22 @@ export function topLeftBoxUvs(positions: ArrayLike<number>, normals: ArrayLike<n
   }
 }
 
-type PlaneOptions = Parameters<typeof MeshBuilder.CreatePlane>[1];
-type BoxOptions = Parameters<typeof MeshBuilder.CreateBox>[1];
-type CylinderOptions = Parameters<typeof MeshBuilder.CreateCylinder>[1];
-type GroundOptions = Parameters<typeof MeshBuilder.CreateGround>[1];
-type SphereOptions = Parameters<typeof MeshBuilder.CreateSphere>[1];
+type PlaneOptions = Parameters<typeof CreatePlane>[1];
+type BoxOptions = Parameters<typeof CreateBox>[1];
+type CylinderOptions = Parameters<typeof CreateCylinder>[1];
+type GroundOptions = Parameters<typeof CreateGround>[1];
+type SphereOptions = Parameters<typeof CreateSphere>[1];
 
 /** A plane in XY facing -Z, V = 0 along its top (+Y) edge and U = 0 along its left (-X) edge seen from the front. */
 export function createEnginePlane(name: string, options: PlaneOptions = {}, scene?: Scene | null): Mesh {
-  return rewriteUvs(MeshBuilder.CreatePlane(name, options, scene), options.updatable, turnVOver);
+  return rewriteUvs(CreatePlane(name, options, scene), options.updatable, turnVOver);
 }
 
 /** A box whose six faces each show the whole image upright and unmirrored from outside (`topLeftBoxUvs`). */
 export function createEngineBox(name: string, options: BoxOptions = {}, scene?: Scene | null): Mesh {
   const size = options.size ?? 1;
   const extent: Axis = [options.width ?? size, options.height ?? size, options.depth ?? size];
-  return rewriteUvs(MeshBuilder.CreateBox(name, options, scene), options.updatable, (uvs, positions, normals) => topLeftBoxUvs(positions, normals, extent, uvs));
+  return rewriteUvs(CreateBox(name, options, scene), options.updatable, (uvs, positions, normals) => topLeftBoxUvs(positions, normals, extent, uvs));
 }
 
 /**
@@ -91,7 +95,7 @@ export function createEngineBox(name: string, options: BoxOptions = {}, scene?: 
  * bottom cap, seen from below with -Z up, already reads upright.
  */
 export function createEngineCylinder(name: string, options: CylinderOptions = {}, scene?: Scene | null): Mesh {
-  return rewriteUvs(MeshBuilder.CreateCylinder(name, options, scene), options.updatable, (uvs, _positions, normals) => {
+  return rewriteUvs(CreateCylinder(name, options, scene), options.updatable, (uvs, _positions, normals) => {
     for (let vertex = 0; vertex * 2 < uvs.length; vertex += 1) {
       const cap = normals[vertex * 3] === 0 && normals[vertex * 3 + 2] === 0;
       const top = cap && normals[vertex * 3 + 1]! > 0;
@@ -103,12 +107,12 @@ export function createEngineCylinder(name: string, options: CylinderOptions = {}
 
 /** A sphere: Babylon's has V = 0 at the top pole but runs U leftward from outside, so U is turned over. */
 export function createEngineSphere(name: string, options: SphereOptions = {}, scene?: Scene | null): Mesh {
-  return rewriteUvs(MeshBuilder.CreateSphere(name, options, scene), options.updatable, (uvs) => {
+  return rewriteUvs(CreateSphere(name, options, scene), options.updatable, (uvs) => {
     for (let index = 0; index < uvs.length; index += 2) uvs[index] = 1 - uvs[index]!;
   });
 }
 
 /** A ground in XZ facing +Y, V = 0 along its north (+Z) edge and U = 0 along its west (-X) edge. */
 export function createEngineGround(name: string, options: GroundOptions = {}, scene?: Scene): Mesh {
-  return rewriteUvs(MeshBuilder.CreateGround(name, options, scene), options.updatable, turnVOver);
+  return rewriteUvs(CreateGround(name, options, scene), options.updatable, turnVOver);
 }

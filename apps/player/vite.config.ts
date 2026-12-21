@@ -95,7 +95,7 @@ export default defineConfig({
     previewDiagnosticsEntry(rootDir),
     bundledPackages.main,
     writePlayerFileList(),
-    leaveOutUnusedBabylonModules(),
+    leaveOutUnusedBabylonModules({ game: true }),
     platformModules(platformModuleState, { writeList: true, packages: PLATFORM_PACKAGES }),
   ],
   build: {
@@ -130,7 +130,7 @@ export default defineConfig({
     format: "es",
     plugins: () => [
       havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), bundledPackages.worker(),
-      leaveOutUnusedBabylonModules(),
+      leaveOutUnusedBabylonModules({ game: true }),
       platformModules(platformModuleState, { writeList: false, packages: PLATFORM_PACKAGES }),
     ],
     rolldownOptions: {

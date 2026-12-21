@@ -19,7 +19,7 @@ import { Ray } from "@babylonjs/core/Culling/ray";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage, SceneLayerPostProcessPanelPayload } from "@haptic/bridge";
 import {
@@ -1636,7 +1636,7 @@ export class SceneLayerCompositor {
     const target = createDepthTextureTarget("sceneLayerTarget", { width, height }, scene);
     // Transparent where no layer drew: the unlit Material reads a texture's alpha only when the texture advertises it.
     target.hasAlpha = true;
-    const input = MeshBuilder.CreatePlane("sceneLayerPostProcessInput", { size: 2 }, scene);
+    const input = CreatePlane("sceneLayerPostProcessInput", { size: 2 }, scene);
     const copy = setUnlitMaterial(input, SCENE_LAYER_BLIT, {
       texture: target, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, twoSided: false,
     });
@@ -1787,7 +1787,7 @@ export class SceneLayerCompositor {
     blitScene.skipPointerMovePicking = true;
     blitScene.lightsEnabled = false;
     fullScreenCamera("sceneLayerBlitCamera", blitScene);
-    const plane = MeshBuilder.CreatePlane("sceneLayerBlitPlane", { size: 2 }, blitScene);
+    const plane = CreatePlane("sceneLayerBlitPlane", { size: 2 }, blitScene);
     // The passes' premultiplied colour over the world, which shows through by one minus its coverage. The held
     // composite redraws this Scene, so it composites the same way. Only this Scene uses this instance.
     const blit = setUnlitMaterial(plane, SCENE_LAYER_BLIT, {

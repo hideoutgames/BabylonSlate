@@ -3,7 +3,7 @@ import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import {
   DEFAULT_SKYBOX_SIZE,
@@ -112,7 +112,7 @@ export function createSkyboxMesh(
     try { detachCube(); material?.dispose(false, false); } finally { cubeLease.release(); }
   };
   try {
-    mesh = MeshBuilder.CreateBox(name, { size: parseSkyboxSize(size) }, scene);
+    mesh = CreateBox(name, { size: parseSkyboxSize(size) }, scene);
     material = new PBRMaterial(`${name}:skybox`, scene);
     const ownedMaterial = material;
     const ownedMesh = mesh;

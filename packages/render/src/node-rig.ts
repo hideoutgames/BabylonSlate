@@ -6,7 +6,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { MorphTarget } from "@babylonjs/core/Morph/morphTarget";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { isRigJointNode } from "./skeleton-preview";
@@ -60,7 +60,7 @@ export function createLinkedSkeletonFromNodeRig(
   const boneIndices: number[] = [];
   const boneWeights: number[] = [];
   const boneMesh = options.createMesh
-    ? MeshBuilder.CreateSphere(
+    ? CreateSphere(
         "dummy",
         { diameter: 0.08, segments: 8 },
         scene,

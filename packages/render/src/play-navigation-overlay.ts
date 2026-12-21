@@ -3,7 +3,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import type { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage, DebugNavAgent } from "@haptic/bridge";
 import { createText3DMesh } from "./text3d-mesh";
@@ -48,7 +48,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
     const prior = slots.get(name);
     if (prior && prior.key !== key) remove(name, prior);
     const instance = slots.get(name)?.mesh as LinesMesh | undefined;
-    const mesh = MeshBuilder.CreateLineSystem(name, { lines, updatable: true, instance }, scene);
+    const mesh = CreateLineSystem(name, { lines, updatable: true, instance }, scene);
     mesh.color = color;
     markPlayDebugOverlay(mesh);
     slots.set(name, { mesh, key });

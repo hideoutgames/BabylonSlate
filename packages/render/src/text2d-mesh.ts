@@ -4,7 +4,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Observer } from "@babylonjs/core/Misc/observable";
 import { Scene } from "@babylonjs/core/scene";
 import type { Nullable } from "@babylonjs/core/types";
@@ -817,7 +817,7 @@ export function createText2DMesh(
   const held = { release: plan.release };
   bundle.releaseWith(() => held.release());
   try {
-    const parent = bundle.ownRenderUser(MeshBuilder.CreatePlane(name, { width: wrapW, height: wrapH }, scene));
+    const parent = bundle.ownRenderUser(CreatePlane(name, { width: wrapW, height: wrapH }, scene));
     parent.onDisposeObservable.addOnce(() => bundle.dispose());
     // Drawn at zero visibility: a pick target only.
     setUnlitMaterial(parent, TEXT_SOLID, solidGlyphBinding([0, 0, 0], false));
@@ -888,7 +888,7 @@ export function createText2DMesh(
         batch.quads.push(glyphBatchQuad(plan, item));
         return;
       }
-      const child = MeshBuilder.CreatePlane(
+      const child = CreatePlane(
         `${name}:${item.kind}:${index}`,
         { width: Math.max(item.width, 0.001), height: Math.max(item.height, 0.001) },
         scene,

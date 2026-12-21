@@ -1,7 +1,7 @@
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { Scene } from "@babylonjs/core/scene";
 import { joinPooledPrimitiveGroup } from "./pooled-primitive-visual";
@@ -54,7 +54,7 @@ export async function warmSpawnables(
         disposals.push(() => pooled.dispose(false, false));
         continue;
       }
-      const proxy = MeshBuilder.CreateBox(`spawnable-warm:${material.name}`, { size: 1 }, scene);
+      const proxy = CreateBox(`spawnable-warm:${material.name}`, { size: 1 }, scene);
       proxy.material = material;
       stage(proxy);
       disposals.push(() => proxy.dispose(false, false));

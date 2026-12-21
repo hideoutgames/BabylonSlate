@@ -2,7 +2,8 @@ import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { UNITS_PER_METRE } from "@haptic/core";
 import { CameraShakeView, type CameraShakeViewOffset } from "./camera-shake-view";
@@ -58,15 +59,15 @@ export function createCameraShakePreviewScene(engine: AbstractEngine): CameraSha
   const renderer = new SceneRenderCoordinator(scene, { waterPlanarReflections: false });
   installPreviewEnvironment(scene);
 
-  const parts: Mesh[] = [MeshBuilder.CreateGround("cameraShakePreviewGround", { width: 14 * M, height: 26 * M }, scene)];
+  const parts: Mesh[] = [CreateGround("cameraShakePreviewGround", { width: 14 * M, height: 26 * M }, scene)];
   parts[0]!.position.z = 7 * M;
   for (const [x, z, height] of PILLARS) {
-    const pillar = MeshBuilder.CreateBox("cameraShakePreviewPillar", { width: 0.5 * M, depth: 0.5 * M, height: height * M }, scene);
+    const pillar = CreateBox("cameraShakePreviewPillar", { width: 0.5 * M, depth: 0.5 * M, height: height * M }, scene);
     pillar.position.set(x * M, height * M / 2, z * M);
     parts.push(pillar);
   }
   for (const [x, z, size] of CRATES) {
-    const crate = MeshBuilder.CreateBox("cameraShakePreviewCrate", { size: size * M }, scene);
+    const crate = CreateBox("cameraShakePreviewCrate", { size: size * M }, scene);
     crate.position.set(x * M, size * M / 2, z * M);
     crate.rotation.y = x * 0.4;
     parts.push(crate);

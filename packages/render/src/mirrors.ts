@@ -46,7 +46,7 @@ import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { capMirrorReflects, updateRateInterval, type MirrorProperties, type MirrorReflects } from "@haptic/core";
@@ -846,7 +846,7 @@ function builtInMirrorMaterial(scene: Scene): NodeMaterial {
  * null material) restores the built-in one. A disabled Mirror's surface is hidden and never draws a reflection.
  */
 export function createMirrorSurfaceMesh(scene: Scene, name: string, properties: MirrorProperties): Mesh {
-  const mesh = MeshBuilder.CreatePlane(name, { width: properties.width, height: properties.height }, scene);
+  const mesh = CreatePlane(name, { width: properties.width, height: properties.height }, scene);
   // The fallback texel exists before any pass binds it.
   mirrorFallbackTexture(scene);
   const builtIn = builtInMirrorMaterial(scene);
