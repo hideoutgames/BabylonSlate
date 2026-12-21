@@ -50,6 +50,7 @@ test("diagnostics expose owned reservations without secrets or unrelated environ
   const report = await resourceReport({
     directory,
     env: {
+      LOCALAPPDATA: directory,
       HAPTIC_LOCAL_RESOURCE_CONFIG: join(directory, "missing.json"),
       API_TOKEN: "private-api-token",
     },

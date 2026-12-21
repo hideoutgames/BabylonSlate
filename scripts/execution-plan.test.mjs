@@ -24,6 +24,7 @@ test("low-memory policy clamps fast/CI requests without making builds impossible
       const plan = await resolveExecutionPlan(profile, {
         CI: "true",
         HAPTIC_TEST_PROFILE: "fast",
+        LOCALAPPDATA: directory,
         HAPTIC_LOCAL_RESOURCE_CONFIG: path,
       });
       assert.equal(plan.hosted, false);

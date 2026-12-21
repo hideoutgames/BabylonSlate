@@ -178,6 +178,7 @@ test("meets the other file", async () => {
   });
   const local = await resolveExecutionPlan("tooling", {
     HAPTIC_EXECUTION_POLICY: "local",
+    LOCALAPPDATA: directory,
     HAPTIC_LOCAL_RESOURCE_CONFIG: join(directory, "missing.json"),
   });
   assert.deepEqual(toolingArguments([], local), ["--test", "--test-concurrency=1", "scripts/*.test.mjs"]);
