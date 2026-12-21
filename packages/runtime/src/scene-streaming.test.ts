@@ -328,6 +328,26 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("lets go of actors its scripts spawned once they are destroyed, so a long-played instance unloads as fast as a new one", async () => {
+    const unloadSteps = async (shots: number) => {
+      let steps = 0;
+      const { runtime, world, left } = await setup({ child: { ...createDefaultScene(), name: "Child", actors: [createActor("gun", "Gun", { classId: "Gun" })] }, deferred: false,
+        yieldControl: async () => { steps++; },
+        scripts: [logic("Shot"), { classId: "Gun", parentClassId: "Actor", assetGuid: "gun-script", anchors: [], entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+          source: "export function tick(ctx) { const last = ctx.getVariable('last'); if (last) ctx.destroyActor(last); ctx.setVariable('last', ctx.spawnActor('Shot')); }" }] });
+      try {
+        await runtime.loadSceneStream(left);
+        for (let shot = 0; shot < shots; shot++) runtime.tick();
+        expect(world.getActors().filter((actor) => actor.classId === "Shot")).toHaveLength(1);
+        steps = 0;
+        await runtime.unloadSceneStream(left);
+        expect(world.getActors().some((actor) => actor.classId === "Shot")).toBe(false);
+        return steps;
+      } finally { runtime.stop(); }
+    };
+    expect(await unloadSteps(400)).toBe(await unloadSteps(2));
+  });
+
   it("places later spawns at the instance's load-time origin after its component moves", async () => {
     const { runtime, world, left } = await setup({ deferred: false, scripts: [logic("Crate")] });
     try {

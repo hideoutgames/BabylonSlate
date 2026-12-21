@@ -555,6 +555,83 @@ describe("runtime Save Game", () => {
     } finally { runtime.stop(); }
   });
 
+  describe("around actors a save cannot store as selected", () => {
+    const actorSaving = (selection: Record<string, unknown>, extra: SerializedComponent[] = []) =>
+      ({ components: [{ id: "save", classId: "SaveGameComponent", properties: selection }, ...extra] });
+    async function level(actors: ReturnType<typeof createActor>[], scripts: CompiledScript[], storage = new MemoryStorage()) {
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors },
+        playSceneGuid: "level", onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      await runtime.loadScripts(scripts);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      runtime.tick();
+      const reports = () => commands.flatMap((command) => command.type === "diagnostic" ? [`${command.severity}: ${command.message}`] : []);
+      return { runtime, service, reports };
+    }
+    /** An actor Class whose Begin Play runs `body`. */
+    const beginning = (classId: string, body: string): CompiledScript => ({ assetGuid: `${classId}-asset`, classId, parentClassId: "Actor", anchors: [],
+      entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }], source: `export function begin(ctx) { ${body} }` });
+
+    it("spawns an actor whose saved variable names a spawned actor no save knows", async () => {
+      const turret: CompiledScript = { assetGuid: "turret-asset", classId: "Turret", parentClassId: "Actor", anchors: [], entryPoints: [], source: "",
+        ...actorSaving({ actorVariables: ["m-target"] }), variables: [{ id: "m-target", name: "target", type: "Actor" }] };
+      const { runtime, reports } = await level([createActor("boss", "Boss", { classId: "Boss" })], [turret, beginning("Enemy", ""),
+        beginning("Boss", `ctx.spawnActorAsync("Turret", undefined, { target: ctx.spawnActor("Enemy") });`)]);
+      const spawned = runtime.getWorld().getActors().find((actor) => actor.classId === "Turret");
+      const target = spawned?.getVariable("target") as { classId?: string } | undefined;
+      runtime.stop();
+      expect(reports()).toEqual([]);
+      expect(target?.classId).toBe("Enemy");
+    });
+
+    it("loads and saves a level whose Save Game Component still selects a deleted component", async () => {
+      const chest = createActor("chest", "Chest", actorSaving({ componentVariables: { deleted: ["charge"], pack: ["charge"] } },
+        [{ id: "pack", classId: "ActorComponent", properties: { charge: 3 } }]));
+      const { runtime, service, reports } = await level([chest], []);
+      try {
+        const charge = () => runtime.getWorld().findActor("chest")!.components.find((component) => component.guid === "pack")!;
+        expect((await service.saveGame()).ok).toBe(true);
+        charge().setVariable("charge", 8);
+        expect((await service.loadGame()).ok).toBe(true);
+        expect(charge().getVariable("charge")).toBe(3);
+        expect(reports()).toEqual([]);
+      } finally { runtime.stop(); }
+    });
+
+    it("keeps saving after Remove Component took a selected component, and ignores an older save's values for it once reported", async () => {
+      const drop: CompiledScript = { ...beginning("Hiker", ""), entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
+        source: "export function tick(ctx) { if (ctx.getVariable('drop')) ctx.removeComponent(ctx.self.components.find((entry) => entry.guid === 'pack')); ctx.setVariable('drop', false); }" };
+      const hiker = createActor("hiker", "Hiker", { classId: "Hiker", ...actorSaving({ componentVariables: { pack: ["charge"] } },
+        [{ id: "pack", classId: "ActorComponent", properties: { charge: 3 } }]) });
+      const { runtime, service, reports } = await level([hiker], [drop]);
+      try {
+        const actor = runtime.getWorld().findActor("hiker")!;
+        expect((await service.saveGame({ slot: "before" })).ok).toBe(true);
+        actor.setVariable("drop", true);
+        runtime.tick();
+        expect(actor.components.map((component) => component.guid)).toEqual(["save"]);
+        expect((await service.saveGame({ slot: "after" })).ok).toBe(true);
+        actor.transform.position.x = 50;
+        expect((await service.loadGame({ slot: "after" })).ok).toBe(true);
+        expect(actor.transform.position.x).toBe(0);
+        expect(reports()).toEqual([]);
+        expect((await service.loadGame({ slot: "before" })).ok).toBe(true);
+        expect(reports()).toEqual([expect.stringMatching(/^warning: .*Hiker no longer has the component \(pack\)/)]);
+      } finally { runtime.stop(); }
+    });
+
+    it("loads a level holding a value no save can store, and says so when the game saves", async () => {
+      const probe: CompiledScript = { ...beginning("Probe", ""), variables: [{ id: "m-range", name: "range", type: "float", defaultValue: Number.POSITIVE_INFINITY }] };
+      const { runtime, service } = await level([createActor("probe", "Probe", { classId: "Probe", ...actorSaving({ actorVariables: ["m-range"] }) })], [probe]);
+      try {
+        expect(runtime.getWorld().findActor("probe")!.getVariable("range")).toBe(Number.POSITIVE_INFINITY);
+        expect(await service.saveGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
+      } finally { runtime.stop(); }
+    });
+  });
+
   describe("Set Save Field", () => {
     const registry = createDefaultNodeRegistry();
     const coins: SaveGameDefinition = { id: "progress", schemaVersion: 1, fields: [{ id: "coins", name: "Coins", type: "int", defaultValue: 0 }] };
