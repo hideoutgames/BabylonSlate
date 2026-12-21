@@ -51,8 +51,25 @@ test("opening an older-format Scene shows the unsupported format reason", async 
   await expect(failure).toContainText("Scene Loading Failed");
   await expect(failure).toContainText(/Asset type "Scene" version \d+ uses an unsupported old format/);
   await expect(page.getByTestId("document-workspace-scene")).toHaveCount(0);
-  await failure.getByRole("button", { name: "Close", exact: true }).click();
+  const close = failure.getByRole("button", { name: "Close", exact: true });
+  // While the closed card fades, the second press of a double-click must stay on it, not reach what is underneath.
+  await close.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    const card = button.closest('[role="dialog"]')!;
+    const hits: string[] = [];
+    (globalThis as { __closingHits?: string[] }).__closingHits = hits;
+    const sample = () => {
+      if (!card.isConnected) return;
+      if (card.hasAttribute("data-closed")) {
+        hits.push(card.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) ? "card" : "underneath");
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await close.click();
   await expect(failure).toHaveCount(0);
+  expect(await page.evaluate(() => [...new Set((globalThis as { __closingHits?: string[] }).__closingHits)])).toEqual(["card"]);
 });
 
 test("Play, Preview Build and Export refuse an older-format startup Scene", async ({ page }) => {
