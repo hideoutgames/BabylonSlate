@@ -48,8 +48,9 @@ export async function getHostMemoryStats(): Promise<HostMemoryStats | null> {
     stats.jsHeapBytes = memory.usedJSHeapSize;
   }
 
-  // First-party iOS and Android shells expose host-process counters.
-  if (isMobilePlatform()) {
+  // First-party iOS and Android shells expose host-process counters, to the app's main frame only: a call from a
+  // frame (Preview Build's player) is never answered. Comparing windows is safe with a cross-origin parent.
+  if (isMobilePlatform() && window.parent === window) {
     try {
       // A platform module: web and desktop games leave it, and Capacitor with it, out.
       const native = await (await import("./device-memory-mobile")).nativeMemoryStats();
