@@ -166,6 +166,11 @@ test("shared production outlines preserve consumers, occlusion and bounded work"
   expect(close.coveredBoundaryRed).toBe(0);
   expect(close.coveredPartialRed).toBe(0);
   expect(at("close-partial-occluder-removed").lanes).toEqual(at("occluders-removed").lanes);
+  // An outline closes along the floor its shape stands on: the floor takes nothing from it.
+  const covered = (name: string) => at(name).redCoverage.reduce((sum, lane) => sum + lane, 0);
+  expect(covered("standing-on-nothing")).toBeGreaterThan(300);
+  expect(covered("standing-on-a-floor") / covered("standing-on-nothing")).toBeGreaterThan(0.97);
+  expect(at("standing-removed").lanes).toEqual(at("occluders-removed").lanes);
   expect(report.highIdentities).toEqual([2048, 2049, 65_535]);
   expect(at("high-identity-colors").lanes).toEqual(original.lanes);
   expect(at("high-identity-component-removed").lanes[0]).toEqual(original.lanes[0]);

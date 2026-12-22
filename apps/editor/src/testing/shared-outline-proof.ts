@@ -367,6 +367,32 @@ export async function runSharedOutlineProof(
     renderer.invalidate();
     await capture("close-partial-occluder-removed");
 
+    // Seen from above and at an angle, the floor's next pixels lie nearer than the foot of what stands there.
+    for (const instance of instances) instance.setEnabled(false);
+    const standing = MeshBuilder.CreateBox("Standing", { size: 1 }, scene);
+    const floor = MeshBuilder.CreateGround("Floor", { width: 12, height: 12 }, scene);
+    standing.material = floor.material = material;
+    standing.rotation.y = 0.5;
+    floor.position.y = -0.5;
+    camera.mode = Camera.PERSPECTIVE_CAMERA;
+    camera.position.set(0, 2, -4);
+    camera.setTarget(Vector3.Zero());
+    mount("global", { ...contributions.global!, targets: [{ key: "standing", meshes: [standing] }] });
+    renderer.invalidate();
+    await capture("standing-on-a-floor");
+    floor.dispose();
+    renderer.invalidate();
+    await capture("standing-on-nothing");
+    standing.dispose();
+    for (const instance of instances) instance.setEnabled(true);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.position.set(0, 0, -5);
+    camera.setTarget(Vector3.Zero());
+    camera.getProjectionMatrix(true);
+    mount("global", allGlobal);
+    renderer.invalidate();
+    await capture("standing-removed");
+
     // Forty-eight independent colors use the same visibility-group pass budget.
     mount("component", { ...contributions.component!, throughMeshes: true });
     mount("selection");
