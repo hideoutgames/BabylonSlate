@@ -39,17 +39,21 @@ export function projectSettingDefaults(): ProjectSettings {
   return projectDefaults;
 }
 
+let project2dDefaults: ProjectSettings | undefined;
+
 /**
- * The defaults of the two settings a new 2D project starts with differently: Display Space and Pixel-Perfect Mode on,
- * where any other project has Scene Linear and off. A project does not say which it was, so each setting takes its
- * default from the other, and an untouched project of either kind offers no Reset.
+ * The defaults that depend on the kind of project: a new 2D project starts in Display Space without effects and with
+ * Pixel-Perfect Mode on, any other in Scene Linear with Bloom and Ambient Occlusion and with it off. A project does not
+ * say which it was, so most of those four settings decide: changing one offers a Reset of that one only, and an
+ * untouched project of either kind offers none.
  */
 export function projectKindDefaults({ render, twoD }: Pick<ProjectSettings, "render" | "twoD">): {
-  colorPipeline: RenderEffectsSettings["colorPipeline"];
+  effects: RenderEffectsSettings;
   pixelPerfect: boolean;
 } {
-  return {
-    colorPipeline: { mode: twoD.pixelPerfect ? "displaySpace" : "sceneLinear" },
-    pixelPerfect: normalizeRenderEffectsSettings(render.effects).colorPipeline.mode === "displaySpace",
-  };
+  const { colorPipeline, bloom, ambientOcclusion } = normalizeRenderEffectsSettings(render.effects);
+  const signs = [twoD.pixelPerfect, colorPipeline.mode === "displaySpace", !bloom.enabled, !ambientOcclusion.enabled].filter(Boolean).length;
+  const is2d = signs > 2 || (signs === 2 && twoD.pixelPerfect);
+  const start = is2d ? (project2dDefaults ??= createEmptyProject("", { kind: "2d" }).settings) : projectSettingDefaults();
+  return { effects: normalizeRenderEffectsSettings(start.render.effects), pixelPerfect: start.twoD.pixelPerfect };
 }

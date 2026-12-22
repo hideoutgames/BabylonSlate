@@ -135,10 +135,7 @@ export const RENDERING_SETTINGS_SECTIONS: readonly RenderingSettingsSection[] = 
         scope={projectEffectsScope(
           normalizeRenderEffectsSettings(context.render.effects),
           (effects) => context.setRender({ ...context.render, effects: normalizeRenderEffectsSettings(effects) }),
-          {
-            ...normalizeRenderEffectsSettings(projectSettingDefaults().render.effects),
-            colorPipeline: projectKindDefaults(context.projectDocument.settings).colorPipeline,
-          },
+          projectKindDefaults(context.projectDocument.settings).effects,
         )}
         lutControl={(control) => <ProjectLutControl context={context} control={control} />}
       />
