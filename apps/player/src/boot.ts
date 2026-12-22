@@ -3,7 +3,7 @@ import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetLoadState } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
-import { captureShadowDiagnostics, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
+import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { applySnapshotTick, createSessionBoundaryClient, HostFrameDriver, snapshotFloatCount, type HostFrameTarget, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
 import { createMessageRateMeter } from "@haptic/debugger";
@@ -69,6 +69,7 @@ import type { DebugInspectSnapshot } from "@haptic/object-model";
 import type { PlayerPreviewDiagnosticPorts } from "./player-diagnostic-types";
 import { playerContainer } from "./layout";
 import { showPlayerFatalError, webglRendererOf, type PlayerFailure } from "./fatal-error";
+import type { StartupRestart } from "./startup-restart";
 
 export type PlayerDiagnostic = {
   message: string;
@@ -149,6 +150,8 @@ export type PlayerBootOptions = {
   onStats?: (stats: PlayerHudStats) => void;
   /** Whether the host shows Stats; memory, object counts and render timings are read only then. */
   statsVisible?: () => boolean;
+  /** Set by a standalone game's page alone: a hosted Preview Build and the editor never load anything again. */
+  startupRestart?: StartupRestart;
   onDiagnostic?: (diagnostics: readonly PlayerDiagnostic[]) => void;
   onConsoleEvent?: (
     command: { type: string } & Record<string, unknown>,
@@ -743,10 +746,23 @@ function initializePlayer(
   // The newest error the worker reported, with its stack: a worker that then dies has nothing better to say.
   let lastWorkerError: { message: string; stack?: string } | undefined;
   /** Stops for good and shows why, over the stopped game; the screen reads the Engine before it goes. */
-  const haltWithError = (failure: Omit<PlayerFailure, "manifest" | "webglRenderer">) => {
+  const haltWithError = (failure: Omit<PlayerFailure, "manifest" | "webglRenderer" | "restarted">) => {
     try {
-      showPlayerFatalError({ ...failure, manifest, webglRenderer: webglRendererOf(handle.engine) });
+      showPlayerFatalError({ ...failure, manifest, webglRenderer: webglRendererOf(handle.engine), restarted: options.startupRestart?.restarted });
+      options.startupRestart?.end();
     } finally { haltPlayback(); }
+  };
+  /** Until the first Scene is ready, nothing has been played that starting again would lose. */
+  let startupLoading = true;
+  /**
+   * The startup load lost the graphics context: the page loads again, once, instead of showing the error screen. No save
+   * is cut short: Save Game refuses until the main Scene has loaded.
+   */
+  const restartStartup = (error: unknown): boolean => {
+    const restart = options.startupRestart;
+    if (!restart || restart.restarted || !startupLoading || !isRenderingContextLostError(error)) return false;
+    try { haltPlayback(); } finally { restart.begin(); }
+    return true;
   };
 
   // No loading popup: authored Scene Layers present loading through Game
@@ -781,6 +797,10 @@ function initializePlayer(
       receivedActiveScene = true;
     },
     onReady: ({ sceneAssetGuid, sceneLoadId }) => {
+      if (startupLoading) {
+        startupLoading = false;
+        options.startupRestart?.end();
+      }
       worker?.postControl({ type: "sceneModelsReady", sceneAssetGuid, sceneLoadId });
       runtime?.notifySceneModelsReady(sceneAssetGuid, sceneLoadId);
     },
@@ -789,6 +809,7 @@ function initializePlayer(
       runtime?.notifySceneLayerReady(layerId, layerLoadId);
     },
     onFailed: (scene, error) => {
+      if (restartStartup(error)) return;
       // Standalone hosts have no parent preview channel. Keep the underlying
       // exception visible as well as the structured lifecycle diagnostic.
       console.error("[player] Scene loading failed.", error);

@@ -281,7 +281,7 @@ const INVENTORY: Record<string, Row[]> = {
   "backbuffer-invalidate.ts": [referenced("Engine", "_gl"), field("Engine", "_currentFramebuffer", "null")],
   // Mirrors the cascade split and its view-space ends.
   "cascade-split.ts": [method("CascadedShadowGenerator", "_splitFrustum"), referenced("CascadedShadowGenerator", "_viewSpaceFrustumsZ")],
-  "context-lost-error.ts": [field("Engine", "_contextWasLost", "boolean")],
+  "context-lost-error.ts": [field("Engine", "_contextWasLost", "boolean"), referenced("Engine", "_gl")],
   "create-engine.ts": [
     field("Engine", "_contextWasLost", "boolean"), field("Engine", "_frameHandler", "number"), field("Engine", "_virtualScenes", "array"),
     field("Engine", "_windowIsBackground", "boolean"), method("Engine", "_renderViews"),

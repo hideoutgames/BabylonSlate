@@ -1,5 +1,5 @@
 import "./babylon-registrations";
-import { RenderingContextLostError } from "./context-lost-error";
+import { isEngineContextLost, isRenderingContextLostError, RenderingContextLostError } from "./context-lost-error";
 import { setSceneInstancing } from "./instance-pool";
 import { findWorldSpriteBatcher, setSceneWorldSpriteBatching } from "./world-sprite-batcher";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
@@ -584,6 +584,8 @@ function initializeEngine(
   let releasedHandle: Promise<void> | null = null;
   let contextLost = false;
   let loadGeneration = 0;
+  /** The generations a context loss began: a load of the generation before one ended because of that loss. */
+  const contextLossGenerations = new Set<number>();
   let worldLoading = false;
   let worldLoadId = 0;
   let worldSceneAssetGuid: string | null = null;
@@ -670,15 +672,20 @@ function initializeEngine(
     cancelPresentation(new Error(`The scene did not present a frame before the loading deadline. Ready: ${pending.ready}; draws: ${pending.attempts}; rendered: ${pending.rendered}; GPU pending: ${Boolean(pending.submission)}; copied: ${pending.copied}.`), key);
   };
   /** Names the GPU memory the Engine held: a mobile browser loses the context under memory pressure. */
-  const contextLostError = () => {
+  const contextLostError = (cause?: unknown) => {
     const { bytes, textures } = estimateTextureMemory(engine);
-    return new RenderingContextLostError(`Rendering context was lost during scene loading (textures held: ${textures}, about ${Math.round(bytes / 1048576)} MB).`);
+    return new RenderingContextLostError(`Rendering context was lost during scene loading (textures held: ${textures}, about ${Math.round(bytes / 1048576)} MB).`,
+      cause === undefined ? undefined : { cause });
   };
+  /** Whether the graphics context went while `generation` was the current load, also once it is back; never for a load a newer one had replaced. */
+  const contextWentDuring = (generation: number) => contextLossGenerations.has(generation + 1) ||
+    (generation === loadGeneration && (contextLost || isEngineContextLost(engine)));
   const assertCurrent = (generation: number) => {
+    // A loss begins a generation as a newer load does, so it is asked about first.
+    if (!disposed && !scene.isDisposed && contextWentDuring(generation)) throw contextLostError();
     if (disposed || scene.isDisposed || generation !== loadGeneration) {
       throw new Error("Scene loading was superseded or disposed.");
     }
-    if (contextLost) throw contextLostError();
   };
   onRollback(() => {
     disposed = true;
@@ -2474,6 +2481,7 @@ function initializeEngine(
   };
   const loadingScope = (owner?: SceneLayerLoadIdentity) => {
     const generation = loadGeneration;
+    const losses = presentationStats.contextLosses;
     // A live Play scene change advances worldLoadId before the host reloads.
     const sceneLoadId = worldLoadId;
     const layer = owner ? layerLoads.get(owner.layerId) : undefined;
@@ -2490,7 +2498,21 @@ function initializeEngine(
       if (contextLost) throw new RenderingContextLostError("Rendering context was lost during SceneLayer loading.");
     };
     assert();
-    return { target: target!, assert };
+    const contextWent = () => owner ? presentationStats.contextLosses !== losses || isEngineContextLost(engine) : contextWentDuring(generation);
+    return { target: target!, assert, contextWent };
+  };
+  /**
+   * Runs a load step. One that fails once the graphics context went failed because of that, whatever it met first (a
+   * texture Babylon could not create, a program that did not link), so it reports the loss with that as its cause.
+   */
+  const runLoadStep = async (owner: SceneLayerLoadIdentity | undefined, step: (scope: ReturnType<typeof loadingScope>) => Promise<void>) => {
+    const scope = loadingScope(owner);
+    try {
+      await step(scope);
+    } catch (error) {
+      if (isRenderingContextLostError(error) || !scope.contextWent()) throw error;
+      throw contextLostError(error);
+    }
   };
   let spawnableWarm: { materials: number; models: number; ms: number } | null = null;
   /**
@@ -3222,6 +3244,7 @@ function initializeEngine(
     presentationStats.contextLosses += 1;
     answerPresentedImageRequests(null);
     loadGeneration += 1;
+    contextLossGenerations.add(loadGeneration);
     cancelPresentation(contextLostError());
     markSessionTrail(`${trailView}: graphics context lost`);
     recordSessionTrailEvent(SessionTrailEventKind.contextLost, `${trailView}: loss ${presentationStats.contextLosses} of this view`);
@@ -4631,8 +4654,7 @@ function initializeEngine(
       freezeLibraryMaterials();
       scheduler.invalidate("asset");
     },
-    prewarmSceneMaterials: async (owner, onProgress) => {
-      const scope = loadingScope(owner);
+    prewarmSceneMaterials: (owner, onProgress) => runLoadStep(owner, async (scope) => {
       // Play's spawn warm-up stages its models after the Scene's warm-up; their containers load meanwhile.
       const spawnableContainers = !owner && options.playMode ? loadSpawnableContainers() : null;
       try {
@@ -4640,9 +4662,8 @@ function initializeEngine(
       } finally {
         spawnableContainers?.release();
       }
-    },
-    whenMaterialTexturesReady: async (owner) => {
-      const scope = loadingScope(owner);
+    }),
+    whenMaterialTexturesReady: (owner) => runLoadStep(owner, async (scope) => {
       // Measure stalls of the pending set, not total load time: a slow host
       // that keeps finishing uploads stays in budget; a hung upload fails.
       let lastProgress = Date.now();
@@ -4670,9 +4691,8 @@ function initializeEngine(
         await waitForSceneTextureProgress(scope.target);
       }
       scope.assert();
-    },
-    presentFirstFrame: (owner) => {
-      try { loadingScope(owner); } catch (error) { return Promise.reject(error); }
+    }),
+    presentFirstFrame: (owner) => runLoadStep(owner, () => {
       if (registeredView && !registeredViewIsEnabled(registeredView)) {
         return Promise.reject(new Error("The loading viewport is not active."));
       }
@@ -4715,7 +4735,7 @@ function initializeEngine(
       };
       pendingPresentations.set(key, pending);
       return promise;
-    },
+    }),
     unlockAudio: () => audioService?.unlockAsync() ?? Promise.resolve(),
     resetAudioSession: () => {
       audioService?.resetSession();
@@ -4730,8 +4750,7 @@ function initializeEngine(
     steerPlayFreeCam: (forward, right) => {
       playFreeCam?.fly(forward, right);
     },
-    whenEditorModelsReady: async (owner) => {
-      const scope = loadingScope(owner);
+    whenEditorModelsReady: (owner) => runLoadStep(owner, async (scope) => {
       if (!owner) { await initialFonts; scope.assert(); }
       await commandSources.whenReady(commandSources.pendingSlotIds().filter((slotId) =>
         (sceneLayerCompositor?.layerIdForSlot(slotId) ?? undefined) === owner?.layerId));
@@ -4742,7 +4761,7 @@ function initializeEngine(
         .map(([, pending]) => pending);
       await Promise.all(playLoads);
       scope.assert();
-    },
+    }),
     prepareSceneStream: async (slotIds, signal, onProgress, owner) => {
       if (!options.playMode) return Promise.reject(new Error("Scene streaming is available only during Play."));
       const generation = loadGeneration;
