@@ -118,8 +118,8 @@ function buildRoom(backend: PhysicsBackend, random: (from?: number, to?: number)
     collider(position, rotation, boxShape(half));
     solids.push(boxSolid(position, half, rotation, flat));
   };
-  /** A mesh, or in 2D a chain, over a grid of `rows` by `columns` cells. */
-  const surface = (at: (row: number, column: number) => Vec3, rows: number, columns: number): void => {
+  /** A mesh, or in 2D a chain, over a grid of `rows` by `columns` cells; in 3D a landscape is a height field instead. */
+  const surface = (at: (row: number, column: number) => Vec3, rows: number, columns: number, landscape = false): void => {
     const corners: Vec3[] = [], triangles: Array<[number, number, number]> = [];
     for (let row = 0; row <= rows; row++) for (let column = 0; column <= columns; column++) corners.push(at(row, column));
     for (let row = 0; row < rows; row++) {
@@ -129,7 +129,11 @@ function buildRoom(backend: PhysicsBackend, random: (from?: number, to?: number)
         triangles.push([a, b, a + 1], [a + 1, b, b + 1]);
       }
     }
-    collider({ x: 0, y: 0, z: 0 }, UPRIGHT, flat ? { kind: "chain", points: corners.map(({ x, y }) => ({ x, y })) } : {
+    collider({ x: 0, y: 0, z: 0 }, UPRIGHT, flat ? { kind: "chain", points: corners.map(({ x, y }) => ({ x, y })) } : landscape ? {
+      // `at` goes along X by row, a height field along X first.
+      kind: "heightfield", numXSamples: rows + 1, numZSamples: columns + 1, width: 2 * ROOM, depth: 2 * ROOM,
+      heights: Float32Array.from(corners, (_, sample) => corners[(sample % (rows + 1)) * (columns + 1) + Math.floor(sample / (rows + 1))]!.y),
+    } : {
       kind: "mesh", positions: new Float32Array(corners.flatMap(({ x, y, z }) => [x, y, z])), indices: new Uint32Array(triangles.flat()),
     });
     solids.push(meshSolid(corners, triangles));
@@ -141,9 +145,9 @@ function buildRoom(backend: PhysicsBackend, random: (from?: number, to?: number)
     // Boards up to 2 cm high.
     for (let x = -ROOM; x < ROOM; x += 90) box({ x: x + 45, y: random(-50, -48), z: 0 }, { x: 45, y: 50, z: ROOM + 200 });
   } else if (floor < 0.7) {
-    // A landscape: the grid of a height field as a mesh, each cell split along (1, 0)-(0, 1), or a chain.
+    // A landscape, each cell split along (1, 0)-(0, 1), or a chain.
     const cell = [50, 90, 180][Math.floor(random(0, 2.999))]!, cells = (2 * ROOM) / cell;
-    surface((column, row) => ({ x: column * cell - ROOM, y: random(1, cell / 5), z: flat ? 0 : row * cell - ROOM }), cells, flat ? 0 : cells);
+    surface((column, row) => ({ x: column * cell - ROOM, y: random(1, cell / 5), z: flat ? 0 : row * cell - ROOM }), cells, flat ? 0 : cells, true);
   }
   // A wall per side, facing the room at ROOM from its middle.
   for (const yaw of flat ? [0, 180] : [0, 90, 180, 270]) {

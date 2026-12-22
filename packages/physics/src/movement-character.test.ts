@@ -435,6 +435,23 @@ it.each(["havok", "rapier"] as const)("%s does not push a character through the 
   }
 });
 
+it.each(["havok", "rapier"] as const)("%s overlaps a trigger that enters the world around a character at rest, until the character walks out", async (kind) => {
+  const { backend, move } = await standing(kind);
+  try {
+    const overlaps = (x: number, ticks: number) => Array.from({ length: ticks }, () => {
+      move(x);
+      return backend.pollContacts().flatMap((event) => event.kind === "hit" ? [] : [`${event.kind} ${[event.actorAId, event.actorBId].sort().join("|")}`]);
+    }).flat();
+    expect(overlaps(0, 60)).toEqual([]);
+    body(backend, "trigger", { x: 0, y: 1, z: 0 });
+    box(backend, "trigger", { x: 0.6, y: 0.6, z: 0.6 }, true);
+    expect(overlaps(0, 60)).toEqual(["overlapBegin player|trigger"]);
+    expect(overlaps(5 / 60, 60)).toEqual(["overlapEnd player|trigger"]);
+  } finally {
+    backend.dispose();
+  }
+});
+
 it.each(["havok", "rapier"] as const)("%s keeps a running character on a floor that rises", async (kind) => {
   const { backend, move, place } = await standing(kind);
   try {
@@ -702,26 +719,19 @@ const landscapes: Array<[string, number, number, (x: number, z: number) => numbe
   ["ridges of 49 degrees in 1 m cells", 1, 41, (x) => Math.abs(((x + 400) % 16) - 8) * Math.tan((49 * Math.PI) / 180)],
 ];
 
-it.each(landscapes)("Havok character runs, stands, falls and jumps on %s the same as a triangle mesh and as a height field", async (_, cell, samples, heightAt) => {
-  const side = (samples - 1) * cell, heights = new Float32Array(samples * samples), positions: number[] = [], indices: number[] = [];
-  for (let row = 0; row < samples; row++) {
-    for (let column = 0; column < samples; column++) {
-      const x = column * cell - side / 2, z = row * cell - side / 2, height = heightAt(x, z) * M, a = row * samples + column;
-      heights[a] = height;
-      positions.push(x * M, height, z * M);
-      // Havok splits a height field's cells along (1, 0)-(0, 1).
-      if (row < samples - 1 && column < samples - 1) indices.push(a, a + samples, a + 1, a + 1, a + samples, a + samples + 1);
-    }
-  }
+it.each(landscapes)("Havok character runs, stands, falls and jumps on a landscape of %s, at its body's origin and away from it", async (_, cell, samples, heightAt) => {
+  const side = (samples - 1) * cell, heights = Float32Array.from({ length: samples * samples }, (_height, sample) =>
+    heightAt((sample % samples) * cell - side / 2, Math.floor(sample / samples) * cell - side / 2) * M);
   const tracks: Vec3[][] = [];
-  for (const shape of [
-    { kind: "mesh", positions: new Float32Array(positions), indices: new Uint32Array(indices) },
-    { kind: "heightfield", numXSamples: samples, numZSamples: samples, width: side * M, depth: side * M, heights },
-  ] as const) {
+  // Away from it, a container holds the landscape beside an inert shape.
+  for (const away of [{ x: 0, y: 0, z: 0 }, { x: 3, y: -2, z: 1 }]) {
     const backend = await characterBackend("havok");
     try {
-      body(backend, "land", { x: 0, y: 0, z: 0 });
-      backend.createCollider({ id: "land:shape", bodyId: "land", shape, friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
+      body(backend, "land", { x: -away.x, y: -away.y, z: -away.z });
+      backend.createCollider({ id: "land:shape", bodyId: "land", translation: cm(away), friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff,
+        shape: { kind: "heightfield", numXSamples: samples, numZSamples: samples, width: side * M, depth: side * M, heights } });
+      const overGround = ({ x, y, z }: Vec3): number =>
+        y - backend.lineTrace({ x, y: 50 * M, z }, { x, y: -50 * M, z }, { ignoreActorIds: ["player"] }).location!.y;
       const track: Vec3[] = [];
       for (const [x, z] of [[1, 0], [-0.6, 0.8], [0, 0]] as const) {
         body(backend, "player", { x: 0.3, y: heightAt(0.3, 0.2) + 4, z: 0.2 }, true);
@@ -737,6 +747,8 @@ it.each(landscapes)("Havok character runs, stands, falls and jumps on %s the sam
           result = run();
           expect(result.grounded).toBe(true);
           if (i > 15) expect(Math.hypot(result.position.x - from.x, result.position.z - from.z)).toBeCloseTo((Math.hypot(x, z) * 500) / 60, 1);
+          // Half its height and its skin over the ground under it, or more on a slope.
+          expect(overGround(result.position)).toBeGreaterThan(90.8);
           track.push(result.position);
         }
         const from = result.position.y;
