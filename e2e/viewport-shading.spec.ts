@@ -87,7 +87,6 @@ test("Scene fog changes authored PBR surface pixels in the editor and Play", asy
   scene.settings.environmentColor = [0, 0, 0];
   scene.settings.environmentSource = "none";
   scene.settings.grid.showGrid = false;
-  scene.settings.defaultCameraActorId = null;
   // A new scene starts with haze: this one draws without fog first.
   scene.settings.fogEnabled = false;
   scene.settings.fogColor = [1, 0, 0];
@@ -95,6 +94,8 @@ test("Scene fog changes authored PBR surface pixels in the editor and Play", asy
   // Per world unit: 2 per metre, so the sphere reads fully fogged.
   scene.settings.fogDensity = 0.02;
   scene.actors = [
+    // Play sees the scene through it: the Layer Camera's view of a scene without one is never fogged.
+    scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!,
     createActor("fog-sphere", "Fog Sphere", {
       transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [4, 4, 4] },
       components: [mesh],

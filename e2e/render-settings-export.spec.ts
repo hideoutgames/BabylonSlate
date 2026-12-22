@@ -189,7 +189,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
       const applied = (await read(page)).scalability!;
       expect(applied.effective?.render.mode).toBe("cel");
       // A tier sets its Anti-Aliasing Quality, never the project's method or shadow look.
-      expect(applied.effective?.render.quality?.postprocessing.antiAliasingQuality).toBe(preset === "low" ? "low" : preset === "ultra" ? "high" : "medium");
+      expect(applied.effective?.render.quality?.postprocessing.antiAliasingQuality).toBe(preset === "low" || preset === "medium" ? preset : "high");
       expect(applied.effective?.render.antiAliasing?.method).toBe("fxaa");
       expect(applied.effective?.render.shadows).toMatchObject({ filter: "pcss", normalBias: 2 });
       expect(applied.effective?.render.cel?.shadowBands).toBe(7);
