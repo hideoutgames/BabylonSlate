@@ -2,7 +2,6 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
-import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Material } from "@babylonjs/core/Materials/material";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -122,27 +121,25 @@ export async function runRenderTargetProof() {
       const pixel = Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength));
       results.push({ mode, pixel });
     };
+    // Images the capture has published. The target's own render observers cannot tell: Babylon notifies them from its
+    // readiness scan too, so a pass that drew nothing because a program still links would count as drawn.
+    const published = () => captures.diagnostics().find((entry) => entry.renderTargetGuid === "target")?.draws ?? 0;
     const capture = async (mode: RenderTargetMode, onlyActors = false, label: string = mode) => {
       captures.setAssets(new Map([["target", { mode, width: 32, height: 32 }]]), textures);
       captures.configure("capture", { ...settings, captureOnlyActors: onlyActors, actorIds: [] }, () => root);
       const texture = captures.acquireTexture("texture")!.resource;
       captures.request("capture");
       const deadline = performance.now() + 10000;
-      let captured = false;
+      const before = published();
       do {
-        // A colour capture's pass draws its scene colour target; a data capture's draws its output.
-        const target = (scene.textures.find((entry) => entry.name === "renderTarget:target:scene") ??
-          scene.textures.find((entry) => entry.name === "renderTarget:target")) as RenderTargetTexture | undefined;
-        const observer = target?.onAfterRenderObservable.add(() => { captured = true; });
         captures.request("capture");
         engine.beginFrame(); captures.render(); engine.endFrame();
-        if (observer) target!.onAfterRenderObservable.remove(observer);
         if (scene.activeCamera !== main) throw new Error("Capture replaced the main camera.");
         if (!scene.imageProcessingConfiguration.applyByPostProcess) throw new Error("Capture changed the main image-processing configuration.");
-        if (captured && texture.getSize().width === 32) break;
+        if (published() > before && texture.getSize().width === 32) break;
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       } while (performance.now() < deadline);
-      if (!captured || texture.getSize().width !== 32) throw new Error(`Capture shader did not become ready: ${mode}`);
+      if (published() === before || texture.getSize().width !== 32) throw new Error(`Capture shader did not become ready: ${mode}`);
       const pixels = await texture.readPixels(0, 0, null, true, false, 16, 16, 1, 1);
       if (!pixels) throw new Error("Capture returned no pixels.");
       const values = Array.from(pixels as Uint8Array | Float32Array);
@@ -256,19 +253,15 @@ export async function runRenderTargetProof() {
     const feedbackOutput = captures.acquireTexture("texture")!.resource;
     const nextFeedback = async (label: string) => {
       const stored = feedbackOutput.getInternalTexture();
-      const pass = scene.textures.find((entry) => entry.name === "renderTarget:target:scene") as RenderTargetTexture | undefined;
-      if (!pass) throw new Error(`Feedback capture has no pass: ${label}`);
-      let drawn = false;
-      const observer = pass.onAfterRenderObservable.add(() => { drawn = true; });
+      const before = published();
       captures.request("capture");
       const deadline = performance.now() + 10000;
       do {
         engine.beginFrame(); captures.render(); engine.endFrame();
-        if (drawn) break;
+        if (published() > before) break;
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       } while (performance.now() < deadline);
-      pass.onAfterRenderObservable.remove(observer);
-      if (!drawn) throw new Error(`Feedback capture did not complete: ${label}`);
+      if (published() === before) throw new Error(`Feedback capture did not complete: ${label}`);
       if (feedbackOutput.getInternalTexture() !== stored) throw new Error(`Feedback capture replaced its output: ${label}`);
       const pixels = await feedbackOutput.readPixels(0, 0, null, true, false, 16, 16, 1, 1);
       if (!pixels) throw new Error("Feedback capture returned no pixels.");

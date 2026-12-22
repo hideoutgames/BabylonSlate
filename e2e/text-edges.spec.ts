@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import type { runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
+import type { runPixelGlyphProof, runTextEdgeProof } from "../apps/editor/src/testing/text-edge-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -29,11 +29,11 @@ async function drawn(browser: Browser, baseURL: string | undefined, ratio: numbe
  * Pixels between the background and the glyph's white that are not on its one-pixel antialiased edge: a pixel with
  * no glyph-white and no background pixel among its eight neighbours and itself.
  */
-function offEdge(result: Result): number {
+function offEdge(result: Result): Array<{ x: number; y: number }> {
   const { width, height, pixels } = result;
   const light = (x: number, y: number) => Math.max(pixels[(y * width + x) * 4]!, pixels[(y * width + x) * 4 + 1]!, pixels[(y * width + x) * 4 + 2]!);
   const dark = Math.max(...result.background) + 24, bright = 255 - 24;
-  let count = 0;
+  const found: Array<{ x: number; y: number }> = [];
   for (let y = 1; y < height - 1; y += 1) {
     for (let x = 1; x < width - 1; x += 1) {
       const value = light(x, y);
@@ -46,10 +46,10 @@ function offEdge(result: Result): number {
           darker ||= near <= dark;
         }
       }
-      if (!(lighter && darker)) count += 1;
+      if (!(lighter && darker)) found.push({ x, y });
     }
   }
-  return count;
+  return found;
 }
 
 /** Rows of the glyph page holding any ink: the tallest glyph's height in texels. */
@@ -76,7 +76,7 @@ test("a magnified white Bitmap Text glyph has no grey band along its edges, only
   });
   // The glyph drew: white fills much of the view.
   expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(result.width * result.height / 8);
-  expect(offEdge(result)).toBe(0);
+  expect(offEdge(result)).toEqual([]);
 });
 
 test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-density display", async ({ browser, baseURL }) => {
@@ -86,10 +86,25 @@ test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-
   // The quads are laid out alike; the cells hold twice the texels each way.
   const widths = (result: Result, zoom: number) => result.quads.map(({ x0, x1 }) => Math.round(((x1 - x0) / zoom) * 100) / 100);
   expect(widths(dense, 2)).toEqual(widths(standard, 1));
-  const rows = inkRows(standard);
-  expect(rows).toBeGreaterThan(8);
-  expect(inkRows(dense)).toBeGreaterThanOrEqual(rows * 2 - 2);
-  expect(inkRows(dense)).toBeLessThanOrEqual(rows * 2 + 2);
+  // Each page holds its glyphs as tall as this platform's own canvas draws them at that density. A cell's baseline may
+  // lie between two texel rows, which can spread its ink over one row more than the whole-pixel baseline drawn here.
+  for (const result of [standard, dense]) {
+    expect(result.canvasInkRows).toBeGreaterThan(8);
+    expect(Math.abs(inkRows(result) - result.canvasInkRows)).toBeLessThanOrEqual(1);
+  }
+  // And that is most of twice as tall: only the ink a rasteriser spreads past the outline does not double.
+  expect(inkRows(dense)).toBeGreaterThan(inkRows(standard) * 1.5);
+});
+
+test("a pixel font fills the texels its outline covers and no others, regular and italic", async ({ page }) => {
+  await page.goto("/?test=1&textEdgeProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __pixelGlyphProof?: unknown }).__pixelGlyphProof === "function");
+  const styles = await page.evaluate(() => (window as unknown as { __pixelGlyphProof: typeof runPixelGlyphProof }).__pixelGlyphProof());
+  expect(styles.map(({ style, beyond, missing }) => ({ style, beyond, missing }))).toEqual([
+    { style: "regular", beyond: 0, missing: 0 },
+    { style: "italic", beyond: 0, missing: 0 },
+  ]);
+  for (const { style, filled } of styles) expect(filled, style).toBeGreaterThan(1000);
 });
 
 test("a magnified MSDF Text glyph from the generated Onest atlas has smooth, clean edges with no channel artefacts", async ({ browser, baseURL }, testInfo) => {
@@ -102,7 +117,7 @@ test("a magnified MSDF Text glyph from the generated Onest atlas has smooth, cle
   expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(result.width * result.height / 8);
   // Every pixel between background and white sits on the glyph's antialiased edge: no grey holes or specks where
   // the channels disagree.
-  expect(offEdge(result)).toBe(0);
+  expect(offEdge(result)).toEqual([]);
   // White over a near-black grey: no colour fringe from a channel (red, green or blue) leaking past the median.
   let fringe = 0;
   for (let index = 0; index < result.pixels.length; index += 4) {
@@ -137,9 +152,14 @@ test("large MSDF corners of E, L and 4 from the generated Onest atlas draw witho
     // All three glyphs drew from the field.
     expect(result.quads).toHaveLength(3);
     expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(4000);
-    // A channel artefact at a corner shows as grey pixels away from the edge, or as coloured ones. The tip of the 4's
-    // counter, an acute wedge narrower than a pixel, legitimately leaves a pixel or two between its two edges.
-    expect(offEdge(result)).toBeLessThanOrEqual(2);
+    // A channel artefact at a corner shows as grey pixels away from the edge, or as coloured ones. E and L have square
+    // corners alone, which leave none. The 4's counter has two acute ones, where its slope closes on another edge within
+    // a pixel: at the stem, for up to two rows, and at the crossbar, for one pixel. How grey those are is the device's
+    // texture filter's: its precision moves a pixel by a few levels, across the bound for the glyph's white or not.
+    const grey = offEdge(result);
+    const four = result.quads[2]!;
+    expect(grey.filter(({ x }) => x < four.x0)).toEqual([]);
+    expect(grey.length, JSON.stringify(grey)).toBeLessThanOrEqual(3);
     let fringe = 0;
     for (let index = 0; index < result.pixels.length; index += 4) {
       const [r, g, b] = [result.pixels[index]!, result.pixels[index + 1]!, result.pixels[index + 2]!];
