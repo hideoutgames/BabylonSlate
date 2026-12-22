@@ -30,15 +30,16 @@ describe("Player console HUD commands", () => {
     const element = document.createElement("div");
     const hud = mountPlayerHud(element, { bundleDebugger: true });
     hud.applyCommand({ type: "setStat", name: "unit", enabled: true });
-    const overBudget = () => element.querySelector('[data-metric="over-budget"]')?.textContent ?? null;
+    const metric = (id: string) => element.querySelector(`[data-metric="${id}"]`)?.textContent ?? null;
     // 8 ms fits a 60 Hz frame (15.67 ms) but not a 120 Hz one (7.33 ms).
     hud.setStats({ ticks: 1, fps: 60, scriptMs: 5, physicsMs: 3, draws: 1, frameIntervalMs: 1000 / 60 });
     expect(element.dataset.budgetMs).toBe("15.67");
-    expect(overBudget()).toBeNull();
-    expect(element.querySelector('[data-metric="frame-budget"]')?.textContent).toBe("Frame 8.00 / 15.67 ms");
+    expect(metric("budget")).toBe("Budget8.00 of 15.67");
+    expect(metric("over-budget")).toBeNull();
     hud.setStats({ ticks: 2, fps: 120, scriptMs: 5, physicsMs: 3, draws: 1, frameIntervalMs: 1000 / 120 });
     expect(element.dataset.budgetMs).toBe("7.33");
-    expect(overBudget()).toBe("Over 7.33 ms Budget");
+    expect(metric("budget")).toBeNull();
+    expect(metric("over-budget")).toBe("Over Budget8.00 of 7.33");
   });
 
   it("starts hidden when the host owns the Stats toggle", () => {
