@@ -170,7 +170,8 @@ describe("staticBlockerBakeParts", () => {
     expect(positions[farthest]).toBeCloseTo((2 * Math.cos(angle) + 0.5 * Math.sin(angle)) * M, 3);
     expect(positions[farthest + 2]).toBeCloseTo((2 * Math.sin(angle) - 0.5 * Math.cos(angle)) * M, 3);
     const { min, max } = extents(positions);
-    expect(min[1]).toBeCloseTo(0, 3);
+    // A 2 m wall, clear of the floor's own cells.
+    expect(min[1]).toBeCloseTo(0.4 * M, 3);
     expect(max[1]).toBeCloseTo(2 * M, 3);
   });
 
@@ -309,12 +310,12 @@ describe("recastMeshesFromCollider2d", () => {
     expect(box).toHaveLength(1);
   });
 
-  it("stands a circle on the walk plane at its radius", () => {
+  it("stands a circle over the walk plane at its radius", () => {
     const [circle] = recastMeshesFromCollider2d({ x: 3 * M, y: 4 * M }, { kind: "circle", radius: 1.5 * M });
     const { min, max } = extents(circle!.positions);
-    // Walls stand 2 m tall by default.
+    // Walls reach 2 m by default, clear of the floor's own cells.
     expect([min[0], min[1], max[1], max[2]]).toEqual([
-      expect.closeTo(1.5 * M, 3), expect.closeTo(0, 3), expect.closeTo(2 * M, 3), expect.closeTo(5.5 * M, 3),
+      expect.closeTo(1.5 * M, 3), expect.closeTo(0.4 * M, 3), expect.closeTo(2 * M, 3), expect.closeTo(5.5 * M, 3),
     ]);
   });
 

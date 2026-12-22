@@ -4,6 +4,7 @@ import {
   DEFAULT_NAV_AGENT_PARAMS,
   DEFAULT_NAV_MESH_SETTINGS,
   defaultNavMeshComponentProperties,
+  NAV_MIN_DETAIL_SAMPLE_CELLS,
   NAV_MIN_WALKABLE_HEIGHT_CELLS,
   NAV_UNITS_PER_METRE,
   NAV_XY_UNUSED_SETTINGS,
@@ -27,7 +28,7 @@ function planeStatus(plane: NavMeshPlane, physicsWorld: "2d" | "3d"): string | u
 
 /**
  * What a limit bakes as when the cells change it beyond rounding: a height under Recast's three cell heights, a climb
- * under one cell height, a radius under one cell size.
+ * under one cell height, a radius under one cell size, a detail sample distance under one cell.
  */
 function cellStatuses(settings: NavMeshActorSettings) {
   const cells = navMeshRecastConfig(settings);
@@ -42,7 +43,10 @@ function cellStatuses(settings: NavMeshActorSettings) {
   const radius = settings.walkableRadius > 0 && below(settings.walkableRadius, 1, settings.cellSize)
     ? `Under one Cell Size, so it bakes as ${formatLength(cells.walkableRadius * settings.cellSize)}.`
     : undefined;
-  return { height, climb, radius };
+  const detail = settings.detailSampleDist > 0 && settings.detailSampleDist < NAV_MIN_DETAIL_SAMPLE_CELLS
+    ? `Under one cell, so it bakes as ${NAV_MIN_DETAIL_SAMPLE_CELLS}.`
+    : undefined;
+  return { height, climb, radius, detail };
 }
 
 export function navMeshPropertyRows(
@@ -168,6 +172,7 @@ export function navMeshPropertyRows(
       label: "Detail Sample Distance",
       value: asNumber(component.properties.detailSampleDist, defaults.detailSampleDist),
       min: 0,
+      ...(cells.detail ? { status: cells.detail } : {}),
       onChange: (next) => update("detailSampleDist", next),
     },
     {

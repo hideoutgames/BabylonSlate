@@ -29,7 +29,7 @@ Blocking Volumes are physics only and do not affect the NavMesh.
 | --- | --- |
 | Plane | **Ground (X/Z)** or **2D (X/Y)**. See [Ground or 2D](#ground-or-2d). |
 | Cell Size, Cell Height | Detail of the mesh, in world units. Default 20. Smaller values follow geometry more closely but bake more slowly. |
-| Walkable Slope Angle | Steepest walkable slope, in degrees. Default 60. |
+| Walkable Slope Angle | Steepest walkable slope, in degrees. Default 60. At 0, only flat ground is walkable. |
 | Walkable Height, Walkable Climb, Walkable Radius | The headroom, step height and radius of the agents the mesh is built for, in world units. Defaults 200, 40 and 50, which suit the default Nav Agent. The bake rounds them to whole cells. |
 | Generate | **Solo** (default) or **Tiled**. |
 | Support Dynamic Obstacles | Needed for blockers that move and for [Add Obstacle](../scripting/class/add-obstacle.md). Off by default. |

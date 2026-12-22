@@ -154,6 +154,22 @@ export function navMeshGenerateSettings(properties: Record<string, unknown>): Na
 /** Recast rejects a Walkable Height under three cell heights. */
 export const NAV_MIN_WALKABLE_HEIGHT_CELLS = 3;
 
+/** The finest Detail Sample Distance above 0: Recast knows the surface's height once a cell. */
+export const NAV_MIN_DETAIL_SAMPLE_CELLS = 1;
+
+/**
+ * Detail Sample Distance 0, no surface samples, as Recast takes it: a distance no polygon spans, since its grid has at
+ * most 65535 cells a side. Its own 0 (which its generators also make of anything under 0.9) reads outside the module's
+ * memory: `rcBuildPolyMeshDetail` outlines a polygon only while it samples.
+ */
+const NO_DETAIL_SAMPLES = 0x20000;
+
+/**
+ * Recast walks only surfaces less steep than its angle, so a flat floor fails at 0. This much more (degrees) makes the
+ * steepest walkable slope walkable itself, float error in a floor's normal included.
+ */
+const SLOPE_SLACK = 0.1;
+
 /**
  * The settings an X/Y bake has no use for: its floor is flat and its walls all stand `NAV_2D_WALL_HEIGHT` tall. It takes
  * their defaults whatever is stored, since other values can let agents through walls (a Walkable Climb of a wall's
@@ -193,15 +209,15 @@ function cellsDown(length: number, cell: number): number {
  * The Recast config for `settings`, the one conversion every bake uses. Walkable Height and Climb become cell heights
  * and Walkable Radius cells, rounded as Recast's own sample converts agent sizes: height and radius up, so an agent is
  * never given less room than it needs, and climb down, so it never steps higher than allowed. Walkable Height is at
- * least `NAV_MIN_WALKABLE_HEIGHT_CELLS`. The other settings are already in Recast's units and pass through.
- * An X/Y bake keeps only the settings it has a use for.
+ * least `NAV_MIN_WALKABLE_HEIGHT_CELLS`. The other settings are already in Recast's units and pass through, but for the
+ * slope and detail distances Recast cannot take as they are. An X/Y bake keeps only the settings it has a use for.
  */
 export function navMeshRecastConfig(authored: NavMeshSettings) {
   const settings = planeSettings(authored);
   return {
     cs: settings.cellSize,
     ch: settings.cellHeight,
-    walkableSlopeAngle: settings.walkableSlopeAngle,
+    walkableSlopeAngle: Math.min(90, settings.walkableSlopeAngle + SLOPE_SLACK),
     walkableHeight: Math.max(NAV_MIN_WALKABLE_HEIGHT_CELLS, cellsUp(settings.walkableHeight, settings.cellHeight)),
     walkableClimb: cellsDown(settings.walkableClimb, settings.cellHeight),
     walkableRadius: cellsUp(settings.walkableRadius, settings.cellSize),
@@ -210,7 +226,9 @@ export function navMeshRecastConfig(authored: NavMeshSettings) {
     minRegionArea: settings.minRegionArea,
     mergeRegionArea: settings.mergeRegionArea,
     maxVertsPerPoly: settings.maxVertsPerPoly,
-    detailSampleDist: settings.detailSampleDist,
+    detailSampleDist: settings.detailSampleDist > 0
+      ? Math.max(NAV_MIN_DETAIL_SAMPLE_CELLS, settings.detailSampleDist)
+      : NO_DETAIL_SAMPLES,
     detailSampleMaxError: settings.detailSampleMaxError,
   };
 }

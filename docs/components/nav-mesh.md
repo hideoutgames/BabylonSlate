@@ -25,7 +25,7 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 | Plane | The plane characters walk on: **Ground (X/Z)**, with Y up, or **2D (X/Y)**. A new NavMesh takes the plane of the Scene's **Physics World**; after that only you change it. The Scene's **Viewport** and Physics World do not. |
 | Cell Size | Grid cell width, in world units. Smaller is more precise and slower. Default 20. |
 | Cell Height | Ground only. Grid cell height, in world units. Default 20. |
-| Walkable Slope Angle | Ground only. Steepest walkable slope, 0 to 90 degrees. Default 60. |
+| Walkable Slope Angle | Ground only. Steepest walkable slope, 0 to 90 degrees. Default 60. At 0, only flat ground is walkable. |
 | Walkable Height | Ground only. Least headroom an agent needs, in world units. Default 200. |
 | Walkable Climb | Ground only. Tallest step an agent can climb, in world units. Default 40. |
 | Walkable Radius | Distance kept from walls, in world units. Default 50, which closes gaps narrower than about 120. |
@@ -35,7 +35,7 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 | Bake Bounds | Limits the bake to a box. Default off. |
 | Bake Bounds Min, Bake Bounds Max | Corners of that box, in world units; X and Y only on the 2D plane. Defaults -5000, -1000, -5000 and 5000, 1000, 5000. |
 
-Advanced shape settings, which you can usually leave alone: **Max Edge Length** (12), **Max Simplification Error** (1.3), **Min Region Area** (8), **Merge Region Area** (20), **Max Verts per Polygon** (6), and on Ground **Detail Sample Distance** (6) and **Detail Sample Max Error** (1).
+Advanced shape settings, which you can usually leave alone: **Max Edge Length** (12), **Max Simplification Error** (1.3), **Min Region Area** (8), **Merge Region Area** (20), **Max Verts per Polygon** (6), and on Ground **Detail Sample Distance** (6) and **Detail Sample Max Error** (1). A Detail Sample Distance of 0 turns detail sampling off, so the mesh follows bumps less closely; anything between 0 and 1 bakes as 1.
 
 ## Notes
 

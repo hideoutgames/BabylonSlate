@@ -31,6 +31,7 @@ export {
   parseNavMeshSettings,
   navMeshGenerateSettings,
   navMeshRecastConfig,
+  NAV_MIN_DETAIL_SAMPLE_CELLS,
   NAV_MIN_WALKABLE_HEIGHT_CELLS,
   NAV_XY_UNUSED_SETTINGS,
   type NavMeshActorSettings,

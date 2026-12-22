@@ -69,6 +69,18 @@ describe("nav mesh settings", () => {
     expect(navMeshRecastConfig(low)).toMatchObject({ walkableHeight: 3, walkableClimb: 0, walkableRadius: 0 });
   });
 
+  it("keeps the walkable slope inclusive, and Recast's detail distance off or at least a cell", () => {
+    const config = (settings: Partial<NavMeshSettings>) => navMeshRecastConfig({ ...DEFAULT_NAV_MESH_SETTINGS, ...settings });
+    // Recast compares strictly, so its angle is a little more than the authored one, never past a wall's 90.
+    expect(config({ walkableSlopeAngle: 0 }).walkableSlopeAngle).toBeGreaterThan(0);
+    expect(config({ walkableSlopeAngle: 45 }).walkableSlopeAngle).toBeCloseTo(45, 0);
+    expect(config({ walkableSlopeAngle: 90 }).walkableSlopeAngle).toBe(90);
+    expect(config({ detailSampleDist: 0.5 }).detailSampleDist).toBe(1);
+    expect(config({ detailSampleDist: 6 }).detailSampleDist).toBe(6);
+    // Off is a distance longer than Recast's widest grid, 65535 cells.
+    expect(config({ detailSampleDist: 0 }).detailSampleDist).toBeGreaterThan(65535);
+  });
+
   it("bakes on the 2D plane with the defaults of the settings it has no use for, and keeps the rest", () => {
     const authored: NavMeshSettings = {
       ...DEFAULT_NAV_MESH_SETTINGS,

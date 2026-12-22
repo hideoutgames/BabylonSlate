@@ -114,6 +114,11 @@ describe("NavMesh Plane", () => {
     expect(rowOf(ground, "Bake Bounds Min")).toMatchObject({ value: [-100, -200, -300] });
     expect(rowOf(ground, "Walkable Climb")).toMatchObject({ value: 400 });
   });
+
+  it("says what a Detail Sample Distance between 0 and one cell bakes as", () => {
+    const status = (detailSampleDist: number) => rowOf(navMesh({ detailSampleDist }), "Detail Sample Distance")?.status;
+    expect([status(0), status(0.5), status(1), status(6)]).toEqual([undefined, "Under one cell, so it bakes as 1.", undefined, undefined]);
+  });
 });
 
 it("authors a Post-Processing Panel with Enabled and a post-process Material picker, and no raw rows", () => {

@@ -546,5 +546,16 @@ describe("RuntimeNavigation", () => {
           }
         }
       });
+
+    it("finds no way onto a wide wall of the 2D plane: the nearest navigable point to its middle is beside it", async () => {
+      const runtime = await play([], await bake("xy", false), "2d");
+      try {
+        const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+        const nearest = navigation.closestNavigablePoint({ x: 0, y: 0, z: 0 })!;
+        expect(Math.max(Math.abs(nearest.x), Math.abs(nearest.y))).toBeGreaterThan(3 * M);
+      } finally {
+        runtime.stop();
+      }
+    });
   });
 });

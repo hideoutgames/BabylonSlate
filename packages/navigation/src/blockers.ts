@@ -1,6 +1,6 @@
 import type { NavBakeMeshPart } from "./geometry";
 import { recastToWorld, worldToRecast } from "./remap";
-import { NAV_UNITS_PER_METRE, type NavMeshPlane, type NavObstacleKind, type NavPoint } from "./types";
+import { DEFAULT_NAV_MESH_SETTINGS, NAV_UNITS_PER_METRE, type NavMeshPlane, type NavObstacleKind, type NavPoint } from "./types";
 
 export type SolidBlockerInput = {
   kind: NavObstacleKind;
@@ -56,6 +56,8 @@ const IDENTITY_ROTATION = { x: 0, y: 0, z: 0, w: 1 };
 const WALL_THICKNESS = 0.8 * NAV_UNITS_PER_METRE;
 /** How tall walls and solids stand over the walk plane (Recast Y) when an X/Y NavMesh bakes (2 m). */
 export const NAV_2D_WALL_HEIGHT = 2 * NAV_UNITS_PER_METRE;
+/** How far over the walk plane they start: two of an X/Y bake's cells, so no wall shares a cell with the floor. */
+const NAV_2D_WALL_BASE = 2 * DEFAULT_NAV_MESH_SETTINGS.cellHeight;
 /** A Nav Mesh Blocker's volume at scale 1: a 1 m box, or a 1 m cylinder 1 m tall, as the editor draws it. */
 export const NAV_BLOCKER_UNIT_SIZE = NAV_UNITS_PER_METRE;
 /** The thinnest a blocker bakes on any axis (5 cm). */
@@ -287,6 +289,25 @@ export function solidBlockerMesh(input: SolidBlockerInput): {
 
 type SolidMesh = { positions: number[]; indices: number[] };
 
+/**
+ * An upright solid standing on the walk plane as a wall of an X/Y bake, which has no top to walk on: every face that
+ * looks up is turned over, so Recast sees only a low ceiling over the floor inside the wall, where no agent has room to
+ * stand. The solid starts `NAV_2D_WALL_BASE` over the floor, since Recast makes a cell that both share walkable at the
+ * wall's height when it reads the wall first (Tiled and Dynamic bakes sort their triangles).
+ */
+function flatWall({ positions: upright, indices }: SolidMesh): SolidMesh {
+  const positions = upright.map((value, index) => index % 3 === 1 ? Math.max(value, NAV_2D_WALL_BASE) : value);
+  const turned = [...indices];
+  for (let i = 0; i + 2 < turned.length; i += 3) {
+    const [a, b, c] = [turned[i]! * 3, turned[i + 1]! * 3, turned[i + 2]! * 3];
+    // The Y of the triangle's normal, as Recast computes it.
+    const up = (positions[b + 2]! - positions[a + 2]!) * (positions[c]! - positions[a]!) -
+      (positions[b]! - positions[a]!) * (positions[c + 2]! - positions[a + 2]!);
+    if (up > 0) [turned[i + 1], turned[i + 2]] = [turned[i + 2]!, turned[i + 1]!];
+  }
+  return { positions, indices: turned };
+}
+
 /** Recast XZ walkable quad from X/Y bounds. Recast Y is up. */
 export function recastWalkableQuadFromXy(bounds: XyBounds): {
   positions: number[];
@@ -350,7 +371,7 @@ export function recastWallsFromXyChains(
     for (const index of part.indices) indices.push(index + offset);
     offset += part.positions.length / 3;
   }
-  return { positions, indices };
+  return flatWall({ positions, indices });
 }
 
 export type BlockerActorBakeInput = {
@@ -467,7 +488,7 @@ export function blockerWorldMatrix(
  * The volume the editor draws for a blocker (`NAV_BLOCKER_UNIT_SIZE`: a box, or a
  * cylinder that wide and tall along local Y) placed by its world transform. On X/Y
  * the actor's local XY plane is the walk plane and the volume becomes a wall
- * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT`.
+ * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT` (`flatWall`).
  */
 function blockerSolid(
   kind: NavObstacleKind,
@@ -489,11 +510,10 @@ function blockerSolid(
       positions.push(point.x, point.y, point.z);
     }
   }
-  const determinant = plane === "xy"
-    ? world[0]! * world[5]! - world[1]! * world[4]!
-    : world[0]! * (world[5]! * world[10]! - world[6]! * world[9]!) -
-      world[1]! * (world[4]! * world[10]! - world[6]! * world[8]!) +
-      world[2]! * (world[4]! * world[9]! - world[5]! * world[8]!);
+  if (plane === "xy") return flatWall({ positions, indices: unit.indices });
+  const determinant = world[0]! * (world[5]! * world[10]! - world[6]! * world[9]!) -
+    world[1]! * (world[4]! * world[10]! - world[6]! * world[8]!) +
+    world[2]! * (world[4]! * world[9]! - world[5]! * world[8]!);
   // A mirrored transform flips the winding; keep the solid's faces outward.
   const indices = [...unit.indices];
   if (determinant < 0) {
@@ -737,11 +757,11 @@ export function recastMeshesFromCollider2d(
   // Solids stand on the walk plane (Recast Y = 0), like the walls.
   const disc = (center: { x: number; y: number }, radius: number) => {
     const recast = worldToRecast({ x: center.x, y: center.y, z: 0 });
-    return solidBlockerMesh({
+    return flatWall(solidBlockerMesh({
       kind: "cylinder",
       pose: { x: recast.x, y: height / 2, z: recast.z },
       size: { x: radius * 2, y: height, z: radius * 2 },
-    });
+    }));
   };
   const center = worldToRecast({ x: pose.x, y: pose.y, z: 0 });
   if (kind === "circle") {
@@ -752,12 +772,12 @@ export function recastMeshesFromCollider2d(
     const radius = positive(shape.radius, 0.25 * NAV_UNITS_PER_METRE);
     const halfHeight = positive(shape.halfHeight, 0.5 * NAV_UNITS_PER_METRE);
     return [
-      solidBlockerMesh({
+      flatWall(solidBlockerMesh({
         kind: "box",
         pose: { x: center.x, y: height / 2, z: center.z },
         size: { x: radius * 2, y: height, z: halfHeight * 2 },
         rotation: yaw,
-      }),
+      })),
       disc(place(0, -halfHeight), radius),
       disc(place(0, halfHeight), radius),
     ];
@@ -766,11 +786,11 @@ export function recastMeshesFromCollider2d(
   const hx = typeof half.x === "number" ? half.x : 0.5 * NAV_UNITS_PER_METRE;
   const hy = typeof half.y === "number" ? half.y : 0.5 * NAV_UNITS_PER_METRE;
   return [
-    solidBlockerMesh({
+    flatWall(solidBlockerMesh({
       kind: "box",
       pose: { x: center.x, y: height / 2, z: center.z },
       size: { x: hx * 2, y: height, z: hy * 2 },
       rotation: yaw,
-    }),
+    })),
   ];
 }
