@@ -1,6 +1,9 @@
 /** Inputs whose key presses are discrete changes (a slider step), never typing. */
 const DISCRETE_INPUT_TYPES = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
+/** Keys that change nothing by themselves, so one pressed during a drag is part of that drag. */
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
+
 function isTyping(target: EventTarget | null): boolean {
   const field = target instanceof Element
     ? target.closest("input, textarea, [contenteditable='true']")
@@ -12,6 +15,7 @@ function isTyping(target: EventTarget | null): boolean {
  * Keep continuous typing/dragging together, but separate completed UI edits.
  * A key press outside a text field (a focused slider's arrow keys included)
  * starts a new step; its auto-repeat continues it, so a held key is one step.
+ * A modifier key alone starts none.
  * Focus that moves while a pointer is down belongs to that press: a control may
  * take focus only after the drag's first edit. Leaving a text field still ends
  * the step, because its blur may just have committed what was typed.
@@ -32,6 +36,7 @@ export function attachEditGestureBoundaries(
     pointers.delete(event.pointerId);
   };
   const keyDown = (event: KeyboardEvent) => {
+    if (MODIFIER_KEYS.has(event.key)) return;
     const target = event.target;
     if (
       (!isTyping(target) && !event.repeat) ||

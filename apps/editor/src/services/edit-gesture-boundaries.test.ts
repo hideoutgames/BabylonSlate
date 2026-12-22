@@ -206,6 +206,15 @@ describe("focus that moves during a press", () => {
     expect(undoAll()).toEqual([3, 0]);
   });
 
+  it.each(["Shift", "Control", "Alt", "Meta"])("keeps a drag one step when %s goes down during it", (key) => {
+    pointer("pointerdown", 1);
+    edit(1);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    edit(2);
+    pointer("pointerup", 1);
+    expect(undoAll()).toEqual([2, 0]);
+  });
+
   it("drops the step of a drag that ends where it began", () => {
     pointer("pointerdown", 1);
     edit(1);
