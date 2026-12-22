@@ -168,6 +168,26 @@ describe("createPlayContentService", () => {
     expect(playContent.graphSignature(undefined)).not.toBe(compiledSignature);
   });
 
+  it("compiles a graph's Calls of one method name on two Code classes, whose methods share an id", async () => {
+    const code = (name: string, method: string): Asset => ({
+      guid: name, type: "Code", name, path: `${name}.code.hasset`, parentClass: "Actor",
+      content: { source: `export default class ${name} extends Actor {\n  ${method}(): void {}\n}\n` },
+      header: { codeClassName: name, functions: [{ id: `code:${method}`, name: "Open", pins: [] }] },
+    });
+    const call = (id: string, classId: string) => ({ id, type: "functions.call", position: { x: 0, y: 0 },
+      data: { memberId: "code:open", functionName: "Open", classId, implicitSelf: false } });
+    const opener: SerializedGraph = {
+      nodes: [{ id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} }, call("door", "Door"), call("gate", "Gate"), call("wall", "Wall")],
+      edges: [["tick", "door"], ["door", "gate"], ["gate", "wall"]].map(([source, target]) =>
+        ({ id: `${source}-${target}`, source: source!, sourceHandle: "execOut", target: target!, targetHandle: "execIn" })),
+    };
+    const { playContent } = createPlayContent([code("Door", "open"), code("Gate", "open"), code("Wall", "crack"),
+      { guid: "opener", type: "Class", name: "Opener", path: "Opener.class.hasset", parentClass: "Actor", content: opener }]);
+    const { diagnostics } = await playContent.collectPlayPreviewScripts();
+    // Wall has no method with that id: only its Call dangles.
+    expect(diagnostics.filter((entry) => entry.severity === "error").map(({ code: kind, nodeId }) => [kind, nodeId])).toEqual([["member.missing_function", "wall"]]);
+  });
+
   it("reports a saved wire to a missing pin and a node of an unknown type, opening the Class without changing it", async () => {
     const hero: SerializedGraph = {
       nodes: [

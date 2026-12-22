@@ -1,22 +1,32 @@
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
-type AssetComponent = {
-  assetGuid: string | null;
-  getVariable(name: string): unknown;
-};
+type AssetComponent = { getVariable(name: string): unknown };
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-/** The tree asset a BehaviourTreeComponent runs: its `treeGuid`, else the asset it was added from. */
-export function behaviourTreeGuidOf(component: AssetComponent): string | null {
-  return nonEmptyString(component.getVariable("treeGuid")) ?? component.assetGuid;
+/**
+ * The asset a component names in `property`, else in its `assetGuid`, now. `ActorComponent.assetGuid` is no answer: it
+ * keeps the asset the component was placed with once `property` is emptied.
+ */
+function assetNamedBy(component: AssetComponent, property: string): string | null {
+  return nonEmptyString(component.getVariable(property)) ?? nonEmptyString(component.getVariable("assetGuid"));
 }
 
-/** The graph asset an AnimationGraphComponent runs: its `graphGuid`, else the asset it was added from. */
+/** The tree asset a BehaviourTreeComponent runs, or null without one. */
+export function behaviourTreeGuidOf(component: AssetComponent): string | null {
+  return assetNamedBy(component, "treeGuid");
+}
+
+/** The graph asset an AnimationGraphComponent runs, or null without one. */
 export function animGraphGuidOf(component: AssetComponent): string | null {
-  return nonEmptyString(component.getVariable("graphGuid")) ?? component.assetGuid;
+  return assetNamedBy(component, "graphGuid");
+}
+
+/** The Particle System a ParticleComponent plays, or null without one. */
+export function particleSystemGuidOf(component: AssetComponent): string | null {
+  return assetNamedBy(component, "particleSystemGuid");
 }
 
 /**

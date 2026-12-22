@@ -6,7 +6,7 @@ export * from "./type-context";
 export * from "./validate";
 export * from "./compiled-nodes";
 export * from "./node-registry";
-export { CONTAINER_REFERENCE_HELPERS, COW_HELPERS, mayBeCowContainer } from "./cow-helpers";
+export { CONTAINER_REFERENCE_HELPERS, copyExpression, COW_HELPERS, isCopiedByValue, mayBeCowContainer } from "./cow-helpers";
 export * from "./compile";
 export { ENGINE_ONLY_LOOP_BODY_NODES } from "./compile-codegen-state";
 export {

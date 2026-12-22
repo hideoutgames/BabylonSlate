@@ -1,5 +1,5 @@
 import type { PendingWrites, ProjectStorage, StorageReadOptions } from "@haptic/core";
-import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase, caseOnlyNameMessage, portablePathError } from "@haptic/core";
+import { classIdForAssetPath, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, isCodeAssetPath, nextAssetCopyName, SourceRevisionChangedError, uniqueAssetFileStem, foldNameCase, caseOnlyNameMessage, portablePathError } from "@haptic/core";
 import type { HassetHeader } from "./hasset";
 import { ASSET_DEPENDENCY_METADATA_VERSION } from "./asset-dependencies";
 import { createVfsBlobStore, type BlobStore } from "./blob-store";
@@ -146,6 +146,7 @@ export class AssetRegistry {
 
   /** New assets held in memory until saved (`createAsset`'s `pending`). */
   private readonly pendingWrites: PendingWrites | null;
+  private readonly storedValueTypes: AssetRegistryOptions["storedValueTypes"];
 
   constructor(storage: ProjectStorage, options: AssetRegistryOptions = {}) {
     this.storage = storage;
@@ -156,6 +157,7 @@ export class AssetRegistry {
     this.clock = options.generationClock ?? new RegistryGenerationClock();
     this.runImport = options.runImport ?? importByExtension;
     this.pendingWrites = options.pendingWrites ?? null;
+    this.storedValueTypes = options.storedValueTypes;
     this.host = this.createHost();
   }
 
@@ -176,6 +178,7 @@ export class AssetRegistry {
       alignmentRequeues: this.alignmentRequeues,
       textureWriteChain: this.textureWriteChain,
       loader: this.loader,
+      storedValueTypes: this.storedValueTypes,
       encodeQueue: () => this.encodeQueue,
       encodeSettings: () => this.encodeSettings,
       thumbnailWriter: () => this.thumbnailWriter,
@@ -203,6 +206,7 @@ export class AssetRegistry {
       withReservedPath: (path, conflict, work, own) => this.withReservedPath(path, conflict, work, own),
       newAssetPath: (...args) => this.newAssetPath(...args),
       isAssetNameTaken: (...args) => this.isAssetNameTaken(...args),
+      freeAssetName: (...args) => this.freeAssetName(...args),
       withCreationWrite: (work) => this.withCreationWrite(work),
       indexHeader: (...args) => this.indexHeader(...args),
       indexCreatedHeader: (...args) => this.indexCreatedHeader(...args),
@@ -1181,15 +1185,27 @@ export class AssetRegistry {
    * ignored): New Asset and Rename refuse a second asset of one name and kind in a folder.
    */
   isAssetNameTaken(rootId: string, folderRelative: string, name: string, suffix: string, exceptGuid?: string): boolean {
-    const root = this.getRootOrThrow(rootId);
-    const folder = joinRootPath(root, folderRelative);
-    const wanted = foldNameCase(name.trim());
+    return this.assetNamesIn(rootId, folderRelative, suffix, exceptGuid).has(foldNameCase(name.trim()));
+  }
+
+  /**
+   * What a copy or import named `name` is shown as in `folderRelative`: that name, or the first numbered one (`Rock 2`)
+   * no other asset whose file has `suffix` is shown as there.
+   */
+  freeAssetName(rootId: string, folderRelative: string, name: string, suffix: string): string {
+    const taken = this.assetNamesIn(rootId, folderRelative, suffix);
+    return nextAssetCopyName(name, (candidate) => taken.has(foldNameCase(candidate)));
+  }
+
+  /** The names assets in `folderRelative` whose files have `suffix` are shown as, letter case folded. */
+  private assetNamesIn(rootId: string, folderRelative: string, suffix: string, exceptGuid?: string): Set<string> {
+    const folder = joinRootPath(this.getRootOrThrow(rootId), folderRelative);
+    const names = new Set<string>();
     for (const asset of this.byGuid.values()) {
       if (asset.placeholder || asset.header.guid === exceptGuid || parentPath(asset.path) !== folder) continue;
-      if (assetFileSuffix(asset.path.slice(folder.length + 1)) !== suffix) continue;
-      if (foldNameCase(asset.header.name.trim()) === wanted) return true;
+      if (assetFileSuffix(asset.path.slice(folder.length + 1)) === suffix) names.add(foldNameCase(asset.header.name.trim()));
     }
-    return false;
+    return names;
   }
 
   private getRootOrThrow(rootId: string): ContentRoot {

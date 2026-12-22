@@ -20,6 +20,19 @@ describe("spatialTransformPropertyRows", () => {
     expect(rows.find((row) => row.id === "actor-z-order")).toBeUndefined();
   });
 
+  it("drags Position by a centimetre in the world and by a pixel in Scene Layers, one actor or several", () => {
+    const step = (pixelUnits: boolean, mode: "2d" | "3d") => {
+      const actors = [createActor("a", "A"), createActor("b", "B")];
+      const rows = [
+        ...spatialTransformPropertyRows("actor", mode, identitySerializedTransform(), vi.fn(), { pixelUnits }),
+        ...selectionTransformPropertyRows(actors, mode, vi.fn(), undefined, pixelUnits),
+      ].filter((row) => row.label === "Position");
+      return rows.map((row) => (row.kind === "vector3" ? [row.sensitivity, row.unit] : row.kind));
+    };
+    expect(step(false, "3d")).toEqual([[1, undefined], [1, undefined]]);
+    expect(step(true, "2d")).toEqual([[1, "px"], [1, "px"]]);
+  });
+
   it("shows Position XY plus a Z-Order scalar in 2D", () => {
     const transform = {
       ...identitySerializedTransform(),

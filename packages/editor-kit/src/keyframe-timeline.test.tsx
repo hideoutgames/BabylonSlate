@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { KeyframeTimeline, type KeyframeTimelineTrackRow } from "./keyframe-timeline";
 import { keyRefId, type KeyRef } from "./keyframe-timeline-model";
+import { NumericDragField } from "./numeric-drag-field";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
 
 // Lanes 400 px wide showing a 4 s clip between gutters of 10 and 24 px: 91.5 px per second, so t sits at x = 91.5t + 10.
@@ -204,6 +205,16 @@ describe("KeyframeTimeline", () => {
     fireEvent.keyDown(ruler, { key: "ArrowRight" });
     expect(Number(onTime.mock.lastCall![0].toFixed(4))).toBeCloseTo(1 / 30, 4);
     expect(ruler.getAttribute("aria-valuetext")).toBe("0.03 s");
+  });
+
+  it("moves the playhead on a ruler press only after a value being typed has landed at the time it was typed for", () => {
+    const order: string[] = [];
+    render(<><NumericDragField aria-label="Value" value={1} commitOnEnd onChange={(value) => order.push(`value ${value}`)} /><Harness onTime={(_time, phase) => order.push(phase)} /></>);
+    const value = screen.getByLabelText("Value");
+    act(() => value.focus());
+    fireEvent.change(value, { target: { value: "3" } });
+    act(() => dispatchPointerEvent(screen.getByRole("slider", { name: "Playhead" }), "pointerdown", { pointerType: "touch", clientX: x(2) }));
+    expect(order).toEqual(["value 3", "start"]);
   });
 
   it("selects, toggles and opens the menu of track list rows", () => {

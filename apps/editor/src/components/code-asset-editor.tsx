@@ -6,7 +6,7 @@ import {
   normalizeCodeAsset,
   type CodeAssetPayload,
 } from "@haptic/core";
-import { commitOnFocusLeave, useTextDraft } from "@haptic/editor-kit";
+import { draftArea, useTextDraft } from "@haptic/editor-kit";
 import { IconActionButton } from "./icon-action-button";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
@@ -167,7 +167,7 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
           <CodeOpenExternally path={path} />
         </div>
       ) : null}
-      <KeyboardAwareEditorArea ref={areaRef} className="min-h-0 flex-1 bg-background" onBlur={commitOnFocusLeave(flush)} data-testid="code-source-editor">
+      <KeyboardAwareEditorArea ref={areaRef} className="min-h-0 flex-1 bg-background" {...draftArea(flush)} data-testid="code-source-editor">
         <LazyCodeBodyEditor
           language="typescript"
           ariaLabel="Code"

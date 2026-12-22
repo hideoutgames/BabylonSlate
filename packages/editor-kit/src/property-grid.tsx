@@ -149,7 +149,8 @@ export type PropertyRow =
       /** One `onChange` when a typed edit or scrub ends, for a value whose change the next one cannot take back (`NumericDragField`). */
       commitOnEnd?: boolean;
       onChange: (value: number) => void;
-      onCommit?: (value: number) => void;
+      /** The end of a typed edit or a scrub (`source`); never Escape. A scrub that moved nothing ends too. */
+      onCommit?: (value: number, source?: "drag" | "typed") => void;
       /**
        * A multi-selection's own values, `value`'s first. While `mixed`, typing
        * and scrubbing change each from its own value (`Mixed Values+4`) and
@@ -174,7 +175,8 @@ export type PropertyRow =
       onChange: (value: Vector3Value) => void;
       /** Optional per-axis edit; `onChange` still handles whole-row reset. */
       onAxisChange?: (axis: number, value: number) => void;
-      onCommit?: (value: Vector3Value) => void;
+      /** As a number row's: the end of one axis's typed edit or scrub. */
+      onCommit?: (value: Vector3Value, source?: "drag" | "typed") => void;
       /**
        * While linked, an axis edit scales the other shown axes by the same
        * factor, measured from the values where the edit began. Vertical grids
@@ -734,17 +736,17 @@ function Vector3RowControl({ row, name, linkable }: { row: Vector3Row; name: str
               value[index] = next;
               row.onChange(value as typeof row.value);
             }}
-            onDragEnd={(next) => {
+            onDragEnd={(next, source) => {
               if (linked) {
                 const base = linkedEditRef.current?.value ?? row.value;
                 linkedEditRef.current = null;
-                row.onCommit?.(editVectorAxis(base, index, next, axes.length, primaryLinked));
+                row.onCommit?.(editVectorAxis(base, index, next, axes.length, primaryLinked), source);
                 return;
               }
               // The finished axis value may not have re-rendered into row.value yet.
               const value = [...row.value];
               value[index] = next;
-              row.onCommit?.(value as typeof row.value);
+              row.onCommit?.(value as typeof row.value, source);
             }}
             data-testid={`property-${row.id}-${axis.toLowerCase()}`}
           />

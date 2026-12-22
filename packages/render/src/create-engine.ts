@@ -211,6 +211,7 @@ import {
   applyAttachToBone,
   applySetMaterialParameter,
   applyAssignMesh,
+  hideWaitingComponents,
   rebuildSlotForLoadedClip,
   applyPainter2DCommand,
   applyUIControl2DCommand,
@@ -235,6 +236,7 @@ import {
   retirePlayWorldSlots,
   migratePlaySlotVisual,
   meshForPlayComponent,
+  isPlaySlotHidden,
   type SnapshotSceneBinding,
 } from "./snapshot-apply";
 import { albedo2DTextureGuids, applyAlbedoTexture, installModelSources, installTextureBytes, type MeshAssetContext } from "./mesh-assets";
@@ -1244,6 +1246,7 @@ function initializeEngine(
       // Rebuilding here releases the ready material and starts compilation again.
       // Only the editor actors that resolved this Material are rebound.
       if (materialScene === scene) editorSync?.refreshMaterialsCoalesced(assetGuid);
+      else layerPreviewsRef.current?.refreshMaterial(materialScene, assetGuid);
       // A published generation replaces the one the decals drew (disposed with its predecessor's last reference).
       refreshDecalMaterials(materialScene);
       for (const root of binding.meshes.values()) {
@@ -1281,6 +1284,7 @@ function initializeEngine(
           return document ? acquireParticleMaterial(materialLibrary, guid, document, owner) : null;
         },
         resolveEmitter: (slotId) => binding.meshes.get(slotId) ?? null,
+        slotHidden: (slotId) => isPlaySlotHidden(binding, slotId),
         acquireTexture: (guid) => {
           const bytes = binding.textureBytes?.get(guid);
           return bytes ? acquireMaterialTexture(resourceCache, guid, engine, bytes) : null;
@@ -1549,7 +1553,8 @@ function initializeEngine(
         // Layer Components show from their component's node in the world, through the camera the world draws with.
         worldScene: scene,
         worldCamera: () => scene.frameGraph?.findMainCamera() ?? scene.activeCamera,
-        hostNode: (slotId, componentId) => isSceneStreamSlotPending(scene, slotId) ? null : meshForPlayComponent(binding, slotId, componentId),
+        hostNode: (slotId, componentId) => isSceneStreamSlotPending(scene, slotId) || isPlaySlotHidden(binding, slotId)
+          ? null : meshForPlayComponent(binding, slotId, componentId),
         postProcessingEnabled: () => postProcessingEnabled,
         // Native Resolution Scene Layers: Screen Layer Components stay on the enlarged world's pixel grid.
         worldPixelGrid: () => nativeScale(),
@@ -1982,6 +1987,12 @@ function initializeEngine(
   let deferredEditorApply = false;
   let deferredEditorReselect = false;
   let deferredRenderTargetRefresh = false;
+  let deferredPreviewRefresh = false;
+  /** After an install of assets or Materials, which Layer Components' previews draw too; a batch refreshes once. */
+  const refreshLayerPreviews = () => {
+    if (batchingEditorApply) deferredPreviewRefresh = true;
+    else layerPreviews?.refresh();
+  };
   /** After an editor mesh rebuild, so a selected lens previews the live meshes; a batch refreshes once at its end. */
   const refreshEditorRenderTargets = () => {
     if (batchingEditorApply) deferredRenderTargetRefresh = true;
@@ -3583,7 +3594,11 @@ function initializeEngine(
         applyingPreparedCommand = true;
         try { engineHandle.applyCommand(prepared); }
         finally { applyingPreparedCommand = false; }
-      })) return;
+      })) {
+        // Hiding a component does not wait for what its actor loads.
+        if (command.type === "assignMesh") hideWaitingComponents(binding, command);
+        return;
+      }
       streamAdmission?.receive(command);
       if (command.type === "snapshotLayout") {
         refreshPositions();
@@ -4138,7 +4153,6 @@ function initializeEngine(
           }
         }
       }
-      streamAdmission?.sync();
     },
     setPaused: (paused: boolean) => {
       callerPaused = paused;
@@ -4311,6 +4325,7 @@ function initializeEngine(
           deferApply: batchingEditorApply,
           onReapplyDeferred: () => { deferredEditorApply = true; },
         }) === true;
+      refreshLayerPreviews();
       if (batchingEditorApply) {
         if (rebuilt) deferredEditorReselect = true;
         // The rebuild runs at the batch's apply: the batch refreshes the lens after it.
@@ -4562,6 +4577,7 @@ function initializeEngine(
       if (!installMaterialDocuments(documents, functions)) return;
       for (const root of binding.meshes.values()) { refreshText2DMaterials(root, binding); refreshJoystick2DMaterials(root, binding); refreshUIControl2DMaterials(root, binding); }
       rebuildPostProcessStack();
+      refreshLayerPreviews();
       if (batchingEditorApply) {
         deferredEditorApply = true;
         return;
@@ -4580,6 +4596,7 @@ function initializeEngine(
       deferredEditorApply = false;
       deferredEditorReselect = false;
       deferredRenderTargetRefresh = false;
+      deferredPreviewRefresh = false;
       try {
         run();
         if (deferredEditorApply && editorSync) {
@@ -4596,11 +4613,13 @@ function initializeEngine(
         }
         // After any mesh rebuild in the batch, so a resized target re-parents to live meshes.
         if (deferredRenderTargetRefresh) debugOverlay?.refreshRenderTargets();
+        if (deferredPreviewRefresh) layerPreviews?.refresh();
       } finally {
         batchingEditorApply = false;
         deferredEditorApply = false;
         deferredEditorReselect = false;
         deferredRenderTargetRefresh = false;
+        deferredPreviewRefresh = false;
       }
     },
     setEditingMaterialGuids: (guids) => {

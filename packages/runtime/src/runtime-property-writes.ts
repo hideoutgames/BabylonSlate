@@ -52,11 +52,11 @@ interface RuntimePropertyWritesHost {
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
   layerComponents(): Pick<LayerComponents, "sync">;
-  overlay(): Pick<SceneLayerOverlay, "applyLayouts" | "refreshComponent" | "noteRenderTransform" | "noteOpacity">;
+  overlay(): Pick<SceneLayerOverlay, "requestLayouts" | "refreshComponent" | "noteRenderTransform" | "noteOpacity">;
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
   ticks(): Pick<TickPipeline, "processing">;
-  audioParticles(): Pick<AudioParticleEmitter, "emitParticles" | "emitVoiceGain">;
+  audioParticles(): Pick<AudioParticleEmitter, "emitParticles" | "emitParticleHidden" | "emitVoiceGain">;
   navigation(): Pick<RuntimeNavigation, "updateAgentParams">;
   physics(): Pick<RuntimePhysicsWorlds, "forActor" | "collisionPreset">;
   ragdolls(): Pick<RagdollWorldSync, "sync">;
@@ -115,7 +115,7 @@ export class RuntimePropertyWrites {
     if (owner.destroyed) return;
     const slotId = this.host.renderSlots().recordedSlot(owner);
     if (slotId !== undefined) this.host.renderEmitter().emitMeshAssignment(owner, slotId);
-    if (owner.sceneLayerId) this.host.overlay().applyLayouts();
+    if (owner.sceneLayerId) this.host.overlay().requestLayouts();
   }
 
   refreshComponent(component: ActorComponent, propertyName?: string): void {
@@ -148,7 +148,7 @@ export class RuntimePropertyWrites {
     }
     if (isUIControl2DClass(component.classId)) {
       this.host.uiControls().refresh(component);
-      if (owner.sceneLayerId) this.host.overlay().applyLayouts();
+      if (owner.sceneLayerId) this.host.overlay().requestLayouts();
       return;
     }
     if ((propertyName === "opacity" || propertyName === "tint") && supportsOverlayVisualStyle(component.classId)) {
@@ -184,7 +184,8 @@ export class RuntimePropertyWrites {
     const renderEmitter = this.host.renderEmitter();
     // Set Visibility changes only what the component draws: physics, sound and navigation stay as they are.
     if (propertyName === "visible") {
-      if (slotId !== undefined) renderEmitter.emitMeshAssignment(owner, slotId);
+      if (component.classId === "ParticleComponent") this.host.audioParticles().emitParticleHidden(owner, component);
+      else if (slotId !== undefined) renderEmitter.emitMeshAssignment(owner, slotId);
       return;
     }
     if (component.classId === "DeformerComponent") {
@@ -218,8 +219,9 @@ export class RuntimePropertyWrites {
       }
       else if (component.classId !== "PhysicsConstraintComponent" && component.classId !== "RagdollComponent" && component.classId !== "MovementComponent") renderEmitter.emitMeshAssignment(owner, slotId);
     }
-    if (component.classId === "ParticleComponent") {
-      this.host.audioParticles().emitParticles(owner);
+    // An effect plays where its actor is: assigned again for a move of its component, it would only start anew.
+    if (component.classId === "ParticleComponent" && propertyName !== "transform") {
+      this.host.audioParticles().emitParticles(owner, component);
     }
     if (component.classId === "AudioComponent") {
       this.host.audioParticles().emitVoiceGain(component);

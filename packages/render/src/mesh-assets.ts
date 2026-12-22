@@ -95,45 +95,35 @@ export interface MeshAssetContext {
   validateMaterialParameter?: (guid: string, name: string, value: import("@haptic/core").MaterialParameterValue) => boolean;
 }
 
-function payloadMapFingerprint(map: ReadonlyMap<string, unknown> | undefined): string {
-  if (!map || map.size === 0) return "";
-  return JSON.stringify([...map.entries()].sort(([a], [b]) => a.localeCompare(b)));
-}
-
 type PayloadKind = "sprites" | "spriteAnims" | "tilemaps" | "waters" | "tilesets";
 
 /**
- * `payloadMapFingerprint` that remembers each payload's serialized form under
- * the revision the host reported for it (`MeshAssetContext.payloadRevisions`),
- * so a payload whose revision is unchanged is not serialized again. Only the
- * payloads of the latest call are kept. The strings it returns are exactly
- * `payloadMapFingerprint`'s: that is `JSON.stringify` of the sorted
- * `[guid, payload]` entries, whose array is the entries' own serializations
- * joined by commas.
+ * Serializes installed payloads, remembering each one's form under the revision
+ * the host reported for it (`MeshAssetContext.payloadRevisions`), so a payload
+ * whose revision is unchanged is not serialized again. Only the payloads of the
+ * latest call are kept.
  */
 export class PayloadFingerprints {
   private readonly remembered = new Map<PayloadKind, Map<string, { revision: string; json: string }>>();
 
-  fingerprint(
+  /** `map`'s payloads, serialized, by guid. */
+  serialize(
     kind: PayloadKind,
     map: ReadonlyMap<string, unknown> | undefined,
     revisions: ReadonlyMap<string, string> | undefined,
-  ): string {
-    if (!map || map.size === 0) {
-      this.remembered.delete(kind);
-      return "";
-    }
+  ): Map<string, string> {
     const before = this.remembered.get(kind);
     const after = new Map<string, { revision: string; json: string }>();
-    const entries = [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([guid, payload]) => {
+    const serialized = new Map<string, string>();
+    for (const [guid, payload] of map ?? []) {
       const revision = revisions?.get(guid);
       const known = revision === undefined ? undefined : before?.get(guid);
-      const json = known && known.revision === revision ? known.json : JSON.stringify([guid, payload]);
+      const json = known && known.revision === revision ? known.json : JSON.stringify(payload);
       if (revision !== undefined) after.set(guid, { revision, json });
-      return json;
-    });
+      serialized.set(guid, json);
+    }
     this.remembered.set(kind, after);
-    return `[${entries.join(",")}]`;
+    return serialized;
   }
 }
 
@@ -203,67 +193,61 @@ function byteMapFingerprint(
     .join(",");
 }
 
-function sortedStringMapFingerprint(
-  map: ReadonlyMap<string, string | number> | undefined,
-): string {
-  if (!map || map.size === 0) return "";
-  return [...map.entries()]
-    .map(([guid, value]) => `${guid}:${value}`)
-    .sort()
-    .join(",");
+/** The inputs whose change rebuilds editor meshes, keyed by what brings them (`meshAssetKeys`). */
+export interface MeshAssetKeys {
+  /** The project's Pixels per Unit, or a Scene Layer's. */
+  units: string;
+  /** The project's Default Font. */
+  defaultFont: string;
+  /** What is installed under each asset guid. */
+  assets: ReadonlyMap<string, string>;
 }
 
 /**
- * Key of the inputs whose change rebuilds editor meshes: everything except
- * Model bytes and area-light emission, which reapply in place. With `payloads`,
- * a Tilemap, Tileset or Water whose revision (`payloadRevisions`) is unchanged
- * since the last call with it is not serialized again; the key is the same.
+ * Keys of everything whose change rebuilds editor meshes, except Model bytes
+ * and area-light emission, which reapply in place. With `payloads`, a Sprite,
+ * Sprite Animation, Tilemap, Tileset or Water whose revision
+ * (`payloadRevisions`) is unchanged since the last call with it is not
+ * serialized again; the keys are the same.
  */
-export function meshAssetFingerprintWithoutModels(
-  assets: MeshAssetContext | undefined,
-  payloads?: PayloadFingerprints,
-): string {
-  const payloadFingerprint = (kind: PayloadKind, map: ReadonlyMap<string, unknown> | undefined) =>
-    payloads ? payloads.fingerprint(kind, map, assets?.payloadRevisions) : payloadMapFingerprint(map);
+export function meshAssetKeys(assets: MeshAssetContext | undefined, payloads = new PayloadFingerprints()): MeshAssetKeys {
+  const keys = new Map<string, string>();
+  const add = <T>(kind: string, map: ReadonlyMap<string, T> | undefined, key: (value: T) => string) => {
+    for (const [guid, value] of map ?? []) keys.set(guid, `${keys.get(guid) ?? ""}|${kind}:${key(value)}`);
+  };
+  const revisions = assets?.payloadRevisions;
+  add("sprite", payloads.serialize("sprites", assets?.spritePayloads, revisions), String);
+  add("spriteAnim", payloads.serialize("spriteAnims", assets?.spriteAnimations, revisions), String);
+  add("tilemap", payloads.serialize("tilemaps", assets?.tilemaps, revisions), String);
+  add("water", payloads.serialize("waters", assets?.waters, revisions), String);
+  add("tileset", payloads.serialize("tilesets", assets?.tilesets, revisions), String);
+  add("tex", assets?.textureBytes, assetByteFingerprint);
+  add("texPx", assets?.texturePixelSizes, (size) => `${size.width}x${size.height}`);
+  add("font", assets?.fontFacetypeBytes, assetByteFingerprint);
+  add("msdfJson", assets?.fontMsdfJson, assetByteFingerprint);
+  add("msdfPng", assets?.fontMsdfPng, assetByteFingerprint);
+  add("fontCss", assets?.fontCssStackByGuid, String);
+  add("fontPixel", assets?.fontPixelSizeByGuid, String);
+  return {
+    units: `${assets?.pixelsPerUnit ?? ""}:${assets?.layerSpace === true ? "layer" : ""}`,
+    defaultFont: `${assets?.fontDefaultGuid ?? ""}:${assets?.fontCssStack ?? ""}:${assets?.fontPixelSize ?? 0}`,
+    assets: keys,
+  };
+}
+
+/** Key of the Model bytes and area-light emission, whose change reapplies without rebuilding a mesh. */
+export function modelAssetFingerprint(assets: MeshAssetContext | undefined): string {
   return [
-    `ppu:${assets?.pixelsPerUnit ?? ""}:${assets?.layerSpace === true ? "layer" : ""}`,
-    `sprites:${payloadFingerprint("sprites", assets?.spritePayloads)}`,
-    `spriteAnims:${payloadFingerprint("spriteAnims", assets?.spriteAnimations)}`,
-    `tilemaps:${payloadFingerprint("tilemaps", assets?.tilemaps)}`,
-    `waters:${payloadFingerprint("waters", assets?.waters)}`,
-    `tilesets:${payloadFingerprint("tilesets", assets?.tilesets)}`,
-    `tex:${byteMapFingerprint(assets?.textureBytes)}`,
-    `texPx:${
-      assets?.texturePixelSizes
-        ? [...assets.texturePixelSizes.entries()]
-            .map(([guid, size]) => `${guid}:${size.width}x${size.height}`)
-            .sort()
-            .join(",")
-        : ""
-    }`,
-    `fonts:${byteMapFingerprint(assets?.fontFacetypeBytes)}`,
-    `msdf:${byteMapFingerprint(assets?.fontMsdfJson)}:${byteMapFingerprint(assets?.fontMsdfPng)}`,
-    `fontCss:${assets?.fontDefaultGuid ?? ""}:${assets?.fontCssStack ?? ""}:${sortedStringMapFingerprint(assets?.fontCssStackByGuid)}`,
-    `fontPixel:${assets?.fontPixelSize ?? 0}:${sortedStringMapFingerprint(assets?.fontPixelSizeByGuid)}`,
+    `area:${[...(assets?.areaEmissions ?? [])].map(([guid, data]) => `${guid}:${data.metadata.pixelsHash}`).sort().join(",")}`,
+    `models:${byteMapFingerprint(assets?.modelSources ?? assets?.modelBytes)}`,
   ].join("|");
 }
 
-/**
- * Stable key for editor mesh rebuilds. Transform-only scene commits reuse the
- * same payloads (new Map instances), so identity of the maps must not matter.
- * Pass the caller's `meshAssetFingerprintWithoutModels` result to avoid
- * serializing the tilemap, tileset and water payloads a second time.
- */
-export function meshAssetFingerprint(
-  assets: MeshAssetContext | undefined,
-  withoutModels = meshAssetFingerprintWithoutModels(assets),
-): string {
+/** Stable key of everything visuals are built from: equal installs, new Map instances included, give an equal key. */
+export function meshAssetFingerprint(assets: MeshAssetContext | undefined): string {
   if (!assets) return "";
-  return [
-    withoutModels,
-    `area:${[...(assets.areaEmissions ?? [])].map(([guid, data]) => `${guid}:${data.metadata.pixelsHash}`).sort().join(",")}`,
-    `models:${byteMapFingerprint(assets.modelSources ?? assets.modelBytes)}`,
-  ].join("|");
+  const { units, defaultFont, assets: keys } = meshAssetKeys(assets);
+  return [`units:${units}`, `defaultFont:${defaultFont}`, ...[...keys].map(([guid, key]) => `${guid}${key}`).sort(), modelAssetFingerprint(assets)].join("\n");
 }
 
 /** A number per installed map (or other object value), keyed weakly: a revision compares identities and keeps none. */

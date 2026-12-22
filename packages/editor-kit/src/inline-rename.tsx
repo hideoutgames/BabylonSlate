@@ -69,10 +69,11 @@ export function InlineRenameInput({ value, onDone, validate, className, "aria-la
     }
     onDone(commit && next && next !== value ? next : null, reason);
   };
-  useDraftFlush(() => {
+  useDraftFlush((cause) => {
     const next = ref.current?.value.trim() ?? "";
     if (finished.current || !next || next === value) return false;
-    finish(true, "save");
+    // A press elsewhere is the click away, whose focus stays with what was pressed.
+    finish(true, cause === "press" ? "blur" : "save");
     return finished.current;
   });
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();

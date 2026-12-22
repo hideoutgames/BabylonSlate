@@ -1,5 +1,6 @@
 import type { CodeBaseMemberResult } from "@haptic/object-model";
 import type { ScriptContext } from "./script-context-types";
+import { copyValue } from "./code-values";
 import { isThenable } from "./tick-wait";
 
 /**
@@ -28,11 +29,11 @@ export interface CodeCall {
 function deliverValue(ctx: ScriptContext, result: CodeCallResult, value: unknown): unknown {
   switch (result.kind) {
     case "output":
-      return { [result.output]: value };
+      return { [result.output]: copyValue(value) };
     case "outputs": {
       const fields = value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
       const outputs: Record<string, unknown> = {};
-      for (const { field, output } of result.outputs) outputs[output] = fields[field];
+      for (const { field, output } of result.outputs) outputs[output] = copyValue(fields[field]);
       return outputs;
     }
     case "btStatus":

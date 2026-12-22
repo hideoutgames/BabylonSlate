@@ -164,8 +164,43 @@ describe("rewriteTypeMemberValues", () => {
     expect(dirty(ids.colors)).toBe(true);
   });
 
-  it("writes nothing when no stored value uses the member", async () => {
+  it("resets the value a Behaviour Tree holds of a closed Blackboard's key", async () => {
+    const { actions, ids, enumGuid } = await openProject();
+    const registry = documents().assetRegistry!;
+    const create = (type: "Blackboard" | "BehaviourTree", name: string) => act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type, name }));
+    const board = await create("Blackboard", "Board"), hunt = await create("BehaviourTree", "Hunt");
+    act(() => actions.noteAssetsCreated());
+    const edit = async (kind: "blackboard" | "behaviour-tree", path: string, patch: object) => {
+      const id = documentId({ kind, path });
+      await act(() => actions.openDocument(ref(kind, path)));
+      await act(() => actions.applyAssetDocumentChange(id, { ...content<object>(id), ...patch }));
+      expect(await act(() => actions.saveAll())).toBe("saved");
+      act(() => actions.closeDocument(id));
+    };
+    await edit("blackboard", board.path, { keys: [{ name: "Side", type: { kind: "enumRef", guid: enumGuid }, defaultValue: RED.id }] });
+    await edit("behaviour-tree", hunt.path, { blackboardGuid: board.header.guid, nodes: [
+      { id: "set", kind: "task", classId: "bt.task.setBlackboard", properties: { key: "Side", value: BLUE.id }, children: [], decorators: [], services: [] },
+    ] });
+    await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, GREEN] }));
+    await act(() => actions.rewriteTypeMemberValues({
+      typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Blue", change: { kind: "removeEnumMember", memberId: BLUE.id, replacement: RED.id },
+    }));
+    expect(await stored(hunt.path)).toMatchObject({ nodes: [{ properties: { key: "Side", value: RED.id } }] });
+  });
+
+  it("writes nothing when no stored value uses the member, and leaves no Undo step that would bring it back", async () => {
     const { actions, ids, enumGuid, paths } = await openProject();
+    // Hero held Green once: a step still does, though no document.
+    const members = () => content<SerializedGraph>(ids.hero).members as Variable[];
+    const edit = (next: unknown[]) => act(() => actions.applyGraphChange(ids.hero, { ...content<SerializedGraph>(ids.hero), members: next as never }));
+    const tinted = (defaultValue: string) => members().map((member) => member.id === "tint" ? { ...member, defaultValue } : member);
+    await edit(tinted(GREEN.id));
+    await edit([...members(), { id: "extra", kind: "variable", name: "Extra", typeId: "int" }]);
+    await edit(tinted(BLUE.id));
+    expect(await act(() => actions.saveAll())).toBe("saved");
+    act(() => actions.setActiveDocument(ids.hero));
+    expect(documents().canUndoActiveDocument).toBe(true);
+    act(() => actions.setActiveDocument(ids.colors));
     await act(() => actions.applyAssetDocumentChange(ids.colors, { ...content<object>(ids.colors), members: [RED, BLUE] }));
     const outcome = await act(() => actions.rewriteTypeMemberValues({
       typeDocumentId: ids.colors, typeGuid: enumGuid, memberName: "Green", change: { kind: "removeEnumMember", memberId: GREEN.id, replacement: RED.id },
@@ -174,5 +209,7 @@ describe("rewriteTypeMemberValues", () => {
     // The delete is still only the Enum tab's unsaved, undoable edit.
     expect(await stored(paths.colors)).toMatchObject({ members: [RED, BLUE, GREEN] });
     expect(documents().canUndoActiveDocument).toBe(true);
+    act(() => actions.setActiveDocument(ids.hero));
+    expect(documents().canUndoActiveDocument).toBe(false);
   });
 });

@@ -17,7 +17,7 @@ describe("function and event names", () => {
     } };
   };
 
-  it.each(["delete", "new", "default", "await", "Object", "Map", "Array", "Math", "Number", "undefined"])("runs a function named %s", async (name) => {
+  it.each(["delete", "new", "default", "await", "then", "Object", "Map", "Array", "Math", "Number", "undefined"])("runs a function named %s", async (name) => {
     expect(errors(validateDoc(hero(name), [hero(name)]))).toEqual([]);
     expect(await runLogs([hero(name)], ["Hero"])).toEqual([name]);
   });
@@ -29,6 +29,25 @@ describe("function and event names", () => {
     doc.graph.edges.push(...chain(attack, heard), exec(doc.graph.nodes[1] as KitNode, call));
     doc.graph.members!.push(event("ev", "Attack"));
     expect(await runLogs([doc], ["Hero"])).toEqual(["Attack", "event"]);
+  });
+
+  it.each(["on Self", "through its interface"])("runs a parent's function where a child has a custom event of its name, called %s", async (how) => {
+    const fights = { guid: "i-fights", name: "Fights", methods: [{ id: "m-attack", name: "Attack", pins: [] }] };
+    const base = hero("Attack"), [begin, call] = base.graph.nodes as [KitNode, KitNode];
+    if (how !== "on Self") {
+      base.graph.members = [{ ...base.graph.members![0]!, implementsInterface: { assetGuid: "i-fights", methodId: "m-attack" } }, { id: "i", kind: "interface", name: "Fights", assetGuid: "i-fights" } as GraphClassMember];
+      const self = node("self", "actor.getSelf"), through = node(call.id, "interface.call", { interfaceGuid: "i-fights", methodId: "m-attack", method: "Attack", implicitSelf: false, pins: [] });
+      base.graph.nodes = [begin, through, self];
+      base.graph.edges = [...chain(begin, through), wire("self", "out", through.id, "target")];
+    }
+    const attack = customEvent("ev", "Attack"), heard = say("heard", "event");
+    const child: ClassDoc = { name: "Child", parent: "Hero", graph: { nodes: [attack, heard], edges: chain(attack, heard), members: [event("ev", "Attack")] } };
+    expect(await runLogs([base, child], ["Child"], 0, { scriptInterfaces: [fights] })).toEqual(["Attack"]);
+  });
+
+  it("runs a parent's function named run on a child that has no events", async () => {
+    const child: ClassDoc = { name: "Child", parent: "Hero", graph: { nodes: [], edges: [], components: [{ id: "light", classId: "LightComponent", properties: {} }] } };
+    expect(await runLogs([hero("run"), child], ["Child"])).toEqual(["run"]);
   });
 
   it("refuses two functions whose names give one identifier", () => {
@@ -126,4 +145,38 @@ it("returns a function's outputs from after a Move to's On Finished", async () =
   } };
   expect(errors(validateDoc(doc, [doc]))).toEqual([]);
   expect(await runLogs([doc], ["Hero"], 5)).toEqual(["arrived=[true]"]);
+});
+
+describe("an object in an array of its parent Class", () => {
+  const list = (id: string, name: string, typeClassId: string) =>
+    ({ id, kind: "variable", name, typeId: "object", typeClassId, container: "array", defaultValue: [] }) as unknown as GraphClassMember;
+  const enemies = list("v-enemies", "Enemies", "Actor"), goblins = list("v-goblins", "Goblins", "Goblin");
+  const goblin: ClassDoc = { name: "Goblin", parent: "Actor", graph: { nodes: [beginPlay()], edges: [], members: [] } };
+  /** Hero spawns a `spawned` and appends it to `into`, then logs how many it holds. `itemFirst`: the Item wire was drawn first. */
+  const hero = (into: GraphClassMember, spawned: string, itemFirst = false): ClassDoc => {
+    const begin = beginPlay(), spawn = node("spawn", "actor.spawn", { "default:classId": spawned }), append = node("append", "array.append");
+    const array = { typeClassId: into.typeClassId, container: "array" };
+    const target = getVar("target", into, "Hero", array), read = getVar("read", into, "Hero", array), length = node("length", "array.length");
+    const show = say("show", "count", [["v", FLOAT]]);
+    const data = [link(target, into.name, append, "target"), wire("spawn", "out", "append", "item")];
+    return { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, spawn, append, target, read, length, show],
+      edges: [
+        ...chain(begin, spawn, append, show), ...(itemFirst ? data.reverse() : data),
+        link(read, into.name, length, "array"), link(length, "out", show, sayIn("v")),
+      ],
+      members: [enemies, goblins],
+    } };
+  };
+
+  it.each([false, true])("is appended as one of the parent's (Item wired first: %s)", async (itemFirst) => {
+    const docs = [hero(enemies, "Goblin", itemFirst), goblin];
+    expect(errors(validateDoc(docs[0]!, docs))).toEqual([]);
+    expect(await runLogs(docs, ["Hero"])).toEqual(["count=[1]"]);
+  });
+
+  it("is an error the other way round", () => {
+    const docs = [hero(goblins, "Actor"), goblin];
+    expect(errors(validateDoc(docs[0]!, docs))).toEqual([expect.stringMatching(/^pin\.invalid_reference: "Target Array" on Append Array Item/)]);
+  });
 });

@@ -1,6 +1,7 @@
 import { parseDeformerProperties, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
+import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 /** Bounded control cage editing through the shared Scene/Class PropertyGrid. */
 export function deformerPropertyRows(actorId: string, component: SerializedComponent,
@@ -25,7 +26,7 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
     { kind: "boolean", id: id("fitToMesh"), label: "Fit to Mesh", value: properties.fitToMesh, defaultValue: true,
       description: "Fit the cage to the target's undeformed bounds. Disable to author a target-local cage.", onChange: (value) => update("fitToMesh", value) },
     ...(!properties.fitToMesh ? (["boundsMin", "boundsMax"] as const).map((key): PropertyRow => ({
-      kind: "vector3", id: id(key), label: key === "boundsMin" ? "Bounds Min" : "Bounds Max", value: properties[key],
+      kind: "vector3", id: id(key), label: key === "boundsMin" ? "Bounds Min" : "Bounds Max", ...WORLD_LENGTH_ROW, value: properties[key],
       defaultValue: defaults[key],
       description: "Target-local cage bounds. Max must be greater than Min on every axis.", onChange: (value) => update(key, value.slice(0, 3)),
     })) : []),
@@ -33,7 +34,7 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
       const x = index % properties.resolution[0];
       const y = Math.floor(index / properties.resolution[0]) % properties.resolution[1];
       const z = Math.floor(index / (properties.resolution[0] * properties.resolution[1]));
-      return { kind: "vector3", id: id(`offset-${index}`), label: `Control ${x}, ${y}, ${z}`, defaultValue: [0, 0, 0],
+      return { kind: "vector3", id: id(`offset-${index}`), label: `Control ${x}, ${y}, ${z}`, ...WORLD_LENGTH_ROW, defaultValue: [0, 0, 0],
         value: properties.offsets.slice(index * 3, index * 3 + 3) as [number, number, number],
         description: "Offset in target-local units.", onChange: (value) => {
           const offsets = [...properties.offsets];

@@ -57,7 +57,7 @@ Font assets, optional facetype/MSDF chunks, CSS fallback stacks and the main-thr
 - Injectable `FontFaceHost` so Node tests mock `FontFace` and `document.fonts`.
 - `register` awaits that face's own `FontFace.load()`; a family-wide `document.fonts.load` would only cover the regular face.
 - One document face per registered content (family, weight, style and a byte fingerprint). Changed bytes replace the face only after the new one loads; a failed load is removed and recorded in `getWarnings()`, never silently substituted.
-- Late resolution sets `consumeDirty()` so hosts can mark the render scheduler dirty. That only redraws: it never re-rasterizes Bitmap 2D Text already built.
+- Late resolution sets `consumeDirty()` so hosts can mark the render scheduler dirty. That only redraws: it never re-rasterizes Bitmap 2D Text already built; the editor's next asset install builds again the texts drawn before a face loaded (`rasterizedGlyphGeneration` in `EditorSceneSync`).
 - `dispose()` removes only that registry's faces. Engine dispose, construction rollback and the Font document preview dispose their registries.
 
 ## Cold load

@@ -279,6 +279,8 @@ export class EngineObject {
    * across collectors, so a stale value never reads as reached.
    */
   collectorMark = 0;
+  /** Whether Code read or set a variable of this object that holds an array, Map, vector or Structure, which it changes in place. */
+  heldByCode = false;
 
   /**
    * Destruction finished and `releaseState` dropped the object's state. Unlike `destroyed`, which its own

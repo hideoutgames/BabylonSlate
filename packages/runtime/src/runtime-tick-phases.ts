@@ -19,7 +19,7 @@ import type { RuntimeComposition } from "./runtime-composition";
  *    animation time, behaviour trees and the crowd. The tick also ends here
  *    when one of them stopped the session.
  * 4. Garbage collection (timed): `RuntimeObjectLifetime.afterTick`, when a pass is due.
- * 5. Component commands changed during the tick: painters, text reveal, deformers.
+ * 5. Component commands changed during the tick: painters, text reveal, deformers, component transforms, tiles.
  * 6. Publish: advance the frame id, then the pose snapshot and debug views;
  *    `TickPipeline` records stats and the trace frame last.
  */
@@ -123,6 +123,7 @@ function tickWorld(rt: RuntimeComposition, simDt: number): void {
     // World committed actors queued by this tick; deliver their deferred
     // notifications after actor and component creation hooks have completed.
     rt.admission.flush();
+    rt.admission.flushSpawnCalls();
     if (!gamePaused && rt.admission.canTickScene()) rt.streams.tickScenes(simDt, () => rt.admission.canTickScene());
     // The main Scene's SceneScript and each ready Scene Layer's SceneLayerScript; while the game is
     // paused, only the scripts of Scene Layers with Tick on Pause.
@@ -164,6 +165,7 @@ function flushComponentCommands(rt: RuntimeComposition): void {
   flushTextAppear(rt);
   rt.renderEmitter.flushDeformers();
   rt.renderEmitter.flushComponentTransforms();
+  rt.renderEmitter.flushTilemapCells();
 }
 
 /** Tick phase 5, after the frame id advanced. */

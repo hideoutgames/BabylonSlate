@@ -5,6 +5,8 @@
  * its wires) follows, as do its nodes bound to its own Class id.
  */
 
+import { remapStoredId } from "./wrapped-ids";
+
 type Json = unknown;
 
 function isRecord(value: Json): value is Record<string, Json> {
@@ -48,9 +50,9 @@ export function declaredTypeMemberIds(document: Json): string[] {
 }
 
 /**
- * `value` with every string equal to an id in `ids` (and every object key, as function graphs are keyed) replaced by
- * its new id, and every `classId` naming `selfClass.from` replaced by `selfClass.to`. Returns `value` itself when
- * nothing changes.
+ * `value` with every id in `ids` replaced by its new id, wherever a string or an object key (as function graphs are
+ * keyed) is one or wraps one (`unwrapId`: an Enum's pins, a pin's value, an override key), and every `classId` naming
+ * `selfClass.from` replaced by `selfClass.to`. Returns `value` itself when nothing changes.
  */
 export function remapClassMemberIds<T>(
   value: T,
@@ -60,7 +62,7 @@ export function remapClassMemberIds<T>(
   const walk = (entry: Json, key?: string): Json => {
     if (typeof entry === "string") {
       if (key === "classId" && selfClass && entry === selfClass.from) return selfClass.to;
-      return ids.get(entry) ?? entry;
+      return remapStoredId(entry, "member", ids);
     }
     if (Array.isArray(entry)) {
       let changed = false;
@@ -72,12 +74,12 @@ export function remapClassMemberIds<T>(
       return changed ? next : entry;
     }
     if (!isRecord(entry)) return entry;
+    // A Save Field node names a field of the project's default Save Game, which no copy of its Data Definition replaces.
+    if (typeof entry.type === "string" && entry.type.startsWith("saveGame.")) return entry;
     let changed = false;
     const next: Record<string, Json> = {};
     for (const [field, item] of Object.entries(entry)) {
-      // A pin's typed value, `default:<pin id>`, follows its pin (a Make Structure field's pin id is the field id).
-      const pinDefault = field.startsWith("default:") ? ids.get(field.slice("default:".length)) : undefined;
-      const nextKey = pinDefault ? `default:${pinDefault}` : ids.get(field) ?? field;
+      const nextKey = remapStoredId(field, "member", ids);
       const mapped = walk(item, field);
       if (nextKey !== field || mapped !== item) changed = true;
       next[nextKey] = mapped;

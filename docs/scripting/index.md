@@ -92,6 +92,25 @@ Right-click a node (long-press on touch) for a menu with **Copy**, **Paste**, **
 
 Pasting again in the same place moves each new copy a step down and to the right, so copies never cover each other exactly. With **Snapped Nodes** on ([Settings](../editor/settings.md)), pasted nodes move by whole grid steps, so nodes that sat on the grid stay on it. **Duplicate** places its copies next to the originals. Nodes a graph protects, such as a function's **Input** and **Output**, cannot be copied, duplicated or deleted. Events keep their one place on the graph: a copied custom event gets a new name, and an event the graph already has is left out, as described in [Copy and duplicate events](events.md#copy-and-duplicate-events). The same actions have keyboard shortcuts: <kbd>Mod</kbd>+<kbd>C</kbd>, <kbd>Mod</kbd>+<kbd>V</kbd>, <kbd>Mod</kbd>+<kbd>D</kbd>, <kbd>Delete</kbd> or <kbd>Backspace</kbd>, <kbd>Alt</kbd>+<kbd>L</kbd> for **Break Links** and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> for **Refresh Node** ([Keyboard Shortcuts](../start/shortcuts.md)). Gestures are listed in [Touch gestures](../start/gestures.md).
 
+### Paste into another graph
+
+What you copied stays available while the project is open, also after you close the graph it came from. You can paste it into any graph of the same kind:
+
+| Copied in | Paste into |
+| --- | --- |
+| A class, a function, an Animation Object or a [Scene script](scene-scripts.md) | Any of these |
+| A [Material](../assets/material.md) or a [Material Function](../assets/material-function.md) | Either |
+| A [Particle Graph](../assets/particle-graph.md) | Another Particle Graph |
+| A transition rule of an [Animation Graph](../assets/animation-graph.md) | Another transition rule |
+| A state's pose graph | Another state of an Animation Graph with the same dimension (2D or 3D) |
+| An [extension's graph](../projects/extensions.md#graph-types) | Another graph of the same type |
+
+Each kind keeps its own copy: copying in a Material does not replace what you copied in a class.
+
+- A node the graph cannot use is left out with its wires, such as **Event On Hit** in a Game Instance or a node of another **Material Domain**. A notice names it: **Event On Hit isn't available in this graph.**
+- In another class or Animation Graph, a node of a variable, function, custom event or Event Dispatcher follows the rule for [copied functions](classes.md#select-copy-and-paste-members): it uses the member there of the same name and type, or the custom event you pasted with it, and keeps its values and wires. A call of a Function Library function keeps calling that library. Where there is none, the node stays as it was and **Compiler Results** reports it.
+- A function's [local variable](variables.md#local-variables) is only found in that function. In another one the node uses the local variable of the same name and type, if there is one.
+
 ## Reroute nodes
 
 A **Reroute** node is a small knot that bends a wire around other nodes. Double-click a wire, or double-tap it on touch, to split it with a knot at that spot, then drag the knot where you want the wire to run. You can also add **Reroute** from **Add Node** and wire it like any node.

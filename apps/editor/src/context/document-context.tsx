@@ -759,6 +759,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     bumpRegistry,
     scheduleDebouncedSave,
     noteFileWritten,
+    closeDocumentsForPaths: tabActions.closeDocumentsForPaths,
+    followReplacedFolder: externalChangeActions.followReplacedFolder,
   });
 
   const withProjectWrites = useCallback(<T,>(work: () => Promise<T>) => {

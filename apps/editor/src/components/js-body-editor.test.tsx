@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { EditorReadOnlyContext } from "@haptic/editor-kit";
+import { EditorReadOnlyContext, MultilineTextField } from "@haptic/editor-kit";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { EditorView } from "@codemirror/view";
 import { completionStatus } from "@codemirror/autocomplete";
 import { defaultEngineSettings } from "@haptic/vfs";
@@ -126,6 +127,25 @@ describe("completion keys", () => {
     // Enter with no list open inserts a line.
     press(view, ENTER);
     expect(view.state.doc.toString()).toBe("speed\n");
+  });
+
+  it("keeps a field's text open while its completion list or key bar is pressed, and commits it on a press elsewhere", async () => {
+    const onCommit = vi.fn();
+    const { container } = render(<>
+      <MultilineTextField label="Body" value="" onChange={onCommit} renderEditor={(value, onChange) => (
+        <CodeBodyEditor language="javascript" value={value} names={["speed"]} onChange={onChange} />
+      )} />
+      <canvas data-testid="canvas" />
+    </>);
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor")!)!;
+    act(() => view.focus());
+    act(() => view.dispatch({ changes: { from: 0, insert: "spe" }, selection: { anchor: 3 } }));
+    press(view, CTRL_SPACE);
+    await listOpens(view);
+    for (const own of [screen.getByRole("option", { name: /speed/ }), screen.getByRole("button", { name: ";", hidden: true })]) act(() => dispatchPointerEvent(own, "pointerdown"));
+    expect(onCommit).not.toHaveBeenCalled();
+    act(() => dispatchPointerEvent(screen.getByTestId("canvas"), "pointerdown"));
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("spe");
   });
 
   it("follows rebound and unassigned keys from Engine Settings", async () => {

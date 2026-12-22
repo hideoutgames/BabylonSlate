@@ -78,6 +78,78 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("keeps Play, Stop, bursts and parameters of an actor's effect behind the assignment that still loads it", async () => {
+    const sources = deferred<() => void>();
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async ([guid]) => guid === "sparks" ? sources.promise : () => undefined);
+    const applied: string[] = [];
+    const send = (command: CommandMessage) => {
+      const apply = (prepared: CommandMessage) => { applied.push(prepared.type); };
+      if (!preparation.receive(command, apply)) apply(command);
+    };
+    const effect = (slotId: number, actorGuid: string, particleSystemGuid: string) =>
+      send({ type: "assignParticle", slotId, actorGuid, componentId: "effect", particleSystemGuid, play: false });
+    effect(7, "torch", "sparks");
+    send({ type: "setParticleParameter", actorGuid: "torch", name: "Heat", value: [1] });
+    send({ type: "setParticlePlaying", actorGuid: "torch", playing: true });
+    send({ type: "emitParticleBurst", actorGuid: "torch", count: 5 });
+    // Another actor's effect does not wait for it.
+    send({ type: "setParticlePlaying", actorGuid: "fountain", playing: true });
+    expect(applied).toEqual(["setParticlePlaying"]);
+    sources.resolve(() => undefined);
+    await preparation.whenReady([7]);
+    expect(applied).toEqual(["setParticlePlaying", "assignParticle", "setParticleParameter", "setParticlePlaying", "emitParticleBurst"]);
+
+    // The actor streamed out and back in has another slot, which its commands now wait for.
+    applied.length = 0;
+    effect(9, "torch", "smoke");
+    send({ type: "despawn", slotId: 7, actorGuid: "torch" });
+    send({ type: "setParticlePlaying", actorGuid: "torch", playing: false });
+    await preparation.whenReady([9]);
+    expect(applied).toEqual(["despawn", "assignParticle", "setParticlePlaying"]);
+    preparation.dispose();
+  });
+
+  it("holds an effect's commands back for that effect alone, and drops them once a newer one replaces it", async () => {
+    const loads = new Map<string, ReturnType<typeof deferred<() => void>>>();
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(([guid]) => { const load = deferred<() => void>(); loads.set(guid!, load); return load.promise; });
+    const applied: string[] = [];
+    const send = (command: CommandMessage) => {
+      const apply = (prepared: CommandMessage) => { applied.push(prepared.type === "assignParticle" ? prepared.particleSystemGuid! : prepared.type); };
+      if (!preparation.receive(command, apply)) apply(command);
+    };
+    const effect = (particleSystemGuid: string, play: boolean) =>
+      send({ type: "assignParticle", slotId: 7, actorGuid: "torch", componentId: "flame", particleSystemGuid, play });
+    const settle = async (guid: string, failure?: Error) => {
+      if (failure) loads.get(guid)!.reject(failure); else loads.get(guid)!.resolve(() => undefined);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    };
+    effect("sparks", true);
+    await settle("sparks");
+    send(mesh("handle"));
+    send({ type: "emitParticleBurst", actorGuid: "torch", componentId: "flame", count: 5 });
+    expect(applied).toEqual(["sparks", "emitParticleBurst"]);
+    await settle("handle");
+
+    // As a Begin Play does that picks another system for the effect its actor spawned with.
+    applied.length = 0;
+    effect("smoke", false);
+    send({ type: "setParticlePlaying", actorGuid: "torch", componentId: "flame", playing: true, generation: 2 });
+    effect("embers", true);
+    await settle("smoke");
+    await settle("embers");
+    expect(applied).toEqual(["embers"]);
+
+    // The effect that shows takes what was meant for one that cannot load.
+    applied.length = 0;
+    effect("missing", false);
+    send({ type: "setParticlePlaying", actorGuid: "torch", playing: false });
+    await settle("missing", new Error("Missing source file"));
+    expect(applied).toEqual(["setParticlePlaying"]);
+    preparation.dispose();
+  });
+
   it("still applies commands queued behind a replacement whose sources fail", async () => {
     const preparation = new CommandSourcePreparation();
     preparation.setLoader(async () => { throw new Error("Missing source file"); });
@@ -128,6 +200,30 @@ describe("cold command source preparation", () => {
     expect(commandSourceGuids({ ...mesh("model"), text3d: {
       text: "Label", size: 1, color: [1, 1, 1], alignment: "left", fontAssetGuid: "font",
     }, skybox: { size: 10, faces: { px: "texture", py: null, pz: null, nx: null, ny: null, nz: null } } })).toEqual(["font", "model", "texture"]);
+    preparation.dispose();
+  });
+
+  it("loads the Texture of a Sprite made from one, then applies the Sprite value", async () => {
+    const loads: string[][] = [];
+    const released: string[] = [];
+    const applied: string[] = [];
+    const preparation = new CommandSourcePreparation();
+    // A host knows assets by guid, which a Sprite made from a Texture has none of.
+    preparation.setLoader(async (guids) => {
+      loads.push([...guids]);
+      if (!guids.every((guid) => guid === "robot-texture" || guid === "badge-texture")) throw new Error(`An asset that does not exist: ${guids.join()}`);
+      return () => { released.push(...guids); };
+    });
+    const apply = (command: CommandMessage) => { if (command.type === "assignMesh") applied.push(command.meshAssetGuid ?? command.parts![0]!.meshAssetGuid!); };
+    const part = { componentId: "badge", meshKind: "sprite", position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+    preparation.receive({ ...mesh("texture-sprite:robot-texture"), meshKind: "sprite" }, apply);
+    await preparation.whenReady([7]);
+    preparation.receive({ type: "assignMesh", slotId: 7, meshAssetGuid: null, meshKind: null, parts: [{ ...part, meshAssetGuid: "texture-sprite:badge-texture" }] }, apply);
+    await preparation.whenReady([7]);
+    expect(loads).toEqual([["robot-texture"], ["badge-texture"]]);
+    expect(applied).toEqual(["texture-sprite:robot-texture", "texture-sprite:badge-texture"]);
+    preparation.receive({ type: "despawn", slotId: 7, actorGuid: "robot" }, apply);
+    expect(released).toEqual(["robot-texture", "badge-texture"]);
     preparation.dispose();
   });
 

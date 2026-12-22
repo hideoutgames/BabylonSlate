@@ -500,7 +500,8 @@ function syncedClock(
 
 /** Whether a node just started playing in a Sync Group that was already running: it played nothing before its phase. */
 function joinsSyncGroup(ctx: EvalContext, node: GraphNode, kept: AnimPlayerClock | undefined): boolean {
-  return kept === undefined && ctx.previousSyncGroups[poseSyncGroup(node)] !== undefined;
+  const group = poseSyncGroup(node);
+  return kept === undefined && (ctx.previousSyncGroups[group] !== undefined || ctx.syncGroups.has(group));
 }
 
 interface BlendSpaceTick {
@@ -1071,6 +1072,7 @@ function visitPoseGraph(
       // A Play Rate at or below 0 holds the frame.
       const advanced = advanceClock(previous, timing.playRate > 0 ? dtSeconds * 1000 * timing.playRate : 0, timing.durationMs, timing.loop);
       // A looping player in a Sync Group runs at the group's phase.
+      const joins = joinsSyncGroup(ctx, node, kept);
       const clock = timing.loop
         ? syncedClock(ctx, node, kept, advanced, timing.durationMs, timing.durationMs / Math.max(0.001, timing.playRate), weight)
         : advanced;
@@ -1081,7 +1083,7 @@ function visitPoseGraph(
         // A player starting over counts an event exactly at its start.
         if (!kept) pending.push({ restart: key });
         sources.push({ key, weight });
-        const sweep = animClipSweep(timing.loop && joinsSyncGroup(ctx, node, kept) ? clock : previous, clock, timing.loop, !kept);
+        const sweep = animClipSweep(timing.loop && joins ? clock : previous, clock, timing.loop, !kept);
         sweepEvents(pending, poseClipEvents(node), sweep, timing.durationMs, clip.assetGuid, stateId, weight, key);
         addRootMotion(motion, poseClipRootMotion(node), sweep, weight, masks, additive);
       }
@@ -1093,6 +1095,7 @@ function visitPoseGraph(
       // Every sample shares one phase; the cycle's length follows the weights, so the phase carries over, not the time.
       const kept = fresh || tick.restart ? undefined : ctx.previousPlayers[key];
       const prior = kept ?? ZERO_CLOCK;
+      const joins = joinsSyncGroup(ctx, node, kept);
       const clock = syncedClock(
         ctx,
         node,
@@ -1109,7 +1112,7 @@ function visitPoseGraph(
       );
       ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised };
       if (!kept) pending.push({ restart: key });
-      const sweep = animClipSweep(joinsSyncGroup(ctx, node, kept) ? clock : prior, clock, true, !kept);
+      const sweep = animClipSweep(joins ? clock : prior, clock, true, !kept);
       // A sample's events, at their positions in its own pass, which the shared phase runs through.
       const sampleEvents = (position: number, sampleWeight: number) => {
         const sample = tick.samples[position];

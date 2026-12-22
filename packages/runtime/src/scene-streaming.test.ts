@@ -283,6 +283,33 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("leaves the actors of a Scene that is still loading out of world queries, until their Begin Play finds them", async () => {
+    const find = `ctx.log("log", "found", [ctx.getAllActorsOfClass("ChildActor").length, ctx.getActorOfClass("ChildActor") !== null,
+      ctx.getAllComponentsOfType("MeshComponent").length, ctx.getFirstComponentOfType("ColliderComponent") !== null].join(" "));`;
+    const child = { ...createDefaultScene(), actors: ["one", "two"].map((id) => createActor(id, id, { classId: "ChildActor", components: [
+      createMeshComponent("mesh", "box"), { id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 1, y: 1, z: 1 } } } } ] })) };
+    const { runtime, commands, left, right } = await setup({ child, scripts: [
+      { classId: "Parent", parentClassId: "Actor", assetGuid: "finder", anchors: [], source: `export function look(ctx) { ${find} }`, entryPoints: [{ name: "look", event: "onTick", isAsync: false }] },
+      { classId: "ChildActor", parentClassId: "Actor", assetGuid: "child-finder", anchors: [], source: `export function born(ctx) { ${find} }`, entryPoints: [{ name: "born", event: "onBeginPlay", isAsync: false }] },
+    ] });
+    const found = () => commands.splice(0).flatMap((command) => command.type === "log" && command.category === "found" ? [command.message] : []);
+    try {
+      void runtime.loadSceneStream(left);
+      const first = await realized(commands, "left");
+      for (let tick = 0; tick < 3; tick++) runtime.tick();
+      expect(found()).toEqual(["0 false 1 false", "0 false 1 false", "0 false 1 false"]);
+      acknowledge(runtime, first);
+      expect(found()).toEqual(["2 true 3 true", "2 true 3 true"]);
+      void runtime.loadSceneStream(right);
+      const second = await realized(commands, "right");
+      runtime.tick();
+      expect(found()).toEqual(["2 true 3 true"]);
+      acknowledge(runtime, second);
+      runtime.tick();
+      expect(found()).toEqual(["4 true 5 true", "4 true 5 true", "4 true 5 true"]);
+    } finally { runtime.stop(); }
+  });
+
   it("cancels pending loads, ignores old acknowledgements, and releases blocking after failure", async () => {
     const { runtime, commands, world, left } = await setup();
     try {

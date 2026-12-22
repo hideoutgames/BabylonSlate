@@ -6,7 +6,8 @@ import { createActor, createDefaultScene, parseUIControl2DProperties, walkOverla
 import { UIControls2DInput, type SceneLayerControlEvent } from "./ui-controls2d-input";
 import { createUIControl2DMesh, refreshUIControl2DMaterials, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
-import { applyAssignMesh, applyUIControl2DCommand, createSnapshotSceneBinding, type AssignMeshCommand } from "./snapshot-apply";
+import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
+import { applyAssignMesh, applySnapshotToScene, applyUIControl2DCommand, createSnapshotSceneBinding, type AssignMeshCommand } from "./snapshot-apply";
 import { applySceneToBabylonScene } from "./scene-loader";
 import type { TextureResources } from "./resource-cache";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
@@ -76,6 +77,24 @@ describe("SceneLayer controls", () => {
     root.setEnabled(false); input.refresh();
     expect(input.owns(1)).toBe(false);
     expect(events.some(event => event.action === "commit")).toBe(false);
+  });
+
+  it.each([
+    ["2DNumericInputComponent", { value: 3 }, { value: 42 }],
+    ["2DDropdownComponent", { options: ["Low", "High"], selectedIndex: 0 }, { options: ["Low", "High"], selectedIndex: 1 }],
+    ["2DTextInputComponent", { text: "" }, { text: "Player One" }],
+  ])("keeps a hidden %s hidden when a script sets its value", (classId, before, after) => {
+    const { layer, binding } = setup(classId, before);
+    const show = (frameId: number, flags: number) => applySnapshotToScene(layer.scene, binding, { frameId, tickIndex: frameId, actorCount: 1,
+      actors: [{ slotId: 1, flags, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }] });
+    const labels = () => layer.scene.meshes.filter((mesh) => mesh.name.includes(":label") && mesh.isVisible && mesh.isEnabled() && mesh.getTotalVertices() > 0).length;
+    show(1, 0);
+    applyUIControl2DCommand(binding, { type: "setUIControl2D", slotId: 1, componentId: "control",
+      uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 4, height: 1, ...after }) } });
+    show(2, 0);
+    expect(labels()).toBe(0);
+    show(3, SNAPSHOT_FLAG_VISIBLE);
+    expect(labels()).toBeGreaterThan(0);
   });
 
   it("keeps range thumbs ordered and lets keyboard adjustments target the upper thumb with Shift", () => {

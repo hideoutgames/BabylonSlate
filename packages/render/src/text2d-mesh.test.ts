@@ -1086,6 +1086,14 @@ describe("2D text editor and Play wiring", () => {
     expect(actorVisualFingerprint(actor)).toContain("2dtext");
   });
 
+  it("draws a 2D Text again when its Outline Color changes", () => {
+    const outlined = (outlineColor: [number, number, number]) => {
+      const component = createText2DComponent("text-1");
+      return createActor("hud", "Label", { components: [{ ...component, properties: { ...component.properties, outline: 4, outlineColor } }] });
+    };
+    expect(actorVisualFingerprint(outlined([1, 0, 0]))).not.toBe(actorVisualFingerprint(outlined([0, 0, 0])));
+  });
+
   it("builds editor visuals for 2DRichTextComponent with atlas-sampled glyphs", () => {
     const handle = createTestEngine();
     handles.push(handle);

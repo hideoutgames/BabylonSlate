@@ -5,6 +5,7 @@ import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { Scene } from "@babylonjs/core/scene";
+import { carryInstanceParameters } from "./instance-parameters";
 import { instancingIneligibility, mirrorsWorld, sceneInstancePool, sceneInstancing, type InstanceGeometry } from "./instance-pool";
 import { attachTemplateLods } from "./model-lod";
 import { animatesOnlyTransform, handOverNode } from "./node-handover";
@@ -53,9 +54,9 @@ function poolsLeaf(mesh: AbstractMesh, groups: readonly AnimationGroup[]): mesh 
 
 /**
  * Replaces the eligible meshes of a model instance under `root` with members of `root`'s Scene's instance pool, in
- * place: same parent, children, name, transform, flags, metadata and glTF primitive (its Material slot), and the
- * channels of the instance's `animationGroups` that moved the mesh move the member. Returns the members. Only where
- * the Scene pools (`sceneInstancing`).
+ * place: same parent, children, name, transform, flags, metadata, per-instance values and glTF primitive (its Material
+ * slot), and the channels of the instance's `animationGroups` that moved the mesh move the member. Returns the members.
+ * Only where the Scene pools (`sceneInstancing`).
  */
 export function poolModelLeaves(root: AbstractMesh, container: AssetContainer, options: {
   /** Takes a hold on the container for a group (a lease of the cached GLB); returns its release. */
@@ -90,6 +91,7 @@ export function poolModelLeaves(root: AbstractMesh, container: AssetContainer, o
     member.isPickable = leaf.isPickable;
     member.layerMask = leaf.layerMask;
     member.metadata = leaf.metadata;
+    carryInstanceParameters(leaf, member);
     // The glTF primitive record names the leaf's Material slot (`modelMaterialIndexOf`).
     (member as unknown as { _internalMetadata: unknown })._internalMetadata = (leaf as unknown as { _internalMetadata: unknown })._internalMetadata;
     handOverNode(scene, leaf, member, groups);

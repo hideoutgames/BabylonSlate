@@ -2,12 +2,11 @@ import type { CodeGraphCompileClass } from "./script-compiler";
 import type { SaveGameConfiguration } from "@haptic/core";
 import { dataTypeSchemas } from "@haptic/scripting";
 import type { DataAssetCatalogEntry } from "@haptic/core";
-import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, assetTypeLabel, isExtensionAssetType, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, isAnimGraphAssetType, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, GLOBAL_EVENT_ASSET_TYPE, assetTypeLabel, isExtensionAssetType, normalizeGlobalEventPayload, areaEmissionTextureGuids, buildDataTreeIndex, classIdForAssetPath, isAnimGraphAssetType, isClassAssetType, isEditorOnlyAsset, isDataTreeAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
 import {
   collectExportReachability,
   exportAssetForm,
   exportGame,
-  zipExport,
   NAVMESH_EXPORT_TYPE,
   navmeshExportGuid,
   AUDIO_REVERB_EXPORT_TYPE,
@@ -26,6 +25,7 @@ import {
   fontMsdfExportGuid,
   type ExportAssetBytes,
   type ExportIndexedAsset,
+  type ExportReachability,
   type ExportRootInput,
   type ExportArtifact,
 } from "@haptic/exporter";
@@ -44,8 +44,9 @@ import {
   type TagRegistry,
 } from "@haptic/core";
 import {
+  lazyClassAliasIndex,
   normalizeFontPayload,
-  resolveAssetCatalogDependencies,
+  resolveDependenciesWithClassAliases,
   resolveDescriptorEnabled,
   ENGINE_BUILT_IN_ASSET_GUIDS,
   ENGINE_BUILT_IN_FONTS,
@@ -86,22 +87,29 @@ function documentBytesForRuntime(type: string, bytes: Uint8Array, context: Runti
 export function assetsFromIndexed(
   list: ReadonlyArray<IndexedAsset>,
 ): ExportIndexedAsset[] {
-  return list.map((asset) => ({
-    guid: asset.header.guid,
-    type: asset.header.type,
-    name: asset.header.name,
-    path: asset.path,
-    parentClass: asset.header.parentClass ?? null,
-    dependencies: resolveAssetCatalogDependencies(asset.header, list),
-    requiredDependencies: asset.header.requiredDependencies ? resolveAssetCatalogDependencies(asset.header, list, true) : undefined,
-    requiredVariableNames: asset.header.requiredVariableNames,
-    classReferences: asset.header.classReferences,
-    requiredClassReferences: asset.header.requiredClassReferences,
-    consoleCommand: asset.header.consoleCommand,
-    packageQueries: asset.header.packageQueries,
-    rootId: asset.rootId,
-    ...(asset.header.type === CODE_ASSET_TYPE ? { codeHeader: asset.header.payload } : {}),
-  }));
+  const aliases = lazyClassAliasIndex(list);
+  return list.map((asset) => {
+    const unresolved: string[] = [];
+    const requiredDependencies = asset.header.requiredDependencies
+      ? resolveDependenciesWithClassAliases(asset.header, aliases, true, (classId) => { unresolved.push(classId); }) : undefined;
+    return {
+      guid: asset.header.guid,
+      type: asset.header.type,
+      name: asset.header.name,
+      path: asset.path,
+      parentClass: asset.header.parentClass ?? null,
+      dependencies: resolveDependenciesWithClassAliases(asset.header, aliases),
+      requiredDependencies,
+      requiredVariableNames: asset.header.requiredVariableNames,
+      classReferences: asset.header.classReferences,
+      requiredClassReferences: asset.header.requiredClassReferences,
+      ...(unresolved.length > 0 ? { unresolvedRequiredClasses: unresolved } : {}),
+      consoleCommand: asset.header.consoleCommand,
+      packageQueries: asset.header.packageQueries,
+      rootId: asset.rootId,
+      ...(asset.header.type === CODE_ASSET_TYPE ? { codeHeader: asset.header.payload } : {}),
+    };
+  });
 }
 
 /**
@@ -214,14 +222,73 @@ export type CollectExportGameParams = {
  * Built-in Engine Content the game needs that this editor could not load (its bundled catalog failed): exporting
  * without it would pack a game whose text cannot find its Font, so the export stops and says why.
  */
-export function missingBuiltInAssetError(unresolvedRefs: ReadonlySet<string>, defaultFontGuid?: string | null): string | null {
-  const missing = [...unresolvedRefs].filter((guid) => ENGINE_BUILT_IN_ASSET_GUIDS.has(guid));
+export function missingBuiltInAssetError(unresolvedRefs: ExportReachability["unresolvedRefs"], defaultFontGuid?: string | null): string | null {
+  const missing = [...unresolvedRefs.keys()].filter((guid) => ENGINE_BUILT_IN_ASSET_GUIDS.has(guid));
   if (missing.length === 0) return null;
   const names = missing.map((guid) => ENGINE_BUILT_IN_FONTS.find((font) => font.guid === guid)?.name ?? guid).sort();
   const what = missing.length === 1 && missing[0] === defaultFontGuid
     ? `the Default Font, built-in ${names[0]},`
     : `the built-in ${names.join(", ")}`;
   return `The game uses ${what} but Engine Content could not be loaded. Reopen the project when Haptic can read its files, then export again.`;
+}
+
+/** An asset as export messages name it: `Texture "Wood" (assets/Wood.hasset)`. */
+function namedAsset(asset: ExportIndexedAsset): string {
+  return `${assetTypeLabel(asset.type)} "${asset.name}" (${asset.path ?? asset.guid})`;
+}
+
+/**
+ * References that would only be missing from the game. A Project Setting naming what the export cannot pack, and a
+ * Class or asset of a left-out plugin that a packed asset needs to load, fail the export; any other reference into a
+ * left-out plugin is a warning. `leftOut` holds the assets of the plugins the export leaves out, which `assets` lacks;
+ * an editor-only one would not ship either way. `setting` is the Project Settings row naming a reference.
+ */
+export function leftOutReferenceProblems(options: {
+  reachability: Pick<ExportReachability, "guids" | "unresolvedRefs">;
+  assets: readonly ExportIndexedAsset[];
+  leftOut: readonly ExportIndexedAsset[];
+  plugins: readonly ExportPluginDescriptor[];
+  parentOf: (classId: string) => string | null | undefined;
+  setting: (ref: string) => { label: string; what: string } | null;
+}): { errors: string[]; warnings: string[] } {
+  const { reachability, parentOf } = options;
+  const assets = new Map(options.assets.map((asset) => [asset.guid, asset]));
+  const leftOut = new Map<string, ExportIndexedAsset>();
+  for (const asset of options.leftOut) {
+    leftOut.set(asset.guid, asset);
+    if (isClassAssetType(asset.type) && asset.path) leftOut.set(classIdForAssetPath(asset.path), asset);
+  }
+  const reason = (asset: ExportIndexedAsset) => {
+    const plugin = options.plugins.find((entry) => asset.rootId === `plugin:${entry.pluginGuid}`);
+    return `its plugin "${plugin?.settings.displayName ?? "Plugin"}" is disabled`;
+  };
+  const errors = new Set<string>();
+  const warnings: string[] = [];
+  const required = new Set<string>();
+  for (const guid of reachability.guids) {
+    const asset = assets.get(guid);
+    if (!asset) continue;
+    const owner = `${assetTypeLabel(asset.type)} "${asset.name}"`;
+    for (const ref of [...(asset.unresolvedRequiredClasses ?? []), ...(asset.requiredDependencies ?? []).filter((entry) => leftOut.has(entry))]) {
+      required.add(ref);
+      const named = leftOut.get(ref);
+      errors.add(named ? `${owner} requires ${namedAsset(named)}, which the export could not pack: ${reason(named)}.`
+        : options.assets.some((entry) => isClassAssetType(entry.type) && entry.path && classIdForAssetPath(entry.path) === ref)
+          ? `${owner} requires Class ${ref}, which several assets are; give them distinct names.`
+          : `${owner} requires Class ${ref}, which is not in the project.`);
+    }
+  }
+  for (const [ref, from] of reachability.unresolvedRefs) {
+    const named = leftOut.get(ref);
+    const setting = options.setting(ref);
+    if (setting && (named || from === null)) {
+      errors.add(`Project Settings > ${setting.label} names ${named ? `${namedAsset(named)}, which the export leaves out: ${reason(named)}` : `${setting.what} that does not exist: ${ref}`}.`);
+    } else if (named && from !== null && !required.has(ref) && !isEditorOnlyAsset({ type: named.type, parentClass: named.parentClass ?? null }, parentOf)) {
+      const owner = assets.get(from)!;
+      warnings.push(`${assetTypeLabel(owner.type)} "${owner.name}" uses ${namedAsset(named)}, which the export left out: ${reason(named)}.`);
+    }
+  }
+  return { errors: [...errors], warnings };
 }
 
 export function resolveExportPluginGraph(
@@ -373,7 +440,7 @@ function unpackedRequiredDependency(
       const owner = assets.find((asset) => asset.guid === (entry.ownerGuid ?? entry.guid));
       const requiredBy = owner ? `${assetTypeLabel(owner.type)} "${owner.name}"` : `${assetTypeLabel(entry.type)} ${entry.guid}`;
       if (!dependency) return `${requiredBy} requires asset ${guid}, which is not in the project.`;
-      const named = `${assetTypeLabel(dependency.type)} "${dependency.name}" (${dependency.path ?? guid})`;
+      const named = namedAsset(dependency);
       const plugin = dependency.rootId.startsWith("plugin:") ? dependency.rootId.slice("plugin:".length) : null;
       const reason = plugin && !pluginEnabledGuids.has(plugin)
         ? "its plugin is disabled in the export preset"
@@ -885,8 +952,4 @@ export async function collectAndExportGame(
     );
   }
   return packed;
-}
-
-export function zipGameArtifact(artifact: ExportArtifact): Uint8Array {
-  return zipExport(artifact);
 }

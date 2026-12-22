@@ -114,6 +114,7 @@ import {
   classHierarchyFromParentOf,
   classMemberSymbolsFromGraphs,
   knownClassIdSet,
+  uniqueMemberSymbols,
   validateSerializedGraph,
 } from "./graph-validation";
 import type { ProjectService } from "./project-service";
@@ -702,12 +703,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const ownedClips = embeddedDocuments.flatMap((doc) => doc.ownedTimelineClips);
     // Every script reaches the Timeline Assets' Timelines, their re-fired events and the clips they hold.
     const timelineAssets = timelineScriptAssets(assets, projectTimelineClips(assets, openDocuments));
-    const seenSymbols = new Set<string>();
-    const memberSymbols = [
+    const memberSymbols = uniqueMemberSymbols([
       ...classMemberSymbolsFromGraphs(classGraphs, { parentOf }),
       ...ownedTimelineClipDispatcherSymbols(ownedClips),
       ...timelineScriptSymbols(timelineAssets),
-    ].filter((symbol) => !seenSymbols.has(symbol.id) && Boolean(seenSymbols.add(symbol.id)));
+    ]);
     // A Scene's or Timeline Asset's Class is named by its asset in messages.
     const classNames: Record<string, string> = Object.fromEntries([
       ...sceneDocuments.map((scene) => [sceneAssetClassId(scene.guid), scene.name]),

@@ -171,6 +171,8 @@ export interface ScriptContext {
   ): void;
   drawDebug(payload: Record<string, unknown>): void;
   getVariable(name: string): unknown;
+  /** `getVariable` for a vector or Structure that stays in use after the nodes reading it: a copy when Code holds it too. */
+  keepVariable(name: string): unknown;
   setVariable(name: string, value: unknown): void;
   /**
    * A compiled Code asset's entry point: runs `method` of the Code instance `call.classId` has for `ctx.self`
@@ -185,7 +187,8 @@ export interface ScriptContext {
   variableReference(target: EngineObject | null | undefined, name: string, implicitSelf?: boolean): TweenReference | null;
   tweenValue(reference: TweenReference | null, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown): PromiseLike<boolean>;
   tweenProperty(target: unknown, property: string, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown, space?: unknown): PromiseLike<boolean>;
-  getVariableFrom(target: EngineObject | null | undefined, name: string): unknown;
+  /** `keeps` false: the reader only looks at the array, Map, vector or Structure, so it takes no ownership of it. */
+  getVariableFrom(target: EngineObject | null | undefined, name: string, keeps?: boolean): unknown;
   setVariableOn(
     target: EngineObject | null | undefined,
     name: string,

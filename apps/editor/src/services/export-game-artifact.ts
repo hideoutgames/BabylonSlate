@@ -17,7 +17,8 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import { createDefaultMigrationRegistry, playerFilesHaveKtx2Transcoder, type IndexedAsset } from "@haptic/assets";
-import { collectExportReachability, type AppIconImages, type ExportArtifact } from "@haptic/exporter";
+import { collectExportReachability, type AppIconImages, type ExportArtifact, type ExportReachability } from "@haptic/exporter";
+import { isLockedEngineClassId } from "@haptic/object-model";
 import { readAppIconSource, renderAppIconImages } from "../lib/app-icon";
 import { collectAudioReverbFlushScenes, flushAudioReverbForSave } from "../lib/audio-reverb-bake";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
@@ -30,6 +31,8 @@ import {
   assetsFromIndexed,
   collectAndExportGame,
   exportRootSettings,
+  leftOutReferenceProblems,
+  missingBuiltInAssetError,
   resolveExportPluginGraph,
 } from "./export-game";
 import {
@@ -40,6 +43,7 @@ import {
   mapWithConcurrency,
 } from "./export-game-inputs";
 import { loadPlayerDistFiles } from "./load-player-files";
+import { projectSettingNaming } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
 
 const exportAssetFormats = createDefaultMigrationRegistry();
@@ -148,7 +152,7 @@ export async function exportProjectGameArtifact(
   // needed for both reachability expansion and script type schemas.
   await loadJsonBatch(list.filter((asset) => EXPORT_DATA_CATALOG_TYPES.has(asset.header.type)));
 
-  let reachableGuids: Set<string> | null = null;
+  let reachability: ExportReachability;
   for (;;) {
     const closure = collectExportReachability({
       startupSceneGuid,
@@ -182,11 +186,31 @@ export async function exportProjectGameArtifact(
       pendingJson.push(asset);
     }
     if (pendingJson.length === 0) {
-      reachableGuids = new Set(closure.value.guids);
+      reachability = closure.value;
       break;
     }
     await loadJsonBatch(pendingJson);
   }
+  const reachableGuids = new Set(reachability.guids);
+
+  // What the game names but would not ship is found before anything heavy is loaded.
+  const missingBuiltIn = missingBuiltInAssetError(reachability.unresolvedRefs, rootSettings.defaultFontGuid);
+  if (missingBuiltIn) return { ok: false as const, error: missingBuiltIn };
+  const leftOutRoots = new Set(plugins.flatMap((plugin) => pluginEnabledGuids.has(plugin.pluginGuid) ? [] : [`plugin:${plugin.pluginGuid}`]));
+  // The left-out plugins' folders are read only when something names what the export does not hold.
+  const namesOutside = [...reachability.unresolvedRefs.keys()].some((ref) => !assetByGuid.has(ref) && !isLockedEngineClassId(ref))
+    || indexedAssets.some((asset) => asset.unresolvedRequiredClasses && reachableGuids.has(asset.guid));
+  const everyPlugin = namesOutside && leftOutRoots.size > 0
+    ? await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid))) : list;
+  const references = leftOutReferenceProblems({
+    reachability,
+    assets: indexedAssets,
+    leftOut: assetsFromIndexed(everyPlugin.filter((asset) => leftOutRoots.has(asset.rootId))),
+    plugins,
+    parentOf: classParentLookup(everyPlugin),
+    setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref) : null,
+  });
+  if (references.errors.length > 0) return { ok: false as const, error: references.errors.join("\n") };
 
   // Export consumes persisted sources even when a tab contains unsaved edits.
   // Flush audio reverb bakes only for Scenes reached by the game.
@@ -352,6 +376,6 @@ export async function exportProjectGameArtifact(
     assertTrustGatedNodesAllowed: (findings) => projectService.extensions.assertTrustGatedNodesAllowed(findings),
     ...(appIcon ? { appIcon } : {}),
   });
-  if (!isErr(packed)) packed.value.warnings.push(...content.map((entry) => entry.message), ...unreadableNavMeshes);
+  if (!isErr(packed)) packed.value.warnings.push(...references.warnings, ...content.map((entry) => entry.message), ...unreadableNavMeshes);
   return packed;
 }

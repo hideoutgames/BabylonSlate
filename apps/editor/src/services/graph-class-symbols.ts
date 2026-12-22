@@ -114,6 +114,18 @@ export function classHierarchyFromParentOf(
   };
 }
 
+/**
+ * `symbols` without repeats. A member id is unique within its Class alone: every Code class's `open` method is
+ * `code:open`. A component's variable is one member in the Class that has the component and in each child.
+ */
+export function uniqueMemberSymbols(symbols: readonly ClassMemberSymbol[]): ClassMemberSymbol[] {
+  const seen = new Set<string>();
+  return symbols.filter(({ classId, componentId, id }) => {
+    const key = componentId ? id : `${classId}\n${id}`;
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
+}
+
 export function classMemberSymbolsFromGraphs(
   graphs: Record<string, SerializedGraph>,
   options?: { parentOf?: (id: string) => string | null | undefined },

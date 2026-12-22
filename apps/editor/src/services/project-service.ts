@@ -183,6 +183,7 @@ import {
   rewriteAssetDocuments,
   type ReferenceRepairHost,
 } from "./project-reference-repair";
+import { storedValueTypes } from "./member-reference-scan";
 
 export interface ProjectLoadResult {
   document: ProjectDocument;
@@ -1352,6 +1353,7 @@ export class ProjectService {
       alignmentRequeues: this.textures.alignmentRequeues,
       generationClock: this.registryClock,
       runImport: runImportOffMainThread,
+      storedValueTypes,
     });
     registry.setEncodePipeline(this.textures.queue, {
       ...DEFAULT_TEXTURE_ENCODE_SETTINGS,
@@ -1554,8 +1556,6 @@ export class ProjectService {
       onProgress?: (path: string) => Promise<void>;
       /** Why a referrer must not be rewritten (someone else's lock); it is returned, not written. */
       refuse?: (path: string) => string | null;
-      /** Deleted Classes whose lineage authored Prefab components (see `clearDeletedAssetReferences`). */
-      authoredParents?: ReadonlySet<string>;
     } = {},
   ): Promise<Array<{ path: string; error: unknown }>> {
     return clearDeletedAssetReferences(this.referenceRepairHost(), deletedGuids, options);

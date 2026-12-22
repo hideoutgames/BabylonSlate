@@ -425,6 +425,32 @@ describe("component script API", () => {
       expected: { type: "assignMesh", meshKind: "sprite", meshAssetGuid: "walk" },
     },
     {
+      // Beside another visual, as a part of its actor.
+      name: "Set Texture on a 2D Texture draws the new Texture",
+      component: { id: "c-1", classId: "2DTextureComponent", properties: { textureGuid: "closed" } },
+      beside: { id: "c-2", classId: "2DTextureComponent", properties: {} },
+      writes: { textureGuid: "open" },
+      expected: { type: "assignMesh", meshAssetGuid: "open", parts: [{ componentId: "c-1", meshAssetGuid: "open" }, { componentId: "c-2" }] },
+    },
+    {
+      name: "Set Texture to none on a 2D Texture leaves its plain square",
+      component: { id: "c-1", classId: "2DTextureComponent", properties: { textureGuid: "closed" } },
+      writes: { textureGuid: null },
+      expected: { type: "assignMesh", meshKind: "2dtexture", meshAssetGuid: null },
+    },
+    {
+      name: "Set Text Material leaves a 2D Text without a Font on the project's Default Font",
+      component: { id: "c-1", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: null, materialGuid: "gold" } },
+      writes: { materialGuid: "silver" },
+      expected: { type: "assignMesh", text2d: { fontAssetGuid: null, materialGuid: "silver" } },
+    },
+    {
+      name: "Set Particle System to none takes the effect away",
+      component: { id: "c-1", classId: "ParticleComponent", properties: { particleSystemGuid: "sys-1" } },
+      writes: { particleSystemGuid: null },
+      expected: { type: "assignParticle", actorGuid: "target", componentId: "c-1", particleSystemGuid: null },
+    },
+    {
       name: "Set Particle System re-emits assignParticle with guid and sorting",
       component: {
         id: "c-1",
@@ -441,12 +467,12 @@ describe("component script API", () => {
         orderInLayer: 4,
       },
     },
-  ])("$name", async ({ component, writes, expected }) => {
+  ])("$name", async ({ component, beside, writes, expected }) => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
       seed: 1,
       preferSoftwarePhysics: true,
-      playScene: sceneOf([createActor("target", "Target", { classId: "Hero", components: [component] })]),
+      playScene: sceneOf([createActor("target", "Target", { classId: "Hero", components: beside ? [component, beside] : [component] })]),
       onCommand: (command) => commands.push(command),
     });
     await runtime.loadScripts([
@@ -464,6 +490,69 @@ describe("component script API", () => {
     expect(emitted.at(-1)).toMatchObject(expected);
     runtime.stop();
   });
+  it("does what Event Tick tells an actor it spawned right after its Begin Play, in the order it was told", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 1 / 60,
+      playScene: sceneOf([createActor("hero", "Hero", { classId: "Hero" })]), onCommand: (command) => commands.push(command) });
+    const event = (name: string) => ({ name, event: name, isAsync: false });
+    await runtime.loadScripts([
+      script(`
+export function onTick(ctx) {
+  if (ctx.tickIndex !== 1) return;
+  const ball = ctx.spawnActor("Ball"), lost = ctx.spawnActor("Ball");
+  const impulse = { x: 400, y: 0, z: 0 }, told = { value: "first", from: ctx.self };
+  ctx.invokeCustomEvent(ball, "Told", told);
+  ctx.addImpulse(ball, impulse, 1);
+  // A call keeps the values it was made with.
+  impulse.x = told.value = 0;
+  ctx.callComponentFunction(ctx.getComponent(ball, "AudioComponent"), "playAudio", {});
+  ctx.setPhysicsVelocity(ball, false, { x: 200, y: 0, z: 0 }, true);
+  ctx.invokeFunction(ball, "arm", { value: "second" });
+  ctx.callInterface(ball, "iface", "arm", { value: "third" });
+  ctx.invokeCustomEvent(ctx.getComponent(ball, "Fuse"), "Told", { value: "fourth", from: ball });
+  ctx.log("log", "saw", "weighs " + ctx.invokeFunction(ball, "weigh", {}).Weight);
+  ctx.invokeCustomEvent(lost, "Told", { value: "lost", from: ctx.self });
+  ctx.destroyActor(lost);
+}`, { entryPoints: [event("onTick")] }),
+      script(`
+export function onBeginPlay(ctx) { ctx.log("log", "saw", "begins"); }
+export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ctx.args.from.classId); }
+export function arm(ctx) { ctx.log("log", "saw", ctx.args.value); return {}; }
+export function weigh(ctx) { ctx.log("log", "saw", "weighed"); return { Weight: 5 }; }`, {
+        assetGuid: "ball-script", classId: "Ball",
+        entryPoints: [event("onBeginPlay"), event("Told"), { name: "arm", isAsync: false },
+          { name: "weigh", isAsync: false, title: "Weigh", inputs: [], outputs: ["Weight"] }],
+        implementedInterfaces: ["iface"], interfaceImplementations: [{ interfaceGuid: "iface", method: "arm", exportName: "arm" }],
+        components: [
+          { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, gravityScale: 0, linearDamping: 0 } },
+          { id: "shape", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 5, y: 5, z: 5 } } } },
+          { id: "sound", classId: "AudioComponent", properties: { audioAssetGuid: "beep", playOnStart: false } },
+          { id: "fuse", classId: "Fuse", properties: {} },
+        ] }),
+      script(`
+let ticked = false;
+export function onTick(ctx) { if (!ticked) ctx.log("log", "saw", "fuse ticks"); ticked = true; }
+export function Told(ctx) { ctx.log("log", "saw", ctx.args.value + " from " + ctx.args.from.classId); }`, {
+        assetGuid: "fuse-script", classId: "Fuse", parentClassId: "ActorComponent", entryPoints: [event("onTick"), event("Told")] }),
+    ]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    const log = commands.flatMap((command) => command.type === "log" && command.category !== "input" ? [command.message] : []);
+    expect(log).toEqual([
+      '"Weigh" was called on a Ball spawned in the same tick, before its Begin Play. It runs right after Begin Play, so its outputs are empty here. Read them in a later tick, for example after Delay One Tick.',
+      "weighs undefined",
+      // The one destroyed in its own tick begins play too, and is gone before what it was told.
+      "begins", "begins",
+      "first from Hero", "second", "third", "fourth from Ball", "weighed", "fuse ticks",
+    ]);
+    const ball = runtime.getWorld().getActors().find((actor) => actor.classId === "Ball")!;
+    // 400 on 1 kg and 200 more are 600 units a second: 10 a tick, in the tick that spawned it and the next.
+    expect(ball.transform.position.x).toBeCloseTo(20);
+    expect(commands.filter((command) => command.type === "playSound")).toMatchObject([{ assetGuid: "beep", emitterActorGuid: ball.guid }]);
+    runtime.stop();
+  });
+
   it("Set RigidBody mass updates the physics backend, not only the Map", async () => {
     const runtime = createInProcessRuntime({
       seed: 1,

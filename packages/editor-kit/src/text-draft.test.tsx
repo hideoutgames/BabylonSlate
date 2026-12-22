@@ -3,13 +3,17 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ColorField } from "./color-field";
 import { CommitTextInput } from "./commit-text-input";
+import { holdDelayMs } from "./gesture-timing";
 import { InlineRenameInput } from "./inline-rename";
 import { MarginField } from "./margin-field";
 import type { MarginValue } from "./margin-values";
+import { MultilineTextField } from "./multiline-text-field";
 import { NumberField } from "./number-field";
 import { NumericDragField } from "./numeric-drag-field";
 import { PropertyGrid } from "./property-grid";
+import { dispatchPointerEvent, type PointerInit } from "./test-support/pointer-events";
 import { flushTextDrafts } from "./text-draft";
+import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
 
 afterEach(cleanup);
 
@@ -158,5 +162,189 @@ describe("flushTextDrafts (Save All with focus still in a field)", () => {
       flushTextDrafts();
     });
     expect(onCommit).toHaveBeenCalledExactlyOnceWith("Combat");
+  });
+});
+
+describe("a press elsewhere, which on a canvas moves no focus by touch", () => {
+  const press = (target: Element, type: "pointerdown" | "pointerup" | "pointercancel" = "pointerdown", init: PointerInit = {}) =>
+    act(() => dispatchPointerEvent(target, type, init));
+  const type = (field: HTMLElement, value: string) => {
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value } });
+  };
+
+  it.each(cases)("commits a $kind before the pressed canvas hears of it, and the later blur adds nothing", ({ initial, field, input, typed, committed }) => {
+    const commit = vi.fn();
+    function Host() {
+      const [value, setValue] = useState(initial);
+      return <>{field(value, (next) => { commit(next); setValue(next); })}<output data-testid="stored">{JSON.stringify(value)}</output><canvas data-testid="canvas" /></>;
+    }
+    render(<Host />);
+    const canvas = screen.getByTestId("canvas");
+    const stored: unknown[] = [];
+    canvas.addEventListener("pointerdown", () => stored.push(JSON.parse(screen.getByTestId("stored").textContent!)));
+    type(input(), typed);
+    commit.mockClear();
+    press(canvas);
+    expect(stored).toEqual([committed]);
+    press(canvas, "pointerup");
+    expect(document.activeElement).toBe(input());
+    fireEvent.blur(input());
+    expect(commit).toHaveBeenCalledExactlyOnceWith(committed);
+  });
+
+  it("ends an inline rename as a click away does, so focus stays with what was pressed", () => {
+    const onDone = vi.fn();
+    render(<><InlineRenameInput value="Health" onDone={onDone} aria-label="Rename" /><canvas data-testid="canvas" /></>);
+    fireEvent.change(screen.getByRole("textbox", { name: "Rename" }), { target: { value: "Hit Points" } });
+    press(screen.getByTestId("canvas"));
+    expect(onDone).toHaveBeenCalledExactlyOnceWith("Hit Points", "blur");
+  });
+
+  it("commits once when a second finger lands while the first still rests", () => {
+    const onCommit = vi.fn();
+    render(<><CommitTextInput aria-label="Name" value="Warm" onCommit={onCommit} /><canvas data-testid="canvas" /></>);
+    const field = screen.getByRole("textbox", { name: "Name" });
+    const canvas = screen.getByTestId("canvas");
+    press(canvas, "pointerdown", { pointerId: 1 });
+    type(field, "Cold");
+    press(canvas, "pointerdown", { pointerId: 2, isPrimary: false });
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("Cold");
+    press(canvas, "pointerup", { pointerId: 2, isPrimary: false });
+    press(canvas, "pointerup", { pointerId: 1 });
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a text open through presses on its own field, label and completion list", () => {
+    const onChange = vi.fn();
+    render(<>
+      <MultilineTextField label="Body" value="Old" onChange={onChange}
+        renderEditor={(value, set) => <textarea aria-label="Editor" aria-controls="words" value={value} onChange={(event) => set(event.target.value)} />} />
+      <ul id="words"><li>Word</li></ul>
+      <canvas data-testid="canvas" />
+    </>);
+    type(screen.getByRole("textbox", { name: "Editor" }), "New");
+    for (const own of [screen.getByRole("textbox", { name: "Editor" }), screen.getByText("Body"), screen.getByText("Word")]) press(own);
+    expect(onChange).not.toHaveBeenCalled();
+    press(screen.getByTestId("canvas"));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("New");
+  });
+
+  it("commits a field in a popup before the press outside closes the popup", () => {
+    const onChange = vi.fn();
+    function Host() {
+      const [open, setOpen] = useState(true);
+      usePopupOutsideDismiss(open, () => setOpen(false));
+      return <>
+        {open ? <div data-popup-picker=""><NumericDragField aria-label="Width" value={1} commitOnEnd onChange={onChange} /></div> : null}
+        <canvas data-testid="canvas" />
+      </>;
+    }
+    render(<Host />);
+    type(screen.getByRole("textbox", { name: "Width" }), "42");
+    press(screen.getByTestId("canvas"));
+    expect(screen.queryByRole("textbox", { name: "Width" })).toBeNull();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(42);
+  });
+
+  it("presses nothing when the commit removes what was pressed", () => {
+    const pressed = vi.fn();
+    function Host() {
+      const [rows, setRows] = useState(3);
+      return <>
+        <NumericDragField aria-label="Rows" value={rows} commitOnEnd onChange={setRows} />
+        {Array.from({ length: rows }, (_, index) => <button key={index} type="button" onPointerDown={() => pressed(index)}>Row {index}</button>)}
+      </>;
+    }
+    render(<Host />);
+    type(screen.getByRole("textbox", { name: "Rows" }), "1");
+    press(screen.getByRole("button", { name: "Row 2" }));
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Row 0"]);
+    expect(pressed).not.toHaveBeenCalled();
+  });
+
+  it("starts a scrub of the same field from the number just typed", () => {
+    const onChange = vi.fn();
+    function Host() {
+      const [value, setValue] = useState(10);
+      return <NumericDragField aria-label="Width" value={value} sensitivity={1} commitOnEnd onChange={(next) => { onChange(next); setValue(next); }} data-testid="width" />;
+    }
+    render(<Host />);
+    type(screen.getByTestId("width"), "100");
+    const handle = screen.getByTestId("width-scrub");
+    press(handle, "pointerdown", { clientX: 0 });
+    act(() => dispatchPointerEvent(handle, "pointermove", { clientX: 7 }));
+    press(handle, "pointerup", { clientX: 7 });
+    expect(onChange.mock.calls).toEqual([[100], [107]]);
+  });
+
+  describe("in a panel that scrolls", () => {
+    function renderPanel() {
+      const order: string[] = [];
+      render(<div style={{ overflowY: "auto" }} data-testid="panel">
+        <NumericDragField aria-label="Map Width" value={64} commitOnEnd onChange={(value) => order.push(`commit ${value}`)} />
+        <div data-testid="row" /><div data-testid="handle" style={{ touchAction: "none" }} />
+      </div>);
+      return { order, width: screen.getByRole("textbox", { name: "Map Width" }), row: screen.getByTestId("row") };
+    }
+
+    it("leaves a half-typed number alone while a finger scrolls", () => {
+      const { order, width, row } = renderPanel();
+      type(width, "1");
+      press(row, "pointerdown", { clientY: 100 });
+      press(row, "pointercancel", { clientY: 130 });
+      type(width, "128");
+      fireEvent.blur(width);
+      expect(order).toEqual(["commit 128"]);
+    });
+
+    it("leaves a finger's tap to the focus it moves, so it commits once", () => {
+      const { order, width, row } = renderPanel();
+      type(width, "128");
+      press(row);
+      press(row, "pointerup");
+      expect(order).toEqual([]);
+      fireEvent.blur(width);
+      expect(order).toEqual(["commit 128"]);
+    });
+
+    it("commits before a finger's drag drops", () => {
+      const { order, width, row } = renderPanel();
+      type(width, "128");
+      const drop = () => order.push("drop");
+      window.addEventListener("pointerup", drop, { once: true });
+      press(row, "pointerdown", { clientX: 10 });
+      press(row, "pointerup", { clientX: 300 });
+      expect(order).toEqual(["commit 128", "drop"]);
+    });
+
+    it("commits before a finger's hold opens a menu", () => {
+      vi.useFakeTimers();
+      try {
+        const { order, width, row } = renderPanel();
+        type(width, "128");
+        row.addEventListener("pointerdown", () => setTimeout(() => order.push("menu"), holdDelayMs()));
+        press(row);
+        act(() => vi.advanceTimersByTime(holdDelayMs()));
+        expect(order).toEqual(["commit 128", "menu"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("commits at once where the page handles fingers itself, and for a mouse anywhere but the scrollbar", () => {
+      const { order, width, row } = renderPanel();
+      type(width, "80");
+      press(screen.getByTestId("handle"));
+      expect(order).toEqual(["commit 80"]);
+      type(width, "1");
+      // A scrollbar's presses land on the panel itself.
+      press(screen.getByTestId("panel"), "pointerdown", { pointerType: "mouse" });
+      expect(order).toEqual(["commit 80"]);
+      type(width, "128");
+      press(row, "pointerdown", { pointerType: "mouse" });
+      expect(order).toEqual(["commit 80", "commit 128"]);
+    });
   });
 });

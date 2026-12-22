@@ -17,6 +17,7 @@ import { RuntimeInspector, hasEnabledRagdoll, type RuntimeInspectorHost } from "
 import { RuntimeMaterialEditGate } from "./runtime-material-edit-gate";
 import { hasLayerVisibility, writeLayerVisibility } from "./scene-layer-visibility";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
+import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { runtimeEditLocalTransform } from "./runtime-transform-edit";
 import type { SceneLayers } from "./scene-layers";
@@ -50,6 +51,8 @@ interface RuntimeInspectorServiceHost {
   sceneRealizer(): Pick<SceneRealizer, "loadId">;
   physics(): Pick<RuntimePhysicsWorlds, "forActor">;
   ragdolls(): Pick<RagdollWorldSync, "retireActor">;
+  /** An edit places its actor as a script does, a Nav Agent's crowd agent included. */
+  navigation(): Pick<RuntimeNavigation, "placeAgent">;
   assetPreloads(): Pick<RuntimeAssetPreloads, "acquire" | "release">;
   /** Refresh a component after a property write, as `RuntimePropertyWrites` does for any write. */
   refreshComponent(component: ActorComponent, propertyName: string): void;
@@ -235,6 +238,7 @@ export class RuntimeInspectorService {
             this.host.ragdolls().retireActor(affectedActor);
             this.host.physics().forActor(affectedActor)?.teleportActor(affectedActor, world);
           }
+          this.host.navigation().placeAgent(actor);
         };
         target.transform = runtimeEditLocalTransform(world, target, transform, space);
         try { apply(); } catch (error) {

@@ -695,7 +695,10 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       customEasingCurves,
       onPickActor: (componentId) => setConstraintTargetPick({ actorId: owner.id, componentId }),
     });
-    const componentRowSets = ({ owner, component }: ComponentTarget) => {
+    const targetKey = ({ owner, component }: ComponentTarget) => `${owner.id}-${component.id}`;
+    /** `card` names every component the card edits together: what its rotation rows edit (`rotationField`). */
+    const componentRowSets = ({ owner, component }: ComponentTarget, card: string) => {
+      const rotation = { field: card, item: targetKey({ owner, component }) };
       const template = component.sourceId
         ? templateOf(owner)?.find((entry) => entry.id === component.sourceId)
         : undefined;
@@ -714,7 +717,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           ),
         }));
       };
-      const sections = componentPropertySections(owner.id, component, updateComponent, componentContext(owner));
+      const sections = componentPropertySections(owner.id, component, updateComponent, { ...componentContext(owner), rotation });
       const layoutRows = applyPrefabPropertyDefaults(sections.layout, template);
       // A project Class component's values of its Class's variables, by member id (`var:<id>` fields).
       const classVariables = classSaveGraphs[component.classId] ? lineageVariables(component.classId, classSaveGraphs, parentOf) : [];
@@ -750,6 +753,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
                 defaults: template?.transform,
                 scaleLink: linkedScale.link(scaleLinkKey.actorComponent(owner.id, component.id)),
                 pixelUnits: overlay,
+                rotation,
               },
             )
           : [];
@@ -775,7 +779,8 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       .map((component) => {
         const index = primaryOwner.components.indexOf(component);
         const targets = componentTargets(component);
-        const sets = targets.map(componentRowSets);
+        const card = targets.map(targetKey).join();
+        const sets = targets.map((target) => componentRowSets(target, card));
         // One label when every selected component shows the same one; else the type label, with the asset all share.
         const labels = targets.map((target) => prefabComponentLabelParts(target.component, assetLabel));
         const unnamed = targets.map((target) => prefabComponentLabelParts({ ...target.component, name: undefined }, assetLabel));

@@ -7,6 +7,7 @@ import { createSpriteQuad, setSpriteQuadFlip, setSpriteQuadSize, setSpriteQuadUv
 import { setSpriteTint, spriteTintOf } from "./sprite-tint";
 import { applyAlbedoTexture, applySpriteVisibility, spritePayloadFor, spritePixelsPerUnit, type MeshAssetContext } from "./mesh-assets";
 import type { SnapshotSceneBinding } from "./snapshot-apply";
+import type { AssignMeshPart } from "./snapshot-binding";
 import { playVisualComponentsOf } from "./snapshot-component-commands";
 import type { AnimBoneModifier, AnimLayerBlend, AnimLayerMaskRef } from "@haptic/core";
 import { applyPose, poseRigFor, type PoseAdditive, type PoseClip, type PoseLayering } from "./anim-pose";
@@ -122,6 +123,17 @@ interface SpriteAnimSlot {
   applyTexture?: (mesh: Mesh, textureGuid: string | null | undefined) => void;
 }
 
+/** The part an actor's clips play on: its first Sprite. None when it draws without parts, its one visual being the slot's own. */
+function animatedSpritePart(binding: SnapshotSceneBinding, slotId: number): AssignMeshPart | undefined {
+  return binding.meshParts.get(slotId)?.find((part) => part.meshKind === "sprite");
+}
+
+/** The mesh that part, or the slot's own visual, draws with. */
+function animatedSpriteMesh(binding: SnapshotSceneBinding, slotId: number, part: AssignMeshPart | undefined): Mesh | undefined {
+  const root = binding.meshes.get(slotId);
+  return root && part ? playVisualComponentsOf(root)?.get(part.componentId) : root;
+}
+
 function ensurePlaySpriteOverlayMesh(
   binding: SnapshotSceneBinding,
   slotId: number,
@@ -145,7 +157,7 @@ function ensurePlaySpriteOverlayMesh(
     overlay.renderingGroupId = mesh.renderingGroupId;
     overlay.metadata = { ...(mesh.metadata ?? {}) };
     applyAlbedoTexture(overlay, mesh.getScene(), payload.textureGuid, binding, {
-      shadingMode: binding.meshSorting.get(slotId)?.shadingMode ?? "2d",
+      shadingMode: (animatedSpritePart(binding, slotId) ?? binding.meshSorting.get(slotId))?.shadingMode ?? "2d",
     });
     // The crossfade draws with the sprite's own Tint and flips (`applySpriteLook`).
     const flip = spriteQuadFlip(mesh);
@@ -161,8 +173,9 @@ export function resolvePlaySpriteSlot(
   payloads: ReadonlyMap<string, SpritePayload> | undefined,
   slotId: number,
 ): SpriteAnimSlot | undefined {
-  const mesh = binding.meshes.get(slotId);
-  const guid = binding.meshAssetGuids.get(slotId);
+  const part = animatedSpritePart(binding, slotId);
+  const mesh = animatedSpriteMesh(binding, slotId, part);
+  const guid = part ? part.meshAssetGuid : binding.meshAssetGuids.get(slotId);
   if (!mesh || !guid || !payloads) return undefined;
   const payload = spritePayloadFor(binding, guid, payloads);
   if (!payload) return undefined;
@@ -177,28 +190,30 @@ export function resolvePlaySpriteSlot(
 }
 
 /**
- * Promotes a batched Play sprite to a standalone quad (`ejectBatchedSprite`). The slot's own visual also gets its
- * crossfade overlay now, showing the overlay layer it drew batched, as an unbatched sprite has one from when it is
- * built: so it is in the visual's mesh list an outline or a selection takes next. True when `mesh` was batched.
+ * Promotes a batched Play sprite to a standalone quad (`ejectBatchedSprite`). The one its actor's clips play on also
+ * gets its crossfade overlay now, showing the overlay layer it drew batched, as an unbatched sprite has one from when it
+ * is built: so it is in the visual's mesh list an outline or a selection takes next. True when `mesh` was batched.
  */
 export function ejectPlaySprite(binding: SnapshotSceneBinding, slotId: number, mesh: AbstractMesh): boolean {
   const batched = batchedSpriteOf(mesh);
   if (!batched) return false;
   const overlay = batched.secondary;
+  // The frame before the component's flips: the quad turns it over itself.
+  const uv = { u0: overlay.frameU0, v0: overlay.frameV0, u1: overlay.frameU1, v1: overlay.frameV1 };
   const frame = overlay.active && overlay.visibility > 0
     ? {
-      uv: isWholeTextureUv(overlay)
-        ? null : { u0: overlay.u0, v0: overlay.v0, u1: overlay.u1, v1: overlay.v1 },
-      width: overlay.width, height: overlay.height, pivot: { x: overlay.pivotX, y: overlay.pivotY },
+      uv: isWholeTextureUv(uv) ? null : uv,
+      width: overlay.width, height: overlay.height, pivot: { x: overlay.framePivotX, y: overlay.framePivotY },
       textureGuid: overlay.textureGuid, visibility: overlay.visibility,
     }
     : null;
   if (!ejectBatchedSprite(mesh)) return false;
-  if (binding.meshes.get(slotId) !== mesh) return true;
+  const part = animatedSpritePart(binding, slotId);
+  if (animatedSpriteMesh(binding, slotId, part) !== mesh) return true;
   const quad = resolvePlaySpriteSlot(binding, binding.spritePayloads, slotId)?.ensureOverlayMesh?.();
   if (quad && frame) {
     applyAlbedoTexture(quad, quad.getScene(), frame.textureGuid, binding, {
-      shadingMode: binding.meshSorting.get(slotId)?.shadingMode ?? "2d",
+      shadingMode: (part ?? binding.meshSorting.get(slotId))?.shadingMode ?? "2d",
     });
     setSpriteQuadUvs(quad, frame.uv);
     setSpriteQuadSize(quad, frame.width, frame.height, frame.pivot);
@@ -594,15 +609,6 @@ export function applyAnimStateToScene(
   }
 }
 
-/** The mesh an actor's animated Sprite draws: the slot's own, or its part when the actor has another visual component. */
-function slotSpriteMesh(binding: SnapshotSceneBinding, slotId: number, spriteGuid: string): Mesh | undefined {
-  const root = binding.meshes.get(slotId);
-  const parts = binding.meshParts.get(slotId);
-  if (!root || !parts?.length) return root;
-  const part = parts.find((entry) => entry.meshKind === "sprite" && entry.meshAssetGuid === spriteGuid);
-  return part ? playVisualComponentsOf(root)?.get(part.componentId) : root;
-}
-
 export function sceneAnimHostFromBinding(
   binding: SnapshotSceneBinding,
   options: {
@@ -629,8 +635,9 @@ export function sceneAnimHostFromBinding(
     isPhysicsDriven: (slotId) => binding.ragdoll?.isDriven(slotId) ?? false,
     getPoseClips: (slotId) => binding.slotPoseClips?.get(slotId) ?? NO_CLIPS,
     getSpriteSlot: (slotId) => {
-      const guid = binding.meshAssetGuids.get(slotId);
-      const mesh = guid ? slotSpriteMesh(binding, slotId, guid) : undefined;
+      const part = animatedSpritePart(binding, slotId);
+      const guid = part ? part.meshAssetGuid : binding.meshAssetGuids.get(slotId);
+      const mesh = guid ? animatedSpriteMesh(binding, slotId, part) : undefined;
       if (!mesh || !guid || !options.spritePayloads) return undefined;
       const payload = spritePayloadFor(binding, guid, options.spritePayloads);
       if (!payload) return undefined;

@@ -104,7 +104,7 @@ Two event tracks of one clip cannot share a name, and **On Finished** and **On L
 
 While a clip is selected, the **Inspector** shows whatever you selected last. Selecting an actor in the **Outliner** or the viewport, or with **Select in Viewport and Outliner** in the Timeline, shows the actor. Selecting a key, a track, an actor's row or a clip in the Timeline or **Clips** shows that again. With no actor selected, the Inspector shows the clip.
 
-For a selected actor, the Inspector shows its values as the viewport does, at the playhead. Editing a property the clip animates works as moving it in the viewport does: **Location**, **Rotation** and **Scale** set a key at the playhead with **Auto Key** on and otherwise change only what the viewport shows until you key it; any other animated property, such as **Visible**, a Class variable or a component property, sets a key at the playhead. Properties the clip does not animate change the actor itself, as in Design mode.
+For a selected actor, the Inspector shows its values as the viewport does, at the playhead. Editing a property the clip animates works as moving it in the viewport does: **Location**, **Rotation** and **Scale** set a key at the playhead with **Auto Key** on (a **Rotation** you type keeps its angles, so 720 makes two full turns) and otherwise change only what the viewport shows until you key it; any other animated property, such as **Visible**, a Class variable or a component property, sets a key at the playhead. Properties the clip does not animate change the actor itself, as in Design mode.
 
 For the clip's selection, the Inspector shows:
 
@@ -115,7 +115,7 @@ For the clip's selection, the Inspector shows:
 - **Custom Event Track**: **Event Name**, its number of keys, and **Inputs**.
 - **Timeline Clip**: **Name**, **Length**, **Frame Rate**, **Play Rate**, **Loop Mode**, **Auto Play** and **When Finished**.
 
-Below a track or an actor's row, **Values** shows the value at the playhead: the track's property, or every track of the actor. Editing a value there sets a key at the playhead, replacing the key already on that frame, whether **Auto Key** is on or not; a change made in the viewport but not yet keyed shows here, and editing it keys it.
+Below a track or an actor's row, **Values** shows the value at the playhead: the track's property, or every track of the actor. Editing a value there sets a key at the playhead, replacing the key already on that frame, whether **Auto Key** is on or not; pressing <kbd>Esc</kbd> while you type takes a key it added back. A change made in the viewport but not yet keyed shows here, and editing it keys it.
 
 **Interpolation** offers **Constant**, **Linear**, **Auto**, **Ease In**, **Ease Out**, **Ease In Out**, every other easing curve and your [custom easing curves](../scripting/curves-and-ranges.md#custom-easing-curves), each listed as its Class name followed by **(Custom)**; the key menu lists the custom ones under **More Curves**. The viewport preview draws a custom curve as Linear until you play. Enum and Asset values are set on the property itself, then keyed.
 

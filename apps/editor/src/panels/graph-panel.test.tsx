@@ -13,6 +13,7 @@ import {
   type DocumentActions,
 } from "../context/document-context";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
+import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { GraphEditingProvider, useGraphEditing } from "../context/graph-editing-context";
 import type { GraphDebugStore } from "../services/graph-debug-store";
@@ -466,6 +467,60 @@ describe("Graph panel", () => {
     ).toEqual(["Open Door", "Open Door_1"]);
     expect(nodes.filter((node) => node.type === "flow.event.tick")).toHaveLength(1);
     expect(screen.getByTestId("graph-notice").textContent).toBe("Event Tick is already in this graph.");
+  });
+
+  it("pastes nodes copied in the Event Graph into a function tab, without the events", async () => {
+    const ui = () => (
+      <DocumentProvider>
+        <EditorSessionStateProvider>
+          <MainClassGraph />
+        </EditorSessionStateProvider>
+      </DocumentProvider>
+    );
+    const view = render(ui());
+    await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
+    const actions = seen.actions!;
+    await act(() => actions.createEmptyProject("Clipboard", { kind: "2d" }));
+    await act(() =>
+      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+    );
+    const node = (id: string, type: string, title: string, y: number) => ({
+      id, type, position: { x: 80, y }, data: { title, __nodeType: type },
+    });
+    await act(() =>
+      actions.applyGraphChange(MAIN_CLASS_ID, {
+        ...addClassMember(openContent<SerializedGraph>(MAIN_CLASS_ID), "function", "Jump", () => "fn-jump"),
+        nodes: [node("tick", "flow.event.tick", "Event Tick", 0), node("log", "debug.log", "Print String", 200)],
+        edges: [],
+      }),
+    );
+    await waitFor(() => expect(document.querySelector('[data-id="log"]')).toBeTruthy());
+    fireEvent.pointerDown(screen.getByTestId("graph-editor"));
+    fireEvent.keyDown(document.body, { key: "Control", code: "ControlLeft" });
+    for (const id of ["tick", "log"]) fireEvent.click(document.querySelector(`.react-flow__node[data-id="${id}"]`)!);
+    fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
+    fireEvent.click(screen.getByTestId("graph-copy"));
+
+    // The function's tab has a canvas of its own.
+    seen.panelProps = {
+      params: { functionId: "fn-jump" },
+      api: {
+        isActive: true,
+        isVisible: true,
+        title: "Jump",
+        onDidActiveChange: () => ({ dispose: () => {} }),
+        onDidVisibilityChange: () => ({ dispose: () => {} }),
+        setTitle: vi.fn(),
+        close: vi.fn(),
+      },
+    } as unknown as IDockviewPanelProps;
+    view.rerender(ui());
+    await waitFor(() => expect(document.querySelector('[data-id="fn-jump-input"]')).toBeTruthy());
+    const jumpTypes = () => openContent<SerializedGraph>(MAIN_CLASS_ID).functionGraphs!["fn-jump"]!.nodes.map((entry) => entry.type);
+    const before = jumpTypes();
+    fireEvent.click(screen.getByTestId("graph-paste"));
+    await waitFor(() => expect(jumpTypes()).toEqual([...before, "debug.log"]));
+    expect(screen.getByTestId("graph-notice").textContent).toBe("Event Tick is an event, which only the Event Graph holds.");
   });
 
   it("shows its function in a function tab, retitles on rename, and closes on delete", async () => {

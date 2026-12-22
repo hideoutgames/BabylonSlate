@@ -218,8 +218,8 @@ describe("Havok attachment transactions", () => {
         expect(trace(backend, 8.2, mirrored ? 2.8 : -2.8).hit).toBe(true);
         expect(trace(backend, 8.7, mirrored ? -0.2 : 0.2).hit).toBe(false);
         expect(trace(backend, 4.1, -0.7).hit).toBe(false);
-        // Active shapes: 1 triangle + container (+ 1 other box if compound).
-        expect(liveShapes(backend)).toBe(baseline + (compound ? 3 : 2));
+        // Active shapes: the triangle, its container, and the other box or the companion of a mesh alone in one.
+        expect(liveShapes(backend)).toBe(baseline + 3);
       } finally {
         backend.dispose();
       }
@@ -612,6 +612,26 @@ describe("Havok explicit native motion", () => {
       expect(backend.getBodyTransform("pushed")!.position.x).toBeGreaterThan(
         1.5,
       );
+    } finally {
+      backend.dispose();
+    }
+  });
+
+  it.each([
+    ["further than", { position: { x: 5000, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }],
+    ["turned more than", { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 1, z: 0, w: 0 } }],
+  ])("puts a kinematic body at a target %s its speed limits allow in a step", async (_beyond, target) => {
+    const backend = await create();
+    try {
+      body(backend, "body", "kinematic");
+      backend.createCollider(box());
+      backend.step(1 / 60);
+      backend.setBodyTargetTransform("body", target);
+      for (let i = 0; i < 2; i++) {
+        backend.step(1 / 60);
+        expect(backend.getBodyTransform("body")).toEqual(target);
+      }
+      expect(trace(backend, target.position.x).actorId).toBe("body");
     } finally {
       backend.dispose();
     }

@@ -32,6 +32,7 @@ import { applyPrefabTreeSelect } from "../lib/prefab-tree-select";
 import { PanelHeaderAction, PanelHeaderSearch } from "../components/panel-header-controls";
 import { AddComponentMenu } from "../components/add-component-menu";
 import { anchorBelow } from "../lib/menu-anchor";
+import { useRangeAnchor } from "../lib/range-anchor";
 import { QUIET_ROW_ACTION } from "../lib/row-action-classes";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import {
@@ -188,6 +189,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
     wrapComponents,
     replaceContainer,
   } = usePrefabEditing();
+  const rangeAnchor = useRangeAnchor();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { documentId } = useDocumentWorkspace();
   const doc = useOpenDocument(documentId);
@@ -558,6 +560,7 @@ export function ActorPrefabPanel(props: IDockviewPanelProps) {
                 id,
                 additive: options?.additive,
                 range: options?.range,
+                anchorId: rangeAnchor(selectedIds, id, options?.range),
               });
               setSelectedIds(next);
               // Prefab Root Details replace a graph node's, so picking the root

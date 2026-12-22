@@ -5,6 +5,7 @@ import type {
   ParticleShapeKind,
   ParticleValueUnit,
 } from "@haptic/assets";
+import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
 /**
  * Basic Particle Emitter Details helpers: undo merge keys, display units and the
@@ -19,10 +20,10 @@ export function particleFieldMergeKey(path: string): string {
 
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** Unit shown verbatim after the label, and the factor from stored to shown values. */
-export type ParticleValueDisplay = { unit?: string; scale: number };
+/** Unit shown verbatim after the label, the factor from stored to shown values, and the shown value's drag step. */
+export type ParticleValueDisplay = { unit?: string; scale: number; sensitivity?: number };
 
-/** Angles are stored in radians and shown in degrees; lengths and speeds show no unit. */
+/** Angles are stored in radians and shown in degrees; lengths and speeds drag by centimetres and show no unit. */
 export function particleValueDisplay(unit: ParticleValueUnit): ParticleValueDisplay {
   switch (unit) {
     case "particlesPerSecond":
@@ -35,6 +36,7 @@ export function particleValueDisplay(unit: ParticleValueUnit): ParticleValueDisp
       return { unit: "deg/s", scale: RAD_TO_DEG };
     case "unitsPerSecond":
     case "units":
+      return { scale: 1, ...WORLD_LENGTH_ROW };
     case "multiplier":
     case "fraction":
       return { scale: 1 };

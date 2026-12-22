@@ -98,9 +98,12 @@ export type CodegenContext = {
   allocTemp?(): string;
   /**
    * True when this `variables.get` reads a container (`array` or `map`) whose
-   * reference escapes to a non-observer consumer and must be marked shared.
+   * reference escapes to a non-observer consumer and must be marked shared, or,
+   * in a project with Code, a vector or Structure that stays in use.
    */
   mustShareContainer?: boolean;
+  /** True when this `variables.get` reads a container that nothing keeps after the nodes reading it, so it takes no ownership of it. */
+  onlyLooksAtContainer?: boolean;
   /**
    * The statement that reports input `pinName` empty as the node runs (`runtime.nullAccess` at this node, once per
    * node in the Output Log, counted in the Session Report): `"<Pin>" on <Node> <tail>`, after the Class name.
@@ -187,6 +190,8 @@ export type NodeDefinition = {
    * call without them, so it neither waits nor returns them.
    */
   nodeApiOmits?: readonly string[];
+  /** Its Code function gives the engine's own record, for code to change, where every other one gives a copy. */
+  nodeApiLive?: true;
   /**
    * A latent node drawn as an ordinary function call: it still compiles with a
    * yield and is restricted like any latent node (Event Graph only), but it

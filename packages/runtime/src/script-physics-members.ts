@@ -41,6 +41,10 @@ export function torqueCouple(angular: Vec3, center: Vec3): { impulse: Vec3; at: 
 
 /** Rigid Body velocity, force, torque, Motion Type and actor collision (`scripting-nodes` physics group). */
 export function createPhysicsMembers(services: ScriptHostServices): Pick<HostContextMembers, PhysicsMemberKey> {
+  /** `push` acts on an actor's body, which one spawned during this tick phase gets as it enters the world. */
+  const onBody = (actor: Actor, push: () => void): void => {
+    if (!services.runOnceSpawned?.(actor, push)) push();
+  };
   return {
     physicsVelocity: (actor, angular) => {
       const target = liveActor(actor);
@@ -53,15 +57,17 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
       const velocity = finiteVector(value as never, 0);
       if (!target || !velocity) return;
       const isAngular = angular === true;
-      // Angular velocity is authored in degrees per second; the backend takes radians.
-      let next = isAngular ? scale(velocity, 1 / DEGREES) : velocity;
-      if (addToCurrent === true) {
-        const current = services.physicsVelocity?.(target);
-        if (!current) return;
-        next = add(isAngular ? current.angular : current.linear, next);
-      }
-      services.setPhysicsVelocity?.(target, isAngular ? { angular: next } : { linear: next },
-        isAngular ? "Set Physics Angular Velocity in Degrees" : "Set Physics Linear Velocity");
+      onBody(target, () => {
+        // Angular velocity is authored in degrees per second; the backend takes radians.
+        let next = isAngular ? scale(velocity, 1 / DEGREES) : velocity;
+        if (addToCurrent === true) {
+          const current = services.physicsVelocity?.(target);
+          if (!current) return;
+          next = add(isAngular ? current.angular : current.linear, next);
+        }
+        services.setPhysicsVelocity?.(target, isAngular ? { angular: next } : { linear: next },
+          isAngular ? "Set Physics Angular Velocity in Degrees" : "Set Physics Linear Velocity");
+      });
     },
     addForce: (actor, force, deltaSeconds) => {
       const target = liveActor(actor);
@@ -69,18 +75,20 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
       const dt = Number(deltaSeconds);
       // A force acts for this tick's game time: impulse = force × Delta Seconds.
       if (!target || !vector || !(dt > 0)) return;
-      services.addImpulse?.(target, scale(vector, dt), 1, "Add Force");
+      onBody(target, () => services.addImpulse?.(target, scale(vector, dt), 1, "Add Force"));
     },
     addTorque: (actor, torque, deltaSeconds) => {
       const target = liveActor(actor);
       const vector = finiteVector(torque as never, 0);
       const dt = Number(deltaSeconds);
-      const center = target ? services.physicsVelocity?.(target)?.centerOfMass : null;
-      if (!target || !vector || !center || !(dt > 0)) return;
-      const couple = torqueCouple(scale(vector, dt), center);
-      if (!couple) return;
-      services.addImpulseAtPoint?.(target, couple.impulse, couple.at, "Add Torque");
-      services.addImpulseAtPoint?.(target, scale(couple.impulse, -1), couple.opposite, "Add Torque");
+      if (!target || !vector || !(dt > 0)) return;
+      onBody(target, () => {
+        const center = services.physicsVelocity?.(target)?.centerOfMass;
+        const couple = center ? torqueCouple(scale(vector, dt), center) : null;
+        if (!couple) return;
+        services.addImpulseAtPoint?.(target, couple.impulse, couple.at, "Add Torque");
+        services.addImpulseAtPoint?.(target, scale(couple.impulse, -1), couple.opposite, "Add Torque");
+      });
     },
     setMotionType: (actor, motionType) => {
       const target = liveActor(actor);

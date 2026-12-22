@@ -68,6 +68,8 @@ interface SceneLayersHost {
   deferModelsReady(): boolean;
   /** The host acknowledges the loading paint itself (`notifyLoadingPainted`). */
   deferLoadingPaint(): boolean;
+  /** Calls `expire` when the host's page has not answered in time (`LoadingDeadlines.start`); the result ends it. */
+  loadingDeadline(expire: () => void): () => void;
   /** The normalized Scene Layer document of an asset guid, when loaded; shared, so read-only. */
   document(assetGuid: string): SerializedSceneLayer | undefined;
   /** Lifecycle of a layer instance's SceneLayerScript (`SceneLayer:<guid>`). */
@@ -216,13 +218,13 @@ export class SceneLayers implements RuntimeSubsystem {
       else if (!this.loads.get(layer.guid)?.ready) {
         const layerId = layer.guid;
         await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => {
+          const endDeadline = this.host.loadingDeadline(() => {
             this.readinessWaiters.delete(layerId);
             reject(new Error(`SceneLayer ${assetGuid} did not become ready before the loading deadline`));
-          }, 30_000);
+          });
           this.readinessWaiters.set(layerId, {
-            resolve: () => { clearTimeout(timer); resolve(); },
-            reject: error => { clearTimeout(timer); reject(error); },
+            resolve: () => { endDeadline(); resolve(); },
+            reject: error => { endDeadline(); reject(error); },
           });
         });
       }
@@ -252,10 +254,10 @@ export class SceneLayers implements RuntimeSubsystem {
     const controller = new AbortController();
     const created: SceneLayer[] = [];
     let paint!: () => void;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let endDeadline = () => {};
     const painted = this.host.deferLoadingPaint() ? new Promise<void>((resolve, reject) => {
       paint = resolve;
-      timer = setTimeout(() => reject(new Error("SceneLayer Loading did not paint before the loading deadline.")), 30_000);
+      endDeadline = this.host.loadingDeadline(() => reject(new Error("SceneLayer Loading did not paint before the loading deadline.")));
     }) : Promise.resolve();
     const fail = (error: unknown) => {
       const layer = created[0];
@@ -278,25 +280,25 @@ export class SceneLayers implements RuntimeSubsystem {
       const first = steps.next();
       const layer = created[0];
       if (first.done === true || !layer) {
-        clearTimeout(timer);
+        endDeadline();
         return first.done === true ? first.value : null;
       }
       void (async () => {
         try {
           await waitForSceneWork(painted, controller.signal);
-          clearTimeout(timer);
+          endDeadline();
           const remaining = function* () { yield* steps; };
           await runSceneRealizationWork(remaining(), controller.signal, cooperative);
         } catch (error) { fail(error); }
         finally {
-          clearTimeout(timer);
+          endDeadline();
           try { steps.return(null); }
           finally { if (this.independentWork.get(layer.guid)?.controller === controller) this.independentWork.delete(layer.guid); }
         }
       })().catch((error: unknown) => { if (!this.host.stopped()) this.host.reportError(error); });
       return layer;
     } catch (error) {
-      clearTimeout(timer);
+      endDeadline();
       steps.return(null);
       throw error;
     }

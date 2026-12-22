@@ -43,6 +43,7 @@ import {
   signatureDelegateType,
   signatureParameterNames,
 } from "./dispatchers";
+import { shareIfContainerType } from "./cow-helpers";
 
 /**
  * Fixed pins of Event Custom: its exec pins plus the title-bar Output Delegate.
@@ -586,7 +587,7 @@ export const flowNodes: NodeDefinition[] = [
         ) {
           continue;
         }
-        args.push(`${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.id)}`);
+        args.push(`${objectLiteralKey(pinDef.name)}: ${shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`);
       }
       const argsArg = args.length > 0 ? `, { ${args.join(", ")} }` : "";
       ctx.emit(
@@ -623,7 +624,7 @@ export const flowNodes: NodeDefinition[] = [
       // input replaces one. Custom events send exactly their inputs.
       const fields = args
         .filter((arg) => !catalogEvent || ctx.isWired(arg.inId))
-        .map((arg) => `${objectLiteralKey(arg.key)}: ${ctx.input(arg.inId)}`);
+        .map((arg) => `${objectLiteralKey(arg.key)}: ${shareIfContainerType(ctx, arg.type, ctx.input(arg.inId))}`);
       if (args.length === 0) {
         if (catalogEvent) {
           ctx.emit(`ctx.invokeEvent(${JSON.stringify(parentClassId)}, ${JSON.stringify(eventName)}, ctx.args);`);
@@ -829,7 +830,7 @@ export const flowNodes: NodeDefinition[] = [
       for (const pinDef of ctx.node.pins) {
         if (pinDef.direction !== "in" || pinDef.kind === "exec") continue;
         fields.push(
-          `${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.id)}`,
+          `${objectLiteralKey(pinDef.name)}: ${shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`,
         );
       }
       const outputs = `{ ${fields.join(", ")} }`;

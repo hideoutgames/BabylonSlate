@@ -10,6 +10,7 @@ import { isThenable, TickWait } from "./tick-wait";
 import { createCodeApiScope, type CodeApiCall, type CodeApiScope } from "./code-api";
 import { EventDelegate } from "./script-dispatchers";
 import { NOT_A_MEMBER } from "./code-object-members";
+import { copyValue, noteStored, ownValue } from "./code-values";
 import { CodeDispatchers, type CodeDispatcherSpec, type CodeEventDispatcher } from "./code-dispatchers";
 
 /**
@@ -256,8 +257,8 @@ export class CodeClassTable {
   }
 
   /**
-   * Runs `method` of the Code instance `call.classId` has for `ctx.self` with `args`, as the call `ctx` belongs to,
-   * and hands the result to the engine as `call.result` says (`deliverCodeResult`).
+   * Runs `method` of the Code instance `call.classId` has for `ctx.self` with copies of `args` (`copyValue`), as the
+   * call `ctx` belongs to, and hands the result to the engine as `call.result` says (`deliverCodeResult`).
    */
   invoke(ctx: ScriptContext, method: string, args: readonly unknown[] | null, call: CodeCall): unknown {
     const state = this.instanceForCall(ctx.self, call.classId);
@@ -267,7 +268,8 @@ export class CodeClassTable {
     const fn = state.graphOverridden?.names.has(method) ? state.graphOverridden.codeClass.prototype[method] : state.instance[method];
     if (typeof fn !== "function") return missingCodeResult(call.result);
     const self = ctx.self;
-    const result = this.run(ctx, state.instance, () => (fn as (...values: unknown[]) => unknown).apply(state.instance, args ? [...args] : []));
+    const passed = args?.map((value) => copyValue(value)) ?? [];
+    const result = this.run(ctx, state.instance, () => (fn as (...values: unknown[]) => unknown).apply(state.instance, passed));
     const delivered = deliverCodeResult(ctx, call.result, result);
     // A sync override of an `async` method is waited for too: a value that is not a thenable continues at once.
     if (!call.latent || !isThenable(delivered)) return delivered;
@@ -419,7 +421,7 @@ export class CodeClassTable {
     if (existing && existing.object === self) return existing;
     const generation = this.generation;
     const created = new EventDelegate(self, `code:${this.nextDelegate++}`, "code", [], {
-      run: (values, ctx) => this.run(ctx, instance, () => fn.apply(instance, [...values])),
+      run: (values, ctx) => this.run(ctx, instance, () => fn.apply(instance, values.map((value) => copyValue(value)))),
       live: () => this.generation === generation,
     });
     byFunction.set(fn, created);
@@ -548,7 +550,9 @@ export class CodeClassTable {
   /**
    * Replaces each declared field of the class and its Code ancestors with an accessor over `self`'s
    * variable of the same member. A value the object already holds (the asset's default, an
-   * Inspector override, a value written before the reload) wins over the field's initialiser.
+   * Inspector override, a value written before the reload) wins over the field's initialiser, which may give every
+   * object one value (a constant of the module). An array, Map or plain object read is the variable's own (`ownValue`),
+   * so changing it in place changes the variable and nothing else.
    */
   private backFields(instance: Record<string, unknown>, self: EngineObject, classId: string): void {
     for (let current: string | undefined = classId; current !== undefined;) {
@@ -559,12 +563,17 @@ export class CodeClassTable {
         const initialised = Object.prototype.hasOwnProperty.call(instance, field);
         const value = initialised ? instance[field] : undefined;
         if (initialised) delete instance[field];
-        if (initialised && !self.variables.has(variable)) self.setVariable(variable, value);
+        const store = (next: unknown) => self.setVariable(variable, next);
+        const set = (next: unknown) => {
+          if (next !== self.getVariable(variable)) noteStored(self, next);
+          store(next);
+        };
+        if (initialised && !self.variables.has(variable)) store(value);
         Object.defineProperty(instance, field, {
           configurable: true,
           enumerable: true,
-          get: () => self.getVariable(variable),
-          set: (next: unknown) => self.setVariable(variable, next),
+          get: () => ownValue(self, self.getVariable(variable), store),
+          set,
         });
       }
       current = entry.parentClassId;

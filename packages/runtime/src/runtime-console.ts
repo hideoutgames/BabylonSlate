@@ -68,8 +68,7 @@ interface RuntimeConsoleHost {
   pause(): void;
   resume(): void;
   tick(): void;
-  paused(): boolean;
-  /** Whether the user pause reason is held. */
+  /** Whether the user pause reason is held, or will be once the running tick ends. */
   userPaused(): boolean;
   timeDilation(): number;
   setTimeDilation(rate: number): void;
@@ -264,13 +263,14 @@ export class RuntimeConsole {
       setFreeCam: (enabled) => {
         host.emit({ type: "setFreeCam", enabled: Boolean(enabled) });
       },
+      // `sessionPaused` tells of the user's pause alone: the host holds a hidden page's pause itself.
       pause: () => {
         host.pause();
-        host.emit({ type: "sessionPaused", paused: host.paused() });
+        host.emit({ type: "sessionPaused", paused: host.userPaused() });
       },
       resume: () => {
         host.resume();
-        host.emit({ type: "sessionPaused", paused: host.paused() });
+        host.emit({ type: "sessionPaused", paused: host.userPaused() });
       },
       // One tick, then paused, from a running game too.
       step: () => {
@@ -278,7 +278,7 @@ export class RuntimeConsole {
         host.resume();
         host.tick();
         host.pause();
-        if (!wasPaused) host.emit({ type: "sessionPaused", paused: host.paused() });
+        if (!wasPaused) host.emit({ type: "sessionPaused", paused: host.userPaused() });
       },
       setTimeDilation: (rate) => {
         host.setTimeDilation(Number(rate));

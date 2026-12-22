@@ -102,6 +102,7 @@ describe.each(["worker", "in-process"] as const)(
         audioReverbByScene?: ReadonlyMap<string, Uint8Array>;
         onAudioReverbField?: (field: Uint8Array | null) => void;
         retainTexturesForNextPlay?: boolean;
+        pauseOnPlay?: boolean;
         /** Observes the Play view's texture handover and retention at Stop, in call order. */
         onTextureKeep?: (kind: "handOver" | "retain") => void;
       } = {},
@@ -262,6 +263,7 @@ describe.each(["worker", "in-process"] as const)(
         acquireSceneSources: options.sceneSources,
         audioReverbByScene: options.audioReverbByScene,
         retainTexturesForNextPlay: options.retainTexturesForNextPlay,
+        pauseOnPlay: options.pauseOnPlay,
       });
       // A silent worker never boots: the caller drives its failure.
       if (options.silentWorker) return undefined as unknown as RuntimeDriver;
@@ -297,6 +299,22 @@ describe.each(["worker", "in-process"] as const)(
       expect(capture.setSuppressed).toHaveBeenLastCalledWith(true);
       await session!.setPauseReason("user", false);
       expect(capture.setSuppressed).toHaveBeenLastCalledWith(false);
+    });
+
+    it.runIf(mode === "in-process")("runs a Start Paused session that was resumed while it still booted", async () => {
+      let finishScripts!: () => void;
+      const scripts = new Promise<void>((resolve) => { finishScripts = resolve; });
+      const booting = play({ pauseOnPlay: true, onRuntime: (runtime) => {
+        const load = runtime.loadScripts.bind(runtime);
+        vi.spyOn(runtime, "loadScripts").mockImplementation(async (bundles) => { await scripts; return load(bundles); });
+      } });
+      await session!.setPauseReason("user", true);
+      expect(await session!.setPauseReason("user", false)).toMatchObject({ success: true, paused: false });
+      finishScripts();
+      const runtime = await booting;
+      const at = runtime.getWorld().clock.tickIndex;
+      runtime.tick();
+      expect(runtime.getWorld().clock.tickIndex).toBe(at + 1);
     });
 
     it("returns input to the game when the console resumes a Play pause", async () => {

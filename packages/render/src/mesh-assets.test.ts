@@ -12,7 +12,7 @@ import {
   applySpriteVisibility,
   installTextureBytes,
   meshAssetFingerprint,
-  meshAssetFingerprintWithoutModels,
+  meshAssetKeys,
   modelSlotFingerprint,
   PayloadFingerprints,
   type MeshAssetContext,
@@ -78,28 +78,30 @@ describe("remembered payload fingerprints", () => {
     waters: new Map(Object.entries(waters)),
   }) as unknown as MeshAssetContext;
 
-  it("give exactly the key that serializing every payload gives", () => {
+  it("give exactly the keys that serializing every payload gives", () => {
     const assets = maps({ "map-b": { layers: [2] }, "map-a": { layers: [1] } }, { set: { tiles: 4 } }, { lake: { depth: 3 } });
     const withRevisions: MeshAssetContext = {
       ...assets,
       payloadRevisions: new Map([["map-a", "1"], ["map-b", "1"], ["set", "1"], ["lake", "1"]]),
     };
-    const serialized = meshAssetFingerprintWithoutModels(assets);
+    const serialized = meshAssetKeys(assets);
     const memory = new PayloadFingerprints();
 
-    expect(meshAssetFingerprintWithoutModels(withRevisions, memory)).toBe(serialized);
-    expect(meshAssetFingerprintWithoutModels(withRevisions, memory)).toBe(serialized);
-    expect(serialized).toContain('|tilemaps:[["map-a",{"layers":[1]}],["map-b",{"layers":[2]}]]|waters:[["lake",{"depth":3}]]|tilesets:[["set",{"tiles":4}]]|');
+    expect(meshAssetKeys(withRevisions, memory)).toEqual(serialized);
+    expect(meshAssetKeys(withRevisions, memory)).toEqual(serialized);
+    expect(Object.fromEntries(serialized.assets)).toEqual({
+      "map-a": '|tilemap:{"layers":[1]}', "map-b": '|tilemap:{"layers":[2]}', set: '|tileset:{"tiles":4}', lake: '|water:{"depth":3}',
+    });
   });
 
   it("serialize a payload again only when its revision moved or none was given", () => {
     let serialized = 0;
     const payload = (cell: number) => ({ toJSON: () => { serialized += 1; return { cell }; } });
     const memory = new PayloadFingerprints();
-    const key = (cell: number, revision?: string) => meshAssetFingerprintWithoutModels({
+    const key = (cell: number, revision?: string) => meshAssetKeys({
       tilemaps: new Map([["map", payload(cell)]]),
       ...(revision === undefined ? {} : { payloadRevisions: new Map([["map", revision]]) }),
-    } as unknown as MeshAssetContext, memory);
+    } as unknown as MeshAssetContext, memory).assets.get("map");
 
     const first = key(1, "r1");
     expect(key(1, "r1")).toBe(first);

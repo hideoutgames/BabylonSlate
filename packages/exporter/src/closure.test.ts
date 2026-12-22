@@ -47,6 +47,26 @@ describe("collectExportReachability", () => {
     });
     expect(result.ok && result.value.guids).toEqual(["door", "opened", "rock", "scene"]);
   });
+  it.each<[string, Record<string, unknown>]>([
+    ["Material", { domain: "surface", nodes: [], edges: [], preview: { mesh: "custom", customMeshGuid: "statue" } }],
+    ["AnimationGraph3D", { previewModelGuid: "statue", stateMachine: { states: [], transitions: [] } }],
+    ["BlendSpace", { previewModelGuid: "statue", samples: [] }],
+  ])("leaves out the Model a %s is only previewed on, and packs one the game uses too", (type, payload) => {
+    const guids = (sceneDependencies: string[]) => {
+      const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null,
+        assets: [
+          asset({ guid: "scene", name: "Scene", type: "Scene", dependencies: ["look", ...sceneDependencies] }),
+          asset({ guid: "look", name: "Look", type, dependencies: collectAssetDependencyMetadata(type, payload).dependencies }),
+          asset({ guid: "statue", name: "Statue", type: "Model", dependencies: ["marble"] }),
+          asset({ guid: "marble", name: "Marble", type: "Texture" }),
+        ],
+        sceneByGuid: () => null, graphByGuid: () => null, payloadByGuid: (guid) => guid === "look" ? payload : null,
+      });
+      return result.ok && result.value.guids;
+    };
+    expect(guids([])).toEqual(["look", "scene"]);
+    expect(guids(["statue"])).toEqual(["look", "marble", "scene", "statue"]);
+  });
   it("includes registered debug commands and their deferred resources without requiring scene references", () => {
     const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null,
       assets: [asset({ guid: "scene", name: "Scene", type: "Scene" }),

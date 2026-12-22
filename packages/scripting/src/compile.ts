@@ -44,7 +44,8 @@ export function compileGraph(
 
   for (const entry of entries.length > 0 ? entries : [null]) {
     if (entry && s.shouldStrip(entry)) continue;
-    compiledEntries.push(compileEntry(s, entry, exportName, usedNames));
+    // An event graph without events exports a name no function has, as calls look a parent's functions up by name.
+    compiledEntries.push(compileEntry(s, entry, entry ? exportName : options.exportName ?? "__empty", usedNames));
   }
 
   return assembleModule(s, preamble, compiledEntries, exportName);

@@ -1,8 +1,9 @@
 import type { Scene } from "@babylonjs/core/scene";
+import type { CommandMessage } from "@haptic/bridge";
 import type { OverlayPointerHit } from "@haptic/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Joystick2DInput } from "./joystick2d-input";
-import type { OverlayLayoutRenderer } from "./overlay-layout-render";
+import { OverlayLayoutRenderer, type OverlayScroll } from "./overlay-layout-render";
 import { createPlayGameInput } from "./play-game-input";
 import type { SceneLayerCompositor } from "./scene-layer-compositor";
 import { applyOverlayPointer, createOverlayPointerState, type OverlayPointerDispatch, type OverlayPointerPhase, type OverlayPointerState } from "./scene-layer-pointer";
@@ -29,6 +30,14 @@ class FakeTarget {
   }
 }
 
+type LayoutEntries = Extract<CommandMessage, { type: "sceneLayerLayout" }>["entries"];
+/** A scrolling box over the right half of the canvas, `height` pixels around layer height `y`. */
+const scrollBox = (actorId: string, y: number, height: number, scroll: Partial<OverlayScroll>, scrollAncestors: string[] = []): LayoutEntries[number] => {
+  const rect = { x: 25, y, width: 50, height };
+  return { actorId, componentId: "scroll", slotId: 1, rect, clip: null, scrollAncestors,
+    scroll: { x: 0, y: 0, maxX: 0, maxY: 0, axis: "vertical", viewport: rect, scaleX: 1, scaleY: 1, ...scroll } };
+};
+
 const buttonHit = (actorGuid: string): OverlayPointerHit => ({ layerId: "hud", actorGuid, hasButton: true, hitTest: "block" } as OverlayPointerHit);
 
 /** How many buttons the pointers hold, counting a button once however many pointers hold it. */
@@ -40,9 +49,9 @@ const pressedButtons = (state: OverlayPointerState) =>
  * and control inputs record what they are told, and an overlay press on the
  * left half of the canvas lands on a joystick; on the right half the real 2D
  * Button state machine runs, over a Jump button (x 50–64) and another button
- * (x 65–100).
+ * (x 65–100). `boxes` are the scrolling boxes its layer laid out.
  */
-function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
+function fixture({ compositor = true, hostOwnsEscape = false, boxes = [scrollBox("list", 0, 100, { maxY: 500 })] } = {}) {
   const view = new FakeTarget();
   const document = Object.assign(new FakeTarget(), { hidden: false, defaultView: view, pointerLockElement: null });
   // Play listens on the page's window and document.
@@ -88,8 +97,9 @@ function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
     overlayEvents.push(...applyOverlayPointer(overlayPointerState, phase, hits, pointerId));
     return false;
   };
-  const scrollTarget = { actorId: "list", componentId: "scroll", scroll: { scaleX: 1, scaleY: 1 } };
-  const scrolls: Array<{ deltaY: number }> = [];
+  const overlayLayouts = new OverlayLayoutRenderer(() => undefined);
+  overlayLayouts.apply({ type: "sceneLayerLayout", layerId: "hud", entries: boxes });
+  const scrolls: Array<{ actorId: string }> = [];
   const input = createPlayGameInput({
     canvas: canvas as unknown as HTMLCanvasElement,
     scene: { getEngine: () => ({ getHardwareScalingLevel: () => 1, getRenderWidth: () => 100, getRenderHeight: () => 100 }) } as unknown as Scene,
@@ -103,7 +113,7 @@ function fixture({ compositor = true, hostOwnsEscape = false } = {}) {
         } as unknown as SceneLayerCompositor
       : null,
     layerLoads: new Map(),
-    overlayLayouts: { scrollAt: () => scrollTarget } as unknown as OverlayLayoutRenderer,
+    overlayLayouts,
     acceptsGameInput: () => accepting,
     joysticks: joysticks as unknown as Joystick2DInput,
     uiControls: uiControls as unknown as UIControls2DInput,
@@ -199,6 +209,34 @@ describe("createPlayGameInput", () => {
     mouse("pointermove", 80, 30, 2);
     expect(scrolls).toHaveLength(1);
     expect(input.ownsGamePointer(1)).toBe(false);
+  });
+
+  it("scrolls the innermost box that can move the way a wheel or a drag goes, and leaves a press alone where nothing scrolls", () => {
+    // A page holding a horizontal strip, a list that fits its box and a list scrolled to its end, from the top down.
+    const { canvas, pointer, scrolls } = fixture({ boxes: [
+      scrollBox("page", 0, 100, { maxY: 200 }), scrollBox("strip", 30, 20, { maxX: 300, axis: "horizontal" }, ["page"]),
+      scrollBox("short", 0, 20, {}, ["page"]), scrollBox("list", -30, 20, { y: 40, maxY: 40 }, ["page"]),
+    ] });
+    const scrolled = (act: () => void) => { scrolls.length = 0; act(); return scrolls.map((scroll) => scroll.actorId); };
+    const drag = (y: number, dx: number, dy: number) => scrolled(() => {
+      pointer("pointerdown", 1, 80, y);
+      pointer("pointermove", 1, 80 + dx, y + dy);
+      pointer("pointerup", 1, 80 + dx, y + dy);
+    });
+    const wheel = (y: number, deltaY: number) => scrolled(() => { canvas.emit("wheel", { clientX: 80, clientY: y, deltaX: 0, deltaY, deltaMode: 0 }); });
+    expect([drag(20, 0, -12), drag(20, -12, 0)]).toEqual([["page"], ["strip"]]);
+    expect([drag(50, 0, -12), wheel(50, 40)]).toEqual([["page"], ["page"]]);
+    expect([drag(80, 0, -12), wheel(80, 40), drag(80, 0, 12), wheel(80, -40)]).toEqual([["page"], ["page"], ["list"], ["list"]]);
+    // A wheel turned over a horizontal box scrolls it sideways while it can.
+    expect(wheel(20, 40)).toEqual(["strip"]);
+
+    // Alone, the list that fits its box has nothing to drag: the press stays the button's and clicks.
+    const alone = fixture({ boxes: [scrollBox("short", 0, 100, {})] });
+    alone.pointer("pointerdown", 1, 80, 50);
+    alone.pointer("pointermove", 1, 80, 38);
+    alone.pointer("pointerup", 1, 80, 38);
+    expect(alone.scrolls).toEqual([]);
+    expect(names(alone.overlayEvents)).toEqual(["button:onMouseEnter", "button:onPressStart", "button:onPressEnd", "button:onClick"]);
   });
 
   it("in Scene Only lets go of what Scene Layers held and gives them no pointer, wheel or key, leaving the game's pointer and the editor's Escape alone", () => {

@@ -121,6 +121,17 @@ describe("an actor attached to one with a Material", () => {
   });
 });
 
+it("draws a Mesh beside a Sprite, or attached to it, with the world's meshes", () => {
+  const { sync, assets } = setup();
+  sync.setMeshAssets({ ...assets, sortingLayers: ["Background", "Default", "Foreground", "UI"] });
+  const actor = createActor("sign", "Sign", { components: [
+    component("glow", "SpriteComponent", { assetGuid: "hero", sortingLayer: "Foreground" }), mesh("board"), mesh("lamp", {}, "glow"),
+  ] });
+  const group = (id: string) => sync.visualMeshesForActor("sign").find((part) => part.name.includes(`|${id}`))!.renderingGroupId;
+  sync.apply(sceneOf([actor]));
+  expect([group("glow"), group("board"), group("lamp")]).toEqual([RENDERING_GROUP.foreground, RENDERING_GROUP.world, RENDERING_GROUP.world]);
+});
+
 it("draws a component attached to another with its own Material, or none", () => {
   const { sync, scene } = setup();
   sync.apply(sceneOf([createActor("desk", "Desk", {
@@ -131,6 +142,23 @@ it("draws a component attached to another with its own Material, or none", () =>
   expect(material("lamp")).toContain("moss");
   expect(material("lamp")).not.toContain("rock");
   expect(material("book")).not.toContain("rock");
+});
+
+it("moves a component attached to another one onto it, through a component without a visual, and back", () => {
+  const { sync, scene } = setup();
+  const at = (entry: SerializedComponent, x: number): SerializedComponent => ({ ...entry, transform: { ...identitySerializedTransform(), position: [x, 0, 0] } });
+  const desk = (lampParent: string | null, mountParent: string | null = null) => sceneOf([createActor("desk", "Desk", { components: [
+    at(mesh("top"), 100), component("mount", "SceneComponent", {}, mountParent), at(mesh("lamp", {}, lampParent), 10),
+  ] })]);
+  const lampX = () => scene.getMeshByName("editorActor:desk|lamp")!.computeWorldMatrix(true).getTranslation().x;
+  sync.apply(desk(null));
+  expect(lampX()).toBe(10);
+  sync.apply(desk("top"));
+  expect(lampX()).toBe(110);
+  sync.apply(desk("mount"));
+  expect(lampX()).toBe(10);
+  sync.apply(desk("mount", "top"));
+  expect(lampX()).toBe(110);
 });
 
 describe("a visual replaced once its new asset has loaded", () => {

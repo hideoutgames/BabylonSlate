@@ -3,7 +3,6 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
-import { PickingInfo } from "@babylonjs/core/Collisions/pickingInfo";
 import { Scene } from "@babylonjs/core/scene";
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
@@ -904,6 +903,23 @@ describe("SceneLayerCompositor", () => {
       ]);
     });
 
+    it("hits the element drawn in front, at one Z-Order the later in paint order, and never one of no size", () => {
+      const { compositor, plane } = busyLayer();
+      plane("actor-1", 0, 0, { overlayHitTest: "block", overlayActorGuid: "panel" });
+      const button = plane("actor-2", 0, 0, { overlayHitTest: "block", overlayActorGuid: "button", overlayHasButton: true });
+      const order = (...slots: number[]) => slots.forEach((slotId, rank) => compositor.setPaintOrder({ slotId, rank, components: [] }));
+      const hit = (x = 128) => compositor.pickHits(x, 128).map((entry) => entry.actorGuid);
+      order(1, 2);
+      expect(hit()).toEqual(["button"]);
+      order(2, 1);
+      expect(hit()).toEqual(["panel"]);
+      button.position.z = -1; button.computeWorldMatrix(true);
+      expect(hit()).toEqual(["button"]);
+      // Babylon answers any ray with a hit on a mesh of no size.
+      button.scaling.set(0, 0, 1); button.computeWorldMatrix(true);
+      expect([hit(), hit(228)]).toEqual([["panel"], []]);
+    });
+
     it("adds no per-mesh work to the ray pick when widening touch targets", () => {
       const { compositor, plane } = busyLayer();
       plane("button", 0, 0, { overlayHitTest: "block", overlayActorGuid: "button", overlayHasButton: true });
@@ -925,7 +941,7 @@ describe("SceneLayerCompositor", () => {
       const { compositor, layer, plane } = busyLayer();
       plane("button", 0, 0, { overlayHitTest: "block", overlayActorGuid: "button", overlayHasButton: true });
       plane("panel", 3, 3, { overlayHitTest: "block", overlayActorGuid: "panel" });
-      vi.spyOn(layer.scene, "pickWithRay").mockReturnValue(new PickingInfo());
+      vi.spyOn(layer.scene, "multiPickWithRay").mockReturnValue([]);
       expect(compositor.pickHits(148, 128, floor).map((hit) => hit.actorGuid)).toEqual(["button"]);
     });
   });

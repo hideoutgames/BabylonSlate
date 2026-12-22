@@ -123,6 +123,19 @@ describe("per-instance Material parameters", () => {
     expect(plain.instancedBuffers[grit]).toBe(0.3);
   });
 
+  it("keeps a member's own value on the mesh that replaces it when it leaves its group", () => {
+    const { scene, material } = tinted(true);
+    const pool = sceneInstancePool(scene);
+    const geometry = { key: "box", build: (_scene: Scene, name: string) => MeshBuilder.CreateBox(name, {}, scene) };
+    const member = pool.join({ geometry, material, receiveShadows: true, renderingGroupId: 1 }, "crate");
+    material.isReadyForSubMesh(member.sourceMesh, member.sourceMesh.subMeshes[0]!, true);
+    setMeshInstanceParameters(member, material, new Map([["Tint", { kind: "color", value: [0, 1, 0, 1] }]]));
+
+    const own = pool.eject(member);
+    material.isReadyForSubMesh(own, own.subMeshes[0]!, false);
+    expect((own.instancedBuffers[instanceParameterOf(material, "Tint")!.attribute] as Color4).equalsWithEpsilon(linear(0, 1, 0))).toBe(true);
+  });
+
   it("names per-instance parameters as such only when every one is", () => {
     const { material } = tinted(true);
     expect([everyInstanceParameter(material, ["Tint"]), everyInstanceParameter(material, ["Tint", "Grit"]), everyInstanceParameter(material, [])])

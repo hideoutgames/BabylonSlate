@@ -29,4 +29,4 @@ Loads several assets together at High priority and pauses the game until loading
 - Ticks, physics, timers and tweens stop while it loads; loading and rendering preparation continue.
 - Runs **Completed** when every asset is ready, or **Failed** with an **Error** if any cannot load.
 - The load belongs to the calling object until you release it, that object is destroyed or Play stops.
-- Latent: the node finishes later without pausing the rest of the game.
+- Latent: the nodes after it run once loading has finished.

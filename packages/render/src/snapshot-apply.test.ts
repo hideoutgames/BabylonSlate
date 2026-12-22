@@ -45,6 +45,7 @@ import {
   rebuildSlotForLoadedClip,
   retirePlaySlot,
   type AssignMeshCommand,
+  despawnPlaySlot,
 } from "./snapshot-apply";
 import { setupDefaultViewport } from "./viewport";
 import { createWorldLayerCamera } from "./world-layer-camera";
@@ -2034,6 +2035,10 @@ describe("createPlayMesh", () => {
     expect(sphere?.isVisible).toBe(true);
     expect(box?.position.asArray()).toEqual([-4, 1, 0]);
     expect(sphere?.position.asArray()).toEqual([4, 2, 0]);
+    // Another actor that takes over a despawned one's slot waits for a row of its own.
+    despawnPlaySlot(binding, 0);
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 0, meshAssetGuid: null, meshKind: "sphere" });
+    expect(binding.meshes.get(0)?.isVisible).toBe(false);
   });
 
   it("hides every drawn part of a hidden 2D Text or Model actor", async () => {
@@ -2068,6 +2073,32 @@ describe("createPlayMesh", () => {
     expect(shown()).toEqual([]);
     applySnapshotToScene(scene, binding, snapshot(SNAPSHOT_FLAG_VISIBLE));
     expect(shown()).toHaveLength(glyphs.length + parts.length);
+  });
+
+  it("keeps a hidden actor's sun off while its next visual loads", async () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const { scene } = handle;
+    const binding = createSnapshotSceneBinding();
+    binding.modelBytes = new Map([["model-1", encodeTriangleGlb()]]);
+    binding.modelSources = installModelSources(binding);
+    const placed = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
+    const sun = { ...placed, componentId: "sun", meshKind: "light:directional", light: { color: [1, 1, 1] as [number, number, number], intensity: 1, enabled: true } };
+    const assign = (parts: NonNullable<AssignMeshCommand["parts"]>) => applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: "light:directional", meshAssetGuid: null, light: sun.light, parts });
+    const show = (visible: boolean) => applySnapshotToScene(scene, binding, { frameId: 1, tickIndex: 1, actorCount: 1, actors: [{ slotId: 1, flags: visible ? SNAPSHOT_FLAG_VISIBLE : 0,
+      position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }] });
+    const lit = () => scene.lights.filter((light) => light.name.startsWith(AUTHORED_LIGHT_PREFIX) && light.isEnabled()).length;
+    assign([sun]);
+    show(true);
+    expect(lit()).toBe(1);
+    assign([sun, { ...placed, componentId: "tower", meshKind: null, meshAssetGuid: "model-1" }]);
+    show(false);
+    expect(lit()).toBe(0);
+    await binding.slotAnimLoads?.get(1);
+    show(false);
+    expect(lit()).toBe(0);
+    show(true);
+    expect(lit()).toBe(1);
   });
 
   it("keeps a hidden actor hidden when an assignment replaces its visual", async () => {

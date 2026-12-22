@@ -10,7 +10,7 @@ import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { CreateSphereVertexData } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
-import { resolveOverlayLayout, UNITS_PER_METRE } from "@haptic/core";
+import { DEFAULT_GRAVITY, resolveOverlayLayout, UNITS_PER_METRE } from "@haptic/core";
 import { overlayLayoutTextOf } from "./text2d-layout-fonts";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
 import { bindEditorCable, configureCableMesh, findEditorCableMesh, hasEditorCableMeshes, pruneEditorCables, updateCablePreview } from "./cable-mesh";
@@ -59,7 +59,7 @@ import {
   RENDERING_GROUP,
 } from "./sorting";
 import {
-  helperBillboardIconOf, isBillboardComponent, needsOriginRoot, SceneActorIndex, skipOverlayButtonVisual, stringProp,
+  helperBillboardIconOf, isBillboardComponent, needsOriginRoot, parentVisualComponentId, SceneActorIndex, stringProp,
   VISUAL_COMPONENT_CLASS_IDS, visualComponentsOf, type SceneActorSource,
 } from "./scene-visual-classify";
 import { editorMeshKindOf } from "./scene-visual-fingerprint";
@@ -170,21 +170,6 @@ function visualIsPickable(mesh: AbstractMesh, locked: boolean): boolean {
   return !locked;
 }
 
-function parentVisualMeshId(
-  component: SerializedComponent,
-  visuals: ReadonlyMap<string, Mesh>,
-  componentsById: ReadonlyMap<string, SerializedComponent>,
-): string | null {
-  const visited = new Set<string>();
-  let parentId = component.parentId ?? null;
-  while (parentId && !visited.has(parentId)) {
-    if (visuals.has(parentId)) return parentId;
-    visited.add(parentId);
-    parentId = componentsById.get(parentId)?.parentId ?? null;
-  }
-  return null;
-}
-
 function cableVisualTransform(actor: SerializedActor, component: SerializedComponent): SerializedTransform {
   const local = component.transform ?? identitySerializedTransform();
   if (component.classId !== "CableComponent" || !component.parentId) return local;
@@ -234,7 +219,8 @@ function createActorOriginHierarchy(
         cableVisualTransform(actor, component),
       );
       mesh.isVisible = actor.visible;
-      mesh.isPickable = visualIsPickable(mesh, actor.locked);
+      // Locking comes with the actor's flags (`applyActorTransform`), which note what they turn off.
+      mesh.isPickable = visualIsPickable(mesh, false);
       syncPooledLeafFlags(mesh);
       meshes.set(component.id, mesh);
     }
@@ -248,7 +234,7 @@ function createActorOriginHierarchy(
         syncFogVolumeGuideAttachments(mesh, root, fogBinding, actor.visible);
         continue;
       }
-      const parentId = parentVisualMeshId(component, meshes, componentsById);
+      const parentId = parentVisualComponentId(component, meshes, componentsById);
       const parent = parentId ? meshes.get(parentId) : undefined;
       // The link that would close a component parent cycle attaches to the root.
       const socket = parent ? attachmentParentFor(parent) : undefined;
@@ -379,7 +365,7 @@ function createUnboundActorMesh(
       return createMeshForComponent(scene, name, actor, overlayPlane, assets);
     }
     if (
-      skipOverlayButtonVisual(actor, allActors) &&
+      actor.components.some((component) => component.classId === "2DButtonComponent") &&
       visualComponentsOf(actor, allActors).length === 0 &&
       helperBillboardIconOf(actor) === null
     ) {
@@ -440,6 +426,8 @@ export function isEditorActorOrigin(mesh: Mesh): boolean {
 const editorActorRoots = new WeakSet<Node>();
 /** Meshes the editor's actor or component visibility hid below a part; showing the part again turns on these alone. */
 const hiddenWithEditorPart = new WeakSet<AbstractMesh>();
+/** Meshes a locked actor made unpickable below a part; unlocking it makes these alone pickable again. */
+const lockedWithEditorPart = new WeakSet<AbstractMesh>();
 
 /** Whether the editor's actor or component visibility hides `mesh`, which another owner (Show Outlines) must not show. */
 export function hiddenByEditorVisibility(mesh: AbstractMesh): boolean {
@@ -462,16 +450,23 @@ function forEachPartDescendant(part: Node, stop: ((node: Node) => boolean) | nul
 }
 
 /**
- * Babylon does not inherit `isVisible`, and much of what a part draws is its children: a 2D Text's glyphs, a control's
- * track, thumb and label, a joystick's thumb, tilemap chunks, a volume's outline. Hides those with the part, and on
- * showing turns on only what this hid, so what another owner turned off stays off. A Show Outlines guide frame counts
- * as hidden here even when already off, so turning Show Outlines on cannot show it on a hidden part
- * (`hiddenByEditorVisibility`). Only `isVisible` is written: a text's pick plane keeps its zero `visibility`, and
- * controls switch their own parts with `setEnabled`. LOD levels draw for their master, which owns their visibility.
+ * Babylon inherits neither `isVisible` nor `isPickable`, and much of what a part draws is its children: a 2D Text's
+ * glyphs, a control's track, thumb and label, a joystick's thumb, tilemap chunks, a volume's outline. Hides those with
+ * the part, and takes a locked actor's from under the pointer; showing or unlocking turns on only what this turned off,
+ * so what another owner turned off stays off. A Show Outlines guide frame counts as hidden here even when already off,
+ * so turning Show Outlines on cannot show it on a hidden part (`hiddenByEditorVisibility`). Only the two flags are
+ * written: a text's pick plane keeps its zero `visibility`, and controls switch their own parts with `setEnabled`. LOD
+ * levels draw for their master, which owns their flags.
  */
-function applyPartDescendantVisibility(part: Node, visible: boolean, stop: ((node: Node) => boolean) | null): void {
+function applyPartDescendantFlags(part: Node, visible: boolean, locked: boolean, stop: ((node: Node) => boolean) | null): void {
   forEachPartDescendant(part, stop, (mesh) => {
     if (mesh instanceof Mesh && mesh.isBlocked) return;
+    if (!locked) {
+      if (lockedWithEditorPart.delete(mesh)) mesh.isPickable = true;
+    } else if (mesh.isPickable) {
+      mesh.isPickable = false;
+      lockedWithEditorPart.add(mesh);
+    }
     if (visible) {
       if (hiddenWithEditorPart.delete(mesh)) mesh.isVisible = true;
       return;
@@ -529,7 +524,7 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
   mesh.isPickable = visualIsPickable(mesh, actor.locked);
   syncPooledLeafFlags(mesh);
   if (!origin) {
-    applyPartDescendantVisibility(mesh, mesh.isVisible, null);
+    applyPartDescendantFlags(mesh, mesh.isVisible, actor.locked, null);
     return;
   }
   const hiddenParts = new Set(actor.components.filter((component) => !componentDrawn(component)).map((component) => editorComponentMeshName(actor.id, component.id)));
@@ -563,7 +558,7 @@ export function applyActorTransform(mesh: Mesh, actor: SerializedActor): void {
     if (partNames.has(child.name)) {
       child.isVisible = actor.visible && !hiddenParts.has(child.name);
       // Landscape and Foliage chunks follow the actor above; Foliage switches its own instances.
-      if (!environmentRoots.has(child.name)) applyPartDescendantVisibility(child, child.isVisible, otherPart);
+      if (!environmentRoots.has(child.name)) applyPartDescendantFlags(child, child.isVisible, actor.locked, otherPart);
     }
     syncPooledLeafFlags(child);
   });
@@ -620,11 +615,13 @@ export function applyActorComponentSorting(root: Mesh, actor: SerializedActor, l
   }
 }
 
+/** The visuals of the actor's own components (a child actor's belong to that actor), or its root where it has none. */
 export function visualMeshesOfActorRoot(mesh: Mesh): Mesh[] {
   if (!isEditorActorOrigin(mesh)) return [mesh];
+  const own = `${mesh.name}${EDITOR_COMPONENT_MESH_SEP}`;
   const parts = childMeshesOf(mesh).filter((child) => {
     if (isEditorPickProxy(child) || isEditorActorOrigin(child)) return false;
-    return isDirectComponentPart(child.name);
+    return child.name.startsWith(own) && isDirectComponentPart(child.name);
   });
   return parts.length > 0 ? parts : [mesh];
 }
@@ -652,10 +649,25 @@ export function unfreezeActorWorldMatrix(root: Mesh): void {
   }
 }
 
+/** `root` and the roots of the actors attached below it, parents first. */
+function actorRootsUnder(root: Mesh): Mesh[] {
+  return [root, ...root.getDescendants(false).filter((node): node is Mesh => editorActorRoots.has(node))];
+}
+
+/** Lets an actor and the ones attached to it move with `root`: a frozen matrix stays where it was made, whatever its parents do. */
+export function unfreezeActorTree(root: Mesh): void {
+  for (const actor of actorRootsUnder(root)) unfreezeActorWorldMatrix(actor);
+}
+
+/** Keeps the matrices of an actor and the ones attached to it as they are now, once a gesture that moved them ends. */
+export function freezeActorTree(root: Mesh): void {
+  for (const actor of actorRootsUnder(root)) freezeStaticActorWorldMatrix(actor);
+}
+
 export type EditorCableSyncOptions = {
   /** Live actor roots. With `simulate`, cables bind to the editor simulation. */
   rootForActor?: (actorId: string) => TransformNode | null | undefined;
-  /** Scene gravity (default `[0, -9.81, 0]`). */
+  /** Scene gravity (default `DEFAULT_GRAVITY`). */
   gravity?: readonly number[];
   /** Simulate in the editor render loop instead of drawing a static rest shape. */
   simulate?: boolean;
@@ -672,7 +684,7 @@ export function syncEditorCablePreviews(scene: Scene, actors: readonly Serialize
     if (bound) pruneEditorCables(scene, bound);
     return;
   }
-  const gravity = options.gravity ?? [0, -9.81, 0];
+  const gravity = options.gravity ?? DEFAULT_GRAVITY;
   const rootForActor = options.rootForActor;
   let actorsById: Map<string, SerializedActor> | null = null;
   let actorMatrix: ((actor: SerializedActor) => Matrix) | null = null;

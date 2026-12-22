@@ -4,14 +4,14 @@ node: tween.scrollOffset
 
 # Tween Scroll Offset
 
-Scrolls a 2D Scroll Box from offset A to offset B over Duration seconds.
+Scrolls a 2D Scroll Box, 2D Virtualized List or 2D Virtualized Grid from offset A to offset B over Duration seconds.
 
 ## Inputs
 
 | Pin | Type | Description |
 | --- | --- | --- |
 | Exec | Exec |  |
-| Target | 2D Scroll Box Component Reference | A 2D Scroll Box component. |
+| Target | 2D Scroll Box Component Reference | A 2D Scroll Box, 2D Virtualized List or 2D Virtualized Grid component. |
 | A | Vector2 |  |
 | B | Vector2 |  |
 | Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. |
