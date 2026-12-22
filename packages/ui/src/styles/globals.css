@@ -238,6 +238,7 @@
  * inherits its parent's.
  */
 .settings-dialog .settings-field {
+  --settings-control-width: minmax(8rem, min(40%, 17rem));
   --settings-control-column: 2;
   --settings-error-column: 2;
   --settings-control-row: 1 / -1;
@@ -248,11 +249,16 @@
   --settings-reset-height: var(--settings-reset-size);
   --settings-reset-area: calc((var(--settings-reset-size) - var(--touch-target)) / 2);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(8rem, min(40%, 17rem));
+  grid-template-columns: minmax(0, 1fr) var(--settings-control-width);
   align-items: center;
   gap: 0.125rem 1rem;
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.75rem;
+}
+
+/* A setting that holds an address, which the usual width would cut. */
+.settings-dialog .settings-field-wide {
+  --settings-control-width: minmax(8rem, min(60%, 26rem));
 }
 
 /* The first child (a label, FieldContent or a label wrapper) heads the left column. */
@@ -399,7 +405,12 @@
 }
 
 @media (max-width: 480px) {
-  .settings-dialog .settings-field:not(:has(> [role="switch"])) {
+  /* A button or a short choice stays beside its label; anything wider goes under it. */
+  .settings-dialog .settings-field:has(> .justify-self-end) {
+    --settings-control-width: auto;
+  }
+
+  .settings-dialog .settings-field:not(:has(> :is([role="switch"], .justify-self-end))) {
     --settings-control-column: 1;
     --settings-error-column: 1;
     --settings-control-row: auto;

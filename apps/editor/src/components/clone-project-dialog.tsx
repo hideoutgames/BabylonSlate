@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlertIcon, DownloadIcon, FolderGit2Icon } from "lucide-react";
+import { DownloadIcon, FolderGit2Icon } from "lucide-react";
 import { isOk, redactUrlCredentials, stripRepositoryUrlCredentials } from "@haptic/core";
 import { isSyncError, parseRepositoryUrl } from "@haptic/source-control";
 import type { HostRepository } from "@haptic/source-control/host-api";
@@ -25,6 +25,7 @@ import { addressSignInNotice, agoLabel, bytesLabel } from "../lib/source-control
 import { TransferBytes, useTransferBytes } from "../lib/transfer-bytes";
 import type { TransferMonitor } from "../services/source-control-sync";
 import { signInPromptFor } from "../services/source-control-service";
+import { DialogReason } from "./dialog-reason";
 import { useNativeHomepageAccount } from "./homepage-account-context";
 import {
   API_HOSTS,
@@ -209,7 +210,7 @@ export default function CloneProjectDialog({
           </div>
           {host === "url" ? (
             <>
-              <Field orientation="horizontal">
+              <Field>
                 <FieldLabel htmlFor="clone-url">Repository</FieldLabel>
                 <Input
                   id="clone-url"
@@ -283,39 +284,41 @@ export default function CloneProjectDialog({
               </div>
             </>
           )}
-          <Field orientation="horizontal">
-            <FieldLabel htmlFor="clone-branch">Branch</FieldLabel>
-            {branches && host !== "url" ? (
-              <Select value={branch} onValueChange={(value) => { if (value) setBranch(String(value)); }} disabled={busy}>
-                <SelectTrigger id="clone-branch" className="w-full" data-testid="clone-branch">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {[...new Set([branch, ...branches])].map((entry) => (
-                      <SelectItem key={entry} value={entry}>{entry}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input id="clone-branch" value={branch} disabled={busy} onChange={(event) => setBranch(event.target.value)} data-testid="clone-branch" />
-            )}
-          </Field>
-          <Field orientation="horizontal" data-invalid={nameTaken || undefined}>
-            <FieldLabel htmlFor="clone-name">Project Name</FieldLabel>
-            <Input
-              id="clone-name"
-              value={name}
-              disabled={busy}
-              aria-invalid={nameTaken || undefined}
-              onChange={(event) => {
-                setNameEdited(true);
-                setName(event.target.value);
-              }}
-              data-testid="clone-name"
-            />
-          </Field>
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="clone-branch">Branch</FieldLabel>
+              {branches && host !== "url" ? (
+                <Select value={branch} onValueChange={(value) => { if (value) setBranch(String(value)); }} disabled={busy}>
+                  <SelectTrigger id="clone-branch" className="w-full" data-testid="clone-branch">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {[...new Set([branch, ...branches])].map((entry) => (
+                        <SelectItem key={entry} value={entry}>{entry}</SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input id="clone-branch" value={branch} disabled={busy} onChange={(event) => setBranch(event.target.value)} data-testid="clone-branch" />
+              )}
+            </Field>
+            <Field data-invalid={nameTaken || undefined}>
+              <FieldLabel htmlFor="clone-name">Project Name</FieldLabel>
+              <Input
+                id="clone-name"
+                value={name}
+                disabled={busy}
+                aria-invalid={nameTaken || undefined}
+                onChange={(event) => {
+                  setNameEdited(true);
+                  setName(event.target.value);
+                }}
+                data-testid="clone-name"
+              />
+            </Field>
+          </div>
           {cloning ? <CloneProgress received={received} /> : null}
           {error ? (
             <Alert variant="destructive" data-testid="clone-error">
@@ -326,10 +329,7 @@ export default function CloneProjectDialog({
         </FieldGroup>
         <DialogFooter className="items-center">
           {reason && !busy ? (
-            <span role="status" className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="clone-reason">
-              <CircleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{reason}</span>
-            </span>
+            <DialogReason data-testid="clone-reason">{reason}</DialogReason>
           ) : null}
           {busy ? (
             <Button variant="outline" data-testid="clone-cancel" onClick={() => cancel.current?.abort()}>Cancel</Button>

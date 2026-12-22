@@ -149,7 +149,7 @@ describe("Source Control tab", () => {
     render(<DocumentWorkspace />);
     const workspace = screen.getByTestId("document-workspace-source-control");
     expect(workspace.querySelector("[data-testid='prefab-docks']")?.getAttribute("data-kind")).toBe("source-control");
-    // Its windows know the tab's document, so the Actors and Diff windows count as hidden behind another tab.
+    // Its windows know the tab's document, so the Items and Diff windows count as hidden behind another tab.
     expect(workspace.querySelector("[data-workspace-document='source-control'] [data-testid='prefab-docks']")).toBeTruthy();
   });
 });

@@ -995,7 +995,8 @@ export function EditorChromeBar({
               <SceneModeSelect kind={activeKind} disabled={playing || preparing} />
             </ToolbarOverflowItem>
           ) : null}
-          {activeKind === "source-control" ? (
+          {/* On a phone the Diff window holds them. */}
+          {activeKind === "source-control" && !phone ? (
             <ToolbarOverflowItem id="diff-versions">
               <SourceControlDiffPickers />
             </ToolbarOverflowItem>

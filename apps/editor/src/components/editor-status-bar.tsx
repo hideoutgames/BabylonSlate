@@ -80,6 +80,11 @@ function TransferProgress({ snapshot }: { snapshot: SyncSnapshot }) {
 }
 
 /** Integrated mode leads the status bar: the branch menu, the change count, and Pull and Push (or the running transfer). */
+/** How much a menu action has to work on, at its end; nothing where there is nothing to do. */
+function MenuCount({ count, label }: { count: number; label: (count: number) => string }) {
+  return count > 0 ? <DropdownMenuShortcut className="tracking-normal">{label(count)}</DropdownMenuShortcut> : null;
+}
+
 function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
   const actions = useSourceControlActions();
   const openHistory = useOpenHistory();
@@ -111,17 +116,17 @@ function SourceControlStatus({ snapshot }: { snapshot: SyncSnapshot }) {
             <DropdownMenuItem data-testid="status-source-control-commit" disabled={busy || unopened} onClick={actions.requestCommit}>
               <GitCommitHorizontalIcon />
               Commit…
-              <DropdownMenuShortcut>{changesLabel(count)}</DropdownMenuShortcut>
+              <MenuCount count={count} label={changesLabel} />
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="status-source-control-pull" disabled={busy || unopened} onClick={actions.requestPull}>
               <ArrowDownToLineIcon />
               Pull
-              <DropdownMenuShortcut>{commitsLabel(snapshot.behind)}</DropdownMenuShortcut>
+              <MenuCount count={snapshot.behind} label={commitsLabel} />
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="status-source-control-push" disabled={busy || snapshot.ahead === 0} onClick={() => void actions.push()}>
               <ArrowUpFromLineIcon />
               Push
-              <DropdownMenuShortcut>{commitsLabel(snapshot.ahead)}</DropdownMenuShortcut>
+              <MenuCount count={snapshot.ahead} label={commitsLabel} />
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="status-source-control-refresh" disabled={snapshot.operation !== null} onClick={() => void actions.refresh()}>
               <RefreshCwIcon />

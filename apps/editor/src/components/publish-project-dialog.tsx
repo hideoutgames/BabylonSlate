@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CircleAlertIcon, FolderGit2Icon, UploadIcon, SettingsIcon, ArchiveIcon } from "lucide-react";
+import { FolderGit2Icon, UploadIcon, SettingsIcon, ArchiveIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@haptic/ui/components/dialog";
-import { Field, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
+import { Field, FieldGroup, FieldLabel, FieldTitle } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
@@ -17,6 +17,7 @@ import { useDocumentActions, useProjectState, useSaveState } from "../context/do
 import type { PublishSummary } from "../context/document-context-types";
 import { bytesLabel } from "../lib/source-control-labels";
 import { API_HOSTS, repositoryNameFor, useHostAccount, useHostOwners, type ApiHost } from "../lib/source-control-host-accounts";
+import { DialogReason } from "./dialog-reason";
 import { HostAccountState } from "./source-control-host-account";
 
 function summaryLine(summary: PublishSummary): string {
@@ -91,18 +92,20 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className="sm:max-w-md" data-testid="publish-project-dialog">
+      <DialogContent className="sm:max-w-lg" data-testid="publish-project-dialog">
         <DialogHeader>
           <DialogTitle>Publish Project</DialogTitle>
         </DialogHeader>
-        <FieldGroup className="gap-3">
-          <Field orientation="horizontal">
+        {/* Two columns, labels above their controls as in New Project: who holds the repository, then what it is. */}
+        <FieldGroup className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+          <Field>
             <FieldLabel id="publish-host-label">Host</FieldLabel>
             <ToggleGroup
               aria-labelledby="publish-host-label"
               variant="outline"
               size="sm"
               spacing={0}
+              className="w-full *:flex-1"
               value={[host]}
               disabled={busy}
               onValueChange={(value) => {
@@ -121,8 +124,13 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
               })}
             </ToggleGroup>
           </Field>
-          <HostAccountState origin={origin} credential={credential} data-testid="publish-account" />
-          <Field orientation="horizontal">
+          <Field>
+            <FieldTitle className="leading-snug">Account</FieldTitle>
+            <div className="flex min-h-[var(--touch-control,28px)] items-center">
+              <HostAccountState origin={origin} credential={credential} data-testid="publish-account" />
+            </div>
+          </Field>
+          <Field>
             <FieldLabel htmlFor="publish-owner">Owner</FieldLabel>
             <Select value={chosen?.name ?? null} onValueChange={(value) => setOwner(value ? String(value) : null)} disabled={busy || !owners}>
               <SelectTrigger id="publish-owner" className="w-full" data-testid="publish-owner">
@@ -137,17 +145,18 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
               </SelectContent>
             </Select>
           </Field>
-          <Field orientation="horizontal">
+          <Field>
             <FieldLabel htmlFor="publish-name">Repository Name</FieldLabel>
             <Input id="publish-name" value={name} disabled={busy} onChange={(event) => setName(event.target.value)} data-testid="publish-name" />
           </Field>
-          <Field orientation="horizontal">
+          <Field className="sm:col-span-2">
             <FieldLabel id="publish-visibility-label">Visibility</FieldLabel>
             <ToggleGroup
               aria-labelledby="publish-visibility-label"
               variant="outline"
               size="sm"
               spacing={0}
+              className="w-full *:flex-1"
               value={[visibility]}
               disabled={busy}
               onValueChange={(value) => {
@@ -159,7 +168,7 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
               <ToggleGroupItem value="public" data-testid="publish-public">Public</ToggleGroupItem>
             </ToggleGroup>
           </Field>
-          <ul role="status" className="flex flex-col gap-1 rounded-md border bg-muted/30 p-2 text-xs text-muted-foreground" data-testid="publish-summary">
+          <ul role="status" className="flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-2" data-testid="publish-summary">
             <li className="flex items-center gap-2">
               <FolderGit2Icon className="size-3.5 shrink-0" aria-hidden="true" />
               Creates {hostName}/{chosen?.name ?? "…"}/{trimmed || "…"}
@@ -174,7 +183,7 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
             </li>
           </ul>
           {shownError ? (
-            <Alert variant="destructive" data-testid="publish-error">
+            <Alert variant="destructive" className="sm:col-span-2" data-testid="publish-error">
               <AlertTitle>Could Not Publish</AlertTitle>
               <AlertDescription>{shownError}</AlertDescription>
             </Alert>
@@ -182,10 +191,7 @@ export default function PublishProjectDialog({ open, onOpenChange }: { open: boo
         </FieldGroup>
         <DialogFooter className="items-center">
           {reason ? (
-            <span role="status" className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="publish-reason">
-              <CircleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{reason}</span>
-            </span>
+            <DialogReason data-testid="publish-reason">{reason}</DialogReason>
           ) : null}
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button data-testid="publish-submit" disabled={busy || reason !== null} onClick={() => void publish()}>

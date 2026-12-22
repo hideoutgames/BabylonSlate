@@ -36,7 +36,7 @@ export function hasDiffCanvas(kind: GraphCanvasKind): kind is DiffCanvasKind {
 }
 
 /**
- * The changed graph an Actors selection shows: a graph (`event`, `state:<id>`),
+ * The changed graph an Items selection shows: a graph (`event`, `state:<id>`),
  * a node in one (`<graph>/<node>`, which the canvas frames) or a function
  * member (`member:<id>`, whose graph has its id); else the first changed graph.
  */
@@ -76,7 +76,7 @@ export interface DiffCanvasProps {
   mode: DiffMode;
   /** The asset's type, which tells a family's variants apart (a Material Function, a 2D Animation Graph). */
   assetType: string;
-  /** The node chosen in Actors, framed. */
+  /** The node chosen in Items, framed. */
   focusedNodeId?: string;
 }
 

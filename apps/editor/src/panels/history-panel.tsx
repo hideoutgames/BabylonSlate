@@ -1,12 +1,10 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Columns2Icon, CopyIcon, FileIcon, FolderIcon, HistoryIcon, SettingsIcon, Undo2Icon } from "lucide-react";
+import { Columns2Icon, CopyIcon, HistoryIcon, Undo2Icon } from "lucide-react";
 import type { CommitInfo, FileChange } from "@haptic/source-control";
 import {
   PanelFrame,
-  resolveTypeVisual,
   SelectableText,
-  TypeVisualIcon,
   WindowedList,
   useListRowHeight,
 } from "@haptic/editor-kit";
@@ -21,6 +19,7 @@ import { StatusMarker } from "../components/source-control-markers";
 import { groupChanges, hasVersionHistory, registryChangeLookup, type ChangeLookup, type ChangeRow } from "../lib/source-control-changes";
 import { agoLabel, branchLabel } from "../lib/source-control-labels";
 import { shortId, WORKING_COPY } from "../services/source-control-diff";
+import { ListedFileIcon, ListHeading, useAssetVisuals } from "./source-control-list";
 
 /** Two lines (the subject, then author and time) at the compact density. */
 const HISTORY_ROW_HEIGHT = 40;
@@ -37,19 +36,15 @@ function describe(path: string, lookup: ChangeLookup): ChangeRow | null {
   return groupChanges([{ path, kind: "modified" }], lookup).rows[0] ?? null;
 }
 
-function RowIcon({ type }: { type: string | null }) {
-  if (type === "Folder") return <FolderIcon className="size-4 shrink-0" aria-hidden="true" />;
-  if (type === "Project") return <SettingsIcon className="size-4 shrink-0" aria-hidden="true" />;
-  if (!type) return <FileIcon className="size-4 shrink-0" aria-hidden="true" />;
-  return <TypeVisualIcon visual={resolveTypeVisual({ assetType: type })} />;
-}
-
-/** One commit (or the uncommitted changes); primitive props, so another page or selection re-renders only rows that change. */
-const HistoryRow = memo(function HistoryRow({ id, subject, detail, hash, selected, onSelect }: {
+/** One commit (or the uncommitted changes) on the history's line; primitive props, so another page or selection re-renders only rows that change. */
+const HistoryRow = memo(function HistoryRow({ id, subject, detail, hash, first, last, selected, onSelect }: {
   id: string;
   subject: string;
   detail: string;
   hash: string | null;
+  /** The line starts at this row's mark, or ends at it. */
+  first: boolean;
+  last: boolean;
   selected: boolean;
   onSelect: (id: string) => void;
 }) {
@@ -61,7 +56,10 @@ const HistoryRow = memo(function HistoryRow({ id, subject, detail, hash, selecte
       data-testid={`history-row-${id}`}
       onClick={() => onSelect(id)}
     >
-      <span className={cn("size-2.5 shrink-0 rounded-full border-2", id === WORKING ? "border-(--warning)" : selected ? "border-foreground" : "border-muted-foreground")} aria-hidden="true" />
+      <span className="relative flex w-2.5 shrink-0 items-center self-stretch" aria-hidden="true">
+        <span className={cn("absolute left-1/2 w-px -translate-x-1/2 bg-input", first ? "top-1/2" : "top-0", last ? "bottom-1/2" : "bottom-0")} />
+        <span className={cn("relative size-2.5 rounded-full border-2 bg-sidebar", id === WORKING ? "border-(--warning)" : selected ? "border-foreground" : "border-muted-foreground")} />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col items-start">
         <span className="w-full truncate text-left text-sm">{subject}</span>
         <span className="w-full truncate text-left text-xs text-muted-foreground">{detail}</span>
@@ -73,10 +71,11 @@ const HistoryRow = memo(function HistoryRow({ id, subject, detail, hash, selecte
 
 /** A file of the selected commit (or of the uncommitted changes); opens its diff, when there is a version to compare it with. */
 function AssetRow({ row, onOpen }: { row: ChangeRow; onOpen: ((row: ChangeRow) => void) | null }) {
+  const visualOf = useAssetVisuals();
   return (
     <li>
       <Button variant="ghost" size="sm" className="w-full justify-start gap-2 px-2 font-normal" disabled={!onOpen} data-testid={`history-asset-${row.id}`} onClick={() => onOpen?.(row)}>
-        <RowIcon type={row.type} />
+        <ListedFileIcon path={row.id} type={row.type} visualOf={visualOf} />
         <span className="truncate">{row.name}</span>
         <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground">{row.folder}</span>
         <StatusMarker status={row.kind} />
@@ -118,8 +117,8 @@ function CommitDetails({ commit, asset, lookup, now }: { commit: CommitInfo; ass
   };
 
   return (
-    <div className="flex flex-col gap-3 p-3" data-testid="history-details">
-      <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2 py-2" data-testid="history-details">
+      <div className="flex flex-col gap-1 px-2">
         <SelectableText className="text-sm font-semibold">{subjectOf(commit)}</SelectableText>
         {body ? <SelectableText className="whitespace-pre-wrap text-xs text-muted-foreground">{body}</SelectableText> : null}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -133,7 +132,7 @@ function CommitDetails({ commit, asset, lookup, now }: { commit: CommitInfo; ass
         </div>
       </div>
       {asset ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1 px-2 *:flex-1">
           <Button
             variant="outline"
             size="sm"
@@ -154,8 +153,8 @@ function CommitDetails({ commit, asset, lookup, now }: { commit: CommitInfo; ass
           </Button>
         </div>
       ) : null}
-      <section className="flex flex-col rounded-md border bg-background py-1" aria-label="Assets in This Commit">
-        <h3 className="px-2 py-1 text-xs font-semibold text-muted-foreground">Assets in This Commit</h3>
+      <section className="flex flex-col" aria-label="Assets in This Commit">
+        <ListHeading {...(current?.files ? { count: rows.length } : {})}><h3>Assets in This Commit</h3></ListHeading>
         {!current ? <p className="px-2 py-1 text-sm text-muted-foreground">Reading Changes…</p> : null}
         {current?.error ? <p className="px-2 py-1 text-sm text-destructive">{current.error}</p> : null}
         {current && !current.error && current.files === null ? (
@@ -183,13 +182,9 @@ function CommitDetails({ commit, asset, lookup, now }: { commit: CommitInfo; ass
 function WorkingDetails({ rows }: { rows: readonly ChangeRow[] }) {
   const { openDiff } = useSourceControlActions();
   return (
-    <div className="flex flex-col gap-3 p-3" data-testid="history-details">
-      <div className="flex flex-col gap-1">
-        <span className="text-sm font-semibold">Uncommitted Changes</span>
-        <span className="text-xs text-muted-foreground">Working Copy</span>
-      </div>
-      <section className="flex flex-col rounded-md border bg-background py-1" aria-label="Changed Assets">
-        <h3 className="px-2 py-1 text-xs font-semibold text-muted-foreground">Changed Assets</h3>
+    <div className="flex flex-col py-2" data-testid="history-details">
+      <section className="flex flex-col" aria-label="Uncommitted Changes">
+        <ListHeading count={rows.length}><h3>Uncommitted Changes</h3></ListHeading>
         <ul className="flex flex-col" data-testid="history-assets">
           {rows.map((row) => <AssetRow key={row.id} row={row} onOpen={(open) => openDiff({ path: open.id, name: open.name, type: open.type })} />)}
         </ul>
@@ -217,6 +212,7 @@ export function HistoryPanelContents() {
   const [scope, setScope] = useState<Scope>("asset");
   const [selected, setSelected] = useState<string | null>(null);
   const rowHeight = Math.max(useListRowHeight(), HISTORY_ROW_HEIGHT);
+  const visualOf = useAssetVisuals();
   const lookup = useMemo(() => registryChangeLookup(assetRegistry), [assetRegistry]);
   // Compare and Revert act on an asset's `.hasset` or on Project Settings, never on a folder marker.
   const asset = useMemo(() => (historyPath && hasVersionHistory(historyPath) ? describe(historyPath, lookup) : null), [historyPath, lookup]);
@@ -250,16 +246,19 @@ export function HistoryPanelContents() {
 
   return (
     <PanelFrame data-testid="history-panel">
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center gap-2 border-b border-border p-2">
-          {scope === "asset" && asset ? <RowIcon type={asset.type} /> : <HistoryIcon className="size-4 shrink-0" aria-hidden="true" />}
-          <span className="truncate text-sm font-semibold" data-testid="history-title">{scope === "asset" && asset ? asset.name : "All Assets"}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{branch ? `on ${branch}` : branchLabel(branch)}</span>
-          <span className="flex-1" />
+      <div className="@container/history flex h-full min-h-0 flex-col">
+        {/* The narrow column puts the choice under the name, which would otherwise be cut to a few letters. */}
+        <div className="flex shrink-0 flex-col gap-1.5 border-b border-border p-2 @md/history:flex-row @md/history:items-center">
+          <div className="flex min-h-[var(--chrome-row,28px)] min-w-0 flex-1 items-center gap-2">
+            {scope === "asset" && asset ? <ListedFileIcon path={asset.id} type={asset.type} visualOf={visualOf} /> : <HistoryIcon className="size-4 shrink-0" aria-hidden="true" />}
+            <span className="truncate text-sm font-semibold" data-testid="history-title">{scope === "asset" && asset ? asset.name : "All Assets"}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{branch ? `on ${branch}` : branchLabel(branch)}</span>
+          </div>
           <ToggleGroup
             variant="outline"
             size="sm"
             spacing={0}
+            className="w-full shrink-0 *:flex-1 @md/history:w-auto"
             aria-label="Show"
             value={[asset ? scope : "all"]}
             onValueChange={(value) => {
@@ -271,7 +270,7 @@ export function HistoryPanelContents() {
           </ToggleGroup>
         </div>
         {/* Side by side where the window is wide; the details under the list where it is narrow. */}
-        <div className="@container/history flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1">
           <div className="flex min-h-0 flex-1 flex-col @2xl/history:flex-row">
             <div className="flex min-h-[calc(4*var(--chrome-row,28px))] flex-1 flex-col border-border @2xl/history:max-w-[50%] @2xl/history:border-r">
               <ScrollArea className="min-h-0 flex-1">
@@ -283,8 +282,10 @@ export function HistoryPanelContents() {
                       <WindowedList itemCount={ids.length} rowHeight={rowHeight}>
                         {(index) => {
                           const id = ids[index]!;
+                          const first = index === 0;
+                          const last = index === ids.length - 1 && !pages?.hasMore;
                           if (id === WORKING) {
-                            return <HistoryRow id={WORKING} subject="Uncommitted Changes" detail="Working Copy" hash={null} selected={shown === WORKING} onSelect={setSelected} />;
+                            return <HistoryRow id={WORKING} subject="Uncommitted Changes" detail="Working Copy" hash={null} first={first} last={last} selected={shown === WORKING} onSelect={setSelected} />;
                           }
                           const entry = pages!.commits[working.length > 0 ? index - 1 : index]!;
                           return (
@@ -293,6 +294,8 @@ export function HistoryPanelContents() {
                               subject={subjectOf(entry)}
                               detail={`${entry.author.name} · ${agoLabel(entry.timestamp * 1000, now)}`}
                               hash={shortId(entry.id)}
+                              first={first}
+                              last={last}
                               selected={shown === entry.id}
                               onSelect={setSelected}
                             />
@@ -315,7 +318,7 @@ export function HistoryPanelContents() {
                 </div>
               ) : null}
             </div>
-            <ScrollArea className="min-h-0 flex-1 border-t border-border bg-card @2xl/history:border-t-0">
+            <ScrollArea className="min-h-0 flex-1 border-t border-border @2xl/history:border-t-0">
               {shown === WORKING ? <WorkingDetails rows={working} /> : null}
               {/* Compare and Revert act on the asset the window names, so only This Asset offers them. */}
               {commit ? <CommitDetails commit={commit} asset={scope === "asset" ? asset : null} lookup={lookup} now={now} /> : null}

@@ -203,7 +203,7 @@ The content folder of an enabled gameplay extension appears when its **Appear in
 
 While [Source Control](../projects/source-control.md) is on, assets show who has locked them, in the tile's top right corner and at the end of their row in the folder tree:
 
-- A filled lock badge is your own lock (**Locked by You**).
+- A plain lock is your own (**Locked by You**).
 - An outlined red badge with a person is someone else's lock. Its tooltip names them (**Locked by** and their name).
 
 In Integrated mode the corner also shows what changed since the last commit: a green **+** for an asset you added, **M** for one you changed. A deleted asset has no tile; the **Changes** window lists it.

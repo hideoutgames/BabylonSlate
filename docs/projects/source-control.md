@@ -97,14 +97,14 @@ If only the first push fails, the project is already in Integrated mode with the
 
 ### The Changes window
 
-In Integrated mode the **Source Control** tab opens on **Changes**, with **History** and **Locks** as tabs beside it, taking a quarter of the width; **Actors** takes the next quarter and **Diff** the other half. Your own arrangement of the windows is kept. The tab shows how many assets have uncommitted changes.
+In Integrated mode the **Source Control** tab opens on **Changes**, with **History** and **Locks** as tabs beside it, taking a quarter of the width; **Items** takes the next quarter and **Diff** the other half. Your own arrangement of the windows is kept. The tab shows how many assets have uncommitted changes.
 
-- The top row shows the branch you are on (choose it to switch branches or start a **New Branch…**, see [Branches](#branches)), **Refresh**, **Pull** and **Push** with the number of commits each would bring in or send, and **More Actions** with **Remove Unused Files…** ([Remove unused files](#remove-unused-files)).
+- The top shows the branch you are on (choose it to switch branches or start a **New Branch…**, see [Branches](#branches)), **Refresh** and **More Actions** with **Remove Unused Files…** ([Remove unused files](#remove-unused-files)), then **Pull** and **Push** with the number of commits each would bring in or send.
 - The status line says how many commits there are to pull and to push, and when Haptic last checked.
-- **Changes** lists each changed asset with its type, folder and a green **+** (added), **M** (modified) or a red **−** (deleted). A lock badge marks locked assets: filled for yours, an outlined red badge with a person for someone else's (a push that sends it is refused). The Content Browser marks the same assets on their tiles and in its folder tree: **+** for added, **M** for modified. An asset's change includes the large data stored with it, and a [Code](../assets/code.md) asset's `.ts` source, so it is always committed whole; a Code asset whose source alone changed shows **M**. **Project Settings** and other project files appear by name.
+- **Changes** lists each changed asset with its type, folder and a green **+** (added), **M** (modified) or a red **−** (deleted). A lock marks the assets you have locked, and an outlined red badge with a person those someone else has (a push that sends one is refused). The Content Browser marks the same assets on their tiles and in its folder tree: **+** for added, **M** for modified. An asset's change includes the large data stored with it, and a [Code](../assets/code.md) asset's `.ts` source, so it is always committed whole; a Code asset whose source alone changed shows **M**. **Project Settings** and other project files appear by name.
 - **Incoming** lists the newest commits waiting to be pulled, with their author and age.
 - **Symbolic Links Skipped** lists, by path, any symbolic links the repository holds. Haptic never creates or follows a symbolic link: clone, pull and branch switches leave each one out of your project folder, so a link can never read or change a file outside it. Your commits keep the links in the repository as they are; teammates using other Git apps still get them.
-- Choose an asset or **Project Settings** (anywhere on its row but the checkbox) to see what changed in it: see [Compare versions](#compare-versions).
+- What changed in the first asset shows beside the list. Choose another asset or **Project Settings** (anywhere on its row but the checkbox) to see it instead: see [Compare versions](#compare-versions).
 
 Haptic reads changes after you save (while a game covers the editor, once you are back) and when you come back to the app, and checks the host when you open the project, come back to the app, choose **Refresh** and after a push.
 
@@ -113,7 +113,7 @@ Haptic reads changes after you save (while a game covers the editor, once you ar
 1. Clear the checkbox of any asset you don't want in this commit.
 2. Type a **Commit Message**.
 3. Keep **Push After Commit** on to send the commit at once, or turn it off to commit only on this device.
-4. Choose **Commit N Assets**.
+4. Choose **Commit**, which shows how many assets it holds.
 
 In the iPad, iPhone, Android and desktop apps, large asset data travels straight between the host and the project folder, without passing through the editor's memory. The status bar shows how much has been transferred.
 
@@ -170,12 +170,12 @@ Haptic also doesn't switch to a branch whose project settings turn Source Contro
 
 ### Compare versions
 
-Choosing a change opens its asset in **Actors** and **Diff**, comparing the last commit (**Base**) with your working copy (**Compare**). While the diff is shown, the toolbar holds the **Base** and **Compare** pickers: choose **Working Copy**, the branch's last commit, the branch on the host as last checked, or a commit that changed the asset. The pickers list the same commits as [History](#history) for the asset, newest first; **Load Older** at the end reads more, as **Load Older History** does.
+**Items** and **Diff** show the first change, or the one you choose, comparing the last commit (**Base**) with your working copy (**Compare**). Once you commit or revert the change they show, they go on to the next one. While a diff is shown, the toolbar (in the phone layout, the top of **Diff**) holds the **Base** and **Compare** pickers: choose **Working Copy**, the branch's last commit, the branch on the host as last checked, or a commit that changed the asset. The pickers list the same commits as [History](#history) for the asset, newest first; **Load Older** at the end reads more, as **Load Older History** does.
 
-- **Actors** lists the asset itself first (choose it to see its name, type, stored data and settings), then its items: a Scene's folders and actors, a graph asset's changed graphs and nodes with its changed **Variables**, **Parameters**, **Inputs**, **Outputs** and **Functions**, or another asset's groups of properties. Added items are green with **+**, changed ones amber with **M**, removed ones red with **−**; items that didn't change are dimmed. The counts at the top say how many were added, removed and changed, and **Search Actors** finds an item by name. Choose one to see it in **Diff**.
+- **Items** lists the asset itself first (choose it to see its name, type, stored data and settings), then its items: a Scene's folders and actors, a graph asset's changed graphs and nodes with its changed **Variables**, **Parameters**, **Inputs**, **Outputs** and **Functions**, or another asset's groups of properties. Added items are green with **+**, changed ones amber with **M**, removed ones red with **−**; items that didn't change are dimmed. The counts at the top say how many were added, removed or changed, and the search field finds an item by name. Choose one to see it in **Diff**.
 - **Diff** shows the chosen item in the view for the asset's kind:
-  - Scenes and most assets show **Property**, **Base** and **Working Copy** columns grouped by component, with changed values tinted. **Side by Side** or **Inline** (the old value struck through beside the new) sets the layout; **Changed Only** hides the rest. With no actor chosen, a Scene shows the asset itself and its settings.
-  - Graphs show on a read-only canvas drawn as their own editor draws them: Classes, Scene scripts, Materials and Material Functions, Particle Graphs, Behaviour Trees, and an Animation Graph's State Machine, state graphs, transition rules and Animation Object. Choose **Overlay** for both versions, or only **Base** or **Working Copy**; when several graphs changed, choose one above the canvas. Changed nodes are outlined amber, added ones green and removed ones red and dashed, each tagged; a changed node lists its changed values, the old value struck through beside the new. Choose the asset itself in **Actors** to see a graph asset's settings, such as a Material's blend mode or an Animation Graph's transition settings.
+  - Scenes and most assets show **Property**, **Base** and **Working Copy** columns grouped by component, with changed values tinted. The groups that didn't change start closed; choose a group's name to open or close it. **Side by Side** or **Inline** (the old value struck through beside the new) sets the layout; **Changed Only** hides the rest. With no actor chosen, a Scene shows the asset itself and its settings.
+  - Graphs show on a read-only canvas drawn as their own editor draws them: Classes, Scene scripts, Materials and Material Functions, Particle Graphs, Behaviour Trees, and an Animation Graph's State Machine, state graphs, transition rules and Animation Object. Choose **Overlay** for both versions, or only **Base** or **Working Copy**; when several graphs changed, choose one above the canvas. Changed nodes are outlined amber, added ones green and removed ones red and dashed, each tagged; a changed node lists its changed values, the old value struck through beside the new. Choose the asset itself in **Items** to see a graph asset's settings, such as a Material's blend mode or an Animation Graph's transition settings.
   - Textures show both images over a checkerboard, **Side by Side**, as a **Swipe** or as their **Difference**, in **RGB** or **Alpha**, beside their size, file size, source image, usage and compression, and how many Materials use the Texture.
 - **Open Scene**, **Open Class** and the like open the asset for editing.
 
@@ -184,17 +184,17 @@ Choosing a change opens its asset in **Actors** and **Diff**, comparing the last
 - Both versions are read as Haptic opens a project, so a setting a version doesn't store counts as its default, and only real differences are marked. Save times and the lists Haptic keeps for itself are left out.
 - Lists show one row per entry: Tags, Collision Layers, Collision Presets (their layer and the layers they block and overlap by name), Sorting Layers, the Scene Layer post-process passes, export presets, plugins and extensions and their settings, Editor Utility Objects and Always Package Folders. Added and removed entries show on one side only; when only the order of a list changed, a row shows both orders.
 - Scenes, Fonts, Textures and other assets show by name; one the project no longer has shows as **Missing Asset**.
-- **Open Project Settings** opens the **Project Settings** window on the category chosen in **Actors**, and **Revert Project Settings** puts the base version back (see [Revert an asset](#revert-an-asset)).
+- **Open Project Settings** opens the **Project Settings** window on the category chosen in **Items**, and **Revert Project Settings** puts the base version back (see [Revert an asset](#revert-an-asset)).
 - A version Haptic can't open, such as one from a newer version of Haptic, shows **Could Not Compare Project Settings** with the reason.
 
-Haptic reads the base version from the project's history, so a diff needs no network unless a large file the base used is no longer in your copy; it then downloads it from the host without adding it to your changes. While a game covers the editor, the diff waits. The diff follows your saves only while **Actors** or **Diff** is on screen: when you come back to them, it shows what changed meanwhile.
+Haptic reads the base version from the project's history, so a diff needs no network unless a large file the base used is no longer in your copy; it then downloads it from the host without adding it to your changes. While a game covers the editor, the diff waits. The diff follows your saves only while **Items** or **Diff** is on screen: when you come back to them, it shows what changed meanwhile.
 
 ### History
 
 **History** lists commits, newest first, with their message, author and age:
 
 - **This Asset** shows the commits that changed the asset or **Project Settings** you last compared, or the asset you were editing when you chose **Open History**. Folders have no history, so comparing one leaves it as it was. **All Assets** shows every commit on your branch.
-- **Uncommitted Changes** comes first while there are any; choose it to list them, and an asset to see its diff.
+- A line joins the commits. **Uncommitted Changes** comes first while there are any; choose it to list them, and an asset to see its diff.
 - Choose a commit to see its full message, author, time and short id (**Copy Commit Id** copies the full one), and the assets it changed, marked **+**, **M** or **−** as in **Changes**: choose one to see what that commit did to it.
 - With **This Asset**, **Compare With Working Copy** opens the asset's diff from that commit to your working copy, and **Revert to This Version** puts the asset back as that commit has it, as [Revert Asset](#revert-an-asset) does.
 - **Load Older History** reads more commits. A cloned project starts with only its latest commit, so older history is downloaded from the host the first time you ask for it.
@@ -256,7 +256,7 @@ If you open a project in Integrated or Manual mode on a device that has no accou
 - **Someone else's lock:** the document opens read-only with a **Locked by** banner showing the owner and how long ago they locked it. **Edit Anyway** lets you change it, but you can't save it until they release the lock.
 - **Saving a file someone else has locked:** **Save All** saves everything else and shows **Save Failed**, naming each such file and who holds its lock. **Discard Changes** drops your changes to all of them and reloads them from disk; **Ignore** keeps your changes in the editor, still unsaved, and saving them keeps failing while the lock is theirs. Auto-save skips these files without asking. Play doesn't start while they are unsaved: discard the changes, wait until the lock is released, or choose **Play Without Saving**; Preview Build plays saved files only, so it waits for one of the first two. When you close the project or its tabs, the unsaved-documents prompt stays open for them until you discard them. Haptic also doesn't re-encode a Texture, bake a Scene, add or remove an Audio asset's clips, or remove a deleted asset's references from a file while someone else has locked it; deleting a Class that such a file uses is refused, naming the file.
 - **Document tabs:** an open document's tab, its row in **Open Documents** and the phone layout's document button show a lock after its name: a lock for yours, a red lock with a person for someone else's, named in its tooltip. See [Documents and tabs](../editor/index.md#documents-and-tabs).
-- **Content Browser:** a locked asset shows a lock badge in its tile's corner: a filled lock for yours (**Locked by You**), an outlined red badge with a person for someone else's, named in its tooltip (**Locked by** and their name). Its menu's **Source Control** submenu says who holds it and offers **Lock**, **Release Lock** or **Force Unlock…**, and in Integrated mode **Show Changes**, **Show History** and **Revert…**. See [Source Control in the Content Browser](../editor/content-browser.md#source-control-in-the-content-browser).
+- **Content Browser:** a locked asset shows a badge in its tile's corner: a plain lock for yours (**Locked by You**), an outlined red badge with a person for someone else's, named in its tooltip (**Locked by** and their name). Its menu's **Source Control** submenu says who holds it and offers **Lock**, **Release Lock** or **Force Unlock…**, and in Integrated mode **Show Changes**, **Show History** and **Revert…**. See [Source Control in the Content Browser](../editor/content-browser.md#source-control-in-the-content-browser).
 - **Renaming and moving:** your locks move with the file. Haptic refuses to rename, move or delete a file someone else has locked.
 
 Haptic checks locks every minute while it is in the foreground.
@@ -265,13 +265,13 @@ Haptic checks locks every minute while it is in the foreground.
 
 While a project's mode is not Off, the **Source Control** tab sits at the right end of the document tabs, beside **Open Documents**. It can't be closed. In the phone layout, which has no tabs, a **Source Control** button beside the **Content Browser** button opens it.
 
-In Integrated mode it holds **Changes**, **History**, **Locks**, **Actors** and **Diff** ([Compare versions](#compare-versions), [History](#history)); in Manual mode, **Locks** only. **Locks** lists every lock with its path, owner and age, each led by its lock badge.
+In Integrated mode it holds **Changes**, **History**, **Locks**, **Items** and **Diff** ([Compare versions](#compare-versions), [History](#history)); in Manual mode, **Locks** only. **Locks** lists **Your Locks**, then those **Locked by Others**, each with its asset, folder, owner and age.
 
 | Control | Description |
 | --- | --- |
 | Refresh | Check locks now. |
-| Release Pushed Locks | Manual mode: release your locks on files you have already pushed. GitHub and GitLab only. |
-| Release All My Locks | Release all your locks, after a confirmation. Unpushed work becomes editable by others. |
+| Release Pushed Locks | Manual mode, while you hold a lock: release your locks on files you have already pushed. GitHub and GitLab only. |
+| Release All My Locks | While you hold a lock: release all your locks, after a confirmation. Unpushed work becomes editable by others. |
 | Release | Release one of your locks. |
 | Force Unlock | Remove someone else's lock, after a confirmation. They may still have unpushed changes. |
 

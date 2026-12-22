@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { CircleAlertIcon, GitBranchPlusIcon } from "lucide-react";
+import { GitBranchPlusIcon } from "lucide-react";
 import { isValidBranchName } from "@haptic/source-control";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Button } from "@haptic/ui/components/button";
@@ -14,6 +14,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { useDocumentActions, useIntegratedSync, useIntegratedSyncState } from "../context/document-context";
+import { DialogReason } from "./dialog-reason";
 
 /** While documents are held read-only (a pull, switch or revert in progress, Play), why no branch is created now. */
 function heldReason(reason: string | null): string {
@@ -124,10 +125,7 @@ export default function NewBranchDialog({ onDone }: { onDone: () => void }) {
           </FieldGroup>
           <DialogFooter className="items-center">
             {reason ? (
-              <span role="status" className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="source-control-new-branch-reason">
-                <CircleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{reason}</span>
-              </span>
+              <DialogReason data-testid="source-control-new-branch-reason">{reason}</DialogReason>
             ) : null}
             <Button type="button" variant="outline" disabled={busy} onClick={onDone}>Cancel</Button>
             <Button type="submit" disabled={busy || reason !== null} data-testid="source-control-new-branch-create">

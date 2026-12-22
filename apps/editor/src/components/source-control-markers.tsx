@@ -37,7 +37,7 @@ const TONE: Record<Shape, string> = {
  * One status marker for every Source Control view: a green plus for added, a
  * red minus for removed or deleted, an amber M for modified or changed. The
  * glyphs differ in shape, not only colour, and the marker is an image named
- * by its status word. `inline` ends a row (Changes, History, Actors, the
+ * by its status word. `inline` ends a row (Changes, History, Items, the
  * Content Browser tree); `badge` sits in a solid chip over a tile's
  * thumbnail, so it reads on any image in either theme.
  */
@@ -80,11 +80,11 @@ export function lockHolderLabel(state: "mine" | "theirs", ownerName?: string): s
 }
 
 /**
- * A Git LFS lock: this device's own as a filled chip with a lock, someone
- * else's as an outlined red chip with a person and a lock, so they differ in
- * shape and glyph as well as colour. The image is named for the holder
- * (`Locked by You`, `Locked by Bob`), also as its tooltip. `md` sits in a
- * tile's corner; `sm` ends a row.
+ * A Git LFS lock. This device's own is quiet: a muted lock (`sm`, ending a
+ * row), in a plain chip over a tile's thumbnail (`md`). Someone else's, which
+ * stops a save or a push, stands out: an outlined red chip with a person and
+ * a lock. The image is named for the holder (`Locked by You`, `Locked by
+ * Bob`), also as its tooltip.
  */
 export function LockBadge({
   state,
@@ -103,10 +103,11 @@ export function LockBadge({
       data-lock-state={state}
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-sm border",
-        size === "md" ? "size-[18px] shadow-xs [&_svg]:size-3" : "size-4 [&_svg]:size-2.5",
-        state === "mine"
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-destructive bg-popover text-destructive",
+        size === "md" ? "size-[18px] shadow-xs [&_svg]:size-3" : "size-4",
+        state === "theirs"
+          ? "border-destructive bg-popover text-destructive"
+          : size === "md" ? "border-border bg-popover text-foreground" : "border-transparent text-muted-foreground",
+        size === "sm" && (state === "mine" ? "[&_svg]:size-3.5" : "[&_svg]:size-2.5"),
         className,
       )}
       {...props}

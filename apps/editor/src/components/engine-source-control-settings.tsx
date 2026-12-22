@@ -59,7 +59,7 @@ function TokenForm({
   const hostInvalid = host.trim() !== "" && !origin;
   return (
     <>
-      <Field className="settings-field" data-invalid={hostInvalid || undefined}>
+      <Field className="settings-field settings-field-wide" data-invalid={hostInvalid || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-url`}>{hostLabel}</FieldLabel>
         <Input
           id={`${idPrefix}-url`}
@@ -72,7 +72,7 @@ function TokenForm({
         />
         {hostInvalid ? <FieldError>Enter an HTTPS URL.</FieldError> : null}
       </Field>
-      <Field className="settings-field" data-invalid={error ? true : undefined}>
+      <Field className="settings-field settings-field-wide" data-invalid={error ? true : undefined}>
         <FieldLabel htmlFor={`${idPrefix}-token`}>Token</FieldLabel>
         <Input
           id={`${idPrefix}-token`}

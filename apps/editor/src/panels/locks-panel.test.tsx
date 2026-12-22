@@ -63,9 +63,12 @@ describe("LocksPanelContents", () => {
       "Release All My Locks",
     );
     expect(screen.getByTestId("locks-release-all").textContent).toContain("(1)");
-    // Each row leads with the Content Browser's badge: ours filled, theirs outlined and named for the holder.
-    expect(within(screen.getByTestId("locks-row-assets/mine.hasset")).getByRole("img", { name: "Locked by You" }).dataset.lockState).toBe("mine");
-    expect(within(screen.getByTestId("locks-row-assets/theirs.hasset")).getByRole("img", { name: "Locked by Bob" }).dataset.lockState).toBe("theirs");
+    // Ours first, then everyone else's, each under its heading with its count.
+    const own = screen.getByRole("region", { name: "Your Locks" });
+    const others = screen.getByRole("region", { name: "Locked by Others" });
+    expect(within(own).getByTestId("locks-row-assets/mine.hasset").textContent).toContain("Ada");
+    expect(within(others).getByTestId("locks-row-assets/theirs.hasset").textContent).toContain("Bob");
+    expect(within(own).queryByTestId("locks-row-assets/theirs.hasset")).toBeNull();
     fireEvent.click(screen.getByTestId("locks-release-all"));
     expect(screen.getByTestId("locks-release-all-confirm")).toBeTruthy();
     expect(screen.getByText("Unpushed work becomes editable by others.")).toBeTruthy();
@@ -74,6 +77,22 @@ describe("LocksPanelContents", () => {
     });
     rerender(<LocksPanelContents sourceControl={service} />);
     expect(service.heldCount).toBe(0);
+    // Nothing left to release.
+    expect(screen.queryByTestId("locks-release-all")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Your Locks" })).toBeNull();
+    service.dispose();
+  });
+
+  it("names a locked asset as Changes does, by its name and folder", async () => {
+    const service = await serviceWithLocks();
+    try {
+      render(<LocksPanelContents sourceControl={service} lookup={(path) => (path === "assets/mine.hasset" ? { name: "Forest", type: "Scene", blobPaths: [] } : null)} />);
+      const row = screen.getByTestId("locks-row-assets/mine.hasset");
+      expect(row.textContent).toContain("ForestAssets");
+      expect(row.getAttribute("title")).toBe("assets/mine.hasset");
+    } finally {
+      service.dispose();
+    }
   });
 
   it("shows Pushed and Not Pushed on our locks and releases only the pushed ones", async () => {

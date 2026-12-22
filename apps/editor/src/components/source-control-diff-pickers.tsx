@@ -16,6 +16,7 @@ import { ScrollArea } from "@haptic/ui/components/scroll-area";
 import { useIntegratedSync, useIntegratedSyncState } from "../context/document-context";
 import { HEAD, REMOTE, refLabel, shortId, WORKING_COPY, type DiffRef } from "../services/source-control-diff";
 import { HISTORY_PAGE } from "../services/source-control-history";
+import { usePhoneLayout } from "../shell/use-platform-layout";
 import { useSourceControlDiff, useSourceControlDiffState } from "./source-control-actions";
 
 function commitLabel(commit: CommitInfo): string {
@@ -46,7 +47,7 @@ function RefPicker({ title, value, onChange, path, testId }: { title: string; va
   const commitItem = (commit: CommitInfo) => item({ kind: "commit", id: commit.id }, commitLabel(commit));
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={(next) => setOpen(next)}>
-      <DropdownMenuTrigger render={<Button variant="outline" size="sm" data-testid={testId} />}>
+      <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="min-w-0" data-testid={testId} />}>
         <span className="text-muted-foreground">{title}</span>
         <span className="max-w-40 truncate">{refLabel(value, snapshot)}</span>
         <ChevronDownIcon data-icon="inline-end" />
@@ -85,20 +86,29 @@ function RefPicker({ title, value, onChange, path, testId }: { title: string; va
 }
 
 /**
- * The global toolbar's document slot while the Source Control tab shows a
- * diff: the **Base** and **Compare** versions (working copy, HEAD, the
+ * The open diff's **Base** and **Compare** versions (working copy, HEAD, the
  * remote branch, or a commit that changed the asset, from the list History
- * shows for it, with **Load Older**).
+ * shows for it, with **Load Older**): in the global toolbar's document slot
+ * while the Source Control tab is in front, and on a phone, whose toolbar
+ * has no room for them, over the diff (`PhoneDiffPickers`).
  */
 export function SourceControlDiffPickers() {
   const diff = useSourceControlDiff();
   const { target } = useSourceControlDiffState();
   if (!target) return null;
   return (
-    <div className="flex items-center gap-1" role="group" aria-label="Versions" data-testid="diff-pickers">
+    <div className="flex min-w-0 items-center gap-1" role="group" aria-label="Versions" data-testid="diff-pickers">
       <RefPicker title="Base" value={target.base} path={target.path} onChange={(base) => diff.setRefs({ base })} testId="diff-base" />
       <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <RefPicker title="Compare" value={target.compare} path={target.path} onChange={(compare) => diff.setRefs({ compare })} testId="diff-compare" />
     </div>
   );
+}
+
+/** The version pickers as the Diff window's first row on a phone; nothing elsewhere. */
+export function PhoneDiffPickers() {
+  const phone = usePhoneLayout();
+  const { target } = useSourceControlDiffState();
+  if (!phone || !target) return null;
+  return <div className="flex w-full shrink-0 items-center border-b border-border p-1.5"><SourceControlDiffPickers /></div>;
 }

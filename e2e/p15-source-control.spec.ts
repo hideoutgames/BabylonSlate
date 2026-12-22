@@ -97,9 +97,9 @@ test.describe("P15 source-control locking", () => {
     await turnOnManualAndSignIn(page);
 
     await openSourceControlTab(page);
-    await expect(
-      visibleLocksPanel(page).getByTestId("locks-release-all"),
-    ).toHaveText("Release All My Locks (0)");
+    // Nothing to release: the action shows only while this device holds a lock.
+    await expect(visibleLocksPanel(page).getByTestId("locks-status")).toBeVisible();
+    await expect(visibleLocksPanel(page).getByTestId("locks-release-all")).toHaveCount(0);
     await openContentBrowser(page);
     await openMainScene(page);
 
@@ -181,9 +181,7 @@ test.describe("P15 source-control locking", () => {
     );
     await page.getByTestId("locks-release-all-confirm-action").click();
     await expect(page.getByTestId("locks-release-all-confirm")).toHaveCount(0);
-    await expect(
-      visibleLocksPanel(page).getByTestId("locks-release-all"),
-    ).toHaveText("Release All My Locks (0)");
+    await expect(visibleLocksPanel(page).getByTestId("locks-release-all")).toHaveCount(0);
     await expect(
       visibleLocksPanel(page).getByTestId(`locks-row-${SCENE_PATH}`),
     ).toHaveCount(0);

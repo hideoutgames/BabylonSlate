@@ -108,6 +108,42 @@ describe("SourceControlDiffService", () => {
     }
   });
 
+  it("opens the first change, the next once the one shown is committed, and nothing when none is left", async () => {
+    const { service, storage } = await integratedSync();
+    const ROCK = "assets/Rock.texture.hasset";
+    await storage.writeText(PATH, "F2");
+    await storage.writeText(ROCK, "R2");
+    await service.refreshStatus();
+    const diff = new SourceControlDiffService(service);
+    const detach = diff.attach();
+    const shown = () => diff.getSnapshot().target?.path ?? null;
+    expect(shown()).toBe(PATH);
+
+    diff.open({ path: ROCK, name: "Rock", type: "Texture" });
+    await service.commit({ rowIds: new Set([ROCK]), message: "Rougher rock", push: false });
+    expect(shown()).toBe(PATH);
+    await service.commit({ rowIds: new Set([PATH]), message: "Greener forest", push: false });
+    expect(shown()).toBeNull();
+    detach();
+  });
+
+  it("keeps a diff of other versions, and one of an asset that had not changed", async () => {
+    const { service, storage } = await integratedSync();
+    const ROCK = "assets/Rock.texture.hasset";
+    await storage.writeText(PATH, "F2");
+    await service.refreshStatus();
+    const diff = new SourceControlDiffService(service);
+    const detach = diff.attach();
+    diff.open({ path: ROCK, name: "Rock", type: "Texture" });
+    await service.refreshStatus();
+    expect(diff.getSnapshot().target?.path).toBe(ROCK);
+
+    diff.open({ path: PATH, name: "Forest", type: "Scene", base: { kind: "remote" } });
+    await service.commit({ rowIds: new Set([PATH]), message: "Greener forest", push: false });
+    expect(diff.getSnapshot().target).toMatchObject({ path: PATH, base: { kind: "remote" } });
+    detach();
+  });
+
   it("downloads a base blob the working copy no longer has, without writing it", async () => {
     const { service, storage, save, baseBlob } = await seeded();
     await save({ 1: "Moved" });

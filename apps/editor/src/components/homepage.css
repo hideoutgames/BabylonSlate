@@ -721,14 +721,14 @@
   font-size: 10px;
   box-shadow: 0 1px 2px color-mix(in oklch, #000 20%, transparent);
 }
-/* Small cards and phone rows have room for one labelled badge; the secondary one keeps only its icon. */
+/* Cards and phone rows have room for one labelled badge; the secondary one keeps only its icon, so the time beside it is never cut. */
 .homepage-project-card[data-layout="small"] .homepage-project-badges {
   flex-wrap: nowrap;
 }
 .homepage-project-card[data-layout="small"] .homepage-project-badge-secondary {
   padding-inline: 4px;
 }
-.homepage-project-card[data-layout="small"] .homepage-project-badge-label {
+.homepage-project-card:not([data-layout="list"]) .homepage-project-badge-label {
   position: absolute;
   width: 1px;
   height: 1px;

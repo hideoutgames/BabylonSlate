@@ -145,12 +145,12 @@ const SOURCE_CONTROL_WINDOWS: DockWindowDefinition[] = [
   { id: "locks", component: "locks", title: "Locks" },
 ];
 
-/** Integrated mode: Changes, tabbed with History and Locks; the chosen asset's Actors (its tree of items) and Diff to the right. */
+/** Integrated mode: Changes, tabbed with History and Locks; the chosen asset's Items (its tree: actors, nodes, groups) and Diff to the right. */
 const INTEGRATED_SOURCE_CONTROL_WINDOWS: DockWindowDefinition[] = [
   { id: "changes", component: "changes", title: "Changes" },
   { id: "history", component: "history", title: "History", defaultPosition: { referencePanelId: "changes", direction: "within" } },
   { id: "locks", component: "locks", title: "Locks", defaultPosition: { referencePanelId: "changes", direction: "within" } },
-  { id: "diff-actors", component: "diff-actors", title: "Actors", defaultPosition: { referencePanelId: "changes", direction: "right", initialWidthRatio: 0.75 } },
+  { id: "diff-actors", component: "diff-actors", title: "Items", defaultPosition: { referencePanelId: "changes", direction: "right", initialWidthRatio: 0.75 } },
   { id: "diff", component: "diff", title: "Diff", defaultPosition: { referencePanelId: "diff-actors", direction: "right", initialWidthRatio: 0.5 } },
 ];
 

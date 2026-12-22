@@ -1,12 +1,26 @@
 import type { DockviewPanelApi, IDockviewPanelProps } from "dockview-react";
-import { useCallback, useMemo, useState } from "react";
-import { BoxIcon, FileIcon, FolderIcon, SquareFunctionIcon, WorkflowIcon } from "lucide-react";
-import type { AssetDiff, DiffStatus, GraphDiff, GraphMemberGroupId, SceneDiff } from "@haptic/assets/asset-diff";
-import { PanelFrame, PhosphorTreeStructureIcon, SearchInput, TablerVariableIcon, TreeView, type TreeViewNode } from "@haptic/editor-kit";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { BoxIcon, FolderIcon, SquareFunctionIcon, WorkflowIcon } from "lucide-react";
+import type { AssetDiff, DiffStatus, GraphDiff, GraphMemberGroupId, SceneDiff, SceneDiffComponent } from "@haptic/assets/asset-diff";
+import {
+  PanelFrame,
+  PhosphorTreeStructureIcon,
+  resolveActorTypeVisual,
+  SearchInput,
+  TablerVariableIcon,
+  TreeView,
+  TypeVisualIcon,
+  walkAncestry,
+  type TreeViewNode,
+} from "@haptic/editor-kit";
+import { cn } from "@haptic/ui/lib/utils";
 import { useSourceControlDiff, useSourceControlDiffState } from "../components/source-control-actions";
 import { StatusMarker } from "../components/source-control-markers";
-import { DiffCountBadges, DiffPlaceholder, useDiffWindowShown } from "./diff-common";
+import { useRegistryState } from "../context/document-context";
+import { classParentLookup } from "../lib/class-asset-lookup";
+import { DiffCountBadges, useDiffWindowShown } from "./diff-common";
 import { ASSET_ITEM, GROUP_PREFIX, hasDiff, nodeSummary, STATUS_TONE } from "./diff-status";
+import { ListedFileIcon, useAssetVisuals, type AssetVisualLookup } from "./source-control-list";
 
 /** One row of the tree before collapse and search: its parent and whether it changed. */
 interface ItemRow {
@@ -19,14 +33,14 @@ interface ItemRow {
   changedBelow: boolean;
   hasChildren: boolean;
   icon: "asset" | "folder" | "actor" | "graph" | "node" | "variable" | "function" | "group";
+  /** An actor's class and components: its icon is the Outliner's. */
+  actor?: { classId: string; components: SceneDiffComponent[] };
   /** A one-line summary after the name: `Max Walk Speed: 600 → 750`, `Float · 1.5`. */
   preview?: string;
 }
 
 const ICONS = {
-  asset: FileIcon,
   folder: FolderIcon,
-  actor: BoxIcon,
   graph: WorkflowIcon,
   node: BoxIcon,
   variable: TablerVariableIcon,
@@ -34,8 +48,27 @@ const ICONS = {
   group: PhosphorTreeStructureIcon,
 } as const;
 
+type ParentOf = (classId: string) => string | null;
+
+/** An actor's icon as the Outliner shows it, resolved when its row renders: only the rows on screen walk their class's ancestry. */
+const ActorIcon = memo(function ActorIcon({ classId, components, parentOf }: { classId: string; components: SceneDiffComponent[]; parentOf: ParentOf }) {
+  return <TypeVisualIcon visual={resolveActorTypeVisual({ classId, components, ancestry: walkAncestry(classId, parentOf) })} />;
+});
+
+function rowIcon(row: ItemRow, asset: { path: string; type: string | null }, visualOf: AssetVisualLookup, parentOf: ParentOf): ReactNode {
+  if (row.actor) return <ActorIcon {...row.actor} parentOf={parentOf} />;
+  if (row.icon === "asset") return <ListedFileIcon {...asset} visualOf={visualOf} />;
+  const Icon = row.icon === "actor" ? BoxIcon : ICONS[row.icon];
+  return <Icon aria-hidden="true" />;
+}
+
 function sceneRows(view: SceneDiff): ItemRow[] {
-  const rows: ItemRow[] = view.rows.map((row) => ({ ...row, label: row.name, icon: row.kind }));
+  const rows: ItemRow[] = view.rows.map(({ classId, components, name, kind, ...row }) => ({
+    ...row,
+    label: name,
+    icon: kind,
+    ...(classId ? { actor: { classId, components } } : {}),
+  }));
   if (view.script) rows.push({ id: "script", label: "Scene Script", depth: 0, parent: null, status: "changed", changedBelow: false, hasChildren: false, icon: "graph" });
   return rows;
 }
@@ -106,7 +139,7 @@ function visibleRows(rows: readonly ItemRow[], query: string, collapsed: Readonl
 }
 
 /**
- * The Source Control tab's Actors window: the chosen asset's items, each
+ * The Source Control tab's Items window: the chosen asset's items, each
  * marked and tinted by what changed, unchanged ones muted, with search and
  * the Added, Removed and Changed counts. Scenes list their folders and
  * actors; graphs their changed graphs and nodes, then their members by
@@ -117,27 +150,33 @@ export function DiffActorsContents({ api }: { api?: DockviewPanelApi } = {}) {
   useDiffWindowShown(api);
   const diffService = useSourceControlDiff();
   const state = useSourceControlDiffState();
+  const { assetRegistry } = useRegistryState();
+  const parentOf = useMemo(() => classParentLookup(assetRegistry?.list() ?? []), [assetRegistry]);
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const rows = useMemo(() => (state.diff ? itemRows(state.diff) : []), [state.diff]);
   const shown = useMemo(() => visibleRows(rows, query, collapsed), [collapsed, query, rows]);
+  const visualOf = useAssetVisuals();
+  const path = state.diff?.path ?? "";
+  const type = state.diff?.type ?? null;
   const nodes = useMemo((): TreeViewNode[] => shown.map((row) => {
-    const Icon = ICONS[row.icon];
     const changed = row.status !== "unchanged";
+    const muted = !changed && !row.changedBelow;
     return {
       id: row.id,
       label: row.label,
       depth: row.depth,
       hasChildren: row.hasChildren,
       expanded: !collapsed.has(row.id) || query.trim() !== "",
-      icon: <Icon aria-hidden="true" />,
+      // An unchanged row's icon steps back with its name.
+      icon: <span className={cn("contents", muted && "[&_svg]:opacity-50")}>{rowIcon(row, { path, type }, visualOf, parentOf)}</span>,
       trailing: changed ? <StatusMarker status={row.status as Exclude<DiffStatus, "unchanged">} /> : undefined,
       ...(row.preview ? { preview: <span className="truncate text-xs text-muted-foreground">{row.preview}</span> } : {}),
-      muted: !changed && !row.changedBelow,
+      muted,
       ...(changed ? { tone: STATUS_TONE[row.status as Exclude<DiffStatus, "unchanged">] } : {}),
       draggable: false,
     };
-  }), [collapsed, query, shown]);
+  }), [collapsed, parentOf, path, query, shown, type, visualOf]);
   const toggle = useCallback((id: string) => {
     setCollapsed((current) => {
       const next = new Set(current);
@@ -148,7 +187,8 @@ export function DiffActorsContents({ api }: { api?: DockviewPanelApi } = {}) {
   }, []);
   const select = useCallback((id: string) => diffService.select(id), [diffService]);
 
-  if (!hasDiff(state)) return <DiffPlaceholder state={state} testId="diff-actors-panel" />;
+  // Diff says what there is to compare, or why there is nothing.
+  if (!hasDiff(state)) return <PanelFrame data-testid="diff-actors-panel">{null}</PanelFrame>;
   const view = state.diff!.view;
   const counts = view.kind === "scene" || view.kind === "graph" ? view.counts : null;
   const searchLabel = view.kind === "scene" ? "Search Actors" : "Search";

@@ -18,7 +18,13 @@ import {
   type PropertyDiffRow,
 } from "./asset-diff-values";
 
-/** One row of the Actors window: an Outliner folder or an actor, in Outliner order (parents before children). */
+/** One row of the Items window: an Outliner folder or an actor, in Outliner order (parents before children). */
+/** What an actor's icon depends on: a component's class, and a light's kind. */
+export interface SceneDiffComponent {
+  classId: string;
+  properties?: { lightKind: string };
+}
+
 export interface SceneDiffRow {
   /** The actor id, or `folder:<id>`. */
   id: string;
@@ -26,6 +32,8 @@ export interface SceneDiffRow {
   name: string;
   /** The actor's class; null for a folder. */
   classId: string | null;
+  /** The actor's components, for its icon; none for a folder. */
+  components: SceneDiffComponent[];
   depth: number;
   /** The row it sits under, or null at the root. */
   parent: string | null;
@@ -125,11 +133,17 @@ function actorGroups(base: SerializedActor | undefined, compare: SerializedActor
   ];
 }
 
+function iconComponent({ classId, properties }: SerializedComponent): SceneDiffComponent {
+  const lightKind = properties?.lightKind;
+  return typeof lightKind === "string" ? { classId, properties: { lightKind } } : { classId };
+}
+
 interface TreeEntry {
   id: string;
   kind: "actor" | "folder";
   name: string;
   classId: string | null;
+  components: SceneDiffComponent[];
   status: DiffStatus;
   /** Row id it sits under (a folder or an attach parent), before checking it exists. */
   under: string | null;
@@ -158,6 +172,7 @@ export function diffSceneDocuments(baseValue: unknown, compareValue: unknown): S
       kind: "folder",
       name: shown.name,
       classId: null,
+      components: [],
       status: statusOf(before, after),
       under: shown.parentFolderId ? `folder:${shown.parentFolderId}` : null,
     });
@@ -178,6 +193,7 @@ export function diffSceneDocuments(baseValue: unknown, compareValue: unknown): S
       kind: "actor",
       name: shown.name,
       classId: shown.classId,
+      components: (shown.components ?? []).map(iconComponent),
       status,
       under: shown.parentId ? shown.parentId : shown.folderId ? `folder:${shown.folderId}` : null,
     });
@@ -197,7 +213,7 @@ export function diffSceneDocuments(baseValue: unknown, compareValue: unknown): S
   const visit = (entry: TreeEntry, depth: number, parent: string | null): boolean => {
     if (placed.has(entry.id)) return false;
     placed.add(entry.id);
-    const row: SceneDiffRow = { id: entry.id, kind: entry.kind, name: entry.name, classId: entry.classId, depth, parent, status: entry.status, changedBelow: false, hasChildren: false };
+    const row: SceneDiffRow = { id: entry.id, kind: entry.kind, name: entry.name, classId: entry.classId, components: entry.components, depth, parent, status: entry.status, changedBelow: false, hasChildren: false };
     rows.push(row);
     let changed = false;
     for (const child of children.get(entry.id) ?? []) {

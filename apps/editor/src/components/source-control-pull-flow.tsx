@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
-import { CircleAlertIcon, GitCompareIcon, TriangleAlertIcon } from "lucide-react";
+import { GitCompareIcon, TriangleAlertIcon } from "lucide-react";
 import type { PullChoice, PullConflict, PullResult } from "@haptic/source-control";
-import { resolveTypeVisual, TypeVisualIcon } from "@haptic/editor-kit";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +32,8 @@ import { commitsLabel } from "../lib/source-control-labels";
 import { conflictChoices, groupConflicts, registryChangeLookup, type ConflictRow } from "../lib/source-control-changes";
 import { REMOTE, WORKING_COPY } from "../services/source-control-diff";
 import type { PulledReloadFailure } from "../context/document-context-types";
+import { ListedFileIcon, useAssetVisuals } from "../panels/source-control-list";
+import { DialogReason } from "./dialog-reason";
 import type { DiffRequest } from "./source-control-actions";
 import { ReloadFailedDialog, RewriteProgress, useRewriteFlow } from "./source-control-rewrite";
 import { UnsavedDocumentsDialog } from "./source-control-unsaved-dialog";
@@ -80,6 +81,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
   const [choices, setChoices] = useState<ReadonlyMap<string, PullChoice>>(new Map());
   const branch = snapshot.branch;
   const lookup = useMemo(() => registryChangeLookup(assetRegistry), [assetRegistry]);
+  const visualOf = useAssetVisuals();
   const conflicts = step.kind === "conflicts" || step.kind === "comparing" ? step.conflicts : null;
   const rows = useMemo(() => (conflicts ? groupConflicts(conflicts, lookup) : []), [conflicts, lookup]);
   // Base: the incoming version (the remote branch the pull fetched); compare: the working copy.
@@ -184,7 +186,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
       </AlertDialog>
 
       <Dialog open={step.kind === "conflicts"} onOpenChange={(open) => { if (!open && !busy) done(); }}>
-        <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="source-control-pull-conflicts">
+        <DialogContent showCloseButton={false} className="sm:max-w-xl" data-testid="source-control-pull-conflicts">
           <DialogHeader>
             <DialogTitle>Pull Conflicts</DialogTitle>
             <DialogDescription>
@@ -193,9 +195,10 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
           </DialogHeader>
           <ul className="flex max-h-72 flex-col divide-y overflow-y-auto rounded-md border">
             {rows.map((row) => (
-              <li key={row.id} className="flex min-h-[var(--chrome-row,28px)] items-center gap-2 px-2 py-1 text-sm" data-testid={`source-control-conflict-${row.id}`}>
-                {row.type && row.type !== "Project" && row.type !== "Folder" ? <TypeVisualIcon visual={resolveTypeVisual({ assetType: row.type })} /> : null}
-                <div className="flex min-w-0 flex-1 flex-col">
+              <li key={row.id} className="flex min-h-[var(--chrome-row,28px)] flex-wrap items-center gap-2 p-2 text-sm" data-testid={`source-control-conflict-${row.id}`}>
+                <ListedFileIcon path={row.id} type={row.type} visualOf={visualOf} />
+                {/* Wide enough to read what happened to it; a phone puts the choice on the next line. */}
+                <div className="flex min-w-44 flex-1 flex-col">
                   <span className="truncate">{row.name}</span>
                   <span className="truncate text-xs text-muted-foreground">{row.folder} · {sideLabel(row)}</span>
                 </div>
@@ -230,10 +233,7 @@ export default function SourceControlPullFlow({ onDone, onCompare }: {
           </ul>
           <DialogFooter className="items-center">
             {missing ? (
-              <span role="status" className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="source-control-pull-conflicts-reason">
-                <CircleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Choose a version for {missing.name}.</span>
-              </span>
+              <DialogReason data-testid="source-control-pull-conflicts-reason">Choose a version for {missing.name}.</DialogReason>
             ) : null}
             <Button variant="outline" data-testid="source-control-pull-conflicts-cancel" disabled={busy} onClick={() => done()}>
               Cancel Pull

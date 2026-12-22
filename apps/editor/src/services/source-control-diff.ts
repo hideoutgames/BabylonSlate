@@ -26,7 +26,7 @@ export interface DiffTarget {
 
 export interface DiffState {
   target: DiffTarget | null;
-  /** The item the Actors window chose: an actor, a graph or member, a group. */
+  /** The item the Items window chose: an actor, a graph or member, a group. */
   selection: string | null;
   phase: "idle" | "loading" | "ready" | "error";
   diff: AssetDiff | null;
@@ -66,6 +66,11 @@ function commitsShown(target: DiffTarget, snapshot: SyncSnapshot): string {
   return `${refCommit(target.base, snapshot)}\n${refCommit(target.compare, snapshot)}`;
 }
 
+/** What a commit of the asset would record: HEAD against the working copy, as a Changes row opens it. */
+function showsUncommitted(target: DiffTarget): boolean {
+  return target.base.kind === "head" && target.compare.kind === "working";
+}
+
 function showsWorkingCopy(target: DiffTarget): boolean {
   return target.base.kind === "working" || target.compare.kind === "working";
 }
@@ -98,8 +103,10 @@ export interface DiffLoader {
 /**
  * The Source Control tab's open diff: which asset, which two versions and
  * which item is chosen, with the loaded result. The Changes window, Pull
- * Conflicts and the toolbar's Base and Compare pickers set it; Actors and
+ * Conflicts and the toolbar's Base and Compare pickers set it; Items and
  * Diff read it, and load it only while one of them is on screen (`watch`).
+ * While something changed they always show a change: the first one until
+ * another is chosen, and the next once the one shown was committed or reverted.
  * The worker and the reads load with the first diff; a diff waits while a
  * game covers the editor, and loads again when a version it shows moves: a
  * commit it names (a commit, a pull, a fetch), or, for the working copy, the
@@ -117,10 +124,12 @@ export class SourceControlDiffService {
   private loadedFor: string | null = null;
   /** The working files' stats when the loaded diff read them, and when that was. */
   private stamp: { key: string; at: number } | null = null;
+  /** The change the open diff is on: once it is no longer listed, the next change opens. */
+  private followed: string | null = null;
   /** The status read last checked, so only a new status checks the files again. */
   private statusSeen = -1;
   private unsubscribe: (() => void) | null = null;
-  /** Windows on screen that show the diff (Actors, Diff). */
+  /** Windows on screen that show the diff (Items, Diff). */
   private viewers = 0;
   /** A version it shows may have moved while no window showed it. */
   private stale = false;
@@ -146,6 +155,7 @@ export class SourceControlDiffService {
     this.unsubscribe?.();
     const unsubscribe = this.sync.subscribe(() => this.syncChanged());
     this.unsubscribe = unsubscribe;
+    this.followChanges();
     return () => {
       unsubscribe();
       if (this.unsubscribe === unsubscribe) this.unsubscribe = null;
@@ -182,6 +192,7 @@ export class SourceControlDiffService {
 
   /** Shows `path`'s diff, by default HEAD against the working copy. */
   open(target: Omit<DiffTarget, "base" | "compare"> & Partial<Pick<DiffTarget, "base" | "compare">>): void {
+    this.followed = null;
     this.set({ ...IDLE, target: { base: HEAD, compare: WORKING_COPY, ...target } });
     void this.load();
   }
@@ -203,6 +214,7 @@ export class SourceControlDiffService {
   close(): void {
     this.cancel();
     this.clearIdle();
+    this.followed = null;
     this.loadedFor = null;
     this.stamp = null;
     this.stale = false;
@@ -256,14 +268,39 @@ export class SourceControlDiffService {
     this.running = null;
   }
 
+  /**
+   * Opens the first change while nothing was chosen, and the next once the
+   * change shown is no longer listed. A diff of other versions stays, and so
+   * does one of an asset that had not changed.
+   */
+  private followChanges(): void {
+    const { active, statusReady, operation, rows } = this.sync.getSnapshot();
+    if (!active || !statusReady) return;
+    const target = this.state.target;
+    if (target) {
+      if (!showsUncommitted(target)) return;
+      if (rows.some((row) => row.id === target.path)) {
+        this.followed = target.path;
+        return;
+      }
+      if (this.followed !== target.path) return;
+    }
+    // A commit, pull or revert still running may list its rows again.
+    if (operation !== null && operation.kind !== "fetch") return;
+    const next = rows[0];
+    if (next) this.open({ path: next.id, name: next.name, type: next.type });
+    else if (target) this.close();
+  }
+
   private syncChanged(): void {
     const snapshot = this.sync.getSnapshot();
-    const target = this.state.target;
-    if (!target) return;
     if (!snapshot.active) {
-      this.close();
+      if (this.state.target) this.close();
       return;
     }
+    this.followChanges();
+    const target = this.state.target;
+    if (!target) return;
     if (this.loadedFor === null) return;
     // Hidden (another tab, an Auto-Save of a large Scene): nothing is read until a window shows it.
     if (this.viewers === 0) {

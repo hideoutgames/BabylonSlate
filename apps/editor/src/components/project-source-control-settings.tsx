@@ -204,7 +204,7 @@ export function ProjectSourceControlSettings({
   };
 
   const urlField = () => (
-    <Field className="settings-field" data-invalid={sourceControlUrlMissing || undefined}>
+    <Field className="settings-field settings-field-wide" data-invalid={sourceControlUrlMissing || undefined}>
       <FieldLabel htmlFor="settings-source-control-url">Repository</FieldLabel>
       <Input
         id="settings-source-control-url"
@@ -237,7 +237,7 @@ export function ProjectSourceControlSettings({
     </Field>
   );
   const branchField = () => (
-    <Field className="settings-field">
+    <Field className="settings-field settings-field-wide">
       <FieldLabel htmlFor="settings-source-control-branch">{fixed ? "Default Branch" : "Branch"}</FieldLabel>
       <SettingsTextInput
         id="settings-source-control-branch"
