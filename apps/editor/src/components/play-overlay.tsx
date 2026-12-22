@@ -1473,6 +1473,8 @@ function PlayOverlayView({
         whenModelsReady: () => Promise<void>;
         modelLoadCount: () => number;
         tickIndex: () => number;
+        /** Runs a console command without the console, whose clicks wait for Play's frames on a slow GPU. */
+        executeConsoleCommand: PlaySession["executeConsoleCommand"];
         /** Published frames that differed from a whole-World pass (must stay 0); null unless the session verifies them. */
         snapshotMismatches: () => number | null;
         inspectWorld: PlaySession["inspectWorld"];
@@ -1586,6 +1588,8 @@ function PlayOverlayView({
         sessionRef.current?.whenModelsReady() ?? Promise.resolve(),
       modelLoadCount: () => sessionRef.current?.modelLoadCount() ?? 0,
       tickIndex: () => sessionRef.current?.lastTickIndex() ?? 0,
+      executeConsoleCommand: (line) => sessionRef.current?.executeConsoleCommand(line)
+        ?? Promise.resolve({ success: false, output: "Play is not running." }),
       snapshotMismatches: () => sessionRef.current?.snapshotMismatches() ?? null,
       inspectWorld: () => sessionRef.current?.inspectWorld() ?? Promise.resolve({ tickIndex: 0, nodes: [] }),
       runtimeMode: () => sessionRef.current?.runtimeMode ?? null,
