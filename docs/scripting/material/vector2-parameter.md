@@ -24,4 +24,4 @@ Outputs a named Vector2 that can be changed at runtime or overridden per Materia
 
 - Set it from a Node Graph with [**Set Material Vector2 Parameter**](../class/set-material-vector2-parameter.md).
 - Names are unique across all parameters in the material, whatever their type. A new, copied or pasted parameter gets a free name.
-- The value is used as authored, without colour conversion.
+- The value is used as authored, without color conversion.

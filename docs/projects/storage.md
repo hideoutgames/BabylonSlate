@@ -87,7 +87,7 @@ If the open project's folder disappears while you work (moved or deleted by anot
 - Your open documents and unsaved changes stay in the editor, and you can keep editing.
 - **Auto-Save** waits, and **Save All** writes nothing until the folder is back. Nothing is written anywhere else.
 - Put the folder back where it was, then choose **Try Again**.
-- If you moved or renamed the folder, **Choose Folder…** lets you pick its new location, on desktop and, for a folder you chose yourself, on iPad and Android. Haptic takes it only if it holds this project; a different project, or a folder with no project, is refused with why, and the bar stays. Your open documents and unsaved changes stay as they are, and the Project Browser lists the project at its new location. In the browser, projects live in the browser's own storage, so only **Try Again** is offered.
+- If you moved or renamed the folder, **Choose Folder…** lets you pick its new location, on desktop and, for a folder you chose yourself, on iPad, iPhone and Android. Haptic takes it only if it holds this project; a different project, or a folder with no project, is refused with why, and the bar stays. Your open documents and unsaved changes stay as they are, and the Project Browser lists the project at its new location. In the browser, projects live in the browser's own storage, so only **Try Again** is offered.
 
 Once the folder is back, the bar goes, Auto-Save resumes and your waiting changes are saved.
 

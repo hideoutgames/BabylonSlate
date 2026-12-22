@@ -125,7 +125,7 @@ The **Compression** section shows the current state. If compression fails, the I
 
 - **Engine Settings > Assets > Model Import Default Scale** sets the scale given to newly imported models. It does not change models you already imported.
 - GLB, glTF and FBX files are processed in the background, and **Cancel** stops them at once. An OBJ or STL file that is already converting finishes first, then the import stops.
-- Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colours, and **Import Partially Completed** lists the missing files.
+- Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colors, and **Import Partially Completed** lists the missing files.
 - Open the Model to check its preview and colliders. See [Model](../assets/model.md) and [Models](../graphics/models.md).
 
 ## Sounds and fonts

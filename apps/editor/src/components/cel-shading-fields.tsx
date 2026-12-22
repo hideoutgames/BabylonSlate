@@ -67,12 +67,12 @@ const fields: {
   {
     key: "outlineFadeStart",
     label: "Outline Fade Start",
-    hint: "Camera distance in scene units where outlines begin shrinking.",
+    hint: "Camera distance in world units where outlines begin shrinking.",
   },
   {
     key: "outlineFadeEnd",
     label: "Outline Fade End",
-    hint: "Camera distance in scene units where outlines reach zero width. Must be greater than Fade Start.",
+    hint: "Camera distance in world units where outlines reach zero width. Must be greater than Fade Start.",
   },
   {
     key: "lightMixing",

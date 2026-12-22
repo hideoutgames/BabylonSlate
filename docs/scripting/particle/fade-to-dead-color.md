@@ -4,7 +4,7 @@ node: update.basicColor
 
 # Fade to Dead Color
 
-Blends each particle from its colour to its dead colour over its lifetime.
+Blends each particle from its color to its dead color over its lifetime.
 
 ## Inputs
 
@@ -20,5 +20,5 @@ Blends each particle from its colour to its dead colour over its lifetime.
 
 ## Notes
 
-- Set the two colours with [**Color**](color.md) and [**Dead Color**](dead-color.md) on [**Create Particle**](create-particle.md).
-- An [**Update Color**](update-color.md) placed after it replaces the faded colour.
+- Set the two colors with [**Color**](color.md) and [**Dead Color**](dead-color.md) on [**Create Particle**](create-particle.md).
+- An [**Update Color**](update-color.md) placed after it replaces the faded color.

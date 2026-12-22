@@ -4,7 +4,7 @@ node: color.desaturate
 
 # Desaturate
 
-Blends a colour toward grey by the amount set in Level.
+Blends a color toward grey by the amount set in Level.
 
 ## Inputs
 
@@ -21,5 +21,5 @@ Blends a colour toward grey by the amount set in Level.
 
 ## Notes
 
-- A Level of 0 keeps the colour and 1 gives grey.
+- A Level of 0 keeps the color and 1 gives grey.
 - The grey is the midpoint of the brightest and darkest channels, not the perceived brightness.

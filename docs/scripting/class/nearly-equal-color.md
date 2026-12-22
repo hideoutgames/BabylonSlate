@@ -4,7 +4,7 @@ node: color.nearlyEqual
 
 # Nearly Equal Color
 
-Returns true when two colours are equal within a small tolerance.
+Returns true when two colors are equal within a small tolerance.
 
 ## Inputs
 
