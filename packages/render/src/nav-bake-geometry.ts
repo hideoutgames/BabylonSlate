@@ -23,8 +23,10 @@ import {
   staticBlockerBakeParts,
   xyBoundsFromActors,
   type NavBakeBounds,
+  type NavBakeGeometry,
   type NavBakeMeshPart,
   type NavColliderShape,
+  type NavMeshPlane,
   type XyChain,
 } from "@haptic/navigation";
 import {
@@ -55,23 +57,24 @@ export type NavBakeCollectExtras = {
 };
 
 /**
- * Recast bake input. 3D uses the world meshes of MeshComponents that affect
- * navigation (`meshAffectsNavigation`: by default those on actors that stay in
- * place), the shapes of
- * Colliders set to Affects Navigation Always, and static blockers.
- * 2D uses an XY walkable quad, collider/tilemap walls, and remapped blockers
- * (engineplan §14.2). Lights, cameras, and NavMesh proxies stay out.
+ * Recast bake input for a NavMesh on `plane`, its own Plane setting: neither the
+ * Scene's Viewport nor its Physics World decides it. X/Z uses the world meshes of
+ * MeshComponents that affect navigation (`meshAffectsNavigation`: by default
+ * those on actors that stay in place), the 3D shapes of Colliders set to Affects
+ * Navigation Always, and static blockers. X/Y uses a walkable quad, the walls of
+ * 2D Collider shapes and Tilemaps, and remapped blockers (engineplan §14.2).
+ * Lights, cameras, and NavMesh proxies stay out.
  */
 export function collectNavBakeGeometry(
   sync: Pick<EditorSceneSync, "meshForActor"> & Partial<Pick<EditorSceneSync, "meshForComponent">>,
   sceneData: SerializedScene,
+  plane: NavMeshPlane,
   extras?: NavBakeCollectExtras,
-): { positions: number[]; indices: number[] } {
+): NavBakeGeometry {
   const parts: NavBakeMeshPart[] = [];
   const scratch = new Vector3();
-  const mode = sceneData.viewportMode === "2d" ? "2d" : "3d";
   const bounds = extras?.bakeBounds;
-  if (mode === "2d") {
+  if (plane === "xy") {
     const walls: NavBakeMeshPart[] = [];
     const actorsById = new Map(sceneData.actors.map((actor) => [actor.id, actor]));
     for (const actor of sceneData.actors) {
@@ -117,7 +120,7 @@ export function collectNavBakeGeometry(
     }
     parts.push(...collider3dParts(sceneData.actors, bounds));
   }
-  parts.push(...staticBlockerBakeParts(sceneData.actors, mode, bounds));
+  parts.push(...staticBlockerBakeParts(sceneData.actors, plane, bounds));
   return mergeNavBakeMeshes(parts);
 }
 

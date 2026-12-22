@@ -20,6 +20,7 @@ import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/sh
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import { readEngineDrawCalls } from "@haptic/render/editor-proofs";
+import { pendingDriverEffects } from "@haptic/render/editor-proofs";
 import { compileMaterialPlan } from "@haptic/render/editor-proofs";
 import { sceneImagePages, setSceneDrawBatching, setSceneImagePages } from "@haptic/render/editor-proofs";
 import { SceneLayerCompositor } from "@haptic/render/editor-proofs";
@@ -133,7 +134,12 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
     });
     if (images === "nearest") pastTheirImages(layer.scene);
     const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
-    /** Draws the layer over the background until a frame draws it ready, then a few more; the last frame's image and draws. */
+    const compiling = () => pendingDriverEffects(engine).length > 0;
+    /**
+     * Draws the layer over the background until a few frames in a row draw it settled; the last one's image and draws. A
+     * frame is settled when the layer presented and no program was linking before or after it: a batch whose own program
+     * still links draws its members one by one, for as many frames as a driver that links in parallel takes.
+     */
     const draw = async () => {
       const deadline = performance.now() + 30_000;
       let ready = 0;
@@ -142,6 +148,7 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
         engine.beginFrame();
         engine.clear(BACKGROUND, true, true, true);
         const before = drawCalls();
+        const linked = !compiling();
         // The layer presents in every frame here, so each frame validates its presentation and reports whether it is ready.
         let presented = false;
         try {
@@ -150,7 +157,8 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
           engine.endFrame();
         }
         const draws = drawCalls() - before;
-        if (presented && ++ready >= 4) {
+        ready = presented && linked && !compiling() ? ready + 1 : 0;
+        if (ready >= 4) {
           const pixels = await engine.readPixels(0, 0, WIDTH, HEIGHT);
           return { pixels: Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)), draws };
         }

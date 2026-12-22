@@ -2,7 +2,8 @@ import { parseRigidBodyProperties } from "./component-props";
 
 /**
  * Whether a Collider carves the nav bake (in 2D also: stands under editor Drop): `always` whenever it blocks physics,
- * `never` not at all, `auto` in 2D only while it stays in place and in 3D never (3D bakes Mesh geometry).
+ * `never` not at all, `auto` on a 2D NavMesh only while it stays in place and on a Ground one never (that bakes Mesh
+ * geometry).
  */
 export type ColliderAffectsNavigation = "auto" | "always" | "never";
 
@@ -54,7 +55,7 @@ export function navActorStaysPut(actor: NavActor, actorsById?: ReadonlyMap<strin
 }
 
 /**
- * Whether a 3D Mesh component's geometry carves the nav bake: `always` always, `never` never, `auto` only when its
+ * Whether a Mesh component's geometry carves the bake of a Ground NavMesh: `always` always, `never` never, `auto` only when its
  * actor stays put (`navActorStaysPut`), so a character's own Mesh never blocks the navmesh it walks on.
  */
 export function meshAffectsNavigation(
@@ -70,7 +71,8 @@ export function meshAffectsNavigation(
 /**
  * Whether a Collider carves the nav bake (a 2D one walls it and editor Drop stands on it). Never a trigger or a Light
  * Only Collider; `never` never; `always` always, moving or not; `auto` in 2D only when its actor stays put
- * (`navActorStaysPut`), and in 3D never, so a 3D bake is its Mesh geometry unless a Collider asks for more.
+ * (`navActorStaysPut`), and in 3D never, so a 3D bake is its Mesh geometry unless a Collider asks for more. `world` is
+ * the asker's: a NavMesh's own Plane (X/Y is 2D), or for Drop the Scene's.
  */
 export function colliderAffectsNavigation(
   actor: NavActor,

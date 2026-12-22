@@ -70,6 +70,7 @@ const FEATURE_TEST_AI_NAMES = {
   trackService: "FT_AITrackService",
   patrolSequence: "FT_AIPatrolSequence",
   sentryBrain: "FT_AISentryBrain",
+  turnstile: "FT_AITurnstile",
 } as const;
 
 const NAMES = FEATURE_TEST_AI_NAMES;
@@ -100,6 +101,8 @@ const RALLY_TIME_LIMIT_MS = 15_000;
 const ALERT_COOLDOWN_MS = 12_000;
 const TRACK_INTERVAL_MS = 500;
 const GROUNDED_MIN_Y = m(-1);
+/** Degrees per second the Dynamic Blocker turns. */
+const TURNSTILE_RATE = 30;
 
 // Arena geometry (zone-local meters). Boxes are 1.5 m primitives scaled by the actor.
 const PRIMITIVE_BOX = 1.5;
@@ -140,6 +143,8 @@ interface AiRefs {
   sentryTree: string;
   /** The sentry's Actor Class, which feeds its tree's Blackboard. */
   sentryBrain: string;
+  /** The Dynamic Blocker's Actor Class, which keeps it turning. */
+  turnstile: string;
 }
 
 interface AiClassIds {
@@ -177,8 +182,9 @@ export async function buildFeatureTestAi(ctx: FeatureTestContext): Promise<void>
   const sentryTree = await saveDocumentAsset(ctx, "BehaviourTree", NAMES.sentryTree, sentry);
 
   const sentryBrain = await saveSentryBrainClass(ctx);
+  const turnstile = await saveTurnstileClass(ctx);
 
-  refsByContext.set(ctx, { guardBlackboard, alertBlackboard, patrolTree, sentryTree, sentryBrain });
+  refsByContext.set(ctx, { guardBlackboard, alertBlackboard, patrolTree, sentryTree, sentryBrain, turnstile });
 }
 
 /**
@@ -237,8 +243,8 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
       ]),
     );
   // Actor scale is the blocker size (full extents).
-  const blocker = (id: string, name: string, center: Vec3, size: Vec3, properties: Record<string, unknown>) => {
-    add(actor(id, name, tf(zone.at(...center), { scale: size }), [comp(`${id}-blocker`, "NavMeshBlockerComponent", properties)]));
+  const blocker = (id: string, name: string, center: Vec3, size: Vec3, properties: Record<string, unknown>, classId?: string) => {
+    add(actor(id, name, tf(zone.at(...center), { scale: size }), [comp(`${id}-blocker`, "NavMeshBlockerComponent", properties)], classId ? { classId } : {}));
     caption(id, zone.at(center[0], size[1] + 0.4, center[2]), name);
   };
   // Baked carve on the guards' way to the south end.
@@ -249,12 +255,12 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
   });
   // Detour area cost over the gap: guards walk around the barrier instead.
   blocker("ft-ai-block-cost", "Cost Volume", [0, 1, 0], [4, 2, 3], { dynamic: false, kind: "box", area: "cost", cost: 10 });
-  // Tile-cache obstacle added at Play start: closes the north end.
+  // Tile-cache obstacle added at Play start: closes the north end at every angle, and turns with its actor.
   blocker("ft-ai-block-dynamic", "Dynamic Blocker", [0, 1, 10.9], [2, 2, 2.2], {
     dynamic: true,
     kind: "box",
     area: "unwalkable",
-  });
+  }, refs.turnstile);
 
   // A kinematic crate is a moving actor, so only its Collider's Affects Navigation Always carves the bake.
   const crateSize: Vec3 = [1.5, 1.5, 1.5];
@@ -326,8 +332,8 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
 }
 
 /**
- * Recast bake input for the arena, or null without a NavMeshComponent: the
- * same triangles the editor 3D collector gathers (world meshes of primitive
+ * Recast bake input for the arena, or null without a NavMeshComponent on Ground: the
+ * same triangles the editor collector gathers there (world meshes of primitive
  * MeshComponents that affect navigation whose AABB meets the bake bounds, the
  * shapes of Colliders that affect navigation, then static unwalkable
  * blockers) and the same settings. The Nav Agent guards, the kinematic crate
@@ -336,12 +342,12 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
  * Mannequin above the bake bounds.
  */
 export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerateInput | null {
-  if (scene.viewportMode === "2d") return null;
   const navMesh = scene.actors
     .flatMap((entry) => entry.components)
     .find((component) => component.classId === "NavMeshComponent");
   if (!navMesh) return null;
   const settings = parseNavMeshActorSettings(navMesh.properties);
+  if (settings.plane !== "xz") return null;
   const bounds: NavBakeBounds | undefined = settings.bakeBoundsEnabled
     ? { min: settings.bakeBoundsMin, max: settings.bakeBoundsMax }
     : undefined;
@@ -368,7 +374,7 @@ export function featureTestNavBakeInput(scene: SerializedScene): NavMeshGenerate
       if (part) parts.push(part);
     }
   }
-  parts.push(...staticBlockerBakeParts(scene.actors, "3d", bounds));
+  parts.push(...staticBlockerBakeParts(scene.actors, settings.plane, bounds));
   return {
     ...mergeNavBakeMeshes(parts),
     settings: navMeshGenerateSettings(navMesh.properties),
@@ -667,6 +673,32 @@ async function saveSentryBrainClass(ctx: FeatureTestContext): Promise<string> {
     ],
   });
   return (await ctx.saveClass({ folder: FOLDER, name: NAMES.sentryBrain, parentClass: "Actor", graph })).classId;
+}
+
+/** Turns its actor about Y at a steady rate: the hole of the Dynamic Blocker it drives turns along. */
+async function saveTurnstileClass(ctx: FeatureTestContext): Promise<string> {
+  const graph = classGraph({
+    nodes: [
+      gNode("tick", "flow.event.tick", 0, 0),
+      gNode("degrees", "math.mul", 240, 120, { "default:b": TURNSTILE_RATE }),
+      gNode("yaw", "struct.makeRotator", 460, 120, { "default:pitch": 0, "default:roll": 0 }),
+      gNode("self", "actor.getSelf", 240, 300),
+      gNode("current", "transform.getRotation", 460, 300),
+      gNode("combine", "rotator.combine", 700, 200),
+      gNode("turn", "transform.setRotation", 940, 0),
+    ],
+    edges: [
+      gExec("tick", "turn"),
+      gWire("tick", "deltaSeconds", "degrees", "a"),
+      gWire("degrees", "out", "yaw", "yaw"),
+      gWire("self", "out", "current", "target"),
+      gWire("self", "out", "turn", "target"),
+      gWire("current", "out", "combine", "a"),
+      gWire("yaw", "out", "combine", "b"),
+      gWire("combine", "out", "turn", "rotation"),
+    ],
+  });
+  return (await ctx.saveClass({ folder: FOLDER, name: NAMES.turnstile, parentClass: "Actor", graph })).classId;
 }
 
 async function saveBtClasses(ctx: FeatureTestContext): Promise<AiClassIds> {

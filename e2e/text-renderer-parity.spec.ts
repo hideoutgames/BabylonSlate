@@ -93,15 +93,15 @@ test("Bitmap and MSDF draw the same text in the same box, with similar ink, outl
   const results = await drawn(browser, baseURL, names.map((name) => CASES[name]!));
   const shots = process.env.TEXT_PARITY_SHOTS;
   if (shots) mkdirSync(shots, { recursive: true });
-  const measured = results.map(({ bitmap, msdf }, index) => {
+  const measured = results.map(({ bitmap, msdf, canvasWeight }, index) => {
     const name = names[index]!;
     const png = sideBySide(bitmap, msdf);
     void testInfo.attach(`text-parity-${name}.png`, { body: png, contentType: "image/png" });
     if (shots) writeFileSync(path.join(shots, `parity-${name}.png`), png);
-    return { name, bitmap, msdf, ink: { bitmap: measure(bitmap), msdf: measure(msdf) } };
+    return { name, bitmap, msdf, canvasWeight, ink: { bitmap: measure(bitmap), msdf: measure(msdf) } };
   });
-  if (shots) console.log(JSON.stringify(measured.map(({ name, bitmap, msdf, ink }) => ({ name, layout: [bitmap.layout, msdf.layout].map((layout) => [layout.width, layout.height]), ink }))));
-  for (const { name, bitmap, msdf, ink } of measured) {
+  if (shots) console.log(JSON.stringify(measured.map(({ name, bitmap, msdf, canvasWeight, ink }) => ({ name, canvasWeight, layout: [bitmap.layout, msdf.layout].map((layout) => [layout.width, layout.height]), ink }))));
+  for (const { name, bitmap, msdf, canvasWeight, ink } of measured) {
     expect([bitmap.renderer, msdf.renderer], name).toEqual(["bitmap", "msdf"]);
     // One layout: the same lines, glyph by glyph, and the same box. The box height may differ by a pixel: the atlas's
     // line box was measured at its own size, in whole pixels, and Bitmap rounds each line up.
@@ -112,11 +112,16 @@ test("Bitmap and MSDF draw the same text in the same box, with similar ink, outl
     // The ink lands in the same place: every edge of its box within two screen pixels (one text pixel).
     for (const edge of ["left", "right", "top", "bottom"] as const) expect(Math.abs(ink.msdf.box[edge] - ink.bitmap.box[edge]), `${name} ${edge}`).toBeLessThanOrEqual(2);
     // Similar visual weight: the fill covers about as much, and an outline about as many pixels.
+    // MSDF draws the glyph's own weight and Bitmap what the platform's canvas draws, which macOS thickens: there MSDF is
+    // lighter by what the canvas adds, measured from that canvas, and by no more.
+    const thickened = Math.max(1, canvasWeight);
     const coverage = ink.msdf.coverage / ink.bitmap.coverage;
-    expect(coverage, `${name} coverage`).toBeGreaterThan(name === "small" ? 0.78 : 0.88);
+    expect(coverage * thickened, `${name} coverage`).toBeGreaterThan(name === "small" ? 0.78 : 0.88);
     expect(coverage, `${name} coverage`).toBeLessThan(1.12);
     if (ink.bitmap.outline > 0) {
-      const outline = ink.msdf.outline / ink.bitmap.outline;
+      // What the canvas adds to the fill covers as much of the outline drawn beneath it.
+      const covered = ink.bitmap.coverage * (1 - 1 / thickened);
+      const outline = ink.msdf.outline / (ink.bitmap.outline + covered);
       expect(outline, `${name} outline`).toBeGreaterThan(0.85);
       expect(outline, `${name} outline`).toBeLessThan(1.2);
     } else {

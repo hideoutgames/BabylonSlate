@@ -23,7 +23,7 @@ export type FramingBounds = { min: Vector3; max: Vector3 };
 
 /**
  * What an actor that draws no mesh for its volume spans, for Frame Selection: a NavMesh's Bake Bounds when they are
- * on, else the navmesh it baked (`bakedSurface`, its debug mesh's bounds) or, not baked yet, what it bakes from
+ * on (flat at Z 0 on the X/Y plane, whose bounds have no depth), else the navmesh it baked (`bakedSurface`, its debug mesh's bounds) or, not baked yet, what it bakes from
  * (`navigationGeometry`, the drawn static geometry). Null for every other actor: what it draws is its extent (a Fog
  * Volume, Reflection Probe or Water draws its volume, a NavMesh Blocker or Blocking Volume its box).
  */
@@ -36,9 +36,10 @@ export function authoredActorFramingBounds(
   const settings = parseNavMeshActorSettings(navMesh.properties ?? {});
   if (settings.bakeBoundsEnabled) {
     const { bakeBoundsMin: a, bakeBoundsMax: b } = settings;
+    const flat = settings.plane === "xy";
     return {
-      min: new Vector3(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z)),
-      max: new Vector3(Math.max(a.x, b.x), Math.max(a.y, b.y), Math.max(a.z, b.z)),
+      min: new Vector3(Math.min(a.x, b.x), Math.min(a.y, b.y), flat ? 0 : Math.min(a.z, b.z)),
+      max: new Vector3(Math.max(a.x, b.x), Math.max(a.y, b.y), flat ? 0 : Math.max(a.z, b.z)),
     };
   }
   return sources.bakedSurface?.() ?? sources.navigationGeometry?.() ?? null;

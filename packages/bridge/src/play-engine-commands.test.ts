@@ -3,7 +3,7 @@ import { isPlayEngineCommandType } from "./play-engine-commands";
 
 describe("isPlayEngineCommandType", () => {
   it("delivers physics and live navigation visualizations to both Play render hosts", () => {
-    for (const type of ["setShowCollision", "debugColliders", "setShowPathfinding", "setShowNavAgent", "debugNavigation"]) {
+    for (const type of ["setShowCollision", "debugColliders", "setShowPathfinding", "setShowNavAgent", "debugNavigation", "debugNavBlockers"]) {
       expect(isPlayEngineCommandType(type), type).toBe(true);
     }
   });

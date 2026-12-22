@@ -268,7 +268,6 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let deviceMotionRequested = false;
   const handle = createSessionEngine(() => createEngine(canvas, {
     renderSettings: options.consoleRenderSettings ?? options.renderSettings,
-    physicsWorld: options.physics?.physicsWorld ?? options.scene?.settings.physicsWorld,
     sharedEngine,
     playMode: true,
     // Escape stops editor Play (`PlayOverlay`); SceneLayer UI keeps it only to close an open Dropdown.
@@ -326,9 +325,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     touchMinTargetPx: options.touchMinTargetPx,
     environmentColor: options.scene?.settings.environmentColor,
     viewportMode: options.scene?.viewportMode,
-    navmeshBytes: options.navmeshBytes,
     navBlockers: options.scene
-      ? navDebugBlockersFromActors(options.scene.actors)
+      ? navDebugBlockersFromActors(options.scene.actors, "static")
       : undefined,
     ktx2BasePath: editorKtx2PublicBase(),
     dracoBasePath: editorDracoPublicBase(),

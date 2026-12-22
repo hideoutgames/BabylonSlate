@@ -6,7 +6,7 @@ const INITIAL_SOURCE_OPTIONS = [
   "tilemapPayloads", "tilesetPayloads", "waterPayloads", "fontFacetypeBytes", "fontMsdfJson", "fontMsdfPng",
   "fontCssStackByGuid", "fontPixelSizeByGuid", "fontFaceEntries", "materialDocuments", "materialFunctions", "audioLibrary", "particleLibrary",
   "renderTargets", "renderTargetTextures", "areaEmissions", "texturePixelSizes", "modelClipAnimationGuids",
-  "retargetAnimationLoads", "navmeshBytes", "audioReverbBytes", "audioBytes", "spawnableLights",
+  "retargetAnimationLoads", "audioReverbBytes", "audioBytes", "spawnableLights",
 ] as const satisfies readonly (keyof CreateEngineOptions)[];
 
 /** A view's own options copy must not keep its initial source data alive after that lease is released. */

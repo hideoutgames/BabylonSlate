@@ -31,6 +31,7 @@ import {
   newGuid,
   type DataDefinitionAsset,
   type DataTreeAsset,
+  type PhysicsWorldKind,
   type ViewportMode,
 } from "@haptic/core";
 import {
@@ -114,6 +115,8 @@ export function buildNewAssetResult(options: {
   saveGameDataDefinitionGuid?: string;
   /** A new Prefab or world Actor Class starts empty in a 2D scene, with the starter box in 3D. */
   viewportMode?: ViewportMode;
+  /** The Physics World a new Class of a default actor starts its component for, as placing the actor does. */
+  physicsWorld?: PhysicsWorldKind;
   /** A new 2D or 3D Timeline Clip's required Timeline Asset. */
   timelineAsset?: string;
   /** A new 3D Animation Graph's Skeleton (Create Animation Graph on a Skeleton or Model). */
@@ -221,7 +224,7 @@ export function buildNewAssetResult(options: {
       payload.components = [{
         id: "prefab-default",
         classId: row.componentClassId,
-        properties: overlay ? defaultPropertiesFor(row.componentClassId, "2d", "2d") : defaultPropertiesFor(row.componentClassId),
+        properties: overlay ? defaultPropertiesFor(row.componentClassId, "2d", "2d") : defaultPropertiesFor(row.componentClassId, options.physicsWorld),
       }];
     } else {
       // A world Actor Class whose lineage authored no components starts with them authored: the box in 3D, none in
