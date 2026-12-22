@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -11,7 +12,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { treeBranch, treeGuideSegments } from "./tree-guides";
+import { treeGuideSegments, treePath } from "./tree-guides";
 import { InlineRenameInput } from "./inline-rename";
 import { cn } from "@haptic/ui/lib/utils";
 import { CONTEXT_MENU_MOVE_TOLERANCE_PX } from "./use-context-menu";
@@ -346,11 +347,12 @@ export function TreeView({
     setScrollTop(element.scrollTop);
   }, [activeIndex, activeNode, rowHeight, viewportHeight, measuredViewportHeight]);
   const guides = useMemo(() => treeGuideSegments(nodes), [nodes]);
+  const disclosureSize = rowHeight >= 44 ? 44 : 20;
   // With nothing to open, a disclosure column would only push every label right.
   const flat = useMemo(() => !nodes.some((node) => node.hasChildren || node.depth > 0), [nodes]);
-  const branch = useMemo(() => {
+  const path = useMemo(() => {
     const id = selectedId ?? selectedIds?.at(-1);
-    return id == null ? null : treeBranch(nodes, nodes.findIndex((node) => node.id === id));
+    return id == null ? [] : treePath(nodes, nodes.findIndex((node) => node.id === id));
   }, [nodes, selectedId, selectedIds]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -901,25 +903,37 @@ export function TreeView({
                   onContextMenu(node.id, event.clientX, event.clientY);
                 }}
               >
-                {/* One hairline per open level, under its disclosure; the selected row's branch stands out. */}
-                {guides[index]!.map((segment, level) =>
-                  segment ? (
-                    <span
-                      key={level}
-                      aria-hidden
-                      className={cn(
-                        "pointer-events-none absolute -top-px w-px",
-                        branch && level === branch.level && index >= branch.start && index < branch.end
-                          ? "bg-foreground/25"
-                          : "bg-foreground/8",
-                      )}
-                      style={{
-                        left: level * 16 + (rowHeight >= 44 ? 30 : 18),
-                        height: segment === "end" ? "calc(100% - 5px)" : "calc(100% + 2px)",
-                      }}
-                    />
-                  ) : null,
-                )}
+                {/* Each open level's line hangs from its disclosure and turns in to every child; the way to the selected row stands out. */}
+                {guides[index]!.map((segment, level) => {
+                  if (!segment) return null;
+                  const left = level * 16 + 8 + disclosureSize / 2, way = path[level];
+                  const passes = way !== undefined && index >= way.start && index < way.end, turns = way?.end === index;
+                  const child = level === node.depth - 1;
+                  return (
+                    <Fragment key={level}>
+                      {child ? (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "pointer-events-none absolute -top-px border-b border-l",
+                            segment === "end" && "rounded-bl-md",
+                            passes || turns ? "border-l-foreground/45" : "border-l-foreground/20",
+                            turns ? "border-b-foreground/45" : "border-b-foreground/20",
+                          )}
+                          // Up to the row's own disclosure, or to its icon.
+                          style={{ left, width: node.hasChildren ? 9 : disclosureSize / 2 + 14, height: "calc(50% + 1.5px)" }}
+                        />
+                      ) : null}
+                      {segment === "full" ? (
+                        <span
+                          aria-hidden
+                          className={cn("pointer-events-none absolute -bottom-px w-px", passes ? "bg-foreground/45" : "bg-foreground/20")}
+                          style={{ left, top: child ? "calc(50% + 0.5px)" : -1 }}
+                        />
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
                 {dropBefore ? (
                   <span
                     aria-hidden
