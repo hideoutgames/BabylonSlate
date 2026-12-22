@@ -266,7 +266,8 @@ function normalizeParticleNodeProperties(
     next.value = resizeParticleValue(value && value.length > 0 ? value : fallback, constantType);
   }
   const valueType = particleNodeValueType(type, next);
-  if (valueType) next.valueType = valueType;
+  // A Global Parameter keeps its parameter's own type: a Vector4 stays one, though its pin reads as a Color.
+  if (valueType && !(type === "global.parameter" && next.valueType === "vec4")) next.valueType = valueType;
   const angleUnit = particleNodeAngleUnit(type, next);
   if (angleUnit) next.angleUnit = angleUnit;
   switch (type) {

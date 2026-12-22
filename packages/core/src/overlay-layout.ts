@@ -973,13 +973,15 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       interactive, ...(drawn ? {} : { drawn: false as const }), ...(hitTestable ? {} : { hitTestable: false as const }) };
     entries.set(n.key, entry);
     const [lsx, lsy] = layoutScale;
-    drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx) / lsx, localSize[1] * Math.abs(world.sy) / lsy]);
+    // A Scale Box with no room draws at scale 0, where a world size of 0 is 0 layout units rather than 0 / 0.
+    const perX = lsx || 1, perY = lsy || 1;
+    drawnSizes.set(n.key, [localSize[0] * Math.abs(world.sx) / perX, localSize[1] * Math.abs(world.sy) / perY]);
     if (isBox(n)) { n.component!.properties.layoutResolvedWidth = localSize[0]; n.component!.properties.layoutResolvedHeight = localSize[1]; }
     if (n.classId === "2DPanelComponent") {
       // Every panel slices for the size it draws: its own world scale, whichever actor or component holds it. Inside a
       // Scale Box it slices for its unscaled size, so its borders scale with the rest of what the box holds.
-      n.component!.properties.layoutDestWidth = Math.abs(world.sx) / lsx;
-      n.component!.properties.layoutDestHeight = Math.abs(world.sy) / lsy;
+      n.component!.properties.layoutDestWidth = Math.abs(world.sx) / perX;
+      n.component!.properties.layoutDestHeight = Math.abs(world.sy) / perY;
     }
     let childClip = clip, ancestors = scrollAncestors, childMode = mode;
     // The node's rectangle in world units, its padded inner box (padding counts in layout units), and that box's centre.
@@ -1001,7 +1003,7 @@ export function resolveOverlayLayout(source: readonly SerializedActor[], options
       const scroll = isOverlayScrollClass(n.classId);
       const children = items(n);
       let scrollX = 0, scrollY = 0;
-      const placed = virtual ? { placements: [] as Placement[], content: [0, 0] as Size } : place(n, [innerW / lsx, innerH / lsy]);
+      const placed = virtual ? { placements: [] as Placement[], content: [0, 0] as Size } : place(n, [innerW / perX, innerH / perY]);
       const placements = placed.placements;
       // Clipping: one that always clips does so below (its padded box); a Clip container bounds what it holds by its
       // full laid-out rectangle, padding aside, and its own visual (the actor's own parts) keeps its incoming clip.
