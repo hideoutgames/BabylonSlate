@@ -137,6 +137,7 @@ describe("a mirrored mesh", () => {
     mesh.scaling.set(-1, 2, 1);
     mesh.rotationQuaternion = Quaternion.RotationAxis(new Vector3(0, 0, 1), 0.3);
     const turn = mesh.rotationQuaternion.clone();
+    mesh.computeWorldMatrix(true);
     const host = createGizmoHost(scene, { tool: "translate" });
     host.attachTo(mesh);
     const drag = host.positionGizmo.xGizmo.dragBehavior;

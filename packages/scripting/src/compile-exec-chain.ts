@@ -1,3 +1,4 @@
+import type { GraphNode } from "./ir";
 import { isPureNode } from "./node-registry";
 import { enumSwitchMemberIdFromPinId } from "./enum-switch-pins";
 import { enumMemberId } from "./type-member-values";

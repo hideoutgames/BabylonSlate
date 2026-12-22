@@ -1791,8 +1791,9 @@ function meshAndDescendantMeshes(root: Mesh): AbstractMesh[] {
     for (const child of node.getChildren()) {
       if (isOtherEditorVisual(child, root)) continue;
       // Automatic LOD levels are blocked meshes that mirror their master's material.
-      if (child instanceof Mesh ? !child.isBlocked
-        : child instanceof AbstractMesh && isPoolMember(child) && (!child.parent || pooledLeafOf(child.parent as AbstractMesh) !== child)) own.push(child);
+      if (child instanceof Mesh) {
+        if (!child.isBlocked) own.push(child);
+      } else if (child instanceof AbstractMesh && isPoolMember(child) && (!child.parent || pooledLeafOf(child.parent as AbstractMesh) !== child)) own.push(child);
       walk(child);
     }
   };

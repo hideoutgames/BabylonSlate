@@ -280,7 +280,8 @@ describe("2D rich text appearance runtime", () => {
       runtime.flush(() => {}, (event) => seen.push(event));
       return seen.map((event) => event.type === "play" ? { play: event.assetGuid, loop: event.loop, voiceId: event.voiceId } : { stop: event.voiceId });
     };
-    const voiceId = `${component.guid}:appearSound`;
+    // Copies of a Scene Layer share component guids, so the voice names the actor too.
+    const voiceId = `${actor.guid}:${component.guid}:appearSound`;
     runtime.execute(component, "play");
     runtime.advance(world, 0.1, () => true);
     expect(events()).toEqual([{ play: "hum", loop: true, voiceId }]);

@@ -19,7 +19,7 @@ it("commits a 2D Text's current scale after an earlier drag, not the one that dr
   const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, editor: true, viewportMode: "2d", overlayTransformBox: true });
   try {
     const editor = handle.editor!;
-    handle.loadScene({ ...createDefaultScene(), viewportMode: "2d", actors: [createActor("title", "Title", { classId: "SceneLayerActor", components: [createText2DComponent("text", { text: "Hello" })] })] });
+    handle.loadScene({ ...createDefaultScene(), viewportMode: "2d", actors: [createActor("title", "Title", { classId: "SceneLayerActor", components: [{ ...createText2DComponent("text"), properties: { text: "Hello", size: 32 } }] })] });
     editor.setSelectedActors(["title"]);
     const east = editor.gizmos.layer.utilityLayerScene.getMeshByName("overlay-box-handle-e")!;
     const drag = east.behaviors.find((entry) => entry.name === "PointerDrag") as PointerDragBehavior;
