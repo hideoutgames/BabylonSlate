@@ -58,6 +58,11 @@ function endTyping(): void {
 function onPress(event: PointerEvent): void {
   const { target, pointerId, clientX, clientY } = event;
   if (mountedDrafts.size === 0 || !(target instanceof Element) || isOwnPress(target)) return;
+  if (target.closest('[data-slot="slider-thumb"]')) {
+    // The slider first measures where its thumb was grabbed, which the committed value can move.
+    window.addEventListener("pointerdown", endTyping, { once: true });
+    return;
+  }
   const mouse = event.pointerType === "mouse";
   if (!mayScroll(target, mouse)) {
     endTyping();
