@@ -1151,11 +1151,14 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(result.payload.components?.map((component) => component.properties.meshKind)).toEqual(meshKinds);
   });
 
-  it.each([["2d", "xy"], ["3d", "xz"]])("starts a new Class of NavMesh Actor on the plane of the open Scene's %s Physics World", async (physicsWorld, plane) => {
+  it.each([["2d", "xy"], ["3d", "xz"]])("starts a new Class of NavMesh Actor on the plane of the active Scene's %s Physics World", async (physicsWorld, plane) => {
     installRegistry([]);
-    // Its Viewport shows the other dimension.
-    const viewportMode = physicsWorld === "2d" ? "3d" : "2d";
-    docs.openDocuments = [{ id: "level", ref: { kind: "scene", path: "assets/Level.scene.hasset" }, content: { viewportMode, settings: { physicsWorld } } }];
+    // Its Viewport shows the other dimension, and so does the Scene opened before it.
+    const other = physicsWorld === "2d" ? "3d" : "2d";
+    const level = (id: string, viewportMode: string, world: string) =>
+      ({ id, ref: { kind: "scene", path: `assets/${id}.scene.hasset` }, content: { viewportMode, settings: { physicsWorld: world } } });
+    docs.openDocuments = [level("first", physicsWorld, other), level("level", other, physicsWorld)];
+    docs.activeDocumentId = "level";
     const createAsset = vi.fn(async () => ({ ...texture(0), path: "assets/Ground.class.hasset" }));
     docs.assetRegistry = { ...(docs.assetRegistry as object), createAsset };
     render(<ContentBrowserWorkspace />);
