@@ -86,7 +86,12 @@ export type NavigationBackend = {
   applyCostVolume(volume: NavCostVolume): void;
   /** Restore the polygons of a volume applied with this id. */
   removeCostVolume(id: string): void;
-  /** Returns "" without a navmesh or when the crowd is full. */
+  /**
+   * Where the crowd puts an agent at `position`: on the nearest ground in Detour's reach (4 m to each side, 3 m up and
+   * down) or, for one so tall that its middle is further up, on the ground at its feet. Null when it has neither.
+   */
+  agentGround(position: NavPoint, params?: NavAgentParams): NavPoint | null;
+  /** Puts an agent on its `agentGround`; off the navmesh without one. Returns "" without a navmesh or when the crowd is full. */
   addAgent(position: NavPoint, params?: NavAgentParams): string;
   /** Apply live radius / height / maxSpeed / maxAcceleration to a crowd agent. */
   updateAgent(id: string, params: NavAgentParams): void;

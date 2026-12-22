@@ -86,8 +86,10 @@ interface AgentWalk extends NavPoint {
   moved: boolean;
   /** Ticks it has stood still in a row. */
   still: number;
-  /** It arrived, or its tracked move Failed: what happens to the agent later is no part of this walk. */
+  /** It arrived, or its tracked move Failed: the agent does not set out for it again. */
   ended: boolean;
+  /** A Behaviour Tree task walks it and decides itself when it arrived. */
+  task: boolean;
 }
 
 /** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
@@ -116,11 +118,8 @@ export type ObstacleFailure =
   | "nav.obstacle_size"
   | "nav.blocker_on_agent";
 
-const OBSTACLE_FAILURES: Record<NavObstacleRefusal, { code: ObstacleFailure; reason: string }> = {
-  "no-tile-cache": {
-    code: "nav.no_dynamic_obstacles",
-    reason: "the NavMesh was baked without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.",
-  },
+/** A bake without obstacles is reported for its Scene instead (`warnNoObstacles`). */
+const OBSTACLE_FAILURES: Record<Exclude<NavObstacleRefusal, "no-tile-cache">, { code: ObstacleFailure; reason: string }> = {
   full: {
     code: "nav.too_many_obstacles",
     reason: "the NavMesh has no room left for all of it. Use fewer or smaller obstacles, or a larger Cell Size.",
@@ -170,7 +169,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly navTargetByActor = new Map<string, AgentWalk>();
   /** Scenes whose stored navmesh could not be imported, reported once a session. */
   private readonly unreadableNavMeshes = new Set<string>();
-  /** `actorGuid:code` of each failed Move to and uncarved blocker already reported this session, `:code` for a script's obstacle. */
+  /**
+   * `actorGuid:code` of each failed Move to and uncarved blocker already reported this session, `sceneGuid:code` for a
+   * bake without obstacles and `:code` for a script's obstacle.
+   */
   private readonly warned = new Set<string>();
   /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision. */
   private readonly routeChecks = new Map<string, {
@@ -366,7 +368,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // request until physics brings it within reach of the mesh.
     this.navTargetByActor.set(actorGuid, {
       x: destination.x, y: destination.y, z: destination.z,
-      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false,
+      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: false,
     });
     this.emitDebug(true);
     return true;
@@ -466,7 +468,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    */
   private dropMoves(actorGuid: string): void {
     this.activeMoves.delete(actorGuid);
-    for (const [handle, request] of this.moveRequests) {
+    // A copy: a loop that goes on may send the departed actor again at once, which is a request for the next tick.
+    for (const [handle, request] of [...this.moveRequests]) {
       if (request.actorGuid !== actorGuid) continue;
       this.moveRequests.delete(handle);
       for (const { resolve, waiter } of request.waits.splice(0)) if (waiter !== actorGuid) resolve("None");
@@ -483,8 +486,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (nav) for (const [actorGuid, walk] of this.navTargetByActor) {
       const outcome = walk.ended ? null : this.walkOutcome(nav, actorGuid, walk);
       if (!outcome) continue;
-      // Without an On Finished to tell, as in a Behaviour Tree, a stranded agent goes on should a way open later.
-      walk.ended = outcome === "Success" || this.activeMoves.has(actorGuid);
+      // Without an On Finished to tell, a stranded agent goes on should a way open later.
+      walk.ended = !walk.task && (outcome === "Success" || this.activeMoves.has(actorGuid));
       this.endMove(actorGuid, outcome);
     }
     if (this.moveRequests.size === 0) return;
@@ -554,6 +557,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint): string {
     if (!this.nav) return "";
     return this.nav.addObstacle(kind, this.toNavObstaclePose(pose), this.toNavObstacleSize(size), 0, (refusal) => {
+      if (refusal === "no-tile-cache") return this.warnNoObstacles();
       const { code, reason } = OBSTACLE_FAILURES[refusal];
       if (this.warnsFirst(`:${code}`)) this.host.warnScene(code, `Add Obstacle blocks nothing: ${reason}`);
     });
@@ -794,7 +798,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.navAgentByActor.set(actor.guid, id);
     this.agentChanges++;
     const target = this.navTargetByActor.get(actor.guid);
-    if (target && this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
+    if (target && !target.ended && this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
     return false;
   }
 
@@ -840,7 +844,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const revision = nav.navMeshRevision();
     if (this.groundChecked?.nav === nav && this.groundChecked.revision === revision) return;
     this.groundChecked = { nav, revision };
-    for (const [actorGuid, agentId] of this.navAgentByActor) {
+    // A copy, since an agent that joins again is a new entry of the map.
+    for (const [actorGuid, agentId] of [...this.navAgentByActor]) {
       if (nav.agentOnNavMesh(agentId)) continue;
       const actor = this.navFrameLookup(actorGuid);
       if (actor && !actor.destroyed && !this.isDynamicNavActor(actor)) this.returnToGround(nav, actor);
@@ -850,10 +855,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private returnToGround(nav: NavigationBackend, actor: Actor): void {
     const agentId = this.navAgentByActor.get(actor.guid);
     const at = agentId && !nav.agentOnNavMesh(agentId) ? nav.agentPosition(agentId) : null;
-    const ground = at && nav.closestPoint(at);
-    if (!agentId || !ground) return;
+    if (!agentId || !at) return;
     const component = actor.components.find((entry) => entry.classId === "NavAgentComponent" && !entry.destroyed);
-    const { radius, height } = parseNavAgentParams(Object.fromEntries(component?.variables ?? []));
+    const params = parseNavAgentParams(Object.fromEntries(component?.variables ?? []));
+    const { radius, height } = params;
+    const ground = nav.agentGround(at, params);
+    if (!ground) return;
     // Under it, not beside it or a storey below.
     if (Math.hypot(ground.x - at.x, ground.z - at.z) > radius || Math.abs(ground.y - at.y) > height) return;
     this.rejoinCrowd(nav, actor, agentId);
@@ -881,6 +888,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // Streamed instances keep the main Scene's navigation costs.
     this.applyCostVolumes((actor, props) => props.area === "cost" && !this.host.isStreamActor(actor));
     this.syncObstacles(this.nav);
+  }
+
+  /** Such a bake takes no obstacle at all, so one warning stands for all of a Scene's. */
+  private warnNoObstacles(): void {
+    if (!this.warnsFirst(`${this.navSceneGuid}:nav.no_dynamic_obstacles`)) return;
+    this.host.warnScene("nav.no_dynamic_obstacles", "Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked " +
+      "without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.");
   }
 
   /** A blocker that cannot be carved warns once per actor and reason per session. */
@@ -1044,6 +1058,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (refusal === "full") blocker.needs = places;
       // One scaled to nothing blocks nothing by its author's wish.
       if (refusal === "size" && blocker.pose.every(Number.isFinite)) return;
+      if (refusal === "no-tile-cache") return this.warnNoObstacles();
       const { code, reason } = OBSTACLE_FAILURES[refusal];
       this.warnBlocker(actor, code, reason);
     };
@@ -1236,6 +1251,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         this.stopAgent(actor.guid);
         return "failure";
       }
+      this.navTargetByActor.get(actor.guid)!.task = true;
       memory.__moveRequested = true;
       memory.__moveDestination = { ...dest };
     }

@@ -51,6 +51,9 @@ const TILE_CACHE_MAX_REBUILDS = 64;
 /** Crowd capacity; Detour places a new agent within (2, 1.5, 2) x the max agent radius. */
 const CROWD_MAX_AGENTS = 128;
 const CROWD_MAX_AGENT_RADIUS = 2 * NAV_UNITS_PER_METRE;
+const CROWD_PLACEMENT = { x: 2 * CROWD_MAX_AGENT_RADIUS, y: 1.5 * CROWD_MAX_AGENT_RADIUS, z: 2 * CROWD_MAX_AGENT_RADIUS };
+/** Feet this far from the ground still stand on it. */
+const FEET_MARGIN = 0.5 * NAV_UNITS_PER_METRE;
 const MAX_PATH_POLYS = 1024;
 const MIN_OBSTACLE_EXTENT = 0.05 * NAV_UNITS_PER_METRE;
 /** Wider than any mesh; its cells still count exactly. */
@@ -554,13 +557,27 @@ class RecastNavigationBackend implements NavigationBackend {
     this.costVolumesDirty = true;
   }
 
+  agentGround(position: NavPoint, params?: NavAgentParams): NavPoint | null {
+    this.flushPendingChanges();
+    const near = this.query?.findNearestPoly(position, { halfExtents: CROWD_PLACEMENT });
+    if (near?.success && near.nearestRef) return { x: near.nearestPoint.x, y: near.nearestPoint.y, z: near.nearestPoint.z };
+    const { radius, height } = { ...DEFAULT_NAV_AGENT_PARAMS, ...params };
+    // A shorter one whose middle is out of reach of the ground is in the air.
+    if (height / 2 <= CROWD_PLACEMENT.y) return null;
+    const feet = position.y - height / 2;
+    const ground = this.closestPoint({ x: position.x, y: feet, z: position.z });
+    return ground && Math.hypot(ground.x - position.x, ground.z - position.z) <= radius && Math.abs(ground.y - feet) <= FEET_MARGIN ? ground : null;
+  }
+
   addAgent(position: NavPoint, params?: NavAgentParams): string {
     this.flushPendingChanges();
     // Detour has no slot for another agent once the crowd is full.
     if (!this.crowd || this.agents.size >= CROWD_MAX_AGENTS) return "";
-    const agent = addCrowdAgent(this.crowd, position, {
+    const height = params?.height ?? DEFAULT_NAV_AGENT_PARAMS.height;
+    const place = (height / 2 > CROWD_PLACEMENT.y && this.agentGround(position, params)) || position;
+    const agent = addCrowdAgent(this.crowd, place, {
       radius: params?.radius ?? DEFAULT_NAV_AGENT_PARAMS.radius,
-      height: params?.height ?? DEFAULT_NAV_AGENT_PARAMS.height,
+      height,
       maxSpeed: params?.maxSpeed ?? DEFAULT_NAV_AGENT_PARAMS.maxSpeed,
       maxAcceleration: params?.maxAcceleration ?? DEFAULT_NAV_AGENT_PARAMS.maxAcceleration,
     });

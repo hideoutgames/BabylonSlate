@@ -314,4 +314,32 @@ describe("Move to's On Finished and Result", () => {
     runtime.stop();
     expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual(["sent", "sent", "there", "done"]);
   });
+
+  it("takes one pass a frame, not all at once, in a loop that keeps sending a destroyed actor", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => commands.push(command), playScene: {
+      name: "Squad", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("unit", "Unit", { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "nav", classId: "NavAgentComponent", properties: {} }] }),
+      ],
+    } });
+    await runtime.loadNavMesh(ground);
+    runtime.start();
+    runtime.realizePlayWorld();
+    const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+    let passes = 0;
+    const send = () => {
+      passes += 1;
+      // A loop that never ends fails here instead of hanging.
+      if (passes > 200) return;
+      (navigation.waitMove(navigation.beginMove("unit", at(4 * M), true), "commander") as PromiseLike<string>).then(send);
+    };
+    send();
+    for (let tick = 0; tick < 5; tick++) runtime.tick();
+    expect(passes).toBe(1);
+    runtime.getWorld().destroyActor("unit");
+    for (let tick = 0; tick < 10; tick++) runtime.tick();
+    runtime.stop();
+    expect(passes).toBeGreaterThan(5);
+    expect(passes).toBeLessThan(15);
+  });
 });
