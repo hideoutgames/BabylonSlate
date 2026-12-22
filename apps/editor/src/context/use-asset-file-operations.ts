@@ -207,11 +207,14 @@ export function useAssetFileOperations({
     await journalRewritten(ids);
   }, [editSessionRef, journalRewritten]);
 
-  /** An operation on one asset changed its file at once: its open tab follows, keeping its unsaved edits, and loses its Undo history. */
+  /**
+   * An operation on one asset changed its file at once: its open tab follows, also while Play is stopped, keeping its
+   * unsaved edits, and loses its Undo history.
+   */
   const followAssetFileRewrite = useCallback(async (path: string, rewrite: NonNullable<OwnAssetWrite["rewrite"]>) => {
     const doc = documentService.getOpenDocumentsOrdered().find((entry) => isAssetDocumentKind(entry.ref.kind) && entry.ref.path === path);
     if (!doc) return;
-    documentService.applyFileRewrite(doc.id, (content) => rewrite(content as Record<string, unknown>));
+    documentService.followFileWrite(doc.id, (content) => rewrite(content as Record<string, unknown>));
     await retireRewrittenHistory(new Set([doc.id]));
     bump();
   }, [bump, documentService, retireRewrittenHistory]);

@@ -50,6 +50,8 @@ export interface HassetHeader {
   dependencies: string[];
   /** Complete references above; only these edges prepare an immediate consumer. */
   requiredDependencies: string[];
+  /** Those of `dependencies` that only the editor's preview of the asset draws: Play lists them as no part of the game. */
+  previewDependencies?: string[];
   /** Class properties consumed by synchronous graph readers; applies to instance overrides. */
   requiredVariableNames?: string[];
   classReferences?: string[];
@@ -193,6 +195,9 @@ export function validateHassetHeader(raw: unknown): HassetHeader {
     type,
     version: raw.version,
   };
+  if (raw.previewDependencies !== undefined) {
+    header.previewDependencies = assertStringArray(raw.previewDependencies, "previewDependencies");
+  }
   if (raw.requiredVariableNames !== undefined) {
     header.requiredVariableNames = assertStringArray(raw.requiredVariableNames, "requiredVariableNames");
   }

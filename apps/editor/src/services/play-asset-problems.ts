@@ -326,9 +326,12 @@ export async function playRequiredAssetError(context: PlayAssetProblemContext, f
       seen.add(referrer);
       chain.unshift(describePlayAsset(registry, referrer));
     }
-    const owner = chain.at(-1);
-    const location = owner ? findAssetReference(await payloadOf(owner.guid), failure.guid) : null;
-    const message = problemMessage(context, failure, owner, location);
+    const referrer = chain.at(-1);
+    const location = referrer ? findAssetReference(await payloadOf(referrer.guid), failure.guid) : null;
+    // A text without a Font asks for the Default Font, which its document does not name: the setting is what to change.
+    const setting = location ? null : projectSettingNaming(context.project, failure.guid);
+    const owner = setting ? undefined : referrer;
+    const message = problemMessage(context, failure, setting, owner, location);
     const kind = owner && documentKindForAssetType(owner.type);
     problems.push({
       code: failure.code, guid: failure.guid, referrers: chain, location, message,
@@ -343,20 +346,19 @@ export async function playRequiredAssetError(context: PlayAssetProblemContext, f
   return new PlayRequiredAssetError(problems, failures.find((failure) => failure.cause !== undefined)?.cause);
 }
 
-function problemMessage(context: PlayAssetProblemContext, failure: PlayAssetFailure, owner: PlayAssetDescription | undefined,
-  location: PlayAssetReferenceLocation | null): string {
+function problemMessage(context: PlayAssetProblemContext, failure: PlayAssetFailure, setting: ReturnType<typeof projectSettingNaming>,
+  owner: PlayAssetDescription | undefined, location: PlayAssetReferenceLocation | null): string {
   const failing = describePlayAsset(context.registry, failure.guid);
   const what = failure.code === PLAY_MISSING_ASSET_CODE
     ? `an asset that does not exist: ${failure.guid}`
     : failure.code === PLAY_UNSUPPORTED_ASSET_FORMAT_CODE
       ? `${formatPlayAsset(failing, true)}, which is saved in a format Play cannot read: ${causeText(failure.cause)}`
       : `${formatPlayAsset(failing, true)}, which could not be read: ${causeText(failure.cause)}`;
-  if (!owner) {
-    const setting = projectSettingNaming(context.project, failure.guid);
-    if (!setting) return `Play needs ${what}.`;
+  if (setting) {
     const named = failure.code === PLAY_MISSING_ASSET_CODE ? `${setting.what} that does not exist: ${failure.guid}` : what;
     return `Project Settings > ${setting.label} names ${named}.`;
   }
+  if (!owner) return `Play needs ${what}.`;
   const component = location?.componentClassId ? location.componentName || componentTypeLabel(location.componentClassId) : undefined;
   const actor = location?.actorName ?? location?.actorId;
   const subject = [

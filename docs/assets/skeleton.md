@@ -47,7 +47,7 @@ A socket is a named point that follows a bone, such as where a character holds a
 | Setting | Description |
 | --- | --- |
 | Kind | **Skin** for a rigged model, or **Hierarchy** for parented mesh parts or an animation file. |
-| Preview Model | The Model the **Preview** draws. You can pick any Model on this Skeleton. |
+| Preview Model | The Model the **Preview** draws. You can pick any Model on this Skeleton. It is used only in the editor. |
 | Models, Animations, Bones | How many Models and Animations use the Skeleton, and how many bones it has. |
 
 ## Move a Model onto another Skeleton
