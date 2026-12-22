@@ -262,8 +262,8 @@ describe("Water rendering", () => {
       const water = createDefaultWaterDefinition();
       const mesh = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 30 * M, length: 30 * M, waveScale: 1 }), water, builtInWaterMaterial(scene));
       const material = mesh.material;
-      // Default Contact Foam Width 1.2 m: distances clamp at three widths.
-      expect(nodesOf(mesh).contacts!.range).toBeCloseTo(3.6 * M, 4);
+      // Default Contact Foam Width 0.4 m: distances clamp at three widths.
+      expect(nodesOf(mesh).contacts!.range).toBeCloseTo(1.2 * M, 4);
       const edited: WaterDefinition = { ...water, shallowColor: [1, 0, 0], roughness: 0.5, reflectionStrength: 0.25, foamAmount: 0.2, crestFoam: 0.8, contactFoamWidth: 2.5 * M };
       expect(updateWaterMeshDefinition(mesh, edited)).toBe(true);
       expect(mesh.material).toBe(material);

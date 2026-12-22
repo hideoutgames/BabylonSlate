@@ -2,10 +2,11 @@
  * Assembled water shader source: the Water Waves node's sources and the Water Cut block's blend cull, from the
  * GLSL-shaped chunks.
  */
-import { UNITS_PER_METRE, WATER_FFT_CASCADES_MAX, WATER_FOAM_WEIGHTS, WATER_SPECTRUM_LOW_BIN } from "@haptic/core";
+import { UNITS_PER_METRE, WATER_FFT_CASCADES_MAX, WATER_FOAM_WEIGHTS } from "@haptic/core";
+import { SHADING_SLOPE_CAP } from "./water-fft-spectrum";
 import {
-  fftHelpers, fftTurnIn, fftTurnOut, fftTurnTensor, FOAM_FAR_PATCHES, ifFft, SHADING_SLOPE_CAP, spectrumHelpers, spectrumNormalSource,
-  spectrumVertexSource, subsurfaceSource,
+  fftHelpers, fftTurnIn, FOAM_FAR_PATCHES, ifFft, spectrumFade, spectrumHelpers, spectrumNormalSource, spectrumVertexSource,
+  subsurfaceSource,
 } from "./water-shader-chunks";
 import {
   EDGE_FOAM_CALM, f, fm, FFT_CASCADE_UNIFORMS, FFT_UNIFORMS, SPECTRUM_FOAM_SCALE, WATER_BLEND_DEFINE, WATER_GPU_WAVES_DEFINE,
@@ -29,7 +30,7 @@ float swvSpacing = A.hapticWaterData.x;
 worldPos = vec4(worldPos.xyz + U.hapticWaterGridOffset.xyz, worldPos.w);
 vec2 swvRest = worldPos.xz;
 float swvH = 0.0;
-vec2 swvD = vec2(0.0);${spectrumVertexSource(distance, true)}
+vec2 swvD = vec2(0.0);${spectrumVertexSource(distance)}
 float swvFade = U.hapticWaterSwellInfo.x;
 #ifdef ${WATER_BLEND_DEFINE}
 swvFade = swvFade * A.hapticWaterBlend.y;
@@ -38,9 +39,10 @@ float swvBankT = clamp(A.hapticWaterData.y / max(swvFade, 0.000001), 0.0, 1.0);
 float swvGain = mix(1.0, swvBankT * swvBankT * (3.0 - 2.0 * swvBankT), step(0.000001, swvFade));${spectrumNormalSource()}
 #ifdef ${WATER_BLEND_DEFINE}
 swvH = swvH * A.hapticWaterBlend.x;
-swvD = swvD * A.hapticWaterBlend.y;
+swvGain = swvGain * A.hapticWaterBlend.y;
 #endif
 swvD = swvD * swvGain;
+${WATER_WAVES_HANDOFF} = vec4(swvGain, swvHs, swvH, swvCrest * swvHs);
 worldPos = vec4(worldPos.xyz + vec3(swvD.x, swvH, swvD.y), worldPos.w);
 #endif
 `;
@@ -100,68 +102,43 @@ export const WATER_EYE_UNIFORM = "hapticWaterEye";
 export const WATER_NODE_FOAM_UNIFORM = "hapticWaterNodeFoam";
 /** The Water Waves node's light: (direction toward the sun, Subsurface). */
 export const WATER_NODE_SUN_UNIFORM = "hapticWaterNodeWaveSun";
-/** Varying the Water Waves node's vertex stage hands its fragment stage: (bank gain × offset share, height share). */
+/**
+ * Varying the Water Waves node's vertex stage hands its fragment stage: (bank gain × offset share, height share, the
+ * height of the displaced surface and of the crests subsurface light glows through, in world units).
+ */
 export const WATER_NODE_VARYING = "vHapticWaterWaves";
 
-/**
- * The Water Waves node's vertex code that fills `WATER_NODE_VARYING` (`out`, the bound varying) from the mesh's bank
- * distance and blend data, as `vertexWaveSource` derives its bank gain and shares. GLSL-shaped with `A.` and `U.`.
- */
-function nodeVaryingSource(out: string): string {
-  return `
-#ifdef ${WATER_GPU_WAVES_DEFINE}
-{
-float swvFade = U.hapticWaterSwellInfo.x;
-float swvHs = 1.0;
-float swvDs = 1.0;
-#ifdef ${WATER_BLEND_DEFINE}
-swvFade = swvFade * A.hapticWaterBlend.y;
-swvHs = A.hapticWaterBlend.x;
-swvDs = A.hapticWaterBlend.y;
-#endif
-float swvBankT = clamp(A.hapticWaterData.y / max(swvFade, 0.000001), 0.0, 1.0);
-float swvGain = mix(1.0, swvBankT * swvBankT * (3.0 - 2.0 * swvBankT), step(0.000001, swvFade));
-${out} = vec2(swvGain * swvDs, swvHs);
-}
-#endif
-`;
-}
+/** The vertex program's own copy of what `WATER_NODE_VARYING` carries, which `waterWaveBlockSource` writes as it displaces. */
+export const WATER_WAVES_HANDOFF = "swvHandoff";
 
 /**
- * The Water Waves node's fragment code: the spectrum at this pixel's rest point (`rest`, the interpolated undisplaced
- * world position plus the grid offset), every cascade through its mips: the displaced surface's normal over the mesh's base normal (`base`), the height, and
- * FFT-Ocean's crest foam from the persistent turbulence with the asset's Crest Foam and Foam Amount, and the subsurface
- * light (`subsurfaceSource`). Writes `swnNormal`, `swnHeight`, `swnFoam`, `swnSubsurface` and
- * `swnEdgeTurbulence` (the turbulence past the crest threshold, which edge foam reads: `edgeFoamHelpers`).
- * GLSL-shaped with `U.`; `varying` is the bound `WATER_NODE_VARYING`.
+ * How much of the finest cascade's waves object reflections follow. One lookup a pixel along all of them scatters an
+ * object into specks; along the larger waves it sways and stretches in one piece.
+ */
+const MIRROR_FINE_SHARE = 0.2;
+
+/**
+ * The Water Waves node's fragment code: the spectrum's surface at this pixel's rest point (`rest`, the interpolated
+ * undisplaced world position plus the grid offset), every cascade through its mips, one read each: the displaced
+ * surface's normal over the mesh's base normal (`base`), FFT-Ocean's crest foam from the persistent turbulence with the
+ * asset's Crest Foam and Foam Amount, and the slope variance no pixel resolves: what the mips averaged out, what the
+ * distance fade takes away and what the grids leave out (`hapticWaterFft.w`). The height and the subsurface light
+ * (`subsurfaceSource`) come from the vertex stage. Writes `swnNormal`, `swnMirrorNormal` (with `MIRROR_FINE_SHARE` of the
+ * smallest waves, for looking up what the water mirrors), `swnHeight`, `swnFoam`, `swnSubsurface`,
+ * `swnSpread` (that variance) and `swnEdgeTurbulence` (the turbulence past the crest threshold, which Water Foam's lace
+ * reads). GLSL-shaped with `U.`; `varying` is the bound `WATER_NODE_VARYING`.
  */
 function nodeFragmentSource(rest: string, base: string, varying: string): string {
   const cascades = Array.from({ length: WATER_FFT_CASCADES_MAX }, (_, c) => {
-    // The first cascade always draws. A finer one fades out (`swnSr`) where one pixel spans its longest wave (its patch
-    // over `WATER_SPECTRUM_LOW_BIN`), from half of it: the mip it samples there has averaged it to almost nothing, so
-    // its two spectrum taps are skipped once it is gone. Its foam tap stays, as the turbulence does not average to zero.
-    const spectrum = (weight: string, tap: (layer: number) => string) => `
-vec4 swnSa${c} = ${tap(2 * c)};
-vec4 swnSb${c} = ${tap(2 * c + 1)};
-swnGrad += ${fftTurnOut(c, `swnSb${c}.xy`)} * ${weight};
-swnJ += ${fftTurnTensor(c, `vec3(swnSb${c}.z, swnSa${c}.w, swnSb${c}.w)`)} * ${weight};
-swnH += swnSa${c}.y * ${weight};${c === 0 ? `
-swnLarge = swnSa0.y;` : `
-swnSmall += swnSa${c}.y * ${weight};`}`;
     const code = `
 vec4 swnSc${c} = U.${FFT_CASCADE_UNIFORMS[c]};
-vec2 swnSu${c} = ${fftTurnIn(c, "swnRest")} * swnSc${c}.x + swnSc${c}.yz;
-float swnSt${c} = swFoamTap(swnSu${c}, ${f(c)}).r;
-float swnSw${c} = ${c === 0 ? "1.0" : `clamp(swnSp.w / max(swnSc${c}.x * swnDist, 0.000001), 0.0, 1.0)`};${c === 0
-      ? spectrum("swnSw0", (layer) => `swSpecTap(swnSu0, ${f(layer)})`)
-      : `
-float swnLongest${c} = 1.0 / (${f(WATER_SPECTRUM_LOW_BIN)} * swnSc${c}.x);
-float swnSr${c} = swnSw${c} * (1.0 - smoothstep(0.5 * swnLongest${c}, swnLongest${c}, swnPixel));
-if (swnSr${c} > 0.0) {
-vec2 swnDx${c} = ${fftTurnIn(c, "swnRestDx")} * swnSc${c}.x;
-vec2 swnDy${c} = ${fftTurnIn(c, "swnRestDy")} * swnSc${c}.x;${spectrum(`swnSr${c}`, (layer) => `swSpecTapGrad(swnSu${c}, ${f(layer)}, swnDx${c}, swnDy${c})`)}
-}`}
-swnFoamSum += ${f(WATER_FOAM_WEIGHTS[c]!)} * (1.0 - swnSt${c}) * swnSw${c} * swnTurbScale;`;
+vec4 swnT${c} = swSurfaceTap(${fftTurnIn(c, "swnRest")} * swnSc${c}.x + swnSc${c}.yz, ${f(c)});
+float swnSw${c} = ${spectrumFade(c, `swnSc${c}`, "swnDist")};
+vec2 swnSs${c} = swnT${c}.yz * swnSw${c};
+swnSlope += swnSs${c};
+swnCalmer += swnSs${c}${c === 2 ? ` * ${f(MIRROR_FINE_SHARE)}` : ""};
+swnVariance += max(swnT${c}.w - dot(swnSs${c}, swnSs${c}), 0.0);
+swnFoamSum += ${f(WATER_FOAM_WEIGHTS[c]!)} * (1.0 - swnT${c}.x) * swnSw${c};`;
     return c === 0 ? code : ifFft(code, c + 1);
   }).join("");
   return `
@@ -169,36 +146,27 @@ swnFoamSum += ${f(WATER_FOAM_WEIGHTS[c]!)} * (1.0 - swnSt${c}) * swnSw${c} * swn
 {
 vec3 swnRestW = ${rest}.xyz + U.hapticWaterGridOffset.xyz;
 vec2 swnRest = swnRestW.xz;
-vec2 swnRestDx = dFdx(swnRest);
-vec2 swnRestDy = dFdy(swnRest);
-// World units of water one pixel spans, along its longer screen axis (the extent the hardware's mip choice follows).
-float swnPixel = max(length(swnRestDx), length(swnRestDy));
 float swnDist = max(length(swnRestW - U.${WATER_EYE_UNIFORM}.xyz), ${fm(0.001)});
 vec4 swnSp = U.hapticWaterFft;
-vec2 swnShares = ${varying};
-float swnTurbScale = swnSp.x * swnShares.x;
-vec2 swnGrad = vec2(0.0);
-vec3 swnJ = vec3(0.0);
-float swnH = 0.0;
-float swnLarge = 0.0;
-float swnSmall = 0.0;
+vec4 swnShares = ${varying};
+vec2 swnSlope = vec2(0.0);
+vec2 swnCalmer = vec2(0.0);
+float swnVariance = swnSp.w;
 float swnFoamSum = 0.0;${cascades}
-swnGrad = swnGrad * (swnSp.x * swnShares.y);
-swnJ = swnJ * (swnSp.x * swnSp.y * swnShares.x);
-float swnJxx = 1.0 + swnJ.x;
-float swnJxz = swnJ.y;
-float swnJzz = 1.0 + swnJ.z;
-vec2 swnSlope = vec2(swnJzz * swnGrad.x - swnJxz * swnGrad.y, swnJxx * swnGrad.y - swnJxz * swnGrad.x) / max(swnJxx * swnJzz - swnJxz * swnJxz, 0.35);
-swnSlope = swnSlope / max(1.0, length(swnSlope) / ${f(SHADING_SLOPE_CAP)});
+float swnScale = swnSp.x * swnShares.y;
+swnSlope *= swnScale;
+swnSpread = swnVariance * swnScale * swnScale;
+swnSlope /= max(1.0, length(swnSlope) / ${f(SHADING_SLOPE_CAP)});
 vec3 swnBase = ${base};
 swnNormal = normalize(vec3(swnBase.x / max(swnBase.y, 0.001) - swnSlope.x, 1.0, swnBase.z / max(swnBase.y, 0.001) - swnSlope.y));
-swnHeight = swnH * swnSp.x * swnShares.y;
+swnMirrorNormal = normalize(vec3(swnBase.x / max(swnBase.y, 0.001) - swnCalmer.x * swnScale, 1.0, swnBase.z / max(swnBase.y, 0.001) - swnCalmer.y * swnScale));
+swnHeight = swnShares.z;
 vec4 swnTerms = U.${WATER_NODE_FOAM_UNIFORM};
-float swnCrestPast = swnFoamSum * swnTerms.w - swnTerms.z;
+float swnCrestPast = swnFoamSum * swnSp.x * swnShares.x * swnTerms.w - swnTerms.z;
 float swnPatchFar = 1.0 - smoothstep(${f(FOAM_FAR_PATCHES[0])}, ${f(FOAM_FAR_PATCHES[1])}, swnDist * swnSc0.x);
 swnFoam = clamp(swnCrestPast * ${f(SPECTRUM_FOAM_SCALE)}, 0.0, 1.0) * clamp(swnTerms.y * 1.6, 0.0, 1.0) * step(0.000001, swnTerms.x) * swnPatchFar;
 ${subsurfaceSource(`U.${WATER_NODE_SUN_UNIFORM}.xyz`, `normalize(U.${WATER_EYE_UNIFORM}.xyz - swnRestW - vec3(0.0, swnHeight, 0.0))`, "swnNormal",
-    "(0.2 * swnLarge + swnSmall) * swnSp.x * swnShares.y", `U.${WATER_NODE_SUN_UNIFORM}.w`, "swnSp.x", "swnSss")}
+    "swnShares.w", `U.${WATER_NODE_SUN_UNIFORM}.w`, "swnSp.x", "swnSss")}
 swnSubsurface = swnSss;
 swnEdgeTurbulence = max(swnCrestPast, ${f(EDGE_FOAM_CALM)});
 }
@@ -214,8 +182,6 @@ export interface WaterWaveNodeSources {
   /** Taps of each stage, under `HAPTIC_WATER_GPU_WAVES` (the block declares the samplers). */
   vertexHelpers: string;
   fragmentHelpers: string;
-  /** The vertex code that fills the node's varying, given its bound name. */
-  varying(out: string): string;
   /** The fragment code, given the rest position, base normal and varying expressions (already bound). */
   fragment(rest: string, base: string, varying: string): string;
 }
@@ -223,13 +189,11 @@ let nodeSources: WaterWaveNodeSources | undefined;
 export function waterWaveNodeSources(): WaterWaveNodeSources {
   if (!nodeSources) {
     const guard = (code: string) => `#ifdef ${WATER_GPU_WAVES_DEFINE}\n${code}\n#endif\n`;
-    const vertexBind = (code: string) => stripShaderComments(bindVertexSource(code));
     const fragmentBind = (code: string) => stripShaderComments(bindFragmentSource(code));
     nodeSources = {
       // The block declares the samplers itself, once per stage.
       vertexHelpers: guard(fftHelpers()),
-      fragmentHelpers: guard(fftHelpers() + spectrumHelpers()),
-      varying: (out) => vertexBind(nodeVaryingSource(out)),
+      fragmentHelpers: guard(spectrumHelpers()),
       fragment: (rest, base, varying) => fragmentBind(nodeFragmentSource(rest, base, varying)),
     };
   }

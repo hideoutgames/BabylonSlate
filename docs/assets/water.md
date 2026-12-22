@@ -16,21 +16,23 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 
 - **Preview** shows a lake of this water. Drag to orbit around its centre, above or below the surface; pinch or use the mouse wheel to zoom. Edits apply while the waves keep moving.
 - The **Inspector** edits the look, waves, foam and surface detail. Settings marked "Render only" do not affect buoyancy or queries.
-- **Refraction** and **Object Reflections** show in scene viewports and Play, not in Preview.
+- **Refraction**, **Caustics** and **Object Reflections** show in scene viewports and Play, not in Preview.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
 | Shallow Color, Deep Color, Foam Color | The water colors. |
-| Opacity, Roughness, Reflection Strength, Refraction, Color Variation, Depth Color Distance | Water look. Depth Color Distance is the depth of water, in centimetres, that absorbs most light (default 650). |
+| Opacity, Roughness, Reflection Strength, Refraction, Depth Color Distance | Water look. Depth Color Distance is the depth of water, in centimetres, that absorbs most light (default 650). |
+| Caustics | Sunlight the waves focus into moving lines on level ground in shallow water. 0 is none. |
+| Color Variation | How much the water's color varies from place to place over open water. |
 | Object Reflections | Also reflects scene objects, following the project's Water Reflections quality. Off reflects only the sky. |
 | Wave Height, Wave Length, Wave Speed, Wave Direction, Wave Spread | Size, spacing, speed and heading of the local wind sea. Wave Height and Wave Length are in centimetres ([Units and Scale](../start/units.md)). Wave Length is the distance between the biggest crests, from 10 (0.1 m) for a pond to 200,000 (2 km) for open ocean, and is independent of Wave Height: a short length gives a choppy sea and a long one rolling waves. |
 | Swell Height, Swell Length, Swell Direction | Long waves from a distant storm, rolling under the wind sea, in centimetres. Set Swell Height to 0 for none. |
 | Choppiness | Sharper crests, and waves that also move the water sideways. 0 moves water only up and down. Very steep seas, tall waves on a short Wave Length, move sideways less so they do not fold into solid foam; their height is kept. |
 | Peak Sharpness, Wave Seed | Shape and arrangement of the sea. Peak Sharpness gathers the waves around Wave Length. |
 | Detail Waves | The share of short waves on top of the sea. |
-| Foam Amount, Foam Width, Crest Foam, Surface Foam, Contact Foam Width | Shoreline, whitecap, open-water and contact foam. Crest Foam sets how much of the sea whitecaps cover, the same on any sea: 0.2 is a fresh breeze with scattered whitecaps and 1 a storm. Their foam trails each breaking crest for about one wave, and bodies with a lower Wave Scale foam less. Foam patterns drift slowly downwind along Wave Direction, faster on longer and faster waves. |
+| Foam Amount, Foam Width, Crest Foam, Surface Foam, Contact Foam Width | Shoreline, whitecap, open-water and contact foam. Foam Width and Contact Foam Width are how far a soft line of foam reaches from a shore (default 80 cm) and from objects in the water (default 40 cm). Surface Foam is thin foam left where waves broke (default 0, none). Crest Foam sets how much of the sea whitecaps cover, the same on any sea: 0.2 is a fresh breeze with scattered whitecaps and 1 a storm. Their foam trails each breaking crest for about one wave, and bodies with a lower Wave Scale foam less. Foam patterns drift slowly downwind along Wave Direction, faster on longer and faster waves. |
 | Subsurface | Sunlight glowing through the crests of the waves. |
 | Density | Kilograms per cubic metre, about 1000 for fresh water. Sets how much a floating object can carry. |
 | Custom Material | An optional Surface Material that replaces the built-in shading. Waves and buoyancy still work. **Edit as Material** creates one from the built-in look and opens it; see [Custom water Materials](../graphics/water.md#custom-water-materials). |

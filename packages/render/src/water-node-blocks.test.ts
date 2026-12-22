@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -117,13 +119,13 @@ describe("Water material nodes", () => {
     // GLSL rejects a sampler declared twice in one stage.
     const [vertex = ""] = source.split("// Fragment shader");
     const declarations = (stage: string, name: string) => stage.split(` ${name};`).length - 1;
-    for (const name of ["hapticWaterFftSampler", "hapticWaterFoamSampler", "hapticWaterFieldSampler", "hapticWaterContactSampler", "hapticWaterSceneSampler", "hapticWaterNodeEnvSampler", "hapticWaterNodePlanarSampler"]) {
+    for (const name of ["hapticWaterSurfaceSampler", "hapticWaterPatternSampler", "hapticWaterFieldSampler", "hapticWaterContactSampler", "hapticWaterSceneSampler", "hapticWaterNodeEnvSampler", "hapticWaterNodePlanarSampler"]) {
       expect(declarations(fragment, name), name).toBe(1);
     }
-    expect(declarations(vertex, "hapticWaterFftSampler")).toBe(1);
+    for (const name of ["hapticWaterFftSampler", "hapticWaterSurfaceSampler"]) expect(declarations(vertex, name), name).toBe(1);
     // Every preprocessor directive stands on its own line.
     expect(source).not.toMatch(/\bsw\w*[^\n]*\S#(ifdef|endif|if|else)\b/);
-    for (const helper of ["swnFieldAt", "swnContactAt", "swSceneDepth", "swMarch", "swnEnvTap", "swnNoise", "swPlanarTexel"]) expect(fragment, helper).toContain(helper);
+    for (const helper of ["swnField", "swnContact", "swSceneDepth", "swMarch", "swnEnvTap", "swnPattern", "swPlanarTexel"]) expect(fragment, helper).toContain(helper);
     // The march takes one sample per copy texel the ray crosses on screen, at most its steps, and the fades known before
     // it (grazing ripples, fog that leaves nothing of the water) gate it.
     expect(march(fragment)).toMatch(/swSteps = clamp\(ceil\(length\(\(swN1 - swN0\) \* swEnd \* 0\.5 \/ swSceneTexelUv\(\)\)\), 1\.0, float\(HAPTIC_WATER_SSR_STEPS\)\);/);
@@ -150,9 +152,14 @@ describe("Water material nodes", () => {
     expect(await result.ready).toEqual([]);
     // Its Opacity fades at the body's edges, and its refraction falls back beside silhouettes, as built-in water's.
     const [, fragment = ""] = result.material.compiledShaders.split("// Fragment shader");
-    expect(fragment).toMatch(/\w+ = swEdgeFade \* swOpenFade;/);
+    expect(fragment).toMatch(/swnEdgesKept = vec4\(swDepth, swEdgeFade \* swOpenFade, /);
+    expect(fragment).toMatch(/\w+ = swnEdge\.y;/);
+    // What its foam, depth and cut ask of the terrain under a pixel is read once and kept.
+    expect(fragment.match(/swnFieldTap\(uv\)/g)).toHaveLength(1);
+    expect(fragment).toMatch(/if \(swnFieldKnown\) \{ return swnFieldKept; \}/);
+    expect(fragment).toMatch(/if \(swnEdgesKnown\) \{ return swnEdgesKept; \}/);
     // Its shoreline under the waves comes from four terrain taps, whose slope softens gentle shores, as built-in water's.
-    expect(fragment).toMatch(/if \(hapticWaterFieldStep\.w > 0\.0 && swnField\.w > [\d.]+\) \{/);
+    expect(fragment).toMatch(/if \(hapticWaterFieldStep\.w > 0\.0 && swnGround\.w > [\d.]+\) \{/);
     expect(fragment).toMatch(/swShoreSlope = mix\(length\(swTerrainSlope\), 1\.0, swFineClamped\);/);
     expect(fragment).toMatch(/smoothstep\(0\.35, 1\.0, swShoreSlope\)/);
     // Beside the silhouette of something in front of the water, Water Scene Color and Water Depth Fade both take the copy
@@ -168,9 +175,13 @@ describe("Water material nodes", () => {
     // What it refracts was fogged by what lies below: it comes undone of the Material's own fog, by the same factor.
     expect(fragment).toMatch(/swnFogKeep = max\(sceneFogKeep\([^;]*\), 0\.01\);/);
     expect(fragment).toMatch(/= \(\w+ - sceneFogTint\(swnFogAt\) \* \(1\.0 - swnFogKeep\)\) \/ swnFogKeep;/);
-    // Its Roughness is built-in water's slope-variance roughness, which drops away under the haze.
-    expect(fragment).toMatch(/\w+ = swnShade;/);
-    expect(fragment).toMatch(/swnShadeVar = \(max\([^;]*\* \(1\.0 - 0\.97 \* swHaze\);/);
+    // Its Roughness is built-in water's slope-variance roughness, which drops away under the haze; lights glint off more of
+    // the waves than the reflection is blurred by.
+    expect(fragment).toMatch(/\w+ = sqrt\(sqrt\(min\(swnShade [^;]*\+ \(swnGlint - swnLost\) \* \(1\.0 - 0\.97 \* swHaze\), 1\.0\)\)\);/);
+    expect(fragment).toMatch(/swnShadeVar = \(swnLost \* 0\.5 \+ swnShadePixel\) \* \(1\.0 - 0\.97 \* swHaze\);/);
+    // What it mirrors of objects follows the waves' normal with little of the smallest waves, or a lookup a pixel along
+    // each ripple would scatter them.
+    expect(fragment).toMatch(/vec3 swnObjR = reflect\(-swnV, normalize\(mix\(\w*[mM]irrorNormal\w*, /);
     expect(fragment).toMatch(/swnAirKeep = max\(sceneFogKeep\(/);
     // Every fog term is the one rule surfaces fog by: Babylon PBR's linear-space factor.
     expect(fragment).toMatch(/sceneFogKeep\(vec3 viewPosition[^)]*\)[^{]*\{ return toLinearSpace\(CalcFogFactor\(viewPosition, sceneFogInfo\)\); \}/);
@@ -185,6 +196,19 @@ describe("Water material nodes", () => {
       expect(meshWaterNodeSurface(body)?.contacts ?? null, kind).not.toBeNull();
       body.dispose();
     }
+  });
+
+  it("draw foam from one read of the pattern, and none where nothing foams", async () => {
+    const result = compile(host(), graph(["waterFoam"], [["waterFoam", "foam", "roughness"], ["waterFoam", "shoreFoam", "metallic"]]));
+    expect(await result.ready).toEqual([]);
+    const [, fragment = ""] = result.material.compiledShaders.split("// Fragment shader");
+    const inside = /if \(swnCrest > 0\.004 \|\| swnShoreAt < [\d.]+ \|\| swnObjectAt < [\d.]+\) \{([\s\S]*?)\n#endif/.exec(fragment)?.[1] ?? "";
+    // Still water reads it once; a current blends two reads, each carried along for a while.
+    expect(inside).toMatch(/if \(dot\(swnCurrent, swnCurrent\) < [\d.]+\) \{\s+swnWeb = swnPattern\([^;]*;\s+\} else \{/);
+    expect(inside.match(/swnPattern\(/g)).toHaveLength(3);
+    // Both outputs come from that one read.
+    expect(inside.match(/= swnFoamCover\([^;]*, swnWeb\.r\);/g)).toHaveLength(2);
+    expect(fragment.replace(inside, "").match(/= swnPattern\(/g) ?? []).toEqual([]);
   });
 
   it("give Water Colors the asset's own colours beside a Water Waves node", async () => {
@@ -203,6 +227,35 @@ describe("Water material nodes", () => {
     const linear = new Color3(0.9, 0.5, 0.1).toLinearSpace(scene.getEngine().useExactSrgbConversions);
     const expected = [linear.r, linear.g, linear.b].map((v) => Number(v.toFixed(5)));
     expect(bound.get(read)!.map((value) => value.slice(0, 3).map((v) => Number(v.toFixed(5))))).toEqual(bound.get(read)!.map(() => expected));
+  });
+
+  it("light shallow ground with caustics only under a sun that stands out, by the asset's Caustics", async () => {
+    const scene = host();
+    scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
+    const camera = new FreeCamera("camera", new Vector3(0, 6, -12), scene);
+    const result = compile(scene, graph(["waterSceneColor"], [["waterSceneColor", "color", "emissive"]], "translucent"));
+    expect(await result.ready).toEqual([]);
+    const strength = async (caustics: number) => {
+      const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ resolution: 8 }), { ...createDefaultWaterDefinition(), caustics }, result.material);
+      const effect = await programFor(result.material, lake), bound = new Map<string, number[]>();
+      vi.spyOn(effect, "setFloat4").mockImplementation((name, x, y, z, w) => { bound.set(name, [x, y, z, w]); return effect; });
+      scene.incrementRenderId();
+      result.material.bindForSubMesh(lake.computeWorldMatrix(true), lake, lake.subMeshes[0]!);
+      lake.dispose();
+      return bound.get("hapticWaterNodeCaustics")![0];
+    };
+    expect(await strength(1)).toBe(0);
+    const sun = new DirectionalLight("sun", new Vector3(0.2, -1, 0.1), scene);
+    sun.intensity = 3;
+    expect(await strength(1)).toBe(1);
+    expect(await strength(0.5)).toBe(0.5);
+    expect(await strength(0)).toBe(0);
+    // A low sun focuses nothing, and an orthographic view does not follow its rays down.
+    sun.direction = new Vector3(1, -0.03, 0);
+    expect(await strength(1)).toBe(0);
+    sun.direction = new Vector3(0.2, -1, 0.1);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    expect(await strength(1)).toBe(0);
   });
 
   it("bind the scene's fog and its linear colour for Water Scene Color's pre-division", async () => {
@@ -268,8 +321,11 @@ describe("Water material nodes", () => {
       [["waterFoam", "crestFoam", "roughness"], ["waterFoam", "foam", "metallic"], ["waterReflection", "color", "baseColor"], ["waterSceneColor", "color", "emissive"]]));
     expect(await result.ready).toEqual([]);
     const source = result.material.compiledShaders;
-    expect(source).not.toMatch(/swnFoam|hapticWaterFftSampler|HAPTIC_WATER_GPU_WAVES \d/);
+    expect(source).not.toMatch(/swnFoam\b|hapticWaterFftSampler|hapticWaterSurfaceSampler|HAPTIC_WATER_GPU_WAVES \d/);
     expect(source).toMatch(/swnN = normalize\(vec3\(0\.0, 1\.0, 0\.0\)\);/);
+    // Without the waves' own slope variance the reflection roughens by distance, and objects are looked up like the sky.
+    expect(source).toMatch(/swnRough = mix\(max\(swnRoughNear, [\d.]+\), swnRoughNear, /);
+    expect(source).toMatch(/vec3 swnObjR = swnR;/);
   });
 
   it("keep neutral outputs off water meshes and read the mesh's data on water", async () => {
@@ -398,10 +454,10 @@ describe("Water Shading Detail", () => {
     updateSceneRenderingSettings(scene, { quality: normalizeRenderingQuality({ water: { shadingDetail, reflections } }) });
 
   it.each([
-    // Shoreline taps, contact foam, edge foam's finer octaves; and whether object reflections fade out (and skip the
-    // march) at a low Fresnel.
+    // Shoreline taps, contact foam, caustics; and whether object reflections fade out (and skip the march) at a low
+    // Fresnel.
     ["low", 0, [false, false, false, true]],
-    ["medium", 1, [false, true, false, true]],
+    ["medium", 1, [false, true, true, true]],
     ["high", 2, [true, true, true, false]],
     ["ultra", 3, [true, true, true, false]],
   ] as const)("at %s draws the water nodes' terms of level %i", async (level, value, terms) => {
@@ -415,13 +471,13 @@ describe("Water Shading Detail", () => {
     const fragment = atDetail(effect.fragmentSourceCode, value);
     expect([
       fragment.includes("swTerrainSlope"),
-      /swnContactAmount = swnContactFoamAmount\(/.test(fragment),
-      fragment.includes("p * 6.1"),
+      /swnObjectAt = abs\(swnContact\(/.test(fragment),
+      /if \(swnFocus > 0\.0\) \{/.test(fragment),
       /swnObjFade = swnObjFade \* smoothstep\(0\.030000, 0\.060000, swnFres\)/.test(fragment),
     ]).toEqual(terms);
     // Cheap terms stay at every level: the haze and aerial perspective, the slope-variance roughness, the transmittance,
-    // edge foam's broadest noise and the refraction's fallback beside silhouettes (no texture loads of its own).
-    for (const kept of ["swAirOn", "swHaze =", "swnShadePixel", "swnTCosT", "p * 0.7", "swCopyBehind("]) expect(fragment, kept).toContain(kept);
+    // foam and the refraction's fallback beside silhouettes (no texture loads of its own).
+    for (const kept of ["swAirOn", "swHaze =", "swnShadePixel", "swnTCosT", "= swnFoamCover(", "swCopyBehind("]) expect(fragment, kept).toContain(kept);
   });
 
   it("never overrides the Reflections setting: Low still mirrors the view's planar reflection", async () => {
@@ -870,24 +926,38 @@ describe("Water debug switches", () => {
 });
 
 describe("Water distance detail", () => {
-  it("skips a finer wave layer's spectrum taps once a pixel spans its longest wave, and the contact tap off its field", async () => {
+  it("reads each wave layer once a pixel, roughens the reflection by what the pixel misses, and skips the contact tap off its field", async () => {
     const scene = host();
     overlook(scene);
     const result = compile(scene, createWaterMaterialDocument("Sea"));
     const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ resolution: 8 }), createDefaultWaterDefinition(), result.material);
     expect(await result.ready).toEqual([]);
     const fragment = (await programFor(result.material, lake)).fragmentSourceCode;
-    // The first layer always samples; every finer one only inside its fade, with the gradients of its own uv.
-    expect(fragment).toMatch(/swnSa0 *= *swSpecTap\(swnSu0/);
-    for (const c of [1, 2]) {
-      const branch = new RegExp(`if \\(swnSr${c} > 0\\.0\\) \\{([\\s\\S]*?)\\n\\}`).exec(fragment)?.[1] ?? "";
-      for (const layer of [2 * c, 2 * c + 1]) {
-        expect(branch, `layer ${c}`).toMatch(new RegExp(`swSpecTapGrad\\(swnSu${c}, ${layer}\\.0+, swnDx${c}, swnDy${c}\\)`));
-      }
-      expect(fragment.replace(branch, ""), `layer ${c}`).not.toContain(`swSpecTap(swnSu${c}`);
-      // Its foam tap stays outside the fade: the turbulence it adds does not average to zero.
-      expect(fragment.replace(branch, ""), `layer ${c}`).toMatch(new RegExp(`swnSt${c} *(: *f32)? *= *swFoamTap\\(swnSu${c}`));
+    for (const c of [0, 1, 2]) {
+      expect(fragment.match(new RegExp(`= swSurfaceTap\\([^;]*, ${c}\\.0+\\);`, "g")), `layer ${c}`).toHaveLength(1);
+      // The squared slope its mips kept, less the square of the slope that is left to shade by.
+      expect(fragment, `layer ${c}`).toContain(`swnVariance += max(swnT${c}.w - dot(swnSs${c}, swnSs${c}), 0.0);`);
     }
+    expect(fragment).toMatch(/swnLost = \w*[sS]lopeVariance\w* \* [\d.]+;/);
     expect(fragment).toMatch(/if \(on > 0\.0\) \{ *tap = swnContactTap\(uv\); *\}/);
+  });
+
+  it.each([
+    ["the starter", createWaterMaterialDocument("Sea")],
+    ["a graph that takes only fragment outputs", graph(["waterWaves"], [["waterWaves", "normal", "normal"], ["waterWaves", "crestFoam", "roughness"]])],
+  ])("hands %s's pixels the height its mesh was moved by, reading each wave layer once a vertex", async (_name, doc) => {
+    const result = compile(host(), doc);
+    expect(await result.ready).toEqual([]);
+    const [vertex = ""] = result.material.compiledShaders.split("// Fragment shader");
+    expect(vertex.match(/= swFftTapLod\(/g)).toHaveLength(3);
+    expect(vertex.lastIndexOf("vHapticWaterWaves = swvHandoff;")).toBeGreaterThan(vertex.indexOf("swvHandoff = vec4(swvGain, "));
+  });
+
+  it("works out Color Variation once a vertex, so it costs a pixel no read", async () => {
+    const result = compile(host(), graph(["waterColors"], [["waterColors", "deepColor", "baseColor"]]));
+    expect(await result.ready).toEqual([]);
+    const [vertex = "", fragment = ""] = result.material.compiledShaders.split("// Fragment shader");
+    expect(vertex).toMatch(/vHapticWaterNodePlace = dot\(textureLod\(hapticWaterPatternSampler, /);
+    expect(fragment).not.toContain("hapticWaterPatternSampler");
   });
 });

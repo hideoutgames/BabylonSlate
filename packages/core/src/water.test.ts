@@ -6,7 +6,9 @@ import {
   sampleWaterSurface, sampleWaterWaves, waterBankFadeLength, waterBankGain, waterFootprint, waterHorizontalEnvelope, waterRiverCentreline,
   waterWaveEnvelope,
 } from "./water";
-import { evaluateWaterSpectrum, WATER_SPECTRUM_GRAVITY, waterFoamScale, waterFoamSpread, waterFoamThreshold, waterSpectrum } from "./water-spectrum";
+import {
+  evaluateWaterSpectrum, WATER_SPECTRUM_GRAVITY, waterFoamScale, waterFoamSpread, waterFoamThreshold, waterSpectrum, waterSpectrumUndrawnVariance,
+} from "./water-spectrum";
 import { UNITS_PER_METRE } from "./world-units";
 
 /** Water measures in world units (centimetres); the scenes below are written in metres. */
@@ -125,10 +127,10 @@ describe("Water surfaces", () => {
     const defaults = createDefaultWaterDefinition();
     expect(normalizeWaterDefinition({ waveHeight: 0.5 * M })).toMatchObject({
       steepness: defaults.steepness, peakSharpness: 3.3, waveSeed: 0, detailWaves: defaults.detailWaves, swellHeight: defaults.swellHeight,
-      refraction: defaults.refraction, objectReflections: defaults.objectReflections, colorVariation: defaults.colorVariation,
+      refraction: defaults.refraction, caustics: defaults.caustics, objectReflections: defaults.objectReflections, colorVariation: defaults.colorVariation,
     });
-    expect(normalizeWaterDefinition({ steepness: 4, peakSharpness: 0, waveSeed: 70000.4, detailWaves: -1, refraction: 2, objectReflections: "yes", colorVariation: NaN }))
-      .toMatchObject({ steepness: 1, peakSharpness: 1, waveSeed: 65535, detailWaves: 0, refraction: 1, objectReflections: true, colorVariation: 0.5 });
+    expect(normalizeWaterDefinition({ steepness: 4, peakSharpness: 0, waveSeed: 70000.4, detailWaves: -1, refraction: 2, caustics: 3, objectReflections: "yes", colorVariation: NaN }))
+      .toMatchObject({ steepness: 1, peakSharpness: 1, waveSeed: 65535, detailWaves: 0, refraction: 1, caustics: 1, objectReflections: true, colorVariation: 0.5 });
     // Wave lengths span a puddle's ripples to an ocean's long swell.
     expect(normalizeWaterDefinition({ waveLength: 0.01 * M, swellLength: 9000 * M })).toMatchObject({ waveLength: 0.1 * M, swellLength: 2000 * M });
     expect(normalizeWaterDefinition({ waveLength: 5000 * M }).waveLength).toBe(2000 * M);
@@ -378,6 +380,19 @@ describe("Spectrum water", () => {
       const step = 1 / 30, numeric = (at(t + step).height - at(t - step).height) / (2 * step);
       expect(at(t).velocity.y / M).toBeCloseTo(numeric / M, 1);
     }
+  });
+
+  it("gives the slope a smaller simulation leaves out, so the sea is as rough from afar at every quality", () => {
+    const spectrum = waterSpectrum(realistic), left = (size: number, cascades: number) => waterSpectrumUndrawnVariance(spectrum, size, cascades);
+    // The largest leaves nothing; each cascade or texel fewer leaves more, and never more than there is.
+    expect(left(256, 3)).toBeLessThan(1e-3 * left(64, 1));
+    expect(left(64, 3)).toBeGreaterThan(left(256, 3));
+    expect(left(64, 2)).toBeGreaterThan(left(64, 3));
+    expect(left(64, 1)).toBeGreaterThan(left(64, 2));
+    // About the slope of a fresh breeze's ripples: a few hundredths.
+    expect(left(64, 1)).toBeLessThan(0.1);
+    // Taller waves of the same length leave more.
+    expect(waterSpectrumUndrawnVariance(waterSpectrum({ ...realistic, waveHeight: 0.5 * realistic.waveHeight, swellHeight: 0 }), 64, 2)).toBeLessThan(left(64, 2));
   });
 
   it("makes longer waves from a longer Wave Length and a longer swell", () => {

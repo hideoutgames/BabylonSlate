@@ -11,8 +11,8 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import {
-  meshVertexWaves, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_FFT_DEFINE, WATER_FFT_SAMPLER, WATER_FOAM_SAMPLER, WATER_GPU_WAVES_DEFINE,
-  WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM, WATER_NODE_VARYING, WATER_VERTEX_WAVE_UNIFORMS, waterWaveBlockSource, waterWaveNodeSources,
+  meshVertexWaves, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_FFT_DEFINE, WATER_FFT_SAMPLER, WATER_GPU_WAVES_DEFINE,
+  WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM, WATER_NODE_VARYING, WATER_SURFACE_SAMPLER, WATER_VERTEX_WAVE_UNIFORMS, WATER_WAVES_HANDOFF, waterWaveBlockSource, waterWaveNodeSources,
 } from "./water-material";
 import { declareWaterAttributes, isBlendingWaterSurface, isWaterSurfaceMesh, WATER_DEPTH_PRE_PASS_DEFINE, WATER_SURFACE_DEFINE } from "./water-surface-block";
 import { WATER_DEBUG_NO_WAVES_DEFINE, waterDebugOff } from "./water-debug";
@@ -53,6 +53,8 @@ export class WaterWavesBlock extends NodeMaterialBlock {
     this.registerOutput("crestFoam", Types.Float, NodeMaterialBlockTargets.Fragment);
     this.registerOutput("subsurface", Types.Float, NodeMaterialBlockTargets.Fragment);
     this.registerOutput("edgeTurbulence", Types.Float, NodeMaterialBlockTargets.Fragment);
+    this.registerOutput("slopeVariance", Types.Float, NodeMaterialBlockTargets.Fragment);
+    this.registerOutput("mirrorNormal", Types.Vector3, NodeMaterialBlockTargets.Fragment);
   }
   /** The undisplaced world position of the vertex (the rest point), Vector4. */
   get worldPosition() { return this._inputs[0]!; }
@@ -73,10 +75,20 @@ export class WaterWavesBlock extends NodeMaterialBlock {
   /** Light scattered through the crests toward a viewer facing the sun, times the asset's Subsurface (built-in water adds Shallow Color times it). */
   get subsurface() { return this._outputs[6]!; }
   /**
-   * How far the turbulence lies past the Crest Foam threshold (positive on whitecaps), which the Water Foam node's shore
-   * and contact foam grow from (`edgeFoamHelpers`); the compiler connects it, it is no graph pin.
+   * How far the turbulence lies past the Crest Foam threshold (positive on whitecaps), which the Water Foam node leaves
+   * Surface Foam by; the compiler connects it, it is no graph pin.
    */
   get edgeTurbulence() { return this._outputs[7]!; }
+  /**
+   * Mean squared slope of the waves a pixel does not resolve, which Water Reflection turns into roughness; the compiler
+   * connects it, it is no graph pin.
+   */
+  get slopeVariance() { return this._outputs[8]!; }
+  /**
+   * The Normal with little of the smallest waves, which Water Reflection looks objects up by; the compiler connects it, it
+   * is no graph pin.
+   */
+  get mirrorNormal() { return this._outputs[9]!; }
   override getClassName(): string { return "WaterWavesBlock"; }
   override prepareDefines(defines: NodeMaterialDefines, _material: NodeMaterial, mesh?: AbstractMesh): void {
     // The water mesh uploads its base normals with the data and flow it is recognised by, and only it registers waves.
@@ -111,6 +123,7 @@ export class WaterWavesBlock extends NodeMaterialBlock {
       `${state._declareOutput(this.height)} = 0.0;`,
       `${state._declareOutput(this.normal)} = ${normal};`,
       `${state._declareOutput(this.time)} = 0.0;`,
+      `vec4 ${WATER_WAVES_HANDOFF} = vec4(1.0, 1.0, 0.0, 0.0);`,
       `#ifdef ${WATER_GPU_WAVES_DEFINE}`,
       "{",
       // The waves' own `worldPos`: the rest point in, the displaced point out.
@@ -132,26 +145,28 @@ export class WaterWavesBlock extends NodeMaterialBlock {
     declareWaterAttributes(state, WATER_BLEND_ATTRIBUTE_CONDITION, [["hapticWaterBlend", 4]]);
     for (const name of [...WATER_VERTEX_WAVE_UNIFORMS, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
     declareArraySampler(state, WATER_FFT_SAMPLER);
+    // Read only where a graph takes the vertex's Normal: a program that does not leaves the sampler out.
+    declareArraySampler(state, WATER_SURFACE_SAMPLER);
     state._emitFunction("swFftTapLod", waterWaveNodeSources().vertexHelpers, "");
   }
   /**
-   * The fragment's per-pixel normal, height, crest foam and subsurface light. The vertex stage hands over the bank gain and blend shares through
-   * `WATER_NODE_VARYING` (written into the vertex program from here, so a graph that reads only fragment outputs still
-   * gets it); the rest point and the base normal arrive as the inputs' own varyings. The depth pre-pass, which returns
+   * The fragment's per-pixel normal, crest foam, subsurface light and unresolved slope variance. The vertex stage hands
+   * over the bank gain, the blend shares and the heights it displaced by through `WATER_NODE_VARYING`; the rest point and
+   * the base normal arrive as the inputs' own varyings. The depth pre-pass, which returns
    * after the Water Cut block, samples none of it.
    */
   private buildFragment(state: NodeMaterialBuildState): void {
     const sources = waterWaveNodeSources();
     const vertex = state._vertexState;
     this.declareVertexInputs(vertex);
-    if (vertex._emitVaryingFromString(WATER_NODE_VARYING, Types.Vector2, WATER_GPU_WAVES_DEFINE)) {
-      vertex.compilationString += `${sources.varying(WATER_NODE_VARYING)}\n`;
+    if (vertex._emitVaryingFromString(WATER_NODE_VARYING, Types.Vector4, WATER_GPU_WAVES_DEFINE)) {
+      // Babylon builds this block in the vertex stage first, whichever outputs the graph takes.
+      vertex.compilationString += `#ifdef ${WATER_GPU_WAVES_DEFINE}\n${WATER_NODE_VARYING} = ${WATER_WAVES_HANDOFF};\n#endif\n`;
     }
-    state._emitVaryingFromString(WATER_NODE_VARYING, Types.Vector2, WATER_GPU_WAVES_DEFINE);
+    state._emitVaryingFromString(WATER_NODE_VARYING, Types.Vector4, WATER_GPU_WAVES_DEFINE);
     for (const name of [...WATER_VERTEX_WAVE_UNIFORMS, WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM]) state._emitUniformFromString(name, Types.Vector4);
-    declareArraySampler(state, WATER_FFT_SAMPLER);
-    declareArraySampler(state, WATER_FOAM_SAMPLER);
-    state._emitFunction("swSpecTap", sources.fragmentHelpers, "");
+    declareArraySampler(state, WATER_SURFACE_SAMPLER);
+    state._emitFunction("swSurfaceTap", sources.fragmentHelpers, "");
     // Babylon adds no varying for a vertex-and-fragment block's inputs: the vertex stage hands over the rest point and the
     // world normal itself (its inputs are vertex values, in scope at the end of the vertex program).
     if (vertex._emitVaryingFromString(WATER_NODE_REST_VARYING, Types.Vector4)) {
@@ -170,11 +185,11 @@ export class WaterWavesBlock extends NodeMaterialBlock {
     const base = this.worldNormal.isConnected ? `normalize(${worldNormal})` : worldNormal;
     const declare = (output: (typeof this._outputs)[number], value: string) => output.hasEndpoints ? `${state._declareOutput(output)} = ${value};\n` : "";
     const local = (name: string, type: string, value: string) => `${type} ${name} = ${value};\n`;
-    state.compilationString += local("swnNormal", "vec3", worldNormal)
+    state.compilationString += local("swnNormal", "vec3", worldNormal) + local("swnMirrorNormal", "vec3", worldNormal)
       + local("swnHeight", "float", "0.0") + local("swnFoam", "float", "0.0") + local("swnSubsurface", "float", "0.0")
-      + local("swnEdgeTurbulence", "float", "0.0")
+      + local("swnEdgeTurbulence", "float", "0.0") + local("swnSpread", "float", "0.0")
       + `#ifndef ${WATER_DEPTH_PRE_PASS_DEFINE}\n#ifndef ${WATER_DEBUG_NO_WAVES_DEFINE}\n${sources.fragment(rest, base, WATER_NODE_VARYING)}\n#endif\n#endif\n`
-      + declare(this.height, "swnHeight") + declare(this.normal, "swnNormal") + declare(this.crestFoam, "swnFoam") + declare(this.subsurface, "swnSubsurface") + declare(this.edgeTurbulence, "swnEdgeTurbulence")
+      + declare(this.height, "swnHeight") + declare(this.normal, "swnNormal") + declare(this.crestFoam, "swnFoam") + declare(this.subsurface, "swnSubsurface") + declare(this.edgeTurbulence, "swnEdgeTurbulence") + declare(this.slopeVariance, "swnSpread") + declare(this.mirrorNormal, "swnMirrorNormal")
       + declare(this.time, `${WATER_CLOCK_UNIFORM}.x`);
   }
 }

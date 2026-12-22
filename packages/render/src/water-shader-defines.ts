@@ -4,7 +4,7 @@
  */
 import {
   UNITS_PER_METRE, WATER_FFT_CASCADES_MAX, WATER_SPECTRUM_GRAVITY, waterFoamScale, waterFoamThreshold,
-  waterSpectrum, type WaterDefinition, type WaterShadingDetail, type WaterSpectrum,
+  waterSpectrum, waterSpectrumUndrawnVariance, type WaterDefinition, type WaterShadingDetail, type WaterSpectrum,
 } from "@haptic/core";
 
 /**
@@ -87,10 +87,16 @@ export const REFRACTION_DEPTH_CAP = 3 * UNITS_PER_METRE;
  * is rebuilt) never recompiles the water.
  */
 export const WATER_FFT_DEFINE = "HAPTIC_WATER_FFT";
-/** The spectrum's 2D-array texture: one binding shared by the vertex stage (displacement) and the fragment (slopes). */
+/** The spectrum's displacement (one layer per cascade), which the vertex stage reads. */
 export const WATER_FFT_SAMPLER = "hapticWaterFftSampler";
-/** The spectrum's persistent turbulence (one layer per cascade), which the fragment's foam reads. */
-export const WATER_FOAM_SAMPLER = "hapticWaterFoamSampler";
+/** (floating origin xyz, 0): positions in the water nodes' programs are relative to it, the pattern and the fields are not. */
+export const WATER_ORIGIN_UNIFORM = "hapticWaterNodeOrigin";
+/** The foam, caustics and tint pattern (`water-pattern.ts`). */
+export const WATER_PATTERN_SAMPLER = "hapticWaterPatternSampler";
+/** Texels a side of the pattern. */
+export const WATER_PATTERN_TEXELS = 256;
+/** The spectrum's surface (one layer per cascade: turbulence, slope and its square), which the fragment reads. */
+export const WATER_SURFACE_SAMPLER = "hapticWaterSurfaceSampler";
 /**
  * Per cascade c, (1 / patch size, uv offset x, uv offset z, 0): the uv offset is fract(R(−θ_c)·floating origin / patch
  * size) + 0.5 / N from the CPU in float64, so eye-relative rest points sample the world-anchored spectrum without large
@@ -99,7 +105,7 @@ export const WATER_FOAM_SAMPLER = "hapticWaterFoamSampler";
 export const FFT_CASCADE_UNIFORMS = Array.from({ length: WATER_FFT_CASCADES_MAX }, (_, c) => `hapticWaterFftCascade${c}`);
 /**
  * Uniforms of the spectrum: `hapticWaterFft` = (Wave Scale while the spectrum is ready, else 0; λ; grid size;
- * `SPECTRUM_LOD_SCALE`) and the cascades'.
+ * the mean squared slope of the waves the grids leave out, `waterUndrawnVarianceOf`) and the cascades'.
  */
 export const FFT_UNIFORMS = ["hapticWaterFft", ...FFT_CASCADE_UNIFORMS];
 /**
@@ -156,12 +162,22 @@ export function waterFoamThresholdOf(water: WaterDefinition, waveScale = 1, fftS
   return cached.value;
 }
 
+const undrawnVariances = new WeakMap<WaterSpectrum, Map<number, number>>();
+/** `waterSpectrumUndrawnVariance` of an asset drawn by a `fftSize`-texel, `cascades`-cascade simulation, cached on its spectrum. */
+export function waterUndrawnVarianceOf(water: WaterDefinition, fftSize: number, cascades: number): number {
+  const spectrum = waterSpectrum(water), key = fftSize * 4 + cascades;
+  let known = undrawnVariances.get(spectrum);
+  if (!known) undrawnVariances.set(spectrum, known = new Map());
+  let value = known.get(key);
+  if (value === undefined) known.set(key, value = waterSpectrumUndrawnVariance(spectrum, fftSize, cascades));
+  return value;
+}
+
 /** FFT-Ocean's foam: coverage per unit of turbulence below the bias. */
 export const SPECTRUM_FOAM_SCALE = 2.4;
 /**
- * The least `crest` edge foam reads (how far the foam sum lies past the crest threshold): about where calm water lies
- * at the default Crest Foam, so shore and contact foam keep their look when Crest Foam is 0 (no threshold) or the sea is
- * glassy.
+ * The least `swnEdgeTurbulence` (how far the foam sum lies past the crest threshold): about where calm water lies at the
+ * default Crest Foam, so it stays finite when Crest Foam is 0 (no threshold).
  */
 export const EDGE_FOAM_CALM = -0.5;
 

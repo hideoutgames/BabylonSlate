@@ -11,7 +11,7 @@ Returns what the water mirrors at this point, and how strongly it reflects.
 | Pin | Type | Default | Description |
 | --- | --- | --- | --- |
 | Normal | Vector3 |  | The surface normal to reflect around. The [**Water Waves**](water-waves.md) Normal when unconnected, else straight up. |
-| Roughness | Float |  | How rough the water is close by, which blurs the reflection. The asset's **Roughness** when unconnected. Like built-in water, the water gets rougher with distance. |
+| Roughness | Float |  | How rough the water is close by, which blurs the reflection. The asset's **Roughness** when unconnected. Like built-in water, the water gets rougher where a pixel spans waves it cannot show, such as in the distance. |
 
 ## Outputs
 
@@ -25,7 +25,7 @@ Returns what the water mirrors at this point, and how strongly it reflects.
 ## Notes
 
 - Reflects the scene's environment or skybox, or a sky made from the scene's background and sun when it has neither.
-- Also reflects scene objects when the asset's **Object Reflections** is on:
+- Also reflects scene objects when the asset's **Object Reflections** is on. They sway with the larger waves; the smallest ripples barely move them, so they stay recognizable:
   - At **Planar** [Water Reflections](../../graphics/water.md) quality, a flat body (not a River or a tilted volume) mirrors them as built-in water does. Each view mirrors one body, the one that covers most of it.
   - Otherwise, at Screen Space or Planar quality, it reflects the objects it can see on screen. This needs a Translucent Material.
   - Below High [Water Shading Detail](../../graphics/water.md#water-quality), object reflections fade out where Fresnel is below about 0.06, such as water seen from high above: blended by Fresnel, they would barely show there, and skipping them saves the search for objects on screen.

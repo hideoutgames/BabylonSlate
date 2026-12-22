@@ -12,12 +12,14 @@ Returns the foam built-in water draws, as masks from 0 to 1: whitecaps, shorelin
 | --- | --- | --- |
 | Foam | Float | All of the foam below together, as built-in water combines it. |
 | Crest Foam | Float | Whitecaps on breaking crests, from the [**Water Waves**](water-waves.md) node. 0 without one. |
-| Shore Foam | Float | Foam where the water over terrain is shallow, as wide as the asset's **Foam Width**. |
-| Contact Foam | Float | A ring of foam around objects crossing the surface, as wide as the asset's **Contact Foam Width**. |
+| Shore Foam | Float | A soft line of foam where the water over terrain is shallow, by the asset's **Foam Width**. |
+| Contact Foam | Float | A soft line of foam around objects crossing the surface, by the asset's **Contact Foam Width**. |
 
 ## Notes
 
-- The asset's **Foam Amount** scales every mask. Shore Foam and Contact Foam grow out of the same turbulence as the whitecaps, so they move with the waves and drift slowly downwind along the asset's **Wave Direction**: thick at the waterline, breaking into soft wisps farther out. How far they reach varies along the edge, and on shores bands of foam wash in. Without a **Water Waves** node they treat the water as calm.
+- The asset's **Foam Amount** scales every mask. Shore Foam and Contact Foam are strongest at the waterline and fade out within their width, reach a little farther where the waves stand high, and never quite hide the water. On shores a faint line of foam also washes in.
+- Foam drifts slowly downwind along the asset's **Wave Direction**, and with the current where the water flows.
+- Crest Foam also holds the thin foam the asset's **Surface Foam** leaves where waves broke.
 - Use Foam to blend toward the [**Water Colors**](water-colors.md) Foam Color with [**Mix**](mix.md).
 - On meshes that are not water, every output is 0.
 - Only in Surface and Landscape materials.
