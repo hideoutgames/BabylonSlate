@@ -322,7 +322,7 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
   });
 }
 
-/** The floor's size in centimetres: 100 m across, so its edges lie in the haze. */
+/** The floor's size in centimetres: 100 m across, room to walk with its edges near the horizon. */
 const FLOOR_SIZE = [100 * UNITS_PER_METRE, 0.2 * UNITS_PER_METRE, 100 * UNITS_PER_METRE] as const;
 
 /** Basic 3D's floor under the Mannequin's feet, an engine box: something to stand on, and to take its shadow. */

@@ -283,7 +283,8 @@ test("a 3D mesh on a layer looks the same in its tab and in Play, with no Materi
   const expected = { unlit: rgb255([1, 0.5, 0]), lit: rgb255([0.2, 0.4, 1]) };
   const looksRight = (colors: number[][]) => {
     const [checker, unlit, lit] = colors as [number[], number[], number[]];
-    const grey = checker.every((c) => c >= 150 && c <= 215) && Math.max(...checker) - Math.min(...checker) <= 12;
+    // The checker's greys are 148 and 166.
+    const grey = checker.every((c) => c >= 140 && c <= 175) && Math.max(...checker) - Math.min(...checker) <= 12;
     return grey && close(unlit, expected.unlit, 30) && close(lit, expected.lit, 40);
   };
   let editor: number[][] = [];
