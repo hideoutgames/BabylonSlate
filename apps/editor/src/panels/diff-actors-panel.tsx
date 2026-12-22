@@ -150,8 +150,11 @@ export function DiffActorsContents({ api }: { api?: DockviewPanelApi } = {}) {
   useDiffWindowShown(api);
   const diffService = useSourceControlDiff();
   const state = useSourceControlDiffState();
-  const { assetRegistry } = useRegistryState();
-  const parentOf = useMemo(() => classParentLookup(assetRegistry?.list() ?? []), [assetRegistry]);
+  const { assetRegistry, registryEpoch } = useRegistryState();
+  const parentOf = useMemo(() => {
+    void registryEpoch; // Registry headers mutate without replacing the registry.
+    return classParentLookup(assetRegistry?.list() ?? []);
+  }, [assetRegistry, registryEpoch]);
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const rows = useMemo(() => (state.diff ? itemRows(state.diff) : []), [state.diff]);
