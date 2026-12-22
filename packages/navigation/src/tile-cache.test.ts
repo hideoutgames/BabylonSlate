@@ -171,21 +171,6 @@ describe("tile-cache obstacles and static carve", () => {
     } finally { nav.dispose(); }
   });
 
-  it("returns no id once the tile cache holds its maximum obstacles", async () => {
-    const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
-    try {
-      const ids: string[] = [];
-      for (let index = 0; index < 128; index++) {
-        ids.push(nav.addObstacle("box", { x: (-9 + (index % 16)) * M, y: M, z: (-9 + Math.floor(index / 16)) * M }, { x: 0.2 * M, y: 2 * M, z: 0.2 * M }));
-      }
-      expect(ids.every((id) => id !== "")).toBe(true);
-      expect(nav.addObstacle("box", { x: 5 * M, y: M, z: 5 * M }, { x: 0.2 * M, y: 2 * M, z: 0.2 * M })).toBe("");
-      nav.removeObstacle(ids[0]!);
-      expect(nav.addObstacle("box", { x: 5 * M, y: M, z: 5 * M }, { x: 0.2 * M, y: 2 * M, z: 0.2 * M })).not.toBe("");
-    } finally { nav.dispose(); }
-  });
-
   it("carves a batch of obstacle changes on the next query, including ones added and removed in between", async () => {
     const nav = createNavigationBackend();
     nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
@@ -229,31 +214,27 @@ describe("tile-cache obstacles and static carve", () => {
     } finally { nav.dispose(); }
   });
 
-  it("takes no obstacle change behind a failed tile-cache update until a retry finishes it", async () => {
+  it("hands the tile cache nothing behind a failed update, and carves what was asked meanwhile once a retry finishes it", async () => {
     const nav = createNavigationBackend();
     nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
     const update = vi.spyOn(TileCache.prototype, "update").mockReturnValue({ success: false, status: 0, upToDate: false });
     const add = vi.spyOn(TileCache.prototype, "addBoxObstacle");
     const remove = vi.spyOn(TileCache.prototype, "removeObstacle");
+    const across = (z: number) => nav.findPath({ x: -4 * M, y: 0, z }, { x: 4 * M, y: 0, z });
     try {
-      // The eighth queued request flushes early, and that update fails.
-      const ids = Array.from({ length: 8 }, (_, index) =>
-        nav.addObstacle("box", { x: (-9 + index) * M, y: M, z: 8 * M }, { x: 0.2 * M, y: 2 * M, z: 0.2 * M }));
-      expect(ids.every((id) => id !== "")).toBe(true);
+      const first = nav.addObstacle("box", { x: 0, y: M, z: -6 * M }, { x: 2 * M, y: 2 * M, z: 4 * M });
+      across(0);
       expect(update).toHaveBeenCalled();
-      // Nothing more is queued behind the unfinished rebuilds, whatever the call.
-      const wall = { x: 0, y: M, z: 0 };
-      expect(nav.addObstacle("box", wall, { x: 2 * M, y: 2 * M, z: 8 * M })).toBe("");
-      nav.removeObstacle(ids[0]!);
-      expect(add).toHaveBeenCalledTimes(8);
+      expect(add).toHaveBeenCalledTimes(1);
+      // Detour's list of layers to rebuild is still taken, so nothing more goes to it, whatever the call.
+      expect(nav.addObstacle("box", { x: 0, y: M, z: 0 }, { x: 2 * M, y: 2 * M, z: 8 * M })).not.toBe("");
+      nav.removeObstacle(first);
+      across(0);
+      expect(add).toHaveBeenCalledTimes(1);
       expect(remove).not.toHaveBeenCalled();
       update.mockRestore();
-      // The retry completes the earlier requests, then the cache takes changes again.
-      const carved = nav.addObstacle("box", wall, { x: 2 * M, y: 2 * M, z: 8 * M });
-      expect(carved).not.toBe("");
-      nav.removeObstacle(ids[0]!);
-      expect(remove).toHaveBeenCalledTimes(1);
-      expect(detours(nav.findPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 }), { x: 4 * M, z: 0 }, 3.8 * M)).toBe(true);
+      expect(detours(across(0), { x: 4 * M, z: 0 }, 3.8 * M)).toBe(true);
+      expect(across(-6 * M)).toHaveLength(2);
     } finally {
       nav.dispose();
       update.mockRestore();

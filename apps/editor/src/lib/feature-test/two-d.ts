@@ -55,6 +55,15 @@ import {
   type SerializedScene,
   type Collision2DBlocks,
 } from "@haptic/core";
+import {
+  mergeNavBakeMeshes,
+  NAV_2D_WALL_HEIGHT,
+  navMeshGenerateSettings,
+  parseNavMeshActorSettings,
+  recastWalkableQuadFromXy,
+  recastWallsFromXyChains,
+  type NavMeshGenerateInput,
+} from "@haptic/navigation";
 import { parseColliderProperties, parseConstraintProperties } from "@haptic/physics";
 import { engineScriptApiFor } from "@haptic/object-model";
 import { classGraph, gChain, gExec, getVar, gNode, gWire, printString, varMember } from "./graph";
@@ -72,6 +81,7 @@ import {
   type Vec3,
 } from "./context";
 import { PLATFORMER_TILE_PX, ROBOT_FRAMES, type RobotFrame } from "./engine-content-files";
+import { navBakeTilemapChains } from "../nav-bake-tilemaps";
 
 /** Folder under `assets/FeatureTest/` for every 2D asset (the scene goes to `Scenes`). */
 const FEATURE_TEST_TWO_D_FOLDER = "TwoD";
@@ -96,6 +106,7 @@ const FEATURE_TEST_TWO_D_NAMES = {
   torchGraph: "FT_2DTorchGraph",
   cameraProbe: "FT_2DCameraProbe",
   orbitLight: "FT_2DOrbitLight",
+  navScout: "FT_2DNavScout",
   textureSprite: "FT_2DTextureSprite",
   tiles: "FT_2DTiles",
   decorTiles: "FT_2DDecorTiles",
@@ -178,6 +189,7 @@ const FOLDERS = {
   animation: { id: "ft-2d-folder-animation", name: "Sprite Animation" },
   pendulum: { id: "ft-2d-folder-pendulum", name: "Hinge Pendulum" },
   lights: { id: "ft-2d-folder-lights", name: "2D Lights" },
+  navigation: { id: "ft-2d-folder-navigation", name: "2D Navigation" },
 } as const;
 
 const CENTER_PIVOT = { x: 0.5, y: 0.5 } as const;
@@ -229,18 +241,20 @@ const BODY_KINDS: ReadonlyArray<{ title: string; sprite: RobotSpriteKey; shape: 
  * animated tiles, blob and 4-side autotile terrains) and a decor Tileset on
  * the same Kenney tilesheet, a chunked Tilemap painted in code (partly with
  * terrain brush strokes), and the `FT_2D` scene (2D physics world) where
- * robot bodies fall onto the tilemap collision. Queues the project sorting
+ * robot bodies fall onto the tilemap collision and a Nav Agent flies round the
+ * Sky Island on a NavMesh of the 2D plane. Queues the project sorting
  * layers FT_2D uses (PPU and pixel snap untouched).
  */
 export async function buildFeatureTestTwoD(ctx: FeatureTestContext): Promise<void> {
   const sprites = await buildSprites(ctx);
   const { graph, slotAnimation } = await buildRobotGraph(ctx, sprites);
   const torchGraph = await buildTorchGraph(ctx);
-  const { tilemap, skyIsland } = await buildTilemap(ctx);
+  const { tilemap, skyIsland, tilemaps, tilesets } = await buildTilemap(ctx);
   const cameraProbe = (await saveCameraProbe(ctx)).classId;
   const orbitLight = await saveOrbitLight(ctx);
   const textureSprite = await saveTextureSprite(ctx, sprites);
-  const scene = buildScene(ctx, { sprites, graph, slotAnimation, torchGraph, tilemap, skyIsland, cameraProbe, orbitLight, textureSprite });
+  const navScout = (await saveNavScout(ctx)).classId;
+  const scene = buildScene(ctx, { sprites, graph, slotAnimation, torchGraph, tilemap, skyIsland, cameraProbe, orbitLight, textureSprite, navScout });
   placeThreeDShadedSprite(ctx, sprites);
   await ctx.addSceneDocument({
     kind: "scene",
@@ -248,8 +262,38 @@ export async function buildFeatureTestTwoD(ctx: FeatureTestContext): Promise<voi
     name: FEATURE_TEST_TWO_D_SCENE_NAME,
     content: scene,
     order: SCENE_SAVE_ORDER.scene,
+    navBake: skyNavBakeInput(scene, tilemaps, tilesets),
   });
   ctx.patchSettings((settings) => withTwoDSortingLayers(settings));
+}
+
+/** World X and Y of the NavMesh around the Sky Island: above the ground, the funnel and the switch blocks. */
+const SKY_NAV_BOUNDS = { min: { x: -260, y: 200 }, max: { x: 340, y: 560 } } as const;
+/** Where the Nav Scout starts and where it goes, on either side of the island. */
+const NAV_SCOUT_ROUTE = { from: [-160, 340], to: [240, 340] } as const;
+
+/**
+ * What Bake NavMesh collects for `FT_2D`'s NavMesh on the 2D plane: a floor over its Bake Bounds and the walls of the
+ * Tilemap collision inside them. No Collider there affects navigation: the falling bodies move.
+ */
+function skyNavBakeInput(
+  scene: SerializedScene,
+  tilemaps: ReadonlyMap<string, TilemapPayload>,
+  tilesets: ReadonlyMap<string, TilesetPayload>,
+): NavMeshGenerateInput {
+  const navMesh = scene.actors.flatMap((entry) => entry.components).find((component) => component.classId === "NavMeshComponent");
+  if (!navMesh) throw new Error("FT_2D has no NavMesh.");
+  const { bakeBoundsMin: min, bakeBoundsMax: max } = parseNavMeshActorSettings(navMesh.properties);
+  const walls = navBakeTilemapChains(scene, tilemaps, tilesets, PPU).filter(({ points }) =>
+    points.some((point) => point.x > min.x && point.x < max.x && point.y > min.y && point.y < max.y));
+  if (walls.length === 0) throw new Error("FT_2D's NavMesh has no Tilemap wall to go round.");
+  return {
+    ...mergeNavBakeMeshes([
+      recastWalkableQuadFromXy({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y }),
+      recastWallsFromXyChains(walls, NAV_2D_WALL_HEIGHT),
+    ]),
+    settings: navMeshGenerateSettings(navMesh.properties),
+  };
 }
 
 /**
@@ -639,7 +683,11 @@ const CLOUDS: ReadonlyArray<readonly [number, number]> = [
  * brush strokes for the ledge and a backdrop island; and the unbounded Sky
  * Island map (`buildSkyIsland`).
  */
-async function buildTilemap(ctx: FeatureTestContext): Promise<{ tilemap: string; skyIsland: string }> {
+async function buildTilemap(ctx: FeatureTestContext): Promise<{
+  tilemap: string; skyIsland: string;
+  /** Both maps and their Tilesets by guid, for the NavMesh bake. */
+  tilemaps: ReadonlyMap<string, TilemapPayload>; tilesets: ReadonlyMap<string, TilesetPayload>;
+}> {
   const tileset = terrainTileset(ctx);
   const tilesGuid = (await ctx.createAsset("Tileset", FOLDER, NAMES.tiles, { payload: payload(tileset) })).guid;
   const decorTileset = decorAtlasTileset(ctx);
@@ -760,7 +808,8 @@ async function buildTilemap(ctx: FeatureTestContext): Promise<{ tilemap: string;
   const tilemap = (
     await ctx.createAsset("Tilemap", FOLDER, NAMES.worldMap, { payload: payload(normalizeTilemapPayload(map)) })
   ).guid;
-  return { tilemap, skyIsland: await buildSkyIsland(ctx, tilesGuid, tileset) };
+  const island = await buildSkyIsland(ctx, tilesGuid, tileset);
+  return { tilemap, skyIsland: island.guid, tilemaps: new Map([[tilemap, map], [island.guid, island.map]]), tilesets: known };
 }
 
 /**
@@ -770,7 +819,7 @@ async function buildTilemap(ctx: FeatureTestContext): Promise<{ tilemap: string;
  * open), its pivot moved by **Center Pivot** to the painted centre, map point
  * (-0.5, 0). Collision on: a static body nothing falls onto.
  */
-async function buildSkyIsland(ctx: FeatureTestContext, tilesGuid: string, tileset: TilesetPayload): Promise<string> {
+async function buildSkyIsland(ctx: FeatureTestContext, tilesGuid: string, tileset: TilesetPayload): Promise<{ guid: string; map: TilemapPayload }> {
   const known = new Map([[tilesGuid, tileset]]);
   let island: TilemapPayload = setTilemapUnbounded({
     ...createDefaultTilemapPayload(),
@@ -790,9 +839,8 @@ async function buildSkyIsland(ctx: FeatureTestContext, tilesGuid: string, tilese
   if (!island.unbounded || island.layers[0]!.chunks.length !== 4) {
     throw new Error("FeatureTest Sky Island lost its negative chunks.");
   }
-  return (
-    await ctx.createAsset("Tilemap", FOLDER, NAMES.skyIsland, { payload: payload(normalizeTilemapPayload(island)) })
-  ).guid;
+  const { guid } = await ctx.createAsset("Tilemap", FOLDER, NAMES.skyIsland, { payload: payload(normalizeTilemapPayload(island)) });
+  return { guid, map: island };
 }
 
 /** The Kenney sheet as an empty 128 px grid; atlas size equals the Texture. */
@@ -1138,6 +1186,32 @@ async function saveOrbitLight(ctx: FeatureTestContext): Promise<{ classId: strin
   return { classId, components };
 }
 
+/**
+ * `FT_2DNavScout`: its Begin Play moves it to the far side of the Sky Island, and On Finished asserts the move's Result.
+ * The straight line crosses the island, so it arrives only by the NavMesh's way round.
+ */
+async function saveNavScout(ctx: FeatureTestContext) {
+  const [x, y] = NAV_SCOUT_ROUTE.to;
+  const graph = classGraph({
+    actorDefaults: { eventTick: "disabled" },
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("move", "navigation.moveTo", 240, 0, { "default:destination": { x, y, z: 0 } }),
+      gNode("check-result", "debug.assertEqual", 560, 0, {
+        "default:expected": "Success", "default:message": "The Nav Scout did not reach the far side of the Sky Island",
+      }),
+      printString("report", 880, 0, "FT_2D Nav Scout flew round the Sky Island"),
+    ],
+    edges: [
+      gExec("begin", "move"),
+      gWire("move", "onFinished", "check-result", "execIn"),
+      gWire("move", "result", "check-result", "actual"),
+      gExec("check-result", "report"),
+    ],
+  });
+  return ctx.saveClass({ folder: FOLDER, name: NAMES.navScout, parentClass: "Actor", graph });
+}
+
 /** The robot pose no Sprite asset shows (only Sprite Animation frames do), which Convert to Sprite shows whole. */
 const TEXTURE_SPRITE_FRAME: RobotFrame = "walk3";
 
@@ -1201,8 +1275,8 @@ async function saveTextureSprite(ctx: FeatureTestContext, sprites: SpriteGuids):
 /**
  * `FT_2D`: its Layer Camera framing the whole map over a sky clear color (no camera actor),
  * the Tilemap (Background), falling robot bodies (Characters) of every 2D
- * Collider shape, a chain funnel, a 2D hinge pendulum (Default), and two
- * robots on the AnimationGraph: a UI-layer mascot on the left cliff and a
+ * Collider shape, a chain funnel, a 2D hinge pendulum (Default), a Nav Agent
+ * on a NavMesh of the 2D plane round the Sky Island, and two robots on the AnimationGraph: a UI-layer mascot on the left cliff and a
  * dynamic body on the plateau whose box follows each frame's collision rect.
  */
 function buildScene(
@@ -1211,6 +1285,7 @@ function buildScene(
     sprites: SpriteGuids; graph: string; slotAnimation: string; torchGraph: string; tilemap: string; skyIsland: string; cameraProbe: string;
     orbitLight: { classId: string; components: SerializedComponent[] };
     textureSprite: { classId: string; components: SerializedComponent[] };
+    navScout: string;
   },
 ): SerializedScene {
   const scene = createDefaultScene("2d");
@@ -1254,6 +1329,21 @@ function buildScene(
   add("world", "ft-2d-sky-island", "Sky Island", [40, 340, 0], [
     comp("ft-2d-sky-island-map", "TilemapComponent", { assetGuid: refs.skyIsland, sortingLayer: "Background", orderInLayer: 1 }),
   ], 0.5);
+  // The 2D plane (X/Y) is the ground of this NavMesh, and the island's tiles are walls on it. The Scout's Nav Agent
+  // flies round them; the falling robots do not touch it.
+  add("navigation", "ft-2d-navmesh", "Sky NavMesh", [SKY_NAV_BOUNDS.min.x + 40, SKY_NAV_BOUNDS.max.y - 40, 0], [
+    comp("ft-2d-navmesh-navmesh", "NavMeshComponent", {
+      cellSize: 10,
+      walkableRadius: 30,
+      bakeBoundsEnabled: true,
+      bakeBoundsMin: { ...SKY_NAV_BOUNDS.min, z: 0 },
+      bakeBoundsMax: { ...SKY_NAV_BOUNDS.max, z: 0 },
+    }, undefined, { physicsWorld: "2d" }),
+  ]);
+  ctx.addActor(actor("ft-2d-nav-scout", "Nav Scout", tf([...NAV_SCOUT_ROUTE.from, 0], { scale: [0.4, 0.4, 0.4] }), [
+    sprite("ft-2d-nav-scout-sprite", refs.sprites.robotJump, CHARACTERS, 300),
+    comp("ft-2d-nav-scout-agent", "NavAgentComponent", { radius: 30, height: 60, maxSpeed: 420, maxAcceleration: 2000 }),
+  ], { folderId: FOLDERS.navigation.id, classId: refs.navScout }), { scene });
   // Floats over the crates, right of the ledge; robots sliding off the ledge end up in it.
   add("world", "ft-2d-funnel", "Chain Funnel", [tileCenterX(6), -120, 0], [
     rigidBody("ft-2d-funnel-body", "static"),
@@ -1268,7 +1358,7 @@ function buildScene(
         ],
         loop: false,
       },
-      // A floating funnel walls no 2D nav mesh (Affects Navigation Never).
+      // A floating funnel walls no NavMesh (Affects Navigation Never).
       { renderInGame: true, affectsNavigation: "never" },
     ),
   ]);

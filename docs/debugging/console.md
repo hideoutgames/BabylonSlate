@@ -76,7 +76,7 @@ The game keeps running while the console is open, and pressing the game does not
 | `actorboundingbox` | `on`/`off` | Same as `showbounds`. | Yes |
 | `showcollision` | `on`/`off` | Draws the physics collision shapes. | Yes |
 | `debugphysics` | `on`/`off` | Same as `showcollision`. | Yes |
-| `shownav` | `on`/`off` | Shows the NavMesh and NavMesh Blockers. | Yes |
+| `shownav` | `on`/`off` | Shows the NavMesh and NavMesh Blockers, Dynamic ones where they are now. | Yes |
 | `shownavdebug` | `on`/`off` | Same as `shownav`. | Yes |
 | `showpathfinding` | `on`/`off` | Shows each agent's current path, corners and destination. | Yes |
 | `shownavagent` | `on`/`off` | Shows agent bounds, paths, names and movement state. | Yes |

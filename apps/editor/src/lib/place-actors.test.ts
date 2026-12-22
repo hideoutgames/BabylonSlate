@@ -478,6 +478,15 @@ describe("spawnPlacedActor", () => {
     expect(actor.components[0]?.properties.autoBakeOnSave).toBe(false);
   });
 
+  it.each([
+    ["3d", "3d", "xz"], ["2d", "3d", "xz"], ["2d", "2d", "xy"], ["3d", "2d", "xy"],
+  ] as const)("presets a NavMesh's Plane from the Physics World, not the Viewport (%s Viewport, %s physics)", (viewportMode, physicsWorld, plane) => {
+    const item = ENGINE_PLACE_ACTORS.find((entry) => entry.id === "navmesh")!;
+    const base = createDefaultScene(viewportMode);
+    const actor = spawnPlacedActor({ ...base, settings: { ...base.settings, physicsWorld } }, item, "actor-nav", ORIGIN);
+    expect(actor.components[0]?.properties.plane).toBe(plane);
+  });
+
   it("spawns a NavMesh blocker with static unwalkable defaults", () => {
     const item = ENGINE_PLACE_ACTORS.find((entry) => entry.id === "navmesh-blocker")!;
     const actor = spawnPlacedActor(scene, item, "actor-block", ORIGIN);

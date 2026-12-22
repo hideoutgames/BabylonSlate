@@ -4,6 +4,7 @@ import {
   type ProjectSettings,
   type SerializedScene,
 } from "@haptic/core";
+import type { NavMeshGenerateInput } from "@haptic/navigation";
 import {
   actor,
   createFeatureTestContext,
@@ -143,15 +144,19 @@ function createStressScene(): SerializedScene {
 async function saveSceneDocuments(ctx: FeatureTestContext): Promise<void> {
   for (const entry of [...ctx.sceneDocuments].sort((a, b) => a.order - b.order)) {
     await ctx.host.saveDocument(entry.kind, entry.path, entry.content);
+    if (entry.navBake) await bakeSceneNavMesh(ctx, entry.path, entry.content, entry.navBake);
   }
   await ctx.host.saveDocument("scene", ctx.mainScenePath, ctx.mainScene);
   const bake = featureTestNavBakeInput(ctx.mainScene);
-  if (bake) {
-    const bytes = await ctx.host.generateNavMesh(bake);
-    await ctx.host.writeSceneNavmeshChunk(
-      ctx.mainScenePath,
-      bytes,
-      ctx.mainScene as unknown as Record<string, unknown>,
-    );
-  }
+  if (bake) await bakeSceneNavMesh(ctx, ctx.mainScenePath, ctx.mainScene, bake);
+}
+
+async function bakeSceneNavMesh(
+  ctx: FeatureTestContext,
+  path: string,
+  scene: FeatureTestContext["sceneDocuments"][number]["content"],
+  input: NavMeshGenerateInput,
+): Promise<void> {
+  const bytes = await ctx.host.generateNavMesh(input);
+  await ctx.host.writeSceneNavmeshChunk(path, bytes, scene as unknown as Record<string, unknown>);
 }

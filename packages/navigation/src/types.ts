@@ -2,6 +2,22 @@ export type NavPoint = { x: number; y: number; z: number };
 
 export type NavObstacleKind = "box" | "cylinder";
 
+/**
+ * Why a navmesh takes no obstacle: it was baked without Support Dynamic Obstacles, the obstacle has no size (or one or a
+ * place that is no number), it needs more places than its tile cache has left, or more than 8 of its layers overlap at
+ * one height where the obstacle is.
+ */
+export type NavObstacleRefusal = "no-tile-cache" | "size" | "full" | "layers";
+/** Hears why an obstacle was refused and, for `full`, how many free places it needs (`freeObstaclePlaces`). */
+export type NavObstacleRefused = (reason: NavObstacleRefusal, places: number) => void;
+
+/**
+ * The world plane a NavMesh lies on, its own Plane setting: `xz` is ground to walk over (Y up, Recast's own axes), `xy`
+ * a 2D world seen from the front, remapped onto Recast's ground (`worldToRecast`). The bake writes it into its bytes,
+ * and everything that reads them follows it, never the Scene's Viewport or Physics World.
+ */
+export type NavMeshPlane = "xz" | "xy";
+
 /** `pose` is the volume center; `size` is its full extent (a cylinder's X/Z are diameters). */
 export type NavCostVolume = {
   id?: string;
@@ -29,6 +45,8 @@ export type NavAgentDebugState = {
 };
 
 export type NavigationBackend = {
+  /** The imported navmesh's plane, which callers convert their points by; `xz` before the first import. */
+  readonly plane: NavMeshPlane;
   /** Release native query, crowd, tile cache and imported allocation resources. Idempotent. */
   dispose(): void;
   importNavMesh(bytes: Uint8Array): void;
@@ -46,18 +64,34 @@ export type NavigationBackend = {
    */
   randomPointInRadius(center: NavPoint, radius: number, random: () => number): NavPoint | null;
   /**
-   * Carve a tile-cache obstacle centered on `pose`. `size` is the full extent
-   * (a cylinder uses the larger of X/Z as its diameter and Y as its height);
-   * `yaw` turns a box about +Y in radians. Returns "" when nothing was carved:
-   * a solo navmesh, a tile cache already holding its maximum obstacles, or one whose last
-   * update failed and has not finished rebuilding yet (try again later).
+   * Carve an obstacle centered on `pose` before the next query. `size` is the full extent (a cylinder uses the larger of
+   * X/Z as its diameter and Y as its height); ground with less than the bake's Walkable Height of room under it closes
+   * too; `yaw` turns a box about +Y in radians. All of it or nothing: when it cannot be carved in full, this returns ""
+   * and tells `refused` why.
    */
-  addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number): string;
+  addObstacle(
+    kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: NavObstacleRefused,
+  ): string;
+  /**
+   * Carve obstacle `id` as this one instead, before the next query; nothing is rebuilt when it closes the same cells.
+   * False when `id` carves nothing or, after telling `refused` why, when the new one cannot be carved in full: `id` is
+   * then gone.
+   */
+  moveObstacle(
+    id: string, kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: NavObstacleRefused,
+  ): boolean;
+  /** Places left for obstacles; a large obstacle takes several. */
+  freeObstaclePlaces(): number;
   removeObstacle(id: string): void;
   applyCostVolume(volume: NavCostVolume): void;
   /** Restore the polygons of a volume applied with this id. */
   removeCostVolume(id: string): void;
-  /** Returns "" without a navmesh or when the crowd is full. */
+  /**
+   * Where the crowd puts an agent at `position`: on the nearest ground in Detour's reach (4 m to each side, 3 m up and
+   * down) or, for one so tall that its middle is further up, on the ground at its feet. Null when it has neither.
+   */
+  agentGround(position: NavPoint, params?: NavAgentParams): NavPoint | null;
+  /** Puts an agent on its `agentGround`; off the navmesh without one. Returns "" without a navmesh or when the crowd is full. */
   addAgent(position: NavPoint, params?: NavAgentParams): string;
   /** Apply live radius / height / maxSpeed / maxAcceleration to a crowd agent. */
   updateAgent(id: string, params: NavAgentParams): void;
@@ -72,6 +106,8 @@ export type NavigationBackend = {
   agentVelocityInto(id: string, out: NavPoint): boolean;
   /** Actual crowd state and corridor corners; never a fresh path query. */
   agentDebugState(id: string): NavAgentDebugState | null;
+  /** The agent is on its way to a target, or at it; Detour drops one that an obstacle covered with no ground near. */
+  agentHasTarget(id: string): boolean;
   /** The agent stands on a NavMesh polygon; Detour adds one placed off the mesh, but it never moves. */
   agentOnNavMesh(id: string): boolean;
   /**
@@ -93,6 +129,7 @@ export type NavigationBackend = {
  * detail sample distance in cells and its max error in cell heights.
  */
 export type NavMeshSettings = {
+  plane: NavMeshPlane;
   cellSize: number;
   cellHeight: number;
   walkableSlopeAngle: number;
@@ -118,6 +155,8 @@ export type NavMeshGenerateSettings = Partial<NavMeshSettings> & {
 export type NavMeshGenerateInput = {
   positions: ArrayLike<number>;
   indices: ArrayLike<number>;
+  /** Volumes nobody walks on or in, each the convex hull of flat x, y, z points. They add no surface of their own. */
+  blockers?: ReadonlyArray<ArrayLike<number>>;
   settings?: NavMeshGenerateSettings;
 };
 
@@ -128,6 +167,7 @@ export type NavMeshGenerateInput = {
 export const NAV_UNITS_PER_METRE = 100;
 
 export const DEFAULT_NAV_MESH_SETTINGS: NavMeshSettings = {
+  plane: "xz",
   cellSize: 0.2 * NAV_UNITS_PER_METRE,
   cellHeight: 0.2 * NAV_UNITS_PER_METRE,
   walkableSlopeAngle: 60,
