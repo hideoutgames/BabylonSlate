@@ -13,7 +13,9 @@ import {
   type NavMeshActorSettings,
   type NavMeshPlane,
 } from "@haptic/navigation";
-import { asNumber, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import {
+  asNumber, FINE_LENGTH_ROW, rowId, WORLD_LENGTH_ROW, type ComponentPropertyContext, type ComponentPropertyUpdate,
+} from "./component-property-row-helpers";
 
 const formatLength = (value: number) => String(Number(value.toFixed(2)));
 
@@ -77,6 +79,7 @@ export function navMeshPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "cellSize"),
       label: "Cell Size",
+      ...FINE_LENGTH_ROW,
       value: asNumber(component.properties.cellSize, defaults.cellSize),
       min: 0.05 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("cellSize", next),
@@ -85,6 +88,7 @@ export function navMeshPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "cellHeight"),
       label: "Cell Height",
+      ...FINE_LENGTH_ROW,
       value: asNumber(component.properties.cellHeight, defaults.cellHeight),
       min: 0.05 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("cellHeight", next),
@@ -103,6 +107,7 @@ export function navMeshPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "walkableHeight"),
       label: "Walkable Height",
+      ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.walkableHeight, defaults.walkableHeight),
       min: 0,
       ...(cells.height ? { status: cells.height } : {}),
@@ -112,6 +117,7 @@ export function navMeshPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "walkableClimb"),
       label: "Walkable Climb",
+      ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.walkableClimb, defaults.walkableClimb),
       min: 0,
       ...(cells.climb ? { status: cells.climb } : {}),
@@ -121,6 +127,7 @@ export function navMeshPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "walkableRadius"),
       label: "Walkable Radius",
+      ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.walkableRadius, defaults.walkableRadius),
       min: 0,
       ...(cells.radius ? { status: cells.radius } : {}),
@@ -241,6 +248,7 @@ function bakeBoundsRow(
       kind: "vector3",
       id,
       label,
+      ...WORLD_LENGTH_ROW,
       axes: ["X", "Y"],
       value: [x, y, 0],
       defaultValue: [corner.x, corner.y, 0],
@@ -251,6 +259,7 @@ function bakeBoundsRow(
     kind: "vector3",
     id,
     label,
+    ...WORLD_LENGTH_ROW,
     value: [x, y, z],
     onChange: (value) => update(key, { x: value[0], y: value[1], z: value[2] }),
   };
@@ -267,6 +276,7 @@ export function navAgentPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "radius"),
       label: "Radius",
+      ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.radius, defaults.radius),
       min: 0.05 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("radius", next),
@@ -275,6 +285,7 @@ export function navAgentPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "height"),
       label: "Height",
+      ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.height, defaults.height),
       min: 0.1 * NAV_UNITS_PER_METRE,
       onChange: (next) => update("height", next),
@@ -283,6 +294,7 @@ export function navAgentPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "maxSpeed"),
       label: "Max Speed",
+      ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.maxSpeed, defaults.maxSpeed),
       min: 0,
       onChange: (next) => update("maxSpeed", next),
@@ -291,6 +303,7 @@ export function navAgentPropertyRows(
       kind: "number",
       id: rowId(actorId, component.id, "maxAcceleration"),
       label: "Max Acceleration",
+      ...WORLD_LENGTH_ROW,
       value: asNumber(component.properties.maxAcceleration, defaults.maxAcceleration),
       min: 0,
       onChange: (next) => update("maxAcceleration", next),

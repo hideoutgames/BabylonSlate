@@ -5,6 +5,8 @@ import type {
   RevoluteImpulseJoint,
   QueryFilterFlags,
   PhysicsHooks,
+  Shape,
+  ShapeContact,
   TempContactManifold,
 } from "@dimforge/rapier2d-deterministic-compat";
 import type { PhysicsBackend } from "./backend";
@@ -26,7 +28,7 @@ import type {
   Vec3,
   PhysicsContactEvent,
 } from "./types";
-import { DEFAULT_CHARACTER_GROUND_SNAP, sameAxisLocks } from "./types";
+import { sameAxisLocks } from "./types";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { quatToPlanarAngle } from "./collider-bake";
 import { ownIgnoredActors, queryAdmitsEveryShape, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
@@ -34,6 +36,8 @@ import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./col
 import { colliderPairResponse } from "./collision-response";
 import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
+import { characterLimits, CharacterSolver, newFooting, type CharacterFooting, type CharacterLimits } from "./character-solver";
+import { RapierCharacterQueries } from "./rapier-characters";
 
 type RapierEventQueue = {
   drainCollisionEvents(
@@ -50,6 +54,10 @@ type RapierApi = {
   ActiveHooks: { FILTER_CONTACT_PAIRS: number; FILTER_INTERSECTION_PAIRS: number };
   SolverFlags: { EMPTY: number; COMPUTE_IMPULSE: number };
   CoefficientCombineRule: { Min: number; Max: number };
+  ShapeContact: new (
+    distance: number, point1: { x: number; y: number }, point2: { x: number; y: number },
+    normal1: { x: number; y: number }, normal2: { x: number; y: number },
+  ) => ShapeContact;
   World: new (gravity: { x: number; y: number }) => {
     gravity: { x: number; y: number };
     /** World units per metre, which scales Rapier's length tolerances and sleep thresholds. */
@@ -64,8 +72,6 @@ type RapierApi = {
     removeImpulseJoint(joint: ImpulseJoint, wakeUp: boolean): void;
     createCollider(desc: unknown, body: RapierRigidBody): RapierCollider;
     removeCollider(collider: RapierCollider, wakeUp: boolean): void;
-    createCharacterController(offset: number): RapierCharacterController;
-    removeCharacterController(controller: RapierCharacterController): void;
     castRayAndGetNormal(
       ray: unknown,
       maxToi: number,
@@ -140,9 +146,9 @@ type RapierApi = {
     dir: { x: number; y: number },
   ) => { pointAt(toi: number): { x: number; y: number } };
   // Query shapes are plain descriptors; each query allocates and frees its native shape.
-  Ball: new (radius: number) => unknown;
+  Ball: new (radius: number) => Shape;
   Cuboid: new (hx: number, hy: number) => unknown;
-  Capsule: new (halfHeight: number, radius: number) => unknown;
+  Capsule: new (halfHeight: number, radius: number) => Shape;
   /** `intoRaw` allocates its native shape: none for a polygon Rapier can make none of. */
   ConvexPolygon: new (vertices: Float32Array, skipConvexHullComputation: boolean) => { intoRaw(): { free(): void } | undefined };
   Polyline: new (vertices: Float32Array, indices?: Uint32Array) => unknown;
@@ -192,6 +198,8 @@ type RapierColliderDesc = {
 
 type RapierRigidBody = {
   handle: number;
+  isKinematic(): boolean;
+  isDynamic(): boolean;
   translation(): { x: number; y: number };
   linvel(): { x: number; y: number };
   angvel(): number;
@@ -218,7 +226,13 @@ type RapierRigidBody = {
 
 type RapierCollider = {
   handle: number;
+  readonly shape: Shape;
+  rotation(): number;
+  contactShape(
+    shape: Shape, position: { x: number; y: number }, rotation: number, prediction: number, target?: ShapeContact,
+  ): ShapeContact | null;
   parent(): RapierRigidBody | null;
+  translation(): { x: number; y: number };
   setSensor(isSensor: boolean): void;
   setFriction(friction: number): void;
   setRestitution(restitution: number): void;
@@ -226,21 +240,6 @@ type RapierCollider = {
   setCollisionGroups(groups: number): void;
   volume(): number;
   setMass(mass: number): void;
-};
-
-type RapierCharacterController = {
-  computeColliderMovement(
-    collider: RapierCollider,
-    desired: { x: number; y: number },
-    filterFlags?: QueryFilterFlags,
-    filterGroups?: InteractionGroups,
-    filterPredicate?: (collider: RapierCollider) => boolean,
-  ): void;
-  computedMovement(): { x: number; y: number };
-  computedGrounded(): boolean;
-  setMaxSlopeClimbAngle(angle: number): void;
-  setMinSlopeSlideAngle(angle: number): void;
-  enableSnapToGround(distance: number): void;
 };
 
 type BodyRecord = {
@@ -257,11 +256,14 @@ type ColliderRecord = {
 
 type CharacterRecord = {
   desc: CharacterControllerDesc;
-  controller: RapierCharacterController;
-  /** Whether the last move ended grounded, which lets the next one snap down to the ground. */
-  grounded: boolean;
+  limits: CharacterLimits;
+  footing: CharacterFooting;
+  /** Where its last move ended, or a teleport put it. */
+  position: { x: number; y: number };
 };
 
+/** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
+const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 
 function miss(): HitResult {
   return {
@@ -292,6 +294,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly dynamicBodies = new Set<BodyRecord>();
   private readonly colliders = new Map<string, ColliderRecord>();
   private readonly characters = new Map<string, CharacterRecord>();
+  private readonly characterQueries: RapierCharacterQueries;
+  private readonly characterSolver = new CharacterSolver();
   private readonly constraints = new Map<string, { desc: ConstraintDesc; joint: ImpulseJoint }>();
   private readonly bodyIdByHandle = new Map<number, string>();
   private readonly colliderIdByHandle = new Map<number, string>();
@@ -315,6 +319,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private constructor(RAPIER: RapierApi, gravity: Vec3) {
     this.RAPIER = RAPIER;
     this.world = new RAPIER.World({ x: gravity.x, y: gravity.y });
+    // Rapier fills each vector in place, so none may be shared.
+    const point = () => ({ x: 0, y: 0 });
+    this.characterQueries = new RapierCharacterQueries(this.world, RAPIER, new RAPIER.ShapeContact(0, point(), point(), point(), point()));
     // Rapier's tolerances assume metres; every Haptic world measures in centimetres (a Scene Layer's in design pixels).
     this.world.lengthUnit = UNITS_PER_METRE;
     // Rapier 0.21 panics, and the world is lost, when a body leaves between a zero-length step (`flushSceneQueries`)
@@ -493,6 +500,12 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const record = this.bodies.get(bodyId);
     if (!record) return;
     transform = normalizedPhysicsPose(transform);
+    for (const { desc, position: at, footing } of this.characters.values()) {
+      if (desc.bodyId !== bodyId) continue;
+      if (Math.hypot(transform.position.x - at.x, transform.position.y - at.y) > TELEPORT_EPS) footing.grounded = false;
+      at.x = transform.position.x;
+      at.y = transform.position.y;
+    }
     record.body.setTranslation(
       { x: transform.position.x, y: transform.position.y },
       true,
@@ -1042,22 +1055,18 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   }
 
   createCharacterController(desc: CharacterControllerDesc): void {
-    if (this.characters.has(desc.id)) this.destroyCharacterController(desc.id);
-    const controller = this.world.createCharacterController(desc.offset);
-    const angle = (desc.maxSlopeAngle ?? 50) * Math.PI / 180;
-    // Free movement has no floor: no slope is too steep to climb and none is too shallow to slide along, so every
-    // surface slides (a top-down character slides along a wall in Y as in X).
-    controller.setMaxSlopeClimbAngle(desc.free ? Math.PI : angle);
-    controller.setMinSlopeSlideAngle(desc.free ? 0 : angle);
-    const snap = desc.free ? 0 : desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
-    if (snap > 0) controller.enableSnapToGround(snap);
-    this.characters.set(desc.id, { desc: { ...desc }, controller, grounded: false });
+    const at = this.bodies.get(desc.bodyId)?.body.translation();
+    if (!at) return;
+    this.characters.set(desc.id, {
+      desc: { ...desc },
+      // A top-down character held against a wall stands still, where one that ends inside the skin is pushed back out.
+      limits: characterLimits(desc, 2),
+      footing: newFooting(),
+      position: { x: at.x, y: at.y },
+    });
   }
 
   destroyCharacterController(id: string): void {
-    const record = this.characters.get(id);
-    if (!record) return;
-    this.world.removeCharacterController(record.controller);
     this.characters.delete(id);
   }
 
@@ -1085,89 +1094,38 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       }
     }
     if (!collider) return null;
-    const current = bodyRecord.body.translation();
-    const currentRotation = bodyRecord.body.rotation();
+    const { body } = bodyRecord;
+    const self = collider.desc;
     const start = startPose ? normalizedPhysicsPose(startPose) : undefined;
-    const position = start?.position ?? current;
-    const rotation = start ? quatToPlanarAngle(start.rotation) : currentRotation;
-    const reposition = position.x !== current.x || position.y !== current.y || rotation !== currentRotation;
-    const solve = (desired: { x: number; y: number }) => {
-      character.controller.computeColliderMovement(collider.collider, desired, undefined, undefined, (candidate) => {
-        const candidateId = this.colliderIdByHandle.get(candidate.handle);
-        const other = candidateId ? this.colliders.get(candidateId)?.desc : undefined;
-        return !!other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger &&
-          (other.layer & collider.desc.mask) !== 0 && (collider.desc.layer & other.mask) !== 0;
-      });
-      return { movement: character.controller.computedMovement(), grounded: character.controller.computedGrounded() };
-    };
-    const snap = character.desc.free ? 0 : character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
-    let moved = reposition;
-    let movement: { x: number; y: number };
-    let grounded: boolean;
-    try {
-      if (reposition) {
-        // Query from the authored pose, including inherited parent motion. Only
-        // the character's own shape moves; obstacles come from the flushed tree,
-        // so no collision detection runs at this temporary pose.
-        bodyRecord.body.setTranslation(position, true);
-        bodyRecord.body.setRotation(rotation, true);
-        this.world.propagateModifiedBodyPositionsToColliders();
-      }
-      if (!character.desc.free && translation.y <= 0 && translation.x !== 0) {
-        // A move along the ground and the move down onto it are two solves: first along X, then down. One diagonal
-        // move meets the ground and slides the rest from exactly the skin distance, where Rapier's shape cast can
-        // report the flat ground ahead as a wall (a near-horizontal normal) and drop the rest of the step, which
-        // Movement then reads back as its velocity (a stall, or a landing that loses its speed). A grounded
-        // character also moves along from one skin higher, clear of the ground it stands on, and comes back down.
-        const lift = character.grounded ? character.desc.offset : 0;
-        moved = true;
-        if (lift) {
-          bodyRecord.body.setTranslation({ x: position.x, y: position.y + lift }, true);
-          this.world.propagateModifiedBodyPositionsToColliders();
-        }
-        const along = solve({ x: translation.x, y: 0 });
-        bodyRecord.body.setTranslation({ x: position.x + along.movement.x, y: position.y + lift + along.movement.y }, true);
-        this.world.propagateModifiedBodyPositionsToColliders();
-        const down = solve({ x: 0, y: translation.y - lift });
-        movement = { x: along.movement.x + down.movement.x, y: lift + along.movement.y + down.movement.y };
-        grounded = down.grounded;
-      } else ({ movement, grounded } = solve({ x: translation.x, y: translation.y }));
-      if (!grounded && character.grounded && snap > 0 && translation.y <= 0) {
-        // Rapier keeps the ground only within an absolute 5 cm of the start pose (its metre tuning), so a character
-        // walking off a ledge at centimetre scale loses the ground its own snap needs: probe down from the solve.
-        moved = true;
-        bodyRecord.body.setTranslation({ x: position.x + movement.x, y: position.y + movement.y }, true);
-        this.world.propagateModifiedBodyPositionsToColliders();
-        const down = solve({ x: 0, y: -snap });
-        if (down.grounded) movement = { x: movement.x + down.movement.x, y: movement.y + down.movement.y };
-        grounded = down.grounded;
-      }
-    } finally {
-      if (moved) {
-        // Keep native contacts and old-to-target kinematic integration intact.
-        bodyRecord.body.setTranslation(current, true);
-        bodyRecord.body.setRotation(currentRotation, true);
-        this.queriesDirty = true;
-      }
-    }
-    grounded = !character.desc.free && translation.y <= 0 && grounded;
-    character.grounded = grounded;
+    const position = start?.position ?? { ...body.translation(), z: 0 };
+    const rotation = start ? quatToPlanarAngle(start.rotation) : body.rotation();
+    this.characterQueries.begin(collider.collider, self.shape, body, rotation, dt, (candidate) => {
+      const other = this.colliders.get(this.colliderIdByHandle.get(candidate.handle) ?? "")?.desc;
+      return other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger &&
+        (other.layer & self.mask) !== 0 && (self.layer & other.mask) !== 0 ? other : null;
+    });
+    const solver = this.characterSolver;
+    solver.move(this.characterQueries, character.limits, character.footing, position, { x: translation.x, y: translation.y, z: 0 });
+    character.position.x = solver.x;
+    character.position.y = solver.y;
     // The solve keeps the start pose's rotation (including any tilt out of the plane).
     const pose: PhysicsTransform = {
-      position: { x: position.x + movement.x, y: position.y + movement.y, z: 0 },
+      position: { x: solver.x, y: solver.y, z: 0 },
       rotation: start?.rotation ?? { x: 0, y: 0, z: Math.sin(rotation / 2), w: Math.cos(rotation / 2) },
     };
     // A kinematic body moves to the solved pose as its native target; other
     // bodies take no target, so they are placed there, as Havok does.
     if (bodyRecord.desc.motionType === "kinematic") {
-      bodyRecord.body.setNextKinematicTranslation(pose.position);
-      bodyRecord.body.setNextKinematicRotation(rotation);
+      body.setNextKinematicTranslation(pose.position);
+      body.setNextKinematicRotation(rotation);
       this.markBodyAwake(bodyRecord);
     } else this.teleportBody(character.desc.bodyId, pose);
     return {
       ...pose,
-      velocity: { x: movement.x * inverseDt, y: movement.y * inverseDt, z: 0 },
-      grounded,
+      velocity: { x: solver.own.x * inverseDt, y: solver.own.y * inverseDt, z: 0 },
+      grounded: solver.grounded,
+      climb: solver.climb * inverseDt,
+      lift: solver.lift * inverseDt,
     };
   }
 

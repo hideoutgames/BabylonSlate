@@ -99,7 +99,7 @@ test.describe("Editor density and IA", () => {
   });
 
   test(
-    "Focus hides the Outliner; Place Actors catalog does not focus search",
+    "Focus hides the Outliner; Place Actors catalog focuses its search",
     async ({ page }) => {
       await openTestProject(page);
       await page
@@ -143,7 +143,7 @@ test.describe("Editor density and IA", () => {
       await expect(page.getByTestId("place-actors-catalog")).toBeVisible();
       await expect(
         page.getByTestId("place-actors-catalog-search"),
-      ).not.toBeFocused();
+      ).toBeFocused();
       await expect(page.getByTestId("place-actors-catalog-body")).toBeVisible();
     },
   );

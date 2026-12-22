@@ -3,15 +3,17 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  createActor, createDefaultLayerComponentProperties, createDefaultScene, layerComponentPreviewKey, type SerializedActor, type SerializedScene,
+  createActor, createDefaultLayerComponentProperties, createDefaultScene, createText2DComponent, layerComponentPreviewKey, type SerializedActor, type SerializedScene,
 } from "@haptic/core";
 import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { createEngine } from "./editor-engine";
 import { EditorLayerPreviews, type EditorLayerPreviewEntry } from "./editor-layer-previews";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import type { MeshAssetContext } from "./mesh-assets";
+import { drawsInOverlayPaintOrder, overlayHardCutouts, overlaySortKey } from "./overlay-paint-order";
 import { encodeRgbaPng } from "./png-encode";
 import { ResourceCache } from "./resource-cache";
+import { unlitAlphaUse, unlitBinding } from "./unlit-material-blocks";
 
 class FakeCanvas {
   width = 256;
@@ -35,8 +37,8 @@ const image = (id: string, classId: string, properties: Record<string, unknown>)
   createActor(id, id, { classId: "SceneLayerActor", components: [{ id: "c", classId, properties }] });
 const component = { ...createDefaultLayerComponentProperties(), layerAssetGuid: "hud", drawSize: [200, 100] };
 /** What the host tells the previews about that component's source, a Scene Layer holding `content`. */
-const entryOf = (content: SerializedActor) => {
-  const scene: SerializedScene = { ...createDefaultScene("2d"), overlayEditor: true, actors: [content] };
+const entryOf = (...content: SerializedActor[]) => {
+  const scene: SerializedScene = { ...createDefaultScene("2d"), overlayEditor: true, actors: content };
   return { key: layerComponentPreviewKey(component)!, scene, drawSize: [200, 100] as const };
 };
 type PreviewCase = { scene: Scene; entry: EditorLayerPreviewEntry };
@@ -57,6 +59,28 @@ async function previewing(content: SerializedActor, assets: (cache: MeshAssetCon
 }
 
 describe("a Layer Component's preview", () => {
+  it("draws as Play draws the layer: in hierarchy order, also after an edit reorders it, its text's edges smooth", async () => {
+    const engine = adaptNullEngineFrameGraph(new NullEngine());
+    const previews = new EditorLayerPreviews(engine, () => undefined, () => {});
+    cleanups.push(() => { previews.dispose(); engine.dispose(); });
+    const settled = () => vi.waitFor(() => { previews.renderPending(); expect(previews.pending).toBe(false); });
+    const scene = previews.texture(component)!.getScene()!;
+    const text = (id: string) => image(id, "2DTextComponent", { ...createText2DComponent("c").properties, text: "Gate" });
+    const glyphs = (id: string) => scene.getMeshByName(`editorActor:${id}`)!.getChildMeshes(false);
+    const over = (front: string, back: string) => overlaySortKey(glyphs(front)[0]!) > overlaySortKey(glyphs(back)[0]!);
+    previews.set([entryOf(text("gate"), text("wall"))]);
+    await settled();
+    expect(over("wall", "gate")).toBe(true);
+    const drawn = [...glyphs("gate"), ...glyphs("wall")];
+    expect(drawn.every(drawsInOverlayPaintOrder)).toBe(true);
+    expect(overlayHardCutouts(scene)).toBe(false);
+    expect(drawn.map((mesh) => unlitAlphaUse(mesh, unlitBinding(mesh)))).toEqual(drawn.map(() => -2));
+    previews.set([entryOf(text("wall"), text("gate"))]);
+    expect(previews.pending).toBe(true);
+    await settled();
+    expect(over("gate", "wall")).toBe(true);
+  });
+
   it("shows a Texture edited after it was drawn, as the Scene does", async () => {
     const install = (width: number, height: number) => (resourceCache: MeshAssetContext["resourceCache"]): MeshAssetContext =>
       ({ resourceCache, textureBytes: new Map([["photo", pixels(200)]]), texturePixelSizes: new Map([["photo", { width, height }]]) });

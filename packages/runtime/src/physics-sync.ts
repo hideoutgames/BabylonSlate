@@ -1679,7 +1679,7 @@ export class PhysicsWorldSync {
     dt: number,
     props: MovementProperties,
     free = false,
-  ): { position: Vec3; velocity: Vec3; grounded: boolean } | null {
+  ): { position: Vec3; velocity: Vec3; grounded: boolean; climb: number; lift: number } | null {
     if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) ||
       this.classifier.movementDrive(actor)?.dynamic !== false || !Number.isFinite(dt) || dt <= 0) return null;
     const owner = this.bodyOwnerByActor.get(actor.guid);
@@ -1727,7 +1727,7 @@ export class PhysicsWorldSync {
     // A motor's move is physics' write: it does not re-dirty the actor's own body, and it is blended for display.
     this.interpolation?.track(actor);
     actor.writeTransformPoseFromPhysics(local.position, local.rotation);
-    return { position: moved.position, velocity: moved.velocity, grounded: moved.grounded };
+    return { position: moved.position, velocity: moved.velocity, grounded: moved.grounded, climb: moved.climb, lift: moved.lift };
   }
 
   /**

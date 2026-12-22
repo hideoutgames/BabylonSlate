@@ -4,6 +4,7 @@ import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import type { Scene } from "@babylonjs/core/scene";
 import type { OverlayPaintEntry } from "@haptic/core";
+import { noteRenderChange } from "./render-change-journal";
 import { compareAlphaTestDraws, compareOpaqueDraws } from "./sorting";
 
 /**
@@ -94,6 +95,8 @@ export function overlayPaintKeysByName(
 interface OrderedScene {
   order: OverlayPaintOrder;
   group: number;
+  /** Whether its filtered cut-outs keep a hard edge (`setOverlayHardCutouts`). */
+  hardCutouts: boolean;
 }
 
 const orderedScenes = new WeakMap<Scene, OrderedScene>();
@@ -103,7 +106,7 @@ const orderedScenes = new WeakMap<Scene, OrderedScene>();
  * paint key (`compareOverlayPaintDraws`), and the unlit Material blends every mesh in the group.
  */
 export function configureOverlayPaintOrder(scene: Scene, order: OverlayPaintOrder, group: number): void {
-  orderedScenes.set(scene, { order, group });
+  orderedScenes.set(scene, { order, group, hardCutouts: false });
   scene.setRenderingOrder(group, compareOpaqueDraws, compareAlphaTestDraws, compareOverlayPaintDraws);
 }
 
@@ -130,6 +133,25 @@ export function overlayPaintRevision(scene: Scene): number {
 export function drawsInOverlayPaintOrder(mesh: AbstractMesh): boolean {
   const ordered = orderedScenes.get(mesh.getScene());
   return ordered !== undefined && mesh.renderingGroupId === ordered.group;
+}
+
+/**
+ * Whether the filtered cut-outs (Bitmap 2D Text) `scene` draws in paint order end at whole pixels rather than smoothing
+ * their edge over one: for a Scene whose pixels are shown enlarged as squares, where a half-lit pixel would be a grey
+ * block, or shown through a mask, which keeps or drops whole pixels. Returns whether that changed; each mesh is then
+ * noted, as its draw reads it.
+ */
+export function setOverlayHardCutouts(scene: Scene, hard: boolean): boolean {
+  const ordered = orderedScenes.get(scene);
+  if (!ordered || ordered.hardCutouts === hard) return false;
+  ordered.hardCutouts = hard;
+  for (const mesh of scene.meshes) noteRenderChange(mesh);
+  return true;
+}
+
+/** Whether `scene`'s filtered cut-outs keep a hard edge (`setOverlayHardCutouts`). */
+export function overlayHardCutouts(scene: Scene): boolean {
+  return orderedScenes.get(scene)?.hardCutouts === true;
 }
 
 /** The mesh's own sub-part order: its `alphaIndex` when that is a small whole number (UI control and Joystick parts). */

@@ -47,7 +47,7 @@ Read the current state from **Velocity**, **Speed** (horizontal, or in every dir
 | Max Speed | 500 | Top speed from input, in units per second (cm/s in 3D). |
 | Acceleration | 3000 | How quickly movement reaches its target speed, in units per second squared. |
 | Braking | 4000 | How quickly the actor slows when input stops, in units per second squared. |
-| Jump Speed | 600 | Upward speed when a jump starts, in units per second. Unused without gravity. |
+| Jump Speed | 600 | Upward speed when a jump starts, in units per second. Slopes and lifts add to it ([jumps from slopes and lifts](#jumps-from-slopes-and-lifts)). Unused without gravity. |
 | Gravity Scale | 1 | Multiplier for the scene's gravity. 0 moves the actor freely in every direction. Ignored beside a dynamic Rigid Body, which uses its own Gravity Scale. |
 | Air Control | 0.35 | Steering while airborne, from 0 (keep momentum) to 1 (full control). Without gravity, steering is always full. |
 | Max Fall Speed | 4000 | Fastest downward speed, in units per second. Unused without gravity. |
@@ -57,10 +57,37 @@ Read the current state from **Velocity**, **Speed** (horizontal, or in every dir
 | Dead Zone | 0.1 | Small input values that Convert Input ignores. |
 | Radius | 40 | Capsule radius in world units. |
 | Height | 180 | Total capsule height in world units. |
-| Max Slope Angle | 50° | Steepest surface that counts as ground. |
+| Max Slope Angle | 50° | Steepest surface that counts as ground. The actor keeps its horizontal speed up to it ([slopes](#slopes)). |
 | Ground Snap Distance | 10 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
 | Coyote Time | 0.1 s | A jump still works this long after walking off an edge. |
 | Jump Buffer Time | 0.1 s | A jump pressed this long before landing still happens. |
+
+## Slopes
+
+The actor keeps its horizontal speed on every slope up to **Max Slope Angle**. At a **Max Speed** of 500 it covers 500 units across the ground every second, uphill, downhill and on the flat, in 3D and 2D, with or without a Rigid Body.
+
+Without a Rigid Body, or with a Kinematic one:
+
+- A slope steeper than Max Slope Angle stops the actor like a wall. In 3D and 2D, an actor that lands on one slides down it and cannot jump. Where steep surfaces hold it between them, as in a notch or a narrow shaft, it stands and can jump out.
+- The actor walks up steps of up to about 15 cm at the default settings. The limit grows with **Radius** and **Max Slope Angle**: it is roughly Radius × (1 − cos Max Slope Angle). A higher step stops it like a wall.
+- The actor fits through a passage exactly as high or as wide as its capsule.
+- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. A drop deeper than **Ground Snap Distance** makes it fall.
+- When input stops, the actor stands still on the slope.
+- **Velocity** has no Y part while the actor is on the ground, even on a slope.
+
+A Dynamic Rigid Body keeps the vertical speed that physics gives it, and can slide down slowly when it stands on a slope.
+
+### Jumps from slopes and lifts
+
+Without a Rigid Body, or with a Kinematic one, a jump starts with more than **Jump Speed** on ground that takes the actor up:
+
+- **Rising ground**, such as a lift, adds its own speed. The jump rises as high above the lift as it does above level ground. Ground faster than Jump Speed adds no more than Jump Speed, so a fast piston cannot hurl the actor away.
+- **Running up a slope** helps a little: the jump starts at √(Jump Speed² + climbing speed²). At the default settings a jump off the top of a ramp rises about 195 units at 20° and 304 at 45°, and 179 on level ground. A jump in the middle of a 45° slope still clears the slope by about 38 units.
+- Ground that goes down, a slope or a lift, takes nothing away.
+
+**Add Velocity** and **Add Impulse** upwards add to the lift's speed and to the whole climbing speed, because they add to the velocity the actor has.
+
+With a Dynamic Rigid Body, a jump adds **Jump Speed** to the body's own upward speed.
 
 ## Movement without gravity
 

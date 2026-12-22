@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseLayerComponentProperties, type CameraView, type LayerComponentHost } from "@haptic/core";
 import { isTargetedLayerScene } from "./layer-composite";
 import { layerHostScreenView } from "./layer-component-hosts";
+import { overlayHardCutouts } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
@@ -77,7 +78,8 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     vi.restoreAllMocks();
   });
 
-  function compositorWithWorld(nodePosition = new Vector3(0, 0, 500), worldPixelGrid?: number, layerGlyphRasterScale?: () => number) {
+  function compositorWithWorld(nodePosition = new Vector3(0, 0, 500), worldPixelGrid?: number, layerGlyphRasterScale?: () => number,
+    enlargedPixels?: (worldHost: boolean) => boolean) {
     const engine = adaptNullEngineFrameGraph(new NullEngine());
     engines.push(engine);
     // The frame graph's own draw is not under test: a layer render that draws.
@@ -100,6 +102,7 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
       screen: () => ({ width: 4, height: 4 }),
       ...(worldPixelGrid ? { worldPixelGrid: () => worldPixelGrid } : {}),
       ...(layerGlyphRasterScale ? { layerGlyphRasterScale } : {}),
+      ...(enlargedPixels ? { enlargedPixels } : {}),
     });
     const create = (layerId: string, props: LayerComponentHost) => compositor.create({
       type: "sceneLayerCreate", layerId, assetGuid: "", zOrder: 0, ownerSceneGuid: null,
@@ -109,6 +112,46 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     });
     return { engine, worldScene, camera, node, nodes, compositor, create, mips };
   }
+
+  it("keeps bitmap text's edges hard where a layer's pixels show enlarged, and in a Masked World host", () => {
+    // Native Resolution Scene Layers off: a layer's pixels are enlarged with the world's.
+    let pixelated = false, native = false;
+    const { compositor, create } = compositorWithWorld(undefined, undefined, undefined, (worldHost) => pixelated && (worldHost || !native));
+    const layers = {
+      hud: compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
+        canvas: { design: { sizeMode: "custom", customSizePx: { width: 400, height: 400 }, rootAnchor: "center", scaling: "truePixelSize" },
+          rect: { width: 4, height: 4, center: [0, 0] } } }),
+      screen: create("screen", host({ space: "screen", blendMode: "masked" })),
+      sign: create("sign", host()),
+      masked: create("masked", host({ blendMode: "masked" })),
+    };
+    const hard = () => {
+      compositor.beforeWorld();
+      return Object.entries(layers).filter(([, layer]) => overlayHardCutouts(layer.scene)).map(([name]) => name);
+    };
+    // A mask shows whole pixels or none; only a World host's quad draws through its Blend Mode.
+    expect(hard()).toEqual(["masked"]);
+    pixelated = true;
+    expect(hard()).toEqual(["hud", "screen", "sign", "masked"]);
+    // The layers draw at device pixels now, but the world a World host shows in does not.
+    native = true;
+    expect(hard()).toEqual(["sign", "masked"]);
+    pixelated = false;
+    compositor.setHost("masked", host({ blendMode: "translucent" }));
+    expect(hard()).toEqual([]);
+  });
+
+  it("draws a World host with Manual Redraw once more when its text's edges turn hard or smooth", () => {
+    let pixelated = false;
+    const { compositor, create } = compositorWithWorld(undefined, undefined, undefined, () => pixelated);
+    create("sign", host({ manualRedraw: true }));
+    const draws = () => { compositor.beforeWorld(); return compositor.worldHostDrawCount; };
+    expect([draws(), draws()]).toEqual([1, 0]);
+    pixelated = true;
+    expect([draws(), draws()]).toEqual([1, 0]);
+    pixelated = false;
+    expect([draws(), draws()]).toEqual([1, 0]);
+  });
 
   it("rasterises bitmap text in a HUD layer or Screen host at the layer scale, and in a World host at the device scale", () => {
     const original = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;

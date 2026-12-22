@@ -48,7 +48,7 @@ export function drawsAlphaCoverage(engine: AbstractEngine, material: Material | 
 }
 
 /** Whether `engine` draws into a multisampled target now. */
-export function drawsMultisampled(engine: AbstractEngine): boolean {
+function drawsMultisampled(engine: AbstractEngine): boolean {
   return ((engine as CoverageEngine).currentSampleCount ?? 1) > 1;
 }
 

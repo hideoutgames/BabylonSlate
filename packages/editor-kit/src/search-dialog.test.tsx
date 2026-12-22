@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -14,6 +14,7 @@ import {
   SearchDialog,
 } from "./search-dialog";
 import { AssetPicker } from "./asset-picker";
+import { setTouchUi } from "./touch-ui";
 import { AssetCreateProvider, type AssetCreateApi } from "./asset-create-context";
 
 const LIST_BODY = '[data-testid="picker-body"]';
@@ -134,6 +135,21 @@ describe("SearchDialog", () => {
     fireEvent.keyDown(query, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("a", "Alpha");
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses its search however it opens, but not from a tap in the touch layout, where a keyboard would cover the list", async () => {
+    const picker = (touch: boolean) => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: touch, media: query, addEventListener() {}, removeEventListener() {} }));
+      setTouchUi(touch);
+      return render(<SearchDialog open onOpenChange={() => {}} title="Pick" items={items} onSelect={() => {}} data-testid="picker" />);
+    };
+    onTestFinished(() => { vi.unstubAllGlobals(); setTouchUi(false); });
+    const view = picker(false);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("picker-query")));
+    view.unmount();
+    picker(true);
+    await waitFor(() => expect(screen.getByTestId("picker").contains(document.activeElement)).toBe(true));
+    expect(document.activeElement).not.toBe(screen.getByTestId("picker-query"));
   });
 
   it("enters the list on an unpinned row unless only pinned rows are listed", () => {

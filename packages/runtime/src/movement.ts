@@ -14,6 +14,9 @@ type MovementState = {
   frameInput: Vec3;
   velocity: Vec3;
   grounded: boolean;
+  /** How fast its own way takes it up a slope, and how fast ground that rises raises it, while grounded. */
+  climb: number;
+  lift: number;
   moving: boolean;
   /** The last step was in free movement (its gravity was zero): it steered every axis, and its speed includes Y. */
   free: boolean;
@@ -77,6 +80,18 @@ function publishValue(component: ActorComponent, name: string, value: number | b
 }
 
 /**
+ * The upward speed of an actor in a step that starts on the ground, and of every jump: the one place for the jump rule.
+ * Ground that rises adds its speed, but no more than Jump Speed: faster ground outruns the jump, so it is a piston
+ * and not a lift, and what is left of its push would hurl the actor away. The actor's own climb up a slope adds to a
+ * jump as energy, not as speed, so a ramp helps a jump a little without being a launch ramp. A velocity that a script
+ * added upwards adds to the climb as it is. Ground that goes down never takes anything away.
+ */
+function takeOff({ velocity, climb, lift }: MovementState, { jumpSpeed }: MovementProperties, jumped: boolean): number {
+  if (jumped) return Math.hypot(jumpSpeed, climb) + Math.min(lift, jumpSpeed);
+  return velocity.y > 0 ? velocity.y + climb + Math.min(lift, jumpSpeed) : 0;
+}
+
+/**
  * Intent, velocity and transitions; physics owns collision resolution. Scripts give input once per frame and the
  * frame's physics phase latches it (`latchFrameInput`); the fixed physics steps then each steer by the latched value,
  * so a character covers the same distance at any frame rate.
@@ -110,7 +125,7 @@ export class MovementWorldSync {
     let state = this.states.get(component);
     if (!state) {
       state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
-        moving: false, free: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
+        climb: 0, lift: 0, moving: false, free: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
         frameRootMotion: null, unavailable: false,
         placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS } };
       this.states.set(component, state);
@@ -292,13 +307,11 @@ export class MovementWorldSync {
     let jumped = false;
     if (free) { state.jumpRequested = false; state.jumpRemaining = 0; }
     else if (state.jumpRequested && (state.grounded || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
-      state.velocity.y = props.jumpSpeed;
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = true;
     }
-    const rising = state.velocity.y > 0;
     if (!free) {
-      if (state.grounded && !rising) state.velocity.y = 0;
+      if (jumped || state.grounded) state.velocity.y = takeOff(state, props, jumped);
       state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
     }
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
@@ -306,7 +319,9 @@ export class MovementWorldSync {
     if (!moved) { this.unavailable(component, state); return; }
     state.unavailable = false;
     state.velocity = { ...moved.velocity };
-    const grounded = !free && moved.grounded && !rising;
+    const grounded = !free && moved.grounded && !jumped;
+    state.climb = grounded ? moved.climb : 0;
+    state.lift = grounded ? moved.lift : 0;
     if (grounded) { state.velocity.y = 0; state.sinceGround = 0; }
     else state.sinceGround += dt;
     if (state.jumpRequested) {

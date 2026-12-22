@@ -1067,7 +1067,6 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     if (startPose) body.transform = normalizedPhysicsPose(startPose);
     // Discrete graph events can request a displacement before the first tick.
     const inverseDt = dt > 0 ? 1 / dt : 0;
-    const before = { ...body.transform.position };
     // The controller's own shape, never a child shape that the body hosts.
     const self = [...this.colliders.values()].find((c) => c.desc.bodyId === body.desc.id && !c.desc.isTrigger &&
       (c.desc.actorId ?? body.desc.actorId) === body.desc.actorId);
@@ -1078,6 +1077,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       return [aabbForCollider(c.desc, other.transform)];
     });
     const axes = this.kind === "3d" ? ["x", "z", "y"] as const : ["x", "y"] as const;
+    const startY = body.transform.position.y;
     if (self) for (const b of obstacles) {
       const a = aabbForCollider(self.desc, body.transform);
       if (!axes.every((axis) => a.min[axis] < b.max[axis] && a.max[axis] > b.min[axis])) continue;
@@ -1090,6 +1090,8 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       }
       body.transform.position[recoveryAxis] += recovery + Math.sign(recovery) * character.desc.offset;
     }
+    // The push out of an overlap moves the character without being speed.
+    const before = { ...body.transform.position };
     // Swept AABB fallback: resolve each axis without tunnelling through thin walls.
     // Native backends retain capsule, slope and corner accuracy.
     for (const axis of axes) {
@@ -1124,6 +1126,8 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     character.grounded = grounded;
     return {
       ...cloneTransform(body.transform), grounded,
+      climb: 0,
+      lift: grounded ? Math.max(0, before.y - startY) * inverseDt : 0,
       velocity: {
         x: (body.transform.position.x - before.x) * inverseDt,
         y: (body.transform.position.y - before.y) * inverseDt,

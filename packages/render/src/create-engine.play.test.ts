@@ -1,4 +1,5 @@
 import { mockCubeTextureIO } from "./texture-test-fixtures";
+import { overlayHardCutouts } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { isBatchedSpriteRoot } from "./sprite-batch-handle";
 import { isSpriteQuad } from "./sprite-quad";
@@ -7144,6 +7145,8 @@ describe("Play createEngine view", () => {
     // Its bitmap 2D Text rasterises at the locked multiple from its first build, before it composites; off, as before.
     const layerScene = handle.sceneLayerScenes().find((layer) => layer.layerId === "hud")!.scene;
     expect(bitmapGlyphRasterScale(layerScene)).toBe(scale ?? bitmapGlyphRasterScale());
+    // Enlarged with the world's pixels, it keeps its edges hard.
+    expect(overlayHardCutouts(layerScene)).toBe(scale === undefined);
     handle.setSize(320, 180, scale);
     expect(setSize).toHaveBeenLastCalledWith(...backbuffer);
     expect(hardwareScaling).toBe(1);

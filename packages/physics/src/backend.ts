@@ -124,7 +124,7 @@ export interface PhysicsBackend {
   /** Optional optimized query for repeated sphere casts, excluding triggers. Own until disposed. */
   createSphereSweep?(radius: number): SphereSweepQuery;
 
-  /** A character controller on an existing body: Rapier's kinematic controller in 2D, a custom collide-and-slide solve in Havok, an AABB slide in software. */
+  /** A character controller on an existing body: one collide-and-slide solve (`CharacterSolver`) on Havok and Rapier, an AABB slide in software. */
   createCharacterController(desc: CharacterControllerDesc): void;
   destroyCharacterController(id: string): void;
   /**
@@ -133,6 +133,25 @@ export interface PhysicsBackend {
    * result through its native target (replacing an earlier target this frame),
    * other bodies by teleport. `dt = 0` still applies the displacement and
    * reports zero velocity.
+   *
+   * Ground: a move that is not free and has `translation.y <= 0` keeps its
+   * whole horizontal displacement over walkable ground (no steeper than
+   * `maxSlopeAngle`), up, down and across it. Height follows the surface, and
+   * a character that was grounded stays on it over crests and kinks and down
+   * drops within `groundSnapDistance`. Walls and steeper slopes block it. It
+   * slides down those it falls on, and stands where they hold it: a fall that
+   * is blocked is grounded. A positive `translation.y` leaves the ground,
+   * unless the ground climbs faster; the edge of a step is no such ground.
+   * `climb` is how fast a grounded character's own way takes it up a slope,
+   * and `lift` how fast ground that rises raises it; neither is ever negative.
+   * A passage exactly as high or as wide as the character lets it through.
+   * On the native backends a teleport takes a character off its ground, unless
+   * it keeps the position and only turns it.
+   *
+   * Velocity is the character's own motion over `dt`: a push out of an
+   * overlap, or a moving ground's carry, moves it without being speed, and
+   * leaving the ground turns no slope into a launch or a drop. Free
+   * controllers report their whole motion.
    */
   moveCharacter(
     id: string,
