@@ -8,7 +8,7 @@ Open **Project Settings > Rendering > Post-Processing**. New 3D projects start w
 
 | Effect | Settings | Description |
 | --- | --- | --- |
-| **Ambient Occlusion** | **Occlusion Radius**, **Occlusion Strength**, **Occlusion Distance**, **Occlusion Resolution Scale**, **Occlusion Samples** | Darkens creases and contact points between PBR surfaces. Built-in water is never darkened. |
+| **Ambient Occlusion** | **Occlusion Radius**, **Occlusion Strength**, **Occlusion Distance**, **Occlusion Resolution Scale**, **Occlusion Samples** | Darkens creases and contact points between PBR surfaces, most of all in shade: a surface in direct light keeps most of its light. |
 | **Real-Time Reflections** | **Reflection Resolution Scale**, **Reflection Steps**, **Reflection Distance**, **Reflection Thickness**, **Reflection Strength** | Reflects visible objects on lit metal and smooth surfaces; unlit surfaces never reflect. It applies in PBR and CEL alike. Environment lighting still covers what is off screen. Built-in water keeps its own [Water Reflections](water.md#water-quality) instead. |
 | **Volumetric Fog** | See [Sky and Fog](sky-and-fog.md#volumetric-fog) | Fog lit by scene lights. |
 | **Bloom** | **Bloom Threshold** (0.9), **Bloom Weight** (0.15), **Bloom Kernel** (64), **Bloom Scale** (0.5) | Glow around bright surfaces. A new 3D project's glow starts at white (Threshold 1). In CEL and **Display Space** nothing is brighter than white, so a Threshold of 1 or more shows no glow there. |
