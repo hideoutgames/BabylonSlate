@@ -918,7 +918,7 @@ export function TreeView({
                           aria-hidden
                           className={cn(
                             "pointer-events-none absolute -top-px border-b border-l",
-                            segment === "end" && "rounded-bl-md",
+                            segment === "end" && "rounded-bl-[2px]",
                             passes || turns ? "border-l-foreground/45" : "border-l-foreground/20",
                             turns ? "border-b-foreground/45" : "border-b-foreground/20",
                           )}
