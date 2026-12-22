@@ -181,7 +181,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
     expect(await command(page, "qual_reset")).toMatchObject({ success: true });
     const reset = await ready(1.25, "second");
     expect(reset.scalability?.effective?.frameCap).toBe(30);
-    expect(reset.scalability?.effective?.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 1 });
+    expect(reset.scalability?.effective?.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 1.5 });
     expect(await magentaPixels(page, await pixels(page))).toBeGreaterThan(8);
     for (const preset of ["low", "medium", "high", "ultra"]) {
       expect(await command(page, `qual_${preset}`)).toMatchObject({ success: true });

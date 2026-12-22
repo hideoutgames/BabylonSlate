@@ -88,6 +88,8 @@ test("Scene fog changes authored PBR surface pixels in the editor and Play", asy
   scene.settings.environmentSource = "none";
   scene.settings.grid.showGrid = false;
   scene.settings.defaultCameraActorId = null;
+  // A new scene starts with haze: this one draws without fog first.
+  scene.settings.fogEnabled = false;
   scene.settings.fogColor = [1, 0, 0];
   scene.settings.fogMode = "exponentialSquared";
   // Per world unit: 2 per metre, so the sphere reads fully fogged.

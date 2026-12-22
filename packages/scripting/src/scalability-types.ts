@@ -64,7 +64,7 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("AntiAliasingSettings", [choice("method", "AntiAliasingMethod", DEFAULT_ANTI_ALIASING_METHOD)]),
   define("CelShading", [number("shadowBands", 3), number("shadowThreshold", 0.5), number("shadowStrength", 0.65), bool("specularEnabled", true),
     number("specularStrength", 0.2), number("specularSize", 0.2), number("lightColorInfluence", 1), choice("lightMixing", "CelLightMixing", "strongest"),
-    bool("outlinesEnabled", true), field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", 1),
+    bool("outlinesEnabled", true), field("outlineColor", "color", { x: 0.03, y: 0.03, z: 0.03, w: 1 }), number("outlineWidth", cel.outlineWidth),
     bool("outlineDistanceFadeEnabled", false), number("outlineFadeStart", cel.outlineFadeStart), number("outlineFadeEnd", cel.outlineFadeEnd)]),
   define("EnvironmentLighting", [bool("enabled", true), number("intensity", 1), number("rotationYDegrees", 0), number("celStrength", 0)]),
   define("BloomSettings", [bool("enabled", false), number("threshold", 0.9), number("weight", 0.15), number("kernel", 64), number("scale", 0.5)]),
