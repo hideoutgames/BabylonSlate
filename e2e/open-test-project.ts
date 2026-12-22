@@ -35,7 +35,6 @@ export async function enableTapToConnect(page: Page): Promise<void> {
   }, "haptic:engine-settings");
 }
 
-/** The editor mounts beneath the splash before it accepts input. */
 /**
  * The editor and Play draw with this device's Low Scalability on every load, for specs that need Play's images to come
  * quickly on a software GPU.
@@ -52,6 +51,7 @@ export async function enableLowScalability(page: Page): Promise<void> {
   }, { key: "haptic:engine-settings", scalability: low });
 }
 
+/** The editor mounts beneath the splash before it accepts input. */
 export async function waitForEditorInteractive(page: Page): Promise<void> {
   await acceptUnsavedPlayPrompts(page);
   await expect(page.getByTestId("editor-chrome-bar")).toBeVisible({
