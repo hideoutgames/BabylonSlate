@@ -9,7 +9,7 @@ type Proof = typeof runTextEdgeProof;
 type Result = Awaited<ReturnType<Proof>>;
 
 /** The Feature Test card label drawn by the proof on a page whose device pixel ratio is `ratio`. */
-async function drawn(browser: Browser, baseURL: string | undefined, ratio: number, zoom: number, renderer: "bitmap" | "msdf" = "bitmap"): Promise<Result> {
+async function drawn(browser: Browser, baseURL: string | undefined, ratio: number, zoom: number, renderer: "bitmap" | "msdf" = "bitmap", opacity = 1): Promise<Result> {
   const context = await browser.newContext({ baseURL, deviceScaleFactor: ratio });
   try {
     const page = await context.newPage();
@@ -17,7 +17,8 @@ async function drawn(browser: Browser, baseURL: string | undefined, ratio: numbe
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/?test=1&textEdgeProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __textEdgeProof?: unknown }).__textEdgeProof === "function");
-    const result = await page.evaluate(([zoom, renderer]) => (window as unknown as { __textEdgeProof: Proof }).__textEdgeProof({ zoom, renderer }), [zoom, renderer] as const);
+    const result = await page.evaluate(([zoom, renderer, opacity]) =>
+      (window as unknown as { __textEdgeProof: Proof }).__textEdgeProof({ zoom, renderer, opacity }), [zoom, renderer, opacity] as const);
     expect(errors).toEqual([]);
     return result;
   } finally {
@@ -52,6 +53,12 @@ function offEdge(result: Result): Array<{ x: number; y: number }> {
   return found;
 }
 
+/** Pixels between the background and full white: a smooth edge has many shades of them, a hard one none. */
+function edgePixels(result: Result): number {
+  const dark = Math.max(...result.background) + 24;
+  return result.pixels.filter((value, index) => index % 4 === 0 && value > dark && value < 255 - 24).length;
+}
+
 /** Rows of the glyph page holding any ink: the tallest glyph's height in texels. */
 function inkRows(result: Result): number {
   const page = result.page!;
@@ -77,6 +84,17 @@ test("a magnified white Bitmap Text glyph has no grey band along its edges, only
   // The glyph drew: white fills much of the view.
   expect(result.pixels.filter((value, index) => index % 4 === 0 && value >= 231).length).toBeGreaterThan(result.width * result.height / 8);
   expect(offEdge(result)).toEqual([]);
+  // Smoothed, not stepped.
+  expect(edgePixels(result)).toBeGreaterThan(200);
+});
+
+test("a Bitmap Text's edges are as smooth at Opacity 1 as just below it", async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const [full, faded] = [await drawn(browser, baseURL, 1, 1), await drawn(browser, baseURL, 1, 1, "bitmap", 0.99)];
+  expect(edgePixels(full)).toBeGreaterThan(50);
+  // One per cent of the text's brightness, and nothing of its shape: no more than three levels on any pixel.
+  const largest = full.pixels.reduce((most, value, index) => Math.max(most, Math.abs(value - faded.pixels[index]!)), 0);
+  expect(largest).toBeLessThanOrEqual(3);
 });
 
 test("Bitmap Text glyphs are drawn with a texel for each device pixel on a high-density display", async ({ browser, baseURL }) => {

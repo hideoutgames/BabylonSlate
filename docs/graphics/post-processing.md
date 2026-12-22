@@ -82,7 +82,7 @@ Anti-aliasing smooths the jagged edges of geometry in the Scene Viewport, Play, 
 - **MSAA 4x** draws each pixel of the scene from four samples: edges are smooth and the image stays sharp and still. **MSAA 2x** takes two samples: cheaper, a little less smooth. **FXAA** draws one sample per pixel, then blurs edges in a full-screen pass: cheapest, slightly soft.
 - With the method at **FXAA** or **Off**, Anti-Aliasing Quality has no effect, and Scalability says so under the setting.
 
-- Under MSAA, alpha-tested surfaces (Materials with **Blend Mode** set to **Masked**, and cut-out text) use alpha-to-coverage: the edges of their cut-outs, such as leaves and fences, are smoothed like geometric edges. Sprites and tiles keep crisp pixel-art cut-outs: their textures are sampled without filtering, so there is no soft edge to smooth.
+- Under MSAA, Materials with **Blend Mode** set to **Masked** use alpha-to-coverage: the edges of their cut-outs, such as leaves and fences, are smoothed like geometric edges. Sprites and tiles keep crisp pixel-art cut-outs: their textures are sampled without filtering, so there is no soft edge to smooth.
 - MSAA costs GPU memory and time in proportion to the samples. Lower it first on a device that struggles.
 - Effects that read the scene's depth, such as water and Screen-Space Shadows, see one real surface depth at every pixel, never a blend of the surfaces along an edge.
 - Render Target Captures, previews and thumbnails always draw one sample per pixel.

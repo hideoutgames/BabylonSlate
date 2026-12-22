@@ -14,8 +14,8 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, drawsMultisampled, samplesSteppedAlpha } from "./alpha-to-coverage";
-import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
+import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
+import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
 import { geometryOutputWrite } from "./geometry-surface-output-block";
 import { DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
 import { spriteTintOf } from "./sprite-tint";
@@ -194,14 +194,18 @@ function drawsVertexAlpha(mesh: AbstractMesh): boolean {
 /**
  * What the colour draw does with the surface's alpha (`U.alpha.y`): 1 keeps it (the mesh blends by its own rules); 0
  * writes 1 where an alpha-tested surface passes its cutoff. A mesh that blends only because it draws in a Scene Layer's
- * paint order (`drawsInOverlayPaintOrder`) draws as it would unblended: -1 writes 1 (passed cutoff included), -2 the
- * cutout's edge coverage, as alpha-to-coverage would under MSAA, so its edges stay smooth.
+ * paint order (`drawsInOverlayPaintOrder`) draws as it would unblended: -1 writes 1 (passed cutoff included).
+ *
+ * A filtered cutout there (Bitmap 2D Text) draws its edge smoothed over one pixel, -2: the coverage alpha-to-coverage
+ * writes under MSAA, at any magnification, or keeps it hard (-1) where the Scene says so (`setOverlayHardCutouts`).
+ * Either way at any Opacity: the style's fade multiplies it after, so an edge never changes as a fade ends.
  */
 export function unlitAlphaUse(mesh: AbstractMesh, binding: UnlitBinding): number {
+  const ordered = drawsInOverlayPaintOrder(mesh);
+  if (ordered && binding.cutoff > 0 && !binding.blend && !samplesSteppedAlpha(binding.texture))
+    return overlayHardCutouts(mesh.getScene()) ? -1 : -2;
   if (unlitNeedsBlending(mesh)) return 1;
-  if (!drawsInOverlayPaintOrder(mesh)) return 0;
-  const cutout = binding.cutoff > 0 && !binding.blend;
-  return cutout && drawsMultisampled(mesh.getScene().getEngine()) && !samplesSteppedAlpha(binding.texture) ? -2 : -1;
+  return ordered ? -1 : 0;
 }
 
 /** Every per-mesh uniform, bound by the surface block (and again by the frozen-material rebind hook). */

@@ -17,8 +17,10 @@ import {
 import { createDepthTextureTarget } from "./depth-texture-target";
 import { EditorSceneSync, type EditorSceneSyncOptions } from "./editor-scene-sync";
 import type { MeshAssetContext } from "./mesh-assets";
+import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { pinFullRenderQuality } from "./render-settings";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
+import { RENDERING_GROUP } from "./sorting";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 
 /** One source the editor previews (`LayerComponentPreview`). */
@@ -135,6 +137,8 @@ export class EditorLayerPreviews {
     scene.activeCamera = camera;
     // At the texels per design pixel Play's World panels draw at (`createLayerHostTarget`).
     const size = layerComponentTargetSize(drawSize, this.engine.getCaps().maxTextureSize, bitmapGlyphRasterScale());
+    // As Play and the Scene Layer tab draw a layer: in hierarchy order, its text with smooth edges.
+    configureOverlayPaintOrder(scene, new OverlayPaintOrder(), RENDERING_GROUP.background);
     const target = createDepthTextureTarget(`layerPreview:${key}`, size, scene);
     target.hasAlpha = true;
     camera.outputRenderTarget = target;

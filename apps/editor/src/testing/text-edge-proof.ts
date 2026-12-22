@@ -37,6 +37,8 @@ export type TextEdgeProofOptions = {
   /** Which glyph (in drawing order) the camera centres on. */
   glyph?: number;
   renderer?: "bitmap" | "msdf";
+  /** The text's Opacity. */
+  opacity?: number;
 };
 
 /**
@@ -81,7 +83,7 @@ function canvasInkRows(text: string, size: number, bold: boolean): number {
 }
 
 export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
-  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, renderer = "bitmap" } = options;
+  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, renderer = "bitmap", opacity = 1 } = options;
   const bytes = await (await fetch(ONEST_URL)).arrayBuffer();
   const msdf = renderer === "msdf"
     ? { json: new Uint8Array(await (await fetch(ONEST_MSDF_JSON_URL)).arrayBuffer()), png: new Uint8Array(await (await fetch(ONEST_MSDF_PNG_URL)).arrayBuffer()) }
@@ -108,7 +110,7 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
         rect: { width: WIDTH, height: HEIGHT, center: [0, 0] },
       } });
     const root = createText2DMesh(layer.scene, "label", {
-      text, size, bold, alignment: "center", wrapWidth: 162, wrapHeight: 19.2, fontAssetGuid: FONT_GUID, color: [1, 1, 1], renderer,
+      text, size, bold, alignment: "center", wrapWidth: 162, wrapHeight: 19.2, fontAssetGuid: FONT_GUID, color: [1, 1, 1], renderer, opacity,
     }, {
       fontCssStackByGuid: new Map([[FONT_GUID, `"${FAMILY}"`]]),
       ...(msdf && resourceCache ? { resourceCache, fontMsdfJson: new Map([[FONT_GUID, msdf.json]]), fontMsdfPng: new Map([[FONT_GUID, msdf.png]]) } : {}),
