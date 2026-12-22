@@ -6,13 +6,14 @@ import { SHARED_OUTLINE_GROUPS, SHARED_OUTLINE_MAX_WIDTH } from "./shared-outlin
  * (`hapticSharedOutlineCompose`) and the Display Color pass that composites the strokes itself (its `OUTLINE` stage)
  * both include it. `vec4 hapticSharedOutlineStroke(vec2 pixelUV)` returns the stroke over the pixel at `pixelUV`:
  * its style colour and coverage, or zero where no stroke lands, which the composition blends with `ALPHA_COMBINE`.
- * Every group whose `activeGroups` entry is zero is skipped before any of its textures is read.
+ * Every group whose `activeGroups` entry is zero, or whose `strokeAreas` rectangle the pixel lies outside, is skipped
+ * before any of its textures is read.
  */
 export const SHARED_OUTLINE_STROKE_INCLUDE = "hapticSharedOutlineStroke";
 
 /** The uniforms the stroke reads, set each frame by `FrameGraphSharedOutlineTask.bindStroke`. */
 export const SHARED_OUTLINE_STROKE_UNIFORMS: readonly string[] = [
-  "screenSize", "tableSize", "maximumWidth", "maximumWidths", "reverseDepth", "activeGroups", "inverseProjection",
+  "screenSize", "tableSize", "maximumWidth", "maximumWidths", "reverseDepth", "activeGroups", "strokeAreas", "inverseProjection",
   "depthRange", "distanceFadeEnabled",
 ];
 
@@ -31,8 +32,9 @@ const OUTLINE_RUN = 10;
 const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => {
   const mask = `${group}Mask`, strict = group === "strict";
   const width = (id: string, at: string, depth: string) => strict ? `outlineFadedWidth(${id}, ${at}, ${depth})` : "1.0";
-  return `if (activeGroups[${groupIndex}] > 0.5) {
-    float center = outlineId(${mask}, pixel);
+  return `if (activeGroups[${groupIndex}] > 0.5 && outlineWithin(pixel, strokeAreas[${groupIndex}])) {
+    vec3 own = outlineTexel(${mask}, pixel);
+    float center = outlineDecode(own);
     // A silhouette lies up to a pixel out from the centre of its outermost pixel, and a stroke's edge covers part of the
     // pixel half a pixel past it. A stroke is at least a pixel wide.
     float reach = max(1.0, min(maximumWidth, ceil(maximumWidths[${groupIndex}]))) + 1.5;
@@ -48,21 +50,23 @@ const candidates = SHARED_OUTLINE_GROUPS.map((group, groupIndex) => {
       if (float(radius) >= reach) break;
       for (int direction = 0; direction < 8; ++direction) {
         vec2 delta = outlineOffsets[direction] * float(radius);
-        float id = outlineId(${mask}, pixel + delta);
-        if (radius == 1 && id != center) edge = true;
-        if (id > 0.0 && id != center) {
-          vec4 style = texture2DLodEXT(${group}Style, idUV(id), 0.0);
-          float distance = length(delta);
-          float width = max(style.a, 1.0);
-          if (distance > width + 1.75) continue;${strict ? `
-          float candidateDepth = outlineDepth(pixel + delta);
-          if (!destinationRead) { destinationDepth = outlineDepth(pixel); destinationRead = true; }
-          if (!outlineInFront(candidateDepth, destinationDepth)) continue;` : ""}
-          float kept = ${width("id", "pixel + delta", "candidateDepth")};
-          float score = distance / max(style.a * kept, 1e-4);
-          if (kept > 0.0 && (score < best || (score == best && id < chosen))) {
-            stroke = vec4(style.rgb, width * kept); best = score; chosen = id; nearest = delta;
-          }
+        // Almost every sample finds this pixel's own shape or none: told by its texel, before anything is decoded.
+        vec3 texel = outlineTexel(${mask}, pixel + delta);
+        if (texel == own) continue;
+        if (radius == 1) edge = true;
+        if (texel == vec3(0.0)) continue;
+        float id = outlineDecode(texel);
+        vec4 style = texture2DLodEXT(${group}Style, idUV(id), 0.0);
+        float distance = length(delta);
+        float width = max(style.a, 1.0);
+        if (distance > width + 1.75) continue;${strict ? `
+        float candidateDepth = outlineDepth(pixel + delta);
+        if (!destinationRead) { destinationDepth = outlineDepth(pixel); destinationRead = true; }
+        if (!outlineInFront(candidateDepth, destinationDepth)) continue;` : ""}
+        float kept = ${width("id", "pixel + delta", "candidateDepth")};
+        float score = distance / max(style.a * kept, 1e-4);
+        if (kept > 0.0 && (score < best || (score == best && id < chosen))) {
+          stroke = vec4(style.rgb, width * kept); best = score; chosen = id; nearest = delta;
         }
       }
     }
@@ -109,16 +113,19 @@ uniform vec3 maximumWidths;
 uniform float distanceFadeEnabled;
 uniform float reverseDepth;
 uniform vec3 activeGroups;
+// The pixels each group's strokes can be on: its members' bounds and the stroke around them (min x, min y, max x, max y).
+uniform vec4 strokeAreas[${SHARED_OUTLINE_GROUPS.length}];
 uniform mat4 inverseProjection;
 uniform vec2 depthRange;
 uniform sampler2D strictDepth;
 ${SHARED_OUTLINE_GROUPS.map((group) => `uniform sampler2D ${group}Mask; uniform sampler2D ${group}Style;`).join("\n")}
 const vec2 outlineOffsets[8] = vec2[8](${offsets.map(([x, y]) => `vec2(${x}.0, ${y}.0)`).join(", ")});
+bool outlineWithin(vec2 pixel, vec4 area) { return all(greaterThanEqual(pixel, area.xy)) && all(lessThanEqual(pixel, area.zw)); }
 vec2 idUV(float id) { return (vec2(mod(id, tableSize.x), floor(id / tableSize.x)) + 0.5) / tableSize; }
-// The identity a mask holds at a pixel (its centre, in pixels).
-float outlineId(sampler2D mask, vec2 pixel) {
-  return dot(floor(texture2DLodEXT(mask, pixel / screenSize, 0.0).rgb * 255.0 + 0.5), vec3(1.0, 256.0, 65536.0));
-}
+// The identity a mask holds at a pixel (its centre, in pixels), as stored and as a number.
+vec3 outlineTexel(sampler2D mask, vec2 pixel) { return texture2DLodEXT(mask, pixel / screenSize, 0.0).rgb; }
+float outlineDecode(vec3 texel) { return dot(floor(texel * 255.0 + 0.5), vec3(1.0, 256.0, 65536.0)); }
+float outlineId(sampler2D mask, vec2 pixel) { return outlineDecode(outlineTexel(mask, pixel)); }
 // The strict mask's depth at a pixel, and whether \`depth\` lies no farther than \`other\`.
 float outlineDepth(vec2 pixel) { return texture2DLodEXT(strictDepth, pixel / screenSize, 0.0).r; }
 bool outlineInFront(float depth, float other) { return reverseDepth > 0.5 ? depth >= other : depth <= other; }
