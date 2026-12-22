@@ -237,6 +237,7 @@ afterEach(async () => {
   docs.setActiveDocument.mockClear();
   docs.repathDocument.mockClear();
   docs.repathProjectFolder.mockClear();
+  docs.closeDocumentsForPaths.mockClear();
   docs.refreshAssetRegistry.mockReset();
   docs.noteAssetsCreated.mockReset();
   docs.registryEpoch = 1;
