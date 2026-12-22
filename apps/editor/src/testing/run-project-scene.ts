@@ -142,12 +142,20 @@ export async function runProjectScene(options: {
     // As Play's sources do (`markSourceReady`), prepared assets read Loaded, so a Soft reference loaded first is ready.
     const publishReady = (required: ReadonlySet<string>) =>
       runtime!.setAssetLoadStates([...required].map((guid) => ({ guid, state: "ready" as const })));
-    const acquire = async (guids: readonly string[], consumer: string, signal: AbortSignal) => {
+    const acquireSources = async (guids: readonly string[], consumer: string, signal: AbortSignal) => {
       const next = await acquirePlayAssetSources(host, guids, { consumer, signal: AbortSignal.any([signal, lifetime.signal]) });
       sets.push(next);
       for (const control of mergePreparedPlaySources(sets)!.controls) await applyRuntimeSourceControl(runtime!, control);
       publishReady(next.required);
       return next;
+    };
+    // Sources still loading: no tick begins before they are there, so a run does not depend on how fast the machine loads.
+    const loading = new Set<Promise<unknown>>();
+    const acquire: typeof acquireSources = (...request) => {
+      const pending = acquireSources(...request), settled = () => { loading.delete(pending); };
+      loading.add(pending);
+      pending.then(settled, settled);
+      return pending;
     };
     const answer = (command: CommandMessage) => {
       const session = runtime!;
@@ -187,7 +195,10 @@ export async function runProjectScene(options: {
         if (events.length) runtime.pushInput(events);
         runtime.tick();
         // A frame boundary: latent work that waits on storage, console commands or sources settles between ticks, as between Play frames.
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        do {
+          await Promise.allSettled(loading);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        } while (loading.size);
       }
     }
     const logs: string[] = [];

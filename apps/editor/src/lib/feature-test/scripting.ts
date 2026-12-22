@@ -1351,7 +1351,9 @@ async function saveGameInstance(ctx: FeatureTestContext, types: ScriptingTypes):
       gNode("assert-zone", "debug.assertEqual", 2380, 240, {
         "default:expected": "Scripting", "default:message": "Expose on Spawn did not set SpawnZone",
       }),
-      delay("stats-delay", 2620, 240, 1),
+      // 1.75 s after Begin Play with `settle`: the streamed room's Spinner is there to count (`STREAM_DELAY_SECONDS`), and
+      // no Spinner has scored its first Pulse yet (`pulse-delay`, 2 s).
+      delay("stats-delay", 2620, 240, 1.25),
       gNode("stats", "debug.executeConsoleCommand", 2860, 240, { "default:command": "ft_stats" }),
       gNode("assert-stats", "debug.assert", 3100, 400, { "default:condition": false, "default:message": "The ft_stats console command failed" }),
       printText("stats-print", 3340, 240, "ft-game-stats", undefined, 8),
