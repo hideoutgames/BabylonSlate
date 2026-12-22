@@ -127,3 +127,37 @@ it("returns a function's outputs from after a Move to's On Finished", async () =
   expect(errors(validateDoc(doc, [doc]))).toEqual([]);
   expect(await runLogs([doc], ["Hero"], 5)).toEqual(["arrived=[true]"]);
 });
+
+describe("an object in an array of its parent Class", () => {
+  const list = (id: string, name: string, typeClassId: string) =>
+    ({ id, kind: "variable", name, typeId: "object", typeClassId, container: "array", defaultValue: [] }) as unknown as GraphClassMember;
+  const enemies = list("v-enemies", "Enemies", "Actor"), goblins = list("v-goblins", "Goblins", "Goblin");
+  const goblin: ClassDoc = { name: "Goblin", parent: "Actor", graph: { nodes: [beginPlay()], edges: [], members: [] } };
+  /** Hero spawns a `spawned` and appends it to `into`, then logs how many it holds. `itemFirst`: the Item wire was drawn first. */
+  const hero = (into: GraphClassMember, spawned: string, itemFirst = false): ClassDoc => {
+    const begin = beginPlay(), spawn = node("spawn", "actor.spawn", { "default:classId": spawned }), append = node("append", "array.append");
+    const array = { typeClassId: into.typeClassId, container: "array" };
+    const target = getVar("target", into, "Hero", array), read = getVar("read", into, "Hero", array), length = node("length", "array.length");
+    const show = say("show", "count", [["v", FLOAT]]);
+    const data = [link(target, into.name, append, "target"), wire("spawn", "out", "append", "item")];
+    return { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, spawn, append, target, read, length, show],
+      edges: [
+        ...chain(begin, spawn, append, show), ...(itemFirst ? data.reverse() : data),
+        link(read, into.name, length, "array"), link(length, "out", show, sayIn("v")),
+      ],
+      members: [enemies, goblins],
+    } };
+  };
+
+  it.each([false, true])("is appended as one of the parent's (Item wired first: %s)", async (itemFirst) => {
+    const docs = [hero(enemies, "Goblin", itemFirst), goblin];
+    expect(errors(validateDoc(docs[0]!, docs))).toEqual([]);
+    expect(await runLogs(docs, ["Hero"])).toEqual(["count=[1]"]);
+  });
+
+  it("is an error the other way round", () => {
+    const docs = [hero(goblins, "Actor"), goblin];
+    expect(errors(validateDoc(docs[0]!, docs))).toEqual([expect.stringMatching(/^pin\.invalid_reference: "Target Array" on Append Array Item/)]);
+  });
+});

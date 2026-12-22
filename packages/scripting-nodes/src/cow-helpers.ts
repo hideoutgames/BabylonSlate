@@ -6,7 +6,8 @@ export function hoistCowHelpers(ctx: Pick<CodegenContext, "hoist">): void {
 
 /**
  * `expr` marked shared (`__cowShare`) when a value of `type` can be an array or Map, for a node that
- * reads it out of another value or a store; otherwise `expr` unchanged.
+ * reads it out of another value or a store, or hands it to a call or back from one, whose slot or
+ * argument a loop can read many times; otherwise `expr` unchanged.
  */
 export function shareIfContainerType(ctx: Pick<CodegenContext, "hoist">, type: PinType | undefined, expr: string): string {
   if (!mayBeCowContainer(type)) return expr;

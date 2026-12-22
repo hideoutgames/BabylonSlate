@@ -1,9 +1,10 @@
 import { instrumentJsLoops } from "@haptic/debugger";
 import type { GraphNode, GraphPin } from "./ir";
 import { isPureNode, trustGateOf, type CodegenContext, type UnboxedVector } from "./node-registry";
-import { pinTypeEquals } from "./types";
+import { pinTypeEquals, type PinType } from "./types";
 import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutput } from "./variable-references";
 import { jsIdent, localVariableIdent } from "./compile-events";
+import { mayBeCowContainer } from "./cow-helpers";
 import { pinForCodegen, resolveDataSource, wiredSourceType, type ResolvedDataSource } from "./compile-graph-index";
 import {
   deadReference,
@@ -30,6 +31,13 @@ import {
   poolFrozenConstant,
   type CodegenState,
 } from "./compile-codegen-state";
+
+/** `type` without its classes, which a compile does not judge (`resolveWildcardPinTypes` without a hierarchy). */
+function withoutClass(type: PinType): PinType {
+  if (type.kind === "objectRef" || type.kind === "classRef") return { ...type, classId: "" };
+  if (type.kind === "array") return { ...type, element: withoutClass(type.element) };
+  return type.kind === "map" ? { ...type, key: withoutClass(type.key), value: withoutClass(type.value) } : type;
+}
 
 /** A name or a member read off one: nothing to evaluate twice. */
 const PLAIN_READ = /^[\w$]+(\.[\w$]+)*$/;
@@ -264,7 +272,7 @@ function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
   const source = live?.node;
   const sourcePin = live?.pin;
   // A wildcard reference input (Set By-Ref Var) takes its type from the variable wired to it.
-  const typed = targetPin?.type.kind === "resolvingWildcard" || (sourcePin && targetPin && pinTypeEquals(sourcePin.type, targetPin.type));
+  const typed = targetPin?.type.kind === "resolvingWildcard" || (sourcePin && targetPin && pinTypeEquals(withoutClass(sourcePin.type), withoutClass(targetPin.type)));
   if (!source || !sourcePin || !targetPin ||
       !typed || !isWritableVariableOutput(source, sourcePin)) return none;
   // A Pass-By-Reference input forwards the reference its caller passed.
@@ -273,7 +281,9 @@ function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
   if (source.properties.scope === "local") {
     const local = localVariableIdent(name);
     const reference = `__ref_${local}`;
-    s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${local}, peek: () => ${local}, set: value => { ${local} = value; } };`);
+    // As `ctx.variableReference`: whoever reads an array or Map through `get` is a second owner of it.
+    const read = mayBeCowContainer(sourcePin.type) ? cowShared(s, local) : local;
+    s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${read}, peek: () => ${local}, set: value => { ${local} = value; } };`);
     return { reference: () => reference };
   }
   const property = typeof source.properties.propertyKey === "string" && source.properties.propertyKey

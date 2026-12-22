@@ -1,5 +1,5 @@
 import { pinTypeDisplayName } from "./pin-type-display-name";
-import { isAssignable, pinTypeEquals, type PinType } from "./types";
+import { ANY_CLASS, isAssignable, pinTypeEquals, type ClassHierarchy, type PinType } from "./types";
 
 export type WildcardPin = { id: string; type: PinType };
 export type WildcardNode = { id: string; pins: WildcardPin[] };
@@ -110,6 +110,7 @@ function bind(
   subst: Map<string, PinType>,
   conflicted: Set<string>,
   conflicts: WildcardConflict[],
+  hierarchy: ClassHierarchy,
   via: { pinId: string; relatedNodeId?: string; relatedPinId?: string },
   hard: boolean,
 ): boolean {
@@ -122,10 +123,10 @@ function bind(
     return true;
   }
   if (pinTypeEquals(existing, type)) return false;
-  if (isAssignable(type, existing)) return false;
+  if (isAssignable(type, existing, { hierarchy })) return false;
   if (!hard) return false;
-  // Widen (Int then Float binds Float), so wire order cannot decide the type.
-  if (isAssignable(existing, type)) {
+  // Widen (Int then Float binds Float, a Class then its parent the parent), so wire order cannot decide the type.
+  if (isAssignable(existing, type, { hierarchy })) {
     subst.set(key, type);
     return true;
   }
@@ -148,6 +149,7 @@ function bindFromTemplate(
   subst: Map<string, PinType>,
   conflicted: Set<string>,
   conflicts: WildcardConflict[],
+  hierarchy: ClassHierarchy,
   via: { pinId: string; relatedNodeId?: string; relatedPinId?: string },
   hard: boolean,
 ): boolean {
@@ -160,6 +162,7 @@ function bindFromTemplate(
       subst,
       conflicted,
       conflicts,
+      hierarchy,
       via,
       hard,
     );
@@ -173,6 +176,7 @@ function bindFromTemplate(
       subst,
       conflicted,
       conflicts,
+      hierarchy,
       via,
       hard,
     );
@@ -185,6 +189,7 @@ function bindFromTemplate(
       subst,
       conflicted,
       conflicts,
+      hierarchy,
       via,
       hard,
     );
@@ -195,6 +200,7 @@ function bindFromTemplate(
       subst,
       conflicted,
       conflicts,
+      hierarchy,
       via,
       hard,
     );
@@ -213,6 +219,7 @@ function bindFromTemplate(
           subst,
           conflicted,
           conflicts,
+          hierarchy,
           via,
           hard,
         ) || changed;
@@ -226,6 +233,7 @@ function bindFromTemplate(
           subst,
           conflicted,
           conflicts,
+          hierarchy,
           via,
           hard,
         ) || changed;
@@ -243,8 +251,13 @@ function findPin(
   return nodes.get(nodeId)?.get(pinId);
 }
 
+/**
+ * The concrete type of every wildcard pin. Object and Class references of one group must fit each other by `hierarchy`;
+ * a caller that has none keeps the first class it meets and leaves judging them to validation, which has one.
+ */
 export function resolveWildcardPinTypes(
   graph: WildcardGraph,
+  hierarchy: ClassHierarchy = ANY_CLASS,
 ): WildcardResolveResult {
   const pinTypes = new Map<string, Map<string, PinType>>();
   for (const node of graph.nodes) {
@@ -293,6 +306,7 @@ export function resolveWildcardPinTypes(
           subst,
           conflicted,
           conflicts,
+          hierarchy,
           {
             pinId: edge.targetPinId,
             relatedNodeId: edge.sourceNodeId,
@@ -328,6 +342,7 @@ export function resolveWildcardPinTypes(
           subst,
           conflicted,
           conflicts,
+          hierarchy,
           {
             pinId: edge.sourcePinId,
             relatedNodeId: edge.targetNodeId,

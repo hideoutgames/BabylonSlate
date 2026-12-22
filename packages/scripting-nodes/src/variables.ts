@@ -8,7 +8,7 @@ import {
   defaultValueLiteral,
 } from "@haptic/scripting";
 import { declaredValueUnit } from "@haptic/core";
-import { hoistCowHelpers } from "./cow-helpers";
+import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
 import { forwardComponentClassId, forwardedTargetExpr, localVariableIdent } from "./member-pins";
 import { subject } from "./self-pin";
 
@@ -205,7 +205,10 @@ export const variableNodes: NodeDefinition[] = [
     codegen: (ctx) => {
       // Evaluate the value once: the stored value and the output are one sample.
       const out = ctx.output("out");
-      ctx.emit(`${out} = ${ctx.input("value")};`);
+      const value = ctx.input("value");
+      // A wired Out is a second owner of an array or map, as on Set Variable.
+      const shareOut = ctx.hasOutputConsumer?.("out") === true;
+      ctx.emit(`${out} = ${shareOut ? shareIfContainerType(ctx, outputPinType(ctx, "out"), value) : value};`);
       const reference = ctx.ownedReference?.("target") ?? ctx.reference?.("target");
       if (reference) ctx.emit(`(${reference})?.set(${out});`);
     },

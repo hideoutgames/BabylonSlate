@@ -135,7 +135,6 @@ export type ValidateSerializedGraphOptions = {
   graphId: string;
   hierarchy?: ClassHierarchy;
   classId?: string;
-  activeFunctionId?: string | null;
   members?: readonly ClassMemberSymbol[];
   knownClassIds?: ReadonlySet<string>;
   implementedInterfaces?: readonly InterfaceMethodContext[];
@@ -727,7 +726,6 @@ export function validateSerializedGraph(
     assetGuid: options.assetGuid,
     hierarchy: options.hierarchy,
     classId: options.classId,
-    activeFunctionId: options.activeFunctionId,
     members: serialized ? withOwnStampedSymbols(options.members, serialized, options) : options.members,
     knownClassIds: options.knownClassIds,
     classDisplayName: (classId: string) => options.classNames?.[classId] ?? classLabel(classId),

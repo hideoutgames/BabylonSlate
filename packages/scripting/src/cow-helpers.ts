@@ -34,11 +34,14 @@ export function mayBeCowContainer(type: PinType | undefined): boolean {
  *
  * - `__refArray(r)` / `__refMap(r)`: the container to change in place, then store back with `r.set`.
  *   A container only this variable holds is changed where it is; one it shares (another variable was set
- *   from it, a call or loop read it, it is the variable's default) is copied first, so whatever else holds
- *   it keeps its items. Reading through `peek` takes no second ownership, so a run of changes copies at
- *   most once.
+ *   from it, a call or loop read it, it is the variable's default) or that a Code class stored, whose own
+ *   references may hold it too (`code-values.ts` in packages/runtime), is copied first, so whatever else
+ *   holds it keeps its items. Reading through `peek` takes no second ownership, so a run of changes copies
+ *   at most once.
  */
 export const CONTAINER_REFERENCE_HELPERS =
   "var __refPeek=(r)=>(r.peek?r.peek():r.get?r.get():null)," +
-  "__refArray=(r)=>{const c=__refPeek(r);return Array.isArray(c)&&__cowUnique.has(c)?c:__cowOwn(Array.isArray(c)?c.slice():[]);}," +
-  "__refMap=(r)=>{const c=__refPeek(r);return c instanceof Map&&__cowUnique.has(c)?c:__cowOwn(new Map(c instanceof Map||Array.isArray(c)?c:[]));};";
+  '__cowCode=(globalThis[Symbol.for("haptic.cow.code")]??=new WeakSet()),' +
+  "__cowHeld=(c)=>__cowUnique.has(c)&&!__cowCode.has(c)," +
+  "__refArray=(r)=>{const c=__refPeek(r);return Array.isArray(c)&&__cowHeld(c)?c:__cowOwn(Array.isArray(c)?c.slice():[]);}," +
+  "__refMap=(r)=>{const c=__refPeek(r);return c instanceof Map&&__cowHeld(c)?c:__cowOwn(new Map(c instanceof Map||Array.isArray(c)?c:[]));};";

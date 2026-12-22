@@ -494,6 +494,12 @@ A field's type comes from its annotation, else from a `new Map<K, V>()` or `new 
 
 A starting `new Map([["a", 1]])` of literal pairs is the Map variable's default, as a graph Map variable's is; `this.lookup.get("a")` reads it, and graphs' Map nodes read the same entries. A starting value that is not a literal (`this.makeItems()`) is worked out for each object when it starts, and its type still comes from the annotation.
 
+### Values between graphs and code
+
+Arrays, `Map`s, vectors and Structures are [copied by value](variables.md#copied-by-value) between graphs and your class, as between graphs. What a graph passes to a method, what a method returns to a graph and what an [Event Dispatcher](#event-dispatchers) hands to your handler are copies: change them in place, and the other side keeps its own.
+
+A field is the variable itself: `this.items.push(3)` and `this.velocity.y = 5` change it, and graphs read the change. A graph that sets another variable from it copies what it holds at that moment. A [Global Event](#global-events-in-code) hands the same array or `Map` to every receiver, so copy one before you change it.
+
 ### Async methods
 
 A graph waits for a method written with `async`, as it waits for **Delay**: the node after the call runs when the method finishes, and **Return Value** is what it returns (a method annotated `Promise<number>` has a number **Return Value**). The call shows the clock that other nodes that wait show.

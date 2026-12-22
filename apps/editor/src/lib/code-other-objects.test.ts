@@ -410,6 +410,34 @@ describe("another Code object's members, on its reference", () => {
     }
   });
 
+  it("changes a graph object's array in place, but no variable that was set from it", async () => {
+    const list = (id: string, name: string, defaultValue: string[]) => ({ id, kind: "variable" as const, name, typeId: "string", container: "array" as const, defaultValue });
+    const variable = (id: string, type: string, variableName: string) => node(id, type, { variableName, typeId: "string", container: "array", implicitSelf: true });
+    const chest = compileGraphDocument({
+      nodes: [node("begin", "flow.event.beginPlay"), variable("get", "variables.get", "Loot"), variable("set", "variables.set", "Backup")],
+      edges: [edge("begin", "execOut", "set", "execIn"), edge("get", "value", "set", "value")],
+      members: [list("v-loot", "Loot", ["coin"]), list("v-backup", "Backup", [])],
+    }, { path: "assets/Chest.class.hasset", parentClassId: "Actor" })!;
+    const { bundles } = await compileCode([{ name: "Looter", parent: "Actor", source: `export default class Looter extends Actor {
+  chest: any = null;
+  override beginPlay() {
+    this.chest.loot.push("gem");
+    this.log(this.chest.loot.join(","), this.chest.backup.join(","));
+  }
+}
+` }], ["Chest"]);
+    const { runtime, logs, errors } = await session([chest, ...bundles]);
+    try {
+      const opened = runtime.spawnScriptedActor({ classId: "Chest" })!;
+      runtime.spawnScriptedActor({ classId: "Looter", variables: { Chest: opened } });
+      expect(errors()).toEqual([]);
+      expect(logs()).toEqual(["coin,gem coin"]);
+      expect(opened.getVariable("Loot")).toEqual(["coin", "gem"]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
   it("reports a method's error once, at its Code asset's line, and the caller sees it as an exception", async () => {
     const { bundles } = await compileCode([MINION, { name: "Breaker", parent: "Actor", source: `export default class Breaker extends Actor {
   override async beginPlay() {

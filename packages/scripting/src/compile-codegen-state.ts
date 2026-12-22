@@ -1,6 +1,7 @@
 import { generatedCommentText, type TrustGatedNode } from "@haptic/core";
 import type { GraphNode, LogicGraph } from "./ir";
 import { findPin } from "./ir";
+import type { PinType } from "./types";
 import { isPureNode, type HoistBodyAnchor, type UnboxedVector } from "./node-registry";
 import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
 import { createPureExpressions } from "./pure-expressions";
@@ -43,9 +44,27 @@ export type LoopFrame = { label?: string; opening: BodyLine; fork: number };
  */
 export type ForkFrame = { jumps: Map<string, { keyword: "continue" | "break"; label: string; fork: number }>; returns: boolean };
 
+/** The empty lines around one run of an input event's chain, where a waiting entry puts the run's own function. */
+export type InputRun = { start: BodyLine; end: BodyLine };
+
+/** An exec input a chain arrives at. Control inputs (Gate Open/Close, Do Once Reset) are distinct states of their node. */
+export type ExecInput = { key: string; nodeId: string; pinId?: string };
+/** A labelled block, opened only when a chain jumps out of it. */
+export type JumpBlock = { label: string; opening: BodyLine; used: boolean };
 /**
- * Follows exec wires into their chains. compile-exec-chain passes its own, so
- * the flow modules that call it never import that module.
+ * Code that ends where the chains in it end, so exclusive chains that meet again share what follows: each leaves the
+ * `merges` block of the input they meet at, and that input's chain comes after the block, once. `after` holds the inputs
+ * by the node whose outputs part the chains (`execMerges`); `end` closes the whole.
+ */
+export type ExecRegion = {
+  readonly merges: Array<JumpBlock & ExecInput>;
+  after?: ReadonlyMap<string, readonly ExecInput[]>;
+  end?: JumpBlock;
+};
+
+/**
+ * Follows exec wires into their chains. compile-exec-chain passes its own, so the flow modules that call it never import
+ * that module. The last of the chains ends the caller's code: a caller with code after them calls it in `ownRegion`.
  */
 export type EmitAlong = (s: CodegenState, edges: ExecTarget[], visited: ExecPath) => void;
 
@@ -77,7 +96,7 @@ export type CodegenState = {
   readonly hoistedPureHelpers: Map<string, string>;
   /** True when the graph runs an ExecuteScript node (disables shared empty Map sentinel). */
   readonly hasExecuteScript: boolean;
-  /** `variables.get` node ids reading an array/map whose value escapes and must be marked shared. */
+  /** `variables.get` node ids reading an array/map (or what `extendsCode` adds) whose value escapes and must be marked shared. */
   readonly sharedContainerReads: ReadonlySet<string>;
   /**
    * Array/map data outputs (`<node id>:<pin id>`, Get Variable excluded) that more than one wire
@@ -85,9 +104,15 @@ export type CodegenState = {
    */
   readonly fannedOutContainers: ReadonlySet<string>;
   readonly body: BodyLine[];
+  /** The runs an input event's entry can start in one tick (`emitInputRun`). */
+  readonly inputRuns: InputRun[];
   readonly loopStack: LoopFrame[];
   /** The forks open around what is being emitted, innermost last. */
   readonly forks: ForkFrame[];
+  /** The code being emitted that ends where its chains end (`ownRegion`). */
+  region: ExecRegion;
+  /** Whether several wires lead to one exec input of the graph, so its chains may merge. */
+  readonly hasExecMerges: boolean;
   nextLabel: number;
   /**
    * Whether the compile skips the node (`isSkippedNode`): disabled, an auto-disabled event, or
@@ -201,8 +226,11 @@ export function createCodegenState(
     sharedContainerReads,
     fannedOutContainers,
     body: [],
+    inputRuns: [],
     loopStack: [],
     forks: [],
+    region: { merges: [] },
+    hasExecMerges: sharesExecInput(graph, index),
     nextLabel: 0,
     shouldStrip,
     instrumentLoops: options.instrumentInfiniteLoops === true,
@@ -242,6 +270,16 @@ export function createCodegenState(
     isAsync: false,
     trustGatedNodes: new Map<string, TrustGatedNode>(),
   };
+}
+
+function sharesExecInput(graph: LogicGraph, index: GraphIndex): boolean {
+  const reached = new Set<string>();
+  return graph.edges.some((edge) => {
+    const node = index.node(edge.targetNodeId);
+    if (!node || findPin(node, edge.targetPinId)?.kind !== "exec") return false;
+    const key = `${edge.targetNodeId}\0${edge.targetPinId}`;
+    return reached.has(key) || !reached.add(key);
+  });
 }
 
 /** Nodes that only inspect (or clone) a container pin without retaining an alias to it. */
@@ -454,10 +492,19 @@ function writesWiredReference(index: GraphIndex, node: GraphNode, options: Compi
     index.incoming(node.id, pin.id) !== undefined && isReferenceInput(node, pin.id, options));
 }
 
+const RECORD_KINDS: ReadonlySet<string> = new Set(["vec2", "vec3", "vec4", "rotator", "quat", "transform", "color", "structRef", "boxedWildcard"]);
+
+/** Whether a value of `type` is or holds a vector or Structure, which no node changes in place but Code does. */
+function holdsRecord(type: PinType): boolean {
+  if (type.kind === "array") return holdsRecord(type.element);
+  return type.kind === "map" ? holdsRecord(type.key) || holdsRecord(type.value) : RECORD_KINDS.has(type.kind);
+}
+
 /**
  * `variables.get` reads of containers whose references escape to non-observer nodes, and other
  * container outputs that several wires read. A wire into a reference input passes the variable,
- * not its value, so it gives the container no second owner.
+ * not its value, so it gives the container no second owner. In a Class that extends a Code class
+ * (`CompileOptions.extendsCode`), every read of vectors and Structures, on their own or in a container, is shared too.
  */
 function analyzeContainerOwnership(
   graph: LogicGraph,
@@ -468,14 +515,16 @@ function analyzeContainerOwnership(
   for (const node of graph.nodes) {
     if (node.typeId !== "variables.get") continue;
     const outPin = findPin(node, "value");
-    if (!outPin || !isContainerType(outPin.type)) continue;
+    if (!outPin) continue;
+    const changedByCode = options.extendsCode === true && holdsRecord(outPin.type);
+    if (!changedByCode && !isContainerType(outPin.type)) continue;
     const outs = index.outgoing(node.id).filter((edge) => edge.sourcePinId === "value");
     const escapes = outs.some((edge) => {
       const target = index.node(edge.targetNodeId);
       if (!target) return true;
       if (isReferenceInput(target, edge.targetPinId, options)) return false;
       const safePins = NON_ESCAPING_CONTAINER_CONSUMERS[target.typeId];
-      return !safePins || !safePins.has(edge.targetPinId);
+      return changedByCode || !safePins || !safePins.has(edge.targetPinId);
     });
     if (escapes) sharedContainerReads.add(node.id);
   }
@@ -527,7 +576,14 @@ function sharedPureOutputs(graph: LogicGraph, index: GraphIndex, options: Compil
   return shared;
 }
 
-/** Resets the per-entry fields before an entry point is emitted. */
+/** Emits chains that the caller's code goes on after, such as a loop's body: none of them jumps to a merge around it. */
+export function ownRegion(s: CodegenState, emit: () => void): void {
+  const around = s.region;
+  s.region = { merges: [] };
+  emit();
+  s.region = around;
+}
+
 /** `continue label;` or `break label;`, to a scope opened `fork` forks deep: out of this chain's own forks, by their return. */
 export function emitJump(s: CodegenState, keyword: "continue" | "break", label: string, fork: number, anchor: Parameters<typeof emitBody>[2]): void {
   const jump = `${keyword} ${label}`;
@@ -539,9 +595,12 @@ export function emitJump(s: CodegenState, keyword: "continue" | "break", label: 
   emitBody(s, `  return ${JSON.stringify(jump)};`, anchor);
 }
 
+/** Resets the per-entry fields before an entry point is emitted. */
 export function beginEntry(s: CodegenState): void {
   s.body.length = 0;
+  s.inputRuns.length = 0;
   s.forks.length = 0;
+  s.region = { merges: [] };
   s.outputDecls.clear();
   s.exprCache.clear();
   s.unboxedCache.clear();

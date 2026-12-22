@@ -172,6 +172,33 @@ describe("resolveWildcardPinTypes", () => {
     ]);
   });
 
+  it("binds a parent class for it and its subclass in either edge order, and judges classes only with a hierarchy", () => {
+    const actor: PinType = { kind: "objectRef", classId: "Actor" }, goblin: PinType = { kind: "objectRef", classId: "Goblin" };
+    const graph = (array: PinType, item: PinType, itemFirst: boolean): WildcardGraph => {
+      const edges = [
+        { sourceNodeId: "array", sourcePinId: "out", targetNodeId: "append", targetPinId: "array" },
+        { sourceNodeId: "item", sourcePinId: "out", targetNodeId: "append", targetPinId: "item" },
+      ];
+      return {
+        nodes: [
+          { id: "array", pins: [{ id: "out", type: arrayOf(array) }] }, { id: "item", pins: [{ id: "out", type: item }] },
+          { id: "append", pins: [{ id: "array", type: arrayOf(T) }, { id: "item", type: T }] },
+        ],
+        edges: itemFirst ? edges.reverse() : edges,
+      };
+    };
+    const hierarchy = { isSubclassOf: (child: string, parent: string) => child === parent || (child === "Goblin" && parent === "Actor") };
+    for (const itemFirst of [false, true]) {
+      const result = resolveWildcardPinTypes(graph(actor, goblin, itemFirst), hierarchy);
+      expect(result.conflicts).toEqual([]);
+      expect(typeAt(result.resolved, "append", "array")).toEqual(arrayOf(actor));
+    }
+    const door: PinType = { kind: "objectRef", classId: "Door" };
+    expect(resolveWildcardPinTypes(graph(door, goblin, false), hierarchy).conflicts.map((conflict) => conflict.message))
+      .toEqual(["Incompatible wildcard resolution: Door vs Goblin"]);
+    expect(resolveWildcardPinTypes(graph(door, goblin, false)).conflicts).toEqual([]);
+  });
+
   it("propagates T from Get Array Item out into Append item", () => {
     const result = resolveWildcardPinTypes({
       nodes: [

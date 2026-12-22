@@ -1,5 +1,5 @@
 import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, hasExecuteScriptBody } from "@haptic/core";
-import { hoistCowHelpers } from "./cow-helpers";
+import { hoistCowHelpers, shareIfContainerType } from "./cow-helpers";
 import {
   pin,
   type NodeDefinition,
@@ -321,6 +321,12 @@ export const debugNodes: NodeDefinition[] = [
         .map((o) => `${o.name}: ${ctx.output(`out_${o.name}`)}`)
         .join(", ");
       ctx.emit(`({ ${bindings} } = ${call});`);
+      // The body may return an array or Map that a variable still holds.
+      for (const o of outputs) {
+        const slot = ctx.output(`out_${o.name}`);
+        const shared = shareIfContainerType(ctx, o.type, slot);
+        if (shared !== slot) ctx.emit(`${shared};`);
+      }
     },
   },
   {
