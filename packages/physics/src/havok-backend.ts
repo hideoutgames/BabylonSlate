@@ -784,10 +784,25 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const linear = checkedValue(this.havok, this.havok.HP_Body_GetLinearVelocity(record.hpBodyId), "read linear velocity");
     const angular = checkedValue(this.havok, this.havok.HP_Body_GetAngularVelocity(record.hpBodyId), "read angular velocity");
     const attachment = container ?? next.values().next().value?.shape ?? null;
+    const changedContactPolicy = upsert.some((desc) => {
+      const previous = record.colliders.get(desc.id)?.desc;
+      return (
+        previous &&
+        (previous.isTrigger !== desc.isTrigger ||
+          previous.layer !== desc.layer ||
+          previous.mask !== desc.mask ||
+          (previous.overlapMask ?? 0) !== (desc.overlapMask ?? 0) ||
+          previous.actorId !== desc.actorId)
+      );
+    });
 
     try {
+      // Havok never filters a pair it already holds again, so the body leaves the world under the old policy, which
+      // also wakes what rests on it, and enters it under the new one.
+      if (changedContactPolicy) this.removeWorldMembership(record);
       if (topologyChanged) this.attachShape(record, attachment);
       for (const child of next.values()) this.applyColliderTuning(child);
+      this.restoreWorldMembership(record);
       if (topologyChanged) this.applyBodyTuning(record);
       checked(this.havok, this.havok.HP_Body_SetLinearVelocity(record.hpBodyId, linear), "restore linear velocity");
       checked(this.havok, this.havok.HP_Body_SetAngularVelocity(record.hpBodyId, angular), "restore angular velocity");
@@ -795,6 +810,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       try {
         if (topologyChanged) this.attachShape(record, oldAttachment);
         for (const child of record.colliders.values()) this.applyColliderTuning(child);
+        this.restoreWorldMembership(record);
         this.applyBodyTuning(record);
         checked(this.havok, this.havok.HP_Body_SetLinearVelocity(record.hpBodyId, linear), "rollback linear velocity");
         checked(this.havok, this.havok.HP_Body_SetAngularVelocity(record.hpBodyId, angular), "rollback angular velocity");
@@ -805,7 +821,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
           new AggregateError([error, rollbackError], `Havok collider rollback failed for ${bodyId}`),
         );
       }
-      if (topologyChanged) this.contacts.retireTriggerPairs(record);
+      if (topologyChanged || changedContactPolicy) this.contacts.retireTriggerPairs(record);
       if (container) releaseHavokShape(this.havok, container);
       for (const shape of provisional) if (shape !== container) releaseHavokShape(this.havok, shape);
       throw error;
@@ -829,17 +845,6 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       this.colliders.set(id, collider);
     }
 
-    const changedContactPolicy = upsert.some((desc) => {
-      const previous = oldColliders.get(desc.id)?.desc;
-      return (
-        previous &&
-        (previous.isTrigger !== desc.isTrigger ||
-          previous.layer !== desc.layer ||
-          previous.mask !== desc.mask ||
-          (previous.overlapMask ?? 0) !== (desc.overlapMask ?? 0) ||
-          previous.actorId !== desc.actorId)
-      );
-    });
     const sameColliderIds =
       next.size === oldColliders.size && [...next.keys()].every((id) => oldColliders.has(id));
     if (changedContactPolicy || (topologyChanged && !sameColliderIds)) {

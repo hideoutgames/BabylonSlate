@@ -305,6 +305,19 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual(["door-class", "minion-code"]);
   });
 
+  it("finds a class a Code source spawns whatever its script, and though a comment or string calls it a class", () => {
+    const source = [
+      "// Sends out the class Minion.",
+      "export default class Wave extends Actor {",
+      "  label = \"class Враг\";",
+      "  override beginPlay() { Engine.Actor.spawnActor(Minion); Engine.Actor.spawnActor(Враг); }",
+      "}",
+    ].join("\n");
+    expect(collectAssetDependencyMetadata("Code", { source }, { parentClass: "Actor", classes: [
+      { guid: "minion-code", classId: "Minion", codeClassName: "Minion" }, { guid: "enemy-code", classId: "Vrag", codeClassName: "Враг" },
+    ] }).dependencies).toEqual(["enemy-code", "minion-code"]);
+  });
+
   it("loads the Material picked on a Register or Unregister post-processing node with its owner", () => {
     for (const type of ["scene.registerPostProcess", "scene-layer.registerPostProcess"]) {
       const metadata = collectAssetDependencyMetadata("Class", {

@@ -107,10 +107,12 @@ export class RefreshingCredentials {
     } catch (error) {
       throw new Error(`Could not refresh the ${host} sign-in: ${errorMessage(error)}`, { cause: error });
     }
-    if (response.status >= 500) throw new Error(`Could not refresh the ${host} sign-in: HTTP ${response.status}`);
     const json = parseJsonObject(response.bodyText);
+    // OAuth refuses a refresh token with an `error` and HTTP 400 or 401; anything else (a rate limit, a proxy) is no
+    // answer about the sign-in, which stays.
+    if ((response.status === 400 || response.status === 401) && stringField(json, "error")) return null;
     const token = stringField(json, "access_token");
-    if (response.status !== 200 || !token) return null;
+    if (response.status !== 200 || !token) throw new Error(`Could not refresh the ${host} sign-in: HTTP ${response.status}`);
     const expiresIn = json?.expires_in;
     return {
       token,

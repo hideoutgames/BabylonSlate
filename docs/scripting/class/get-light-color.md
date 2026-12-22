@@ -4,7 +4,7 @@ node: light.getColor
 
 # Get Light Color
 
-Returns the colour of a light.
+Returns the color of a light.
 
 ## Inputs
 

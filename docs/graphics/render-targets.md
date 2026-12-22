@@ -68,7 +68,7 @@ A new capture is Fast. For a few small monitors that must look like the game, su
 - Choose **High Quality** for an image shown on a surface in the world, such as a monitor, a screen or a window. The camera looking at it applies the screen effects once, so the monitor matches the scene around it.
 - Choose **Full Quality** for an image that must already be finished, such as one a [Scene Layer](../scenes/scene-layers.md) shows on screen, since Scene Layers draw after the screen effects. On a monitor in a Scene Linear project, a Full Quality image is tone-mapped and exposed twice: once in the capture and once by the camera looking at it.
 
-High Quality and Fast store display colour: highlights brighter than white are clipped before the camera looking at the monitor applies its tone mapping, so very bright areas look flatter on the monitor than in the scene. After switching, a High or Full Quality capture prepares its shaders first, so its target keeps the previous image for a moment.
+High Quality and Fast store display color: highlights brighter than white are clipped before the camera looking at the monitor applies its tone mapping, so very bright areas look flatter on the monitor than in the scene. After switching, a High or Full Quality capture prepares its shaders first, so its target keeps the previous image for a moment.
 
 ## Keep captures cheap
 

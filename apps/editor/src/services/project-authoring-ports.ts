@@ -7,9 +7,9 @@ export function guardProjectAssetRegistry(registry: AssetRegistry, admission: Pr
   const owner = admitOwnerWrites(registry, admission, [
     "createAsset", "deleteAsset", "deleteFolder", "createFolder", "moveAsset",
     "renameAsset", "duplicateAsset", "copyAsset", "copyFolder", "duplicateFolder",
-    "moveFolder", "importFile", "setCompressionState", "commitCompressedTexture",
+    "moveFolder", "importFile", "linkImportedAssets", "setCompressionState", "commitCompressedTexture",
     "prepareAreaEmission", "reconvertHdrEnvironment", "retryTextureEncoding", "requeueUncompressedTextures",
-    "reconcileTextureAlignment", "withAssetWrite", "mountRoot", "reindexPath",
+    "reconcileTextureAlignment", "withAssetWrite", "withFolderWrite", "mountRoot", "reindexPath",
   ]);
   const storageViews = new WeakMap<ProjectStorage, ProjectStorage>();
   const blobViews = new WeakMap<BlobStore, BlobStore>();

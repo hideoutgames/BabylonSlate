@@ -83,13 +83,17 @@ test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, a
   await save("wrap-with-menu", page.locator("body"));
   await page.getByTestId("outliner-lives-wrap-2DVerticalBoxComponent").click();
 
-  await expect.poll(async () => (await layerActors(page)).map((actor) => [actor.id, actor.parentId])).toEqual([
-    ["actor-1", null], ["score", "actor-1"], ["lives", "actor-1"],
+  /** The container Wrap With made. */
+  const containerId = async () => (await layerActors(page)).find((actor) => actor.id !== "score" && actor.id !== "lives")?.id ?? "";
+  await expect.poll(containerId).not.toBe("");
+  const boxId = await containerId();
+  expect((await layerActors(page)).map((actor) => [actor.id, actor.parentId])).toEqual([
+    [boxId, null], ["score", boxId], ["lives", boxId],
   ]);
   const wrapped = (await layerActors(page))[0]!;
   expect(wrapped.transform.position.slice(0, 2)).toEqual([-100, 50]);
   await expect.poll(() => arrangement(page, "score", "lives")).toBe("stacked");
-  await expect(outliner.getByTestId("tree-row-actor:actor-1")).toHaveAttribute("aria-selected", "true");
+  await expect(outliner.getByTestId(`tree-row-actor:${boxId}`)).toHaveAttribute("aria-selected", "true");
   await save("after-wrap-viewport", viewport);
   await save("after-wrap-outliner", outliner);
 
@@ -103,11 +107,13 @@ test("Wrap With puts two Outliner siblings in a Vertical Box in one Undo step, a
   await outliner.getByTestId("outliner-menu-score").click();
   await page.getByTestId("outliner-score-wrap-with").click();
   await page.getByTestId("outliner-score-wrap-2DVerticalBoxComponent").click();
-  await expect.poll(async () => (await layerActors(page)).filter((actor) => actor.parentId === "actor-1").length).toBe(2);
+  await expect.poll(containerId).not.toBe("");
+  const secondId = await containerId();
+  expect((await layerActors(page)).filter((actor) => actor.parentId === secondId)).toHaveLength(2);
 
-  await outliner.getByTestId("outliner-menu-actor-1").click();
-  await page.getByTestId("outliner-actor-1-replace-with").click();
-  await page.getByTestId("outliner-actor-1-replace-2DHorizontalBoxComponent").click();
+  await outliner.getByTestId(`outliner-menu-${secondId}`).click();
+  await page.getByTestId(`outliner-${secondId}-replace-with`).click();
+  await page.getByTestId(`outliner-${secondId}-replace-2DHorizontalBoxComponent`).click();
   await expect.poll(async () => (await layerActors(page))[0]!.components[0]!.classId).toBe("2DHorizontalBoxComponent");
   await expect.poll(() => arrangement(page, "score", "lives")).toBe("row");
   await save("after-replace-viewport", viewport);

@@ -18,8 +18,8 @@ import type { ImportOptions, ImportResult } from "./types";
  * Unpacks an incoming `.hasset` (and any bundled-mode nested assets) into
  * one `ImportResult` per asset, remapping guids that collide with the
  * destination project so header, dependency and nested references all stay
- * consistent. Chunks must be inline: a pure importer has no blob store, so a
- * thin-mode file with externalised blobs cannot be re-hydrated here.
+ * consistent. A chunk its project keeps in `assets/.blobs` comes from the
+ * sidecar of its digest, which a ZIP import attaches (`expandImportZip`).
  *
  * Nested assets are bounded by {@link HASSET_MAX_NESTING_DEPTH} levels,
  * {@link HASSET_MAX_NESTED_ASSETS} assets and {@link HASSET_MAX_NESTED_BYTES}
@@ -31,10 +31,23 @@ export async function importHasset(
   options: ImportOptions,
 ): Promise<ImportResult[]> {
   const results: ImportResult[] = [];
-  await collect(bytes, results, 0, { assets: 0, bytes: 0 });
+  const sidecars = sidecarFiles(options);
+  const readBlob = async (sha256: string) => {
+    const data = sidecars.get(sha256);
+    if (!data) {
+      throw new Error("Its larger data is not in the file but in its project's hidden assets/.blobs folder. Import a ZIP that holds the file and that folder.");
+    }
+    return data;
+  };
+  await collect(bytes, readBlob, results, 0, { assets: 0, bytes: 0 });
   const [first] = results;
   if (first?.type === CODE_ASSET_TYPE) results[0] = withCodeSource(first, codeSourceSidecar(options));
   return remapImportResultGuids(results, options.existingGuids);
+}
+
+/** The files a batch hands this one, by name. */
+function sidecarFiles({ sidecars }: Pick<ImportOptions, "sidecars">): Map<string, Uint8Array> {
+  return new Map(sidecars instanceof Map ? sidecars : Object.entries(sidecars ?? {}));
 }
 
 /**
@@ -45,7 +58,7 @@ export function codeSourceSidecar(options: Pick<ImportOptions, "fileName" | "sid
   if (!options.sidecars || !options.fileName) return null;
   const wanted = codeSourcePathFor(options.fileName);
   const wantedName = wanted.slice(wanted.lastIndexOf("/") + 1);
-  const entries = options.sidecars instanceof Map ? [...options.sidecars.entries()] : Object.entries(options.sidecars);
+  const entries = [...sidecarFiles(options)];
   const match = entries.find(([key]) => key === wanted) ?? entries.find(([key]) => key.slice(key.lastIndexOf("/") + 1) === wantedName);
   return match ? decodeCodeSource(match[1]) : null;
 }
@@ -104,8 +117,8 @@ function chargeNestedAssets(header: HassetHeader, depth: number, budget: NestedB
   }
 }
 
-async function collect(bytes: Uint8Array, out: ImportResult[], depth: number, budget: NestedBudget): Promise<void> {
-  const decoded = await decodeHasset(bytes);
+async function collect(bytes: Uint8Array, readBlob: (sha256: string) => Promise<Uint8Array>, out: ImportResult[], depth: number, budget: NestedBudget): Promise<void> {
+  const decoded = await decodeHasset(bytes, readBlob);
   chargeNestedAssets(decoded.header, depth, budget);
   const chunks = decoded.header.chunks
     .filter((entry) => !isNestedAssetChunk(entry))
@@ -134,7 +147,7 @@ async function collect(bytes: Uint8Array, out: ImportResult[], depth: number, bu
   });
 
   for (const nestedBytes of decoded.nestedAssets.values()) {
-    await collect(nestedBytes, out, depth + 1, budget);
+    await collect(nestedBytes, readBlob, out, depth + 1, budget);
   }
 }
 

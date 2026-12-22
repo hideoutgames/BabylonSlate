@@ -105,6 +105,14 @@ export class DocumentEditStack<TDoc> {
     return this.undoByteTotal + this.redoByteTotal;
   }
 
+  /** Every command Undo or Redo could run: both directions of each recorded step. */
+  *commands(): IterableIterator<EditCommand<TDoc>> {
+    for (const { command, inverse } of [...this.undoStack, ...this.redoStack]) {
+      yield command;
+      yield inverse;
+    }
+  }
+
   /**
    * `amend` joins a keyed command to the latest Undo step with the same key
    * even after its gesture ended (a placement finished once its actor loaded).

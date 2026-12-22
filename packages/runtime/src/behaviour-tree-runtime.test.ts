@@ -4,6 +4,7 @@ import { createActor, createDefaultSceneSettings, quaternionToEulerDegrees, type
 import { stepBehaviourTree, type BehaviourTreeDocument, type BlackboardDocument } from "@haptic/behaviour-tree";
 import { followBehaviourTree } from "./behaviour-tree-test-fixtures";
 import { createInProcessRuntime } from "./driver";
+import type { ScriptHost } from "./script-host";
 
 vi.mock("@haptic/behaviour-tree", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@haptic/behaviour-tree")>();
@@ -214,6 +215,27 @@ export function onAbort(ctx) { ctx.log("log", "Probe", "abort " + ctx.deltaSecon
       expect(second!.host).toBe(first!.host);
       expect(second!.decoratorHost).toBe(first!.decoratorHost);
       expect(second!.serviceHost).toBe(first!.serviceHost);
+    } finally { runtime.stop(); }
+  });
+
+  it("ends a custom Task's Global Event registration, which holds its actor, when the actor is destroyed", async () => {
+    const runtime = createInProcessRuntime({
+      seed: 1, maxActors: 4, playScene: guardScene(),
+      behaviourTrees: { "tree-1": { name: "Hold", rootId: "hold", blackboardGuid: null, nodes: [task("hold", "BTTask_Hold")] } },
+    });
+    const receivers = () => (runtime as unknown as { scriptHost: ScriptHost }).scriptHost.globalEventReceivers()
+      .filter((receiver) => receiver.classId === "BTTask_Hold").map((receiver) => receiver.self?.guid);
+    try {
+      await runtime.loadScripts([{ assetGuid: "hold", classId: "BTTask_Hold", anchors: [], source: "export function onBtTick(ctx) {}",
+        entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }] }]);
+      runtime.start();
+      runtime.realizePlayWorld();
+      runtime.tick();
+      expect(receivers()).toEqual(["guard"]);
+      runtime.getWorld().destroyActor("guard");
+      runtime.tick();
+      runtime.tick();
+      expect(receivers()).toEqual([]);
     } finally { runtime.stop(); }
   });
 

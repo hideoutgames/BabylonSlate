@@ -22,4 +22,4 @@ Returns the index of the first item equal to the given item.
 ## Notes
 
 - Returns -1 when no item matches.
-- Vectors, rotators, colours, transforms and structures are compared by their values.
+- Vectors, rotators, colors, transforms and structures are compared by their values.

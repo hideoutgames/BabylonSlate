@@ -40,6 +40,10 @@ died = newHealth <= 0;
 
 Haptic removes the types when it compiles the script and does not check them. A wrong annotation, such as `const speed: string = 5`, is not an error, and the code runs as the JavaScript that is left. Only syntax errors are reported. Games always run that JavaScript, so a packaged game needs no TypeScript support.
 
+## The script API
+
+The body can also use `ctx`, the script API that graph nodes run and that a Code class has as [`this.ctx`](code.md#the-object-and-the-script-api). It is untyped and only valid while the body runs, so use pins and regular nodes where they can do the same.
+
 ## Extension libraries
 
 The body can call the game library of any enabled [gameplay extension](../projects/extensions.md#gameplay-extensions) through `extensions`, named by its **Library Name**:

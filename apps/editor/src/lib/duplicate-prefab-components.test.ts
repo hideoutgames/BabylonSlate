@@ -13,13 +13,15 @@ describe("duplicatePrefabComponents", () => {
   it("copies a root nested in another selected root only once, with its ancestor", () => {
     const components = [text("panel", null), text("label", "panel")];
     const result = duplicatePrefabComponents(components, ["label", "panel"]);
+    const [panelCopy, labelCopy] = result.components.slice(2);
     expect(result.components.map((component) => [component.id, component.parentId])).toEqual([
       ["panel", null],
       ["label", "panel"],
-      ["prefab-component-3", null],
-      ["prefab-component-4", "prefab-component-3"],
+      [panelCopy!.id, null],
+      [labelCopy!.id, panelCopy!.id],
     ]);
-    expect(result.copyIds).toEqual(["prefab-component-3"]);
+    expect(new Set(result.components.map((component) => component.id)).size).toBe(4);
+    expect(result.copyIds).toEqual([panelCopy!.id]);
   });
 
   it("gives a copy in a Uniform Grid the grid's next free cell", () => {

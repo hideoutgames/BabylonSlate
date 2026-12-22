@@ -1,5 +1,5 @@
 import { CODE_REFERENCES_META, codeAssetReferences, codeHeaderWithSourceReferences } from "./code-asset-references";
-import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, nextAssetCopyName, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, type PendingWrites } from "@haptic/core";
+import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, nextAssetCopyName, codeSourcePathFor, ENGINE_VERSION, isClassAssetType, safeAssetFileStem, type PendingWrites } from "@haptic/core";
 import { encodeCodeSource } from "./code-asset-files";
 import { collectAssetDependencyMetadata, type AssetDependencyClass } from "./asset-dependencies";
 import { DOCUMENT_CHUNK_ID } from "./asset-document";
@@ -12,6 +12,7 @@ import { decodeHasset, encodeHasset, readHassetHeader, type ChunkInput } from ".
 import { animationHeaderSummary } from "./animation-payload";
 import { modelHeaderSummary } from "./model-payload";
 import { remapImportResultGuids, type ImportOptions, type ImportResult } from "./importers";
+import { remapFolderCopyReferences, renewMemberIds, type AssetCopy } from "./registry-copy";
 import { joinRelative, joinRootPath, parentPath } from "./registry-paths";
 import { alignCreatedTextures, maybeEnqueueTextureEncode } from "./registry-texture-encoding";
 import type { AssetImportControl, IndexedAsset, RegistryHost } from "./registry-types";
@@ -20,14 +21,21 @@ import { DEFAULT_THUMBNAIL_MAX_EDGE, generateThumbnailBytes } from "./thumbnails
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-export async function createAssetUnlocked(host: RegistryHost, rootId: string, relativePath: string, result: ImportResult, options: { pending?: boolean } = {}): Promise<IndexedAsset> {
+export interface CreateAssetOptions {
+  /** Hold the file in the storage's pending writes instead of writing it. */
+  pending?: boolean;
+  /** Class ids of the assets imported with this one (`ImportLinks.classIds`): not resolved to the project's Classes. */
+  importedClassIds?: ReadonlySet<string>;
+}
+
+export async function createAssetUnlocked(host: RegistryHost, rootId: string, relativePath: string, result: ImportResult, options: CreateAssetOptions = {}): Promise<IndexedAsset> {
   const root = host.getRootOrThrow(rootId);
   host.assertWritable(root);
   const pending = options.pending ? host.pendingOf(root) : null;
   if (options.pending && !pending) throw new Error(`New assets cannot be held unsaved in ${root.pathPrefix}.`);
   const path = joinRootPath(root, relativePath);
   const conflict = `Asset already exists: ${path}`;
-  return host.withReservedPath(path, conflict, () => writeCreatedAsset(host, root, path, result, conflict, pending));
+  return host.withReservedPath(path, conflict, () => writeCreatedAsset(host, root, path, result, conflict, pending, options.importedClassIds));
 }
 
 /**
@@ -35,7 +43,7 @@ export async function createAssetUnlocked(host: RegistryHost, rootId: string, re
  * needs is not created either: the pending file implies it until the flush
  * writes both, so a discarded asset leaves no empty folder.
  */
-async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: string, result: ImportResult, conflict: string, pending: PendingWrites | null = null): Promise<IndexedAsset> {
+async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: string, result: ImportResult, conflict: string, pending: PendingWrites | null = null, importedClassIds?: ReadonlySet<string>): Promise<IndexedAsset> {
   const storage = host.storageOf(root);
   if (await storage.exists(path)) throw new Error(conflict);
   // A Code asset's source goes to its `.ts` file, whose name must be free too.
@@ -62,7 +70,8 @@ async function writeCreatedAsset(host: RegistryHost, root: ContentRoot, path: st
       parentClassId: asset.header.parentClass,
       requiredVariableNames: asset.header.requiredVariableNames,
       members: Array.isArray(asset.header.payload.members) ? asset.header.payload.members as AssetDependencyClass["members"] : undefined,
-    }));
+    }))
+    .filter((entry) => !importedClassIds?.has(entry.classId));
   // A Code asset's stored payload holds no source, so its stored dependencies leave out the source's references:
   // those are indexed from its `.ts` (`codeHeaderWithSourceReferences`).
   const dependencies = collectAssetDependencyMetadata(result.type, storedPayload, {
@@ -141,7 +150,42 @@ export type ImportFileExtras = AssetImportControl & {
    * file whose assets hold an Execute Script body imports nothing (`UnconfirmedExecuteScriptError`).
    */
   allowExecuteScript?: boolean;
+  /** Shared by the files imported together, which `linkImportedAssets` then points at each other; without it, a file's own assets are. */
+  links?: ImportLinks;
 };
+
+/** What the `.hasset` files of one import were and what they became (`createImportLinks`, `linkImportedAssets`). */
+export interface ImportLinks {
+  /** The class ids their Classes had: a reference to one means the imported Class, whatever Class the project has by that id. */
+  readonly classIds: ReadonlySet<string>;
+  readonly copies: AssetCopy[];
+  /** Member ids of copies (`ImportResult.copyOf`): the file's → the copy's. */
+  readonly memberIds: Map<string, string>;
+}
+
+const isHassetFile = (fileName: string): boolean => /\.hasset$/i.test(fileName);
+
+/** For files imported together: given to each one's `importFile`, then to `linkImportedAssets`. */
+export function createImportLinks(fileNames: readonly string[]): ImportLinks {
+  return { classIds: new Set(fileNames.filter(isHassetFile).map(classIdForAssetPath)), copies: [], memberIds: new Map() };
+}
+
+/**
+ * Points assets imported together at each other, as a copied folder's are: a reference to one that took another guid,
+ * class id or member ids, because the project had its own taken, follows it. One to an asset not among them keeps
+ * naming the project's.
+ */
+export async function linkImportedAssets(host: RegistryHost, { copies, memberIds }: ImportLinks): Promise<void> {
+  const renamed = copies.some(({ source, copy }) => source.header.guid !== copy.header.guid ||
+    (isClassAssetType(source.header.type) && classIdForAssetPath(source.path) !== classIdForAssetPath(copy.path)));
+  if (!renamed) return;
+  const assets = copies.map(({ copy }) => copy);
+  // One whose header names no other asset (most Textures and sounds) is not read again.
+  await remapFolderCopyReferences(host, copies, memberIds, assets.filter(({ header }) =>
+    header.dependencies.length > 0 || (header.classReferences?.length ?? 0) > 0 || header.parentClass != null));
+  // A Sprite or Tileset now samples the Texture imported with it.
+  await alignCreatedTextures(host, assets);
+}
 
 export async function importFile(
   host: RegistryHost,
@@ -182,9 +226,11 @@ export async function importFile(
     if (executeScript.length > 0) throw new UnconfirmedExecuteScriptError(executeScript);
   }
 
-  const created: Array<{ asset: IndexedAsset; result: ImportResult }> = [];
+  const links = extras?.links ?? createImportLinks([fileName]);
+  const memberIds = new Map<string, string>();
+  const created: Array<{ asset: IndexedAsset; result: ImportResult; source: AssetCopy["source"] }> = [];
   try {
-    for (const result of results) {
+    for (const [index, result] of results.entries()) {
       if (result.attachToGuid) {
         await attachToExistingAsset(host, result.attachToGuid, result);
         continue;
@@ -194,7 +240,16 @@ export async function importFile(
       const suffix = result.type === CODE_ASSET_TYPE ? CODE_ASSET_FILE_SUFFIX : ".hasset";
       const name = nextAssetCopyName(result.name.trim() || "Asset", (candidate) => host.isAssetNameTaken(rootId, folderRelative, candidate, suffix));
       const relativePath = host.newAssetPath(rootId, folderRelative, name, suffix, { classAsset: isClassAssetType(result.type) });
-      created.push({ asset: await host.createAsset(rootId, relativePath, { ...result, name }), result });
+      // An asset nested in the file has no file name of its own to take its class id from.
+      const sourcePath = index === 0 ? fileName : `${safeAssetFileStem(result.name)}${suffix}`;
+      const chunks = new Map<string, ChunkInput>(result.chunks.map((chunk) => [chunk.id, chunk]));
+      const own = result.copyOf === undefined ? result
+        : renewMemberIds(chunks, result, memberIds, { from: classIdForAssetPath(sourcePath), to: classIdForAssetPath(relativePath) });
+      created.push({
+        asset: await host.createAsset(rootId, relativePath, { ...own, name, chunks: [...chunks.values()] }, { importedClassIds: links.classIds }),
+        result,
+        source: { path: sourcePath, header: { guid: result.copyOf ?? result.guid, type: result.type } },
+      });
       signal?.throwIfAborted();
     }
   } catch (error) {
@@ -211,7 +266,12 @@ export async function importFile(
   const assets = created.map(({ asset }) => asset);
   // After every result is indexed, so a bundled Tileset counts.
   await alignCreatedTextures(host, assets);
-  return assets;
+  if (!isHassetFile(fileName)) return assets;
+  links.copies.push(...created.map(({ asset, source }) => ({ source, copy: asset })));
+  for (const [from, to] of memberIds) links.memberIds.set(from, to);
+  if (extras?.links) return assets;
+  await linkImportedAssets(host, links);
+  return assets.map((asset) => host.byGuid.get(asset.header.guid) ?? asset);
 }
 
 async function maybeWriteThumbnail(

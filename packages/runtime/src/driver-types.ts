@@ -230,6 +230,8 @@ export interface RuntimeDriver {
   readonly inputBindings: InputBindingControls;
   start(): void;
   stop(): void;
+  /** Every save requested so far, Event On End's included, has been written, or has failed and was reported. */
+  savesSettled(): Promise<void>;
   pause(reason?: SessionPauseReason): void;
   resume(reason?: SessionPauseReason): void;
   requestSessionBoundary(request: SessionBoundaryRequest): Promise<SessionBoundaryResult>;

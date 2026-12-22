@@ -66,3 +66,80 @@ describe("32-bit collision membership and masks", () => {
     } finally { backend.dispose(); }
   });
 });
+
+describe.each(["rapier", "havok"] as const)("%s: a collider's filter or trigger flag changed at run time", (kind) => {
+  const still = { x: 0, y: 0, z: 0, w: 1 };
+  const box = (x: number, y: number): ColliderDesc["shape"] => kind === "havok"
+    ? { kind: "box", halfExtents: { x, y, z: 500 } } : { kind: "box2d", halfExtents: { x, y } };
+  const floorShape = box(500, 25), crateShape = box(50, 50);
+  /** `set` replaces a body's one collider under its ID, as a changed component property does. */
+  const world = async (gravityY: number) => {
+    const backend = await createPhysicsBackend({ kind: kind === "havok" ? "3d" : "2d", gravity: { x: 0, y: gravityY, z: 0 } });
+    const set = (id: string, shape: ColliderDesc["shape"], policy: Partial<ColliderDesc> = {}) => backend.applyColliderChanges(id, {
+      upsert: [{ id: `${id}-shape`, bodyId: id, shape, friction: 0.5, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff, ...policy }], remove: [] });
+    const add = (id: string, motionType: "static" | "kinematic" | "dynamic", y: number, shape: ColliderDesc["shape"], policy?: Partial<ColliderDesc>) => {
+      backend.createBody({ id, actorId: id, motionType, mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 1,
+        transform: { position: { x: 0, y, z: 0 }, rotation: still } });
+      set(id, shape, policy);
+    };
+    const run = (steps: number) => Array.from({ length: steps }, () => {
+      backend.step(1 / 60);
+      return backend.pollContacts().filter((event) => event.kind !== "hit").map((event) => event.kind);
+    }).flat();
+    return { backend, set, add, run, height: (id: string) => backend.getBodyTransform(id)!.position.y };
+  };
+
+  it("drops a crate asleep on a floor that stops blocking, and holds one a centimetre above a floor that blocks again", async () => {
+    const { backend, set, add, run, height } = await world(-981);
+    try {
+      add("floor", "static", -25, floorShape);
+      add("crate", "dynamic", 50, crateShape);
+      run(300);
+      expect(height("crate")).toBeCloseTo(50, 0);
+      set("floor", floorShape, { mask: 0 });
+      run(60);
+      expect(height("crate")).toBeLessThan(-100);
+      backend.teleportBody("crate", { position: { x: 0, y: 51, z: 0 }, rotation: still }, { velocity: "reset" });
+      set("floor", floorShape);
+      run(60);
+      expect(height("crate")).toBeCloseTo(50, 0);
+    } finally { backend.dispose(); }
+  });
+
+  it("ends and begins the overlap of an actor standing in a trigger as it is switched, and nothing on other writes", async () => {
+    const { backend, set, add, run } = await world(0);
+    try {
+      add("zone", "static", 0, crateShape, { isTrigger: true });
+      add("hero", "kinematic", 10, crateShape);
+      expect(run(3)).toEqual(["overlapBegin"]);
+      set("zone", crateShape, { isTrigger: true, friction: 1 });
+      expect(run(3)).toEqual([]);
+      set("zone", crateShape, { isTrigger: true, mask: 0 });
+      expect(run(3)).toEqual(["overlapEnd"]);
+      set("zone", crateShape, { isTrigger: true });
+      expect(run(3)).toEqual(["overlapBegin"]);
+      // Still overlapping under the new layer: the pair restarts, once.
+      set("hero", crateShape, { layer: 2 });
+      expect(run(3)).toEqual(["overlapEnd", "overlapBegin"]);
+      backend.destroyBody("hero");
+      expect(run(2)).toEqual(["overlapEnd"]);
+    } finally { backend.dispose(); }
+  });
+
+  it("keeps a character standing on a floor whose layer changes", async () => {
+    const { backend, set, add, run, height } = await world(-981);
+    try {
+      add("floor", "static", -25, floorShape);
+      add("hero", "kinematic", 51, crateShape);
+      backend.createCharacterController({ id: "hero", bodyId: "hero", offset: 1, groundSnapDistance: 10, radius: 40, height: 100 });
+      const stand = () => backend.moveCharacter("hero", { x: 0, y: -2, z: 0 }, 1 / 60)!.grounded;
+      for (let i = 0; i < 3; i++) { stand(); run(1); }
+      const standing = height("hero");
+      set("floor", floorShape, { layer: 2 });
+      expect(stand()).toBe(true);
+      run(1);
+      expect(stand()).toBe(true);
+      expect(height("hero")).toBeCloseTo(standing, 1);
+    } finally { backend.dispose(); }
+  });
+});

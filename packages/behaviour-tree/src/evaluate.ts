@@ -797,7 +797,9 @@ function branchEligible(
  * Records the current result of every lower-priority observer in a selector
  * child the walk just moved past. Lower-priority aborts fire only when that
  * result later changes from false to true, so a condition that is already
- * true when the lower branch starts does not abort it.
+ * true when the lower branch starts does not abort it. A selector resumed
+ * under a Parallel walks past the same children again (`resumed`): the result
+ * recorded the first time still stands, or a change made since would be lost.
  */
 function armLowerPriorityObservers(
   lowerObserversBySelectorChild: EvaluationTree["lowerObserversBySelectorChild"],
@@ -805,12 +807,14 @@ function armLowerPriorityObservers(
   childId: string,
   blackboard: BlackboardValues,
   nodeMemory: Record<string, Record<string, unknown>>,
+  resumed: boolean,
   host?: BtDecoratorHost,
 ): void {
   const entries = lowerObserversBySelectorChild.get(`${selectorId}\0${childId}`);
   if (!entries) return;
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!;
+    if (resumed && nodeMemory[entry.node.id]?.[entry.obsKey] !== undefined) continue;
     (nodeMemory[entry.node.id] ??= {})[entry.obsKey] = decoratorCondition(
       entry.decorator,
       entry.node,
@@ -1199,6 +1203,13 @@ export function stepBehaviourTree(
     return true;
   };
 
+  /** Nodes resumed from their `running` result this tick, whose children are walked again from the first. */
+  let resumed = null as Set<string> | null;
+  const resume = (nodeId: string): void => {
+    (resumed ??= new Set<string>()).add(nodeId);
+    stack.push({ nodeId, childIndex: 0, opened: true });
+  };
+
   let status: BtResult = "running";
   let guard = 0;
   while (stack.length > 0 && guard < 10_000) {
@@ -1264,6 +1275,7 @@ export function stepBehaviourTree(
       }
       frame.opened = true;
       frame.childIndex = 0;
+      resumed?.delete(node.id);
       if (breakpoints?.has(node.id)) breakpoints.hit(node.id, "started");
       if (advanceTimeLimits(node.id, timeLimits, nodeMemory, stepDt())) {
         setResult(lastResults, node.id, "failure", breakpoints);
@@ -1322,6 +1334,7 @@ export function stepBehaviourTree(
         }
         lastResults[node.id] = "running";
         frame.childIndex = 0;
+        if (yieldToParallel(stack, nodes, lastResults)) continue;
         status = "running";
         break;
       }
@@ -1331,7 +1344,7 @@ export function stepBehaviourTree(
         continue;
       }
       if (existing === "running") {
-        stack.push({ nodeId: childId, childIndex: 0, opened: true });
+        resume(childId);
       } else {
         delete lastResults[childId];
         enterNode(stack, childId, nodeMemory);
@@ -1363,7 +1376,7 @@ export function stepBehaviourTree(
     }
     if (childResult === "running") {
       trace?.link(node.id, childId);
-      stack.push({ nodeId: childId, childIndex: 0, opened: true });
+      resume(childId);
       continue;
     }
     if (node.kind === "sequence") {
@@ -1391,6 +1404,7 @@ export function stepBehaviourTree(
       childId,
       blackboard,
       nodeMemory,
+      resumed?.has(node.id) === true,
       options?.decoratorHost,
     );
     frame.childIndex += 1;

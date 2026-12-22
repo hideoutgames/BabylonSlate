@@ -832,7 +832,9 @@ export const flowNodes: NodeDefinition[] = [
           `${objectLiteralKey(pinDef.name)}: ${ctx.input(pinDef.id)}`,
         );
       }
-      ctx.emit(`return { ${fields.join(", ")} };`);
+      const outputs = `{ ${fields.join(", ")} }`;
+      if (ctx.returnValue) ctx.returnValue(outputs);
+      else ctx.emit(`return ${outputs};`);
     },
   },
   {

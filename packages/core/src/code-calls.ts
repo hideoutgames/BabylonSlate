@@ -23,7 +23,45 @@ const REGEX_AFTER_WORD = new Set([
 
 const ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0" };
 
-/** The tokens of `source`; unterminated strings and comments end at the end of the text. */
+/** A JavaScript identifier, letters of every script included; a reserved word reads as one too. */
+const IDENTIFIER = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/uy;
+
+/** The identifier `source` holds at `index`, or null. */
+function identifierAt(source: string, index: number): string | null {
+  IDENTIFIER.lastIndex = index;
+  return IDENTIFIER.exec(source)?.[0] ?? null;
+}
+
+/** Whether `text` is one JavaScript identifier (`Größe`); reserved words count. */
+export function isCodeIdentifier(text: string): boolean {
+  return identifierAt(text, 0) === text;
+}
+
+/** Whether the token at `index` ends a value, so that a `/` after it divides; `}` counts as one. */
+function endsValue(tokens: readonly Token[], index: number): boolean {
+  const token = tokens[index];
+  if (!token) return false;
+  if (token.type === "punct") return ")]}".includes(token.value);
+  if (token.type !== "name" || !REGEX_AFTER_WORD.has(token.value)) return true;
+  const before = tokens[index - 1];
+  return before?.type === "punct" && before.value === ".";
+}
+
+/** Whether a `/` after `tokens` starts a regular expression rather than a division. */
+function startsRegex(tokens: readonly Token[]): boolean {
+  const last = tokens.length - 1;
+  const previous = tokens[last];
+  const before = tokens[last - 1];
+  if (previous?.type === "punct" && before) {
+    // `x++ / 2`: a doubled sign is part of the value it steps.
+    if ((previous.value === "+" || previous.value === "-") && before.type === "punct" && before.value === previous.value) return before.end !== previous.start;
+    // `x! / 2`: a `!` after a value on its line is TypeScript's non-null assertion; any other negates what follows.
+    if (previous.value === "!") return before.line !== previous.line || !endsValue(tokens, last - 1);
+  }
+  return !endsValue(tokens, last);
+}
+
+/** The tokens of `source`; a string or regular expression left open ends at its line's end, a comment at the text's. */
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
   let index = 0;
@@ -37,11 +75,16 @@ function tokenize(source: string): Token[] {
     line++;
     lineStart = at + 1;
   };
+  /** Passes the backslash at `index` and what it escapes, a line break (a continued line) included. */
+  const skipEscape = () => {
+    index += source.startsWith("\r\n", index + 1) ? 3 : 2;
+    if (source[index - 1] === "\n") newline(index - 1);
+  };
   /** Reads template text from `index` up to its closing backtick or a `${`; true when a substitution opens. */
   const templateText = (): boolean => {
     while (index < source.length) {
       const char = source[index]!;
-      if (char === "\\") { index += 2; continue; }
+      if (char === "\\") { skipEscape(); continue; }
       if (char === "\n") newline(index);
       if (char === "`") { index++; return false; }
       if (char === "$" && source[index + 1] === "{") { index += 2; return true; }
@@ -80,15 +123,14 @@ function tokenize(source: string): Token[] {
             index += 6;
             continue;
           }
-          if (next === "\n") newline(index + 1);
-          else value += ESCAPES[next] ?? next;
-          index += 2;
+          if (next !== "\n" && next !== "\r") value += ESCAPES[next] ?? next;
+          skipEscape();
           continue;
         }
         value += source[index];
         index++;
       }
-      index++;
+      if (source[index] === char) index++;
       push("string", value, start, startLine, startColumn);
       continue;
     }
@@ -119,9 +161,10 @@ function tokenize(source: string): Token[] {
       push("punct", char, start, startLine, startColumn);
       continue;
     }
-    if (/[A-Za-z_$]/.test(char)) {
-      while (index < source.length && /[\w$]/.test(source[index]!)) index++;
-      push("name", source.slice(start, index), start, startLine, startColumn);
+    const name = identifierAt(source, index);
+    if (name) {
+      index += name.length;
+      push("name", name, start, startLine, startColumn);
       continue;
     }
     if (/[0-9]/.test(char) || (char === "." && /[0-9]/.test(source[index + 1] ?? ""))) {
@@ -129,27 +172,21 @@ function tokenize(source: string): Token[] {
       push("number", source.slice(start, index), start, startLine, startColumn);
       continue;
     }
-    if (char === "/") {
-      const previous = tokens[tokens.length - 1];
-      const regex = !previous
-        || (previous.type === "punct" && !")]}".includes(previous.value))
-        || (previous.type === "name" && REGEX_AFTER_WORD.has(previous.value));
-      if (regex) {
+    if (char === "/" && startsRegex(tokens)) {
+      index++;
+      let inClass = false;
+      while (index < source.length && source[index] !== "\n") {
+        const current = source[index]!;
+        if (current === "\\") { skipEscape(); continue; }
+        if (current === "[") inClass = true;
+        else if (current === "]") inClass = false;
+        else if (current === "/" && !inClass) break;
         index++;
-        let inClass = false;
-        while (index < source.length && source[index] !== "\n") {
-          const current = source[index]!;
-          if (current === "\\") { index += 2; continue; }
-          if (current === "[") inClass = true;
-          else if (current === "]") inClass = false;
-          else if (current === "/" && !inClass) break;
-          index++;
-        }
-        index++;
-        while (index < source.length && /[a-z]/.test(source[index]!)) index++;
-        push("regex", source.slice(start, index), start, startLine, startColumn);
-        continue;
       }
+      if (source[index] === "/") index++;
+      while (index < source.length && /[a-z]/.test(source[index]!)) index++;
+      push("regex", source.slice(start, index), start, startLine, startColumn);
+      continue;
     }
     index++;
     push("punct", char, start, startLine, startColumn);
@@ -246,17 +283,22 @@ export function findCodeCalls(source: string, callee: string): CodeCall[] {
 }
 
 /**
- * Every name `source` writes outside strings, comments and regular expressions that is not a member of something
- * (`x.name`): the names a Code class may read as values, such as a project class's name (`spawnActor(Minion)`).
+ * Every name `source` writes outside strings, comments and regular expressions that is neither a member of something
+ * (`x.name`) nor a class it declares (`class name`): the names a Code class may read as values, such as a project
+ * class's name (`spawnActor(Minion)`).
  */
 export function findCodeNames(source: string): Set<string> {
   const names = new Set<string>();
+  const declared = new Set<string>();
   const tokens = tokenize(source);
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]!;
+    if (token.type !== "name") continue;
     const before = tokens[index - 1];
-    if (token.type === "name" && !(before?.type === "punct" && before.value === ".")) names.add(token.value);
+    if (before?.type === "name" && before.value === "class") declared.add(token.value);
+    else if (!(before?.type === "punct" && before.value === ".")) names.add(token.value);
   }
+  for (const name of declared) names.delete(name);
   return names;
 }
 

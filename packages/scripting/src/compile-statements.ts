@@ -4,7 +4,7 @@ import type { CodegenContext, NodeDefinition } from "./node-registry";
 import { jsIdent } from "./compile-events";
 import { deadReference, pooledDefaultValueLiteral, reportDeadReference, subjectPinsOf } from "./compile-pin-values";
 import { accessLocation, cowShared, emitBody, emptyMapSentinel, poolFrozenConstant, traceProbe, type CodegenState } from "./compile-codegen-state";
-import { emptySubjectOutput, inputExpression, makeCtx, tracedRead } from "./compile-expressions";
+import { emptySubjectOutput, inputExpression, makeCtx, tracedRead, type NodeOutputs } from "./compile-expressions";
 
 /** An exec node runs: the followed instance records it, and a breakpoint on it stops the session. */
 export function emitExecProbes(s: CodegenState, nodeId: string): void {
@@ -28,7 +28,7 @@ export function emitStatementNode(
   flow?: {
     continuation: (expression: string) => void;
     branch: (expression: string, truePin: string, falsePin: string) => void;
-    runOutput?: (expression: string, pinId: string, fork?: boolean) => string | void;
+    outputs?: NodeOutputs;
   },
 ): { ctx: CodegenContext; condition?: string } {
   const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
@@ -44,7 +44,7 @@ export function emitStatementNode(
     emitBody(s, `  ${reportDeadReference(subject, bound.get(subject.pin.id)!, accessLocation(s, node))}`, anchor);
   }
   const usedOutputs = new Set<string>();
-  const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, flow?.runOutput, undefined, usedOutputs);
+  const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, flow?.outputs, undefined, usedOutputs);
   if (def.latent && (def.latentOutput === undefined ||
     s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) s.isAsync = true;
   if (subjects.length === 0) {

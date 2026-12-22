@@ -28,7 +28,7 @@ export function useComponentHeaderMenu({
   extraItems,
 }: {
   /** The component the card shows; a multi-selection card passes the first selected actor's. */
-  component: Pick<SerializedComponent, "classId" | "properties" | "materialInstance">;
+  component: Pick<SerializedComponent, "classId" | "properties" | "variables" | "materialInstance">;
   paste?: (copied: CopiedComponent) => void;
   rename?: () => void;
   /** Items the card adds after Copy, Paste and Rename. */

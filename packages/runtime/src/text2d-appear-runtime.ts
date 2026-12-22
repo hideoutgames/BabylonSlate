@@ -10,6 +10,7 @@ import { RichTextDecorators, type RichTextDecorator } from "./rich-text-decorato
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { Text2DLetterScripts, type Text2DLetterScriptsHost } from "./text2d-letter-scripts";
 import { componentOwners } from "./world-component-index";
+import { componentVoiceId } from "./runtime-voices";
 
 /** What the reveal needs from the session: letter scripting, and the owner's component events. */
 export interface Text2DAppearHost extends Text2DLetterScriptsHost {
@@ -40,7 +41,7 @@ export type Text2DAppearSoundEvent =
   | { type: "play"; component: ActorComponent; assetGuid: string; loop: boolean; voiceId?: string }
   | { type: "stop"; voiceId: string };
 
-const loopVoiceId = (component: ActorComponent) => `${component.guid}:appearSound`;
+const loopVoiceId = (component: ActorComponent) => `${componentVoiceId(component)}:appearSound`;
 
 /** Simulation-owned reveal timing; renderers only consume its normalized position. */
 export class Text2DAppearRuntime implements RuntimeSubsystem {

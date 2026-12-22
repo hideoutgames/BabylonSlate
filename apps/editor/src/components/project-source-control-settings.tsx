@@ -35,6 +35,7 @@ import type { SourceControlSyncService } from "../services/source-control-sync";
 import { addressSignInNotice } from "../lib/source-control-labels";
 import { AdoptGitFolderDialog } from "./source-control-adopt-dialog";
 import { SettingsSection } from "./settings-section";
+import { SettingsTextInput } from "./settings-text-input";
 import type {
   DocumentActions,
   RegistryState,
@@ -235,11 +236,11 @@ export function ProjectSourceControlSettings({
   const branchField = () => (
     <Field className="settings-field">
       <FieldLabel htmlFor="settings-source-control-branch">{fixed ? "Default Branch" : "Branch"}</FieldLabel>
-      <Input
+      <SettingsTextInput
         id="settings-source-control-branch"
         value={settings.branch}
         readOnly={fixed}
-        onChange={(event) => change({ branch: event.target.value })}
+        onChange={(branch) => change({ branch })}
         data-testid="settings-source-control-branch"
       />
     </Field>

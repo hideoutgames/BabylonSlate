@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isStorageNotFound } from "@haptic/core";
+import { callMain } from "@haptic/vfs/electron-call";
 import {
   allowsEditorPermission, allowsGamePermission, externalOpenUrl, gameExternalUrl, gameFile, insidePreviewFrame, isBillingFrameUrl, isEditorIpcSender,
   isDocsUrl, isGameUrl, knownProjectFolder, MAX_MAILTO_LENGTH, previewFile, rendererFile, isEditorSender, isPreviewFrameUrl, MAX_IPC_BYTES, validateIpcArguments,
@@ -363,6 +365,36 @@ describe("known project folders", () => {
       await expect(knownProjectFolder(`node:${base}`, projects, noGrants)).rejects.toThrow("folder picker");
       // Only host-issued node: ids reopen; a bare display name never opens a folder by name.
       await expect(knownProjectFolder("Game", projects, async () => [game])).rejects.toThrow("folder picker");
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a folder that is gone to the window as missing, and one it may not open as refused", async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), "haptic-known-")));
+    try {
+      const projects = join(base, "projects");
+      const outside = join(base, "outside");
+      await mkdir(projects);
+      await mkdir(outside);
+      await writeFile(join(projects, "notes.txt"), "x");
+      /** Reopening as the window sees it: a rejected invoke keeps only Electron's message. */
+      const reopen = (folder: string, grants: string[] = []) => callMain(() =>
+        knownProjectFolder(`node:${folder}`, projects, async () => grants).catch((error: unknown) => {
+          throw new Error(`Error invoking remote method 'project:openKnown': ${String(error)}`);
+        })).catch((error: unknown) => error);
+
+      const moved = join(projects, "Moved");
+      const missing = await reopen(moved);
+      expect(isStorageNotFound(missing)).toBe(true);
+      expect(missing).toMatchObject({ message: `The project folder ${moved} is missing: it was deleted or moved outside Haptic.` });
+      // Granted once and gone since, and a path that runs through a file: missing too.
+      expect(isStorageNotFound(await reopen(join(base, "Picked"), [join(base, "Picked")]))).toBe(true);
+      expect(isStorageNotFound(await reopen(join(projects, "notes.txt", "Game")))).toBe(true);
+
+      const refused = await reopen(outside);
+      expect(isStorageNotFound(refused)).toBe(false);
+      expect(refused).toMatchObject({ message: "Choose this folder using the folder picker first" });
     } finally {
       await rm(base, { recursive: true, force: true });
     }

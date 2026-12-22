@@ -620,6 +620,22 @@ describe("exportGame", () => {
     });
   });
 
+  it("requires a Code class a Scene names only by class id, as it does a Class", async () => {
+    const json = new TextEncoder().encode("{}");
+    const result = await exportGame({
+      platform: "web",
+      bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      scripts: [], playerFiles: stubPlayer(),
+      assets: [
+        { guid: "goblin", type: "Code", sceneGuid: "scene", assetPath: "assets/Goblin.code.hasset", bytes: json },
+        { guid: "scene", type: "Scene", sceneGuid: "scene", bytes: json, dependencies: [], requiredDependencies: [],
+          classReferences: ["Goblin"], requiredClassReferences: ["Goblin"] },
+      ],
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.manifest.assets.find(entry => entry.guid === "scene")).toMatchObject({ requiredDependencies: ["goblin"] });
+  });
+
   it("exports namespaced sidecars to portable loose files without merging distinct asset IDs", async () => {
     const guids = ["area-emission:tex", "area-emission/tex", "area-emission_tex", "Area-emission:tex", "audioReverb:scene", "CON"];
     const result = await exportGame({

@@ -280,6 +280,16 @@ describe("outlinerTreeDropMoves", () => {
     ]);
   });
 
+  it.each(["before", "after"] as const)("leaves a folder where it is when dropped %s an actor inside it", (placement) => {
+    const world = scene({
+      folders: [{ id: "pack", name: "Pack", parentFolderId: null }, { id: "inner", name: "Inner", parentFolderId: "pack" }],
+      actors: [{ ...createActor("lamp", "Lamp"), folderId: "inner" }],
+    });
+    for (const id of ["pack", "inner"]) {
+      expect(outlinerTreeDropMoves({ dragRowId: folderRowId(id), targetRowId: actorRowId("lamp"), selectedRowIds: [], scene: world, placement })).toEqual([]);
+    }
+  });
+
   it("reorders sibling actors and keeps into-parent behavior", () => {
     const world = scene({
       actors: [

@@ -14,7 +14,7 @@ Outputs the value wired into the **Named Reroute** it reads, as if wired straigh
 
 ## Notes
 
-- Add one by searching **Add Node** for the Named Reroute's name. It takes that reroute's name and colour.
+- Add one by searching **Add Node** for the Named Reroute's name. It takes that reroute's name and color.
 - **Out** has the type wired into the Named Reroute. With nothing wired there it outputs 0.
 - Double-click a usage, or choose **Select Declaration** in its menu, to go to its Named Reroute.
 - A usage whose Named Reroute was deleted shows **Missing Reroute** and is an error.

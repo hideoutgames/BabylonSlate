@@ -6,7 +6,7 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
-| [Create Particle](create-particle.md) | Starts the Particle chain and sets each new particle's speed, lifetime, colour, size and angle. |
+| [Create Particle](create-particle.md) | Starts the Particle chain and sets each new particle's speed, lifetime, color, size and angle. |
 | [Emitter Output](emitter-output.md) | Ends the Particle chain and sets how many particles the emitter spawns each second. |
 
 ## Shape
@@ -27,12 +27,12 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 | [Align Angle](align-angle.md) | Rotates each particle so its up direction follows its direction of travel on screen. |
 | [Animate Sprite Sheet](animate-sprite-sheet.md) | Steps each particle through the cells of the Sprite Sheet as it ages. |
 | [Apply Velocity](apply-velocity.md) | Moves every particle along its direction each frame. |
-| [Fade to Dead Color](fade-to-dead-color.md) | Blends each particle from its colour to its dead colour over its lifetime. |
+| [Fade to Dead Color](fade-to-dead-color.md) | Blends each particle from its color to its dead color over its lifetime. |
 | [Spawn Emitter](spawn-emitter.md) | Plays another emitter at a particle's position when Condition is not 0, for example a spark burst where each particle dies. |
 | [Sprite Sheet](sprite-sheet.md) | Draws each particle as one cell of a sprite sheet: a texture divided into a grid of equal frames. |
 | [Update Angle (Degrees)](update-angle-degrees.md) | Sets the rotation of every particle each frame, in degrees. |
 | [Update Angle (Radians)](update-angle.md) | Sets the rotation of every particle each frame, in radians. |
-| [Update Color](update-color.md) | Sets the colour of every particle each frame. |
+| [Update Color](update-color.md) | Sets the color of every particle each frame. |
 | [Update Direction](update-direction.md) | Sets the velocity of every particle each frame. |
 | [Update Position](update-position.md) | Sets the position of every particle each frame. |
 | [Update Scale](update-scale.md) | Sets the width and height scale of every particle each frame. |
@@ -54,12 +54,12 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 | [Age](age.md) | Returns the seconds since the particle was born. |
 | [Angle (Degrees)](angle-degrees.md) | Returns the current rotation of the particle in degrees. |
 | [Angle (Radians)](angle.md) | Returns the current rotation of the particle in radians. |
-| [Dead Color](dead-color.md) | Returns the dead colour that the particle was created with. |
+| [Dead Color](dead-color.md) | Returns the dead color that the particle was created with. |
 | [Direction](direction.md) | Returns the current velocity of the particle in centimetres per second. |
-| [Initial Color](initial-color.md) | Returns the colour the particle was created with. |
+| [Initial Color](initial-color.md) | Returns the color the particle was created with. |
 | [Lifetime](lifetime.md) | Returns the total lifetime of the particle in seconds. |
 | [Normalized Age](normalized-age.md) | Returns how far through its life the particle is, from 0 at birth to 1 at death. |
-| [Particle Color](particle-color.md) | Returns the current colour of the particle. |
+| [Particle Color](particle-color.md) | Returns the current color of the particle. |
 | [Position](position.md) | Returns the current position of the particle in world space. |
 | [Scale](scale.md) | Returns the current width and height scale of the particle. |
 | [Scaled Direction](scaled-direction.md) | Returns the particle's direction multiplied by the seconds simulated this frame. |
@@ -78,7 +78,7 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
-| [Color](color.md) | Returns a fixed colour, including alpha, that you set in the **Inspector**. |
+| [Color](color.md) | Returns a fixed color, including alpha, that you set in the **Inspector**. |
 | [Float](float.md) | Returns a fixed number that you set in the **Inspector**. |
 | [Vector2](vector2.md) | Returns a fixed Vector2 that you set in the **Inspector**. |
 | [Vector3](vector3.md) | Returns a fixed Vector3 that you set in the **Inspector**. |

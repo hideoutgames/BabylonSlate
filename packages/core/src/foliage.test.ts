@@ -112,6 +112,18 @@ it("drops instances whose chunk does not match the batch list instead of misassi
   expect(parseFoliageProperties({ groupId: "g", data: "not base64!", batches: [{ modelGuid: "a" }] }).batches).toEqual([]);
 });
 
+it("drops a batch that lost its Model with its instances, and still reports data that does not match", () => {
+  const batch = (modelGuid: string, x: number) => ({ modelGuid, materialGuid: null, cullDistance: 1, fadeRange: 1, shadowDistance: 1, transforms: transforms(...instance(x)) });
+  const stroke = serializeFoliageProperties({ groupId: "g", batches: [batch("rock", 7), batch("oak", 1), batch("pine", 2)] });
+  const [rock, ...others] = stroke.batches;
+  const cleared = { ...stroke, batches: [{ ...rock, modelGuid: null }, ...others] };
+  const loaded = parseFoliageProperties(normalizeSerializedFoliageProperties(cleared));
+  expect(loaded.unreadable).toBeUndefined();
+  expect(loaded.batches.map((entry) => [entry.modelGuid, Array.from(entry.transforms.subarray(0, 3))])).toEqual([["oak", [1, 0.5, -1]], ["pine", [2, 0.5, -2]]]);
+  // One batch too few for the data's three: which instances are whose is not known.
+  expect(parseFoliageProperties(normalizeSerializedFoliageProperties({ ...stroke, batches: [{ ...rock, modelGuid: null }, others[0]] })).unreadable).toBe(true);
+});
+
 it("normalizes stored JSON without decoding, and fingerprints instances without serializing them", () => {
   const properties = serializeFoliageProperties({ groupId: "g", batches: [
     { modelGuid: "a", materialGuid: null, cullDistance: 1, fadeRange: 1, shadowDistance: 1, transforms: transforms(...instance(1)) },

@@ -255,6 +255,9 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     if (worker) worker.postControl({ type: "assetLoadStates", states: changed });
     else ctx.runtime()?.setAssetLoadStates(changed);
   };
+  /** An asset another scope holds ready stays ready, whatever a further preparation of it comes to. */
+  const publishUnlessReady = (guids: readonly string[], state: "loading" | "failed" | "unloaded") =>
+    publishAssetStates(guids.filter((guid) => publishedAssetStates.get(guid) !== "ready"), state);
   const markSourceReady = (prepared: PlaySourcePreparation) => {
     const scope = preparedSourceScopes.get(prepared);
     if (!scope) return;
@@ -291,8 +294,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     let releaseRender: (() => void) | undefined;
     const scope = { guids: [...(prepared.required ?? [])], ready: false };
     preparedSourceScopes.set(prepared, scope);
-    // An asset another scope holds ready stays ready while this one prepares it.
-    publishAssetStates(scope.guids.filter((guid) => publishedAssetStates.get(guid) !== "ready"), "loading");
+    publishUnlessReady(scope.guids, "loading");
     const releaseState = () => {
       preparedSourceScopes.delete(prepared);
       const remaining = new Set([...preparedSourceScopes.values()].filter((owner) => owner.ready).flatMap((owner) => owner.guids));
@@ -320,7 +322,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     } catch (error) {
       releaseRender?.();
       prepared.release();
-      publishAssetStates(scope.guids, signal.aborted ? "unloaded" : "failed");
+      publishUnlessReady(scope.guids, signal.aborted ? "unloaded" : "failed");
       releaseState();
       publishReleasedSources(prepared.controlsAfterRelease);
       throw error;
@@ -393,7 +395,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       controller: new AbortController(), guids: assetGuids,
     };
     preloads.set(preloadId, request);
-    publishAssetStates(assetGuids, "loading");
+    publishUnlessReady(assetGuids, "loading");
     void options.acquireAssetSources(assetGuids, { consumer: ownerId, signal: request.controller.signal, priority,
       onProgress: (progress) => {
         if (preloads.get(preloadId) === request) publishPreloadResult({ preloadId, success: true, progress: Math.min(0.9, progress * 0.9) });
@@ -407,7 +409,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     }).catch((error: unknown) => {
       if (preloads.get(preloadId) !== request) return;
       releasePreload(preloadId);
-      publishAssetStates(assetGuids, "failed");
+      publishUnlessReady(assetGuids, "failed");
       publishPreloadResult(preloadFailure(preloadId, error));
     });
     return true;

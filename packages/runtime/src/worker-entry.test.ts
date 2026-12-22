@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
-import { createActor, createDefaultScene, createDefaultSceneLayer, type SaveGameStorage } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createSaveStorageServer, type SaveGameStorage } from "@haptic/core";
 import {
   readSnapshotHeader,
   snapshotFloatCount,
@@ -520,6 +520,37 @@ describe("worker entry snapshot transport", () => {
     deliver({ channel: "control", payload: { type: "saveStorageResponse", response: { id: request.request.id } } });
     await written;
     await vi.waitFor(() => expect(commands().some((command) => command.type === "runtimeStopped")).toBe(true));
+  });
+
+  it("reports the stop only once a save requested as the game ended is written", async () => {
+    const { deliver, posts, runtime, saveStorage } = await bootWorker({ type: "load", sceneAssetGuid: "main", scene: createDefaultScene() });
+    const files = new Map<string, string>();
+    const server = createSaveStorageServer({
+      read: async (key) => files.get(key) ?? null,
+      write: async (key, text) => { files.set(key, text); },
+      remove: async (key) => { files.delete(key); },
+      list: async () => [...files.keys()],
+      withLock: (_key, operation) => operation(),
+    }, (response) => setTimeout(() => deliver({ channel: "control", payload: { type: "saveStorageResponse", response } }), 0));
+    let answered = 0;
+    /** The host: answers each save request in a later task, and notes what was stored when the stop is reported. */
+    const answer = async () => {
+      for (;;) {
+        for (; answered < posts.length; answered++) {
+          const post = posts[answered]!;
+          if (post.kind !== "command") continue;
+          if (post.command.type === "saveStorageRequest") server.receive(post.command.request);
+          if (post.command.type === "runtimeStopped") return files.size;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    const service = runtime.configureSaveGame({ projectId: "project", storage: saveStorage(),
+      definition: { id: "progress", schemaVersion: 1, fields: [{ id: "coins", name: "coins", type: "int", defaultValue: 0 }] } });
+    void service.saveGame();
+    send!({ type: "stop" });
+    send = undefined;
+    expect(await answer()).toBe(1);
   });
 
   it("reports a console quit to the host after its reply, once the save writes in flight are answered", async () => {

@@ -1,3 +1,4 @@
+import { parseOnOff } from "@haptic/core";
 import type { CommandParameter, CommandResult } from "./types";
 
 /** A console token; `name` is set only for an unquoted `name=value` / `name:value` argument. */
@@ -106,13 +107,8 @@ function coerceType(
       return { ok: true, value };
     }
     case "bool": {
-      const token = raw.trim().toLowerCase();
-      if (["true", "1", "on", "yes"].includes(token)) {
-        return { ok: true, value: true };
-      }
-      if (["false", "0", "off", "no"].includes(token)) {
-        return { ok: true, value: false };
-      }
+      const value = parseOnOff(raw);
+      if (value !== undefined) return { ok: true, value };
       return {
         ok: false,
         output: `parameter "${param.name}" expects bool, got "${raw}"`,

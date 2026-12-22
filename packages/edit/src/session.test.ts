@@ -315,6 +315,22 @@ describe("EditSession", () => {
     expect(session.reopenDocument("scene:b", () => "saved")).toBe(false);
   });
 
+  it("forgets the history, open or closed, of the documents one of whose Undo or Redo steps matches", () => {
+    const session = new EditSession();
+    session.apply("undo", { value: 0 }, new IncrementCommand(7));
+    session.apply("undo", { value: 7 }, new IncrementCommand(1));
+    session.undo("redo", session.apply("redo", { value: 0 }, new IncrementCommand(7)).doc);
+    session.apply("closed", { value: 0 }, new IncrementCommand(7));
+    session.closeDocument("closed", () => "saved");
+    session.apply("other", { value: 0 }, new IncrementCommand(1));
+    session.apply("spared", { value: 0 }, new IncrementCommand(7));
+
+    session.dropDocumentsWhere((documentId, command) => documentId !== "spared" && (command as IncrementCommand).amount === 7);
+
+    expect(["undo", "redo", "other", "spared"].filter((id) => session.canUndo(id) || session.canRedo(id))).toEqual(["other", "spared"]);
+    expect(session.reopenDocument("closed", () => "saved")).toBe(false);
+  });
+
   it("moves a closed document's history with a rename and resumes it under the new id", () => {
     const session = new EditSession();
     session.apply("scene:old", { value: 0 }, new IncrementCommand(1));

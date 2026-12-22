@@ -522,6 +522,8 @@ function ContentBrowserWorkspaceBody({
           openDocument,
         });
       } catch (error) {
+        // Deleted or moved while it loaded.
+        if ((error as { name?: unknown } | null)?.name === "AbortError") return;
         setOpenError(
           error instanceof Error ? error.message : String(error),
         );

@@ -135,12 +135,15 @@ describe("GitLab sign-in refresh", () => {
     }
   });
 
-  it("keeps the credential and fails the request when the host cannot be reached", async () => {
+  it.each<[string, HttpClient]>([
+    ["cannot be reached", async () => { throw new Error("The Internet connection appears to be offline."); }],
+    ["limits the rate", async () => ({ status: 429, headers: {}, bodyText: "Retry later" })],
+    ["is behind a proxy that refuses the request", async () => ({ status: 403, headers: {}, bodyText: "<html>Forbidden</html>" })],
+  ])("keeps the credential and fails the request when the host %s", async (_case, unavailable) => {
     const host = new FakeGitHost();
     const time = clock();
     const { store, credential } = await signedInToGitLab(host, time);
-    const offline: HttpClient = async () => { throw new Error("The Internet connection appears to be offline."); };
-    const { credentials, onChange } = refreshing(store, offline, time);
+    const { credentials, onChange } = refreshing(store, unavailable, time);
     time.set(credential.expiresAt!);
     await expect(credentials.source("https://gitlab.com").current()).rejects.toThrow(/Could not refresh the gitlab.com sign-in/);
     expect((await store.reload("https://gitlab.com"))?.token).toBe("fake-gitlab-token");

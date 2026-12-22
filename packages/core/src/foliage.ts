@@ -337,7 +337,8 @@ export function serializeFoliageProperties(properties: FoliageProperties): Seria
 
 /**
  * Normalize `FoliageComponent` JSON without decoding its instances: batch infos and either `data` or `chunkId`.
- * Decoded properties (typed transforms) are serialized.
+ * Decoded properties (typed transforms) are serialized, and so is `data` with a batch that names no Model: the batch
+ * goes with its instances, since the data holds them by batch order.
  */
 export function normalizeSerializedFoliageProperties(value: unknown): SerializedFoliageProperties {
   const p = object(value);
@@ -345,11 +346,16 @@ export function normalizeSerializedFoliageProperties(value: unknown): Serialized
   if (batches.length > 0 && batches.every((batch) => object(batch).transforms instanceof Float32Array)) {
     return serializeFoliageProperties(parseFoliageProperties(p));
   }
+  const infos = foliageBatchInfos(p);
   const data = typeof p.data === "string" && p.data.length > 0 ? p.data : null;
+  if (data && infos.length < batches.length) {
+    const parsed = parseFoliageProperties(p);
+    if (!parsed.unreadable) return serializeFoliageProperties(parsed);
+  }
   const chunkId = typeof p.chunkId === "string" && isFoliageChunkId(p.chunkId) ? p.chunkId : null;
   return {
     groupId: guid(p.groupId) ?? "",
-    batches: foliageBatchInfos(p),
+    batches: infos,
     ...(data ? { data } : chunkId ? { chunkId } : { data: null }),
   };
 }

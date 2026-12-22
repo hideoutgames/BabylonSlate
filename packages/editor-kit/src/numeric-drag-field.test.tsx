@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -546,5 +547,54 @@ describe("NumericDragField", () => {
     fireEvent.blur(input);
     expect(input.value).toBe("1.5");
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps a commitOnEnd edit to itself until it ends, and sends nothing on Escape", () => {
+    const onChange = vi.fn();
+    function Field() {
+      const [value, setValue] = useState(64);
+      return (
+        <NumericDragField
+          label="X"
+          value={value}
+          sensitivity={1}
+          commitOnEnd
+          onChange={(next) => { setValue(next); onChange(next); }}
+          data-testid="field"
+        />
+      );
+    }
+    render(<Field />);
+    const input = screen.getByTestId("field") as HTMLInputElement;
+    const type = () => {
+      act(() => input.focus());
+      for (const value of ["1", "12", "128"]) fireEvent.change(input, { target: { value } });
+    };
+
+    type();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("64");
+    expect(onChange).not.toHaveBeenCalled();
+    type();
+    fireEvent.blur(input);
+    expect(onChange.mock.calls).toEqual([[128]]);
+
+    // A scrub shows its value and sends the last one; one the platform takes away sends none.
+    const scrub = screen.getByTestId("field-scrub");
+    const move = (target: Element, type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel", clientX: number) =>
+      act(() => dispatchPointerEvent(target, type, { pointerType: "mouse", clientX }));
+    move(scrub, "pointerdown", 0);
+    move(scrub, "pointermove", 25);
+    move(scrub, "pointermove", 45);
+    const shown = input.value;
+    expect(shown).not.toBe("128");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    move(scrub, "pointerup", 45);
+    expect(onChange.mock.calls).toEqual([[128], [Number(shown)]]);
+    move(scrub, "pointerdown", 0);
+    move(scrub, "pointermove", 45);
+    move(scrub, "pointercancel", 45);
+    expect(input.value).toBe(shown);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

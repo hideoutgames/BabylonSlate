@@ -14,7 +14,7 @@ Shows a string as on-screen text while the game runs. Lines appear at the top le
 | In String | String |  |
 | Key | String | Messages with the same key replace each other in place. Leave empty to add a new line each time. |
 | Duration | Float | Seconds the text stays on screen. Defaults to 2; 0 or less shows it for one frame. |
-| Color | Color | Text colour. Defaults to white, and a colour with zero alpha is shown fully opaque. |
+| Color | Color | Text color. Defaults to white, and a color with zero alpha is shown fully opaque. |
 
 ## Outputs
 

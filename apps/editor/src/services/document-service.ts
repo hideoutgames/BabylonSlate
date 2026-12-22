@@ -58,6 +58,8 @@ export interface OpenDocument {
   dirty: boolean;
   /** Canonical working document used by another editor, without its own tab. */
   background?: boolean;
+  /** Neither its file nor the crash journal holds its refreshed Class and Prefab instances (`takeUnrecordedRefresh`). */
+  unrecordedRefresh?: boolean;
   /** The pinned Source Control document only: it holds Integrated mode's windows (Changes and Locks). */
   sourceControlIntegrated?: boolean;
 }
@@ -726,8 +728,7 @@ export class DocumentService {
     }
     this.assertDocumentCanClose(id);
 
-    for (const controller of this.pendingLoads.get(id) ?? []) controller.abort();
-    this.pendingLoads.delete(id);
+    this.abortPendingLoad(id);
     this.assetScopes.get(id)?.dispose();
     this.assetScopes.delete(id);
 
@@ -749,6 +750,12 @@ export class DocumentService {
     }
     this.pinStickyTabs();
     if (closed) this.advanceKinds([closed.ref.kind]);
+  }
+
+  /** A read still pending for `id` commits no tab: the document closed, or its file is moved or deleted. */
+  abortPendingLoad(id: string): void {
+    for (const controller of this.pendingLoads.get(id) ?? []) controller.abort();
+    this.pendingLoads.delete(id);
   }
 
   /**
@@ -782,9 +789,7 @@ export class DocumentService {
     this.assertAuthoringWritable();
     const oldId = documentId({ kind, path: oldPath });
     const newId = documentId({ kind, path: newPath });
-    // A read still pending for the old path must not commit a tab at the old id.
-    for (const controller of this.pendingLoads.get(oldId) ?? []) controller.abort();
-    this.pendingLoads.delete(oldId);
+    this.abortPendingLoad(oldId);
     this.retargetOpenDocument(kind, oldId, newId, newPath);
     this.retargetTextEditorTabs(oldId, newId, newPath);
     this.emitIdentity({ type: "repathed", oldId, newId });
@@ -924,6 +929,7 @@ export class DocumentService {
    * the saved content is brought up to them too and the dirty state stays as
    * it was. A Save writes them with the Scene's next edit; until then the file
    * keeps older copies, which every open, Play and export refresh the same way.
+   * A dirty document's caller journals the refresh; a clean one is marked instead.
    */
   refreshSceneInstances(id: string, sync: (scene: SerializedScene) => SerializedScene): void {
     const doc = this.state.openDocuments.get(id);
@@ -934,8 +940,22 @@ export class DocumentService {
     const saved = this.savedContent.get(doc);
     if (saved !== undefined) this.savedContent.set(doc, saved === scene ? next : sync(saved as SerializedScene));
     doc.content = next;
+    if (!doc.dirty) doc.unrecordedRefresh = true;
     doc.ref = createDocumentRef(doc.ref.kind, doc.ref.path, next, doc.ref.label);
     this.advanceKinds([doc.ref.kind]);
+  }
+
+  /**
+   * Whether the next journal records of a document need a checkpoint of the
+   * content they were made on, because its instances were refreshed while it
+   * was clean. Asking clears the mark, so there is one checkpoint however
+   * often they were refreshed.
+   */
+  takeUnrecordedRefresh(id: string): boolean {
+    const doc = this.state.openDocuments.get(id);
+    if (!doc?.unrecordedRefresh) return false;
+    delete doc.unrecordedRefresh;
+    return true;
   }
 
   updateGraph(id: string, graph: SerializedGraph): void {
@@ -1026,44 +1046,49 @@ export class DocumentService {
     this.advanceKinds([doc.ref.kind]);
   }
 
-  /** Update in-memory content without changing the dirty flag. */
-  patchLoadedContent(id: string, content: DocumentContent): void {
-    this.assertAuthoringWritable();
-    const doc = this.state.openDocuments.get(id);
-    if (!doc || !isAssetDocumentKind(doc.ref.kind)) return;
-    doc.content = content;
-    if (!doc.dirty) this.savedContent.set(doc, content);
-    this.advanceKinds([doc.ref.kind]);
-  }
-
   /**
-   * Follow a rewrite of the document's file (a repaired or replaced reference):
-   * unsaved edits keep their dirty state, a clean tab reloads as saved.
+   * Follow a rewrite of the document's file outside Save All (a repaired or
+   * replaced reference): `rewrite`, what it changed in the file, applies to the
+   * saved content and to the tab's, unsaved edits included, so dirty still
+   * means the tab differs from its file. `written` false: the file kept its
+   * content (a lock, a failed write), so the change is unsaved. Returns
+   * whether the tab's content changed.
    */
-  applyFileRewrite(id: string, content: DocumentContent): void {
-    if (this.state.openDocuments.get(id)?.dirty) this.patchLoadedContent(id, content);
-    else this.replaceLoadedContent(id, content);
+  applyFileRewrite(id: string, rewrite: (content: DocumentContent) => DocumentContent, written = true): boolean {
+    const doc = this.state.openDocuments.get(id);
+    if (!doc?.content || !isAssetDocumentKind(doc.ref.kind)) return false;
+    const before = doc.content;
+    const saved = this.savedContent.get(doc);
+    const next = rewrite(before);
+    const nextSaved = !written || saved === undefined ? saved : saved === before ? next : rewrite(saved);
+    if (next === before && nextSaved === saved) return false;
+    this.assertAuthoringWritable();
+    doc.content = next;
+    if (nextSaved !== undefined) this.savedContent.set(doc, nextSaved);
+    this.advanceKinds([doc.ref.kind]);
+    this.updateDirty(doc);
+    return next !== before;
   }
 
   /**
    * Follow a registry rename: the tab takes the asset's new display name, and a
    * payload that carries a `name` (written back on save) takes it too, as the
-   * registry stamped the file.
+   * registry stamped the file. Returns whether the payload took it: its Undo
+   * history holds the old one.
    */
-  applyAssetRename(id: string, name: string): void {
+  applyAssetRename(id: string, name: string): boolean {
     const doc = this.state.openDocuments.get(id);
-    if (!doc || !isAssetDocumentKind(doc.ref.kind)) return;
+    if (!doc || !isAssetDocumentKind(doc.ref.kind)) return false;
     if (doc.ref.kind !== "plugin-settings" && doc.ref.label !== name) {
       doc.ref = { ...doc.ref, label: name };
       this.advanceKinds([doc.ref.kind]);
     }
-    if (isSceneWorkspaceKind(doc.ref.kind)) return;
-    const content = doc.content;
     // An extension asset's payload holds its fields' values: a field named `name` is the user's, not the asset's name.
-    if (isExtensionDocumentKind(doc.ref.kind) || !content || typeof (content as { name?: unknown }).name !== "string") return;
-    const renamed = { ...content, name } as DocumentContent;
-    if (doc.dirty) this.patchLoadedContent(id, renamed);
-    else this.replaceLoadedContent(id, renamed);
+    if (isSceneWorkspaceKind(doc.ref.kind) || isExtensionDocumentKind(doc.ref.kind)) return false;
+    return this.applyFileRewrite(id, (content) => {
+      const current = (content as { name?: unknown }).name;
+      return typeof current !== "string" || current === name ? content : { ...content, name } as DocumentContent;
+    });
   }
 
   /** `layout.json`'s view of the tabs: background and transient (Text Editor) documents are left out. */

@@ -63,7 +63,8 @@ export function advanceTimelinePlayback(state: TimelinePlaybackState, length: nu
   for (;;) {
     const boundary = direction > 0 ? length : 0;
     const toBoundary = Math.abs(boundary - time);
-    if (remaining < toBoundary) {
+    // A Ping Pong step that ends on the boundary turns with the next one, which fires the keys there: once, as for any key a step ends on.
+    if (remaining < toBoundary || (state.loopMode === "pingPong" && remaining === toBoundary)) {
       const to = time + direction * remaining;
       sweeps.push({ from: time, to, includeFrom, includeTo: false });
       return { state: { ...state, time: to, direction }, finished: false, cycles, sweeps };

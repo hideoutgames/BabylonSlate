@@ -64,9 +64,10 @@ function RuntimeTransformFields({ store, target, transform, mode, disabled, reas
     { kind: "setTransform", target, transform: next }, final ? { final: true } : { continuous: true }));
   const linkedScale = useLinkedScale();
   const scaleKey = scaleLinkKey.runtime(target);
+  const rotation = { field: scaleKey };
   const rows = spatialTransformPropertyRows("simulation-transform", mode, field.draft, next => update(next, false),
-    { scaleLink: linkedScale.link(scaleKey) });
-  const commits = spatialTransformPropertyRows("simulation-transform", mode, field.draft, next => update(next, true));
+    { scaleLink: linkedScale.link(scaleKey), rotation });
+  const commits = spatialTransformPropertyRows("simulation-transform", mode, field.draft, next => update(next, true), { rotation });
   for (const [index, row] of rows.entries()) {
     row.disabled = disabled;
     const commit = commits[index];

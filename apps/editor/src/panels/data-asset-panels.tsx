@@ -21,6 +21,7 @@ import { diagnosticLocation } from "../lib/diagnostic-details";
 import { IconActionButton } from "../components/icon-action-button";
 import { QUIET_ROW_ACTION } from "../lib/row-action-classes";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
+import { useHeldRows } from "../lib/use-held-rows";
 import { useRetainedValue } from "../lib/use-retained-value";
 
 /** An Enum cell value as the grid shows it: a custom easing curve as `<Class> (Custom)`, else Title Case. */
@@ -346,7 +347,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
   const guid = definitionFilter === "auto" ? definitionGuids.length === 1 ? definitionGuids[0] : undefined : definitionFilter === "none" ? null : definitionFilter;
   const definition = guid ? state.definitions.get(guid) : undefined;
   const visibleFields = useMemo(() => definition?.fields.filter((field) => !hiddenColumns.has(field.id ?? field.name)) ?? [], [definition, hiddenColumns]);
-  const filtered = useMemo(() => {
+  const matching = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     const result = entries.filter((entry) => {
       if (definitionFilter !== "auto" && index?.effectiveDefinitionById.get(entry.id) !== guid) return false;
@@ -363,6 +364,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
     });
     return result;
   }, [entries, definitionFilter, index, guid, filter, state.entryInfo, query, sort, descendants, searchCache]);
+  const { rows: filtered, rowsProps } = useHeldRows(matching, index?.byId);
   const selected = selectedEntryId ? index?.byId.get(selectedEntryId) : undefined;
   const selectedIndex = filtered.findIndex((entry) => entry.id === selectedEntryId);
   const rowHeight = useTouchUi() ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT;
@@ -436,7 +438,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
         {definition ? visibleFields.map((field) => <span role="columnheader" key={field.id ?? field.name} aria-sort={sort?.field === structFieldKey(field) ? sort.direction === 1 ? "ascending" : "descending" : "none"}><Button variant="ghost" size="xs" className="w-full justify-start truncate px-2 pointer-coarse:min-h-11" aria-label={`Sort by ${humanizePropertyLabel(field.name)}`} onClick={() => sortColumn(structFieldKey(field))}>{humanizePropertyLabel(field.name)}{sort?.field === structFieldKey(field) ? sort.direction === 1 ? " ↑" : " ↓" : ""}</Button></span>) : <><span role="columnheader" className="px-2">Definition</span><span role="columnheader" className="px-2">Children</span></>}
         <span role="columnheader" className="px-2">Status</span>
       </div>
-      <WindowedList itemCount={filtered.length} rowHeight={rowHeight} activeIndex={selectedIndex}>{(entryIndex) => {
+      <div role="rowgroup" {...rowsProps}><WindowedList itemCount={filtered.length} rowHeight={rowHeight} activeIndex={selectedIndex}>{(entryIndex) => {
         const entry = filtered[entryIndex]!;
         const info = state.entryInfo.get(entry.id);
         const migration = info?.migration;
@@ -447,7 +449,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
         const status = needsApply ? "Definition Changed" : errors ? `${errors} Error${errors === 1 ? "" : "s"}` : warnings ? `${warnings} Warning${warnings === 1 ? "" : "s"}` : "";
         const values = migrationBlocked(migration) ? entry.values : migration?.entry.values ?? entry.values;
         const effective = index.effectiveDefinitionById.get(entry.id);
-        return <div id={`${gridId}-${entry.id}`} role="row" aria-rowindex={entryIndex + 2} aria-selected={selectedEntryId === entry.id} data-testid={`data-tree-entry-${entry.id}`} className={cn("grid h-full cursor-default items-center border-b border-border/40 text-xs", selectedEntryId === entry.id ? "bg-accent" : cn(entryIndex % 2 === 1 && "bg-list-stripe", "hover:bg-accent/40"))} style={{ gridTemplateColumns: gridColumns }} onClick={() => state.selectEntry(entry.id, false)} onDoubleClick={() => state.browse(entry.id)}>
+        return <div key={entry.id} id={`${gridId}-${entry.id}`} role="row" aria-rowindex={entryIndex + 2} aria-selected={selectedEntryId === entry.id} data-testid={`data-tree-entry-${entry.id}`} className={cn("grid h-full cursor-default items-center border-b border-border/40 text-xs", selectedEntryId === entry.id ? "bg-accent" : cn(entryIndex % 2 === 1 && "bg-list-stripe", "hover:bg-accent/40"))} style={{ gridTemplateColumns: gridColumns }} onClick={() => state.selectEntry(entry.id, false)} onDoubleClick={() => state.browse(entry.id)}>
           <span role="gridcell" className="truncate px-2 font-medium" title={index.pathById.get(entry.id)}>{descendants ? index.pathById.get(entry.id) : entry.name}</span>
           {definition ? visibleFields.map((field, columnIndex) => <div key={field.id ?? field.name} role="gridcell" className="min-w-0 px-1" onDoubleClick={(event) => event.stopPropagation()} onPaste={(event) => {
             const text = event.clipboardData.getData("text/plain");
@@ -456,7 +458,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
           }}><DataEntryCell field={field} value={values[structFieldKey(field)]} label={`${entry.name} ${humanizePropertyLabel(field.name)}`} editable={!readOnly && !needsApply && !migrationBlocked(migration)} enums={catalog.enumMembers} onChange={(value) => editCell(entry.id, field, value)} preview={previewValue(values[structFieldKey(field)], (assetGuid) => catalog.byGuid.get(assetGuid)?.header.name)} /></div>) : <><span role="gridcell" className="truncate px-2 text-muted-foreground">{effective ? state.definitions.get(effective)?.name ?? "Missing Definition" : "None"}</span><span role="gridcell" className="px-2 tabular-nums text-muted-foreground">{index.childrenByParentId.get(entry.id)?.length ?? 0}</span></>}
           <span role="gridcell" className={cn("truncate px-2", errors ? "text-destructive" : needsApply || warnings ? "text-(--warning)" : "text-muted-foreground")}>{status}</span>
         </div>;
-      }}</WindowedList>
+      }}</WindowedList></div>
     </div>}
     {actions.dialogs}
   </PanelFrame>;

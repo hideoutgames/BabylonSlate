@@ -103,9 +103,9 @@ function shipAssets(assets: readonly ExportAssetBytes[], parse: ParseDocument): 
   });
 }
 
-/** Compile class id of a Class: the compiled script's id, else its storage file stem. */
+/** Compile class id of a Class or Code asset: the compiled script's id, else its storage file stem. */
 function classIdOf(asset: ExportAssetBytes): string | undefined {
-  if (asset.type !== "Class") return undefined;
+  if (!isClassAssetType(asset.type)) return undefined;
   return asset.classId ?? (asset.assetPath ? classIdForAssetPath(asset.assetPath) : undefined);
 }
 

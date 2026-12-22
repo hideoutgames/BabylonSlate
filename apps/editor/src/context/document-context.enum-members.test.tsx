@@ -157,6 +157,11 @@ describe("rewriteTypeMemberValues", () => {
     // The editor's own writes: coming back to the app finds nothing changed outside it.
     await foreground();
     expect(documents().externalChangePrompt).toBeNull();
+    // Its file lost the member at once, so the tab is saved with the delete and unsaved without it.
+    expect(dirty(ids.colors)).toBe(false);
+    act(() => actions.undoActiveDocument());
+    expect(content<{ members: unknown[] }>(ids.colors).members).toEqual([RED, BLUE, GREEN]);
+    expect(dirty(ids.colors)).toBe(true);
   });
 
   it("writes nothing when no stored value uses the member", async () => {

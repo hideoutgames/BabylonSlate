@@ -224,10 +224,10 @@ export function decodeLandscapeChunk(bytes: Uint8Array): DecodedField | null {
   const heights = new Float32Array(vertexCount);
   if (LITTLE_ENDIAN && (bytes.byteOffset + HPLD_HEADER_BYTES) % 4 === 0) {
     const src = new Float32Array(bytes.buffer, bytes.byteOffset + HPLD_HEADER_BYTES, vertexCount);
-    for (let i = 0; i < vertexCount; i++) heights[i] = finite(src[i], 0, -10000, 10000);
+    for (let i = 0; i < vertexCount; i++) heights[i] = finite(src[i], 0, -LANDSCAPE_MAX_HEIGHT, LANDSCAPE_MAX_HEIGHT);
   } else {
     for (let i = 0; i < vertexCount; i++) {
-      heights[i] = finite(view.getFloat32(HPLD_HEADER_BYTES + i * 4, true), 0, -10000, 10000);
+      heights[i] = finite(view.getFloat32(HPLD_HEADER_BYTES + i * 4, true), 0, -LANDSCAPE_MAX_HEIGHT, LANDSCAPE_MAX_HEIGHT);
     }
   }
   const weights = new Uint8Array(vertexCount * 4);

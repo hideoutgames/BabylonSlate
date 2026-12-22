@@ -167,4 +167,36 @@ describe("SceneLayer actor switcher", () => {
     expect(switcher.currentActor).toBeNull();
     expect(world.getActors()).toHaveLength(0);
   });
+
+  it("goes on to the screen a new one asks for in its Begin Play, and ends when screens keep asking for each other", () => {
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+    const layer = world.createSceneLayer({ assetGuid: "menu", zOrder: 0 });
+    const switcher = world.spawnActorNow(world.createActor({ classId: "SceneLayerActorSwitcher", sceneLayerId: layer.guid,
+      variables: { initialIndex: -1, sceneLayerActors: ["SceneLayerActor", "SceneLayerActor", "SceneLayerActor"] } })) as SceneLayerActorSwitcher;
+    let ask: Record<number, number> = { 0: 1 };
+    let entering = -1;
+    const controller = new SceneLayerActorSwitchers({
+      classes: world.classRegistry,
+      alive: actor => !actor.destroyed,
+      spawn: (parent, classId, defaults) => {
+        const actor = world.spawnActorNow(world.createActor({ classId, sceneLayerId: parent.sceneLayerId, variables: defaults }));
+        // Begin Play runs inside the spawn.
+        if (ask[entering] !== undefined) controller.switchTo(switcher, ask[entering]);
+        return actor;
+      },
+      remove: actor => { controller.retire(actor); world.destroyActorInstance(actor); },
+      event: (_actor, name, args) => { if (name === "onSceneLayerActorSwitching") entering = (args as { index: number }).index; },
+    });
+    const shown = controller.switchTo(switcher, 0);
+    expect(switcher.currentIndex).toBe(1);
+    expect(shown).toBe(switcher.currentActor);
+    world.flushPending();
+    expect(world.getActors()).toHaveLength(2);
+
+    ask = { 0: 2, 2: 0 };
+    controller.switchTo(switcher, 0);
+    expect([0, 2]).toContain(switcher.currentIndex);
+    world.flushPending();
+    expect(world.getActors()).toHaveLength(2);
+  });
 });

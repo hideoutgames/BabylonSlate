@@ -44,16 +44,19 @@ import { createClip, deleteClip, duplicateClip, pasteClips, renameClip } from ".
 /** The open Scene, or a Scene Layer tab's scene, with the clip the Timeline windows show. */
 function useTimelineScene() {
   const { documentId } = useDocumentWorkspace();
-  const { applySceneChange } = useDocumentActions();
+  const { applySceneChange, getOpenDocuments } = useDocumentActions();
   const doc = useOpenDocument(documentId);
   const tools = useSceneTools();
-  const scene = doc && (doc.ref.kind === "scene" || doc.ref.kind === "scene-layer") ? doc.content as SerializedScene : null;
+  const sceneOf = (open: typeof doc) => open && (open.ref.kind === "scene" || open.ref.kind === "scene-layer") ? open.content as SerializedScene : null;
+  const scene = sceneOf(doc);
   const clips = scene?.timelineClips ?? [];
   const clip = clips.find((entry) => entry.id === tools.timelineClipId) ?? null;
   const commit = (next: SerializedScene | null) => {
     if (next) void applySceneChange(documentId, next);
   };
-  return { scene, clips, clip, commit, setClipId: tools.setTimelineClipId, documentPath: doc?.ref.path ?? "", documentId };
+  /** The scene as it is now, for a change that waited for something. */
+  const currentScene = () => sceneOf(getOpenDocuments().find((open) => open.id === documentId));
+  return { scene, currentScene, clips, clip, commit, setClipId: tools.setTimelineClipId, documentPath: doc?.ref.path ?? "", documentId };
 }
 
 const SCENE_KINDS = ["scene", "scene-layer"] as const;
@@ -85,7 +88,7 @@ function clipBadges(clip: SerializedTimelineClip) {
 /** Timeline mode: the document's Timeline Clips. Create, rename, duplicate, copy, paste and delete them here. */
 export function TimelineClipsPanel(_props: IDockviewPanelProps) {
   void _props;
-  const { scene, clips, clip: selected, commit, setClipId, documentPath, documentId } = useTimelineScene();
+  const { scene, currentScene, clips, clip: selected, commit, setClipId, documentPath, documentId } = useTimelineScene();
   // Timeline Asset › Open asks this document to show one of its clips.
   const focusRequest = usePendingTimelineClipFocus(documentId);
   useEffect(() => {
@@ -145,7 +148,8 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
     if (scene && name !== null) commit(renameClip(scene, id, name));
   };
   const bind = (clipId: string, assetGuid: string | undefined) => {
-    if (scene) commit(bindTimelineClip(scene, clipId, assetGuid));
+    const current = currentScene();
+    if (current) commit(bindTimelineClip(current, clipId, assetGuid));
   };
   const createAndBind = async (clipId: string, name: string) => {
     if (!assetCreate) return;
