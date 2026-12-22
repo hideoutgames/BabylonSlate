@@ -645,8 +645,13 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   /** Contacts from the main world, then each Scene Layer world in creation order, as Hit / Begin / End Overlap script events. */
   dispatchCollisionEvents(): void {
     this.dispatchContacts(this.mainSync);
-    if (this.layerWorlds.size === 0) return;
-    for (const entry of this.layerWorlds.values()) if (entry.sync) this.dispatchContacts(entry.sync);
+    if (this.layerWorlds.size > 0) {
+      for (const entry of this.layerWorlds.values()) if (entry.sync) this.dispatchContacts(entry.sync);
+    }
+    // A destroyed actor's overlaps end in its world's first poll after its body retired; after that it is forgotten.
+    if (this.overlapActors.size > 0) {
+      for (const [guid, actor] of this.overlapActors) if (actor.destroyed) this.overlapActors.delete(guid);
+    }
   }
 
   /** Console `showcollision`; turning it off clears the main world's and every layer's debug meshes. */
@@ -781,10 +786,6 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         this.dispatchOverlap(actorA, actorB, "onBeginOverlap", event.colliderAId);
         this.dispatchOverlap(actorB, actorA, "onBeginOverlap", event.colliderBId);
       }
-    }
-    // A destroyed actor's overlaps end in the first poll after its body retired; after that it is forgotten.
-    if (this.overlapActors.size > 0) {
-      for (const [guid, actor] of this.overlapActors) if (actor.destroyed) this.overlapActors.delete(guid);
     }
   }
 

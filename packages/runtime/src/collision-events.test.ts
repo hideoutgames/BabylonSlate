@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   createActor,
+  createDefaultSceneLayer,
   createDefaultSceneSettings,
   UNITS_PER_METRE,
 } from "@haptic/core";
@@ -307,6 +308,41 @@ describe("runtime collision events", () => {
     for (let tick = 0; tick < 5; tick++) runtime.tick();
     expect(logged("OverlapEnd")).toEqual([beginOnZone]);
     runtime.stop();
+  });
+
+  it.each(["software", "rapier"] as const)("with %s physics, destroying a Scene Layer actor while it overlaps runs End Overlap on the survivor once", async (backend) => {
+    const registry = createDefaultNodeRegistry();
+    const commands: CommandMessage[] = [];
+    const placed = (name: string, x: number, isTrigger: boolean) => createActor(name, name, {
+      classId: "Sensor", transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [
+        { id: "body", classId: "RigidBodyComponent", properties: { motionType: "kinematic", mass: 1, gravityScale: 0 } },
+        { id: "col", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 40, y: 40 } }, isTrigger } },
+      ],
+    });
+    const layer = createDefaultSceneLayer();
+    const runtime = createInProcessRuntime({
+      seed: 5, preferSoftwarePhysics: backend === "software", physicsWorld: "2d", dt: 1 / 60, onCommand: (command) => commands.push(command),
+      sceneLayerLibrary: { hud: { ...layer, settings: { ...layer.settings, physicsEnabled: true }, actors: [placed("zone", 0, true), placed("runner", 20, false)] } },
+      playScene: { name: "Main", viewportMode: "2d", settings: createDefaultSceneSettings("2d"), folders: [], actors: [] },
+    });
+    await runtime.loadScripts([toScript(overlapLogGraph(registry), registry, "Sensor", "sensor-asset")]);
+    await runtime.realizePlayWorld();
+    await runtime.loadPhysics();
+    runtime.start();
+    const logged = (category: string) => commands.flatMap((command) =>
+      command.type === "log" && command.category === category ? [command.message] : []);
+    try {
+      runtime.createSceneLayer("hud", 1);
+      for (let tick = 0; tick < 5; tick++) runtime.tick();
+      expect(logged("OverlapBegin")).toHaveLength(2);
+      const runner = runtime.getWorld().getActors().find((actor) => actor.guid.endsWith("runner"))!;
+      runtime.getWorld().destroyActorInstance(runner);
+      for (let tick = 0; tick < 5; tick++) runtime.tick();
+      expect(logged("OverlapEnd")).toEqual([logged("OverlapBegin").find((message) => message.includes(runner.guid))]);
+    } finally {
+      runtime.stop();
+    }
   });
 
   it("skips hit dispatch when generateHitEvents is false", async () => {

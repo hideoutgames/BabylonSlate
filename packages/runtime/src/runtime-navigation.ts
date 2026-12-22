@@ -52,6 +52,9 @@ interface RuntimeNavigationHost {
   seed(): number;
 }
 
+/** A script write within this distance (1 mm) of the crowd's pose, which is single precision, only turned the agent. */
+const PLACED_TOLERANCE = 0.1;
+
 /** Salt of the seeded stream Get Random Point in Radius draws from, apart from the Random nodes' stream. */
 const RANDOM_POINT_STREAM_SALT = 0x4e415650;
 
@@ -63,7 +66,7 @@ interface MoveRequest {
   /** The projected destination (Recast space) arrival is measured against. */
   readonly target: NavPoint | null;
   /** No route reaches the destination: the move fails once the agent stops at the end of its partial path. */
-  readonly unreachable: boolean;
+  unreachable: boolean;
   result: Exclude<MoveToResult, "None"> | null;
   /** The agent has moved since the request, so a later stop is the end of its path. */
   moved: boolean;
@@ -118,7 +121,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** A Rotate to Face heading the next crowd tick applies to an idle agent. */
   private readonly navFacingRequests = new Map<string, number>();
   /** Dynamic unwalkable blocker obstacles, removed when their blocker no longer applies. */
-  private readonly navObstacleByActor = new Map<string, { actor: Actor; id: string }>();
+  private readonly navObstacleByActor = new Map<string, { actor: Actor; id: string; kind: NavMeshBlockerProperties["kind"] }>();
   /** Blockers whose cost volume is applied, keyed like the volume by actor guid. */
   private readonly navCostVolumes = new Map<string, AppliedCostVolume>();
   /** NavMeshBlocker settings, re-parsed only when one of the component's variables is written. */
@@ -691,6 +694,33 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return false;
   }
 
+  /**
+   * A script placed the actor (Set Actor Location, Teleport, Move Character): the crowd goes on from there toward the
+   * same destination instead of putting it back. A turn alone leaves the agent, and physics places a dynamic one.
+   */
+  placeAgent(actor: Actor): void {
+    const nav = this.nav;
+    const agentId = this.navAgentByActor.get(actor.guid);
+    if (!nav || !agentId || this.isDynamicNavActor(actor) || this.host.world().findActor(actor.guid) !== actor) return;
+    const placed = this.navActorWorldPosition(actor);
+    const at = nav.agentPosition(agentId);
+    if (at) {
+      const { x, y, z } = this.fromNav(at);
+      const depth = this.host.worldKind() === "2d" ? 0 : z - placed.z;
+      if (Math.hypot(x - placed.x, y - placed.y, depth) <= PLACED_TOLERANCE) return;
+    }
+    // Detour moves an agent only along its corridor, so a placed one joins the crowd anew.
+    nav.removeAgent(agentId);
+    this.navAgentByActor.delete(actor.guid);
+    this.agentChanges++;
+    this.registerAgent(actor);
+    const move = this.activeMoves.get(actor.guid);
+    const joined = this.navAgentByActor.get(actor.guid);
+    if (!move?.target || !joined) return;
+    this.routeChecks.delete(actor.guid);
+    move.unreachable = !this.checkRoute(nav, actor, joined, move.target);
+  }
+
   updateAgentParams(actor: Actor): void {
     const agentId = this.navAgentByActor.get(actor.guid);
     if (!agentId || !this.nav) return;
@@ -722,7 +752,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const obstacle = this.blockerObstacle(props.kind, transform);
       const id = this.nav.addObstacle(obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw);
       if (!id) continue;
-      this.navObstacleByActor.set(actor.guid, { actor, id });
+      this.navObstacleByActor.set(actor.guid, { actor, id, kind: props.kind });
       acquired?.push(id);
     }
   }
@@ -812,16 +842,21 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const props = this.blockerProperties(actor);
       return !!props && props.area === area && (area === "cost" || props.dynamic);
     };
+    const changed: Actor[] = [];
     for (const [actorGuid, obstacle] of this.navObstacleByActor) {
-      if (applies(obstacle.actor, "unwalkable")) continue;
+      if (applies(obstacle.actor, "unwalkable") && this.blockerProperties(obstacle.actor)?.kind === obstacle.kind) continue;
       this.nav.removeObstacle(obstacle.id);
       this.navObstacleByActor.delete(actorGuid);
+      changed.push(obstacle.actor);
     }
     for (const [actorGuid, applied] of this.navCostVolumes) {
       if (applies(applied.actor, "cost")) continue;
       this.nav.removeCostVolume(actorGuid);
       this.navCostVolumes.delete(actorGuid);
+      changed.push(applied.actor);
     }
+    // One switched to Unwalkable, or to the other Kind, carves as it is now.
+    if (changed.length > 0) this.registerObstacles(changed);
   }
 
   /** Moving dynamic cost blockers restamp from their current world pose. */
@@ -939,11 +974,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         this.navParentWorld.clear();
         parentTransforms = this.navParentWorld.set(parentId, parentWorld);
       }
-      const local = actorLocalPhysicsTransform(
-        { position: this.fromNav(point), rotation },
-        actor,
-        parentTransforms,
-      );
+      const position = this.fromNav(point);
+      // A 2D navmesh is flat: the actor stays at its own depth (its Z-Order).
+      if (this.host.worldKind() === "2d") position.z = (worldTransforms.get(actor.guid) ?? actor.transform).position.z;
+      const local = actorLocalPhysicsTransform({ position, rotation }, actor, parentTransforms);
       if (heading !== undefined) writeObservedPose(actor.transform, local.position, local.rotation);
       else writeObservedPosition(actor.transform, local.position.x, local.position.y, local.position.z);
     }

@@ -170,6 +170,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       physicsFor: (actor) => rt.physics.forActor(actor),
       ragdolls: rt.ragdolls,
       movement: rt.movement,
+      navigation: () => rt.navigation,
       waterTime: () => rt.waterClock.time,
       actorName: debugActorName,
       warnActor: (actor, code, message) => warnActor(rt, actor, code, message),
