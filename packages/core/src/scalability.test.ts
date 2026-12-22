@@ -47,7 +47,7 @@ describe("runtime scalability session", () => {
     expect(settings.snapshot().effective?.render.cel?.outlineWidth).toBe(8);
     settings.request({ kind: "reset" });
     expect(settings.requested.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [1, 0, 0], outlineWidth: 2 });
-    expect(session().settings.requested.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 1 });
+    expect(session().settings.requested.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 1.5 });
     for (const path of ["cel.outlinesEnabled", "cel.outlineColor", "cel.outlineWidth"]) expect(renderingApplicationPolicy(path)).toBe("live");
   });
   it("keeps requested values separate from renderer-confirmed values and ignores stale completions", () => {

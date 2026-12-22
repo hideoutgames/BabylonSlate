@@ -72,7 +72,7 @@ function fixture(host: Host, kind: Kind) {
     if (host === "editor") sync.apply(document(index));
     else applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: kind,
       meshAssetGuid: kind === "sprite" ? `sprite-${index}` : null,
-      skybox: kind === "skybox" ? parseSkyboxProperties({ faces: { px: `texture-${index}` } }) : undefined,
+      skybox: kind === "skybox" ? parseSkyboxProperties({ sky: "cubemap", faces: { px: `texture-${index}` } }) : undefined,
     });
   };
   const current = () => host === "editor" ? sync.meshForActor("visual") : binding.meshes.get(1) ?? null;
