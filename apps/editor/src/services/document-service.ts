@@ -1093,6 +1093,20 @@ export class DocumentService {
    * whether the tab's content changed.
    */
   applyFileRewrite(id: string, rewrite: (content: DocumentContent) => DocumentContent, written = true): boolean {
+    return this.followRewrite(id, rewrite, written, () => this.assertAuthoringWritable());
+  }
+
+  /**
+   * As `applyFileRewrite`, for a part of the file the editor itself just added or removed (an MSDF atlas imported into a
+   * Font, the bones a rig adds to its Skeleton). It is no edit, so the tab takes it while documents are read-only too:
+   * left out, it would be undone by the tab's next save.
+   */
+  followFileWrite(id: string, rewrite: (content: DocumentContent) => DocumentContent): boolean {
+    return this.followRewrite(id, rewrite, true, () => {});
+  }
+
+  /** `admit` runs once the rewrite is known to change something, before it does; throwing refuses it. */
+  private followRewrite(id: string, rewrite: (content: DocumentContent) => DocumentContent, written: boolean, admit: () => void): boolean {
     const doc = this.state.openDocuments.get(id);
     if (!doc?.content || !isAssetDocumentKind(doc.ref.kind)) return false;
     const before = doc.content;
@@ -1107,7 +1121,7 @@ export class DocumentService {
     const next = rewrite(before);
     const nextSaved = !written || saved === undefined ? saved : saved === before ? next : rewrite(saved);
     if (next === before && nextSaved === saved) return false;
-    this.assertAuthoringWritable();
+    admit();
     doc.content = next;
     if (nextSaved !== undefined) this.savedContent.set(doc, nextSaved);
     this.advanceKinds([doc.ref.kind]);

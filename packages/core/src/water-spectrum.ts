@@ -299,6 +299,19 @@ function waterSpectrumSlope(spectrum: WaterSpectrum): number {
   return bandSlope(spectrum, TAU / spectrum.patchSizes[0]!, Math.PI * 256 / spectrum.patchSizes[spectrum.patchSizes.length - 1]!);
 }
 
+/**
+ * Mean squared slope, at Wave Scale 1, of the waves a `size`-texel, `cascades`-cascade simulation leaves out of what a
+ * 256-texel one with every cascade draws: the ripples between and beyond its grids' Nyquist radii. Renderers add it to
+ * the slope variance a pixel does not see, so the sea is as rough from afar at every Water quality.
+ */
+export function waterSpectrumUndrawnVariance(spectrum: WaterSpectrum, size: number, cascades: number): number {
+  const { patchSizes, bandEdges } = spectrum;
+  let variance = waterSpectrumSlope(spectrum) ** 2;
+  for (let c = 0; c < Math.min(cascades, patchSizes.length); c++)
+    variance -= bandSlope(spectrum, Math.max(bandEdges[c]!, TAU / patchSizes[c]!), Math.min(bandEdges[c + 1]!, Math.PI * size / patchSizes[c]!)) ** 2;
+  return Math.max(0, variance);
+}
+
 /** RMS slope of the waves with kMin ≤ |k| < kMax (rad per world unit) at Wave Scale 1. */
 function bandSlope(spectrum: WaterSpectrum, kMin: number, kMax: number): number {
   if (!(kMax > kMin)) return 0;

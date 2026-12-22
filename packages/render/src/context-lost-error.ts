@@ -17,8 +17,10 @@ export function isRenderingContextLostError(error: unknown): boolean {
 }
 
 /**
- * Whether `engine`'s graphics context is lost now. Pinned Babylon 9.40 sets `_contextWasLost` while a context is lost.
+ * Whether `engine`'s graphics context is lost now. Pinned Babylon 9.40 sets `_contextWasLost` from the loss event until
+ * it has restored the context; the context itself (`_gl`) is lost a little before that event arrives.
  */
 export function isEngineContextLost(engine: AbstractEngine): boolean {
-  return (engine as unknown as { _contextWasLost?: boolean })._contextWasLost === true;
+  const { _contextWasLost, _gl } = engine as unknown as { _contextWasLost?: boolean; _gl?: WebGL2RenderingContext | null };
+  return _contextWasLost === true || _gl?.isContextLost?.() === true;
 }

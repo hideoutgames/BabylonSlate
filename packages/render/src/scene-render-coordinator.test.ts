@@ -1402,9 +1402,9 @@ it.each([
     // The image the stroke lands on: before FXAA the display image FXAA reads; otherwise the output.
     const fxaa = tail.at(-1) === "Scene Effects FXAA";
     expect(textures.isBackbufferColor(composite?.outputTexture ?? graph.outlineTask.targetTexture)).toBe(!fxaa);
-    // The strict mask, and the outlines' own composition only without a Display Color pass.
+    // The strict mask and its blocks, and the outlines' own composition only without a Display Color pass.
     expect(graph.outlineTask.passes.some((pass) => pass.name === "Shared outlines Compose")).toBe(!fused);
-    expect(renderer.sharedOutlineDiagnostics().drawingPassCount).toBe(fused ? 1 : 2);
+    expect(renderer.sharedOutlineDiagnostics().drawingPassCount).toBe(fused ? 2 : 3);
     detach();
     renderer.dispose();
     view.dispose();
@@ -1437,8 +1437,8 @@ it.each([
   const detach = renderer.attachSharedOutline(view);
   await renderer.prepare();
   expect(renderer.render()).toMatchObject({ path: "frameGraph", rendered: true });
-  // The compose and the strict mask, and the depth copy where the mask is seeded.
-  expect(renderer.sharedOutlineDiagnostics().drawingPassCount).toBe(seeded ? 3 : 2);
+  // The compose, the strict mask and its blocks, and the depth copy where the mask is seeded.
+  expect(renderer.sharedOutlineDiagnostics().drawingPassCount).toBe(seeded ? 4 : 3);
   const graph = (renderer as unknown as { graph: { objects: FrameGraphObjectRendererTask } }).graph;
   expect(graph.objects.resolveMSAADepth).toBe(resolvesDepth);
   detach();
@@ -1519,18 +1519,18 @@ describe("selection outline changes", () => {
     await renderer.prepare();
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     // Only the authored outline's group has targets: no selection mask, depth or passes.
-    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 2, renderRecordCount: 3 });
+    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, renderRecordCount: 4 });
     const { graphBuilds } = renderer.diagnostics();
     outlines.setSelection(["a"]);
     expect(renderer.render()).toMatchObject({ rendered: false });
     await renderer.prepare();
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.diagnostics().graphBuilds).toBe(graphBuilds + 1);
-    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, renderRecordCount: 5 });
+    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 4, renderRecordCount: 6 });
     // Clearing and selecting again keep the graph: the selection's targets stay until the graph is next built.
     outlines.setSelection([]);
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
-    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 2, renderRecordCount: 3 });
+    expect(renderer.sharedOutlineDiagnostics()).toEqual({ drawingPassCount: 3, renderRecordCount: 4 });
     outlines.setSelection(["b"]);
     expect(renderer.render()).toMatchObject({ rendered: true, readyForPresentation: true });
     expect(renderer.diagnostics().graphBuilds).toBe(graphBuilds + 1);

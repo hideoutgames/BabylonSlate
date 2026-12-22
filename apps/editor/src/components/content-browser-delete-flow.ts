@@ -15,7 +15,7 @@ import { resolveTypeVisual } from "@haptic/editor-kit";
 import type { useDocumentActions, useProjectState, useSourceControl } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
 import { classAssetReference, classDeletionCandidates, validateClassDeletionReplacements } from "../lib/class-deletion";
-import { containedAssetPaths, oursLockPaths } from "../lib/source-control-file-ops";
+import { containedAssetPaths, fileChangeRefusal, oursLockPaths } from "../lib/source-control-file-ops";
 import {
   assetDependenciesIncludingOpenDocuments,
   classIdFromClassAsset,
@@ -35,7 +35,7 @@ import type { ContentBrowserDeleteDialogs } from "./content-browser-delete-dialo
 /** What Delete reads from the Content Browser and acts through. */
 export interface ContentBrowserDeleteFlowDeps extends Pick<
   ReturnType<typeof useDocumentActions>,
-  "closeDocumentsForPaths" | "replaceClassReferencesBeforeDelete" | "repairAfterAssetDelete"
+  "closeDocumentsForPaths" | "getAuthoringLock" | "replaceClassReferencesBeforeDelete" | "repairAfterAssetDelete"
 > {
   /** Owned by the workspace, which also reads it to tell which operation dialog is open. */
   deleteTarget: DeleteTarget | null;
@@ -87,6 +87,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     setBusy,
     setOperationError,
     refuseTheirsAssetPaths,
+    getAuthoringLock,
     sourceControl,
     closeDocumentsForPaths,
     replaceClassReferencesBeforeDelete,
@@ -288,9 +289,10 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     const readOnly =
       folders.find((path) => contentBrowserFolderOps(path, browserRoots).readOnly) ??
       [...paths].find((path) => contentBrowserFolderOps(parentFolderPath(path), browserRoots).readOnly);
-    if (readOnly) {
+    const refusal = fileChangeRefusal(getAuthoringLock()) ?? (readOnly ? `${readOnly} is read-only and cannot be deleted.` : null);
+    if (refusal) {
       setDeleteTarget(null);
-      setDeleteError(`${readOnly} is read-only and cannot be deleted.`);
+      setDeleteError(refusal);
       return;
     }
     if (refuseTheirsAssetPaths([...paths, ...deleteInboundRefs.filter((ref) => ref.blocksClassDelete && ref.guid !== "project-settings").map((ref) => ref.path)])) return;
@@ -393,6 +395,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     replaceClassReferencesBeforeDelete,
     repairAfterAssetDelete,
     refuseTheirsAssetPaths,
+    getAuthoringLock,
     sourceControl,
     setBusy,
     setDeleteTarget,

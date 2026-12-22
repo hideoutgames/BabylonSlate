@@ -15,6 +15,7 @@ import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from
 import { applyPlayerLayout } from "./layout";
 import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
 import { endGameOnQuit } from "./quit";
+import { createStartupRestart } from "./startup-restart";
 import {
   createPreviewAssetClient,
   filesFromPreviewPack,
@@ -49,6 +50,8 @@ const previewHosted = previewMode && window.parent !== window;
 const PREVIEW_CONSOLE_EVENTS: ReadonlySet<string> = new Set([
   "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "traceStarted", "trace", "setShowFps", "setStat", "sessionEnded",
 ]);
+/** A standalone game's one restart after a graphics context lost in its startup load; the editor's Preview Build has none. */
+const startupRestart = previewMode ? undefined : createStartupRestart();
 const startupAbort = new AbortController();
 /** The build identity a boot failure reports, once the download has read it. */
 let bootManifest: GameManifest | undefined;
@@ -230,6 +233,7 @@ async function launchLoaded(
     previewDiagnostics: previewHosted,
     onStopped: cleanupPage,
     statsVisible: hud.visible,
+    startupRestart,
     onConsoleEvent: (command) => {
       hud.applyCommand(command);
       // `quit` stops a standalone game here, and closes a desktop or Android package's window; a Preview host stops its player itself.
@@ -410,7 +414,8 @@ function bootFailure(error: unknown): void {
   if (startupAbort.signal.aborted) return;
   const message = error instanceof Error ? error.message : String(error);
   rootEl().dataset.error = message;
-  showPlayerFatalError({ kind: "boot", error, manifest: bootManifest });
+  showPlayerFatalError({ kind: "boot", error, manifest: bootManifest, restarted: startupRestart?.restarted });
+  startupRestart?.end();
   if (window.parent !== window) {
     window.parent.postMessage(
       { type: PREVIEW_ERROR_MESSAGE, message },

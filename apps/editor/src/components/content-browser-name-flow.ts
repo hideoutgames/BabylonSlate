@@ -14,7 +14,7 @@ import {
 import { caseOnlyNameMessage, safeFolderName } from "@haptic/core";
 import { primeSoftKeyboard } from "@haptic/editor-kit";
 import type { useDocumentActions, useSourceControl } from "../context/document-context";
-import { applyLockTransfers } from "../lib/source-control-file-ops";
+import { applyLockTransfers, fileChangeRefusal } from "../lib/source-control-file-ops";
 import {
   freeFolderName,
   parentFolderPath,
@@ -37,7 +37,7 @@ export type NewFolderPlace = "grid" | "tree";
 /** What New Folder and Rename read from the Content Browser and act through. */
 export interface ContentBrowserNameFlowDeps extends Pick<
   ReturnType<typeof useDocumentActions>,
-  "noteAssetsCreated" | "refreshAssetRegistry" | "renameAsset" | "repathProjectFolder"
+  "getAuthoringLock" | "noteAssetsCreated" | "refreshAssetRegistry" | "renameAsset" | "repathProjectFolder"
 > {
   /** Owned by the workspace, which also reads it to tell which operation dialog is open. */
   nameDialog: NameEntry | null;
@@ -106,6 +106,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
     renameAsset,
     repathProjectFolder,
     refuseTheirsAssetPaths,
+    getAuthoringLock,
     repairDocumentPath,
     transferFolderLocks,
     sourceControl,
@@ -159,6 +160,8 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
     setOperationError(null);
     setBusy(true);
     try {
+      const refusal = fileChangeRefusal(getAuthoringLock());
+      if (refusal) throw new Error(refusal);
       if (nameDialog.kind === "rename-folder") {
         const fromPath = nameDialog.path;
         const from = contentBrowserFolderOps(fromPath, browserRoots);
@@ -226,6 +229,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
     allAssets,
     refreshAssetRegistry,
     refuseTheirsAssetPaths,
+    getAuthoringLock,
     repairDocumentPath,
     repathProjectFolder,
     browserRoots,

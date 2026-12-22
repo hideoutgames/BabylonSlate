@@ -11,8 +11,9 @@ import { sceneWaterQualityDeviceClamp } from "./render-settings";
 import { waterFftForSurface, type WaterFftResult } from "./water-fft";
 import { WATER_FFT_CASCADE_TURNS } from "./water-fft-spectrum";
 import { placeholderFft, sceneWaterNodeLighting } from "./water-scene-state";
-import { SPECTRUM_LOD_SCALE } from "./water-shader-chunks";
-import { FFT_UNIFORMS, WATER_FFT_SAMPLER, WATER_FOAM_SAMPLER, waterFoamDrift, waterFoamThresholdOf } from "./water-shader-defines";
+import {
+  FFT_UNIFORMS, WATER_FFT_SAMPLER, WATER_SURFACE_SAMPLER, waterFoamDrift, waterFoamThresholdOf, waterUndrawnVarianceOf,
+} from "./water-shader-defines";
 import { WATER_CLOCK_UNIFORM, WATER_EYE_UNIFORM, WATER_NODE_FOAM_UNIFORM, WATER_NODE_SUN_UNIFORM } from "./water-shader-source";
 
 const gridOffsets = new WeakMap<AbstractMesh, Float64Array>();
@@ -53,7 +54,7 @@ const SPECTRUM_UNIFORM_FLOATS = (1 + WATER_FFT_CASCADES_MAX) * 4;
 /**
  * The spectrum `water` draws with in `scene` (`waterFftForSurface`, which is also its demand) and its uniforms for Wave
  * Scale `scale` into `out` (`FFT_UNIFORMS` order): (Wave Scale while the spectrum is ready and matches `cascades`, else
- * 0: flat until the first dispatch; λ; grid size; `SPECTRUM_LOD_SCALE`) and per cascade (1 / patch size, uv offset): the
+ * 0: flat until the first dispatch; λ; grid size; `waterUndrawnVarianceOf`) and per cascade (1 / patch size, uv offset): the
  * offset is the floating origin in the cascade's turned frame, fract(R(−θ)·origin / L) + 0.5 / N in float64, so the
  * floating origin never reaches the shader as a large coordinate. Returns the spectrum only when it is ready and matches
  * `cascades`. Allocation-free.
@@ -63,8 +64,9 @@ function waterSpectrumUniforms(scene: Scene, water: WaterDefinition, scale: numb
   const band = result?.ready && result.cascades === cascades ? result : null;
   const origin = scene.floatingOriginMode ? scene.floatingOriginOffset : Vector3.ZeroReadOnly;
   out.fill(0);
-  out[0] = band ? scale : 0; out[1] = waterSpectrum(water).choppiness; out[2] = band?.size ?? 1; out[3] = SPECTRUM_LOD_SCALE;
+  out[0] = band ? scale : 0; out[1] = waterSpectrum(water).choppiness; out[2] = band?.size ?? 1;
   if (!band) return null;
+  out[3] = waterUndrawnVarianceOf(water, band.size, band.cascades);
   for (let c = 0; c < band.cascades && c < WATER_FFT_CASCADES_MAX; c++) {
     const o = (1 + c) * 4, patch = band.patchSizes[c]!, turn = WATER_FFT_CASCADE_TURNS[c]!, cos = Math.cos(turn), sin = Math.sin(turn);
     const px = (cos * origin.x + sin * origin.z) / patch, pz = (cos * origin.z - sin * origin.x) / patch, texel = 0.5 / band.size;
@@ -119,7 +121,7 @@ export class WaterVertexWaves {
     const scale = this.body.waveScale;
     const band = waterSpectrumUniforms(scene, this.water, scale, this.cascades(scene), this.spectrum);
     bindWaterVertexUniforms(sink, scene, waterGridOffset(mesh), this.body.kind === "global" ? 0 : waterBankFadeLength(this.water, scale), this.spectrum, band);
-    sink.setTexture(WATER_FOAM_SAMPLER, band?.foam ?? placeholderFft(scene));
+    sink.setTexture(WATER_SURFACE_SAMPLER, band?.surface ?? placeholderFft(scene));
     const drift = waterFoamDrift(this.water, scale, foamDrift);
     sink.setFloat4(WATER_CLOCK_UNIFORM, this.time, drift.x, drift.z, 0);
     const camera = scene.activeCamera, origin = scene.floatingOriginMode ? scene.floatingOriginOffset : Vector3.ZeroReadOnly;

@@ -80,6 +80,26 @@ describe("playAssetCatalog", () => {
     expect(listed.assetCatalog.map((entry) => entry.guid).sort()).toEqual(["guid-Main", "guid-Spare"]);
   });
 
+  it("lists no Model that is only an asset's preview, as a game would not hold it", () => {
+    const look = collectAssetDependencyMetadata("Material", { nodes: [], edges: [], preview: { mesh: "custom", customMeshGuid: "statue" } });
+    const scene = (dependencies: string[]) => ({ ...indexed("assets/Yard.scene.hasset", "Scene", { dependencies }) });
+    const material = indexed("assets/Marble.material.hasset", "Material", { guid: "marble" });
+    const listed = (saved: Partial<IndexedAsset["header"]>, dependencies: string[], documentOverrides?: Parameters<typeof playAssetCatalog>[0]["documentOverrides"]) => {
+      const project = [scene(dependencies), { ...material, header: { ...material.header, ...saved } }, indexed("assets/Statue.model.hasset", "Model", { guid: "statue" })];
+      const { assetCatalog, unpackagedAssetCatalog } = playAssetCatalog({
+        registry: { list: () => project, listRoots: () => [{ id: "project" }] } as unknown as Pick<AssetRegistry, "list" | "listRoots">,
+        settings: normalizeProjectSettings({ startupSceneGuid: "guid-Yard" }), sceneGuid: "guid-Yard", documentOverrides,
+      });
+      return { held: assetCatalog.map((entry) => entry.guid).sort(), left: unpackagedAssetCatalog.map((entry) => entry.guid),
+        marble: assetCatalog.find((entry) => entry.guid === "marble")?.dependencies };
+    };
+    expect(listed(look, ["marble"])).toEqual({ held: ["guid-Yard", "marble"], left: ["statue"], marble: [] });
+    // One the Scene places too is in the game, and the Material still does not use it.
+    expect(listed(look, ["marble", "statue"])).toEqual({ held: ["guid-Yard", "marble", "statue"], left: [], marble: [] });
+    // A preview chosen in an open Material that is not saved yet.
+    expect(listed({}, ["marble"], new Map([["marble", { metadata: look }]]))).toEqual({ held: ["guid-Yard", "marble"], left: ["statue"], marble: [] });
+  });
+
   it("lists the project's other assets as unpackaged, leaving out editor-only assets and placeholders", () => {
     const { unpackagedAssetCatalog } = playAssetCatalog({ registry, settings: normalizeProjectSettings({ startupSceneGuid: "guid-Main" }), sceneGuid: "guid-Main" });
     expect(unpackagedAssetCatalog.map((entry) => entry.guid).sort()).toEqual(

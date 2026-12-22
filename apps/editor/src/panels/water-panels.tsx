@@ -48,7 +48,8 @@ type NumberKey = { [K in keyof WaterDefinition]: WaterDefinition[K] extends numb
 type NumberControl = readonly [key: NumberKey, min: number, max: number];
 /** Numeric rows in Details order: look (then Object Reflections), waves, then surface detail. */
 const lookControls = [
-  ["opacity", 0, 1], ["roughness", 0.02, 1], ["reflectionStrength", 0, 2], ["refraction", 0, 1], ["colorVariation", 0, 1],
+  ["opacity", 0, 1], ["roughness", 0.02, 1], ["reflectionStrength", 0, 2], ["refraction", 0, 1], ["caustics", 0, 1],
+  ["colorVariation", 0, 1],
   ["depthColorDistance", 0.01 * M, 1000 * M],
 ] as const satisfies readonly NumberControl[];
 /** A wind sea and a swell: lengths and heights are independent, so a sea of any size takes any height. */
@@ -70,6 +71,7 @@ const descriptions: Partial<Record<NumberKey, string>> = {
   reflectionStrength: "Strength of the sky reflection.",
   depthColorDistance: "Depth of water that absorbs most light. Smaller values look deeper and darker sooner.",
   refraction: "Render only: how strongly the water bends the view of objects below it. 0 never samples the scene; needs the Water Refraction quality setting. Visible in scene viewports and Play, not in this preview.",
+  caustics: "Render only: sunlight the waves focus on level ground in shallow water. Needs the Water Refraction quality setting. Visible in scene viewports and Play, not in this preview.",
   colorVariation: "Render only: slow tint variation across open water.",
   waveHeight: "Wind sea: about how high crests stand above the mean. Independent of Wave Length. Affects physics.",
   waveLength: "Wind sea: the most common distance between crests, from ripples on a puddle (under 100) to ocean waves (tens of thousands). Independent of Wave Height. Affects physics.",

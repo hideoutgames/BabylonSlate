@@ -20,7 +20,7 @@ describe("formatPlayerCrashReport", () => {
     const cause = stackedError("Texture hero.png timed out", "Error: Texture hero.png timed out\n    at wait (render.js:9:1)");
     const error = stackedError("Material textures did not become ready\nsecond line", "Error: Material textures did not become ready\n    at load (player.js:1:2)", cause);
     const report = formatPlayerCrashReport({
-      kind: "sceneLoad", error, sceneGuid: "scene-2", sceneLoadPhase: "Preparing Materials",
+      kind: "sceneLoad", error, sceneGuid: "scene-2", sceneLoadPhase: "Preparing Materials", restarted: true,
       webglRenderer: "ANGLE (Apple M2)",
       manifest: { project: { name: "Rusty", version: "0.4.0", buildNumber: 7 }, platform: "windows" },
     }, environment);
@@ -29,6 +29,7 @@ describe("formatPlayerCrashReport", () => {
       "Game: Rusty 0.4.0 (build 7)",
       "Engine: Haptic 1.2.3",
       "Failed: scene load",
+      "Restarted once before: the graphics context was lost while the startup Scene loaded",
       "Scene: scene-2",
       "Load phase: Preparing Materials",
       "Error: Material textures did not become ready\nsecond line",
@@ -53,6 +54,7 @@ describe("formatPlayerCrashReport", () => {
     }, { ...environment, crossOriginIsolated: false });
     expect(report).toContain("Failed: game worker\nError: The game worker failed to start\nWorker error: x is not a function\n"
       + "Worker stack:\nTypeError: x is not a function\n    at tick (worker.js:3:4)\n");
+    expect(report).not.toContain("Restarted");
     expect(report).not.toContain("Error stack:");
     expect(report).not.toContain("Game:");
     expect(report).toContain("Cross-origin isolated: no");

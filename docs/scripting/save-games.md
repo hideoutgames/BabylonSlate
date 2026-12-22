@@ -37,7 +37,7 @@ Save at checkpoints after meaningful progress. You can also save in [Event On En
 | `corrupt` | The stored save is damaged. Keep it, and offer to delete it with **Delete Save**. |
 | `incompatible` | This build cannot load the save: it was made by another project or Save Game, by a higher **Schema Version**, or a saved value no longer fits its field's type and no migration converts it. A missing or failed migration step gives it too. |
 | `storage-full` | The device rejected the write. The previous save is kept. |
-| `unavailable` | Save storage cannot be used on this device. |
+| `unavailable` | Save storage cannot be used on this device, or the Startup Scene has not finished loading yet. |
 | `invalid` | The request or a field value is not valid. |
 | `apply-failed` | The save was valid but could not be restored to the game. |
 

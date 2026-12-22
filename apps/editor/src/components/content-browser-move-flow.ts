@@ -15,7 +15,7 @@ import type {
   useRegistryState,
   useSourceControl,
 } from "../context/document-context";
-import { applyLockTransfers, containedAssetPaths } from "../lib/source-control-file-ops";
+import { applyLockTransfers, containedAssetPaths, fileChangeRefusal } from "../lib/source-control-file-ops";
 import {
   ASSETS_ROOT,
   contentBrowserMovePreviewName,
@@ -69,7 +69,7 @@ export function remapFolderSelection(
 /** What Move…, Copy to Folder…, the copy runner and folder tree drops read and act through. */
 export interface ContentBrowserMoveFlowDeps extends Pick<
   ReturnType<typeof useDocumentActions>,
-  "repathProjectFolder" | "refreshAssetRegistry"
+  "getAuthoringLock" | "repathProjectFolder" | "refreshAssetRegistry"
 > {
   /** Owned by the workspace, which also reads it to tell which operation dialog is open. */
   moveTarget: MoveTarget | null;
@@ -134,6 +134,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
     operationError,
     setOperationError,
     refuseTheirsAssetPaths,
+    getAuthoringLock,
     repairDocumentPath,
     transferFolderLocks,
     repathProjectFolder,
@@ -294,6 +295,8 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
           if (path) paths.push(path);
         }
       }
+      const refusal = fileChangeRefusal(getAuthoringLock());
+      if (refusal) throw new Error(refusal);
       if (refuseTheirsAssetPaths(paths)) return;
       for (const move of moves) {
         if (move.kind === "folder") {
@@ -352,6 +355,7 @@ export function useContentBrowserMoveFlow(deps: ContentBrowserMoveFlowDeps) {
       assetRegistry,
       browserRoots,
       refuseTheirsAssetPaths,
+      getAuthoringLock,
       repairDocumentPath,
       repathProjectFolder,
       setSelectedFolderPath,

@@ -51,6 +51,7 @@ describe("collectExportReachability", () => {
     ["Material", { domain: "surface", nodes: [], edges: [], preview: { mesh: "custom", customMeshGuid: "statue" } }],
     ["AnimationGraph3D", { previewModelGuid: "statue", stateMachine: { states: [], transitions: [] } }],
     ["BlendSpace", { previewModelGuid: "statue", samples: [] }],
+    ["Skeleton", { modelGuid: "statue", kind: "skin", bones: [] }],
   ])("leaves out the Model a %s is only previewed on, and packs one the game uses too", (type, payload) => {
     const guids = (sceneDependencies: string[]) => {
       const result = collectExportReachability({ startupSceneGuid: "scene", pluginEnabledGuids: new Set(), parentOf: () => null,

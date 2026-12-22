@@ -4,29 +4,31 @@
  *
  * Simulation (fragment shaders through EffectWrapper/EffectRenderer; no compute shaders):
  * - h0: the initial spectrum (`waterSpectrumInitial`), uploaded as an RGBA32F raw texture (`cascades · N` × N).
- * - Per dispatch: one time-evolution pass into an RGBA32F work atlas (`2 · cascades · N` × N), log2 N horizontal and
- *   log2 N − 1 vertical Stockham butterfly passes ping-ponging between two work atlases (every cascade in one draw), then
- *   the last vertical pass once per output layer; then the foam pass per cascade and both outputs' mips. Nothing in the
- *   work atlases outlives a dispatch, so a Scene's simulations share one pair (`WaterFftWork`). ∂Dx/∂z shares
- *   its complex transform with Dz and is up to 100× larger, so it travels divided by `layout.shearScales[c]` and the
- *   final pass multiplies it back: rounding in one half never swamps the other.
+ * - Per dispatch: one time-evolution pass into an RGBA32F work atlas (`2 · cascades · N` × N), then log2 N horizontal
+ *   and log2 N vertical Stockham butterfly stages, two to a pass (`hapticTwice`; the first alone where log2 N is odd),
+ *   ping-ponging between two work atlases (every cascade in one draw). The last two vertical stages run in the output
+ *   passes, one of each kind per cascade; then the outputs' mips. Nothing in the work atlases outlives a dispatch, so a
+ *   Scene's simulations share one pair (`WaterFftWork`). ∂Dx/∂z shares its complex transform with Dz and is up to 100×
+ *   larger, so it travels divided by `layout.shearScales[c]` and the surface pass multiplies it back: rounding in one
+ *   half never swamps the other.
  *
- * Output (`WaterFftResult.texture`): ONE 2D-array texture, N × N × (2 · cascades), RGBA16F (RGBA32F only where
- * half-float targets are not renderable), trilinear where filterable, REPEAT, mipmapped. Values are world units and slopes at
- * Wave Scale 1 and horizontal scale λ = 1:
- * - layer 2c     = (Dx, H, Dz, ∂Dx/∂z) of cascade c: Gerstner offset, height, and the shear term;
- * - layer 2c + 1 = (∂H/∂x, ∂H/∂z, ∂Dx/∂x, ∂Dz/∂z): slope and the Jacobian diagonal minus one (∂Dz/∂x = ∂Dx/∂z).
+ * Output: two 2D-array textures, N × N × cascades, RGBA16F (RGBA32F only where half-float targets are not renderable),
+ * trilinear where filterable, REPEAT, mipmapped, in world units and world axes at Wave Scale 1:
+ * - `WaterFftResult.texture`, what moves vertices: (Dx, H, Dz, 0), the Gerstner offset at horizontal scale λ = 1 and the
+ *   height.
+ * - `WaterFftResult.surface`, all a pixel needs of a cascade in one read: (T, sx, sz, |s|²). T is FFT-Ocean's
+ *   turbulence: the surface's Jacobian determinant, which recovers slowly after a fold, so foam lingers behind breaking
+ *   crests and fades. s is the slope of the displaced surface (∂H over the offset's stretch at the spectrum's λ), and its
+ *   square, whose mips keep what averaging takes out of s: |s|² less the square of the mean is the slope variance a
+ *   pixel no longer sees, which roughens the reflection instead.
  * - Texel (i, j) of cascade c holds the field at p = (i, j) · L_c / N (mod L_c, `patchSizes[c]`) in the cascade's turned
- *   frame p = R(−θ_c)·(X, Z), θ_c = `WATER_FFT_CASCADE_TURNS[c]`: sample at uv = p / L_c + 0.5 / N with layer 2c or
- *   2c + 1, and turn the outputs back to the world: slope and offset by R(θ_c), the ∂D tensor by R(θ_c)·∂D·R(θ_c)ᵀ.
- *   Under a floating origin, add `fract(R(−θ_c)·origin / L_c)` from the CPU in float64 instead of passing absolute
- *   positions.
- * - `WaterFftResult.foam`: per cascade one layer (R = FFT-Ocean's turbulence: the surface's Jacobian determinant, which
- *   recovers slowly after a fold, so foam lingers behind breaking crests and fades), mipmapped.
+ *   frame p = R(−θ_c)·(X, Z), θ_c = `WATER_FFT_CASCADE_TURNS[c]`: sample at uv = p / L_c + 0.5 / N. The values are turned
+ *   back already. Under a floating origin, add `fract(R(−θ_c)·origin / L_c)` from the CPU in float64 instead of passing
+ *   absolute positions.
  * Consumer contract (built-in water and the Water Waves node follow it, `water-material.ts`):
- * - Multiply every channel by the body's Wave Scale. H and ∂H/∂x, ∂H/∂z are then final.
- * - Scale the horizontal terms (Dx, Dz and the three ∂D terms) by λ (`WaterSpectrum.choppiness`) times the bank gain
- *   (`waterBankGain` with the body's `waterBankFadeLength`), as physics does.
+ * - Multiply heights, offsets and slopes by the body's Wave Scale, |s|² by its square.
+ * - Scale the offset also by λ (`WaterSpectrum.choppiness`) times the bank gain (`waterBankGain` with the body's
+ *   `waterBankFadeLength`), as physics does.
  * - Call `waterFftForSurface` every frame the material samples the spectrum (its demand keeps the simulation running).
  *
  * Lifecycle: one simulation per Scene and spectrum, created only while visible water requests it (`requestWaterFft`,
@@ -50,7 +52,7 @@ import { EffectRenderer, EffectWrapper } from "@babylonjs/core/Materials/effectR
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
-import { waterSpectrum, type WaterDefinition, type WaterSpectrum } from "@haptic/core";
+import { waterSpectrum, type WaterDefinition, type WaterShadingDetail, type WaterSpectrum } from "@haptic/core";
 import { inActiveView } from "./active-view";
 import { createEngineDrawingState, restoreEngineDrawingState, saveEngineDrawingState } from "./engine-drawing-state";
 import {
@@ -63,13 +65,13 @@ import { sceneWaterQualityDeviceClamp } from "./render-settings";
 import { renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import {
-  WATER_FFT_BUILD_TEXELS, waterFftCycle, waterFftStages, waterSpectrumBuild, waterSpectrumLayout,
-  type WaterFftLayout, type WaterFftSpectrumBuild,
+  SHADING_SLOPE_CAP, WATER_FFT_BUILD_TEXELS, WATER_FFT_CASCADE_TURNS, waterFftCycle, waterFftStages, waterSpectrumBuild,
+  waterSpectrumLayout, type WaterFftLayout, type WaterFftSpectrumBuild,
 } from "./water-fft-spectrum";
 
 /** One FFT ocean as a water material samples it. Stable per definition and simulation: never rebuilt per frame. */
 export interface WaterFftResult {
-  /** 2D array, `2 · cascades` layers (see the module header for packing, sampling and the consumer contract). */
+  /** The displacement: a 2D array of one layer per cascade (see the module header for packing, sampling and the consumer contract). */
   readonly texture: BaseTexture;
   readonly cascades: number;
   /** World units of each cascade's periodic patch. */
@@ -78,8 +80,8 @@ export interface WaterFftResult {
   readonly ready: boolean;
   /** Grid cells per side of every cascade. */
   readonly size: number;
-  /** Per cascade one layer of persistent turbulence (see the module header), mipmapped. */
-  readonly foam: BaseTexture;
+  /** Per cascade one layer of what pixels shade by: turbulence, slope and its square (see the module header), mipmapped. */
+  readonly surface: BaseTexture;
 }
 
 /** Observer runs a simulation may go unrequested before its memory is released (about two seconds at 60 fps). */
@@ -99,12 +101,19 @@ export const WATER_FFT_MAX_SIMULATIONS = 3;
  * run, so one frame without a bind (a skipped draw) never stops the simulation.
  */
 const DEMAND_RUNS = 1;
+/**
+ * Anisotropic filtering of the surface pixels read, by Water Shading Detail. Water is mostly seen at a slant, where a pixel
+ * spans many times more water along the view than across it: without it the waves blur across too. What it still leaves
+ * out goes into the slope variance, so a lower level is smoother, not calmer.
+ */
+const SURFACE_ANISOTROPY: Readonly<Record<WaterShadingDetail, number>> = { low: 1, medium: 2, high: 4, ultra: 8 };
 /** Observer runs to wait before trying again after the managed ledger refused an allocation. */
 const RETRY_RUNS = 120;
 /** Completed unit spectra kept per engine (CPU memory; 3 MiB each at 256²×3, 0.5 MiB at 128²×2). */
 const SPECTRUM_CACHE_BYTES = 12 * 1024 ** 2;
 
-const VERTEX = "hapticWaterFft", EVOLVE = "hapticWaterFftEvolve", BUTTERFLY = "hapticWaterFftButterfly", FOAM = "hapticWaterFftFoam";
+const VERTEX = "hapticWaterFft", EVOLVE = "hapticWaterFftEvolve", BUTTERFLY = "hapticWaterFftButterfly";
+const DISPLACEMENT = "hapticWaterFftDisplacement", SURFACE = "hapticWaterFftSurface";
 const OVERWRITTEN = new Color4(0, 0, 0, 0);
 /**
  * Every pass draws over its whole bound target (a work atlas, or one layer of an output), so nothing it held is read: a
@@ -159,53 +168,77 @@ result = vec4(hapticPack(ih * k.x, ih * k.y), hapticPack(-h * (k.x * u.x), -h * 
 }
 gl_FragColor = result;
 }`;
-// One radix-2 Stockham stage (`waterFftButterfly`): fftStage = (stage, horizontal, x offset, N); fftTwiddle holds
-// precomputed `(direction * cos, direction * sin, j, 0)` at `(i, stage)` so the fragment shader runs zero trig or
-// integer division. The result is multiplied by fftScale (1 except the final pass of a cascade's first layer, which
-// restores ∂Dx/∂z).
-ShaderStore.ShadersStore[`${BUTTERFLY}PixelShader`] = `precision highp float;
-precision highp int;
-precision highp sampler2D;
-uniform sampler2D fftInput;
+/**
+ * Radix-2 Stockham stages (`waterFftButterfly`) read from `fftInput` along one axis: `hapticOnce(q, s)` is what stage s
+ * leaves at index q, `hapticTwice(q, s)` what stage s + 1 leaves there, from the four texels both stages come from.
+ * fftTwiddle holds precomputed `(direction * cos, direction * sin, j, 0)` at `(q, stage)`, so no fragment runs trig or
+ * integer division. fftStage = (stage, horizontal, both stages in one pass, N); `hapticTexel` is the caller's.
+ */
+const STAGES = `uniform sampler2D fftInput;
 uniform sampler2D fftTwiddle;
 uniform vec4 fftStage;
-uniform vec4 fftScale;
+ivec2 hapticLine;
+vec4 hapticTexel(int q) { return texelFetch(fftInput, fftStage.y > 0.5 ? ivec2(hapticLine.x + q, hapticLine.y) : ivec2(hapticLine.x, q), 0); }
+vec4 hapticTurn(vec2 w, vec4 v) { return vec4(w.x * v.x - w.y * v.y, w.x * v.y + w.y * v.x, w.x * v.z - w.y * v.w, w.x * v.w + w.y * v.z); }
+vec4 hapticOnce(int q, int stage) {
+vec4 tw = texelFetch(fftTwiddle, ivec2(q, stage), 0);
+int j = int(tw.z + 0.5);
+return hapticTexel(j) + hapticTurn(tw.xy, hapticTexel(j + (int(fftStage.w) >> 1)));
+}
+vec4 hapticTwice(int q, int stage) {
+vec4 tw = texelFetch(fftTwiddle, ivec2(q, stage + 1), 0);
+int j = int(tw.z + 0.5);
+return hapticOnce(j, stage) + hapticTurn(tw.xy, hapticOnce(j + (int(fftStage.w) >> 1), stage));
+}`;
+const PRECISION = "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;";
+// One or two stages over the whole work atlas.
+ShaderStore.ShadersStore[`${BUTTERFLY}PixelShader`] = `${PRECISION}
+${STAGES}
 void main(void) {
 ivec2 p = ivec2(gl_FragCoord.xy);
 int size = int(fftStage.w);
-int x = p.x + int(fftStage.z);
-int y = p.y;
+int stage = int(fftStage.x);
 bool horizontal = fftStage.y > 0.5;
-int i = horizontal ? (x & (size - 1)) : y;
-vec4 tw = texelFetch(fftTwiddle, ivec2(i, int(fftStage.x)), 0);
-int j = int(tw.z + 0.5);
-ivec2 ia = horizontal ? ivec2(x - i + j, y) : ivec2(x, j);
-ivec2 ib = horizontal ? ivec2(x - i + j + (size >> 1), y) : ivec2(x, j + (size >> 1));
-vec4 a = texelFetch(fftInput, ia, 0);
-vec4 b = texelFetch(fftInput, ib, 0);
-gl_FragColor = fftScale * (a + vec4(tw.x * b.x - tw.y * b.y, tw.x * b.y + tw.y * b.x, tw.x * b.z - tw.y * b.w, tw.x * b.w + tw.y * b.z));
+int q = horizontal ? (p.x & (size - 1)) : p.y;
+hapticLine = horizontal ? ivec2(p.x - q, p.y) : p;
+gl_FragColor = fftStage.z > 0.5 ? hapticTwice(q, stage) : hapticOnce(q, stage);
 }`;
-
-// Persistent foam (FFT-Ocean's turbulence), one cascade layer per draw: the Jacobian determinant J of the displaced
-// surface at λ = foamParams.x, and T = min(J, T_prev + r·0.5 / max(J, 0.5)): T follows J down instantly where the
-// surface folds and recovers over about one of the cascade's wave periods (r: twice the clock step over the period),
-// so foam (low T) trails each breaking crest for about a wave and fades. foamParams = (λ, r, reset, layer).
-ShaderStore.ShadersStore[`${FOAM}PixelShader`] = `precision highp float;
-precision highp int;
-precision highp sampler2DArray;
-uniform sampler2DArray fftOutput;
-uniform sampler2DArray foamPrevious;
-uniform vec4 foamParams;
+// The last two vertical stages of a cascade's offset and height, turned into world axes. outputTurn = (cos θ, sin θ,
+// the cascade's first atlas column, its ∂Dx/∂z scale).
+ShaderStore.ShadersStore[`${DISPLACEMENT}PixelShader`] = `${PRECISION}
+${STAGES}
+uniform vec4 outputTurn;
 void main(void) {
 ivec2 p = ivec2(gl_FragCoord.xy);
-int layer = int(foamParams.w);
-float lambda = foamParams.x;
-vec4 a = texelFetch(fftOutput, ivec3(p, 2 * layer), 0);
-vec4 b = texelFetch(fftOutput, ivec3(p, 2 * layer + 1), 0);
-float jacobian = (1.0 + lambda * b.z) * (1.0 + lambda * b.w) - lambda * lambda * a.w * a.w;
-float previous = texelFetch(foamPrevious, ivec3(p, layer), 0).r;
-float turbulence = foamParams.z > 0.5 ? jacobian : min(jacobian, previous + foamParams.y * 0.5 / max(jacobian, 0.5));
-gl_FragColor = vec4(turbulence, jacobian, 0.0, 1.0);
+hapticLine = ivec2(p.x + int(outputTurn.z), p.y);
+vec4 a = hapticTwice(p.y, int(fftStage.x));
+gl_FragColor = vec4(outputTurn.x * a.x - outputTurn.y * a.z, a.y, outputTurn.y * a.x + outputTurn.x * a.z, 0.0);
+}`;
+// A cascade's surface as pixels read it, from the last two vertical stages of both its atlas segments. The turbulence
+// (FFT-Ocean's): the Jacobian determinant J of the displaced surface at λ = surfaceParams.x, and T = min(J, T_prev +
+// r·0.5 / max(J, 0.5)): T follows J down instantly where the surface folds and recovers over about one of the cascade's
+// wave periods (r: twice the clock step over the period), so foam (low T) trails each breaking crest for about a wave and
+// fades. The slope: ∂H through the inverse of (I + λ·∂D), floored where the surface folds and capped (`SHADING_SLOPE_CAP`).
+// surfaceParams = (λ, r, reset, layer).
+ShaderStore.ShadersStore[`${SURFACE}PixelShader`] = `${PRECISION}
+${STAGES}
+uniform vec4 outputTurn;
+uniform vec4 surfaceParams;
+uniform sampler2DArray surfacePrevious;
+void main(void) {
+ivec2 p = ivec2(gl_FragCoord.xy);
+int stage = int(fftStage.x);
+hapticLine = ivec2(p.x + int(outputTurn.z), p.y);
+vec4 a = hapticTwice(p.y, stage);
+hapticLine.x += int(fftStage.w);
+vec4 b = hapticTwice(p.y, stage);
+vec3 stretch = surfaceParams.x * vec3(b.z, a.w * outputTurn.w, b.w) + vec3(1.0, 0.0, 1.0);
+float jacobian = stretch.x * stretch.z - stretch.y * stretch.y;
+float previous = texelFetch(surfacePrevious, ivec3(p, int(surfaceParams.w)), 0).r;
+float turbulence = surfaceParams.z > 0.5 ? jacobian : min(jacobian, previous + surfaceParams.y * 0.5 / max(jacobian, 0.5));
+vec2 slope = vec2(stretch.z * b.x - stretch.y * b.y, stretch.x * b.y - stretch.y * b.x) / max(jacobian, 0.35);
+slope /= max(1.0, length(slope) / ${SHADING_SLOPE_CAP.toFixed(6)});
+gl_FragColor = vec4(turbulence, outputTurn.x * slope.x - outputTurn.y * slope.y, outputTurn.y * slope.x + outputTurn.x * slope.y, dot(slope, slope));
 }`;
 
 /** Builds every mip level of every layer of a 2D-array render target. */
@@ -381,12 +414,13 @@ class WaterFftSimulation {
   private readonly renderer: EffectRenderer;
   private readonly evolve: EffectWrapper;
   private readonly butterfly: EffectWrapper;
-  /** The foam pass, its two ping-pong targets (cascades layers each) and their textures. */
-  private readonly foamEffect: EffectWrapper;
-  private readonly foamTargets: [RenderTargetWrapper, RenderTargetWrapper];
-  private readonly foamTextures: [BaseTexture, BaseTexture];
-  /** The foam target the last dispatch wrote. */
-  private foamCurrent = 0;
+  private readonly displace: EffectWrapper;
+  /** The surface pass, its two ping-pong targets (its turbulence reads the last one's) and their textures. */
+  private readonly shade: EffectWrapper;
+  private readonly surfaceTargets: [RenderTargetWrapper, RenderTargetWrapper];
+  private readonly surfaceTextures: [BaseTexture, BaseTexture];
+  /** The surface target the last dispatch wrote. */
+  private surfaceCurrent = 0;
   private readonly restored: Observer<AbstractEngine>;
   readonly engine: AbstractEngine;
   layout: WaterFftLayout;
@@ -399,7 +433,7 @@ class WaterFftSimulation {
   private constructor(
     engine: AbstractEngine, layout: WaterFftLayout, h0: InternalTexture,
     work: WaterFftWork, output: RenderTargetWrapper, lease: ManagedRenderLease,
-    foam: [RenderTargetWrapper, RenderTargetWrapper],
+    surface: [RenderTargetWrapper, RenderTargetWrapper],
   ) {
     this.engine = engine; this.layout = layout; this.h0 = h0;
     this.work = work; this.output = output; this.lease = lease;
@@ -409,11 +443,13 @@ class WaterFftSimulation {
       const texture = new BaseTexture(engine, target.texture!);
       texture.name = name;
       texture.wrapU = texture.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE;
+      // The vertex stage names its level; Babylon's default would only cost.
+      texture.anisotropicFilteringLevel = 1;
       return texture;
     };
-    this.texture = wrap(output, "Water FFT Ocean");
-    this.foamTargets = foam;
-    this.foamTextures = [wrap(foam[0], "Water FFT Foam A"), wrap(foam[1], "Water FFT Foam B")];
+    this.texture = wrap(output, "Water FFT Displacement");
+    this.surfaceTargets = surface;
+    this.surfaceTextures = [wrap(surface[0], "Water FFT Surface A"), wrap(surface[1], "Water FFT Surface B")];
     this.h0Texture = new ThinTexture(h0);
     this.twiddleTexture = waterFftTwiddleTexture(engine, layout.size);
     this.renderer = new EffectRenderer(engine);
@@ -423,19 +459,27 @@ class WaterFftSimulation {
     });
     this.butterfly = new EffectWrapper({
       engine, name: BUTTERFLY, vertexShader: VERTEX, fragmentShader: BUTTERFLY, useShaderStore: true, shaderLanguage: 0,
-      uniformNames: ["fftStage", "fftScale"], samplerNames: ["fftInput", "fftTwiddle"],
+      uniformNames: ["fftStage"], samplerNames: ["fftInput", "fftTwiddle"],
     });
-    this.foamEffect = new EffectWrapper({
-      engine, name: FOAM, vertexShader: VERTEX, fragmentShader: FOAM, useShaderStore: true, shaderLanguage: 0,
-      uniformNames: ["foamParams"], samplerNames: ["fftOutput", "foamPrevious"],
+    this.displace = new EffectWrapper({
+      engine, name: DISPLACEMENT, vertexShader: VERTEX, fragmentShader: DISPLACEMENT, useShaderStore: true, shaderLanguage: 0,
+      uniformNames: ["fftStage", "outputTurn"], samplerNames: ["fftInput", "fftTwiddle"],
+    });
+    this.shade = new EffectWrapper({
+      engine, name: SURFACE, vertexShader: VERTEX, fragmentShader: SURFACE, useShaderStore: true, shaderLanguage: 0,
+      uniformNames: ["fftStage", "outputTurn", "surfaceParams"], samplerNames: ["fftInput", "fftTwiddle", "surfacePrevious"],
     });
     // Restored contexts rebuild every target empty (h0 re-uploads from its retained data): dispatch again first.
     this.restored = engine.onContextRestoredObservable.add(() => { this.ready = false; this.time = Number.NaN; });
   }
 
   get key(): string { return this.layout.key; }
-  /** The foam as of the last dispatch. */
-  get foam(): BaseTexture { return this.foamTextures[this.foamCurrent]!; }
+  /** Filters the surface at `level` (`SURFACE_ANISOTROPY`) from the next draw that binds it. */
+  filterSurface(level: number): void {
+    for (const texture of this.surfaceTextures) texture.anisotropicFilteringLevel = Math.min(level, this.engine.getCaps().maxAnisotropy ?? 1);
+  }
+  /** The surface as of the last dispatch. */
+  get surface(): BaseTexture { return this.surfaceTextures[this.surfaceCurrent]!; }
   get size(): number { return this.layout.size; }
   get cascades(): number { return this.layout.cascades; }
 
@@ -449,14 +493,13 @@ class WaterFftSimulation {
     work.acquire();
     // Half-float output where renderable; float output keeps the ocean where only float targets render.
     const outputType = caps.textureHalfFloatRender ? Constants.TEXTURETYPE_HALF_FLOAT : Constants.TEXTURETYPE_FLOAT;
-    // Water samples its normals and foam through mips (trilinear), so far water filters instead of aliasing.
+    // Water samples its surface through mips (trilinear), so far water filters instead of aliasing; a coarse mesh its offsets.
     const mips = caps.textureHalfFloatRender || caps.textureFloatLinearFiltering;
     const outputSampling = mips ? Constants.TEXTURE_TRILINEAR_SAMPLINGMODE : Constants.TEXTURE_NEAREST_SAMPLINGMODE;
     const mipFactor = mips ? 4 / 3 : 1;
     const h0Bytes = renderTargetAllocationBytes({ width: cascades * size, height: size, format: RGBA, type: Constants.TEXTURETYPE_FLOAT });
-    const outputBytes = Math.ceil(renderTargetAllocationBytes({ width: size, height: size, layers: 2 * cascades, format: RGBA, type: outputType }) * mipFactor);
-    const foamBytes = Math.ceil(renderTargetAllocationBytes({ width: size, height: size, layers: cascades, format: RGBA, type: outputType }) * mipFactor);
-    const lease = beginManagedRenderAllocation(engine, h0Bytes + outputBytes + 2 * foamBytes);
+    const outputBytes = Math.ceil(renderTargetAllocationBytes({ width: size, height: size, layers: cascades, format: RGBA, type: outputType }) * mipFactor);
+    const lease = beginManagedRenderAllocation(engine, h0Bytes + 3 * outputBytes);
     if (!lease) {
       work.release();
       return null;
@@ -465,26 +508,21 @@ class WaterFftSimulation {
     try {
       const h0 = engine.createRawTexture(spectrum, cascades * size, size, RGBA, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, null, Constants.TEXTURETYPE_FLOAT);
       owned.push(h0);
-      const output = engine.createRenderTargetTexture({ width: size, height: size, layers: 2 * cascades }, {
-        type: outputType, format: RGBA, samplingMode: outputSampling,
-        generateMipMaps: mips, generateDepthBuffer: false, generateStencilBuffer: false, label: "Water FFT ocean",
-      });
-      owned.push(output);
-      const foamTarget = (label: string) => {
-        const target = engine.createRenderTargetTexture({ width: size, height: size, layers: cascades }, {
+      const target = (label: string) => {
+        const created = engine.createRenderTargetTexture({ width: size, height: size, layers: cascades }, {
           type: outputType, format: RGBA, samplingMode: outputSampling,
           generateMipMaps: mips, generateDepthBuffer: false, generateStencilBuffer: false, label,
         });
-        owned.push(target);
-        return target;
+        owned.push(created);
+        return created;
       };
-      const foam: [RenderTargetWrapper, RenderTargetWrapper] = [foamTarget("Water FFT foam A"), foamTarget("Water FFT foam B")];
+      const output = target("Water FFT displacement");
+      const surface: [RenderTargetWrapper, RenderTargetWrapper] = [target("Water FFT surface A"), target("Water FFT surface B")];
       lease.commit([
         { handle: h0, bytes: h0Bytes, category: "water" },
-        { handle: output.texture!, bytes: outputBytes, category: "water" },
-        ...foam.map((target) => ({ handle: target.texture!, bytes: foamBytes, category: "water" as const })),
+        ...[output, ...surface].map(({ texture }) => ({ handle: texture!, bytes: outputBytes, category: "water" as const })),
       ]);
-      return new WaterFftSimulation(engine, layout, h0, work, output, lease, foam);
+      return new WaterFftSimulation(engine, layout, h0, work, output, lease, surface);
     } catch {
       // A device that cannot allocate keeps analytic-only water, like a ledger refusal.
       for (const resource of owned) resource.dispose();
@@ -506,9 +544,9 @@ class WaterFftSimulation {
     this.retarget(layout);
   }
 
-  /** Runs every pass for `time`; false (and nothing drawn) while either effect still compiles. */
+  /** Runs every pass for `time`; false (and nothing drawn) while an effect still compiles. */
   dispatch(time: number, frame: number): boolean {
-    if (!this.evolve.isReady() || !this.butterfly.isReady() || !this.foamEffect.isReady()) return false;
+    if (![this.evolve, this.butterfly, this.displace, this.shade].every((effect) => effect.isReady())) return false;
     const engine = this.engine, renderer = this.renderer, { size, cascades, patchSizes, shearScales, amplitude, timeScale, period } = this.layout;
     const stages = waterFftStages(size);
     saveEngineDrawingState(engine, drawingState);
@@ -516,9 +554,7 @@ class WaterFftSimulation {
       engine.setAlphaMode(Constants.ALPHA_DISABLE);
       engine.setColorWrite(true);
       const work = this.work.targets;
-      engine.bindFramebuffer(work[0], 0, undefined, undefined, true);
-      overwrite(engine);
-      renderer.applyEffectWrapper(this.evolve);
+      this.begin(work[0], 0, this.evolve);
       const evolve = this.evolve.effect;
       evolve.setTexture("h0Texture", this.h0Texture);
       evolve.setFloat4("fftParams", size, waterFftCycle(time, timeScale, period), amplitude, 0);
@@ -526,13 +562,10 @@ class WaterFftSimulation {
       evolve.setFloat4("fftShear", 1 / shearScales[0]!, 1 / (shearScales[1] ?? 1), 1 / (shearScales[2] ?? 1), 0);
       renderer.draw();
       engine.unBindFramebuffer(work[0], true);
-      let source = 0;
-      for (let stage = 0; stage < stages; stage++, source ^= 1) this.stage(source, work[source ^ 1]!, 0, stage, true, 0, 1);
-      for (let stage = 0; stage < stages - 1; stage++, source ^= 1) this.stage(source, work[source ^ 1]!, 0, stage, false, 0, 1);
-      for (let layer = 0; layer < 2 * cascades; layer++) {
-        this.stage(source, this.output, layer, stages - 1, false, layer * size, layer & 1 ? 1 : shearScales[layer >> 1]!);
-      }
-      this.runFoam(time);
+      let source = this.stages(0, stages, true);
+      source = this.stages(source, stages - 2, false);
+      for (let cascade = 0; cascade < cascades; cascade++) this.drawOutput(source, cascade, this.output, this.displace, stages - 2);
+      this.runSurface(source, time, stages - 2);
     } finally {
       restoreEngineDrawingState(engine, drawingState);
     }
@@ -540,52 +573,73 @@ class WaterFftSimulation {
     return true;
   }
 
-  /**
-   * Spectrum water: the persistent foam of every cascade from this dispatch's output into the other foam target (the
-   * last one read back), then both outputs' mips. The clock step (at most half a second) over each cascade's foam period
- * sets how far its foam recovers;
-   * the first dispatch after a (re)start resets it to the surface's own Jacobian.
-   */
-  private runFoam(time: number): void {
-    const engine = this.engine, targets = this.foamTargets, textures = this.foamTextures, effect = this.foamEffect;
-    const step = Number.isFinite(this.time) ? Math.min(Math.max(time - this.time, 0), 0.5) : 0, reset = this.ready ? 0 : 1;
-    const next = this.foamCurrent ^ 1, lambda = this.foamLambda;
-    for (let layer = 0; layer < this.layout.cascades; layer++) {
-      engine.bindFramebuffer(targets[next], 0, undefined, undefined, true, 0, layer);
-      overwrite(engine);
-      this.renderer.applyEffectWrapper(effect);
-      effect.effect.setTexture("fftOutput", this.texture);
-      effect.effect.setTexture("foamPrevious", textures[this.foamCurrent]!);
-      const recovery = 2 * step * this.layout.timeScale / Math.max(this.foamPeriods[layer] ?? 1, 0.05);
-      effect.effect.setFloat4("foamParams", lambda, recovery, reset, layer);
-      this.renderer.draw();
-      engine.unBindFramebuffer(targets[next], true);
-    }
-    this.foamCurrent = next;
-    generateArrayMipmaps(engine, this.output.texture!);
-    generateArrayMipmaps(engine, targets[next].texture!);
+  /** Binds `target`'s `layer`, starts it clear (`overwrite`) and applies `effect`. */
+  private begin(target: RenderTargetWrapper, layer: number, effect: EffectWrapper): void {
+    this.engine.bindFramebuffer(target, 0, undefined, undefined, true, 0, layer);
+    overwrite(this.engine);
+    this.renderer.applyEffectWrapper(effect);
   }
 
-  /** Horizontal scale λ the foam's Jacobian is taken at (the asset's choppiness, at Wave Scale 1). */
-  foamLambda = 1;
-  /** Per cascade, seconds (at Wave Speed 1) over which its foam recovers (the spectrum's `foamPeriods`). */
-  foamPeriods: readonly number[] = [];
+  /**
+   * The first `count` butterfly stages of one direction over the whole atlas from work texture `source`, two to a pass
+   * (the first alone where `count` is odd); returns the work texture that holds the result.
+   */
+  private stages(source: number, count: number, horizontal: boolean): number {
+    const work = this.work.targets;
+    for (let stage = 0; stage < count; source ^= 1) {
+      const both = (count - stage) % 2 === 0;
+      this.begin(work[source ^ 1]!, 0, this.butterfly);
+      this.bindStages(this.butterfly, source, stage, horizontal, both);
+      this.renderer.draw();
+      this.engine.unBindFramebuffer(work[source ^ 1]!, true);
+      stage += both ? 2 : 1;
+    }
+    return source;
+  }
 
-  private stage(
-    source: number, target: RenderTargetWrapper, layer: number, stage: number, horizontal: boolean, xOffset: number, shear: number,
-  ): void {
-    const engine = this.engine;
-    engine.bindFramebuffer(target, 0, undefined, undefined, true, 0, layer);
-    overwrite(engine);
-    this.renderer.applyEffectWrapper(this.butterfly);
-    const effect = this.butterfly.effect;
+  private bindStages(wrapper: EffectWrapper, source: number, stage: number, horizontal: boolean, both: boolean): void {
+    const effect = wrapper.effect;
     effect.setTexture("fftInput", this.work.textures[source]!);
     effect.setTexture("fftTwiddle", this.twiddleTexture);
-    effect.setFloat4("fftStage", stage, horizontal ? 1 : 0, xOffset, this.layout.size);
-    effect.setFloat4("fftScale", 1, 1, 1, shear);
-    this.renderer.draw();
-    engine.unBindFramebuffer(target, true);
+    effect.setFloat4("fftStage", stage, horizontal ? 1 : 0, both ? 1 : 0, this.layout.size);
   }
+
+  /** One output layer of `cascade`: the last two vertical stages (from `stage`) and what `wrapper` makes of them. */
+  private drawOutput(source: number, cascade: number, target: RenderTargetWrapper, wrapper: EffectWrapper, stage: number, bind?: () => void): void {
+    this.begin(target, cascade, wrapper);
+    this.bindStages(wrapper, source, stage, false, true);
+    const turn = WATER_FFT_CASCADE_TURNS[cascade]!;
+    wrapper.effect.setFloat4("outputTurn", Math.cos(turn), Math.sin(turn), 2 * cascade * this.layout.size, this.layout.shearScales[cascade]!);
+    bind?.();
+    this.renderer.draw();
+    this.engine.unBindFramebuffer(target, true);
+  }
+
+  /**
+   * The surface of every cascade into the other surface target (its turbulence reads the last one back), then both
+   * outputs' mips. The clock step (at most half a second) over each cascade's foam period sets how far its foam recovers;
+   * the first dispatch after a (re)start resets it to the surface's own Jacobian.
+   */
+  private runSurface(source: number, time: number, stage: number): void {
+    const engine = this.engine, targets = this.surfaceTargets, textures = this.surfaceTextures, effect = this.shade.effect;
+    const step = Number.isFinite(this.time) ? Math.min(Math.max(time - this.time, 0), 0.5) : 0, reset = this.ready ? 0 : 1;
+    const next = this.surfaceCurrent ^ 1;
+    for (let cascade = 0; cascade < this.layout.cascades; cascade++) {
+      this.drawOutput(source, cascade, targets[next]!, this.shade, stage, () => {
+        effect.setTexture("surfacePrevious", textures[this.surfaceCurrent]!);
+        const recovery = 2 * step * this.layout.timeScale / Math.max(this.foamPeriods[cascade] ?? 1, 0.05);
+        effect.setFloat4("surfaceParams", this.lambda, recovery, reset, cascade);
+      });
+    }
+    this.surfaceCurrent = next;
+    generateArrayMipmaps(engine, this.output.texture!);
+    generateArrayMipmaps(engine, targets[next]!.texture!);
+  }
+
+  /** Horizontal scale λ the surface's Jacobian and slopes are taken at (the asset's choppiness, at Wave Scale 1). */
+  lambda = 1;
+  /** Per cascade, seconds (at Wave Speed 1) over which its foam recovers (the spectrum's `foamPeriods`). */
+  foamPeriods: readonly number[] = [];
 
   /** Releases GPU storage, then the ledger lease. */
   dispose(): void {
@@ -595,15 +649,11 @@ class WaterFftSimulation {
     engine.onContextRestoredObservable.remove(this.restored);
     this.texture.dispose();
     this.output.dispose();
-    this.foamTextures.forEach((texture) => texture.dispose());
-    this.foamTargets.forEach((target) => target.dispose());
-    const foamEffect = this.foamEffect;
-    retireOwnedEffect(foamEffect.effect, () => foamEffect.dispose());
+    this.surfaceTextures.forEach((texture) => texture.dispose());
+    this.surfaceTargets.forEach((target) => target.dispose());
     this.h0.dispose();
     this.renderer.dispose();
-    const evolve = this.evolve, butterfly = this.butterfly;
-    retireOwnedEffect(evolve.effect, () => evolve.dispose());
-    retireOwnedEffect(butterfly.effect, () => butterfly.dispose());
+    for (const effect of [this.evolve, this.butterfly, this.displace, this.shade]) retireOwnedEffect(effect.effect, () => effect.dispose());
     void releaseManagedRenderLeaseAfterDisposal(engine, this.lease);
     this.work.release();
   }
@@ -685,7 +735,7 @@ function bind(entry: DefinitionEntry, sim: WaterFftSimulation | null): void {
   const key = entry.layout?.key;
   entry.view = sim && {
     texture: sim.texture, cascades: sim.cascades, patchSizes: entry.layout!.patchSizes, size: sim.size,
-    get foam() { return sim.foam; },
+    get surface() { return sim.surface; },
     get ready() { return sim.ready && !sim.disposed && sim.key === key && entry.layout?.key === key; },
   };
 }
@@ -713,7 +763,7 @@ export function requestWaterFft(scene: Scene, mesh: AbstractMesh, definition: Wa
   }
   if (entry.sim) {
     entry.sim.requestedRun = state.run;
-    entry.sim.foamLambda = spectrum.choppiness;
+    entry.sim.lambda = spectrum.choppiness;
     entry.sim.foamPeriods = spectrum.foamPeriods;
   }
   else if (entry.pendingRun !== state.run) {
@@ -851,6 +901,7 @@ export function updateSceneWaterFft(scene: Scene, time: number): void {
   try {
     for (let i = 0; i < state.sims.length; i++) {
       const sim = state.sims[i]!;
+      sim.filterSurface(SURFACE_ANISOTROPY[quality.shadingDetail]);
       // A sea with Wave Speed 0 never changes once drawn.
       const stale = !sim.ready || (sim.time !== time && sim.layout.timeScale !== 0);
       if (sim.requestedRun === run && sim.frame !== frame && stale) sim.dispatch(time, frame);

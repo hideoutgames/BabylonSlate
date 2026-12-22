@@ -38,7 +38,7 @@ World Scene documents in the Haptic editor: schema, selection, command path, vie
 - Optional settings reset by deleting their key; diffs record removals so inheritance survives Undo/Redo/recovery.
 - Gizmo drags coalesce on `transform:{actorId}` / `transforms:{sortedIds}` (one undo per gesture). `commitGizmoTransform` only runs after `onGizmoDragStart`; a drag-less `onDragEnd` must not write TRS (it re-dirtied after Save All).
 - `RemoveActorCommand` stores one actor; hierarchy deletes emit one remove per actor.
-- `DocumentService.lockAuthoring(reason)` leases authoring writes (Simulation). Setters, commands, Undo/Redo, prefab sync and reloads respect the lock.
+- `DocumentService.lockAuthoring(reason)` leases authoring writes (a Simulation, a stopped Play, a pull). Setters, commands, Undo/Redo, prefab sync and reloads respect the lock; what the editor itself wrote to a part of a file does not ([command-layer.md](command-layer.md)).
 
 ## Selection and session state
 

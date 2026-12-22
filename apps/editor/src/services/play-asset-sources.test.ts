@@ -1538,6 +1538,19 @@ describe("Play missing required assets", () => {
     loading.dispose();
   });
 
+  it("names the Default Font setting, not the Scene, when a text without a Font needs one that does not exist", async () => {
+    const label = { id: "title", name: "Title", classId: "Actor", components: [{ id: "label", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: null } }] };
+    const { host, loading } = await missingAssetFixture([{ ...MAIN, payload: { name: "Main", actors: [label] } }]);
+    host.project.settings.fonts.defaultFontGuid = "MISSING_FONT";
+    const preparing = acquirePlayAssetSources(host, ["main"], options);
+    const message = "Project Settings > Default Font names an asset that does not exist: MISSING_FONT.";
+    await expect(preparing).rejects.toThrow(message);
+    expect(await requiredAssetFailure(preparing)).toMatchObject({
+      guid: "MISSING_FONT", referrers: [MAIN], location: null, problems: [{ diagnostic: { message, graphId: "Project Settings" } }],
+    });
+    loading.dispose();
+  });
+
   it("starts a Game Instance Class the settings name only when it exists, and reports one that does not", async () => {
     const { registry, host, loading } = await missingAssetFixture([]);
     host.project.settings.gameInstanceClass = "Vanished";

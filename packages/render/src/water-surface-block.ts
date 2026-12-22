@@ -41,6 +41,24 @@ export function declareWaterAttributes(state: NodeMaterialBuildState, define: st
   state._attributeDeclaration += `${guard}\n${fresh.map(([name, components]) => `attribute vec${components} ${name};`).join("\n")}\n#endif\n`;
 }
 
+/** The water mesh's per-vertex data in a fragment program: (mesh spacing or CPU wave height, bank distance, body depth, CPU clock). */
+export const WATER_DATA_VARYING = "vHapticWaterNodeData";
+/** The body's current in a fragment program (world units a second). */
+export const WATER_FLOW_VARYING = "vHapticWaterNodeFlow";
+/** Hands the fragment program `WATER_DATA_VARYING` and `WATER_FLOW_VARYING`, written into the vertex program from its build. */
+export function emitWaterSurfaceVaryings(state: NodeMaterialBuildState): void {
+  const vertex = state._vertexState;
+  declareWaterAttributes(vertex, WATER_SURFACE_DEFINE, [["hapticWaterData", 4], ["hapticWaterFlow", 3]]);
+  if (vertex._emitVaryingFromString(WATER_DATA_VARYING, Types.Vector4, WATER_SURFACE_DEFINE)) {
+    vertex.compilationString += `#ifdef ${WATER_SURFACE_DEFINE}\n${WATER_DATA_VARYING} = hapticWaterData;\n#endif\n`;
+  }
+  if (vertex._emitVaryingFromString(WATER_FLOW_VARYING, Types.Vector3, WATER_SURFACE_DEFINE)) {
+    vertex.compilationString += `#ifdef ${WATER_SURFACE_DEFINE}\n${WATER_FLOW_VARYING} = hapticWaterFlow;\n#endif\n`;
+  }
+  state._emitVaryingFromString(WATER_DATA_VARYING, Types.Vector4, WATER_SURFACE_DEFINE);
+  state._emitVaryingFromString(WATER_FLOW_VARYING, Types.Vector3, WATER_SURFACE_DEFINE);
+}
+
 /**
  * Per-vertex water data, with defined zero values on ordinary preview meshes.
  *

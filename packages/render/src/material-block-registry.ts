@@ -977,8 +977,9 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   },
   // The water nodes read the graph's Water Waves block per pixel where there is one: Wave Height and Crest Foam, and its
   // Normal for an unconnected Normal pin.
-  "input.waterColors": ({ name }) => {
+  "input.waterColors": ({ name, plumbing }) => {
     const block = new WaterColorsBlock(name);
+    plumbing.worldPosition?.connectTo(block.worldPosition);
     return { blocks: [block], inputs: {}, outputs: { shallowColor: block.shallowColor, deepColor: block.deepColor, foamColor: block.foamColor, opacity: block.opacity, sceneLight: block.sceneLight } };
   },
   "input.waterFoam": ({ name, plumbing }) => {
@@ -1001,6 +1002,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "input.waterSceneColor": ({ name, plumbing, operation }) => {
     const block = new WaterSceneColorBlock(name);
     plumbing.worldPosition?.connectTo(block.worldPosition);
+    plumbing.cameraPosition?.connectTo(block.cameraPosition);
     plumbing.view?.connectTo(block.view);
     if (!operation.inputs.normal) plumbing.waterWaves?.normal.connectTo(block.waveNormal);
     return { blocks: [block], inputs: { normal: block.normal, refraction: block.refraction }, outputs: { color: block.color, available: block.available } };
@@ -1011,7 +1013,11 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     plumbing.cameraPosition?.connectTo(block.cameraPosition);
     plumbing.view?.connectTo(block.view);
     plumbing.viewProjection?.connectTo(block.viewProjection);
-    if (!operation.inputs.normal) plumbing.waterWaves?.normal.connectTo(block.waveNormal);
+    if (!operation.inputs.normal) {
+      plumbing.waterWaves?.normal.connectTo(block.waveNormal);
+      plumbing.waterWaves?.mirrorNormal.connectTo(block.mirrorNormal);
+    }
+    plumbing.waterWaves?.slopeVariance.connectTo(block.slopeVariance);
     plumbing.waterWaves?.height.connectTo(block.waveHeight);
     return { blocks: [block], inputs: { normal: block.normal, roughness: block.roughness }, outputs: { color: block.color, fresnel: block.fresnel, shadingNormal: block.shadingNormal, shadingRoughness: block.shadingRoughness } };
   },

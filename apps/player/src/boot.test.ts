@@ -1106,4 +1106,61 @@ describe("player startup and Stop ownership", () => {
     expect(report).toContain("Error stack:\n");
     expect(report).toContain("Packaged for: web\n");
   });
+
+  describe("a graphics context lost in a scene load", () => {
+    const lost = () => new rendering.RenderingContextLostError("Rendering context was lost during scene loading (textures held: 6, about 1 MB).");
+    const errorScreen = () => document.querySelector<HTMLElement>('[data-testid="player-error"]');
+
+    /** A game whose loads end as `presents` says, one entry per load, on a page that may or may not be the restart. */
+    async function loading(presents: readonly (Error | null)[], restarted = false) {
+      const { game, canvas, handle } = await backendFixture();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      for (const present of presents) handle.presentFirstFrame.mockImplementationOnce(async () => { if (present) throw present; });
+      const startupRestart = { restarted, begin: vi.fn(), end: vi.fn() };
+      sessions.push(await startPlayerWithEngine({ game, canvas, startupRestart }));
+      const worker = TestWorker.instances[0]!;
+      const load = async (sceneLoadId: number) => {
+        for (const type of ["activeScene", "sceneRealized"] as const) worker.command({ channel: "command", payload: { type, sceneAssetGuid: "world", sceneLoadId } });
+        await vi.waitFor(() => { flushFrames(1); expect(handle.presentFirstFrame).toHaveBeenCalledTimes(sceneLoadId); });
+      };
+      return { startupRestart, worker, handle, load };
+    }
+
+    it("stops the first start and begins the restart instead of showing the error screen", async () => {
+      const { startupRestart, worker, handle, load } = await loading([lost()]);
+      startupRestart.begin.mockImplementation(() => { expect(worker.terminated).toBe(true); });
+      await load(1);
+      await vi.waitFor(() => expect(startupRestart.begin).toHaveBeenCalledOnce());
+      expect(handle.dispose).toHaveBeenCalledOnce();
+      expect(errorScreen()).toBeNull();
+      expect(startupRestart.end).not.toHaveBeenCalled();
+    });
+
+    it("stops with the error screen when the restart loses it too, and says the game had restarted", async () => {
+      const { startupRestart, load } = await loading([lost()], true);
+      await load(1);
+      await vi.waitFor(() => expect(errorScreen()?.hidden).toBe(false));
+      expect(errorScreen()!.querySelector('[data-testid="player-error-details"]')?.textContent)
+        .toContain("Failed: scene load\nRestarted once before: the graphics context was lost while the startup Scene loaded\n");
+      expect(startupRestart.begin).not.toHaveBeenCalled();
+      expect(startupRestart.end).toHaveBeenCalledOnce();
+    });
+
+    it("never restarts for another failure of the startup load", async () => {
+      const { startupRestart, load } = await loading([new Error("The scene did not present a frame before the loading deadline.")]);
+      await load(1);
+      await vi.waitFor(() => expect(errorScreen()?.hidden).toBe(false));
+      expect(startupRestart.begin).not.toHaveBeenCalled();
+    });
+
+    it("stops with the error screen when a later Scene loses it", async () => {
+      const { startupRestart, load } = await loading([null, lost()]);
+      await load(1);
+      await vi.waitFor(() => { flushFrames(1); expect(startupRestart.end).toHaveBeenCalledOnce(); });
+      expect(errorScreen()).toBeNull();
+      await load(2);
+      await vi.waitFor(() => expect(errorScreen()?.hidden).toBe(false));
+      expect(startupRestart.begin).not.toHaveBeenCalled();
+    });
+  });
 });

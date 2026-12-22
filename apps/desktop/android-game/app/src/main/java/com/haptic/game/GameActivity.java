@@ -53,6 +53,9 @@ public final class GameActivity extends Activity {
      */
     private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' data: blob: https: wss:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 
+    /** The address of a page whose process died, which the next activity loads: a game that has restarted itself once keeps that in it. */
+    private static String restartUrl;
+
     private WebView webView;
     /** An OnBackInvokedCallback on Android 13 and later; Object so older Androids never load the class. */
     private Object backCallback;
@@ -96,7 +99,9 @@ public final class GameActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
             backCallback = callback;
         }
-        webView.loadUrl("https://" + HOST + ROOT + "index.html");
+        String url = restartUrl != null ? restartUrl : "https://" + HOST + ROOT + "index.html";
+        restartUrl = null;
+        webView.loadUrl(url);
     }
 
     @Override
@@ -231,6 +236,7 @@ public final class GameActivity extends Activity {
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             // The page's process crashed or was reclaimed: start the game again rather than crash the app.
+            restartUrl = view.getUrl();
             recreate();
             return true;
         }

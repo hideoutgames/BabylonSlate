@@ -190,9 +190,11 @@ Export includes only what the game can reach:
 
 Every export also includes `legal/THIRD-PARTY-NOTICES.txt`, the licences of the open-source software the game runs on. Keep it when you upload or repackage the game.
 
-Editor-only assets, such as Editor Utility Objects, Plugin Settings and Skybox Creator, never ship. Neither does the Model you preview a Material, Animation Graph or Blend Space on, unless the game uses it too, nor content from disabled plugins.
+Editor-only assets, such as Editor Utility Objects, Plugin Settings and Skybox Creator, never ship. Neither does the Model you preview a Material, Animation Graph, Blend Space or Skeleton on, unless the game uses it too, nor content from disabled plugins.
 
 When the game needs something from a disabled plugin, packaging says so instead of leaving it out quietly. A Project Setting, such as **Game Instance** or **Audio Mixer**, or an asset or Class that something loads with it, stops the export with an error that names the content and its plugin. Any other reference, such as a variable set to **Soft (Load on Demand)**, is a warning.
+
+A Project Setting that names an asset the project no longer has stops the export too, as it stops Play. A missing **Default Font** does so only when some text could draw with it.
 
 Asset Registry nodes ([Find Assets](../scripting/class/find-assets.md), **Get Assets by Path**, **Get Assets by Type**, **Get Assets by Class**, **Get Asset by Path**, **Folder Has Assets** and **Get Sub Folders**) list packaged assets only, in Play as in the exported game. A folder, path, type or Class typed on the node packages what it matches, with what those assets use. A query with an empty folder searches every folder, so a by-type or by-Class query with no folder packages every matching asset in the project, and an unfiltered one packages the whole project.
 
@@ -212,6 +214,17 @@ A folder or path built while the game runs, for example joined from strings or r
 
 Your own console commands work in both.
 
+## When the game loses its graphics while it starts
+
+A phone or tablet that runs short of memory can take the graphics away from a game for a moment, and so can a computer whose graphics driver fails. If that happens while the Startup Scene loads, the packaged game restarts by itself, once: the player sees it start loading again. If it happens a second time, or while a later scene loads, the game [stops with an error](#when-the-game-stops-with-an-error). Play and Preview Build never restart.
+
+The restart begins the whole game again, so check what your game does before its first scene has loaded:
+
+- [Event On Init](../scripting/class/event-on-init.md) runs again in the Game Instance and the subsystems. What it does outside the game, such as Open URL, happens twice.
+- No save is lost or counted twice: **Save Game** fails until the Startup Scene has loaded, restart or not.
+- A loading screen and any sound begin again. In a browser, sound may wait for another click or key press.
+- A Discord presence stays as it was until the game sets it again.
+
 ## When the game stops with an error
 
 If a packaged game cannot start, cannot load a scene or its game code stops for good, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
@@ -221,6 +234,7 @@ The report is plain text. It holds:
 - the game's name, version and build number, and the platform it was packaged for;
 - the engine version;
 - what failed: starting the game, loading a scene (with the scene's id and the loading step), the game worker, or a game script that ran into an infinite loop;
+- whether the game had [restarted](#when-the-game-loses-its-graphics-while-it-starts) before that;
 - the full error message and its stack trace, with any underlying causes, and the last error the game code reported;
 - the browser or system the game ran on, whether it was cross-origin isolated, the graphics card name when the game got as far as creating its graphics, and the time.
 

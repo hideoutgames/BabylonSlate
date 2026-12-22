@@ -85,10 +85,12 @@ describe("Water Waves node", () => {
       expect(declaredUnder(source, define, attribute(name, components)), name).toBe(true);
       expect(source.split(attribute(name, components)).length - 1, name).toBe(1);
     }
-    // The spectrum's sampler in both stages, its foam in the fragment only, and no source prefix left unbound.
+    // The vertex stage moves the grid by the displacement; a pixel reads the surface alone, once per cascade.
     expect(vertex).toContain("hapticWaterFftSampler");
-    expect(vertex).not.toContain("hapticWaterFoamSampler");
-    expect(fragment).toContain("hapticWaterFoamSampler");
+    expect(fragment).not.toContain("hapticWaterFftSampler");
+    expect(fragment).toContain("hapticWaterSurfaceSampler");
+    expect(fragment.match(/= swSurfaceTap\(/g)).toHaveLength(WATER_FFT_CASCADES_MAX);
+    // No source prefix is left unbound.
     expect(source).not.toMatch(/\b[UAOS]\.haptic|\bIN\./);
     expect(source).toContain("#ifdef HAPTIC_WATER_GPU_WAVES");
     expect(source).toMatch(/vec3 swvNormal = normalize\(vec3\(/);
@@ -102,20 +104,17 @@ describe("Water Waves node", () => {
     for (const [i, j, bank] of [[3, 5, 30], [11, 2, 30], [7, 13, fade / 2]] as const) {
       // A rest point on texel (i, j)'s centre of the unturned first cascade, a whole patch from the origin.
       const x = (i + size) * patch / size, z = (j - size) * patch / size;
-      const shader = shaderSample(layers, size, { scale, lambda, patch, fade }, x, z, patch / size, bank);
-      const o = (j * size + i) * 4, a = layers[0]!, b = layers[1]!, gain = new Float64Array(2);
+      const shader = shaderSample(packed(layers, lambda), size, { scale, lambda, patch, fade }, x, z, patch / size, bank);
+      const o = (j * size + i) * 4, a = layers[0]!, gain = new Float64Array(2);
       waterBankGain(bank, fade, gain);
       const label = `texel ${i}, ${j}`;
       expect(shader.height, label).toBeCloseTo(a[o + 1]! * scale, 6);
       expect(shader.position[0], label).toBeCloseTo(x + a[o]! * scale * lambda * gain[0]!, 5);
       expect(shader.position[1], label).toBeCloseTo(a[o + 1]! * scale, 6);
       expect(shader.position[2], label).toBeCloseTo(z + a[o + 2]! * scale * lambda * gain[0]!, 5);
-      // FFT-Ocean's normal, J⁻ᵀ∇H of the displaced surface, as core takes it.
-      const shear = scale * lambda * gain[0]!, wave = createWaterWaveOutput(), slope = new Float64Array(2);
-      wave[5] = 1 + b[o + 2]! * shear; wave[6] = a[o + 3]! * shear; wave[13] = a[o + 3]! * shear; wave[7] = 1 + b[o + 3]! * shear;
-      waterEulerianGradient(wave, b[o]! * scale, b[o + 1]! * scale, slope);
-      const n = Math.hypot(slope[0]!, 1, slope[1]!);
-      expect(shader.normal.map((value) => Number(value.toFixed(5))), label).toEqual([-slope[0]! / n, 1 / n, -slope[1]! / n].map((value) => Number(value.toFixed(5))));
+      // The packed slope at Wave Scale.
+      const slope = slopeAt(layers, o, lambda), n = Math.hypot(slope[0]! * scale, 1, slope[1]! * scale);
+      expect(shader.normal.map((value) => Number(value.toFixed(5))), label).toEqual([-slope[0]! * scale / n, 1 / n, -slope[1]! * scale / n].map((value) => Number(value.toFixed(5))));
     }
   });
 
@@ -208,33 +207,50 @@ describe("Water Waves node", () => {
   });
 });
 
+/** FFT-Ocean's slope J⁻ᵀ∇H of the displaced surface at horizontal scale λ, as core takes it, at offset `o` of `layers`. */
+function slopeAt(layers: Float64Array[], o: number, lambda: number): Float64Array {
+  const a = layers[0]!, b = layers[1]!, wave = createWaterWaveOutput(), slope = new Float64Array(2);
+  wave[5] = 1 + b[o + 2]! * lambda; wave[6] = wave[13] = a[o + 3]! * lambda; wave[7] = 1 + b[o + 3]! * lambda;
+  return waterEulerianGradient(wave, b[o]!, b[o + 1]!, slope), slope;
+}
+/** One cascade's fields as the simulation's output passes pack them: the displacement, and the surface at λ. */
+function packed(layers: Float64Array[], lambda: number): { displacement: Float64Array; surface: Float64Array } {
+  const displacement = layers[0]!.slice(), surface = new Float64Array(displacement.length);
+  for (let o = 0; o < displacement.length; o += 4) {
+    const slope = slopeAt(layers, o, lambda);
+    displacement[o + 3] = 0;
+    surface.set([1, slope[0]!, slope[1]!, slope[0]! ** 2 + slope[1]! ** 2], o);
+  }
+  return { displacement, surface };
+}
+
 /**
  * The vertex shader's result for one vertex: runs `waterWaveBlockSource` (or `source`) with one cascade over CPU-synthesized
- * spectrum `layers` (`size`-grids, sampled bilinearly with wrapping, as the GPU's repeating texture is), the spectrum's
+ * spectrum `fields` (`packed` `size`-grids, sampled bilinearly with wrapping, as the GPU's repeating textures are), the spectrum's
  * uniforms (Wave Scale, λ, its patch, no floating origin) and bank fade, a rest grid of the given `spacing`, `bank`
  * distance and `baseNormal`, and the rest point (x, 0, z), the eye overhead.
  */
 function shaderSample(
-  layers: Float64Array[], size: number, terms: { scale: number; lambda: number; patch: number; fade: number }, x: number, z: number, spacing: number, bank: number,
+  fields: { displacement: Float64Array; surface: Float64Array }, size: number, terms: { scale: number; lambda: number; patch: number; fade: number }, x: number, z: number, spacing: number, bank: number,
   baseNormal: number[] = [0, 1, 0], source = waterWaveBlockSource(),
 ) {
   const variables = new Map<string, Value>();
   variables.set("hapticWaterGridOffset", [0, 0, 0, 0]);
   variables.set("hapticWaterSwellInfo", [terms.fade, 0, 0, 0]);
-  variables.set("hapticWaterFft", [terms.scale, terms.lambda, size, 7.13]);
+  variables.set("hapticWaterFft", [terms.scale, terms.lambda, size, 0]);
   variables.set("hapticWaterFftCascade0", [1 / terms.patch, 0.5 / size, 0.5 / size, 0]);
   for (let c = 1; c < WATER_FFT_CASCADES_MAX; c++) variables.set(`hapticWaterFftCascade${c}`, [0, 0, 0, 0]);
   variables.set("hapticWaterEye", [x, 10, z, 0]);
   variables.set("hapticWaterData", [spacing, bank, 5, 0]);
   variables.set("hapticWaterBaseNormal", baseNormal);
   variables.set("worldPos", [x, 0, z, 1]);
-  const tap = (uv: Value, layer: Value) => {
-    const [u, v] = lanes(uv) as [number, number], grid = layers[lanes(layer)[0]!]!;
+  const tap = (grid: Float64Array) => (uv: Value) => {
+    const [u, v] = lanes(uv) as [number, number];
     const fx = u * size - 0.5, fy = v * size - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
     const at = (ix: number, iy: number, channel: number) => grid[((((iy % size) + size) % size) * size + (((ix % size) + size) % size)) * 4 + channel]!;
     return [0, 1, 2, 3].map((c) => (at(x0, y0, c) * (1 - tx) + at(x0 + 1, y0, c) * tx) * (1 - ty) + (at(x0, y0 + 1, c) * (1 - tx) + at(x0 + 1, y0 + 1, c) * tx) * ty);
   };
-  evaluateShader(source, variables, { HAPTIC_WATER_GPU_WAVES: 1, HAPTIC_WATER_FFT: 1 }, { swFftTapLod: tap });
+  evaluateShader(source, variables, { HAPTIC_WATER_GPU_WAVES: 1, HAPTIC_WATER_FFT: 1 }, { swFftTapLod: tap(fields.displacement), swSurfaceTapLod: tap(fields.surface) });
   return { position: variables.get("worldPos") as number[], height: variables.get("swvH") as number, normal: variables.get("swvNormal") as number[] };
 }
 

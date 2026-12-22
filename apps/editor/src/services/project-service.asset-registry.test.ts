@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDocument, SerializedGraph, SerializedScene } from "@haptic/core";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -59,7 +59,7 @@ function looterGraph(folder: { literal: string } | { built: [string, string] }):
   return graph;
 }
 
-async function playLooter(service: ProjectService, document: ProjectDocument, graph: SerializedGraph) {
+async function playLooter(service: ProjectService, document: ProjectDocument, graph: SerializedGraph, ticks = 2) {
   await service.saveDocument("graph", "assets/Looter.class.hasset", graph, { parentClass: "Actor" });
   const scenePath = document.scenes[0]!;
   const scene = await service.loadDocument("scene", scenePath) as SerializedScene;
@@ -67,7 +67,7 @@ async function playLooter(service: ProjectService, document: ProjectDocument, gr
     id: "looter", name: "Looter", classId: "Looter", parentId: null, folderId: null, visible: true, locked: false,
     transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [],
   }] });
-  return runProjectScene({ project: service, document, scenePath, ticks: 2 });
+  return runProjectScene({ project: service, document, scenePath, ticks });
 }
 
 describe("Asset Registry queries in Play", () => {
@@ -78,6 +78,24 @@ describe("Asset Registry queries in Play", () => {
     expect(run.logs.filter((line) => !line.includes("Always Package Folders"))).toEqual(
       ["8", "Item0", "Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7"],
     );
+  });
+
+  it("loads each listed asset within the ticks of a headless run, however slow the project is to read", async () => {
+    const { service, document } = await lootProject();
+    const graph = looterGraph({ literal: "assets/Loot" });
+    // Break Asset Data → Load Asset (Async) → Log Name: nothing but the query names the assets, so each loads only then.
+    graph.nodes.push({ id: "load", type: "assets.asyncLoad", position: { x: 0, y: 0 }, data: { __nodeType: "assets.asyncLoad" } });
+    const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id: `${source}->${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
+    graph.edges = [...graph.edges.filter((edge) => edge.target !== "name" || edge.targetHandle !== "execIn"),
+      wire("each", "loopBody", "load", "execIn"), wire("data", "Asset", "load", "asset"), wire("load", "completed", "name", "execIn")];
+    const registry = service.registry!, locate = registry.getAssetLocator.bind(registry);
+    vi.spyOn(registry, "getAssetLocator").mockImplementation(async (...asked) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return locate(...asked);
+    });
+    const run = await playLooter(service, document, graph, 20);
+    expect(run.problems).toEqual([]);
+    expect(run.logs.filter((line) => line.startsWith("Item"))).toEqual(["Item0", "Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7"]);
   });
 
   it("lists nothing for a folder built while the game runs, and says to add it to Always Package Folders", async () => {

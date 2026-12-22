@@ -22,6 +22,11 @@ const TAU = 2 * Math.PI;
  */
 export const WATER_FFT_CASCADE_TURNS = WATER_SPECTRUM_TURNS;
 /**
+ * Steepest shading slope (about 56°): a sea far too tall for its Wave Length would otherwise turn every normal toward
+ * the horizon and mirror only the sky. Real seas stay well below it (an RMS slope near 0.25).
+ */
+export const SHADING_SLOPE_CAP = 1.5;
+/**
  * Grid texels one spectrum build step writes (whole rows): the water before-render observer advances a build by one
  * step per run, so drawing a new spectrum never stalls a frame.
  */

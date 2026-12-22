@@ -1,5 +1,6 @@
 import { ENGINE_VERSION } from "@haptic/core";
 import type { GameManifest } from "@haptic/exporter";
+import { RESTART_REASON } from "./startup-restart";
 
 /** Why the player stopped for good. */
 export type PlayerFailureKind = "boot" | "sceneLoad" | "worker" | "script";
@@ -15,6 +16,8 @@ export type PlayerFailure = {
   workerReport?: { message: string; stack?: string };
   /** The running Engine's WebGL renderer string, when one was created. */
   webglRenderer?: string;
+  /** This was the game's second start: `startup-restart.ts` had loaded the page again. */
+  restarted?: boolean;
   manifest?: Pick<GameManifest, "project" | "platform">;
 };
 
@@ -74,6 +77,7 @@ export function formatPlayerCrashReport(failure: PlayerFailure, environment: Pla
   if (project) lines.push(`Game: ${bounded(project.name)} ${bounded(project.version)} (build ${project.buildNumber})`);
   lines.push(`Engine: Haptic ${environment.engineVersion}`);
   lines.push(`Failed: ${FAILURE_LABELS[failure.kind]}`);
+  if (failure.restarted) lines.push(`Restarted once before: ${RESTART_REASON}`);
   if (failure.sceneGuid) lines.push(`Scene: ${bounded(failure.sceneGuid)}`);
   if (failure.sceneLoadPhase) lines.push(`Load phase: ${bounded(failure.sceneLoadPhase)}`);
   errorLines("Error", failure.error, lines);

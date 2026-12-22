@@ -108,7 +108,8 @@ const WATER_LOOKS: Record<WaterKey, Partial<WaterDefinition>> = {
   // Ray-marched reflections over the whole horizon are the costliest pixels on software GL; the Ocean keeps them.
   sea: { objectReflections: false },
   ocean: { waveSeed: 7, waveHeight: m(0.6), waveLength: m(18), swellHeight: 0 },
-  lake: {},
+  // Over its sunlit sand, where the lines show best.
+  lake: { caustics: 0.8 },
   // The Lake's waves at the River's own Wave Scale: equal spectra share one FFT simulation, a third would cost as much
   // as the Ocean's for centimetre ripples.
   river: {},
