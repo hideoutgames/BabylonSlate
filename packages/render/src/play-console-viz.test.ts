@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { generateNavMesh } from "@haptic/navigation/bake";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -172,7 +173,7 @@ describe("play console visualization", () => {
     };
     viz.applyCommand({ type: "setShowPathfinding", enabled: true });
     viz.applyCommand({ type: "setShowNavAgent", enabled: true });
-    expect(viz.applyCommand({ type: "debugNavigation", agents: [agent], world: "3d" })).toBe(true);
+    expect(viz.applyCommand({ type: "debugNavigation", agents: [agent], plane: "xz" })).toBe(true);
     expect(scene.getMeshByName("playConsoleViz:nav:guard:path")).not.toBeNull();
     expect(scene.getMeshByName("playConsoleViz:nav:guard:markers")).not.toBeNull();
     const bounds = scene.getMeshByName("playConsoleViz:nav:guard:bounds");
@@ -182,7 +183,7 @@ describe("play console visualization", () => {
     expect(label!.metadata.label).toContain("Guard");
     expect(label!.metadata.label).toContain("walking");
     expect(label!.isPickable).toBe(false);
-    viz.applyCommand({ type: "debugNavigation", agents: [{ ...agent, position: { x: 2, y: 0, z: 2 } }], world: "3d" });
+    viz.applyCommand({ type: "debugNavigation", agents: [{ ...agent, position: { x: 2, y: 0, z: 2 } }], plane: "xz" });
     expect(scene.getMeshByName("playConsoleViz:nav:guard:label")!.uniqueId).toBe(label!.uniqueId);
     expect(label!.position.x).toBe(2);
     viz.applyCommand({ type: "setShowPathfinding", enabled: false });
@@ -190,10 +191,10 @@ describe("play console visualization", () => {
     viz.applyCommand({ type: "setShowNavAgent", enabled: false });
     expect(scene.meshes.filter((mesh) => mesh.name.startsWith("playConsoleViz:nav:"))).toHaveLength(0);
     viz.applyCommand({ type: "setShowPathfinding", enabled: true });
-    viz.applyCommand({ type: "debugNavigation", agents: [agent], world: "2d" });
+    viz.applyCommand({ type: "debugNavigation", agents: [agent], plane: "xy" });
     expect(scene.getMeshByName("playConsoleViz:nav:guard:path")).not.toBeNull();
     expect(scene.getMeshByName("playConsoleViz:nav:guard:bounds")).toBeNull();
-    viz.applyCommand({ type: "debugNavigation", agents: [], world: "2d" });
+    viz.applyCommand({ type: "debugNavigation", agents: [], plane: "xy" });
     expect(scene.getMeshByName("playConsoleViz:nav:guard:path")).toBeNull();
     viz.dispose();
     expect(scene.materials.filter((material) => material.name.startsWith("playConsoleViz:"))).toHaveLength(0);
@@ -318,23 +319,56 @@ describe("play console visualization", () => {
       viz.applyCommand({ type: "setShowBounds", enabled: true }),
     ).toBe(true);
     expect(mesh.showBoundingBox).toBe(true);
-    expect(viz.applyCommand({ type: "setShowNav", enabled: false })).toBe(true);
+    expect(viz.applyCommand({ type: "setShowNav", enabled: false, navmesh: null })).toBe(true);
     viz.refresh();
     viz.dispose();
     engine.dispose();
   });
 
-  it("shownav draws NavMesh Blocker volumes even without baked bytes", () => {
+  it("shownav draws the mesh the game sends with it and the loaded Scene's NavMesh Blockers, baked or not", async () => {
     const { engine, scene } = createTestEngine();
-    const viz = createPlayConsoleViz(scene, {
-      navBlockers: [
-        { id: "door", kind: "box", world: Matrix.Identity().asArray() },
-      ],
-    });
-    expect(viz.applyCommand({ type: "setShowNav", enabled: true })).toBe(true);
+    const blocker = (id: string) => ({ id, kind: "box" as const, world: Matrix.Identity().asArray() });
+    const viz = createPlayConsoleViz(scene, { navBlockers: [blocker("door")] });
+    expect(viz.applyCommand({ type: "setShowNav", enabled: true, navmesh: null })).toBe(true);
     expect(scene.getMeshByName("navmeshDebug:blocker:door")).not.toBeNull();
-    expect(viz.applyCommand({ type: "setShowNav", enabled: false })).toBe(true);
+    expect(viz.applyCommand({ type: "setShowNav", enabled: false, navmesh: null })).toBe(true);
     expect(scene.getMeshByName("navmeshDebug:blocker:door")).toBeNull();
+
+    // The next Scene brings its own mesh and blockers.
+    const bake = (half: number) => generateNavMesh({ positions: [-half, 0, -half, half, 0, -half, half, 0, half, -half, 0, half], indices: [0, 3, 2, 0, 2, 1] });
+    const width = () => {
+      const xs = scene.getMeshByName("navmeshDebug")!.getVerticesData(VertexBuffer.PositionKind)!.filter((_, index) => index % 3 === 0);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    viz.applyCommand({ type: "setShowNav", enabled: true, navmesh: await bake(500) });
+    await vi.waitFor(() => expect(width()).toBeLessThan(1000));
+    viz.setNavBlockers([blocker("gate")]);
+    viz.applyCommand({ type: "setShowNav", enabled: true, navmesh: await bake(1500) });
+    await vi.waitFor(() => expect(width()).toBeGreaterThan(2000));
+    expect(scene.getMeshByName("navmeshDebug:blocker:door")).toBeNull();
+    expect(scene.getMeshByName("navmeshDebug:blocker:gate")).not.toBeNull();
+
+    // The Dynamic ones come from the game, where they are now.
+    const moving = (x: number, kind: "box" | "cylinder" = "box") => viz.applyCommand({ type: "debugNavBlockers", blockers: [
+      { actorGuid: "lift", kind, position: { x, y: 1, z: 2 }, rotation: { x: 0, y: 1, z: 0, w: 0 }, scale: { x: 2, y: 3, z: 4 } },
+    ] });
+    const lift = () => scene.getMeshByName("navmeshDebug:blocker:lift");
+    expect(moving(1)).toBe(true);
+    const first = lift()!;
+    first.computeWorldMatrix(true);
+    expect(first.absolutePosition.asArray()).toEqual([1, 1, 2]);
+    expect(first.scaling.asArray()).toEqual([2, 3, 4]);
+    moving(5);
+    expect(lift()).toBe(first);
+    expect(first.position.x).toBe(5);
+    moving(5, "cylinder");
+    expect(lift()).not.toBe(first);
+    expect(first.isDisposed()).toBe(true);
+    viz.applyCommand({ type: "setShowNav", enabled: false, navmesh: null });
+    expect(lift()).toBeNull();
+    // Sent before the view hid the navmesh.
+    expect(moving(1)).toBe(true);
+    expect(lift()).toBeNull();
     viz.dispose();
     engine.dispose();
   });

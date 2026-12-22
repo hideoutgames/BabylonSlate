@@ -301,7 +301,7 @@ describe("runtime navmesh import and crowd", () => {
     expect(runtime.executeConsoleCommand("showpathfinding on").success).toBe(true);
     const first = commands.find((command) => command.type === "debugNavigation");
     expect(first).toMatchObject({
-      type: "debugNavigation", world: "3d",
+      type: "debugNavigation", plane: "xz",
       agents: [{ actorGuid: "agent", actorName: "Agent", radius: 0.5 * M, height: 2 * M, state: "moving" }],
     });
     expect(first?.type === "debugNavigation" && first.agents[0]?.path.length).toBeGreaterThan(0);
@@ -335,7 +335,7 @@ describe("runtime navmesh import and crowd", () => {
     commands.length = 0;
     runtime.stop();
     expect(commands.slice(-2)).toEqual([
-      { type: "debugNavigation", agents: [], world: "3d" },
+      { type: "debugNavigation", agents: [], plane: "xz" },
       { type: "behaviourTreeSnapshot", trees: [] },
     ]);
     expect(runtime.findNavPath({ x: -4 * M, y: 0, z: -4 * M }, { x: 4 * M, y: 0, z: 4 * M })).toEqual([]);
@@ -934,7 +934,7 @@ describe("runtime navmesh import and crowd", () => {
     });
     const tileBytes = await generateNavMesh({
       ...floor,
-      settings: { supportDynamicObstacles: true },
+      settings: { plane: "xy", supportDynamicObstacles: true },
     });
     const runtime = createInProcessRuntime({
       seed: 1,

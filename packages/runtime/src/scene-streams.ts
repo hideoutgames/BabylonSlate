@@ -42,7 +42,6 @@ interface SceneStream {
   resolve: () => void;
   reject: (error: unknown) => void;
   unloadPromise?: Promise<void>;
-  navObstacles: string[];
   origin?: Transform;
   source?: RuntimeSceneSource;
 }
@@ -72,7 +71,7 @@ interface SceneStreamsHost {
   publishSnapshot(): void;
   slot(actor: Actor): number | undefined;
   syncPhysics(): void;
-  navigation(): Pick<RuntimeNavigation, "registerAgents" | "registerObstacles" | "removeObstacle" | "removeActor">;
+  navigation(): Pick<RuntimeNavigation, "registerAgents" | "registerObstacles" | "removeActor">;
   /** Remove an actor instance the way the driver removes any owned actor. */
   removeActor(actor: Actor): void;
   cancelInvalidTweens(): void;
@@ -253,7 +252,7 @@ export class SceneStreams implements RuntimeSubsystem {
       hooks: this.host.embeddedScriptHooks() });
     const stream: SceneStream = { actor, loadId, assetGuid: guid, state: "Loading", progress: 0,
       actors: new Set(), idMap: new Map(), scene, controller: new AbortController(), realized: false, notified: false,
-      promise, resolve, reject, navObstacles: [] };
+      promise, resolve, reject };
     this.streams.set(actor.guid, stream);
     this.host.markUnsupportedInstance(scene.guid);
     this.streamScenes.set(scene, stream);
@@ -302,7 +301,7 @@ export class SceneStreams implements RuntimeSubsystem {
       this._readinessRevision++;
       this.host.syncPhysics();
       this.host.navigation().registerAgents();
-      this.host.navigation().registerObstacles([...stream.actors], stream.navObstacles);
+      this.host.navigation().registerObstacles();
       stream.progress = 1;
       for (const pending of [...this.streams.values()]) this.publishRealized(pending);
       this.admission.flush();
@@ -513,12 +512,10 @@ export class SceneStreams implements RuntimeSubsystem {
     if (this.announced.delete(stream) && stream.actor instanceof SceneStreamingActor) {
       this.host.world().notifyStreamedSceneUnloaded(stream.actor, stream.scene);
     }
-    for (const obstacle of stream.navObstacles) this.host.navigation().removeObstacle(obstacle);
     // A graph may retain a destroyed actor reference. Its WeakMap ownership
     // must not retain the rest of the unloaded instance through this set.
     stream.actors.clear();
     stream.idMap = new Map();
-    stream.navObstacles.length = 0;
     this.host.syncPhysics();
     stream.source?.release();
     stream.source = undefined;

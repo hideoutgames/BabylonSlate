@@ -4,7 +4,8 @@
  * zoom so a text pixel covers many screen pixels. Returns the image, where each glyph quad lands on it, and the
  * Scene's bitmap glyph page, so a test can check the glyph edges themselves. With `renderer: "msdf"` the label draws
  * from Onest's committed MSDF atlas (made by Haptic's generator), and the result also holds the atlas's advances
- * beside the ones the Bitmap path measures from the same face.
+ * beside the ones the Bitmap path measures from the same face. `canvasInkRows` is how tall this platform's own canvas
+ * draws the label at the page's device pixel ratio, for a test to compare the glyph page with.
  */
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -14,12 +15,14 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import { engineGlyphAtlasTextures, SceneLayerCompositor } from "@haptic/render/editor-proofs";
-import { createText2DMesh, ResourceCache } from "@haptic/render";
+import { createText2DMesh, measureRawPixelLine, rasterizePixelGlyph, ResourceCache } from "@haptic/render";
 
 const WIDTH = 480;
 const HEIGHT = 360;
 const BACKGROUND = new Color4(0.02, 0.03, 0.05, 1);
 const FONT_GUID = "onest";
+/** Alpha (of 255) above which a texel holds ink. */
+const INK_ALPHA = 8;
 const FAMILY = "HapticTextEdgeProofOnest";
 const ONEST_URL = "/engine-content/fonts/Onest/Onest-Latin-Variable.woff2";
 const ONEST_MSDF_JSON_URL = "/engine-content/fonts/Onest/Onest-msdf.json";
@@ -33,7 +36,6 @@ export type TextEdgeProofOptions = {
   zoom?: number;
   /** Which glyph (in drawing order) the camera centres on. */
   glyph?: number;
-  antialias?: boolean;
   renderer?: "bitmap" | "msdf";
 };
 
@@ -51,8 +53,35 @@ function advances(text: string, atlas: { info: { size: number }; chars: Array<{ 
   }));
 }
 
+/**
+ * Rows of ink this platform's canvas gives `text` drawn on one line at the page's device pixel ratio (whole here), the
+ * rows a glyph page of that density holds: how far a rasteriser spreads ink past an outline is its own, and it is not
+ * twice as far at twice the size.
+ */
+function canvasInkRows(text: string, size: number, bold: boolean): number {
+  const ratio = devicePixelRatio;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(text.length * size * 2 * ratio);
+  canvas.height = Math.ceil(size * 3 * ratio);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.scale(ratio, ratio);
+  ctx.font = `${bold ? 700 : 400} ${Math.round(size)}px "${FAMILY}"`;
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, size, Math.round(size * 2));
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let rows = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3]! <= INK_ALPHA) continue;
+      rows += 1;
+      break;
+    }
+  }
+  return rows;
+}
+
 export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
-  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, antialias = true, renderer = "bitmap" } = options;
+  const { text = "Card A", size = 15.6, bold = true, zoom = 24, glyph = 0, renderer = "bitmap" } = options;
   const bytes = await (await fetch(ONEST_URL)).arrayBuffer();
   const msdf = renderer === "msdf"
     ? { json: new Uint8Array(await (await fetch(ONEST_MSDF_JSON_URL)).arrayBuffer()), png: new Uint8Array(await (await fetch(ONEST_MSDF_PNG_URL)).arrayBuffer()) }
@@ -65,7 +94,9 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   document.getElementById("root")!.append(canvas);
-  const engine: AbstractEngine = new Engine(canvas, antialias, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
+  // Not multisampled, as the project's Engine makes its canvas: a multisampled one shades a pixel on a glyph quad's
+  // diagonal twice, off its centre, and nicks the letter's edge there, which no player sees.
+  const engine: AbstractEngine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
   engine.setSize(WIDTH, HEIGHT);
   const compositor = new SceneLayerCompositor({ engine });
   const PRESENTING: ReadonlySet<string> = new Set(["hud"]);
@@ -141,6 +172,7 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
       background: [BACKGROUND.r, BACKGROUND.g, BACKGROUND.b].map((value) => Math.round(value * 255)),
       pixels: Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)),
       quads: screenQuads,
+      canvasInkRows: canvasInkRows(text, size, bold),
       page: page && size2 && pagePixels ? {
         width: size2.width, height: size2.height,
         pixels: Array.from(new Uint8Array(pagePixels.buffer, pagePixels.byteOffset, pagePixels.byteLength)),
@@ -151,6 +183,59 @@ export async function runTextEdgeProof(options: TextEdgeProofOptions = {}) {
     resourceCache?.dispose();
     engine.dispose();
     canvas.remove();
+    document.fonts.delete(face);
+  }
+}
+
+const PIXEL_FONT_URL = "/engine-content/fonts/ArkPixel/ark-pixel-12px-proportional-latin.woff2";
+const PIXEL_FONT_FAMILY = "HapticTextEdgeProofArkPixel";
+const PIXEL_FONT_SIZE = 12;
+/** Times over a glyph is drawn for its outline's coverage: past 256 px, canvases fill the outline itself. */
+const OUTLINE_SCALE = 32;
+
+/**
+ * The built-in 12 px pixel font's printable characters as the engine rasterizes them, regular and italic, against their
+ * outlines: texels filled although the outline covers less than half of them, and texels left empty although it covers
+ * more, a tenth either side of half left out. A pixel font has no bold outline: the canvas widens the regular one.
+ */
+export async function runPixelGlyphProof() {
+  const face = new FontFace(PIXEL_FONT_FAMILY, await (await fetch(PIXEL_FONT_URL)).arrayBuffer());
+  await face.load();
+  document.fonts.add(face);
+  try {
+    const stack = `"${PIXEL_FONT_FAMILY}"`;
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    return (["regular", "italic"] as const).map((name) => {
+      const italic = name === "italic";
+      const style = { bold: false, italic, underline: false, color: [1, 1, 1] as [number, number, number], size: PIXEL_FONT_SIZE, outline: 0, outlineColor: [0, 0, 0] as [number, number, number] };
+      // A cell without an outline keeps one empty texel around the line box.
+      const baseline = 1 + measureRawPixelLine(stack, PIXEL_FONT_SIZE, false, italic)!.ascent;
+      let filled = 0, beyond = 0, missing = 0;
+      for (let code = 0x21; code < 0x7f; code += 1) {
+        const ch = String.fromCharCode(code);
+        const cell = rasterizePixelGlyph(ch, style, stack, PIXEL_FONT_SIZE)!;
+        canvas.width = cell.width * OUTLINE_SCALE;
+        canvas.height = cell.height * OUTLINE_SCALE;
+        ctx.scale(OUTLINE_SCALE, OUTLINE_SCALE);
+        ctx.font = `${italic ? "italic" : "normal"} 400 ${PIXEL_FONT_SIZE}px ${stack}`;
+        ctx.fillText(ch, cell.originX, baseline);
+        const outline = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let y = 0; y < cell.height; y += 1) {
+          for (let x = 0; x < cell.width; x += 1) {
+            let sum = 0;
+            for (let sy = 0; sy < OUTLINE_SCALE; sy += 1)
+              for (let sx = 0; sx < OUTLINE_SCALE; sx += 1) sum += outline[((y * OUTLINE_SCALE + sy) * canvas.width + x * OUTLINE_SCALE + sx) * 4 + 3]!;
+            const coverage = sum / 255 / OUTLINE_SCALE ** 2, drawn = cell.pixels[(y * cell.width + x) * 4 + 3]! > 0;
+            if (drawn) filled += 1;
+            if (drawn && coverage < 0.4) beyond += 1;
+            if (!drawn && coverage > 0.6) missing += 1;
+          }
+        }
+      }
+      return { style: name, filled, beyond, missing };
+    });
+  } finally {
     document.fonts.delete(face);
   }
 }

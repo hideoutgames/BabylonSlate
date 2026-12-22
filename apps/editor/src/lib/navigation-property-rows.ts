@@ -4,21 +4,33 @@ import {
   DEFAULT_NAV_AGENT_PARAMS,
   DEFAULT_NAV_MESH_SETTINGS,
   defaultNavMeshComponentProperties,
+  NAV_MIN_DETAIL_SAMPLE_CELLS,
   NAV_MIN_WALKABLE_HEIGHT_CELLS,
   NAV_UNITS_PER_METRE,
+  NAV_XY_UNUSED_SETTINGS,
   navMeshRecastConfig,
   parseNavMeshActorSettings,
   type NavMeshActorSettings,
+  type NavMeshPlane,
 } from "@haptic/navigation";
-import { asNumber, rowId, type ComponentPropertyUpdate } from "./component-property-row-helpers";
+import { asNumber, rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 const formatLength = (value: number) => String(Number(value.toFixed(2)));
 
 /**
- * What a Walkable limit bakes as when the cells change it beyond rounding: a height under Recast's three cell heights,
- * a climb under one cell height, a radius under one cell size.
+ * Why characters may not follow a NavMesh: its plane is not the one the Scene's Physics World simulates on. Allowed, so
+ * it is only said.
  */
-function walkableStatuses(settings: NavMeshActorSettings) {
+function planeStatus(plane: NavMeshPlane, physicsWorld: "2d" | "3d"): string | undefined {
+  if ((plane === "xy") === (physicsWorld === "2d")) return undefined;
+  return `This Scene's Physics World is ${physicsWorld === "2d" ? "2D (Rapier)" : "3D (Havok)"}, so characters may not follow this NavMesh.`;
+}
+
+/**
+ * What a limit bakes as when the cells change it beyond rounding: a height under Recast's three cell heights, a climb
+ * under one cell height, a radius under one cell size, a detail sample distance under one cell.
+ */
+function cellStatuses(settings: NavMeshActorSettings) {
   const cells = navMeshRecastConfig(settings);
   // Ratios with a little slack, as the conversion has: 90 is three 0.3 m (30.000000000000004) cell heights.
   const below = (length: number, cells: number, cell: number) => length / cell < cells - 1e-6;
@@ -31,18 +43,36 @@ function walkableStatuses(settings: NavMeshActorSettings) {
   const radius = settings.walkableRadius > 0 && below(settings.walkableRadius, 1, settings.cellSize)
     ? `Under one Cell Size, so it bakes as ${formatLength(cells.walkableRadius * settings.cellSize)}.`
     : undefined;
-  return { height, climb, radius };
+  const detail = settings.detailSampleDist > 0 && settings.detailSampleDist < NAV_MIN_DETAIL_SAMPLE_CELLS
+    ? `Under one cell, so it bakes as ${NAV_MIN_DETAIL_SAMPLE_CELLS}.`
+    : undefined;
+  return { height, climb, radius, detail };
 }
 
 export function navMeshPropertyRows(
   actorId: string,
   component: SerializedComponent,
   update: ComponentPropertyUpdate,
+  context: ComponentPropertyContext,
 ): PropertyRow[] {
   const settings = parseNavMeshActorSettings(component.properties);
-  const walkable = walkableStatuses(settings);
+  const cells = cellStatuses(settings);
   const defaults = DEFAULT_NAV_MESH_SETTINGS;
-  return [
+  const mismatch = planeStatus(settings.plane, context.physicsWorld);
+  const rows: PropertyRow[] = [
+    {
+      kind: "enum",
+      id: rowId(actorId, component.id, "plane"),
+      label: "Plane",
+      value: settings.plane,
+      options: [
+        { value: "xz", label: "Ground (X/Z)" },
+        { value: "xy", label: "2D (X/Y)" },
+      ],
+      description: "The plane characters walk on. Viewport and Physics World do not change it.",
+      ...(mismatch ? { status: mismatch } : {}),
+      onChange: (next) => update("plane", next),
+    },
     {
       kind: "number",
       id: rowId(actorId, component.id, "cellSize"),
@@ -75,7 +105,7 @@ export function navMeshPropertyRows(
       label: "Walkable Height",
       value: asNumber(component.properties.walkableHeight, defaults.walkableHeight),
       min: 0,
-      ...(walkable.height ? { status: walkable.height } : {}),
+      ...(cells.height ? { status: cells.height } : {}),
       onChange: (next) => update("walkableHeight", next),
     },
     {
@@ -84,7 +114,7 @@ export function navMeshPropertyRows(
       label: "Walkable Climb",
       value: asNumber(component.properties.walkableClimb, defaults.walkableClimb),
       min: 0,
-      ...(walkable.climb ? { status: walkable.climb } : {}),
+      ...(cells.climb ? { status: cells.climb } : {}),
       onChange: (next) => update("walkableClimb", next),
     },
     {
@@ -93,7 +123,7 @@ export function navMeshPropertyRows(
       label: "Walkable Radius",
       value: asNumber(component.properties.walkableRadius, defaults.walkableRadius),
       min: 0,
-      ...(walkable.radius ? { status: walkable.radius } : {}),
+      ...(cells.radius ? { status: cells.radius } : {}),
       onChange: (next) => update("walkableRadius", next),
     },
     {
@@ -142,6 +172,7 @@ export function navMeshPropertyRows(
       label: "Detail Sample Distance",
       value: asNumber(component.properties.detailSampleDist, defaults.detailSampleDist),
       min: 0,
+      ...(cells.detail ? { status: cells.detail } : {}),
       onChange: (next) => update("detailSampleDist", next),
     },
     {
@@ -185,31 +216,44 @@ export function navMeshPropertyRows(
       value: settings.bakeBoundsEnabled,
       onChange: (next) => update("bakeBoundsEnabled", next),
     },
-    {
-      kind: "vector3",
-      id: rowId(actorId, component.id, "bakeBoundsMin"),
-      label: "Bake Bounds Min",
-      value: [
-        settings.bakeBoundsMin.x,
-        settings.bakeBoundsMin.y,
-        settings.bakeBoundsMin.z,
-      ],
-      onChange: (value) =>
-        update("bakeBoundsMin", { x: value[0], y: value[1], z: value[2] }),
-    },
-    {
-      kind: "vector3",
-      id: rowId(actorId, component.id, "bakeBoundsMax"),
-      label: "Bake Bounds Max",
-      value: [
-        settings.bakeBoundsMax.x,
-        settings.bakeBoundsMax.y,
-        settings.bakeBoundsMax.z,
-      ],
-      onChange: (value) =>
-        update("bakeBoundsMax", { x: value[0], y: value[1], z: value[2] }),
-    },
+    bakeBoundsRow(actorId, component, settings, "bakeBoundsMin", "Bake Bounds Min", update),
+    bakeBoundsRow(actorId, component, settings, "bakeBoundsMax", "Bake Bounds Max", update),
   ];
+  // A flat floor has no use for these; the bake then takes their defaults, and the stored values wait for Ground.
+  const hidden = new Set(settings.plane === "xy" ? NAV_XY_UNUSED_SETTINGS.map((key) => rowId(actorId, component.id, key)) : []);
+  return rows.filter((row) => !hidden.has(row.id));
+}
+
+/** One corner of the Bake Bounds: X and Y only on the 2D plane, where the stored Z stays as it was. */
+function bakeBoundsRow(
+  actorId: string,
+  component: SerializedComponent,
+  settings: NavMeshActorSettings,
+  key: "bakeBoundsMin" | "bakeBoundsMax",
+  label: string,
+  update: ComponentPropertyUpdate,
+): PropertyRow {
+  const { x, y, z } = settings[key];
+  const id = rowId(actorId, component.id, key);
+  if (settings.plane === "xy") {
+    const corner = defaultNavMeshComponentProperties()[key];
+    return {
+      kind: "vector3",
+      id,
+      label,
+      axes: ["X", "Y"],
+      value: [x, y, 0],
+      defaultValue: [corner.x, corner.y, 0],
+      onChange: (value) => update(key, { x: value[0], y: value[1], z }),
+    };
+  }
+  return {
+    kind: "vector3",
+    id,
+    label,
+    value: [x, y, z],
+    onChange: (value) => update(key, { x: value[0], y: value[1], z: value[2] }),
+  };
 }
 
 export function navAgentPropertyRows(

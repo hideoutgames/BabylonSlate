@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { importNavMesh } from "@recast-navigation/core";
 import { generateNavMesh } from "./bake";
 import { solidBlockerMesh } from "./blockers";
+import { readBakedNavMesh } from "./chunk";
 import { mergeNavBakeMeshes } from "./geometry";
 import { NAV_UNITS_PER_METRE } from "./types";
 
@@ -218,8 +219,9 @@ describe("recast generate / import round-trip", () => {
       indices: [0, 3, 2, 0, 2, 1],
       settings: { tiled: true },
     });
-    expect(String.fromCharCode(...tiled.subarray(0, 4))).not.toBe("HPNT");
-    const decoded = importNavMesh(tiled).navMesh;
+    const baked = readBakedNavMesh(tiled);
+    expect(baked.tileCache).toBe(false);
+    const decoded = importNavMesh(baked.data).navMesh;
     // 40 m at 0.2 m cells is several 32-cell tiles; a solo bake has one.
     expect(decoded.getMaxTiles()).toBeGreaterThan(1);
     decoded.destroy();
@@ -334,7 +336,7 @@ describe("walkable limits in centimetres", () => {
 
   it("stores the converted limits in the baked mesh, in centimetres", async () => {
     const bytes = await bakeAcross([]);
-    const { navMesh } = importNavMesh(bytes);
+    const { navMesh } = importNavMesh(readBakedNavMesh(bytes).data);
     try {
       const header = navMesh!.getTile(0).header()!;
       expect([header.walkableHeight(), header.walkableClimb(), header.walkableRadius()]).toEqual([200, 40, 60]);

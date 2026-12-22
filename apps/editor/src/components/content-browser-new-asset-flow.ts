@@ -18,6 +18,7 @@ import type { OpenDocument } from "../services/document-service";
 import {
   ASSETS_ROOT,
   isNewAssetNameTaken,
+  openScenePhysicsWorld,
   openSceneViewportMode,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
@@ -227,6 +228,7 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
               })
             : undefined,
         viewportMode: type === "Prefab" || type === "Class" ? openSceneViewportMode(getOpenDocuments(), activeDocumentId) : undefined,
+        physicsWorld: type === "Class" ? openScenePhysicsWorld(getOpenDocuments(), activeDocumentId) : undefined,
         timelineAsset,
         skeletonGuid: type === "AnimationGraph3D" || type === "BlendSpace" ? newSkeleton : undefined,
         sceneCameraFraming: type === "Scene" ? sceneCameraFraming : undefined,

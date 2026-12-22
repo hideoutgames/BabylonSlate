@@ -32,7 +32,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
   let showPathfinding = false;
   let showAgents = false;
   let agents: readonly DebugNavAgent[] = [];
-  let world: "2d" | "3d" = "3d";
+  let plane: "xz" | "xy" = "xz";
   const slots = new Map<string, Slot>();
 
   const remove = (name: string, slot: Slot) => {
@@ -61,36 +61,36 @@ export function createPlayNavigationOverlay(scene: Scene): {
       const position = vector(agent.position);
       if ((showPathfinding || showAgents) && agent.target) {
         const points = [agent.position, ...agent.path].map(vector);
-        const lift = world === "3d" ? new Vector3(0, 0.05, 0) : new Vector3(0, 0, -0.05);
+        const lift = plane === "xz" ? new Vector3(0, 0.05, 0) : new Vector3(0, 0, -0.05);
         syncLines(`${name}path`, points.length > 1 ? [points.map((point) => point.add(lift))] : [], PATH_COLOR, seen);
         const markers: Vector3[][] = [];
         for (const point of [...agent.path, agent.target]) {
           const center = vector(point).add(lift);
           const across = new Vector3(0.12, 0, 0);
-          const along = world === "3d" ? new Vector3(0, 0, 0.12) : new Vector3(0, 0.12, 0);
+          const along = plane === "xz" ? new Vector3(0, 0, 0.12) : new Vector3(0, 0.12, 0);
           markers.push([center.subtract(across), center.add(across)], [center.subtract(along), center.add(along)]);
         }
         syncLines(`${name}markers`, markers, PATH_COLOR, seen);
       }
       if (!showAgents) continue;
 
-      // Crowd radius is a footprint. In 3D the cylinder starts at the feet;
-      // in XY worlds its planar footprint is the agent's navigation bound.
+      // Crowd radius is a footprint. On the X/Z plane the cylinder starts at the feet;
+      // on the X/Y plane the planar footprint is the agent's navigation bound.
       const rings: Vector3[][] = [];
-      const ringCount = world === "3d" ? 2 : 1;
+      const ringCount = plane === "xz" ? 2 : 1;
       for (let ring = 0; ring < ringCount; ring++) {
         const points: Vector3[] = [];
         for (let index = 0; index <= 24; index++) {
           const angle = (index / 24) * Math.PI * 2;
           const x = Math.cos(angle) * agent.radius;
           const side = Math.sin(angle) * agent.radius;
-          points.push(world === "3d"
+          points.push(plane === "xz"
             ? new Vector3(x, (ring - 0.5) * agent.height, side)
             : new Vector3(x, side, 0));
         }
         rings.push(points);
       }
-      if (world === "3d") {
+      if (plane === "xz") {
         for (let index = 0; index < 4; index++) {
           const angle = index * Math.PI / 2;
           const x = Math.cos(angle) * agent.radius;
@@ -100,8 +100,8 @@ export function createPlayNavigationOverlay(scene: Scene): {
       }
       syncLines(`${name}bounds`, rings, AGENT_COLOR, seen);
       slots.get(`${name}bounds`)!.mesh.position.copyFrom(position);
-      if (world === "3d") slots.get(`${name}bounds`)!.mesh.position.y += agent.height / 2;
-      const velocityOrigin = position.add(world === "3d" ? new Vector3(0, 0.1 * UNITS_PER_METRE, 0) : new Vector3(0, 0, -0.1 * UNITS_PER_METRE));
+      if (plane === "xz") slots.get(`${name}bounds`)!.mesh.position.y += agent.height / 2;
+      const velocityOrigin = position.add(plane === "xz" ? new Vector3(0, 0.1 * UNITS_PER_METRE, 0) : new Vector3(0, 0, -0.1 * UNITS_PER_METRE));
       syncLines(`${name}velocity`, [[velocityOrigin, velocityOrigin.add(vector(agent.velocity))]], AGENT_COLOR, seen);
 
       const labelName = `${name}label`;
@@ -125,7 +125,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
         slots.set(labelName, label);
       }
       label.mesh.position.copyFrom(position);
-      label.mesh.position.y += (world === "3d" ? agent.height : agent.radius) + 0.3 * UNITS_PER_METRE;
+      label.mesh.position.y += (plane === "xz" ? agent.height : agent.radius) + 0.3 * UNITS_PER_METRE;
     }
     for (const [name, slot] of slots) {
       if (!seen.has(name)) remove(name, slot);
@@ -140,7 +140,7 @@ export function createPlayNavigationOverlay(scene: Scene): {
         showAgents = command.enabled;
       } else if (command.type === "debugNavigation") {
         agents = command.agents;
-        world = command.world;
+        plane = command.plane;
       } else {
         return false;
       }

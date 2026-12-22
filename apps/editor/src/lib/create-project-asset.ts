@@ -7,7 +7,7 @@ import {
   type IndexedAsset,
 } from "@haptic/assets";
 import { classIdForAssetPath, foldNameCase, isClassAssetType, nextAssetCopyName } from "@haptic/core";
-import type { DataDefinitionAsset, DataTreeAsset, SerializedGraph, ViewportMode } from "@haptic/core";
+import type { DataDefinitionAsset, DataTreeAsset, PhysicsWorldKind, SerializedGraph, ViewportMode } from "@haptic/core";
 import { validateDataDefinition, validateDataTree, type TypeSchemas } from "@haptic/scripting";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { MAX_CLASS_INHERITANCE_DEPTH } from "@haptic/object-model";
@@ -64,6 +64,8 @@ export async function createProjectAsset(options: {
   parentGraphs?: Record<string, SerializedGraph>;
   /** The mode of the open Scene; a new Prefab or world Actor Class starts empty in 2D. */
   viewportMode?: ViewportMode;
+  /** The Physics World a new Class of a default actor starts for (`buildNewAssetResult`). */
+  physicsWorld?: PhysicsWorldKind;
   /** A new 2D or 3D Timeline Clip's required Timeline Asset guid. */
   timelineAsset?: string;
   /** A new 3D Animation Graph's Skeleton. */
@@ -131,6 +133,7 @@ export async function createProjectAsset(options: {
     dataTree: options.dataTree,
     saveGameDataDefinitionGuid: linkedDefinition,
     viewportMode: options.viewportMode,
+    physicsWorld: options.physicsWorld,
     timelineAsset: options.timelineAsset,
     skeletonGuid: options.skeletonGuid,
     classComponents: type === "Class" ? options.classComponents : undefined,

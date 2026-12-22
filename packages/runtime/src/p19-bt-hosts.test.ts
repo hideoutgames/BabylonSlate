@@ -789,7 +789,11 @@ describe("P19 Rotate to Face crowd yaw", () => {
     await initNavigation();
   });
 
-  it("keeps the faced yaw on a stationary crowd agent", async () => {
+  // On its navmesh's plane, not its Scene's physics plane: about Y on X/Z, about Z on X/Y.
+  it.each([
+    ["xz", { x: 100, y: 0, z: 0 }, 1],
+    ["xy", { x: 0, y: 100, z: 0 }, 2],
+  ] as const)("keeps the faced heading on a stationary crowd agent of an %s navmesh", async (plane, target, axis) => {
     const bytes = await generateNavMesh({
       // A 20 m floor, in centimetres.
       positions: [
@@ -799,6 +803,7 @@ describe("P19 Rotate to Face crowd yaw", () => {
         -1000, 0, 1000,
       ],
       indices: [0, 3, 2, 0, 2, 1],
+      settings: { plane },
     });
     const scene = hostScene();
     scene.actors[0]!.components.push({
@@ -811,15 +816,14 @@ describe("P19 Rotate to Face crowd yaw", () => {
       maxActors: 4,
       playScene: scene,
       behaviourTrees: {
-        "tree-1": leafTree("face", "bt.task.rotateToFace", {
-          target: { x: 100, y: 0, z: 0 },
-        }),
+        "tree-1": leafTree("face", "bt.task.rotateToFace", { target }),
       },
     });
     await runtime.loadNavMesh(bytes);
     runtime.start();
     runtime.realizePlayWorld();
-    runtime.tick();
+    // The task turns the actor, and the next crowd tick keeps that heading.
+    for (let tick = 0; tick < 2; tick++) runtime.tick();
     const actor = runtime.getWorld().findActor("guard");
     expect(actor).toBeTruthy();
     const rotation = actor!.transform.rotation;
@@ -829,7 +833,7 @@ describe("P19 Rotate to Face crowd yaw", () => {
       rotation.z,
       rotation.w,
     ]);
-    expect(euler[1]).toBeCloseTo(90, 4);
+    expect(euler).toEqual([0, 1, 2].map((index) => expect.closeTo(index === axis ? 90 : 0, 4)));
     runtime.stop();
   });
 });

@@ -496,7 +496,9 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     const world = this.host.world();
     const findActor = (guid: string) => world.findActor(guid);
     const position = actorChainWorldTransform(actor, findActor)?.position ?? actor.transform.position;
-    const twoD = this.host.worldKind() === "2d";
+    // A crowd agent turns on its navmesh's plane, which its next crowd tick applies; any other actor on its world's.
+    const plane = this.host.navigation().agentPlane(actor.guid);
+    const twoD = plane ? plane === "xy" : this.host.worldKind() === "2d";
     const yawRad = twoD
       ? Math.atan2(target.y - position.y, target.x - position.x)
       : Math.atan2(target.x - position.x, target.z - position.z);

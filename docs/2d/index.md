@@ -80,6 +80,10 @@ A scene with **Physics World** set to **2D (Rapier)** simulates on the X/Y plane
 
 A scene uses one physics world. Streamed scenes must match it. See [Physics](../physics/index.md).
 
+## 2D navigation
+
+Characters find their way round Tilemap collision, 2D Colliders and NavMesh Blockers on a [NavMesh](../components/nav-mesh.md) whose **Plane** is **2D (X/Y)**. A NavMesh placed in a scene with 2D physics starts that way. The setting is the NavMesh's own: the viewport's **3D** / **2D** button does not change it. See [Navigation](../ai/navigation.md).
+
 ## Collision shapes
 
 [Tileset](../assets/tileset.md) tiles, [Sprites](../assets/sprite.md) and [Sprite Animation](../assets/sprite-animation.md) frames describe their collision the same way: a list of shapes drawn over the image, edited with the same tools.

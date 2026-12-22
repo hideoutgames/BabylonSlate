@@ -23,7 +23,6 @@ import type {
   AudioProjectSettings,
   OverlayLayoutCanvas,
   OverlayLayoutOptions,
-  PhysicsWorldKind,
   SerializedScene,
   ViewportMode,
 } from "@haptic/core";
@@ -393,8 +392,6 @@ export interface CreateEngineOptions {
   /** Session-only studio lights for isolated editor asset previews. */
   previewLighting?: boolean;
   viewportMode?: ViewportMode;
-  /** Navigation debug geometry follows the physics world, independently of the camera view. */
-  physicsWorld?: PhysicsWorldKind;
   /**
    * Actor id under an explicit tap, or null when the tap missed. Reported after the pick reads back; `at` is when the
    * tap was released (`performance.now()` clock), for double-tap timing.
@@ -602,9 +599,7 @@ export interface CreateEngineOptions {
     severity?: string;
     nodeId?: string;
   }) => void;
-  /** Baked navmesh bytes for Play `shownav`. */
-  navmeshBytes?: Uint8Array | null;
-  /** NavMesh Blocker volumes drawn with Play `shownav`. */
+  /** The first Scene's NavMesh Blocker volumes, drawn with Play `shownav`; a loaded Scene brings its own. */
   navBlockers?: readonly NavDebugBlockerPose[] | null;
   /** Authored SceneLayer joystick input for the host input ring. */
   onTouchAxis?: (controlId: string, value: number) => void;

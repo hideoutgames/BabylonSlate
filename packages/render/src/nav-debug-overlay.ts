@@ -8,9 +8,10 @@ import "@babylonjs/core/Rendering/edgesRenderer";
 import {
   blockerWorldMatrix,
   navMeshDebugPrimitives,
+  readBakedNavMesh,
   withNavigation,
 } from "@haptic/navigation";
-import type { PhysicsWorldKind, SerializedActor } from "@haptic/core";
+import type { SerializedActor } from "@haptic/core";
 import {
   createNavDebugBlockerMesh,
   type EditorVolumeKind,
@@ -33,9 +34,13 @@ export type NavDebugBlockerPose = {
   world: readonly number[];
 };
 
-/** Each NavMesh Blocker at the world pose the bake carves it, through its parent chain. */
+/**
+ * Each NavMesh Blocker at the world pose the bake carves it, through its parent chain. Play draws only the `static` ones
+ * from here: it sends the Dynamic ones where they are (`debugNavBlockers`).
+ */
 export function navDebugBlockersFromActors(
   actors: readonly SerializedActor[],
+  which: "all" | "static" = "all",
 ): NavDebugBlockerPose[] {
   const poses: NavDebugBlockerPose[] = [];
   let actorsById: Map<string, SerializedActor> | null = null;
@@ -43,7 +48,7 @@ export function navDebugBlockersFromActors(
     const component = actor.components.find(
       (entry) => entry.classId === "NavMeshBlockerComponent",
     );
-    if (!component) continue;
+    if (!component || (which === "static" && component.properties.dynamic === true)) continue;
     actorsById ??= new Map(actors.map((entry) => [entry.id, entry]));
     poses.push({
       id: actor.id,
@@ -85,28 +90,28 @@ export class NavMeshDebugOverlay {
   private readonly scene: Scene;
   private generation = 0;
   /** The request the live overlay was built for; cleared with it. */
-  private applied: { bytes: Uint8Array | null; blockers: string; world: PhysicsWorldKind } | null = null;
+  private applied: { bytes: Uint8Array | null; blockers: string } | null = null;
 
   constructor(scene: Scene) {
     this.scene = scene;
     overlaysByScene.set(scene, this);
   }
 
+  /** Draws `bytes`, a Scene's baked navmesh, on the plane it was baked on, and `blockers`. */
   async sync(
     bytes: Uint8Array | null,
     blockers: readonly NavDebugBlockerPose[] = [],
-    world: PhysicsWorldKind = "3d",
   ): Promise<void> {
     // Scene edits resync with an unchanged bake and unchanged blockers. Rebuilding adds and
     // disposes scene meshes and materials, which marks renderer readiness dirty for nothing.
-    const request = { bytes, blockers: JSON.stringify(blockers), world };
+    const request = { bytes, blockers: JSON.stringify(blockers) };
     const applied = this.applied;
-    if (applied && sameBytes(applied.bytes, request.bytes) && applied.blockers === request.blockers && applied.world === request.world && this.isLive()) return;
+    if (applied && sameBytes(applied.bytes, request.bytes) && applied.blockers === request.blockers && this.isLive()) return;
     this.clear();
     this.applied = request;
     const generation = this.generation;
     try {
-      await this.build(bytes, blockers, world, generation);
+      await this.build(bytes, blockers, generation);
     } catch (error) {
       // A failed build must not make the identical request a no-op.
       if (generation === this.generation) this.applied = null;
@@ -117,12 +122,12 @@ export class NavMeshDebugOverlay {
   private async build(
     bytes: Uint8Array | null,
     blockers: readonly NavDebugBlockerPose[],
-    world: PhysicsWorldKind,
     generation: number,
   ): Promise<void> {
     const positions: number[] = [];
     const indices: number[] = [];
     if (bytes && bytes.byteLength > 0) {
+      const { plane } = readBakedNavMesh(bytes);
       // The main thread keeps no Recast object: the module (64 MiB) loads for the decode and unloads after it.
       const primitives = await withNavigation(() => generation === this.generation ? navMeshDebugPrimitives(bytes) : null);
       if (!primitives || generation !== this.generation) return;
@@ -130,7 +135,7 @@ export class NavMeshDebugOverlay {
         if (primitive.type !== "tris") continue;
         const start = positions.length / 3;
         for (const vertex of primitive.vertices) {
-          if (world === "2d") {
+          if (plane === "xy") {
             positions.push(vertex[0], vertex[2], -NAVMESH_DEBUG_Y_OFFSET);
           } else {
             positions.push(vertex[0], vertex[1] + NAVMESH_DEBUG_Y_OFFSET, vertex[2]);
