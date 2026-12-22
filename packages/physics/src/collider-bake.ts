@@ -68,15 +68,25 @@ const PLANAR_KINDS: ReadonlySet<ColliderShape["kind"]> = new Set(["box2d", "circ
 /** The rotated axes `checkColliderLocal` writes, scaled by the parent: x, y, z of each in turn. */
 const axesScratch = new Float64Array(9);
 
-/** Whether a collider of `kind` keeps a volume under `scale`: at 0 on an axis it uses it has none, and is left out. */
+/**
+ * Whether physics takes a scale for 0: a tween or a script that multiplies it passes through every size on the way there.
+ * Nearer to 0 than this, a child's place can no longer be read back through its parent (poses are single precision),
+ * and Havok cannot weigh what is left of a shape.
+ */
+export function isFlatScale(scale: number): boolean {
+  return Math.abs(scale) < 1e-4;
+}
+
+/** Whether a collider of `kind` keeps a volume under `scale`: flat on an axis it uses it has none, and is left out. */
 export function colliderHasVolume(kind: ColliderShape["kind"], scale: Vec3): boolean {
-  return scale.x !== 0 && scale.y !== 0 && (scale.z !== 0 || PLANAR_KINDS.has(kind));
+  return !isFlatScale(scale.x) && !isFlatScale(scale.y) && (!isFlatScale(scale.z) || PLANAR_KINDS.has(kind));
 }
 
 /**
  * Validates a collider's local pose under `actorScale` (a finite position and a nonzero quaternion, finite nonzero
  * scales, no shear from a nonuniform parent scale under an oblique rotation) and writes the parent-scaled rotated axes
- * into `axes`, which a scale of 0 that `allowFlat` accepts leaves alone. Returns whether `kind` is planar.
+ * into `axes`, which a scale without volume (`colliderHasVolume`) that `allowFlat` accepts leaves alone. Returns
+ * whether `kind` is planar.
  * Allocation-free: physics validates every parented actor each step.
  */
 function checkColliderLocal(
@@ -103,14 +113,12 @@ function checkColliderLocal(
   for (const axis of is2d
     ? (["x", "y"] as const)
     : (["x", "y", "z"] as const)) {
-    if (!Number.isFinite(local.scale[axis]) || !Number.isFinite(actorScale[axis])) {
+    const own = local.scale[axis], parent = actorScale[axis];
+    if (!Number.isFinite(own) || !Number.isFinite(parent) || (!allowFlat && (own === 0 || parent === 0))) {
       throw new Error("Collider scale must be finite and nonzero");
     }
   }
-  if (!colliderHasVolume(kind, local.scale) || !colliderHasVolume(kind, actorScale)) {
-    if (allowFlat) return is2d;
-    throw new Error("Collider scale must be finite and nonzero");
-  }
+  if (allowFlat && !(colliderHasVolume(kind, local.scale) && colliderHasVolume(kind, actorScale))) return is2d;
   // A rigid attachment cannot represent shear induced by non-uniform ancestor
   // scaling and an oblique local rotation. Do not silently approximate it.
   const x = q.x / length, y = q.y / length, z = q.z / length, w = q.w / length;

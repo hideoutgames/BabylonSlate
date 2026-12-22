@@ -248,7 +248,7 @@ type PhysicsContactPair = {
   colliderBId?: string;
 };
 
-/** Blocking hits carry a contact point and the normal from A toward B; overlaps name only the pair. */
+/** Blocking hits carry a contact point and the normal from A toward B; overlaps name only the pair, the same at both ends. */
 export type PhysicsContactEvent =
   | (PhysicsContactPair & { kind: "hit"; location: Vec3; normal: Vec3 })
   | (PhysicsContactPair & { kind: "overlapBegin" | "overlapEnd" });

@@ -49,7 +49,9 @@ import {
   colliderShapes,
   createHavokShape,
   isShape3D,
+  isTriangleShape,
   releaseHavokShape,
+  setShapeFilterMasks,
   type BodyRecord,
   type ColliderRecord,
 } from "./havok-records";
@@ -88,6 +90,8 @@ const DEFAULT_FIXED_STEP_SECONDS = 1 / 60;
  */
 export const HAVOK_MAX_LINEAR_SPEED = 200 * UNITS_PER_METRE;
 export const HAVOK_MAX_ANGULAR_SPEED = 100;
+/** Density of a shape that must not weigh on its body: Havok 1.3.14 rejects 0 (`E_INVALIDARG`); the default is 1000. */
+const NEGLIGIBLE_DENSITY = 1e-6;
 /** How deep (world units) an overlap Havok missed must be to open: faces that touch do not overlap, and what is barely inside is leaving. */
 const MISSED_OVERLAP_DEPTH = 1;
 /** A body with its place and reach at hand, for the many distance checks of `holdMissedOverlaps`. */
@@ -253,6 +257,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.failedBodies.clear();
     this.bodyIdByHpId.clear();
     this.contacts.clear();
+    releaseHavokShape(this.havok, this.companion);
+    this.companion = null;
     this.havok.HP_World_Release(this.worldId);
   }
 
@@ -473,6 +479,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     if (record.desc.motionType !== "kinematic") {
       throw new Error("Only kinematic bodies accept motion targets");
     }
+    if (this.outrunsStep(record.pose, this.targetPose)) this.teleportBody(bodyId, transform, { velocity: "reset" });
     const targetPos = this.targetQTransform[0];
     const targetRot = this.targetQTransform[1];
     targetPos[0] = toHavokLength(position.x);
@@ -488,6 +495,16 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       "kinematic target transform",
     );
     this.markBodyAwake(record);
+  }
+
+  /**
+   * Whether a body would pass the world's speed limits on its way in one step. Havok stops it short, and what follows
+   * its body (a child of an actor placed or turned at once) would stay behind for good.
+   */
+  private outrunsStep({ position: p, rotation: r }: PhysicsTransform, { position, rotation }: PhysicsTransform): boolean {
+    if (Math.hypot(position.x - p.x, position.y - p.y, position.z - p.z) > HAVOK_MAX_LINEAR_SPEED * this.idealStepTime) return true;
+    const halfTurn = Math.min(HAVOK_MAX_ANGULAR_SPEED * this.idealStepTime, Math.PI) / 2;
+    return Math.abs(rotation.x * r.x + rotation.y * r.y + rotation.z * r.z + rotation.w * r.w) < Math.cos(halfTurn);
   }
 
   getBodyTransform(bodyId: string): PhysicsTransform | null {
@@ -648,6 +665,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   updateBody(bodyId: string, tuning: RigidBodyTuning): void {
     const record = this.bodies.get(bodyId);
     if (!record) return;
+    const motionTypeChanged = tuning.motionType !== undefined && tuning.motionType !== record.desc.motionType;
     if (tuning.motionType) {
       record.desc.motionType = tuning.motionType;
       if (tuning.motionType === "static") this.activeMotionBodies.delete(record);
@@ -670,7 +688,13 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     }
     const locksChanged = tuning.axisLocks !== undefined && !sameAxisLocks(tuning.axisLocks, record.desc.axisLocks);
     if (tuning.axisLocks) record.desc.axisLocks = tuning.axisLocks;
+    // Havok drops the overlaps of a body whose type changes in the world, so it leaves for that and enters again.
+    if (motionTypeChanged) this.removeWorldMembership(record);
     if (tuning.motionType) this.applyMotionType(record);
+    if (motionTypeChanged) {
+      this.restoreWorldMembership(record);
+      this.contacts.refreshTriggerPairs(record);
+    }
     this.applyBodyTuning(record);
     if (locksChanged || tuning.motionType) this.applyAxisLocks(record);
     this.markBodyAwake(record);
@@ -774,18 +798,19 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       ) {
         container = checkedValue(this.havok, this.havok.HP_Shape_CreateContainer(), "container creation");
         provisional.add(container);
-        for (const child of next.values()) {
-          for (const shape of child.proxy ? [child.shape, child.proxy] : [child.shape]) {
-            checked(
-              this.havok,
-              this.havok.HP_Shape_AddChild(container, shape, [
-                toHavokPoint(child.desc.translation!),
-                toHavokQuat(child.desc.rotation!),
-                [1, 1, 1],
-              ]),
-              "container add child",
-            );
-          }
+        const children = [...next.values()].flatMap((child) => colliderShapes(child).map((shape) => ({ shape, desc: child.desc })));
+        const { desc: first } = children[0]!;
+        if (children.length === 1 && isTriangleShape(first.shape)) children.push({ shape: this.meshCompanion(), desc: first });
+        for (const { shape, desc } of children) {
+          checked(
+            this.havok,
+            this.havok.HP_Shape_AddChild(container, shape, [
+              toHavokPoint(desc.translation!),
+              toHavokQuat(desc.rotation!),
+              [1, 1, 1],
+            ]),
+            "container add child",
+          );
         }
       }
     } catch (error) {
@@ -880,6 +905,20 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.markBodyAwake(record);
   }
 
+  private companion: HP_ShapeId | null = null;
+
+  /**
+   * An inert shape, shared by every container that would hold a mesh alone: once a trigger meets such a mesh, Havok
+   * 1.3.14 does not return from `HP_World_Step`. It meets nothing, weighs nothing and no query finds it.
+   */
+  private meshCompanion(): HP_ShapeId {
+    if (this.companion) return this.companion;
+    const shape = createHavokShape(this.havok, { kind: "sphere", radius: 0.1 });
+    setShapeFilterMasks(this.havok, shape, 0, 0);
+    checked(this.havok, this.havok.HP_Shape_SetDensity(shape, NEGLIGIBLE_DENSITY), "mesh companion density");
+    return this.companion = shape;
+  }
+
   private applyColliderTuning(collider: ColliderRecord): void {
     const havok = this.havok;
     const { desc, shape, proxy } = collider;
@@ -906,8 +945,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     checked(havok, havok.HP_Shape_SetFilterInfo(shape, [membershipMask, collideMask]), "shape filter");
     if (!proxy) return;
     checked(havok, havok.HP_Shape_SetTrigger(proxy, true), "proxy trigger flag");
-    // Havok 1.3.14 rejects density 0 (`E_INVALIDARG`); 1e-6 keeps the proxy negligible vs default 1000.
-    checked(havok, havok.HP_Shape_SetDensity(proxy, 1e-6), "proxy density");
+    checked(havok, havok.HP_Shape_SetDensity(proxy, NEGLIGIBLE_DENSITY), "proxy density");
     checked(
       havok,
       havok.HP_Shape_SetFilterInfo(proxy, [membershipMask, proxyCollideMask]),

@@ -324,6 +324,32 @@ describe("overlaps Havok does not report as a body enters the world", () => {
     } finally { backend.dispose(); }
   });
 
+  it.each([
+    ["kinematic", "dynamic", []],
+    ["dynamic", "kinematic", []],
+    ["static", "dynamic", ["1 overlapBegin"]],
+    ["static", "kinematic", ["1 overlapBegin"]],
+  ] as const)("holds an overlap with a zone for a crate in it turned from %s to %s as it is thrown out", async (from, to, begins) => {
+    const backend = await world();
+    try {
+      spawn(backend, "zone", "static", { x: 0, y: 0, z: 0 }, cube(3), { isTrigger: true });
+      spawn(backend, "crate", from, { x: 1, y: 0, z: 0 }, cube(0.5));
+      // Two Static bodies never meet.
+      expect(overlaps(backend, 3)).toEqual(from === "static" ? [] : ["1 overlapBegin"]);
+      backend.updateBody("crate", { motionType: to });
+      let x = 1;
+      const seen = overlaps(backend, 40, () => {
+        x += 0.1;
+        if (to === "kinematic") backend.setBodyTargetTransform("crate", at(x));
+        else backend.setBodyLinearVelocity("crate", { x: 6 * M });
+      });
+      // From 1 m, its back face passes the zone's at 3.5 m: 25 steps.
+      const end = seen.pop();
+      expect(["25 overlapEnd", "26 overlapEnd"]).toContain(end);
+      expect(seen).toEqual(begins);
+    } finally { backend.dispose(); }
+  });
+
   it("begins and ends once for a body that stops inside and runs on", async () => {
     const backend = await world();
     try {

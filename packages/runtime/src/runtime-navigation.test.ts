@@ -248,6 +248,71 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
     }
   });
 
+  /** Plays a walker on a tracked Move to; its script puts it at `placed`, read from its own `{ x, y, z }`, as told. */
+  async function trackedWalk(walker: SerializedActor, destination: [number, number, number], mesh: Uint8Array, placed: string) {
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene: scene([{ ...walker, classId: "Walker" }]) });
+    const [x, y, z] = destination;
+    await runtime.loadScripts([{
+      assetGuid: "walker-script", classId: "Walker", parentClassId: "Actor", anchors: [],
+      source: `export async function Go(ctx) {
+  const move = ctx.moveTo(ctx.self, { x: ${x}, y: ${y}, z: ${z} }, true);
+  ctx.self.setVariable("Result", await ctx.waitMoveTo(move));
+}
+export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ctx.setActorLocation(ctx.self, ${placed}); }`,
+      entryPoints: [{ name: "Go", event: "Go", isAsync: true }, { name: "Place", event: "Place", isAsync: false }],
+    }]);
+    await runtime.loadNavMesh(mesh);
+    runtime.start();
+    runtime.realizePlayWorld();
+    const actor = runtime.getWorld().findActor(walker.id)!;
+    runtime.invokeScriptEvent("Walker", "Go", actor);
+    return {
+      actor, stop: () => runtime.stop(), place: () => runtime.invokeScriptEvent("Walker", "Place", actor),
+      /** Ticks until the Move to finishes, at most `limit`, and its Result. */
+      walk: async (limit: number, each: () => void = () => {}) => {
+        let ticks = 0;
+        while (ticks < limit && actor.getVariable("Result") === undefined) {
+          each();
+          runtime.tick();
+          await Promise.resolve();
+          ticks++;
+        }
+        return { ticks, result: actor.getVariable("Result") };
+      },
+    };
+  }
+
+  it.each([
+    ["sets its height", "{ x, y: 0, z }"],
+    ["lifts it 3 m off the ground", `{ x, y: ${3 * M}, z }`],
+    ["pushes it a centimetre aside", "{ x, y, z: z + 1 }"],
+  ])("finishes a Move to at the agent's full speed while its script %s every tick", async (_what, placed) => {
+    const walk = await trackedWalk(agent("walker", [-8 * M, 0, 0]), [8 * M, 0, 0], await generateNavMesh(ground), placed);
+    try {
+      // 15.25 m at 3.5 m/s are 44 ticks, and it speeds up from standing.
+      const { ticks, result } = await walk.walk(120, walk.place);
+      expect(result).toBe("Success");
+      expect(ticks).toBeLessThan(55);
+    } finally { walk.stop(); }
+  });
+
+  it("takes a Move to on from the other side of a wall a script puts the agent through, though it is within its radius", async () => {
+    // The mesh ends 1.5 m either side of the middle of the wall, so 3.4 m part the two places.
+    const walker = agent("walker", [-1.6 * M, 0, 8 * M]);
+    walker.components[0]!.properties.radius = 4 * M;
+    const walk = await trackedWalk(walker, [-8 * M, 0, 8 * M], await generateNavMesh({ ...corridor, settings: fine }), `{ x: ${1.8 * M}, y, z }`);
+    try {
+      await walk.walk(2);
+      walk.place();
+      await walk.walk(1);
+      expect(walk.actor.transform.position.x).toBeGreaterThan(1.2 * M);
+      // Through the gap at the origin and back up: 17 m, where 6 m were left on its own side.
+      const { ticks, result } = await walk.walk(200);
+      expect(result).toBe("Success");
+      expect(ticks).toBeGreaterThan(45);
+    } finally { walk.stop(); }
+  });
+
   it.each(["a loaded save", "a Runtime Inspector edit"] as const)("goes on to its destination from where %s places a walking agent", async (how) => {
     const walker = agent("walker", [-8 * M, 0, 0]);
     walker.components.push({ id: "save", classId: "SaveGameComponent", properties: { saveTransform: true } });

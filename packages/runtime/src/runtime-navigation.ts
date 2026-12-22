@@ -64,7 +64,7 @@ interface MoveRequest {
   /** The tick that started it: its On Finished runs in a later one. */
   readonly tick: number;
   /** The projected destination (Recast space) arrival is measured against. */
-  readonly target: NavPoint | null;
+  target: NavPoint | null;
   /** No route reaches the destination: the move fails once the agent stops at the end of its partial path. */
   unreachable: boolean;
   result: Exclude<MoveToResult, "None"> | null;
@@ -334,24 +334,31 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /**
    * A graph Move to: sends the actor as `setAgentTarget` does and, when `track`ed (its On Finished
    * is wired), returns the handle `waitMove` finishes with the outcome; 0 otherwise. A move that
-   * cannot start is Failed, reported in the next tick like every other outcome.
+   * cannot start is Failed, reported in the next tick like every other outcome. `onceSpawned` keeps
+   * the start of an actor that has yet to enter the world, and answers whether it did.
    */
-  beginMove(actorGuid: string | null, destination: NavPoint, track: boolean): number {
-    const started = actorGuid !== null && this.setAgentTarget(actorGuid, destination);
-    if (!track) return 0;
-    const target = started && actorGuid ? this.navTargetByActor.get(actorGuid) : undefined;
-    const request: MoveRequest = {
-      actorGuid: actorGuid ?? "",
-      tick: this.host.tickIndex(),
-      target: target ? { ...target } : null,
-      unreachable: started && this.lastTargetUnreachable,
-      result: started ? null : "Failed",
-      moved: false,
-      waits: [],
+  beginMove(actorGuid: string | null, destination: NavPoint, track: boolean, onceSpawned?: (start: () => void) => boolean): number {
+    if (!track && !onceSpawned) {
+      if (actorGuid !== null) this.setAgentTarget(actorGuid, destination);
+      return 0;
+    }
+    const request: MoveRequest | null = track ? {
+      actorGuid: actorGuid ?? "", tick: this.host.tickIndex(), target: null, unreachable: false, result: null, moved: false, waits: [],
+    } : null;
+    const to = { ...destination };
+    const start = () => {
+      const started = actorGuid !== null && this.setAgentTarget(actorGuid, to);
+      if (!request) return;
+      const target = started && actorGuid ? this.navTargetByActor.get(actorGuid) : undefined;
+      request.target = target ? { ...target } : null;
+      request.unreachable = started && this.lastTargetUnreachable;
+      if (started && actorGuid) this.activeMoves.set(actorGuid, request);
+      else request.result = "Failed";
     };
+    if (!onceSpawned?.(start)) start();
+    if (!request) return 0;
     const handle = this.nextMoveHandle++;
     this.moveRequests.set(handle, request);
-    if (started && actorGuid) this.activeMoves.set(actorGuid, request);
     return handle;
   }
 
@@ -714,6 +721,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const { x, y, z } = this.fromNav(at);
       const depth = this.host.worldKind() === "2d" ? 0 : z - placed.z;
       if (Math.hypot(x - placed.x, y - placed.y, depth) <= PLACED_TOLERANCE) return;
+      if (nav.agentOnNavMesh(agentId) && this.keepsPlace(nav, actor, at, this.toNav(placed)) && nav.syncAgentPosition(agentId, this.toNav(placed))) return;
     }
     // Detour moves an agent only along its corridor, so a placed one joins the crowd anew.
     nav.removeAgent(agentId);
@@ -725,6 +733,20 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!move?.target || !joined) return;
     this.routeChecks.delete(actor.guid);
     move.unreachable = !this.checkRoute(nav, actor, joined, move.target);
+  }
+
+  /**
+   * Whether an agent at `at` put at `placed` is still in its place: the navmesh under it lies within its own radius,
+   * straight over the mesh. It then keeps its speed and route, which joining the crowd anew resets, so a script may nudge
+   * it or set its height every tick. A wall, a gap or another floor between the two makes it a teleport.
+   */
+  private keepsPlace(nav: NavigationBackend, actor: Actor, at: NavPoint, placed: NavPoint): boolean {
+    const spot = nav.closestPoint(placed);
+    const component = actor.components.find((entry) => entry.classId === "NavAgentComponent" && !entry.destroyed);
+    const { radius } = parseNavAgentParams({ radius: component?.getVariable("radius") });
+    if (!spot || Math.hypot(spot.x - at.x, spot.y - at.y, spot.z - at.z) > radius) return false;
+    const corners = nav.findPath(at, spot).length;
+    return corners === 1 || corners === 2;
   }
 
   updateAgentParams(actor: Actor): void {

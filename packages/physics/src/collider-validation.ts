@@ -162,9 +162,10 @@ export function validateColliderShape(shape: ColliderShape): void {
       if (points.length < 4 || !points.every(finiteVector))
         throw new Error("Convex collider requires finite volumetric points");
       const a = points[0]!;
-      const b = points.find(
-        (p) => Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z) > 1e-10,
-      );
+      const distance = (p: Vec3) => Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z);
+      // Flat is measured against the hull's own size: scaled down with its actor, it is as sound as before.
+      const size = points.reduce((far, p) => Math.max(far, distance(p)), 0);
+      const b = points.find((p) => distance(p) > 1e-10 * size);
       if (!b) throw new Error("Degenerate convex collider");
       const u = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
       let normal: Vec3 | undefined;
@@ -175,7 +176,7 @@ export function validateColliderShape(shape: ColliderShape): void {
           y: u.z * v.x - u.x * v.z,
           z: u.x * v.y - u.y * v.x,
         };
-        if (Math.hypot(n.x, n.y, n.z) > 1e-10) {
+        if (Math.hypot(n.x, n.y, n.z) > 1e-10 * size ** 2) {
           normal = n;
           break;
         }
@@ -188,7 +189,7 @@ export function validateColliderShape(shape: ColliderShape): void {
               normal!.x * (p.x - a.x) +
                 normal!.y * (p.y - a.y) +
                 normal!.z * (p.z - a.z),
-            ) > 1e-10,
+            ) > 1e-10 * size ** 3,
         )
       ) {
         throw new Error("Degenerate convex collider");
@@ -218,10 +219,9 @@ export function validateColliderShape(shape: ColliderShape): void {
           vx = p[c]! - p[a]!,
           vy = p[c + 1]! - p[a + 1]!,
           vz = p[c + 2]! - p[a + 2]!;
-        if (
-          Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) <
-          1e-12
-        )
+        const area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+        // A small triangle counts by its angle, for the same reason.
+        if (area < 1e-12 && area <= 1e-12 * Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz))
           throw new Error("Degenerate collider triangle");
       }
       break;
