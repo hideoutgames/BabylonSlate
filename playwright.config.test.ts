@@ -214,6 +214,10 @@ describe("Playwright WebKit smoke lane", () => {
       "p4-play.spec.ts › P4 Play overlay and session report › Play opens overlay; fixture throw shows report and focuses node",
       // Safari's module-worker failure reporting, which a silent Play hang on iPad depended on.
       "play-worker-failure.spec.ts › Play ends with its cause when the game worker's module throws while evaluating, instead of waiting at Preparing Scene",
+      // Safari runs a worker a second time when one of its chunks imports its entry file.
+      "worker-single-start.spec.ts › a worker whose lazy chunk imports the worker's own entry file counts as started twice",
+      "worker-single-start.spec.ts › an exported game starts its game worker once",
+      "worker-single-start.spec.ts › importing an image and a model, then Play, starts each worker once",
     ]);
     const desktopKeys = new Set(
       listProject("desktop-chrome").map((test) => `${test.file} › ${test.title}`),
