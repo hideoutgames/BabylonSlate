@@ -65,7 +65,7 @@ export function createNavBakeWorker(): NavBakeWorkerHost {
         const positions = Float32Array.from(input.positions as ArrayLike<number>);
         const indices = Uint32Array.from(input.indices as ArrayLike<number>);
         worker.postMessage(
-          { id, input: { positions, indices, settings: input.settings } },
+          { id, input: { positions, indices, blockers: input.blockers, settings: input.settings } },
           [positions.buffer, indices.buffer],
         );
       });

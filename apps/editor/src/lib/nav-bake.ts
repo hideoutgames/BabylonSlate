@@ -12,10 +12,7 @@ export type NavBakePhase =
   | "generating"
   | "writing";
 
-export type NavBakeGeometry = {
-  positions: ArrayLike<number>;
-  indices: ArrayLike<number>;
-};
+export type NavBakeGeometry = Pick<NavMeshGenerateInput, "positions" | "indices" | "blockers">;
 
 export type RunNavBakeOptions = {
   waitPaintedFrame: () => Promise<void>;
@@ -79,6 +76,7 @@ export async function runNavBake(options: RunNavBakeOptions): Promise<Uint8Array
     options.generate({
       positions: geometry.positions,
       indices: geometry.indices,
+      blockers: geometry.blockers,
       settings: options.settings,
     }),
     options.signal,

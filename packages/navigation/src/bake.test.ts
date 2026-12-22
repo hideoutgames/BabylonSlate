@@ -135,3 +135,89 @@ describe.each(GENERATE)("a wall on the 2D plane in a %s bake", (_name, generate)
     }
   });
 });
+
+describe("a NavMesh Blocker on Ground", () => {
+  type Kind = "box" | "cylinder";
+  type Navigation = ReturnType<typeof createNavigationBackend>;
+  /** A static blocker of `size` (cm) with its centre at `position`, turned by `rotation`. */
+  const blocker = (kind: Kind, position: [number, number, number], size: [number, number, number], rotation?: [number, number, number, number]) =>
+    staticBlockerBakeParts([{
+      transform: { position, rotation, scale: size.map((length) => length / 100) as [number, number, number] },
+      components: [{ classId: "NavMeshBlockerComponent", properties: { kind } }],
+    }], "xz");
+
+  /** Heights of the walkable surfaces at most 2.5 m from (0, 0), from under the floor to over every blocker here. */
+  function surfacesAtMiddle(nav: Navigation): number[] {
+    const heights = new Set<number>();
+    for (let y = -200; y <= 800; y += 20) {
+      const point = nav.closestPoint({ x: 0, y, z: 0 });
+      if (point && Math.hypot(point.x, point.z) < 250) heights.add(Math.round(point.y));
+    }
+    return [...heights];
+  }
+  const goesRound = (nav: Navigation) =>
+    nav.findPath({ x: -800, y: 0, z: 0 }, { x: 800, y: 0, z: 0 }).some((point) => Math.abs(point.z) > 250);
+
+  async function withBake(settings: NavMeshGenerateSettings, parts: readonly NavBakeMeshPart[], check: (nav: Navigation) => void): Promise<void> {
+    const nav = createNavigationBackend();
+    try {
+      nav.importNavMesh(await generateNavMesh({ ...mergeNavBakeMeshes(parts), settings }));
+      check(nav);
+    } finally {
+      nav.dispose();
+    }
+  }
+
+  // 6 m wide each: a step lower than Walkable Climb, one placed with its centre on the floor, one standing on it, and
+  // one with more headroom inside than Walkable Height.
+  const spans = [["0 to 20", 10, 20], ["-50 to 50", 0, 100], ["0 to 100", 50, 100], ["0 to 600", 300, 600]] as const;
+  const shapes = (["box", "cylinder"] as const).flatMap((kind) => spans.map(([span, y, height]) => [kind, span, y, height] as const));
+
+  describe.each(GENERATE)("static, in a %s bake", (_name, generate) => {
+    it.each(shapes)("leaves nothing to walk on, in or over a %s from %s", async (kind, _span, y, height) => {
+      await withBake(generate, [FLOOR, ...blocker(kind, [0, y, 0], [600, height, 600])], (nav) => {
+        expect(surfacesAtMiddle(nav)).toEqual([]);
+        expect(goesRound(nav)).toBe(true);
+      });
+    });
+
+    it.each(["box", "cylinder"] as const)("closes the ground under a %s an agent has no room under, and no other floor", async (kind) => {
+      const bridge = { ...FLOOR, positions: Array.from(FLOOR.positions, (value, index) => index % 3 === 1 ? 420 : value) };
+      // 50 over the floor, and 350 tall: the bridge at 420 is above it.
+      await withBake(generate, [FLOOR, bridge, ...blocker(kind, [0, 225, 0], [600, 350, 600])], (nav) => {
+        expect(surfacesAtMiddle(nav)).toEqual([440]);
+      });
+      // 300 over the floor, an agent of 200 walks under it.
+      await withBake(generate, [FLOOR, ...blocker(kind, [0, 350, 0], [600, 100, 600])], (nav) => {
+        expect(surfacesAtMiddle(nav)).toEqual([20]);
+      });
+    });
+
+    it("is a wall however thin it is, turned or tilted", async () => {
+      const half = Math.PI / 8;
+      const yaw: [number, number, number, number] = [0, Math.sin(half), 0, Math.cos(half)];
+      // A quarter of a cell thick, across the whole floor on its diagonal.
+      await withBake(generate, [FLOOR, ...blocker("box", [0, 100, 0], [5, 200, 3200], yaw)], (nav) => {
+        expect(nav.findPath({ x: -700, y: 0, z: 300 }, { x: 700, y: 0, z: -300 })).toEqual([]);
+      });
+      // A plank leaning 45 degrees: closed where it is less than an agent's height over the floor, open where it is higher.
+      const lean: [number, number, number, number] = [0, 0, Math.sin(half), Math.cos(half)];
+      await withBake(generate, [FLOOR, ...blocker("box", [0, 400, 0], [1200, 10, 600], lean)], (nav) => {
+        const walkable = (x: number) => {
+          const point = nav.closestPoint({ x, y: 0, z: 0 });
+          return !!point && Math.abs(point.x - x) < 20 && Math.abs(point.z) < 20;
+        };
+        expect([walkable(-350), walkable(200)]).toEqual([false, true]);
+      });
+    });
+  });
+
+  it.each(shapes)("dynamic, does the same as a %s from %s carved in Play", async (kind, _span, y, height) => {
+    await withBake({ supportDynamicObstacles: true }, [FLOOR], (nav) => {
+      expect(surfacesAtMiddle(nav)).toEqual([20]);
+      expect(nav.addObstacle(kind, { x: 0, y, z: 0 }, { x: 600, y: height, z: 600 })).not.toBe("");
+      expect(surfacesAtMiddle(nav)).toEqual([]);
+      expect(goesRound(nav)).toBe(true);
+    });
+  });
+});

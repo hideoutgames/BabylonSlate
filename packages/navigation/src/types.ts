@@ -128,6 +128,8 @@ export type NavMeshGenerateSettings = Partial<NavMeshSettings> & {
 export type NavMeshGenerateInput = {
   positions: ArrayLike<number>;
   indices: ArrayLike<number>;
+  /** Volumes nobody walks on or in, each the convex hull of flat x, y, z points. They add no surface of their own. */
+  blockers?: ReadonlyArray<ArrayLike<number>>;
   settings?: NavMeshGenerateSettings;
 };
 

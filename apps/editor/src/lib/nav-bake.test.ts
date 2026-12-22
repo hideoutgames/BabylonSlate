@@ -23,6 +23,7 @@ describe("runNavBake", () => {
     const collect = vi.fn(() => ({
       positions: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1],
       indices: [0, 3, 2, 0, 2, 1],
+      blockers: [[0, 0, 0, 1, 1, 1]],
     }));
     await runNavBake({
       waitPaintedFrame: async () => {
@@ -45,6 +46,7 @@ describe("runNavBake", () => {
     expect(generate).toHaveBeenCalledWith({
       positions: expect.any(Array),
       indices: expect.any(Array),
+      blockers: [[0, 0, 0, 1, 1, 1]],
       settings: { cellSize: 0.3, supportDynamicObstacles: true },
     });
     expect(write).toHaveBeenCalledWith(new Uint8Array([7, 8, 9]));

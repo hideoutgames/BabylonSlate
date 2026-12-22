@@ -23,6 +23,7 @@ import {
   staticBlockerBakeParts,
   xyBoundsFromActors,
   type NavBakeBounds,
+  type NavBakeGeometry,
   type NavBakeMeshPart,
   type NavColliderShape,
   type NavMeshPlane,
@@ -69,7 +70,7 @@ export function collectNavBakeGeometry(
   sceneData: SerializedScene,
   plane: NavMeshPlane,
   extras?: NavBakeCollectExtras,
-): { positions: number[]; indices: number[] } {
+): NavBakeGeometry {
   const parts: NavBakeMeshPart[] = [];
   const scratch = new Vector3();
   const bounds = extras?.bakeBounds;

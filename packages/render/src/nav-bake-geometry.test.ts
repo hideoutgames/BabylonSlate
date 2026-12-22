@@ -127,7 +127,7 @@ describe("collectNavBakeGeometry", () => {
     sync.dispose();
   });
 
-  it("includes static NavMeshBlockerComponent solids and skips dynamic ones", () => {
+  it("closes static NavMeshBlockerComponent volumes, adding no surface, and skips dynamic ones", () => {
     const handle = createTestEngine();
     handles.push(handle);
     const sync = new EditorSceneSync(handle.scene);
@@ -170,7 +170,8 @@ describe("collectNavBakeGeometry", () => {
     sync.apply(sceneWith);
     const base = collectNavBakeGeometry(sync, sceneWithout, "xz");
     const withBlocker = collectNavBakeGeometry(sync, sceneWith, "xz");
-    expect(withBlocker.positions.length).toBeGreaterThan(base.positions.length);
+    expect(withBlocker.positions).toEqual(base.positions);
+    expect([base.blockers.length, withBlocker.blockers.length]).toEqual([0, 1]);
     sync.dispose();
   });
 
@@ -655,10 +656,8 @@ describe("collectNavBakeGeometry", () => {
         max: { x: 400, y: 400, z: 400 },
       },
     });
-    for (let i = 0; i < clipped.positions.length; i += 3) {
-      expect(clipped.positions[i]).toBeGreaterThanOrEqual(-600);
-      expect(clipped.positions[i]).toBeLessThanOrEqual(600);
-    }
+    expect(clipped.blockers).toHaveLength(1);
+    expect(Math.max(...clipped.blockers[0]!)).toBeLessThanOrEqual(200);
     sync.dispose();
   });
 

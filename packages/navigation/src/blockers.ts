@@ -488,13 +488,14 @@ export function blockerWorldMatrix(
  * The volume the editor draws for a blocker (`NAV_BLOCKER_UNIT_SIZE`: a box, or a
  * cylinder that wide and tall along local Y) placed by its world transform. On X/Y
  * the actor's local XY plane is the walk plane and the volume becomes a wall
- * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT` (`flatWall`).
+ * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT` (`flatWall`). On X/Z it adds no
+ * surface: the bake closes the ground inside it, as a dynamic one does in Play.
  */
 function blockerSolid(
   kind: NavObstacleKind,
   world: Affine,
   plane: NavMeshPlane,
-): SolidMesh {
+): NavBakeMeshPart & SolidMesh {
   const unit = solidBlockerMesh({ kind, pose: { x: 0, y: 0, z: 0 }, size: { x: NAV_BLOCKER_UNIT_SIZE, y: NAV_BLOCKER_UNIT_SIZE, z: NAV_BLOCKER_UNIT_SIZE } });
   const positions: number[] = [];
   for (let i = 0; i < unit.positions.length; i += 3) {
@@ -511,17 +512,7 @@ function blockerSolid(
     }
   }
   if (plane === "xy") return flatWall({ positions, indices: unit.indices });
-  const determinant = world[0]! * (world[5]! * world[10]! - world[6]! * world[9]!) -
-    world[1]! * (world[4]! * world[10]! - world[6]! * world[8]!) +
-    world[2]! * (world[4]! * world[9]! - world[5]! * world[8]!);
-  // A mirrored transform flips the winding; keep the solid's faces outward.
-  const indices = [...unit.indices];
-  if (determinant < 0) {
-    for (let i = 0; i < indices.length; i += 3) {
-      [indices[i + 1], indices[i + 2]] = [indices[i + 2]!, indices[i + 1]!];
-    }
-  }
-  return { positions, indices };
+  return { positions, indices: [], blocker: true };
 }
 
 /** Whether a Recast-space solid meets the bake bounds, which an X/Y bake reads as X and Y only. */
@@ -640,7 +631,10 @@ export function colliderBakePart(
   return { positions, indices };
 }
 
-/** Static unwalkable blockers become bake solids on the NavMesh's `plane`. Dynamic / cost are skipped. */
+/**
+ * Static unwalkable blockers as the NavMesh's `plane` bakes them: volumes to close on X/Z, walls on X/Y. Dynamic / cost
+ * are skipped.
+ */
 export function staticBlockerBakeParts(
   actors: readonly BlockerActorBakeInput[],
   plane: NavMeshPlane,
