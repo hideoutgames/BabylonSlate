@@ -204,6 +204,19 @@ describe("a NavMesh Blocker on Ground", () => {
       });
     });
 
+    it.each([
+      ["a blocker over the whole floor", [FLOOR, ...blocker("box", [0, 100, 0], [2600, 200, 2600])]],
+      ["a floor too steep to walk", [{ ...FLOOR, positions: Array.from(FLOOR.positions, (value, index) => index % 3 === 1 ? FLOOR.positions[index - 1]! * 5 : value) }]],
+    ] as Array<[string, NavBakeMeshPart[]]>)("bakes no ground from %s", async (_what, parts) => {
+      await withBake(generate, parts, (nav) => {
+        expect(nav.closestPoint({ x: 0, y: 0, z: 0 })).toBeNull();
+        expect(nav.findPath({ x: -700, y: 0, z: 0 }, { x: 700, y: 0, z: 0 })).toEqual([]);
+        const agent = nav.addAgent({ x: 0, y: 0, z: 0 });
+        nav.stepCrowd(1 / 60);
+        expect(nav.agentOnNavMesh(agent)).toBe(false);
+      });
+    });
+
     it.each([0, -7, -13])("leaves a floor one Cell Height over it open, with the lowest geometry at %i", async (lowest) => {
       const at = (height: number, x = 0) => ({ ...FLOOR, positions: Array.from(FLOOR.positions, (value, index) => index % 3 === 1 ? height : index % 3 === 0 ? value + x : value) });
       await withBake(generate, [FLOOR, at(320), at(lowest, 4000), ...blocker("box", [0, 150, 0], [600, 300, 600])], (nav) => {
@@ -232,8 +245,7 @@ describe("a NavMesh Blocker on Ground", () => {
     });
   });
 
-  // A tile cache carves nothing lower than a cell.
-  it.each(shapes.filter(([, , , height]) => height >= 20))("dynamic, does the same as a %s from %s carved in Play", async (kind, _span, y, height) => {
+  it.each(shapes)("dynamic, does the same as a %s from %s carved in Play", async (kind, _span, y, height) => {
     await withBake({ supportDynamicObstacles: true }, [FLOOR], (nav) => {
       expect(surfacesAtMiddle(nav)).toEqual([20]);
       expect(nav.addObstacle(kind, { x: 0, y, z: 0 }, { x: 600, y: height, z: 600 })).not.toBe("");
@@ -243,7 +255,8 @@ describe("a NavMesh Blocker on Ground", () => {
   });
 
   it("dynamic, closes ground with less than Walkable Height of room under it, as a static one does", async () => {
-    const heights = [20, 100, 190, 230, 300];
+    // Ground lies one cell over the floor's 0, so 220 leaves exactly a Walkable Height of 200.
+    const heights = [20, 100, 190, 220, 230, 300];
     for (const settings of [{}, { walkableHeight: 130, cellHeight: 10 }] satisfies NavMeshGenerateSettings[]) {
       const closed = { static: [] as boolean[], box: [] as boolean[], cylinder: [] as boolean[] };
       for (const bottom of heights) {

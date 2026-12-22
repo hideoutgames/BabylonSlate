@@ -7,6 +7,7 @@ export type {
   NavMeshPlane,
   NavMeshSettings,
   NavObstacleKind,
+  NavObstacleRefusal,
   NavPoint,
   NavigationBackend,
 } from "./types";

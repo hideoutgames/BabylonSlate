@@ -7,7 +7,7 @@ import { generateSoloNavMesh, generateTileCache, generateTiledNavMesh } from "@r
 import { blockerPrisms } from "./blocker-volumes";
 import { packBakedNavMesh } from "./chunk";
 import { destroyTileCache, initNavigation, walkableTileCacheMeshProcess } from "./recast-backend";
-import { navMeshRecastConfig, type NavMeshRecastConfig } from "./settings";
+import { navMeshRecastConfig, SURFACE_ROUNDING, type NavMeshRecastConfig } from "./settings";
 import { DEFAULT_NAV_MESH_SETTINGS, type NavMeshGenerateInput } from "./types";
 
 /** Tiled and tile-cache bakes split the input into square tiles of this many cells. */
@@ -15,20 +15,14 @@ const TILE_SIZE = 32;
 /** Tile-cache layer budget per tile; a bake that overflows it is retried with twice the budget. */
 const TILE_CACHE_LAYERS_PER_TILE = 4;
 const TILE_CACHE_MAX_LAYERS_PER_TILE = 32;
-const TILE_CACHE_MAX_OBSTACLES = 128;
+/** Places for obstacles. One takes a place for each piece it is cut into (`obstaclePieces`), about one a tile. */
+const TILE_CACHE_MAX_OBSTACLES = 1024;
 
 function recastGenerateErrorMessage(error: string | undefined): Error {
   return new Error(
     error ? `generateNavMesh failed: ${error}` : "generateNavMesh failed",
   );
 }
-
-/**
- * How far over a volume its closed ground reaches, in cell heights: Recast rounds a surface up to the next cell, so one
- * just inside the volume may count as just over it, and a blocker lower than a cell would close nothing. A floor less
- * than a whole Cell Height over the top may close with it.
- */
-const SURFACE_ROUNDING = 0.99;
 
 /**
  * Runs `generate` with the ground inside `blockers` closed, and the ground under them where an agent has no headroom.
@@ -89,18 +83,36 @@ function generateNavMeshData(
   input: NavMeshGenerateInput,
   config: NavMeshRecastConfig,
 ): Uint8Array {
-  const result = input.settings?.tiled
-    ? generateTiledNavMesh(input.positions, input.indices, { ...config, tileSize: TILE_SIZE })
-    : generateSoloNavMesh(input.positions, input.indices, config);
+  const solo = !input.settings?.tiled;
+  const result = solo ? generateSoloNavMesh(input.positions, input.indices, config) : generateTiled(input, config);
   if (!result.success) {
-    throw recastGenerateErrorMessage(
-      "error" in result ? result.error : undefined,
-    );
+    const error = "error" in result ? result.error : undefined;
+    const nothing = solo && error === SOLO_WITHOUT_POLYGONS && input.indices.length > 0 ? emptyNavMeshData(input, config) : null;
+    if (nothing) return nothing;
+    throw recastGenerateErrorMessage(error);
   }
   try {
     return exportNavMesh(result.navMesh);
   } finally {
     result.navMesh.destroy();
+  }
+}
+
+const generateTiled = (input: NavMeshGenerateInput, config: NavMeshRecastConfig) =>
+  generateTiledNavMesh(input.positions, input.indices, { ...config, tileSize: TILE_SIZE });
+
+/** What Recast's solo generator says when nothing is walkable, but also when it has more vertices than one tile holds. */
+const SOLO_WITHOUT_POLYGONS = "Failed to create Detour navmesh data";
+
+/** The navmesh without ground a Tiled bake makes of `input` when nothing in it is walkable; null when something is. */
+function emptyNavMeshData(input: NavMeshGenerateInput, config: NavMeshRecastConfig): Uint8Array | null {
+  const { success, navMesh } = generateTiled(input, config);
+  if (!success) return null;
+  try {
+    for (let index = 0; index < navMesh.getMaxTiles(); index += 1) if (navMesh.getTile(index).header()) return null;
+    return exportNavMesh(navMesh);
+  } finally {
+    navMesh.destroy();
   }
 }
 

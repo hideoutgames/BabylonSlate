@@ -66,7 +66,7 @@ Choose **Place Actors > Navigation > NavMesh Blocker** and scale the actor to si
 | Kind | **Box** or **Cylinder**. A cylinder's X and Z scale are its diameters. |
 | Area | **Unwalkable** removes the area from the NavMesh. **Cost** keeps it walkable but more expensive, so agents prefer other routes. |
 | Cost | How expensive a Cost area is, above 1. Default 10. |
-| Dynamic | Applies the blocker during Play instead of baking it. A dynamic Cost blocker follows the actor as it moves. A dynamic Unwalkable blocker is carved where it starts and needs **Support Dynamic Obstacles**. |
+| Dynamic | Applies the blocker during Play instead of baking it. A dynamic blocker follows the actor as it moves. A dynamic Unwalkable one needs **Support Dynamic Obstacles**. |
 
 Unwalkable blockers that are not Dynamic are baked into the NavMesh, so rebake after moving them. Cost areas apply when Play starts. From scripts, [Add Obstacle](../scripting/class/add-obstacle.md) and [Remove Obstacle](../scripting/class/remove-obstacle.md) carve temporary holes.
 
@@ -81,10 +81,11 @@ Type these in the Play [console](../debugging/console.md):
 ## Gotchas
 
 - A scene keeps one baked NavMesh. With several NavMesh actors, the last one you bake replaces the others, plane included. A streamed scene uses the NavMesh of the scene it loads into.
-- When a scene's baked NavMesh cannot be read, because an older Haptic baked it or its file was cut short, the scene plays without navigation. Play reports an error that names the scene, and packaging lists it with its warnings: bake the NavMesh again.
+- When a scene's baked NavMesh cannot be read, because an older Haptic baked it or its file was cut short, the scene plays without navigation. Play and packaging each warn about it, naming the scene: bake the NavMesh again.
 - Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move to task fails.
 - Navigation queries reach 400 units (4 m) from the NavMesh along each axis. A Move to destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path to returns an empty path.
 - An actor that is not standing on the NavMesh does not move. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
+- A dynamic Unwalkable blocker blocks nothing on a NavMesh baked without **Support Dynamic Obstacles**, or on one that has no room left for all of it.
 - Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**.
 - On a dynamic Rigid Body in a 3D Physics World, on a Ground NavMesh, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.
 - Do not combine a Nav Agent with a Movement component on the same actor.

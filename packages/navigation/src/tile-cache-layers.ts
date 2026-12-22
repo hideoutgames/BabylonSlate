@@ -1,0 +1,93 @@
+import type { NavPoint } from "./types";
+
+/** An axis-aligned box, as Detour compares an obstacle with a tile layer. */
+export type LayerBounds = { min: NavPoint; max: NavPoint };
+
+/**
+ * Recast's tile-cache export (`exportTileCache`), little-endian: `TSET`, its version and how many layers follow, the
+ * navmesh's parameters (28 bytes), the tile cache's (52 bytes), then each layer as a reference, a byte count and its
+ * data, which starts with Detour's layer header (`DTLR`).
+ */
+const EXPORT_MAGIC = 0x54534554;
+const LAYER_COUNT = 8;
+const CACHE_PARAMS = 40;
+const FIRST_LAYER = 92;
+const LAYER_MAGIC = 0x44544c52;
+/** Two bounds closer than this many cells count as touching: Detour compares them in single precision. */
+const TOUCH_SLACK = 1e-3;
+
+/**
+ * The walkable layers of a tile-cache bake, read from its bytes since Recast's bindings do not hand them out: one per
+ * storey of each tile, with the bounds Detour looks an obstacle's layers up by (`dtTileCache::queryTiles`).
+ */
+export class TileCacheLayers {
+  /** The corner the cells count from. */
+  readonly origin: NavPoint;
+  readonly cellSize: number;
+  readonly cellHeight: number;
+  /** A tile's side in world units. */
+  readonly tileSize: number;
+  /** Obstacles the tile cache has places for. */
+  readonly maxObstacles: number;
+  private readonly bounds: LayerBounds[] = [];
+  /** Layer numbers by tile, `x:z`. */
+  private readonly tiles = new Map<string, number[]>();
+  /** The last tile along X and Z; the first is 0. */
+  private readonly lastTile = { x: -1, z: -1 };
+
+  constructor(data: Uint8Array) {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const int = (at: number) => view.getInt32(at, true);
+    const float = (at: number) => view.getFloat32(at, true);
+    if (int(0) !== EXPORT_MAGIC) throw new Error("The NavMesh's tile cache cannot be read. Bake it again.");
+    this.origin = { x: float(CACHE_PARAMS), y: float(CACHE_PARAMS + 4), z: float(CACHE_PARAMS + 8) };
+    this.cellSize = float(CACHE_PARAMS + 12);
+    this.cellHeight = float(CACHE_PARAMS + 16);
+    this.tileSize = int(CACHE_PARAMS + 20) * this.cellSize;
+    this.maxObstacles = int(CACHE_PARAMS + 48);
+    let at = FIRST_LAYER;
+    for (let index = 0; index < int(LAYER_COUNT); index += 1) {
+      const header = at + 8;
+      if (int(header) !== LAYER_MAGIC) throw new Error("The NavMesh's tile cache cannot be read. Bake it again.");
+      const cell = (offset: number) => view.getUint8(header + offset) * this.cellSize;
+      const x = float(header + 20), z = float(header + 28);
+      // Detour tightens a layer to its walkable cells.
+      this.bounds.push({
+        min: { x: x + cell(50), y: float(header + 24), z: z + cell(52) },
+        max: { x: x + cell(51) + this.cellSize, y: float(header + 36), z: z + cell(53) + this.cellSize },
+      });
+      const tileX = int(header + 8), tileZ = int(header + 12);
+      const tile = this.tiles.get(`${tileX}:${tileZ}`);
+      if (tile) tile.push(index);
+      else this.tiles.set(`${tileX}:${tileZ}`, [index]);
+      this.lastTile.x = Math.max(this.lastTile.x, tileX);
+      this.lastTile.z = Math.max(this.lastTile.z, tileZ);
+      at = header + int(at + 4);
+    }
+  }
+
+  /** The numbers of the layers `bounds` touches. */
+  touched({ min, max }: LayerBounds): number[] {
+    const slack = this.cellSize * TOUCH_SLACK;
+    const layers: number[] = [];
+    const first = (axis: "x" | "z") => Math.max(0, Math.floor((min[axis] - slack - this.origin[axis]) / this.tileSize));
+    const last = (axis: "x" | "z") => Math.min(this.lastTile[axis], Math.floor((max[axis] + slack - this.origin[axis]) / this.tileSize));
+    for (let z = first("z"); z <= last("z"); z += 1) {
+      for (let x = first("x"); x <= last("x"); x += 1) {
+        for (const index of this.tiles.get(`${x}:${z}`) ?? []) {
+          const layer = this.bounds[index]!;
+          if (layer.min.x <= max.x + slack && layer.max.x >= min.x - slack &&
+            layer.min.y <= max.y + slack && layer.max.y >= min.y - slack &&
+            layer.min.z <= max.z + slack && layer.max.z >= min.z - slack) layers.push(index);
+        }
+      }
+    }
+    return layers;
+  }
+
+  /** The heights layer `index` spans. */
+  heights(index: number): { min: number; max: number } {
+    const { min, max } = this.bounds[index]!;
+    return { min: min.y, max: max.y };
+  }
+}

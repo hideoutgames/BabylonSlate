@@ -15,7 +15,9 @@ import {
   type Obstacle,
 } from "@recast-navigation/core";
 import { readBakedNavMesh } from "./chunk";
-import { DEFAULT_NAV_AGENT_PARAMS } from "./settings";
+import { obstaclePieces, sameObstaclePieces, type ObstaclePiece, type ObstacleVolume } from "./obstacle-pieces";
+import { DEFAULT_NAV_AGENT_PARAMS, SURFACE_ROUNDING } from "./settings";
+import { TileCacheLayers } from "./tile-cache-layers";
 import {
   NAV_UNITS_PER_METRE,
   type NavAgentParams,
@@ -23,6 +25,7 @@ import {
   type NavCostVolume,
   type NavMeshPlane,
   type NavObstacleKind,
+  type NavObstacleRefusal,
   type NavPoint,
   type NavigationBackend,
 } from "./types";
@@ -40,18 +43,18 @@ const MAX_COST_AREAS = WALKABLE_AREA - 1;
 const WALKABLE_FLAGS = 1;
 const DEFAULT_COST_AREA_COST = 10;
 /**
- * Obstacle adds and removes queue as tile-cache requests until an update. Detour holds at most 64 requests and
- * lists at most 64 distinct tiles to rebuild, and each request touches at most 8 tiles. Updates run before every
- * query, so the backlog is bounded by flushing at 8 requests: 8 x 8 touched tiles always fit the list. A tile the
- * list cannot hold would silently stay uncarved, so no request is queued behind an update that failed and has
- * not finished (`tileCacheStalled`).
+ * Detour takes at most 64 obstacle requests before an update, and lists at most 64 tile layers to rebuild for them. A
+ * layer the list cannot hold would stay uncarved without an error, so a batch stops short of either (`sendObstacleBatch`).
  */
-const TILE_CACHE_MAX_PENDING_REQUESTS = 8;
+const TILE_CACHE_MAX_REQUESTS = 64;
+const TILE_CACHE_MAX_REBUILDS = 64;
 /** Crowd capacity; Detour places a new agent within (2, 1.5, 2) x the max agent radius. */
 const CROWD_MAX_AGENTS = 128;
 const CROWD_MAX_AGENT_RADIUS = 2 * NAV_UNITS_PER_METRE;
 const MAX_PATH_POLYS = 1024;
 const MIN_OBSTACLE_EXTENT = 0.05 * NAV_UNITS_PER_METRE;
+/** A hundredth of a cell keeps an obstacle's edge clear of the ground at that cell in single precision. */
+const UNDER_CELL = 0.01;
 /** Recast surfaces sit up to a few cells off the authored floor, so cost volumes reach this far past their box vertically. */
 const COST_VOLUME_SURFACE_MARGIN = 0.5 * NAV_UNITS_PER_METRE;
 const COST_VOLUME_QUERY_POLYS = 512;
@@ -212,25 +215,40 @@ function addCrowdAgent(crowd: Crowd, position: NavPoint, params: Partial<CrowdAg
   }
 }
 
+/** Requests `piece` from the tile cache; null while that has no place for it. */
+function addTileCacheObstacle(tileCache: TileCache, { kind, x, z, bottom, top, sizeX, sizeZ, yaw }: ObstaclePiece): Obstacle | null {
+  if (kind === "cylinder") return addCylinderObstacle(tileCache, { x, y: bottom, z }, sizeX / 2, top - bottom);
+  const added = tileCache.addBoxObstacle(
+    { x, y: (bottom + top) / 2, z }, { x: sizeX / 2, y: (top - bottom) / 2, z: sizeZ / 2 }, yaw,
+  );
+  return added.success ? added.obstacle : null;
+}
+
 /**
  * Recast's `TileCache.addCylinderObstacle`, freeing the position it leaves on the heap (its box obstacles free theirs).
+ * `position` is the middle of its base.
  */
-function addCylinderObstacle(tileCache: TileCache, position: NavPoint, radius: number, height: number): { success: boolean; obstacle?: Obstacle } {
+function addCylinderObstacle(tileCache: TileCache, position: NavPoint, radius: number, height: number): Obstacle | null {
   const rawPosition = new Raw.Module.Vec3(position.x, position.y, position.z);
   try {
     const result = tileCache.raw.addCylinderObstacle(rawPosition, radius, height);
-    if (result.status !== Detour.DT_SUCCESS) return { success: false };
+    if (result.status !== Detour.DT_SUCCESS) return null;
     const obstacle: CylinderObstacle = { type: "cylinder", ref: result.ref, position: { ...position }, radius, height };
     tileCache.obstacles.set(obstacle.ref, obstacle);
-    return { success: true, obstacle };
+    return obstacle;
   } finally {
     Raw.destroy(rawPosition);
   }
 }
 
+/** One piece of an obstacle; `obstacle` is Detour's, once its request was sent. */
+type PlacedPiece = { piece: ObstaclePiece; obstacle: Obstacle | null };
+
 type LoadedNavMesh = {
   plane: NavMeshPlane;
   imported: ImportedNavMesh;
+  /** A tile-cache bake's layers, which obstacles are cut to. */
+  layers: TileCacheLayers | null;
   /** The tile-cache bake's mesh process, which its tile cache calls for every rebuilt tile. */
   meshProcess: TileCacheMeshProcess | null;
 };
@@ -238,10 +256,11 @@ type LoadedNavMesh = {
 /** Decode baked bytes without touching any live navigation state. */
 function loadNavMesh(bytes: Uint8Array): LoadedNavMesh {
   const { plane, tileCache, data } = readBakedNavMesh(bytes);
-  if (!tileCache) return { plane, imported: importRecastNavMesh(data, null), meshProcess: null };
+  if (!tileCache) return { plane, imported: importRecastNavMesh(data, null), layers: null, meshProcess: null };
+  const layers = new TileCacheLayers(data);
   const meshProcess = walkableTileCacheMeshProcess();
   try {
-    return { plane, imported: importRecastNavMesh(data, meshProcess), meshProcess };
+    return { plane, imported: importRecastNavMesh(data, meshProcess), layers, meshProcess };
   } catch (error) {
     Raw.destroy(meshProcess.raw);
     throw error;
@@ -256,13 +275,14 @@ class RecastNavigationBackend implements NavigationBackend {
   private tileCache: TileCache | null = null;
   /** Whether this backend holds the Recast module (`holdNavigation`): from its first import until `dispose`. */
   private holdsModule = false;
-  private tileCacheDirty = false;
-  /** Obstacle requests queued in the tile cache since its last update. */
-  private pendingObstacleRequests = 0;
-  /** An update failed with tile rebuilds unfinished; obstacle changes wait until a retry completes them. */
+  /** Pieces to add to the tile cache or, once in it, to take out: in order, applied before the next query. */
+  private obstacleQueue: PlacedPiece[] = [];
+  /** An update failed with tile rebuilds unfinished; the queue waits until a retry completes them. */
   private tileCacheStalled = false;
   private costVolumesDirty = false;
-  private obstacles = new Map<string, Obstacle>();
+  private obstacles = new Map<string, PlacedPiece[]>();
+  /** Tile-cache places the obstacles take, one a piece. */
+  private obstaclePlaces = 0;
   private nextObstacle = 1;
   private agents = new Map<string, CrowdAgent>();
   private nextAgent = 1;
@@ -387,51 +407,98 @@ class RecastNavigationBackend implements NavigationBackend {
     return within(fallback) ? fallback : null;
   }
 
-  addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0): string {
-    const tileCache = this.tileCache;
-    if (!tileCache || !this.tileCacheReady()) return "";
-    const extent = (value: number) => Math.max(Math.abs(value), MIN_OBSTACLE_EXTENT);
-    // Ground an agent has no room to stand on under the obstacle closes too, as under a blocker the bake closed.
-    const height = extent(size.y) + this.headroom;
-    const center = { x: pose.x, y: pose.y - this.headroom / 2, z: pose.z };
-    const request = (): { success: boolean; obstacle?: Obstacle } => {
-      if (kind === "cylinder") {
-        // Tile-cache cylinders stand on their base; callers pass the volume center.
-        return addCylinderObstacle(
-          tileCache,
-          { x: center.x, y: center.y - height / 2, z: center.z },
-          Math.max(extent(size.x), extent(size.z)) / 2,
-          height,
-        );
-      }
-      return tileCache.addBoxObstacle(
-        center,
-        { x: extent(size.x) / 2, y: height / 2, z: extent(size.z) / 2 },
-        Number.isFinite(yaw) ? yaw : 0,
-      );
-    };
-    let added = request();
-    // A removal frees its obstacle slot only when the queue is applied, so a full cache retries once after that.
-    if ((!added.success || !added.obstacle) && this.pendingObstacleRequests > 0) {
-      this.flushTileCache();
-      if (!this.tileCacheStalled) added = request();
-    }
-    // A full tile cache carves nothing, so the caller gets no id to remove.
-    if (!added.success || !added.obstacle) return "";
+  addObstacle(
+    kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0, refused?: (reason: NavObstacleRefusal) => void,
+  ): string {
+    const pieces = this.fittingPieces(this.obstacleVolume(kind, pose, size, yaw), refused);
+    if (!pieces) return "";
     const id = `obstacle-${this.nextObstacle}`;
     this.nextObstacle += 1;
-    this.obstacles.set(id, added.obstacle);
-    this.queueObstacleRequest();
+    this.placePieces(id, pieces);
     return id;
   }
 
+  moveObstacle(
+    id: string, kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw = 0, refused?: (reason: NavObstacleRefusal) => void,
+  ): boolean {
+    const placed = this.obstacles.get(id);
+    const layers = this.loaded?.layers;
+    if (!placed || !layers) return false;
+    // It may use the places it has.
+    const pieces = this.fittingPieces(this.obstacleVolume(kind, pose, size, yaw), refused, placed.length);
+    if (pieces && sameObstaclePieces(placed.map(({ piece }) => piece), pieces, layers)) return true;
+    this.removeObstacle(id);
+    if (pieces) this.placePieces(id, pieces);
+    return pieces !== null;
+  }
+
   removeObstacle(id: string): void {
-    const obstacle = this.obstacles.get(id);
-    if (!obstacle || !this.tileCache) return;
-    // Keep the id while the carve is still in place so removal can be retried.
-    if (!this.tileCacheReady() || !this.tileCache.removeObstacle(obstacle).success) return;
+    const placed = this.obstacles.get(id);
+    if (!placed) return;
     this.obstacles.delete(id);
-    this.queueObstacleRequest();
+    this.obstaclePlaces -= placed.length;
+    // A piece Detour never got leaves the queue; one it has leaves the tile cache.
+    const unsent = new Set(placed.filter(({ obstacle }) => !obstacle));
+    if (unsent.size > 0) this.obstacleQueue = this.obstacleQueue.filter((entry) => !unsent.has(entry));
+    this.obstacleQueue.push(...placed.filter(({ obstacle }) => obstacle));
+  }
+
+  /** The volume an obstacle closes ground in, in the bake's own terms. */
+  private obstacleVolume(kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw: number): ObstacleVolume {
+    const extent = (value: number) => Math.max(Math.abs(value), MIN_OBSTACLE_EXTENT);
+    const cell = this.loaded?.layers?.cellHeight ?? 0;
+    const height = extent(size.y);
+    const diameter = Math.max(extent(size.x), extent(size.z));
+    return {
+      kind,
+      x: pose.x,
+      z: pose.z,
+      bottom: this.closedFrom(pose.y - height / 2),
+      top: pose.y + height / 2 + SURFACE_ROUNDING * cell,
+      sizeX: kind === "cylinder" ? diameter : extent(size.x),
+      sizeZ: kind === "cylinder" ? diameter : extent(size.z),
+      yaw: kind === "box" && Number.isFinite(yaw) ? yaw : 0,
+    };
+  }
+
+  /**
+   * The height an obstacle whose underside is at `bottom` closes ground from: ground an agent has no room to stand on
+   * under it closes too, as under a blocker the bake closed. Just under the lowest such cell, where ground lies.
+   */
+  private closedFrom(bottom: number): number {
+    const layers = this.loaded?.layers;
+    if (!layers || this.headroom === 0) return bottom;
+    const { origin, cellHeight } = layers;
+    const lowest = Math.floor((bottom - origin.y) / cellHeight) - Math.round(this.headroom / cellHeight) + 1;
+    return origin.y + (lowest - UNDER_CELL) * cellHeight;
+  }
+
+  /**
+   * `volume` as pieces the tile cache has places for, `freed` ones among them; null, saying why, when it cannot take
+   * all of them.
+   */
+  private fittingPieces(
+    volume: ObstacleVolume,
+    refused: ((reason: NavObstacleRefusal) => void) | undefined,
+    freed = 0,
+  ): ObstaclePiece[] | null {
+    const layers = this.loaded?.layers;
+    if (!layers) {
+      if (this.navMesh) refused?.("no-tile-cache");
+      return null;
+    }
+    const pieces = obstaclePieces(volume, layers);
+    if (!pieces) refused?.("layers");
+    else if (this.obstaclePlaces - freed + pieces.length > layers.maxObstacles) refused?.("full");
+    else return pieces;
+    return null;
+  }
+
+  private placePieces(id: string, pieces: readonly ObstaclePiece[]): void {
+    const placed = pieces.map((piece): PlacedPiece => ({ piece, obstacle: null }));
+    this.obstacles.set(id, placed);
+    this.obstaclePlaces += placed.length;
+    this.obstacleQueue.push(...placed);
   }
 
   applyCostVolume(volume: NavCostVolume): void {
@@ -626,46 +693,54 @@ class RecastNavigationBackend implements NavigationBackend {
   }
 
   /**
-   * An obstacle add or remove is queued, not carved: every query and crowd step flushes first, so a batch of
-   * changes rebuilds each touched tile and restamps the cost volumes once.
+   * Applies the queued obstacle changes. They wait for the next query or crowd step, so a batch rebuilds each touched
+   * layer and restamps the cost volumes once.
    */
-  private queueObstacleRequest(): void {
-    this.tileCacheDirty = true;
-    this.pendingObstacleRequests += 1;
-    if (this.pendingObstacleRequests >= TILE_CACHE_MAX_PENDING_REQUESTS) this.flushTileCache();
-  }
-
-  /**
-   * Whether the tile cache can take another obstacle request. After a failed update it first retries the
-   * unfinished rebuilds, and while they stay unfinished it takes none: `addObstacle` then returns no id and
-   * `removeObstacle` keeps the obstacle, so the caller can try again later.
-   */
-  private tileCacheReady(): boolean {
-    if (this.tileCacheStalled) this.flushTileCache();
-    return !this.tileCacheStalled;
-  }
-
   private flushTileCache(): void {
-    if (!this.tileCacheDirty || !this.tileCache || !this.navMesh) return;
+    if ((this.obstacleQueue.length === 0 && !this.tileCacheStalled) || !this.tileCache || !this.navMesh) return;
     this.meshRevision += 1;
     this.restoreCostVolumePolys();
-    // Each update rebuilds one touched tile; finish them all before the next query.
-    for (;;) {
-      const result = this.tileCache.update(this.navMesh);
-      if (result.upToDate) {
-        this.tileCacheDirty = false;
-        this.tileCacheStalled = false;
-        this.pendingObstacleRequests = 0;
-        break;
-      }
-      if (!result.success) {
-        this.tileCacheStalled = true;
-        break;
-      }
+    // An update that failed left layers to rebuild, and Detour's list has room for the next batch's only without them.
+    if (this.tileCacheStalled) this.tileCacheStalled = !this.finishTileCacheUpdate(this.tileCache, this.navMesh);
+    while (!this.tileCacheStalled && this.obstacleQueue.length > 0) {
+      const sent = this.sendObstacleBatch(this.tileCache);
+      this.tileCacheStalled = !this.finishTileCacheUpdate(this.tileCache, this.navMesh) || sent === 0;
     }
     // Detour queries retain the same mutable NavMesh. Tile rebuilds do not
     // require allocating a replacement query; only stamped areas need refresh.
     this.costVolumesDirty = true;
+  }
+
+  /** Each update rebuilds one touched layer; false when one fails with others left. */
+  private finishTileCacheUpdate(tileCache: TileCache, navMesh: NavMesh): boolean {
+    for (;;) {
+      const result = tileCache.update(navMesh);
+      if (result.upToDate) return true;
+      if (!result.success) return false;
+    }
+  }
+
+  /** Hands Detour as many queued changes as it can apply at once, and returns how many. */
+  private sendObstacleBatch(tileCache: TileCache): number {
+    const rebuilds = new Set<number>();
+    let sent = 0;
+    for (const entry of this.obstacleQueue) {
+      const { layers } = entry.piece;
+      const added = layers.filter((layer) => !rebuilds.has(layer)).length;
+      if (sent === TILE_CACHE_MAX_REQUESTS || rebuilds.size + added > TILE_CACHE_MAX_REBUILDS) break;
+      if (entry.obstacle) {
+        if (!tileCache.removeObstacle(entry.obstacle).success) break;
+      } else {
+        // A place that a piece of this batch leaves is free only after the update.
+        const obstacle = addTileCacheObstacle(tileCache, entry.piece);
+        if (!obstacle) break;
+        entry.obstacle = obstacle;
+      }
+      for (const layer of layers) rebuilds.add(layer);
+      sent += 1;
+    }
+    this.obstacleQueue.splice(0, sent);
+    return sent;
   }
 
   private flushPendingChanges(): void {
@@ -769,8 +844,8 @@ class RecastNavigationBackend implements NavigationBackend {
     this.tileCache = null;
     this.navMesh = null;
     this.meshRevision += 1;
-    this.tileCacheDirty = false;
-    this.pendingObstacleRequests = 0;
+    this.obstacleQueue = [];
+    this.obstaclePlaces = 0;
     this.tileCacheStalled = false;
     this.costVolumesDirty = false;
     this.obstacles.clear();

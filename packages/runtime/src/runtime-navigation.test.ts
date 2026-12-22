@@ -458,6 +458,85 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, { x: 0, y: 90, z: 0 }
     }
   });
 
+  it.each(["xz", "xy"] as const)("takes a dynamic blocker's obstacle along as it or its parent moves, on the %s plane", async (plane) => {
+    const twoD = plane === "xy";
+    const at = (x: number, side: number, depth = 0): [number, number, number] => twoD ? [x, side, depth] : [x, depth, side];
+    const quad = twoD ? recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }) : ground;
+    const runtime = await play([
+      createActor("lift", "lift", { transform: { position: at(0, 0), rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }),
+      // 12 m wide, more than one obstacle of the tile cache can hold.
+      blocker("gate", { dynamic: true, kind: "box", area: "unwalkable" }, {
+        position: at(-4 * M, 0), rotation: [0, 0, 0, 1], scale: at(1, 12, 2),
+      }, "lift"),
+    ], await generateNavMesh({ ...quad, settings: { plane, supportDynamicObstacles: true } }), twoD ? "2d" : "3d");
+    try {
+      const world = runtime.getWorld();
+      const xyz = ([x, y, z]: [number, number, number]) => ({ x, y, z });
+      /** Which of the lines across x = -4, 0 and 4 m a gate closes at the middle. */
+      const closed = () => {
+        runtime.tick();
+        return [-4, 0, 4].filter((x) => runtime.findNavPath(xyz(at((x - 1.5) * M, 0)), xyz(at((x + 1.5) * M, 0)))
+          .some((point) => Math.abs(twoD ? point.y : point.z) > 5 * M));
+      };
+      expect(closed()).toEqual([-4]);
+      world.findActor("gate")!.transform.position.x = 0;
+      expect(closed()).toEqual([0]);
+      world.findActor("lift")!.transform.position.x = 4 * M;
+      expect(closed()).toEqual([4]);
+      // Turned along the walk, it no longer stands across it.
+      const [x, y, z, w] = eulerDegreesToQuaternion(twoD ? [0, 0, 90] : [0, 90, 0]);
+      world.findActor("gate")!.transform.rotation = { x, y, z, w };
+      world.findActor("lift")!.transform.position.x = 0;
+      expect(closed()).toEqual([]);
+      world.destroyActor("gate");
+      expect(closed()).toEqual([]);
+      expect(runtime.findNavPath(xyz(at(0, -4 * M)), xyz(at(0, 4 * M)))).toHaveLength(2);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  it("warns once when a dynamic blocker or a script's obstacle cannot be carved, and why", async () => {
+    const stand = (x: number): SerializedActor["transform"] => ({ position: [x, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] });
+    const warningsOf = async (bytes: Uint8Array, add: (runtime: Awaited<ReturnType<typeof play>>) => void) => {
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({
+        seed: 1, playSceneGuid: "level", onCommand: (command) => commands.push(command),
+        playScene: scene([blocker("door", { dynamic: true, kind: "box", area: "unwalkable" }, stand(0)), blocker("wall", { kind: "box", area: "unwalkable" }, stand(4 * M))]),
+      });
+      await runtime.loadNavMesh(bytes);
+      runtime.start();
+      runtime.realizePlayWorld();
+      try {
+        add(runtime);
+        for (let tick = 0; tick < 3; tick++) runtime.tick();
+        return commands.flatMap((command) => command.type === "diagnostic" ? [`${command.severity} ${command.code} [${command.assetGuid}] ${command.message}`] : []);
+      } finally {
+        runtime.stop();
+      }
+    };
+    const pose = { x: -4 * M, y: M, z: 0 }, size = { x: M, y: 2 * M, z: M };
+    const solo = await warningsOf(await generateNavMesh(ground), (runtime) => {
+      for (let call = 0; call < 2; call++) expect(runtime.addNavObstacle("box", pose, size)).toBe("");
+    });
+    const missing = "the NavMesh was baked without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.";
+    expect(solo).toEqual([
+      `warning nav.no_dynamic_obstacles [level] NavMesh Blocker: "door" blocks nothing: ${missing}`,
+      `warning nav.no_dynamic_obstacles [level] Add Obstacle blocks nothing: ${missing}`,
+    ]);
+    const full = await warningsOf(await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }), (runtime) => {
+      while (runtime.addNavObstacle("box", pose, size));
+      const door = runtime.getWorld().findActor("door")!;
+      // Wide enough for several places, with only its own to use.
+      door.transform.scale = { x: 14, y: 2, z: 14 };
+    });
+    const room = "the NavMesh has no room left for all of it. Use fewer or smaller obstacles, or a larger Cell Size.";
+    expect(full).toEqual([
+      `warning nav.too_many_obstacles [level] Add Obstacle blocks nothing: ${room}`,
+      `warning nav.too_many_obstacles [level] NavMesh Blocker: "door" blocks nothing: ${room}`,
+    ]);
+  });
+
   it("restamps a dynamic cost volume when its blocker moves or its settings change, and only then", async () => {
     const runtime = await play([
       blocker("mud", { dynamic: true, kind: "box", area: "cost", cost: 10 }, {
@@ -745,19 +824,25 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, ${JSON.stringify(plan
     it.each([
       ["with a NavMesh", [navMeshActor()], /^The baked NavMesh of "Level" cannot be read.*Select its NavMesh and choose Bake NavMesh/],
       ["without one", [], /^The baked NavMesh of "Level" cannot be read.*Place a NavMesh and choose Bake NavMesh/],
-    ] as const)("leaves the scene to play without navigation and reports one error: %s", async (_name, extra, message) => {
+    ] as const)("leaves the scene to play on without navigation and warns once: %s", async (_name, extra, message) => {
       for (const bytes of [old, good.slice(0, 200), new Uint8Array()]) {
         const commands: CommandMessage[] = [];
         const playScene = { ...scene([agent("walker", [-4 * M, 0, 0]), ...extra]), name: "Level" };
-        const runtime = createInProcessRuntime({ seed: 1, playScene, playSceneGuid: "level", sceneNavmeshBytes: { level: bytes }, onCommand: (command) => commands.push(command) });
+        const runtime = createInProcessRuntime({
+          seed: 1, playScene, playSceneGuid: "level", sceneNavmeshBytes: { level: bytes }, pauseOnErrors: true, onCommand: (command) => commands.push(command),
+        });
         const boot = createPlayBootCoordinator();
         boot.queueNavMesh(runtime);
         await boot.play(runtime);
         try {
+          const before = runtime.getWorld().clock.tickIndex;
           for (let tick = 0; tick < 3; tick++) runtime.tick();
+          // Pause on Errors has nothing to pause at.
+          expect(runtime.getWorld().clock.tickIndex).toBe(before + 3);
           expect(runtime.getWorld().findActor("walker")).toBeTruthy();
-          const errors = commands.filter((command) => command.type === "diagnostic" && command.severity === "error");
-          expect(errors).toEqual([expect.objectContaining({ code: "nav.unreadable_navmesh", assetGuid: "level", message: expect.stringMatching(message) })]);
+          expect(commands.filter((command) => command.type === "diagnostic")).toEqual([
+            expect.objectContaining({ severity: "warning", code: "nav.unreadable_navmesh", assetGuid: "level", message: expect.stringMatching(message) }),
+          ]);
           // From here on it is a scene without a bake.
           expect(runtime.setNavAgentTarget("walker", { x: 4 * M, y: 0, z: 0 })).toBe(false);
           expect(commands.at(-1)).toMatchObject({ type: "diagnostic", severity: "warning", code: "nav.no_navmesh" });
@@ -782,7 +867,7 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, ${JSON.stringify(plan
         expect(runtime.getWorld().findActor("walker")).toBeTruthy();
         expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 })).toEqual([]);
         expect(commands.filter((command) => command.type === "diagnostic")).toEqual([
-          expect.objectContaining({ severity: "error", code: "nav.unreadable_navmesh", message: expect.stringContaining('"Second"') }),
+          expect.objectContaining({ severity: "warning", code: "nav.unreadable_navmesh", message: expect.stringContaining('"Second"') }),
         ]);
       } finally {
         runtime.stop();

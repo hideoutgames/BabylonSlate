@@ -154,6 +154,13 @@ export function navMeshGenerateSettings(properties: Record<string, unknown>): Na
 /** Recast rejects a Walkable Height under three cell heights. */
 export const NAV_MIN_WALKABLE_HEIGHT_CELLS = 3;
 
+/**
+ * How far over a blocker's volume its closed ground reaches, in cell heights, baked or carved in Play: Recast rounds a
+ * surface up to the next cell, so one just inside the volume may count as just over it, and a blocker lower than a cell
+ * would close nothing. A floor less than a whole Cell Height over the top may close with it.
+ */
+export const SURFACE_ROUNDING = 0.99;
+
 /** The finest Detail Sample Distance above 0: Recast knows the surface's height once a cell. */
 export const NAV_MIN_DETAIL_SAMPLE_CELLS = 1;
 

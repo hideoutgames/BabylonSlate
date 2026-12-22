@@ -19,6 +19,7 @@ import {
   type NavMeshBlockerProperties,
   type NavMeshPlane,
   type NavObstacleKind,
+  type NavObstacleRefusal,
   type NavPoint,
 } from "@haptic/navigation";
 import {
@@ -46,8 +47,10 @@ interface RuntimeNavigationHost {
   actorName(actor: Actor): string;
   emit(command: CommandMessage): void;
   /** A Session Report warning about `actor`, grouped under the asset that holds it. */
-  warnActor(actor: Actor, code: MoveFailure, message: string): void;
-  /** A Session Report error: Scene `sceneGuid`'s stored navmesh cannot be imported, so it plays without navigation. */
+  warnActor(actor: Actor, code: MoveFailure | ObstacleFailure, message: string): void;
+  /** A Session Report warning about the Scene in play. */
+  warnScene(code: ObstacleFailure, message: string): void;
+  /** A Session Report warning: Scene `sceneGuid`'s stored navmesh cannot be imported, so it plays without navigation. */
   navMeshUnreadable(sceneGuid: string, cause: unknown): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
@@ -94,6 +97,21 @@ const MOVE_FAILURE_MESSAGES: Record<MoveFailure, (name: string) => string> = {
     `Move to: "${name}" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.`,
 };
 
+/** Why an obstacle cannot be carved in full, and so is not carved at all; each is a Session Report warning code. */
+export type ObstacleFailure = "nav.no_dynamic_obstacles" | "nav.too_many_obstacles" | "nav.obstacle_overlap";
+
+const OBSTACLE_FAILURES: Record<NavObstacleRefusal, { code: ObstacleFailure; reason: string }> = {
+  "no-tile-cache": {
+    code: "nav.no_dynamic_obstacles",
+    reason: "the NavMesh was baked without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.",
+  },
+  full: {
+    code: "nav.too_many_obstacles",
+    reason: "the NavMesh has no room left for all of it. Use fewer or smaller obstacles, or a larger Cell Size.",
+  },
+  layers: { code: "nav.obstacle_overlap", reason: "more than 8 floors or ramps pass each other at one height there." },
+};
+
 export function navPointFromUnknown(value: unknown): NavPoint | null {
   if (!value || typeof value !== "object") return null;
   const row = value as { x?: unknown; y?: unknown; z?: unknown };
@@ -124,7 +142,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** A Rotate to Face heading the next crowd tick applies to an idle agent. */
   private readonly navFacingRequests = new Map<string, number>();
   /** Dynamic unwalkable blocker obstacles, removed when their blocker no longer applies. */
-  private readonly navObstacleByActor = new Map<string, { actor: Actor; id: string; kind: NavMeshBlockerProperties["kind"] }>();
+  private readonly navObstacleByActor = new Map<string, { actor: Actor; id: string; kind: NavObstacleKind; pose: Float64Array }>();
   /** Blockers whose cost volume is applied, keyed like the volume by actor guid. */
   private readonly navCostVolumes = new Map<string, AppliedCostVolume>();
   /** NavMeshBlocker settings, re-parsed only when one of the component's variables is written. */
@@ -132,8 +150,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly navTargetByActor = new Map<string, NavPoint>();
   /** Scenes whose stored navmesh could not be imported, reported once a session. */
   private readonly unreadableNavMeshes = new Set<string>();
-  /** `actorGuid:code` of each failed Move to already reported this session. */
-  private readonly warnedMoveBlocks = new Set<string>();
+  /** `actorGuid:code` of each failed Move to and uncarved blocker already reported this session, `:code` for a script's obstacle. */
+  private readonly warned = new Set<string>();
   /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision. */
   private readonly routeChecks = new Map<string, {
     nav: NavigationBackend; revision: number; x: number; y: number; z: number; reachable: boolean;
@@ -160,6 +178,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly navParentWorld = new Map<string, Transform>();
   private readonly navAgentPoses = new WorldTransformComposer();
   private readonly navCostVolumePoses = new WorldTransformComposer();
+  private readonly navObstaclePoses = new WorldTransformComposer();
   /** The crowd tick's frame index, which `navFrameLookup` resolves through. */
   private navFrameIndex: ReadonlyMap<string, Actor> = NO_ACTORS;
   private readonly navFrameLookup = (guid: string): Actor | undefined => this.navFrameActor(this.navFrameIndex, guid);
@@ -277,7 +296,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.nav?.dispose();
     this.nav = null;
     this.sceneNavmeshBytes.clear();
-    this.warnedMoveBlocks.clear();
+    this.warned.clear();
     this.unreadableNavMeshes.clear();
     this.routeChecks.clear();
     this.moveRequests.clear();
@@ -341,10 +360,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * in a loop does not flood the Session Report.
    */
   private warnMove(actor: Actor, code: MoveFailure): void {
-    const key = `${actor.guid}:${code}`;
-    if (this.warnedMoveBlocks.has(key)) return;
-    this.warnedMoveBlocks.add(key);
-    this.host.warnActor(actor, code, MOVE_FAILURE_MESSAGES[code](this.host.actorName(actor)));
+    if (this.warnsFirst(`${actor.guid}:${code}`)) this.host.warnActor(actor, code, MOVE_FAILURE_MESSAGES[code](this.host.actorName(actor)));
+  }
+
+  private warnsFirst(key: string): boolean {
+    if (this.warned.has(key)) return false;
+    this.warned.add(key);
+    return true;
   }
 
   /**
@@ -483,11 +505,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint): string {
     if (!this.nav) return "";
-    return this.nav.addObstacle(
-      kind,
-      this.toNavObstaclePose(pose),
-      this.toNavObstacleSize(size),
-    );
+    return this.nav.addObstacle(kind, this.toNavObstaclePose(pose), this.toNavObstacleSize(size), 0, (refusal) => {
+      const { code, reason } = OBSTACLE_FAILURES[refusal];
+      if (this.warnsFirst(`:${code}`)) this.host.warnScene(code, `Add Obstacle blocks nothing: ${reason}`);
+    });
   }
 
   removeObstacle(id: string): void {
@@ -791,11 +812,22 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       }
       if (!props.dynamic || this.navObstacleByActor.get(actor.guid)?.actor === actor) continue;
       const obstacle = this.blockerObstacle(props.kind, transform);
-      const id = this.nav.addObstacle(obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw);
+      const id = this.nav.addObstacle(obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw, this.warnBlocker(actor));
       if (!id) continue;
-      this.navObstacleByActor.set(actor.guid, { actor, id, kind: props.kind });
+      const pose = new Float64Array(BLOCKER_POSE_LENGTH);
+      storeBlockerPose(pose, transform);
+      this.navObstacleByActor.set(actor.guid, { actor, id, kind: props.kind, pose });
       acquired?.push(id);
     }
+  }
+
+  /** A blocker that cannot be carved warns once per actor and reason per session. */
+  private warnBlocker(actor: Actor): (refusal: NavObstacleRefusal) => void {
+    return (refusal) => {
+      const { code, reason } = OBSTACLE_FAILURES[refusal];
+      if (!this.warnsFirst(`${actor.guid}:${code}`)) return;
+      this.host.warnActor(actor, code, `NavMesh Blocker: "${this.host.actorName(actor)}" blocks nothing: ${reason}`);
+    };
   }
 
   private blockerProperties(actor: Actor): NavMeshBlockerProperties | null {
@@ -812,7 +844,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    */
   private applyCostVolume(actor: Actor, props: NavMeshBlockerProperties, transform: Transform): void {
     const applied = this.navCostVolumes.get(actor.guid);
-    if (applied && applied.kind === props.kind && applied.cost === props.cost && sameCostVolumePose(applied.pose, transform)) {
+    if (applied && applied.kind === props.kind && applied.cost === props.cost && sameBlockerPose(applied.pose, transform)) {
       applied.actor = actor;
       return;
     }
@@ -829,9 +861,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       cost: props.cost,
     });
     // Recorded only once the backend accepted the volume; it throws when out of cost areas.
-    const record = applied ?? { actor, kind: props.kind, cost: props.cost, pose: new Float64Array(COST_VOLUME_POSE_LENGTH) };
+    const record = applied ?? { actor, kind: props.kind, cost: props.cost, pose: new Float64Array(BLOCKER_POSE_LENGTH) };
     Object.assign(record, { actor, kind: props.kind, cost: props.cost });
-    storeCostVolumePose(record.pose, transform);
+    storeBlockerPose(record.pose, transform);
     this.navCostVolumes.set(actor.guid, record);
   }
 
@@ -873,7 +905,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     };
   }
 
-  /** Drop obstacles and cost volumes whose blocker left, lost its component, or changed area. */
+  /**
+   * Drop obstacles and cost volumes whose blocker left, lost its component, or changed area; an obstacle whose blocker
+   * moved or changed its Kind goes with it.
+   */
   private syncNavBlockers(index: ReadonlyMap<string, Actor>): void {
     if (!this.nav) return;
     const applies = (actor: Actor, area: "cost" | "unwalkable") => {
@@ -882,11 +917,25 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       return !!props && props.area === area && (area === "cost" || props.dynamic);
     };
     const changed: Actor[] = [];
+    const transforms = this.navObstacleByActor.size === 0 ? NO_TRANSFORMS :
+      this.navObstaclePoses.compose(this.navFrameLookup, Array.from(this.navObstacleByActor.values(), ({ actor }) => actor));
     for (const [actorGuid, obstacle] of this.navObstacleByActor) {
-      if (applies(obstacle.actor, "unwalkable") && this.blockerProperties(obstacle.actor)?.kind === obstacle.kind) continue;
-      this.nav.removeObstacle(obstacle.id);
-      this.navObstacleByActor.delete(actorGuid);
-      changed.push(obstacle.actor);
+      const { actor, id, pose } = obstacle;
+      if (!applies(actor, "unwalkable")) {
+        this.nav.removeObstacle(id);
+        this.navObstacleByActor.delete(actorGuid);
+        changed.push(actor);
+        continue;
+      }
+      const kind = this.blockerProperties(actor)!.kind;
+      const transform = transforms.get(actorGuid) ?? actor.transform;
+      if (kind === obstacle.kind && sameBlockerPose(pose, transform)) continue;
+      const next = this.blockerObstacle(kind, transform);
+      obstacle.kind = kind;
+      storeBlockerPose(pose, transform);
+      if (!this.nav.moveObstacle(id, next.kind, next.pose, next.size, next.yaw, this.warnBlocker(actor))) {
+        this.navObstacleByActor.delete(actorGuid);
+      }
     }
     for (const [actorGuid, applied] of this.navCostVolumes) {
       if (applies(applied.actor, "cost")) continue;
@@ -894,7 +943,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       this.navCostVolumes.delete(actorGuid);
       changed.push(applied.actor);
     }
-    // One switched to Unwalkable, or to the other Kind, carves as it is now.
+    // One switched to Unwalkable carves as it is now.
     if (changed.length > 0) this.registerObstacles(changed);
   }
 
@@ -1198,7 +1247,7 @@ function setNavPoint(point: NavPoint, x: number, y: number, z: number): void {
 /** Quaternion components below this count as no tilt off the walk plane. */
 const UPRIGHT_EPSILON = 1e-5;
 /** Position (3), rotation (4) and scale (3). */
-const COST_VOLUME_POSE_LENGTH = 10;
+const BLOCKER_POSE_LENGTH = 10;
 
 /** What the backend's cost volume was last built from: the blocker's settings and world pose. */
 interface AppliedCostVolume {
@@ -1209,13 +1258,13 @@ interface AppliedCostVolume {
 }
 
 /** Strict equality, so a NaN component never matches and the volume is rebuilt as before. */
-function sameCostVolumePose(pose: Float64Array, { position, rotation, scale }: Transform): boolean {
+function sameBlockerPose(pose: Float64Array, { position, rotation, scale }: Transform): boolean {
   return pose[0] === position.x && pose[1] === position.y && pose[2] === position.z &&
     pose[3] === rotation.x && pose[4] === rotation.y && pose[5] === rotation.z && pose[6] === rotation.w &&
     pose[7] === scale.x && pose[8] === scale.y && pose[9] === scale.z;
 }
 
-function storeCostVolumePose(pose: Float64Array, { position, rotation, scale }: Transform): void {
+function storeBlockerPose(pose: Float64Array, { position, rotation, scale }: Transform): void {
   pose[0] = position.x; pose[1] = position.y; pose[2] = position.z;
   pose[3] = rotation.x; pose[4] = rotation.y; pose[5] = rotation.z; pose[6] = rotation.w;
   pose[7] = scale.x; pose[8] = scale.y; pose[9] = scale.z;

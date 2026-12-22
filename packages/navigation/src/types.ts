@@ -3,6 +3,12 @@ export type NavPoint = { x: number; y: number; z: number };
 export type NavObstacleKind = "box" | "cylinder";
 
 /**
+ * Why a navmesh takes no obstacle: it was baked without Support Dynamic Obstacles, the obstacle needs more places than
+ * its tile cache has left, or more than 8 of its layers overlap at one height where the obstacle is.
+ */
+export type NavObstacleRefusal = "no-tile-cache" | "full" | "layers";
+
+/**
  * The world plane a NavMesh lies on, its own Plane setting: `xz` is ground to walk over (Y up, Recast's own axes), `xy`
  * a 2D world seen from the front, remapped onto Recast's ground (`worldToRecast`). The bake writes it into its bytes,
  * and everything that reads them follows it, never the Scene's Viewport or Physics World.
@@ -55,14 +61,22 @@ export type NavigationBackend = {
    */
   randomPointInRadius(center: NavPoint, radius: number, random: () => number): NavPoint | null;
   /**
-   * Carve a tile-cache obstacle centered on `pose`. `size` is the full extent
-   * (a cylinder uses the larger of X/Z as its diameter and Y as its height);
-   * ground with less than the bake's Walkable Height of room under it closes too;
-   * `yaw` turns a box about +Y in radians. Returns "" when nothing was carved:
-   * a solo navmesh, a tile cache already holding its maximum obstacles, or one whose last
-   * update failed and has not finished rebuilding yet (try again later).
+   * Carve an obstacle centered on `pose` before the next query. `size` is the full extent (a cylinder uses the larger of
+   * X/Z as its diameter and Y as its height); ground with less than the bake's Walkable Height of room under it closes
+   * too; `yaw` turns a box about +Y in radians. All of it or nothing: when it cannot be carved in full, this returns ""
+   * and tells `refused` why.
    */
-  addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number): string;
+  addObstacle(
+    kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: (reason: NavObstacleRefusal) => void,
+  ): string;
+  /**
+   * Carve obstacle `id` as this one instead, before the next query; nothing is rebuilt when it closes the same cells.
+   * False when `id` carves nothing or, after telling `refused` why, when the new one cannot be carved in full: `id` is
+   * then gone.
+   */
+  moveObstacle(
+    id: string, kind: NavObstacleKind, pose: NavPoint, size: NavPoint, yaw?: number, refused?: (reason: NavObstacleRefusal) => void,
+  ): boolean;
   removeObstacle(id: string): void;
   applyCostVolume(volume: NavCostVolume): void;
   /** Restore the polygons of a volume applied with this id. */
