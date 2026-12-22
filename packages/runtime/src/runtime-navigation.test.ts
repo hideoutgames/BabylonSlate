@@ -557,5 +557,51 @@ describe("RuntimeNavigation", () => {
         runtime.stop();
       }
     });
+
+    it("leaves agents at their own Z on the 2D plane, their Z-Order, while they walk, idle and ride a parent", async () => {
+      const floor = recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M });
+      const [x, y, z, w] = eulerDegreesToQuaternion([0, 0, 90]);
+      const runtime = await play([
+        agent("back", [-6 * M, -2 * M, 40]),
+        agent("front", [-6 * M, 2 * M, -7]),
+        agent("idle", [6 * M, 6 * M, 3]),
+        // A turned, scaled agent carries another: the child's own Z counts from its parent's.
+        agent("carrier", [-6 * M, -6 * M, -20], { transform: { position: [-6 * M, -6 * M, -20], rotation: [x, y, z, w], scale: [2, 2, 2] } }),
+        agent("rider", [M, 0, -5], { parentId: "carrier" }),
+      ], await generateNavMesh({ ...floor, settings: { plane: "xy" } }), "2d", 1 / 30);
+      try {
+        const world = runtime.getWorld();
+        const own = () => Object.fromEntries(["back", "front", "idle", "carrier", "rider"].map((id) => [id, world.findActor(id)!.transform.position.z]));
+        for (const [id, side] of [["back", 2], ["front", -2], ["carrier", -6], ["rider", 6]] as const) {
+          expect(runtime.setNavAgentTarget(id, { x: 6 * M, y: side * M, z: 0 })).toBe(true);
+        }
+        for (let tick = 0; tick < 60; tick++) {
+          runtime.tick();
+          const at = own();
+          expect(at).toEqual({ back: 40, front: -7, idle: 3, carrier: -20, rider: expect.closeTo(-5, 6) });
+        }
+        // They did walk, past each other.
+        for (const id of ["back", "front", "carrier"]) expect(world.findActor(id)!.transform.position.x).toBeGreaterThan(-3 * M);
+        const rider = actorWorldTransform(world.findActor("rider")!, actorGuidIndex(world.getActors()))!;
+        expect(rider.position.x).toBeGreaterThan(-3 * M);
+        expect(rider.position.z).toBeCloseTo(-30, 6);
+      } finally {
+        runtime.stop();
+      }
+    });
+
+    it("gives scripts points on the 2D plane at the Z they asked from, so placing an actor there keeps its Z-Order", async () => {
+      const runtime = await play([], await bake("xy", false), "2d");
+      try {
+        const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+        const from = { x: -6 * M, y: 0, z: -12 };
+        const path = navigation.findPath(from, { x: 6 * M, y: 0, z: 99 });
+        expect(path.length).toBeGreaterThan(2);
+        const points = [navigation.closestNavigablePoint(from), navigation.randomPointInRadius(from, M), ...path];
+        expect(points.map((point) => point!.z)).toEqual(points.map(() => -12));
+      } finally {
+        runtime.stop();
+      }
+    });
   });
 });

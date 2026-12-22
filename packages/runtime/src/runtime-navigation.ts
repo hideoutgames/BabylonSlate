@@ -433,20 +433,20 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
     if (!this.nav) return [];
     return this.nav.findPath(this.toNav(from), this.toNav(to)).map((point) =>
-      this.fromNav(point),
+      this.fromNav(point, from.z),
     );
   }
 
   closestNavigablePoint(point: NavPoint): NavPoint | null {
     if (!this.nav) return null;
     const closest = this.nav.closestPoint(this.toNav(point));
-    return closest ? this.fromNav(closest) : null;
+    return closest ? this.fromNav(closest, point.z) : null;
   }
 
   randomPointInRadius(center: NavPoint, radius: number): NavPoint | null {
     if (!this.nav) return null;
     const point = this.nav.randomPointInRadius(this.toNav(center), radius, this.drawPointValue);
-    return point ? this.fromNav(point) : null;
+    return point ? this.fromNav(point, center.z) : null;
   }
 
   addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint): string {
@@ -530,8 +530,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return this.plane === "xy" ? worldToRecast(point) : point;
   }
 
-  private fromNav(point: NavPoint): NavPoint {
-    return this.plane === "xy" ? recastToWorld(point) : point;
+  /** The X/Y plane is flat, so a point on it takes the Z (`depth`, a Z-Order) of whoever asks. */
+  private fromNav(point: NavPoint, depth = 0): NavPoint {
+    return this.plane === "xy" ? { ...recastToWorld(point), z: depth } : point;
   }
 
   /** Recast obstacle pose: on the X/Y plane it sits on a `NAV_2D_WALL_HEIGHT`-tall volume standing on the walk plane. */
@@ -948,11 +949,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         this.navParentWorld.clear();
         parentTransforms = this.navParentWorld.set(parentId, parentWorld);
       }
-      const local = actorLocalPhysicsTransform(
-        { position: this.fromNav(point), rotation },
-        actor,
-        parentTransforms,
-      );
+      // On the X/Y plane the actor stays at its own depth (its Z-Order).
+      const position = this.fromNav(point, (worldTransforms.get(actor.guid) ?? actor.transform).position.z);
+      const local = actorLocalPhysicsTransform({ position, rotation }, actor, parentTransforms);
       if (heading !== undefined) writeObservedPose(actor.transform, local.position, local.rotation);
       else writeObservedPosition(actor.transform, local.position.x, local.position.y, local.position.z);
     }
@@ -1088,14 +1087,15 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (!actor || actor.destroyed) continue;
       const state = this.nav?.agentDebugState(agentId);
       if (!state) continue;
+      const { z } = this.navActorWorldPosition(actor);
       agents.push({
         ...state,
         actorGuid,
         actorName: this.host.actorName(actor),
-        position: this.fromNav(state.position),
+        position: this.fromNav(state.position, z),
         velocity: this.fromNav(state.velocity),
-        target: state.target ? this.fromNav(state.target) : null,
-        path: state.path.map((point) => this.fromNav(point)),
+        target: state.target ? this.fromNav(state.target, z) : null,
+        path: state.path.map((point) => this.fromNav(point, z)),
       });
     }
     this.host.emit({ type: "debugNavigation", agents, plane: this.plane });
