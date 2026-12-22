@@ -36,6 +36,8 @@ interface SlotSources {
   retained: Map<string, { release: () => void; representationKey: string }>;
   failures: Map<string, Error>;
   followers: Array<{ command: CommandMessage; apply: (command: CommandMessage) => void }>;
+  /** The actor whose effects it holds. */
+  particleActor?: string;
 }
 
 /**
@@ -57,6 +59,8 @@ export class CommandSourcePreparation {
   private loader: CommandSourceLoader | null = null;
   /** By slot, so an actor's commands and its despawn cost what it holds, not what every actor holds. */
   private readonly slots = new Map<number, SlotSources>();
+  /** The slot of each actor with an effect here, for the particle commands, which name the actor. */
+  private readonly particleSlots = new Map<string, number>();
   private readonly shared = new Map<string, SharedLoad>();
   private readonly queue: Request[] = [];
   private active = 0;
@@ -85,7 +89,8 @@ export class CommandSourcePreparation {
       return true;
     }
     if (command.type !== "assignMesh" && command.type !== "assignMaterial" && command.type !== "assignParticle") {
-      const waiting = "slotId" in command && command.slotId !== null ? this.slots.get(command.slotId) : undefined;
+      const slotId = this.slotAddressed(command);
+      const waiting = slotId === undefined ? undefined : this.slots.get(slotId);
       if (!waiting?.pending.size) return false;
       waiting.followers.push({ command, apply });
       return true;
@@ -95,6 +100,10 @@ export class CommandSourcePreparation {
     const fontModes = commandFontModes(command);
     const representationKey = JSON.stringify([guids, [...fontModes].map(([guid, modes]) => [guid, [...modes].sort()])]);
     const slot = this.slotOf(command.slotId);
+    if (command.type === "assignParticle") {
+      slot.particleActor = command.actorGuid;
+      this.particleSlots.set(command.actorGuid, command.slotId);
+    }
     const existing = slot.pending.get(key);
     if (existing && existing.representationKey === representationKey) {
       existing.command = command;
@@ -151,6 +160,7 @@ export class CommandSourcePreparation {
       if (!slot) continue;
       for (const request of [...slot.pending.values()]) this.cancel(request);
       this.slots.delete(slotId);
+      if (slot.particleActor !== undefined && this.particleSlots.get(slot.particleActor) === slotId) this.particleSlots.delete(slot.particleActor);
       for (const { release } of slot.retained.values()) this.release(release, slotId);
     }
     this.pump();
@@ -159,6 +169,13 @@ export class CommandSourcePreparation {
   clear(): void { this.releaseSlots([...this.slots.keys()]); }
 
   dispose(): void { this.disposed = true; this.clear(); this.loader = null; }
+
+  /** The slot `command` is for: its own, or that of the actor whose effect it plays, stops or changes. */
+  private slotAddressed(command: CommandMessage): number | undefined {
+    if ("slotId" in command) return command.slotId ?? undefined;
+    const particles = command.type === "setParticlePlaying" || command.type === "emitParticleBurst" || command.type === "setParticleParameter";
+    return particles ? this.particleSlots.get(command.actorGuid) : undefined;
+  }
 
   private slotOf(slotId: number): SlotSources {
     let slot = this.slots.get(slotId);

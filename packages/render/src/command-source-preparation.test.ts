@@ -78,6 +78,38 @@ describe("cold command source preparation", () => {
     preparation.dispose();
   });
 
+  it("keeps Play, Stop, bursts and parameters of an actor's effect behind the assignment that still loads it", async () => {
+    const sources = deferred<() => void>();
+    const preparation = new CommandSourcePreparation();
+    preparation.setLoader(async ([guid]) => guid === "sparks" ? sources.promise : () => undefined);
+    const applied: string[] = [];
+    const send = (command: CommandMessage) => {
+      const apply = (prepared: CommandMessage) => { applied.push(prepared.type); };
+      if (!preparation.receive(command, apply)) apply(command);
+    };
+    const effect = (slotId: number, actorGuid: string, particleSystemGuid: string) =>
+      send({ type: "assignParticle", slotId, actorGuid, componentId: "effect", particleSystemGuid, play: false });
+    effect(7, "torch", "sparks");
+    send({ type: "setParticleParameter", actorGuid: "torch", name: "Heat", value: [1] });
+    send({ type: "setParticlePlaying", actorGuid: "torch", playing: true });
+    send({ type: "emitParticleBurst", actorGuid: "torch", count: 5 });
+    // Another actor's effect does not wait for it.
+    send({ type: "setParticlePlaying", actorGuid: "fountain", playing: true });
+    expect(applied).toEqual(["setParticlePlaying"]);
+    sources.resolve(() => undefined);
+    await preparation.whenReady([7]);
+    expect(applied).toEqual(["setParticlePlaying", "assignParticle", "setParticleParameter", "setParticlePlaying", "emitParticleBurst"]);
+
+    // The actor streamed out and back in has another slot, which its commands now wait for.
+    applied.length = 0;
+    effect(9, "torch", "smoke");
+    send({ type: "despawn", slotId: 7, actorGuid: "torch" });
+    send({ type: "setParticlePlaying", actorGuid: "torch", playing: false });
+    await preparation.whenReady([9]);
+    expect(applied).toEqual(["despawn", "assignParticle", "setParticlePlaying"]);
+    preparation.dispose();
+  });
+
   it("still applies commands queued behind a replacement whose sources fail", async () => {
     const preparation = new CommandSourcePreparation();
     preparation.setLoader(async () => { throw new Error("Missing source file"); });
