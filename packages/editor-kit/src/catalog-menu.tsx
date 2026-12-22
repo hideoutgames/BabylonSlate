@@ -470,7 +470,7 @@ export function CatalogMenu<T extends CatalogMenuItem>({
         data-testid={testId}
         data-presentation={presentation}
         data-popup-picker=""
-        finalFocus={() => !closedForDocumentation.current}
+        finalFocus={!closedForDocumentation}
         portalContainer={panel ? container : undefined}
         showOverlay={!panel}
         showCloseButton={false}

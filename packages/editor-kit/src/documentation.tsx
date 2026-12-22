@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { BookOpenTextIcon } from "lucide-react";
 import type { KeybindEvent } from "./keybinds";
 import type { NestedMenuItem } from "./nested-menu";
@@ -111,20 +111,25 @@ export function announceDocumentationOpened(): void {
 
 /**
  * Closes an open overlay (a dialog, popup or picker) when a documentation page opens, from inside it or anywhere
- * else. The returned ref is true from then until the overlay opens again: a dialog then leaves focus with the
- * Documentation tab instead of returning it to what opened the dialog (`finalFocus`).
+ * else. The result is true from then until the overlay opens again: a dialog then leaves focus with the
+ * Documentation tab instead of returning it to what opened the dialog (`finalFocus`). Pass `finalFocus` the boolean,
+ * never a function: for a function Base UI returns the focus even when it has moved elsewhere while the dialog closed.
  */
-export function useCloseOnDocumentationOpened(open: boolean, close: () => void): RefObject<boolean> {
-  const closedForDocumentation = useRef(false);
+export function useCloseOnDocumentationOpened(open: boolean, close: () => void): boolean {
+  const [closedForDocumentation, setClosedForDocumentation] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) setClosedForDocumentation(false);
+  }
   const latestClose = useRef(close);
   useEffect(() => {
     latestClose.current = close;
   });
   useEffect(() => {
     if (!open) return;
-    closedForDocumentation.current = false;
     const onOpened = () => {
-      closedForDocumentation.current = true;
+      setClosedForDocumentation(true);
       latestClose.current();
     };
     window.addEventListener(DOCUMENTATION_OPENED_EVENT, onOpened);

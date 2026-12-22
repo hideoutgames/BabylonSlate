@@ -164,7 +164,7 @@ export function CatalogDialog({
         initialFocus={(interaction) =>
           interaction === "keyboard" ? searchRef.current : bodyRef.current
         }
-        finalFocus={() => !closedForDocumentation.current}
+        finalFocus={!closedForDocumentation}
         className={cn(
           "catalog-dialog max-w-none sm:max-w-none",
           popup
