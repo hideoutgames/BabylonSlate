@@ -296,16 +296,17 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
   high: {
     lighting: { localLightMode: "auto", maxLocalLights: 64 },
     resolution: { scale: 1 },
-    textures: { lodBias: 0, anisotropy: 8, byteBudget: 1024 * MIB },
+    textures: { lodBias: 0, anisotropy: 16, byteBudget: 1024 * MIB },
     geometry: { autoLod: true, lodDistanceScale: 1.5, mirrorReflections: "everything" },
     water: {
       shadingDetail: "high", meshDensity: 1, contactResolution: 1024,
       refraction: true, refractionScale: 0.75, reflections: "planar", reflectionSteps: 16,
       planarScale: 0.75, fftSize: 256, fftCascades: 3,
     },
-    // Two samples and the reduced occlusion and fog: on screen they hardly differ from Ultra's full versions.
+    // Four samples: a desktop GPU has the room, its processor the least of it. The reduced occlusion and fog hardly
+    // differ on screen from Ultra's full versions.
     postprocessing: {
-      resolutionScale: 1, antiAliasingQuality: "medium", ambientOcclusion: true, reflections: true, volumetricLighting: true,
+      resolutionScale: 1, antiAliasingQuality: "high", ambientOcclusion: true, reflections: true, volumetricLighting: true,
       ambientOcclusionDetail: "reduced", volumetricDetail: "reduced",
     },
   },

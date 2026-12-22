@@ -99,10 +99,12 @@ export const SHADOW_PROFILES = {
     localMapSize: 1024,
     maxLocalLights: 2,
   },
+  // No Screen-Space Shadows below Ultra: they read a depth drawn before the scene, so every object draws twice, which
+  // the processor pays for, and the first cascade's texels already hold what stands within reach of the camera.
   high: {
     ...SHADOW_PROFILE_COMMON,
     reflections: false,
-    screenShadows: "medium",
+    screenShadows: "off",
     distance: 250 * UNITS_PER_METRE,
     mapSize: 2048,
     cascades: 4,
