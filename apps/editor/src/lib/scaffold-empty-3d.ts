@@ -16,8 +16,11 @@ import {
 } from "@haptic/assets";
 import { decodeHasset, encodeHasset } from "@haptic/assets/hasset";
 import {
+  createActor,
   createMeshComponent,
   identitySerializedTransform,
+  PRIMITIVE_MESH_DIMENSIONS,
+  UNITS_PER_METRE,
   type QuaternionTuple,
   type SerializedComponent,
   type SerializedGraph,
@@ -317,6 +320,23 @@ export async function applyKenneyMannequinEmptyScaffold(options: {
     graphGuid,
     importScale,
   });
+}
+
+/** The floor's size in centimetres: 100 m across, so its edges lie in the haze. */
+const FLOOR_SIZE = [100 * UNITS_PER_METRE, 0.2 * UNITS_PER_METRE, 100 * UNITS_PER_METRE] as const;
+
+/** Basic 3D's floor under the Mannequin's feet, an engine box: something to stand on, and to take its shadow. */
+export function withStarterFloor(scene: SerializedScene): SerializedScene {
+  const { size } = PRIMITIVE_MESH_DIMENSIONS;
+  const floor = createActor("actor-floor", "Floor", {
+    transform: {
+      ...identitySerializedTransform(),
+      position: [0, -FLOOR_SIZE[1] / 2, 0],
+      scale: [FLOOR_SIZE[0] / size, FLOOR_SIZE[1] / size, FLOOR_SIZE[2] / size],
+    },
+    components: [createMeshComponent("component-floor", "box", "simple")],
+  });
+  return { ...scene, actors: [...scene.actors, floor] };
 }
 
 /** A 3D Collider's properties: Blocks and Affects Navigation are 2D only. */

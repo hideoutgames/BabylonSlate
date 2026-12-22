@@ -452,7 +452,6 @@ function createWorldScene(): SerializedScene {
   scene.settings.fogMode = "exponential";
   // Exponential fog density per world unit (0.003 per metre).
   scene.settings.fogDensity = 0.003 / UNITS_PER_METRE;
-  scene.settings.fogColor = [0.68, 0.76, 0.86];
   return scene;
 }
 

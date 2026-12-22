@@ -5,7 +5,7 @@ import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { Scene } from "@babylonjs/core/scene";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { createDefaultSpritePayload } from "@haptic/assets";
-import { createActor, createDefaultScene, createSkyboxComponent, emptySkyboxFaces } from "@haptic/core";
+import { createActor, createDefaultScene, createSkyboxComponent, emptySkyboxFaces, parseSkyboxProperties } from "@haptic/core";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { installTextureBytes, type MeshAssetContext } from "./mesh-assets";
 import { unlitBinding } from "./unlit-material-blocks";
@@ -63,7 +63,7 @@ function fixture(host: Host, kind: Kind) {
   sync.setMeshAssets(assets);
   const document = (index: number) => {
     const component = createSkyboxComponent("visual");
-    if (kind === "skybox") component.properties.faces = { ...emptySkyboxFaces(), px: `texture-${index}` };
+    if (kind === "skybox") Object.assign(component.properties, { sky: "cubemap", faces: { ...emptySkyboxFaces(), px: `texture-${index}` } });
     else { component.classId = "SpriteComponent"; component.properties = { assetGuid: `sprite-${index}` }; }
     return { ...createDefaultScene(), actors: [createActor("visual", "Visual", { components: [component] })] };
   };
@@ -72,7 +72,7 @@ function fixture(host: Host, kind: Kind) {
     if (host === "editor") sync.apply(document(index));
     else applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, meshKind: kind,
       meshAssetGuid: kind === "sprite" ? `sprite-${index}` : null,
-      skybox: kind === "skybox" ? { size: 1000, faces: { ...emptySkyboxFaces(), px: `texture-${index}` } } : undefined,
+      skybox: kind === "skybox" ? parseSkyboxProperties({ faces: { px: `texture-${index}` } }) : undefined,
     });
   };
   const current = () => host === "editor" ? sync.meshForActor("visual") : binding.meshes.get(1) ?? null;

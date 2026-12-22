@@ -9,7 +9,7 @@ import {
   writeActorSlot,
   writeSnapshotHeader,
 } from "@haptic/bridge";
-import { createDefaultScene } from "@haptic/core";
+import { createDefaultScene, parseSkyboxProperties } from "@haptic/core";
 import { createEngine } from "./editor-engine";
 import { describeEngineTexture } from "./resource-cache";
 import { discardParkedShadowAtlas, parkedShadowAtlasTextures } from "./shadow-atlas";
@@ -92,7 +92,7 @@ describe("textures across a Play cycle", () => {
     play.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "crate", meshAssetGuid: null, meshKind: "box" });
     play.applyCommand({ type: "spawn", slotId: 2, actorGuid: "sky", classId: "Actor" });
     play.applyCommand({ type: "assignMesh", slotId: 2, meshAssetGuid: null, meshKind: "skybox", actorGuid: "sky",
-      skybox: { size: 1000, faces: { px: null, py: null, pz: null, nx: null, ny: null, nz: null } } });
+      skybox: parseSkyboxProperties({ sky: "cubemap", size: 1000 }) });
     play.applyCommand({ type: "spawn", slotId: 3, actorGuid: "sun", classId: "Actor" });
     play.applyCommand({ type: "assignMesh", slotId: 3, meshAssetGuid: null, meshKind: null, actorGuid: "sun", parts: [
       { ...part("sun-light", "light:directional"), light: { color: [1, 1, 1], intensity: 1.5, enabled: true, castShadows: true } }] });

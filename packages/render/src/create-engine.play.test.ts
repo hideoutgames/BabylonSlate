@@ -55,6 +55,7 @@ import {
   engineCommandBus,
   requestEditorDrop,
   parseCableProperties,
+  parseSkyboxProperties,
   parseText2DProperties,
   parseJoystick2DProperties,
   parseUIControl2DProperties,
@@ -6192,17 +6193,7 @@ describe("Play createEngine view", () => {
       slotId: 3,
       meshAssetGuid: null,
       meshKind: "skybox",
-      skybox: {
-        size: 1000,
-        faces: {
-          px: null,
-          py: null,
-          pz: null,
-          nx: null,
-          ny: null,
-          nz: null,
-        },
-      },
+      skybox: parseSkyboxProperties({ sky: "cubemap", size: 1000 }),
     });
     play.dispose();
     expect(isDisposedGpuTexture(cube!)).toBe(false);

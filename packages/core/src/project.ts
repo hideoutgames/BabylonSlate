@@ -25,6 +25,7 @@ import {
   identitySerializedTransform,
   type SerializedActor,
   type SerializedComponent,
+  type SceneSettings,
   type SerializedScene,
   type ViewportMode,
 } from "./scene";
@@ -1262,6 +1263,20 @@ function createDefaultCameraActor(viewportMode: ViewportMode, orthographicSize =
   });
 }
 
+/** Horizon blue so a deleted skybox does not flash near-black in 3D. */
+const DEFAULT_3D_ENVIRONMENT_COLOR: [number, number, number] = [
+  0.45, 0.62, 0.85,
+];
+/** Fog Color once the scene has no Atmosphere to take it from: a light sky blue, never grey. */
+const DEFAULT_3D_FOG_COLOR: [number, number, number] = [0.68, 0.77, 0.95];
+/**
+ * What the air does in a new 3D scene: its Skybox lights it, and a clear day's haze (0.0015 per metre) shows on nothing
+ * near while half a kilometre of it turns ground into sky.
+ */
+const DEFAULT_3D_ATMOSPHERE = {
+  environmentSource: "skybox", fogEnabled: true, fogMode: "exponential", fogDensity: 0.0015 / UNITS_PER_METRE,
+} as const satisfies Partial<SceneSettings>;
+
 /**
  * A scene with no actors, folders, sky or Default Camera, on a black background: a new Scene asset and the Blank
  * template. `framing` (`projectSceneCameraFraming`) replaces the Layer Camera bounds, as in `createDefaultScene`.
@@ -1277,22 +1292,14 @@ export function createEmptyScene(
       ...createDefaultSceneSettings(viewportMode),
       ...(framing ? { cameraBounds2D: { ...framing.cameraBounds2D } } : {}),
       environmentColor: [0, 0, 0],
-      environmentSource: "none",
+      // A Skybox added later lights the scene and colours its haze; until then distance fades into the black behind it.
+      ...(viewportMode === "3d" ? { ...DEFAULT_3D_ATMOSPHERE, fogColor: [0, 0, 0] as [number, number, number] } : {}),
       defaultCameraActorId: null,
     },
     folders: [],
     actors: [],
   };
 }
-
-/** Horizon blue so a deleted skybox does not flash near-black in 3D. */
-const DEFAULT_3D_ENVIRONMENT_COLOR: [number, number, number] = [
-  0.45, 0.62, 0.85,
-];
-/** Fog Color once the scene has no Atmosphere to take it from: a light sky blue, never grey. */
-const DEFAULT_3D_FOG_COLOR: [number, number, number] = [0.68, 0.77, 0.95];
-/** A clear day's haze (0.0015 per metre): nothing near shows it, half a kilometre of air turns ground into sky. */
-const DEFAULT_3D_FOG_DENSITY = 0.0015 / UNITS_PER_METRE;
 
 /** `framing` (`projectSceneCameraFraming`) replaces the default camera's Orthographic Size and Layer Camera bounds. */
 export function createDefaultScene(
@@ -1319,8 +1326,7 @@ export function createDefaultScene(
       ...(framing ? { cameraBounds2D: { ...framing.cameraBounds2D } } : {}),
       ...(viewportMode === "3d"
         ? {
-            environmentColor: DEFAULT_3D_ENVIRONMENT_COLOR, environmentSource: "skybox" as const,
-            fogEnabled: true, fogMode: "exponential" as const, fogDensity: DEFAULT_3D_FOG_DENSITY, fogColor: DEFAULT_3D_FOG_COLOR,
+            ...DEFAULT_3D_ATMOSPHERE, environmentColor: DEFAULT_3D_ENVIRONMENT_COLOR, fogColor: DEFAULT_3D_FOG_COLOR,
           }
         : {}),
       defaultCameraActorId: camera.id,

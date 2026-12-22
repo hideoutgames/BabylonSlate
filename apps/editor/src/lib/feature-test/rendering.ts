@@ -6,6 +6,7 @@ import {
   DEFAULT_SCENE_SUN_ACTOR_ID,
   DEFAULT_SCENE_SUN_POSITION,
   lookAtRotation,
+  NEW_3D_PROJECT_EFFECTS,
   normalizeCelShadingSettings,
   normalizeRenderEffectsSettings,
   normalizeShadowProjectSettings,
@@ -21,7 +22,6 @@ import {
   RENDER_TARGET_MODE_LABELS,
   sampleSplineArcPath,
   sampleSplinePath,
-  SKYBOX_FACE_KEYS,
   SPLINE_DISTANCE_SUBDIVISIONS,
   splineArcPath,
   type ProjectSettings,
@@ -30,13 +30,13 @@ import {
   type SerializedActor,
   type SerializedComponent,
   type SerializedScene,
-  type SkyboxFaces,
 } from "@haptic/core";
 import { engineScriptApiFor } from "@haptic/object-model";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import {
   actor,
   comp,
+  importedSkyFaces,
   meshComp,
   requireRef,
   SCENE_SAVE_ORDER,
@@ -167,19 +167,13 @@ export async function placeFeatureTestRendering(ctx: FeatureTestContext): Promis
 // ---------------------------------------------------------------------------
 // Assets
 
-function skyFaces(ctx: FeatureTestContext): SkyboxFaces {
-  const faces = { ...ctx.assets.textures.skyFaces };
-  for (const key of SKYBOX_FACE_KEYS) requireRef(faces[key], `the ${key} sky face Texture`);
-  return faces;
-}
-
 /** Decode-free Skybox Creator: the imported net is the source, the six face Textures its outputs. */
 async function createSkyboxCreator(ctx: FeatureTestContext): Promise<void> {
   await ctx.createAsset("SkyboxCreator", SKY_FOLDER, "FT_RenderSkyCreator", {
     payload: {
       sourceTextureGuid: requireRef(ctx.assets.textures.skyboxNet, "the Skybox Creator net Texture"),
       sourcePlacement: null,
-      generatedFaces: skyFaces(ctx),
+      generatedFaces: importedSkyFaces(ctx),
     },
   });
 }
@@ -782,7 +776,7 @@ function zoneAdder(ctx: FeatureTestContext, zone: FeatureTestZoneId) {
 // ---------------------------------------------------------------------------
 // Main scene placement
 
-/** Touring main camera and its path, the texture-face skybox and the tuned default sun. */
+/** Touring main camera and its path, the default sky and the default sun, first in the shadow budget. */
 function placeGlobals(ctx: FeatureTestContext, refs: RenderingRefs): void {
   const scene = ctx.mainScene;
   const previous = scene.actors.findIndex(
@@ -799,19 +793,10 @@ function placeGlobals(ctx: FeatureTestContext, refs: RenderingRefs): void {
     instanceComponents(actorId, refs.cameraTour.components), { classId: refs.cameraTour.ref.classId }));
   scene.settings.defaultCameraActorId = actorId;
 
-  // Exactly one skybox, drawn from the six imported face Textures.
-  const faces = skyFaces(ctx);
+  // Exactly one skybox: the Atmosphere of the default scene, which follows the sun. `FT_Animation` shows face Textures.
   const skies = scene.actors.filter((entry) => entry.components.some((component) => component.classId === "SkyboxComponent"));
-  if (skies.length === 0) {
-    const sky = createSkyboxComponent("ft-render-skybox-component");
-    sky.properties.faces = faces;
-    ctx.addActor(actor("ft-render-skybox", "Skybox", tf(), [sky], { locked: true }));
-  } else {
-    for (const component of skies[0]!.components) {
-      if (component.classId === "SkyboxComponent") component.properties = { ...component.properties, faces };
-    }
-    for (const extra of skies.slice(1)) scene.actors.splice(scene.actors.indexOf(extra), 1);
-  }
+  if (skies.length === 0) ctx.addActor(actor("ft-render-skybox", "Skybox", tf(), [createSkyboxComponent("ft-render-skybox-component")], { locked: true }));
+  for (const extra of skies.slice(1)) scene.actors.splice(scene.actors.indexOf(extra), 1);
   // Image-based lighting from that sky.
   scene.settings.environmentSource = "skybox";
 
@@ -823,14 +808,14 @@ function placeGlobals(ctx: FeatureTestContext, refs: RenderingRefs): void {
   }
   for (const component of sun.components) {
     if (component.classId !== "LightComponent") continue;
-    component.properties = { ...component.properties, intensity: 1.6, castShadows: true, shadowPriority: 100 };
+    component.properties = { ...component.properties, castShadows: true, shadowPriority: 100 };
   }
 
   scene.settings.fogEnabled = true;
   scene.settings.fogMode = "exponential";
-  // Exponential fog density per world unit (0.003 per metre).
+  // Exponential fog density per world unit (0.003 per metre), in the sky's own colour.
   scene.settings.fogDensity = 0.003 / m(1);
-  scene.settings.fogColor = [0.68, 0.76, 0.86];
+  scene.settings.fogMatchesSky = true;
   const postProcess = requireRef(ctx.assets.materials.postProcess, "the post-process Material");
   scene.settings.postProcessStack = [
     ...scene.settings.postProcessStack.filter((entry) => entry.id !== POST_PROCESS_ENTRY_ID),
@@ -1212,7 +1197,7 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
       rotation: lookAtRotation(LIGHT_GRID_CAMERA.position, LIGHT_GRID_CAMERA.target),
     });
   }
-  // A dim sun lets the local lights read; the default faces keep the engine sky.
+  // A dim sun lets the local lights read, under a sky as dim.
   for (const component of scene.actors.find((entry) => entry.id === DEFAULT_SCENE_SUN_ACTOR_ID)?.components ?? []) {
     if (component.classId === "LightComponent") component.properties = { ...component.properties, intensity: 0.4 };
   }
@@ -1281,10 +1266,10 @@ function applyRenderSettings(settings: ProjectSettings, lut: string | null): Pro
         contrast: 1.05,
         whiteBalance: { ...effects.whiteBalance, enabled: true, temperature: 6800, tint: 0 },
         vignette: { ...effects.vignette, enabled: true, weight: 0.8 },
-        bloom: { ...effects.bloom, enabled: true, threshold: 0.9, weight: 0.15, kernel: 64, scale: 0.5 },
+        bloom: { ...NEW_3D_PROJECT_EFFECTS.bloom },
         upscaling: { ...effects.upscaling, enabled: true, renderScale: 0.8, sharpness: 0.2 },
         colorGrading: { enabled: lut !== null, lutTextureGuid: lut },
-        ambientOcclusion: { ...effects.ambientOcclusion, enabled: true, resolutionScale: 0.5, samples: 12 },
+        ambientOcclusion: { ...NEW_3D_PROJECT_EFFECTS.ambientOcclusion, resolutionScale: 0.5, samples: 12 },
         reflections: {
           ...effects.reflections, enabled: true, resolutionScale: 0.5, maxSteps: 24, maxDistance: m(40), strength: 0.5,
         },
