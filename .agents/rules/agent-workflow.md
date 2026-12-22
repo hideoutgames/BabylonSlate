@@ -13,7 +13,7 @@
 - Required GitHub CI owns exhaustive tests, coverage, workspace checks and browser suites; local success does not certify them.
 - Fix local failures before opening a PR. If verification cannot run, repair the setup where possible; otherwise report the blocker and open no PR.
 - Wait for local tests, CI and Verify slots with the [wait-efficiently](../skills/wait-efficiently/SKILL.md) helper.
-- Keep `HAPTIC_TEST_PROFILE=shared`: one root workload and one worker, at least 2 GiB host headroom, no smaller-job bypass; `CI=true` never changes local admission. Inspect `pnpm test:resources` before a reproduction and follow [local execution settings](../reference/testing.md#local-test-execution). Do not override reservations or bypass source and configuration validation.
+- Keep `HAPTIC_TEST_PROFILE=shared`: one worker inside each run and at least 2 GiB host headroom. How many runs go at once is the machine owner's setting (one by default), never yours to change; `CI=true` never changes local admission. Inspect `pnpm test:resources` before a reproduction and follow [local execution settings](../reference/testing.md#local-test-execution). Do not override reservations or bypass source and configuration validation.
 
 ## Testing
 
