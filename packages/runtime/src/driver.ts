@@ -1223,7 +1223,6 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   getSaveGameService(): SaveGameService | undefined { return this.boundaries.saveGameService; }
 
-  /** Every save requested so far, Event On End's included, has been written, or has failed and was reported. */
   savesSettled(): Promise<void> { return this.boundaries.savesSettled(); }
 
   registerSaveActor(actor: EngineObject, persistentId?: string): void {
